@@ -24,7 +24,7 @@ import {
   CHALKLEE_INDENTS, CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeColumns, type ChalkLeeRunningLine } from "@chalklee/format";
 import { chalkLeeIsWavy } from "./textMarks";
 import { chalkLeeSolutionWritesNumber } from "./solutionNumbers";
 
@@ -133,6 +133,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const { width: pageWidth, height: pageHeight } = chalkLeePageSize(page);
   const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
   const pageTextHeight = pageHeight - page.marginsPt.top - page.marginsPt.bottom;
+  // Runs of the body set in columns, each a section of its own in Word, marked in the body as it is written.
+  const columnRuns: ChalkLeeColumns[] = [];
+  const columnsMark = (index: number | "end") => `\u0001columns:${index}\u0001`;
 
   type Embedded = { id: string; width: number; height: number };
   const images = new Map<string, Embedded>();
@@ -742,6 +745,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const words = style.text ? styleOf(`ChalkLeeBlock-${(node.attrs.styleRef ?? document.appearance.defaults.boxStyleRef ?? "default").replace(/[^\w-]/g, "-")}`, `${style.name ?? (style.frame?.label.trim() || "知识")}文字`,
       undefined, docxParagraphLook(chalkLeeStyleTableInBlock(styleTable, style.text), "body", fontPt)) : undefined;
     const inFrame = framed && Boolean(style.text?.spaceBeforePt || style.text?.spaceAfterPt);
+    // A run in columns without a frame is a section of Word's own in as many columns; Word sets no columns in a frame.
+    const columns = !framed && (page.columnCount ?? 1) <= 1 && (node.attrs.columns?.count ?? 1) >= 2 ? node.attrs.columns as ChalkLeeColumns : null;
+    if (columns) {
+      const count = Math.min(4, columns.count), gap = columns.gapPt ?? 18;
+      const render = () => blocks(node.content, { leftPt: 0, width: (inner - (count - 1) * gap) / count, style: words });
+      columnRuns.push({ ...columns, count });
+      return columnsMark(columnRuns.length - 1) + await render() + flushFloats() + columnsMark("end");
+    }
     const render = async () => {
       // A framed question starts with its title, whether that is a separate paragraph or part of the stem.
       if (breakBefore) upcoming.pageBreakBefore = true;
@@ -1172,12 +1183,29 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   }
   relate("styles", "styles.xml");
   relate("settings", "settings.xml");
-  const section = sectionProperties(references.join(""), `${front ? '<w:pgNumType w:start="1"/>' : ""}<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"/>${headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}`);
+  // The paper's columns, with Word's line between them where the paper draws one; Word draws it as a thin line.
+  const pageColumns = `<w:cols w:num="${page.columnCount ?? 1}" w:space="${twips(page.columnGapPt ?? 24)}"${page.columnRule && (page.columnCount ?? 1) > 1 ? ' w:sep="1"' : ""}/>`;
   // Word wants a paragraph between two tables, which would otherwise join, and at the end of a cell and of the body.
-  const separated = (xmlText: string) => xmlText
-    .replace(/<\/w:tbl><w:tbl>/g, '</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p><w:tbl>')
-    .replace(/<\/w:tbl>$/, "</w:tbl><w:p/>");
-  zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${separated(content)}${section}</w:body></w:document>`);
+  const separated = (xmlText: string, last = true) => {
+    const joined = xmlText.replace(/<\/w:tbl><w:tbl>/g, '</w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="120" w:lineRule="exact"/></w:pPr></w:p><w:tbl>');
+    return last ? joined.replace(/<\/w:tbl>$/, "</w:tbl><w:p/>") : joined;
+  };
+  // The body in sections: one for each run in columns, and one for each stretch across the page between them. Each
+  // after the first goes on from the same page, and Word evens out the columns of each before the next, as the paper does.
+  const sections: Array<{ columns: string; body: string }> = [];
+  for (const [index, piece] of content.split(/\u0001columns:(\d+|end)\u0001/).entries()) {
+    if (index % 2) { sections.push({ columns: piece === "end" ? pageColumns : (() => { const run = columnRuns[Number(piece)]; return `<w:cols w:num="${run.count}" w:space="${twips(run.gapPt ?? 18)}"${run.rule ? ' w:sep="1"' : ""}/>`; })(), body: "" }); continue; }
+    if (!sections.length) sections.push({ columns: pageColumns, body: "" });
+    sections[sections.length - 1].body += piece;
+  }
+  const bodySections = sections.filter((part, index) => part.body || index === sections.length - 1);
+  const sectionFor = (part: { columns: string }, index: number) => sectionProperties(references.join("") + (index ? '<w:type w:val="continuous"/>' : ""),
+    `${!index && front ? '<w:pgNumType w:start="1"/>' : ""}${part.columns}${!index && headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}`);
+  const bodyXml = bodySections.map((part, index) => index < bodySections.length - 1
+    // The paragraph ending a section takes as little room as Word allows.
+    ? `${separated(part.body, false)}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${sectionFor(part, index)}</w:pPr></w:p>`
+    : separated(part.body) + sectionFor(part, index)).join("");
+  zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${bodyXml}</w:body></w:document>`);
   const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
   const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {})).join("") + [...ownStyles.values()].join("");
   zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);

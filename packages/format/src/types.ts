@@ -114,6 +114,11 @@ export type ChalkLeeBoxNode = {
     /** Its `styleRef` is this block's alone: the others of its kind have another, and it keeps its own when theirs changes. */
     ownStyle?: true;
     knowledge?: ChalkLeeKnowledgeMark;
+    /**
+     * What it holds flows in columns under its title, as practice set beside a page of explanation in one column. On a
+     * paper in columns of its own it is ignored.
+     */
+    columns?: ChalkLeeColumns;
   };
   content: ChalkLeeBoxContentBlock[];
 };
@@ -825,6 +830,21 @@ export type ChalkLeeQuestionNumbering = {
 
 export type ChalkLeeDesign = { name?: string; css: string };
 
+/** A line down the middle of the space between columns; 0.5 pt in the text colour unless it says otherwise. */
+export type ChalkLeeColumnRule = { style: "solid" | "dashed" | "dotted"; widthPt?: number; color?: string };
+
+/**
+ * Columns a block's content flows in, down the first and on into the next, as a newspaper's; the columns of a block
+ * that goes on to the next page are full there, and those on its last page even.
+ */
+export type ChalkLeeColumns = {
+  /** 2 to 4. */
+  count: number;
+  /** Space between columns, in points; defaults to 18 pt. */
+  gapPt?: number;
+  rule?: ChalkLeeColumnRule;
+};
+
 export type ChalkLeePageAppearance = {
   /** `slide`: 16:9 for teaching on a screen, 960 × 540 pt in landscape. */
   size: "A4" | "A3" | "Letter" | "slide" | "custom";
@@ -835,6 +855,8 @@ export type ChalkLeePageAppearance = {
   columnCount?: number;
   /** Space between columns, in points; defaults to 24 pt. */
   columnGapPt?: number;
+  /** A line down the middle of the space between columns; absent, none. */
+  columnRule?: ChalkLeeColumnRule;
   marginsPt: ChalkLeeSpacing;
   background: ChalkLeePaint;
   printBackground: boolean;

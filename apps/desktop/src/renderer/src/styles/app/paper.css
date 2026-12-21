@@ -176,6 +176,7 @@ img.ProseMirror-separator {
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-editor-content {
   column-count: var(--chalklee-column-count);
   column-gap: var(--chalklee-column-gap);
+  column-rule: var(--chalklee-column-rule, none);
   column-height: var(--chalklee-page-content-height);
   column-wrap: wrap;
   column-fill: auto;

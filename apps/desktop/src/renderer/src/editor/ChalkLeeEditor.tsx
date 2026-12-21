@@ -72,6 +72,7 @@ import { presentChalkLeePaper } from "./presentation";
 import { onPress } from "./press";
 import { useTouchWriting } from "./touchWriting";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
+import { ChalkLeeColumnsMenu } from "./ChalkLeeColumnsMenu";
 import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
 import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
@@ -5566,6 +5567,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             ))}
           </ToolbarSplitMenu>
           ), false)}
+          {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} onPageChange={changePage} />)}
         </div>
         <span className="chalklee-toolbar-spacer" />
         <div className="chalklee-toolbar-overflow-menu">

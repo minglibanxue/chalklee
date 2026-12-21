@@ -22,6 +22,7 @@ import { knowledgeOnceFramed } from "../../../../shared/questionBank/knowledgeBl
 import { chalkLeeKnowledgeDocument } from "../knowledgePieces";
 import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
+import { chalkLeeBoxColumns, chalkLeeBoxColumnsStyle } from "../boxColumns";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -41,6 +42,7 @@ export const ChalkLeeBoxNode = Node.create({
     kind: { default: null, rendered: false },
     ownStyle: { default: null, rendered: false },
     knowledge: knowledgeAttribute,
+    columns: { default: null, rendered: false },
     runtimeFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-box]" }],
@@ -151,6 +153,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   // A block of knowledge has the bar of knowledge, which holds its look and deleting too.
   const knowledge = !isTemplate && typeof node.attrs.kind === "string" && chalkLeeIsKnowledgeBlock(editor.state.doc, node);
   const showStyleButton = isTemplate ? properties.propertiesAvailable !== false : Boolean(inspector.typesetBox);
+  const columns = chalkLeeBoxColumns(node.attrs.columns);
   return (
     <NodeViewWrapper
       as="section"
@@ -162,7 +165,8 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       data-question-frame={frame.labelPosition ?? "top-left"}
       data-frame-design={frame.design}
       data-untitled={untitled ? "true" : undefined}
-      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) : previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth) }}
+      data-box-columns={columns?.count}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) : previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth), ...chalkLeeBoxColumnsStyle(columns) }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
         // leaves clicks on this element to the node view, so the caret would otherwise land in the nearest text.

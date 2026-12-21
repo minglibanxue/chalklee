@@ -7,6 +7,7 @@ import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { spacingCss } from "./editorContent";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
+import { chalkLeeColumnRuleCss } from "./boxColumns";
 
 export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.CSSProperties {
   const size = pageSizePx(document);
@@ -29,6 +30,7 @@ export function pageStyle(document: ChalkLeeDocument, pageCount: number): React.
     "--chalklee-column-count": columns.count,
     "--chalklee-column-width": `${columns.widthPt * 4 / 3}px`,
     "--chalklee-column-gap": `${columns.gapPt * 4 / 3}px`,
+    "--chalklee-column-rule": chalkLeeColumnRuleCss(page.columnRule),
     "--chalklee-column-row-gap": `${(page.marginsPt.top + page.marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX}px`,
     "--chalklee-page-top-margin": `${page.marginsPt.top * 4 / 3}px`,
     "--chalklee-page-background": page.background.type === "solid" ? page.background.color : page.background.fallbackColor,

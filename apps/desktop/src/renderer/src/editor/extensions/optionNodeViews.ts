@@ -74,6 +74,7 @@ function watchChalkLeeFonts() {
 
 export function chooseChalkLeeOptionColumns(groups: HTMLElement[], wraps: (option: HTMLElement) => boolean = chalkLeeOptionWraps) {
   let trying = groups.filter(group => group.isConnected);
+  for (const group of trying) chosenWidths.set(group, group.clientWidth);
   for (const columns of ["4", "2"]) {
     for (const group of trying) if (group.dataset.autoColumns !== columns) group.dataset.autoColumns = columns;
     trying = trying.filter(group => Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]")).some(wraps));
@@ -113,6 +114,9 @@ export function chalkLeeRechooseOptionColumns(within: ParentNode) {
 // An automatic layout only needs to watch the width. Share one observer across papers.
 let optionResizeObserver: ResizeObserver | undefined;
 const optionWidths = new WeakMap<Element, number>();
+/** How wide each group was when it last chose: one drawn before the box around it took its width, as a box set in
+ * columns, reports only its narrower width first. */
+const chosenWidths = new WeakMap<Element, number>();
 
 function observeOptionWidth(group: HTMLElement) {
   optionResizeObserver ??= new ResizeObserver(entries => {
@@ -121,8 +125,10 @@ function observeOptionWidth(group: HTMLElement) {
       optionWidths.set(target, width);
       // React can mount a floating stem picture after the first column trial,
       // but before this observer's first report of the narrower option area.
+      const chosen = chosenWidths.get(target);
       const changed = previous === undefined
         ? target.previousElementSibling?.matches('[data-chalklee-region="stem"]:has(> .node-image > [data-image-layout^="wrap-"])')
+          || chosen !== undefined && Math.abs((target as HTMLElement).clientWidth - chosen) > 1
         : Math.abs(width - previous) > .5;
       if (changed) queueChalkLeeOptionColumns(target as HTMLElement);
     }

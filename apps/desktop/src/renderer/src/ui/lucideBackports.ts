@@ -55,3 +55,14 @@ export const FirstLineIndent = createLucideIcon("FirstLineIndent", [
   ["path", { d: "M21 19H3", key: "line-3" }],
   ["path", { d: "m4 3 3 3-3 3", key: "arrow" }]
 ]);
+
+/** Text set in two columns, with the line between them: 分栏. */
+export const TextColumns = createLucideIcon("TextColumns", [
+  ["path", { d: "M3 5h7", key: "left-1" }],
+  ["path", { d: "M3 10h7", key: "left-2" }],
+  ["path", { d: "M3 15h7", key: "left-3" }],
+  ["path", { d: "M3 20h4", key: "left-4" }],
+  ["path", { d: "M14 5h7", key: "right-1" }],
+  ["path", { d: "M14 10h7", key: "right-2" }],
+  ["path", { d: "M14 15h5", key: "right-3" }]
+]);

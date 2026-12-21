@@ -67,6 +67,12 @@ function sourcePart(source: string, offset: number, limit: number) {
   };
 }
 const Color = Type.String({ pattern: "^#[0-9A-Fa-f]{6}$" });
+/** The line between columns. */
+const ColumnRule = Type.Object({
+  style: Type.Union([Type.Literal("solid"), Type.Literal("dashed"), Type.Literal("dotted")], { description: "solid 细线、dashed 虚线、dotted 点线" }),
+  widthPt: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 6, description: "默认 0.5pt" })),
+  color: Type.Optional(Color)
+}, strict);
 const OptionLayout = Type.Union(AGENT_OPTION_LAYOUTS.map(layout => Type.Literal(layout)), { description: "选项排列：auto 自动、inline 行内、one-column 一行一项、two-column 一行两项、four-column 一行四项" });
 const Spacing = Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict);
 const Frame = Type.Object({
@@ -164,6 +170,7 @@ const StyleUpdate = Type.Object({
     orientation: Type.Optional(Type.Union([Type.Literal("portrait"), Type.Literal("landscape")])),
     widthPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })), heightPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })),
     columnCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })), columnGapPt: Type.Optional(Type.Number({ minimum: 0 })),
+    columnRule: Type.Optional(Type.Union([ColumnRule, Type.Null()], { description: "整份分栏时栏间的分隔线；null 不要" })),
     printBackground: Type.Optional(Type.Boolean()),
     marginsPt: Type.Optional(Type.Object({
       top: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), right: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })),
@@ -582,7 +589,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_update", label: "修改内容", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<wave>波浪线</wave>、<dot>加点的字</dot>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。知识和带框的正文：{wrap:[ids], kind?, label?, style?} 把正文中相连的段落、公式、表格或图片原样设为一块，kind 写种类：知识要点、方法、注意、易错提醒等是知识，能在题库中搜到，学习目标、说明是正文，不进题库，没有的种类按名称新增；label 是印出的名称，不写就印种类的名称，\"\" 不印；样子跟着文档里这一种的，文档还没有的按模板配，一般不写 style。{id:框id, kind?, label?, style?} 改种类、名称或只这一块的样子（label、style 写 null 恢复默认），{id:框id, unwrap:true} 变回正文、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。表格：{id:表格id, tableStyle:{look?, color?, header?}} 单独改这张表格的样子，null 改回全文的样子；{id:表格id, align} 比正文窄的这张表格居左、居中或居右。图片：{pictures:"all", align:"center"} 把单独成行的图片都居左、居中或居右，文字绕排、并排、拖动过位置的和选项、表格里的不变（要以后插入的图片也这样，用 document_style_update 的 pictureAlign）；pictures 写图片 id 的数组时只改这几张。{pictures:[ids], place, align?} 像老师拖动那样摆图，图仍属于原来的题：place 写 line（单独一行）、text（在文字旁绕排）、options（放到选项右边或左边，往下可排到答案和下面几道题旁边）、previous（往上放到上一题旁边）、row（相连几道题的图排成一行）。老师之后能拖动或用图片上的按钮再调，不要写 CSS 来对齐或摆放图片。标题和段落：{id, look:{fontSizePt?, color?, textAlign?, spaceBeforePt?……}} 只改这一段的格式，null 恢复。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。找出讲解设为知识：{knowledge:[{start, end?, title?, points?}]} 把这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}）设为“知识要点”，卷面上加浅底，老师在题库的“知识”中搜到后插进别的讲义再配题；标题和题目留在外面，原来的框和已有的知识块保留。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
+    description: `修改 ChalkLee 中题目以外的内容并保存，如试卷标题、注意事项、说明段落、表格；题目的题干、选项、答案、属性用 question_update，插入新内容用 content_insert。每项 edit 二选一：{id, block} 用一个新的标题/段落/表格整块替换该块（保留原有对齐与间距；含图片的块不能整块替换），block 格式同 content_insert；{id?, find, replace} 把文字 find 全部替换为 replace，不改动公式和原有格式，id 可以是任意块或题目，省略 id 时作用于全文（如统一改年份、学校名）；replace 可写 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<wave>波浪线</wave>、<dot>加点的字</dot>，如 find:"not"、replace:"<b>not</b>" 把这个词加粗。知识和带框的正文：{wrap:[ids], kind?, label?, style?} 把正文中相连的段落、公式、表格或图片原样设为一块，kind 写种类：知识要点、方法、注意、易错提醒等是知识，能在题库中搜到，学习目标、说明是正文，不进题库，没有的种类按名称新增；label 是印出的名称，不写就印种类的名称，\"\" 不印；样子跟着文档里这一种的，文档还没有的按模板配，一般不写 style。{id:框id, kind?, label?, style?} 改种类、名称或只这一块的样子（label、style 写 null 恢复默认），{id:框id, unwrap:true} 变回正文、内容留在原位。一道题的范围：{merge:[ids]} 把正文中相连的材料（段落、图片、表格、公式）和后面的几道题合成一道题（题组，小题保留原来的题号），用于几道题共用一段材料却被分成了单独的题，如上海卷大题下的情境材料和接着编号的第 7～11 题；{id:题组id, split:true} 拆开小题接着全卷编号的题组：材料留在原处，小题变回单独的题，题号不变。分栏：{columns:{count:2, rule?:{style:"dashed"}}, from, to?} 把正文中从 from 到 to 的段落和题目排成两栏（单栏讲解后接双栏练习），中间的标题留在外面横跨整页，每段各成一块“分栏”，跨页时每页排满、最后一页左右齐平；{id:框id, columns} 只给这一块分栏，columns:null 改回一栏（“分栏”块的内容回到正文）。整份文档分栏用 document_style_update 的 page.columnCount。表格：{id:表格id, tableStyle:{look?, color?, header?}} 单独改这张表格的样子，null 改回全文的样子；{id:表格id, align} 比正文窄的这张表格居左、居中或居右。图片：{pictures:"all", align:"center"} 把单独成行的图片都居左、居中或居右，文字绕排、并排、拖动过位置的和选项、表格里的不变（要以后插入的图片也这样，用 document_style_update 的 pictureAlign）；pictures 写图片 id 的数组时只改这几张。{pictures:[ids], place, align?} 像老师拖动那样摆图，图仍属于原来的题：place 写 line（单独一行）、text（在文字旁绕排）、options（放到选项右边或左边，往下可排到答案和下面几道题旁边）、previous（往上放到上一题旁边）、row（相连几道题的图排成一行）。老师之后能拖动或用图片上的按钮再调，不要写 CSS 来对齐或摆放图片。标题和段落：{id, look:{fontSizePt?, color?, textAlign?, spaceBeforePt?……}} 只改这一段的格式，null 恢复。用途：{id:段落或标题id, role:"subtitle"} 标明副标题、作者日期（byline）、导语（lead）、重点句（key）等用途，供 CSS 按 [data-role] 设计样式，null 清除。找出讲解设为知识：{knowledge:[{start, end?, title?, points?}]} 把这份文档中能单独复用的讲解（${KNOWLEDGE_KINDS}）设为“知识要点”，卷面上加浅底，老师在题库的“知识”中搜到后插进别的讲义再配题；标题和题目留在外面，原来的框和已有的知识块保留。每条从 start 到 end 是正文顶层相连的几块（document_outline 中没有 depth 的标题、段落、框、表格、图片），不含题目，start 是标题、段落或不含题目的框，有标题的从标题开始；${KNOWLEDGE_GROUPING}。不算知识：${KNOWLEDGE_EXCLUDED}。title 写这条知识讲什么（不超过 20 字），${KNOWLEDGE_NAMING}；points 写 1 到 3 个标签，先用这份文档题目已有的标签，其次题库标签树里的（question_tags 的 list），以便和题目的标签对上；都对不上时写 []。${TAG_CHOICE}id 来自 document_outline。已打开的文档实时更新且可撤销。`,
     parameters: Type.Object({
       path: PathParam, expectedRevision: RevisionParam, ...TagOptions,
       edits: Type.Array(Type.Union([
@@ -612,6 +619,14 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             ruled: Type.Optional(Type.Boolean())
           }, strict), Type.Null()], { description: "只改这一张表格的样子，写法同 document_style_update 的 tableStyle（没写的不变）；null 改回全文的样子。改全部表格用 document_style_update" })),
           align: Type.Optional(Type.Union(["left", "center", "right"].map(value => Type.Literal(value)), { description: "只用于表格：比正文窄的这张表格居左、居中或居右。全部表格用 document_style_update 的 tableAlign" })) }, strict),
+        Type.Object({ columns: Type.Union([Type.Object({
+            count: Type.Integer({ minimum: 2, maximum: 4, description: "栏数" }),
+            gapPt: Type.Optional(Type.Number({ minimum: 0, maximum: 144, description: "栏间距，默认 18pt" })),
+            rule: Type.Optional(Type.Union([ColumnRule, Type.Null()]))
+          }, strict), Type.Null()], { description: "分几栏；null 改回一栏" }),
+          id: Type.Optional(Type.String({ minLength: 1, description: "框的 id：只改这一块（如一块知识要点排成两栏）；分栏块写 null 时内容回到正文" })),
+          from: Type.Optional(Type.String({ minLength: 1, description: "正文最外层要分栏的第一块的 id" })),
+          to: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 from 这一块" })) }, strict),
         Type.Object({ knowledge: Type.Array(Type.Object({
           start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的框" }),
           end: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 start 这一块" })),
@@ -626,7 +641,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       if (filter) for (const item of items) if (item.points) item.points = filter.select(item.points, undefined, true);
       const updated = await host.documents.updateContent(candidate, edits as never, expectedRevision ?? filter?.revision, pictureSources(host));
       await filter?.placed();
-      const first = edits.map(edit => "id" in edit ? edit.id : "wrap" in edit ? edit.wrap[0] : "merge" in edit ? edit.merge[0] : "pictures" in edit ? edit.pictures === "all" ? undefined : edit.pictures[0] : "knowledge" in edit ? edit.knowledge[0]?.start : undefined).find(Boolean);
+      const first = edits.map(edit => "id" in edit && edit.id ? edit.id : "from" in edit ? edit.from : "wrap" in edit ? edit.wrap[0] : "merge" in edit ? edit.merge[0] : "pictures" in edit ? edit.pictures === "all" ? undefined : edit.pictures[0] : "knowledge" in edit ? edit.knowledge[0]?.start : undefined).find(Boolean);
       return output(written(host, updated, { replaced: updated.replaced }), { documents: [documentRef(updated.path, first)] });
     }
   }),

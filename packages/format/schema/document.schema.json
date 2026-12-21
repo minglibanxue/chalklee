@@ -534,7 +534,8 @@
             "label": { "type": "string", "maxLength": 120 },
             "kind": { "description": "What kind of block it is (知识要点, 方法), whatever title it prints; absent, its title says.", "$ref": "#/$defs/kindName" },
             "ownStyle": { "description": "Its style is this block's alone; the others of its kind have another.", "const": true },
-            "knowledge": { "$ref": "#/$defs/knowledgeMark" }
+            "knowledge": { "$ref": "#/$defs/knowledgeMark" },
+            "columns": { "$ref": "#/$defs/columns" }
           }
         },
         "content": {
@@ -958,6 +959,26 @@
         "paragraphSpaceAfterPt": { "$ref": "#/$defs/nonNegative" }
       }
     },
+    "columnRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["style"],
+      "properties": {
+        "style": { "enum": ["solid", "dashed", "dotted"] },
+        "widthPt": { "type": "number", "exclusiveMinimum": 0, "maximum": 6 },
+        "color": { "$ref": "#/$defs/color" }
+      }
+    },
+    "columns": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 2, "maximum": 4 },
+        "gapPt": { "type": "number", "minimum": 0, "maximum": 144 },
+        "rule": { "$ref": "#/$defs/columnRule" }
+      }
+    },
     "pageAppearance": {
       "type": "object",
       "additionalProperties": false,
@@ -970,7 +991,8 @@
         "background": { "$ref": "#/$defs/paint" },
         "printBackground": { "type": "boolean" },
         "columnCount": { "type": "integer", "minimum": 1, "maximum": 12 },
-        "columnGapPt": { "type": "number", "minimum": 0 }
+        "columnGapPt": { "type": "number", "minimum": 0 },
+        "columnRule": { "$ref": "#/$defs/columnRule" }
       },
       "allOf": [
         {

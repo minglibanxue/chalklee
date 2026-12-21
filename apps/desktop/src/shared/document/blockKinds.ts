@@ -29,10 +29,11 @@ export function chalkLeeBoxKindWord(attrs: { kind?: unknown; label?: unknown }, 
 }
 
 /**
- * Words that say a block is about the lesson or the paper, not something it teaches: 学习目标, 考纲要求, 说明. Such a
- * block is 正文 with a look of its own and is not knowledge, whatever frame it is in.
+ * Words that say a block is about the lesson or the paper, not something it teaches: 学习目标, 考纲要求, 说明; and 分栏,
+ * a run of the paper set in columns. Such a block is 正文 with a look of its own and is not knowledge, whatever frame it
+ * is in.
  */
-const BODY_KIND = /目标|课标|考纲|要求|重难点|重点难点|重点与难点|考情|学情|说明|导语|引文|导读|寄语/;
+const BODY_KIND = /目标|课标|考纲|要求|重难点|重点难点|重点与难点|考情|学情|说明|导语|引文|导读|寄语|^分栏$/;
 export type ChalkLeeBoxGroup = "body" | "knowledge";
 export const chalkLeeBoxGroup = (word: string): ChalkLeeBoxGroup => BODY_KIND.test(word) ? "body" : "knowledge";
 

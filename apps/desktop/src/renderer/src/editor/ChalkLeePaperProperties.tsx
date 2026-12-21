@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChalkLeePageAppearance } from "@chalklee/format";
+import type { ChalkLeeColumnRule, ChalkLeePageAppearance } from "@chalklee/format";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { CHALKLEE_CUSTOM_PAPER, CHALKLEE_PAPERS, CHALKLEE_PAPER_SIDE_MM, chalkLeeMarginPreset, chalkLeeMarginPresets, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch, type ChalkLeePagePatch } from "./pageSettings";
 import { AppSelect } from "../ui/AppSelect";
@@ -58,6 +58,12 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
     {columns.count > 1 ? <div className="chalklee-property-row" title={`每栏 ${mm(columns.widthPt)} mm`}>
       <span>栏间距</span>
       <PageMillimetreInput ariaLabel="栏间距（毫米）" value={columns.gapPt} max={Math.floor(columns.maxGapPt * 25.4 / 72 * 10) / 10} onChange={value => onChange?.({ columnGapPt: value })} />
+    </div> : null}
+    {columns.count > 1 ? <div className="chalklee-property-row">
+      <span>分隔线</span>
+      <AppSelect className="chalklee-property-select" label="分隔线" menuWidth="fit" menuAlign="end" value={page.columnRule?.style ?? "none"} disabled={!onChange}
+        options={[{ value: "none", label: "无" }, { value: "solid", label: "细线" }, { value: "dashed", label: "虚线" }, { value: "dotted", label: "点线" }]}
+        onChange={value => onChange?.({ columnRule: value === "none" ? undefined : { ...page.columnRule, style: value as ChalkLeeColumnRule["style"] } })} />
     </div> : null}
     <div className="chalklee-margin-settings">
       <div className="chalklee-property-row">

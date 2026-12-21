@@ -55,7 +55,7 @@ export type AgentDesignPatch = {
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
   /** `size` also takes a paper by name that the format keeps by its size: B4, 8开, 大16开. */
-  page?: { size?: ChalkLeePageAppearance["size"] | string } & Partial<Pick<ChalkLeePageAppearance, "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
+  page?: { size?: ChalkLeePageAppearance["size"] | string; columnRule?: ChalkLeePageAppearance["columnRule"] | null } & Partial<Pick<ChalkLeePageAppearance, "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
   /** Document-wide body text appearance (matches “样式 › 正文”), kept in templates and Word export. */
   body?: AgentBodyPatch;
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
@@ -202,7 +202,7 @@ export const AGENT_DESIGN_GUIDE = {
   background: "底纹（如“加个淡淡的底纹”“方格纸背景”）：用 pageDecorations 的 place:\"content\" 画在正文区域、文字下方，铺满正文区域即可，不铺满整张纸；颜色要很淡（如 #000 的 4%–8% 或浅色主题色），线条细，保证文字清楚；完成后提醒老师彩色或深色底纹复印、黑白打印时可能发灰。",
   body: "整篇正文的字体、字号、行距和段后用 body 设置（对应属性栏“样式 › 正文”，会随模板保存并导出到 Word），不要在 CSS :root 里写正文 font-size/line-height/font-family。chineseFont 写中文字体名（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认），latinFont 写英文字体名（Times New Roman、Computer Modern 或本机字体，null 恢复默认），fontSizePt 写磅值（小五 9、五号 10.5、小四 12、四号 14、三号 16），lineHeight 写行距倍数（默认约 1.49），paragraphSpaceAfterPt 写段后磅值。老师要求按近视防控国标（GB 40070-2021）排版时按学段设置：小学 1–2 年级楷体、三号 16pt、行距 1.9 倍（行空 ≥ 5mm）；小学 3–4 年级楷体或宋体、四号 14pt、行距 1.85 倍（行空 ≥ 4mm）；五至九年级及高中宋体、小四 12pt、行距 1.75 倍（行空 ≥ 3mm）；页眉页脚等辅文小学不小于五号 10.5pt、初高中不小于小五 9pt。",
   supported: "标准 CSS 规则、渐变、字体、边框、圆角、间距、网格、--design-* 变量；@media all/screen/print。样式自动限制在当前卷面。每份文档独立保存，不随应用主题改变。有彩色底纹时设置 page.printBackground:true，使预览和打印保留底纹。标题内已有字号标记时用 h1 span { font-size:inherit !important; } 统一标题字号。/* chalklee-headings: id */ 与 /* end chalklee-headings */ 之间是老师在“标题样式”中选的标题外观，重新设计标题时见 guide.headings。题号自动跟随卡片内边距；答案解析的左侧留白不足时标签自动进入文字流，避免叠字。框（给单道题加框也用框）、页眉页脚、标题编号和整体模板分别用 boxStyles／boxStyleRef、headerFooter、headingNumbering、layout 参数设置。装饰：::before、::after 可以用 content 写装饰文字和符号，可以 position:relative/absolute 定位、transform 旋转缩放、overflow 裁切，背景和装饰图案用写在 CSS 里的图片 url(\"data:image/svg+xml,…\")（SVG 用 encodeURIComponent 编码，属性用单引号），如分隔花边、角标、条幅、底纹。",
-  constraints: ":root 只设置颜色、行高及变量，正文字体用 body。纸张尺寸、页边距、分栏使用 page（单位 pt），不使用 CSS @page。正文、题目和公式留在正常流中，装饰不遮挡文字：content 和 float 只用于 ::before、::after、::marker，position 只能 static、relative、absolute，z-index 为 -5 到 3，overflow 只能 visible、hidden、clip；不支持动画、过渡、网址或文件引用、下载字体、CSS 嵌套或反斜杠转义（装饰字符直接写）。字体使用本机字体。分页空隙与编辑控件由应用管理。框的填色标题、页眉页脚不受 CSS 影响，颜色用 boxStyles 的 accentColor 和 headerFooter 的 color。彩色样式在黑白打印下也要层次清楚。",
+  constraints: ":root 只设置颜色、行高及变量，正文字体用 body。纸张尺寸、页边距、整份分栏使用 page（单位 pt），不使用 CSS @page；只让一段正文分栏（单栏讲解后接双栏练习）用 content_update 的 columns，不写 CSS columns，否则分页会错。正文、题目和公式留在正常流中，装饰不遮挡文字：content 和 float 只用于 ::before、::after、::marker，position 只能 static、relative、absolute，z-index 为 -5 到 3，overflow 只能 visible、hidden、clip；不支持动画、过渡、网址或文件引用、下载字体、CSS 嵌套或反斜杠转义（装饰字符直接写）。字体使用本机字体。分页空隙与编辑控件由应用管理。框的填色标题、页眉页脚不受 CSS 影响，颜色用 boxStyles 的 accentColor 和 headerFooter 的 color。彩色样式在黑白打印下也要层次清楚。",
   example: ':root { --design-accent: #1565c0; color: #18253b !important; }\nh1 { color: var(--design-accent); font-size: 24pt !important; border-bottom: 2pt solid var(--design-accent); padding-bottom: 8pt; }\n[data-chalklee-question] { border: 1pt solid #d8e4f5 !important; border-radius: 8pt; padding: 12pt !important; margin-bottom: 14pt !important; background: #f8fbff; }'
 };
 
@@ -296,7 +296,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
   if (patch.paragraphStyles || patch.classes) patchAgentStyles(next, patch);
   if (patch.kinds) setAgentBlockKindStyles(next, patch.kinds, patch.layout ?? patch.template);
   if (patch.page) {
-    const { size, ...settings } = patch.page, { widthPt: _width, heightPt: _height, ...unsized } = next.appearance.page;
+    const { size, columnRule, ...settings } = patch.page, { widthPt: _width, heightPt: _height, ...unsized } = next.appearance.page;
     const paper = size === undefined || size === "custom" ? null : chalkLeePaperNamed(size);
     if (size !== undefined && size !== "custom" && !paper) throw new Error(`没有“${size.slice(0, 20)}”这种纸张：用 A4、A3、B4、B5、8开、16开、大16开、Letter、slide，或 custom 加 widthPt、heightPt。`);
     const stands = paper ? chalkLeePaperSize(paper) : null;
@@ -311,6 +311,9 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
       || m.top + m.bottom > height - 36 || m.left + m.right > width - 36
       || !Number.isInteger(count) || count < 1 || count > 12 || !Number.isFinite(gap) || gap < 0
       || (width - m.left - m.right - (count - 1) * gap) / count < 72) throw new Error("纸张设置无效：请保留足够正文空间，每栏至少 72pt，页边距不超过 360pt。");
+    // The line between the columns; one column has none.
+    if (columnRule) page.columnRule = columnRule;
+    if (columnRule === null || count === 1) delete page.columnRule;
     next.appearance.page = page;
   }
   if (patch.sealLine !== undefined || patch.watermark !== undefined || patch.page && next.appearance.pageDecorations) {

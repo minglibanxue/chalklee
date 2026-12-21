@@ -559,3 +559,16 @@
 .chalklee-number-prefix button:disabled { opacity: .45; cursor: default; }
 .chalklee-number-prefix > p { margin: 6px 6px 2px; color: var(--cm-ui-danger); }
 .chalklee-number-prefix > .chalklee-number-prefix-join { display: block; width: 100%; margin-top: 6px; }
+
+/* 分栏: what it sets the columns of, then the columns and the line between them. */
+.chalklee-columns-popover-title {
+  padding: 4px 10px 6px;
+  color: var(--cm-ui-text-muted);
+  font-size: var(--cm-font-size-small);
+}
+.chalklee-columns-popover-divider {
+  display: block;
+  height: 0.5px;
+  margin: 4px 6px;
+  background: var(--cm-ui-border);
+}

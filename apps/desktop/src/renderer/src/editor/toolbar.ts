@@ -5,6 +5,7 @@ export { localFontFallback, quoteCssFontFamily };
 
 /** Fold from the right so the disclosure absorbs one control at a time. */
 export const CHALKLEE_TOOLBAR_OVERFLOW_ORDER = [
+  "columns",
   "alignment",
   "indent",
   "lineHeight",
@@ -289,7 +290,7 @@ export const CHALKLEE_TOOLBAR_VISUAL_ORDER: ChalkLeeToolbarItemId[] = [
   "italic", "underline", "wavy", "emphasis", "strike", "superscript", "subscript", "fontSettings", "blank",
   "textColor", "highlight", "bulletList", "orderedList",
   "lineHeight", "firstLineIndent", "indentIncrease", "indentDecrease", "indent",
-  "alignLeft", "alignCenter", "alignRight", "alignJustify", "alignment"
+  "alignLeft", "alignCenter", "alignRight", "alignJustify", "alignment", "columns"
 ];
 
 export interface ChalkLeeToolbarGroupSpec {
@@ -312,10 +313,10 @@ export function chalkLeeToolbarGroupsForLevel(level: ChalkLeeToolbarCollapseLeve
     {
       id: "paragraph",
       items: level === 0
-        ? ["lineHeight", "lineIndentDivider", ...CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS, "indentAlignDivider", ...CHALKLEE_TOOLBAR_FLAT_ALIGN_ITEMS]
+        ? ["lineHeight", "lineIndentDivider", ...CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS, "indentAlignDivider", ...CHALKLEE_TOOLBAR_FLAT_ALIGN_ITEMS, "columns"]
         : level === 1
-          ? ["lineHeight", "lineIndentDivider", ...CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS, "indentAlignDivider", "alignment"]
-          : ["lineHeight", "indent", "alignment"],
+          ? ["lineHeight", "lineIndentDivider", ...CHALKLEE_TOOLBAR_FLAT_INDENT_ITEMS, "indentAlignDivider", "alignment", "columns"]
+          : ["lineHeight", "indent", "alignment", "columns"],
       gap: 2
     }
   ];

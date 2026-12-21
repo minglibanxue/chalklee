@@ -1,7 +1,8 @@
-import { chalkLeeCategoryName, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle } from "../document/tableLooks";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
+import { chalkLeeColumnsValue, chalkLeeIsColumnsRun, chalkLeeSetColumnsRuns } from "../document/columnRuns";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { conciseInline, hasConciseMarks } from "../conversion/inlineText";
 import { questionPaperTypeCourse } from "../questionBank/search";
@@ -293,7 +294,8 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { merge: string[] }
   | { id: string; split: true }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null }
-  | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
+  | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> }
+  | { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
 const hasImage = (node: any): boolean => node.type === "image" || (node.content ?? []).some(hasImage);
@@ -316,6 +318,10 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
     if ("wrap" in edit) {
       wrapAgentBox(next, edit);
       replaced++;
+      continue;
+    }
+    if ("columns" in edit) {
+      replaced += setAgentColumns(next, edit);
       continue;
     }
     if ("pictures" in edit) {
@@ -614,6 +620,38 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; kind?:
 }
 
 const agentId = () => `node_${crypto.randomUUID()}`;
+
+/**
+ * 分栏: a box set in columns, or taken out of them, a run of only columns going back to the body; or the top-level
+ * blocks from `from` to `to` set in columns, each run between headings and boxes a block of 分栏.
+ */
+function setAgentColumns(document: ChalkLeeDocument, edit: { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string }) {
+  const columns = chalkLeeColumnsValue(edit.columns);
+  if ((document.appearance.page.columnCount ?? 1) > 1) throw new Error("整份文档已经分栏，其中的内容不再单独分栏；先用 document_style_update 的 page.columnCount:1 改回一栏。");
+  const nodes = document.content.content as any[];
+  if (edit.id !== undefined) {
+    if (edit.from !== undefined || edit.to !== undefined) throw new Error("columns 配 id（一个框）或 from、to（一段正文）其中之一。");
+    const index = nodes.findIndex(node => node.attrs?.id === edit.id);
+    const box = nodes[index];
+    if (box?.type !== "box") throw new Error(`${edit.id} 不是正文最外层的框；正文中的一段用 from、to。`);
+    if (columns) box.attrs.columns = columns;
+    else if (chalkLeeIsColumnsRun(document, box)) nodes.splice(index, 1, ...box.content);
+    else delete box.attrs.columns;
+    return 1;
+  }
+  if (edit.from === undefined) throw new Error("columns 需要 id（一个框）或 from、to（一段正文的第一块和最后一块）。");
+  if (!columns) throw new Error("去掉一块的分栏用 {id, columns:null}。");
+  const index = (id: string) => {
+    const found = nodes.findIndex(node => node.attrs?.id === id);
+    if (found < 0) throw new Error(`${id} 不在正文最外层（可能在框或题组里）；请重新读取文档结构。`);
+    return found;
+  };
+  const first = index(edit.from), last = edit.to === undefined ? first : index(edit.to);
+  if (last < first) throw new Error("from 要在 to 前面。");
+  const runs = chalkLeeSetColumnsRuns(document, first, last, columns, agentId);
+  if (!runs) throw new Error("from 到 to 之间没有能分栏的段落、题目、图片或表格；标题和框不分栏。");
+  return runs;
+}
 
 /** How the paper names a question, as 第 7 题, from the numbers it prints. */
 function agentQuestionLabels(document: ChalkLeeDocument) {

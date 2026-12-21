@@ -36,6 +36,7 @@ const metrics: ChalkLeeToolbarOverflowMetrics = {
     lineHeight: 30,
     indent: 44,
     alignment: 44,
+    columns: 44,
     add: 51
   },
   separatorWidths: {
@@ -56,17 +57,21 @@ describe("ChalkLee toolbar overflow", () => {
 
   it("folds the rightmost control first instead of a whole group", () => {
     const full = chalkLeeToolbarOccupiedWidth([], metrics);
-    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: full - 8 })).toEqual(["alignment"]);
-    const afterAlignment = chalkLeeToolbarOccupiedWidth(["alignment"], metrics);
-    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterAlignment })).toEqual(["alignment"]);
+    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: full - 8 })).toEqual(["columns"]);
+    const afterColumns = chalkLeeToolbarOccupiedWidth(["columns"], metrics);
+    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterColumns })).toEqual(["columns"]);
   });
 
   it("keeps absorbing one control at a time as the surface gets narrower", () => {
-    const afterAlignment = chalkLeeToolbarOccupiedWidth(["alignment"], metrics);
-    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterAlignment - 8 })).toEqual(["alignment", "indent"]);
+    const afterColumns = chalkLeeToolbarOccupiedWidth(["columns"], metrics);
+    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterColumns - 8 })).toEqual(["columns", "alignment"]);
 
-    const afterIndent = chalkLeeToolbarOccupiedWidth(["alignment", "indent"], metrics);
+    const afterAlignment = chalkLeeToolbarOccupiedWidth(["columns", "alignment"], metrics);
+    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterAlignment - 8 })).toEqual(["columns", "alignment", "indent"]);
+
+    const afterIndent = chalkLeeToolbarOccupiedWidth(["columns", "alignment", "indent"], metrics);
     expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: afterIndent - 8 })).toEqual([
+      "columns",
       "alignment",
       "indent",
       "lineHeight"
@@ -81,7 +86,7 @@ describe("ChalkLee toolbar overflow", () => {
 
   it("never clips a fractional-width control at a folding boundary", () => {
     const full = chalkLeeToolbarOccupiedWidth([], metrics);
-    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: full - 0.25 })).toEqual(["alignment"]);
+    expect(chalkLeeToolbarHiddenItems({ ...metrics, availableWidth: full - 0.25 })).toEqual(["columns"]);
   });
 
   it("uses measured group spacing and chooses the smallest fitting prefix throughout resizing", () => {
@@ -147,7 +152,7 @@ describe("ChalkLee toolbar collapse levels", () => {
   it("hands over to the overflow row only at level 3", () => {
     const level3 = chalkLeeToolbarOccupiedWidth([], flatMetrics, 3);
     expect(chalkLeeToolbarCollapseLevel({ ...flatMetrics, availableWidth: level3 - 1 })).toBe(3);
-    expect(chalkLeeToolbarHiddenItems({ ...flatMetrics, availableWidth: level3 - 1 })).toEqual(["alignment"]);
+    expect(chalkLeeToolbarHiddenItems({ ...flatMetrics, availableWidth: level3 - 1 })).toEqual(["columns"]);
   });
 
   it("collapses fully when measurements are unavailable", () => {

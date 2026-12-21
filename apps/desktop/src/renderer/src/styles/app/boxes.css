@@ -453,3 +453,19 @@
   box-shadow: 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .14);
 }
 @media print { .chalklee-sample-hover-box { display: none !important; } }
+
+/* A box in columns on a paper in one column: what it holds runs down one column and on into the next. Its part on a
+   page that goes on to the next is set apart by the page gap, which crosses the columns; its last part is even. */
+.chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] > .chalklee-box-content > [data-node-view-content-react] {
+  column-count: var(--chalklee-box-column-count);
+  column-gap: var(--chalklee-box-column-gap, 18pt);
+  column-rule: var(--chalklee-box-column-rule, none);
+  column-fill: balance;
+}
+.chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] > .chalklee-box-content > [data-node-view-content-react] > .chalklee-page-gap {
+  display: block;
+  column-span: all;
+}
+.chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] :is([data-chalklee-image], [data-chalklee-block-math], [data-chalklee-table] tr, .chalklee-question-object[data-pagination-keep-together="true"]) {
+  break-inside: avoid;
+}

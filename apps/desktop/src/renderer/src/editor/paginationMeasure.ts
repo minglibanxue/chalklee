@@ -1534,7 +1534,70 @@ function collectChalkLeeFlowItems(
     const rect = (question.parentElement?.dataset.frameRoom === "true" ? question.parentElement : question).getBoundingClientRect();
     return [{ from, to: from + node.nodeSize, top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale }];
   });
-  return { items, openings, notes, headings: [...headings, ...closings], frames, questionStarts };
+  // A box in columns breaks between the blocks it holds, each page's part of it set in its own columns: what is
+  // measured inside it, column beside column, gives way to one step for each of its blocks.
+  const columned = chalkLeeColumnBoxFlow(editor, content, scale, contentTop, gapHeightAbove);
+  if (!columned.length) return { items, openings, notes, headings: [...headings, ...closings], frames, questionStarts };
+  const inside = (pos: number) => columned.some(box => pos > box.from && pos < box.to);
+  return {
+    items: [...items.filter(item => !inside(item.pos)), ...columned.flatMap(box => box.items)],
+    openings: openings.filter(opening => !inside(opening.from)),
+    notes: notes.filter(note => !inside(note.from)),
+    headings: [...headings, ...closings].filter(heading => !inside(heading.from)),
+    frames: frames.filter(frame => !inside(frame.pos)),
+    questionStarts: questionStarts.filter(start => !inside(start.from))
+  };
+}
+
+/**
+ * The steps a box in columns takes down the page, one for each block it holds. Set in columns, a run of its blocks
+ * takes about the room of their heights shared among the columns, scaled to the room the whole box takes; a block that
+ * does not break between columns needs its whole height below where it begins. The first starts with the box, so a
+ * page that would begin there takes the box whole.
+ */
+function chalkLeeColumnBoxFlow(
+  editor: Editor, content: HTMLElement, scale: number, contentTop: number, gapHeightAbove: (top: number) => number
+) {
+  const boxes = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-box-columns]"));
+  if (content.matches(".chalklee-box[data-box-columns]")) boxes.unshift(content);
+  const at = (top: number) => (top - contentTop - gapHeightAbove(top)) / scale;
+  return boxes.flatMap(box => {
+    const columns = box.querySelector<HTMLElement>(":scope > .chalklee-box-content > [data-node-view-content-react]");
+    if (!columns || getComputedStyle(columns).columnCount === "auto" || !box.getClientRects().length) return [];
+    const from = chalkLeeNodeStartPosition(editor, box, "box");
+    const node = from == null ? null : editor.state.doc.nodeAt(from);
+    if (from == null || node?.type.name !== "box") return [];
+    const lineHeight = parseFloat(getComputedStyle(columns).lineHeight) || parseFloat(getComputedStyle(columns).fontSize) * 1.5 || 16;
+    const blocks: { pos: number; height: number; whole: boolean }[] = [];
+    let previousMargin = 0;
+    node.forEach((child, offset) => {
+      const pos = from + 1 + offset;
+      const element = editor.view.nodeDOM(pos);
+      if (!(element instanceof HTMLElement) || !element.getClientRects().length) return;
+      const style = getComputedStyle(element.matches(".react-renderer") && element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element);
+      const height = Array.from(element.getClientRects()).reduce((sum, rect) => sum + rect.height, 0);
+      const margin = Math.max(previousMargin, parseFloat(style.marginTop) || 0);
+      previousMargin = parseFloat(style.marginBottom) || 0;
+      // A question kept whole on a page stays whole in its column too; a short paragraph keeps its lines together.
+      const whole = child.type.name === "question" || child.type.name === "questionGroup"
+        ? element.querySelector(":scope > .chalklee-question-object[data-pagination-keep-together='true']") !== null
+        : child.type.name === "paragraph" ? height <= lineHeight * 3.5 : true;
+      blocks.push({ pos, height: (blocks.length ? margin : 0) + height, whole });
+    });
+    if (!blocks.length) return [];
+    const area = columns.getBoundingClientRect();
+    const length = blocks.reduce((sum, block) => sum + block.height, 0);
+    const share = length > 0 ? Math.min(1, area.height / length) : 1;
+    let run = 0;
+    const items: ChalkLeePaginationFlowItem[] = blocks.map((block, index) => {
+      const top = index ? area.top + run * share : box.getBoundingClientRect().top;
+      const start = area.top + run * share;
+      run += block.height;
+      const bottom = block.whole ? start + block.height : start + block.height * share + lineHeight;
+      return { pos: index ? block.pos : from, top: at(top), bottom: at(Math.max(bottom, area.top + run * share)) };
+    });
+    return [{ from, to: from + node.nodeSize, items }];
+  });
 }
 
 function chalkLeeRepeatedTableHeader(
@@ -1609,7 +1672,10 @@ export function syncQuestionPaginationLayout(content: HTMLElement, scale: number
     // With its answer or analysis shown, a question keeps its stem, figure and
     // options together, and the solution may continue on the next page rather
     // than move the whole question and leave the previous page partly blank.
-    const solutions = question.matches(".chalklee-question-object") ? chalkLeeQuestionSolutions(question) : [];
+    // In a box set in columns a short question stays whole in its column, answer and analysis too: columns are
+    // narrow, and a solution at the head of the next column is easily taken for the next question's.
+    const solutions = question.matches(".chalklee-question-object") && !question.closest(".chalklee-box[data-box-columns]")
+      ? chalkLeeQuestionSolutions(question) : [];
     const rect = question.getBoundingClientRect();
     if (solutions.length) {
       const solutionRects = solutions.map(region => region.getBoundingClientRect());

@@ -546,6 +546,34 @@ describe("editable Word export", () => {
     expect(oddFooter.indexOf('w:instr="PAGE"')).toBeGreaterThan(oddFooter.lastIndexOf("<w:tab/>"));
   });
 
+  it("sets a run of the body in columns as a section of its own, going on from the same page", async () => {
+    const document = createEmptyChalkLeeDocument("练习");
+    document.appearance.boxStyles = { ...document.appearance.boxStyles, "box.mine-columns": { name: "分栏", appliesTo: ["分栏"] } };
+    document.content.content = [
+      { type: "heading", attrs: { id: "h", level: 1 }, content: [{ type: "text", text: "一、选择题" }] },
+      { type: "box", attrs: { id: "run", styleRef: "box.mine-columns", kind: "分栏", label: "", columns: { count: 2, rule: { style: "dashed" } } }, content: [question("q1"), question("q2")] },
+      paragraph("after", "二、解答题")
+    ];
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const sections = [...body.matchAll(/<w:sectPr>(.*?)<\/w:sectPr>/g)].map(match => match[1]);
+    expect(sections.map(section => /<w:cols w:num="(\d)"/.exec(section)?.[1])).toEqual(["1", "2", "1"]);
+    expect(sections.map(section => section.includes('<w:type w:val="continuous"/>'))).toEqual([false, true, true]);
+    expect(sections[1]).toContain('w:sep="1"');
+    // The heading before, the questions in their section, the words after in a section across the page again.
+    expect(body.indexOf("一、选择题")).toBeLessThan(body.indexOf("<w:sectPr>"));
+    expect(body.indexOf("选择正确的结果")).toBeLessThan(body.indexOf("<w:sectPr>", body.indexOf("<w:sectPr>") + 1));
+    expect(body.lastIndexOf("<w:sectPr>")).toBeGreaterThan(body.indexOf("二、解答题"));
+    expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("二、解答题");
+
+    // A paper in columns itself draws the line between them, and sets no runs of its own.
+    document.appearance.page = { ...document.appearance.page, columnCount: 2, columnRule: { style: "solid" } };
+    const paper = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect([...paper.matchAll(/<w:sectPr>/g)]).toHaveLength(1);
+    expect(paper).toMatch(/<w:cols w:num="2" w:space="\d+" w:sep="1"\/>/);
+  });
+
   it("draws the lines a style has above and below its words", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = { "box.method": { paddingPt: { top: 24, right: 2, bottom: 10, left: 2 }, frame: { label: "方法", accentColor: "#218358" }, css: "[data-chalklee-box] { border-top: 1.5pt solid #218358; border-bottom: .75pt solid #218358; }" } };
