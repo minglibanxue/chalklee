@@ -818,6 +818,9 @@
 [data-chalklee-options][data-layout="one-column"] .chalklee-option-grid { grid-template-columns: minmax(0, 1fr); }
 [data-chalklee-options][data-layout="two-column"] .chalklee-option-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-chalklee-options][data-layout="four-column"] .chalklee-option-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* In a run set in columns, a row the teacher chose that would wrap takes fewer (optionNodeViews.ts). */
+[data-chalklee-options]:is([data-layout="four-column"], [data-layout="two-column"])[data-auto-columns="2"] .chalklee-option-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-chalklee-options]:is([data-layout="four-column"], [data-layout="two-column"])[data-auto-columns="1"] .chalklee-option-grid { grid-template-columns: minmax(0, 1fr); }
 
 [data-chalklee-option] {
   position: relative;

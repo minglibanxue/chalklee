@@ -72,18 +72,36 @@ function watchChalkLeeFonts() {
   document.fonts.addEventListener("loadingdone", () => liveOptionGroups.forEach(queueChalkLeeOptionColumns));
 }
 
+/**
+ * The most options a group may set to a row as it chooses, or null where it does not choose. A row of four or two the
+ * teacher chose holds, except in a run of the paper set in columns: it was chosen for the whole width, and where its
+ * options would wrap in a column it takes fewer to a row.
+ */
+function mostOptionColumns(group: HTMLElement): number | null {
+  const layout = group.dataset.layout;
+  if (layout === "auto") return 4;
+  if ((layout === "four-column" || layout === "two-column") && group.closest(".chalklee-box[data-box-columns]")) return layout === "four-column" ? 4 : 2;
+  return null;
+}
+
 export function chooseChalkLeeOptionColumns(groups: HTMLElement[], wraps: (option: HTMLElement) => boolean = chalkLeeOptionWraps) {
-  let trying = groups.filter(group => group.isConnected);
+  let trying = groups.filter(group => {
+    if (!group.isConnected) return false;
+    if (mostOptionColumns(group) !== null) return true;
+    delete group.dataset.autoColumns;
+    return false;
+  });
   for (const group of trying) chosenWidths.set(group, group.clientWidth);
-  for (const columns of ["4", "2"]) {
-    for (const group of trying) if (group.dataset.autoColumns !== columns) group.dataset.autoColumns = columns;
-    trying = trying.filter(group => Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]")).some(wraps));
+  for (const columns of [4, 2]) {
+    const now = trying.filter(group => mostOptionColumns(group)! >= columns);
+    for (const group of now) if (group.dataset.autoColumns !== String(columns)) group.dataset.autoColumns = String(columns);
+    trying = trying.filter(group => !now.includes(group) || Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]")).some(wraps));
   }
   for (const group of trying) if (group.dataset.autoColumns !== "1") group.dataset.autoColumns = "1";
   // Beside a picture placed free, how wide a group is depends on where the groups above it ended up: in order, one
   // whose options wrap now takes fewer to a row.
   for (const group of groups) {
-    if (!group.isConnected || group.dataset.autoColumns === "1" || !group.closest("[data-image-flow]")) continue;
+    if (!group.isConnected || !group.dataset.autoColumns || group.dataset.autoColumns === "1" || !group.closest("[data-image-flow]")) continue;
     const options = Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]"));
     if (group.dataset.autoColumns === "4" && options.some(wraps)) group.dataset.autoColumns = "2";
     if (group.dataset.autoColumns === "2" && options.some(wraps)) group.dataset.autoColumns = "1";
@@ -174,13 +192,15 @@ export function chalkLeeOptionGroupNodeView(node: ProseMirrorNode): NodeView {
     watchingWidth = false;
   };
   const syncLayout = () => {
-    if (node.attrs.layout !== "auto") {
+    // A row of four or two the teacher chose takes fewer in a run set in columns, so it watches its width as well.
+    const layout = node.attrs.layout;
+    if (layout !== "auto" && layout !== "four-column" && layout !== "two-column") {
       delete dom.dataset.autoColumns;
       stopMeasuring();
       return;
     }
     if (!watchingWidth) {
-      dom.dataset.autoColumns = "4";
+      if (layout === "auto") dom.dataset.autoColumns = "4";
       watchChalkLeeFonts();
       liveOptionGroups.add(dom);
       observeOptionWidth(dom);

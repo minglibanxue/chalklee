@@ -8,6 +8,7 @@ describe("automatic option columns on a long paper", () => {
     // Short options fit four to a row, medium ones two, long ones only one.
     const group = (length: string) => {
       const element = document.createElement("section");
+      element.dataset.layout = "auto";
       element.innerHTML = `<div data-chalklee-option data-length="${length}"></div>`.repeat(4);
       document.body.append(element);
       return element as unknown as HTMLElement;
@@ -28,5 +29,16 @@ describe("automatic option columns on a long paper", () => {
     // Writes and reads come in runs: a layout is needed only where a read follows a write.
     const layouts = events.filter((event, index) => event === "read" && events[index - 1] === "write").length;
     expect(layouts).toBe(2);
+  });
+
+  it("keeps a row the teacher chose, and in a run set in columns takes fewer to a row where its options would wrap", () => {
+    const { document } = parseHTML(`<html><body><section data-layout="four-column"></section>
+      <div class="chalklee-box" data-box-columns="2"><section data-layout="four-column"></section><section data-layout="two-column"></section><section data-layout="one-column"></section></div></body></html>`);
+    const groups = [...document.querySelectorAll("section")] as unknown as HTMLElement[];
+    for (const group of groups) group.innerHTML = "<div data-chalklee-option></div>".repeat(4);
+    // Every option wraps four to a row; two to a row they fit.
+    const wraps = (option: HTMLElement) => (option.parentElement as HTMLElement).dataset.autoColumns === "4";
+    chooseChalkLeeOptionColumns(groups, wraps);
+    expect(groups.map(group => group.dataset.autoColumns)).toEqual([undefined, "2", "2", undefined]);
   });
 });
