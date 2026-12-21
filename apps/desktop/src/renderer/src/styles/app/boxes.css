@@ -469,3 +469,16 @@
 .chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] :is([data-chalklee-image], [data-chalklee-block-math], [data-chalklee-table] tr, .chalklee-question-object[data-pagination-keep-together="true"]) {
   break-inside: avoid;
 }
+
+/* 文字绕排: a block set beside the text after it, as wide as its words need up to half the column, or as wide as set.
+   The paragraphs after it wrap round it; anything else after it starts below it. */
+.chalklee-editor-content > .node-box[data-box-layout^="wrap-"] { clear: both; width: fit-content; max-width: 50%; }
+.chalklee-editor-content > .node-box[data-box-layout^="wrap-"][data-box-width="true"] { width: var(--chalklee-box-width); max-width: 100%; }
+.chalklee-editor-content > .node-box[data-box-layout="wrap-right"] { float: right; margin-left: 12pt; }
+.chalklee-editor-content > .node-box[data-box-layout="wrap-left"] { float: left; margin-right: 12pt; }
+.chalklee-editor-content > .node-box[data-box-layout^="wrap-"] > .chalklee-box { margin-bottom: 6pt; }
+/* Its top lines up with the first line beside it; only a title on its top edge keeps room above. */
+.chalklee-paper .chalklee-editor-content > .node-box[data-box-layout^="wrap-"] { margin-top: 2pt; }
+.chalklee-paper .chalklee-editor-content > .node-box[data-box-layout^="wrap-"]:has(> [data-untitled="true"]) { padding-top: 0; }
+.chalklee-editor-content > .node-box[data-box-layout^="wrap-"] > .chalklee-box[data-untitled="true"] { margin-top: 0; }
+.chalklee-editor-content > .node-box[data-box-layout^="wrap-"] ~ :not(p, .node-box[data-box-layout^="wrap-"], .chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget, [data-image-flow]) { clear: both; }

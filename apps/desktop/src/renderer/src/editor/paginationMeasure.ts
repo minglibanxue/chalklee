@@ -1523,6 +1523,19 @@ function collectChalkLeeFlowItems(
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     return from != null && node?.type.name === "heading" ? [{ from, to: from + node.nodeSize }] : [];
   });
+  // A block set beside the text after it goes to a page with the lines beside it and the first line below it, as a
+  // heading does with what follows: a page break among them would leave it standing over the foot of the page.
+  const wraps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-box-layout^='wrap-']")).flatMap(box => {
+    if (!box.getClientRects().length) return [];
+    const from = chalkLeeNodeStartPosition(editor, box, "box");
+    const node = from == null ? undefined : editor.state.doc.nodeAt(from);
+    if (from == null || !node) return [];
+    const end = from + node.nodeSize, rect = box.getBoundingClientRect();
+    const bottom = (rect.bottom - contentTop - gapHeightAbove(rect.bottom)) / scale;
+    let to = end;
+    for (const item of items) if (item.pos >= end && item.top < bottom - .5) to = Math.max(to, item.pos + 1);
+    return [{ from, to }];
+  });
   const leadIns = questionLeadIns(editor, content);
   const closings = [...keep, ...chalkLeeClosingKeepWithNext(content), ...titles, ...chalkLeeSharedChoiceLeadIns(content), ...leadIns].flatMap(paragraph => {
     const from = chalkLeeNodeStartPosition(editor, paragraph, paragraph.matches("[data-chalklee-answer-line]") ? "answerLine" : "paragraph");
@@ -1551,13 +1564,13 @@ function collectChalkLeeFlowItems(
   // A box in columns breaks between the blocks it holds, each page's part of it set in its own columns: what is
   // measured inside it, column beside column, gives way to one step for each of its blocks.
   const columned = chalkLeeColumnBoxFlow(editor, content, scale, contentTop, gapHeightAbove);
-  if (!columned.length) return { items, openings, notes, headings: [...headings, ...closings], frames, questionStarts };
+  if (!columned.length) return { items, openings, notes, headings: [...headings, ...closings, ...wraps], frames, questionStarts };
   const inside = (pos: number) => columned.some(box => pos > box.from && pos < box.to);
   return {
     items: [...items.filter(item => !inside(item.pos)), ...columned.flatMap(box => box.items)],
     openings: openings.filter(opening => !inside(opening.from)),
     notes: notes.filter(note => !inside(note.from)),
-    headings: [...headings, ...closings].filter(heading => !inside(heading.from)),
+    headings: [...headings, ...closings, ...wraps].filter(heading => !inside(heading.from)),
     frames: frames.filter(frame => !inside(frame.pos)),
     questionStarts: questionStarts.filter(start => !inside(start.from))
   };

@@ -5,6 +5,7 @@ import type { ChalkLeeQuestionBasketBinding } from "./questionBasket";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "./inspectorContext";
 import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
+import { ChalkLeeBoxWrapButtons } from "./ChalkLeeBoxWrapButtons";
 
 type Box = { top: number; left: number; width: number; height: number };
 type Drawn = { id: string; frames: Box[]; whole: boolean } | null;
@@ -169,7 +170,11 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
   const listed = Boolean(span && !span.unlisted);
   const typeset = span?.kind ? inspector.typesetBox : undefined;
   const held = Boolean(span && basket?.hasKnowledge(span.id));
-  const hasTools = Boolean(typeset || basket || onPair || properties.propertiesAvailable !== false);
+  // A piece that is one block can stand beside the text after it.
+  const bounds = span ? chalkLeeKnowledgeBounds(editor.state.doc, span) : null;
+  const block = bounds ? editor.state.doc.nodeAt(bounds.from) : null;
+  const wrapBox = block?.type.name === "box" && bounds && block.nodeSize === bounds.to - bounds.from && !block.attrs.columns ? String(block.attrs.id) : null;
+  const hasTools = Boolean(typeset || basket || onPair || properties.propertiesAvailable !== false || wrapBox);
   if (!shown) return null;
   return <div className="chalklee-knowledge-layer" aria-hidden={drawn || mark ? undefined : true}>
     {drawn?.frames.map((box, index) => <div key={index} className={`chalklee-knowledge-frame${drawn.whole ? " whole" : ""}${deletePreview ? " is-delete-preview" : ""}`} style={box} />)}
@@ -185,6 +190,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
           {typeset ? <button type="button" title="排版这一种" aria-label="排版这一种"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(piece => { const bounds = chalkLeeKnowledgeBounds(editor.state.doc, piece); if (bounds) typeset(bounds.from); })}><Palette size={15} strokeWidth={1.9} /></button> : null}
+          {wrapBox ? <ChalkLeeBoxWrapButtons editor={editor} boxId={wrapBox} /> : null}
           {basket && listed ? <button type="button" className={held ? "selected" : undefined}
             title={held ? "已在选题篮，点击移出" : "加入选题篮，之后可插入其他文档"}
             aria-label={held ? "移出选题篮" : "加入选题篮"} aria-pressed={held}

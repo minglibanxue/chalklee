@@ -119,6 +119,13 @@ export type ChalkLeeBoxNode = {
      * paper in columns of its own it is ignored.
      */
     columns?: ChalkLeeColumns;
+    /**
+     * Set beside the text after it, on the left or the right, as a short note beside a list: the lines that follow wrap
+     * round it until they pass it. It starts the page it is on whole. Absent: on a line of its own.
+     */
+    layout?: "wrap-left" | "wrap-right";
+    /** Its width beside the text, in points; absent, as wide as its words need, up to half the column. */
+    widthPt?: number;
   };
   content: ChalkLeeBoxContentBlock[];
 };

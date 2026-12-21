@@ -294,7 +294,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> }
   | { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string };
 
@@ -693,7 +693,7 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }) {
   if (edit.align !== undefined) {
     // Where one table narrower than the line stands.
     let table: any;
@@ -741,7 +741,19 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
   const box = nodes[index];
   if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);
   if (edit.unwrap) { nodes.splice(index, 1, ...box.content); return; }
-  if (edit.kind === undefined && edit.label === undefined && edit.style === undefined) throw new Error("请提供框的 kind、label、style 或 unwrap。");
+  if (edit.kind === undefined && edit.label === undefined && edit.style === undefined && edit.beside === undefined && edit.widthPt === undefined) throw new Error("请提供框的 kind、label、style、beside 或 unwrap。");
+  if (edit.beside !== undefined || edit.widthPt !== undefined) {
+    // Beside the text after it: a note next to a list. A block in columns spans the column already.
+    if (box.attrs.columns) throw new Error(`${edit.id} 分了栏，不能放在文字旁边。`);
+    if (edit.beside === null) { delete box.attrs.layout; delete box.attrs.widthPt; }
+    else if (edit.beside) box.attrs.layout = `wrap-${edit.beside}`;
+    if (edit.widthPt !== undefined && edit.beside !== null) {
+      if (!box.attrs.layout) throw new Error(`${edit.id} 没有放在文字旁边，widthPt 和 beside 一起写。`);
+      if (edit.widthPt === null) delete box.attrs.widthPt;
+      else box.attrs.widthPt = Math.round(Math.min(600, Math.max(36, edit.widthPt)));
+    }
+    if (edit.kind === undefined && edit.label === undefined && edit.style === undefined) return;
+  }
   if (edit.kind !== undefined) {
     if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) throw new Error(`${edit.id} 里有题目，不能设为知识或正文的一种。`);
     // Its old kind's title goes with it; one of its own, cleared included, stays.

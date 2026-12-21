@@ -535,7 +535,9 @@
             "kind": { "description": "What kind of block it is (知识要点, 方法), whatever title it prints; absent, its title says.", "$ref": "#/$defs/kindName" },
             "ownStyle": { "description": "Its style is this block's alone; the others of its kind have another.", "const": true },
             "knowledge": { "$ref": "#/$defs/knowledgeMark" },
-            "columns": { "$ref": "#/$defs/columns" }
+            "columns": { "$ref": "#/$defs/columns" },
+            "layout": { "description": "Set beside the text after it, which wraps round it; absent, on a line of its own.", "enum": ["wrap-left", "wrap-right"] },
+            "widthPt": { "description": "Its width beside the text; absent, as wide as its words need, up to half the column.", "type": "number", "minimum": 36, "maximum": 2000 }
           }
         },
         "content": {

@@ -23,6 +23,8 @@ import { chalkLeeKnowledgeDocument } from "../knowledgePieces";
 import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
 import { chalkLeeBoxColumns, chalkLeeBoxColumnsStyle } from "../boxColumns";
+import { chalkLeeBoxWrap } from "../boxWrap";
+import { ChalkLeeBoxWrapButtons } from "../ChalkLeeBoxWrapButtons";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -43,13 +45,15 @@ export const ChalkLeeBoxNode = Node.create({
     ownStyle: { default: null, rendered: false },
     knowledge: knowledgeAttribute,
     columns: { default: null, rendered: false },
+    layout: { default: null, rendered: false },
+    widthPt: { default: null, rendered: false },
     runtimeFrame: { default: null, rendered: false }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-box]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-box": "", "data-node-id": node.attrs.id }, 0],
   // A box without its own space above keeps the 12pt the stylesheet gives it.
   addNodeView: () => ReactNodeViewRenderer(BoxNodeView, {
-    attrs: ({ node }) => chalkLeeFrameWrapperAttrs(node.attrs, "12pt"), stopEvent: chalkLeeBoxStopEvent,
+    attrs: ({ node }) => chalkLeeBoxWrapperAttrs(node.attrs), stopEvent: chalkLeeBoxStopEvent,
     // The number a box prints comes with the paper's count, which changes with what is before it, not with the box.
     update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
       const before = chalkLeeBoxNumberOf(oldDecorations as never), after = chalkLeeBoxNumberOf(newDecorations as never);
@@ -58,6 +62,21 @@ export const ChalkLeeBoxNode = Node.create({
     }
   })
 });
+
+/**
+ * The box's outer element: room for its title, and set beside the text after it (`layout`), the side and width. The
+ * node view only ever sets these, never removes one, so each is always written, empty when the box has none.
+ */
+function chalkLeeBoxWrapperAttrs(attrs: Record<string, unknown>): Record<string, string> {
+  const wrapper = chalkLeeFrameWrapperAttrs(attrs, "12pt");
+  const wrap = chalkLeeBoxWrap(attrs);
+  return {
+    ...wrapper,
+    "data-box-layout": wrap?.layout ?? "",
+    "data-box-width": wrap?.widthPt ? "true" : "",
+    style: [wrapper.style, wrap?.widthPt ? `--chalklee-box-width: ${wrap.widthPt}pt` : ""].filter(Boolean).join("; ")
+  };
+}
 
 const BOX_EDITOR_EVENTS = /^(key|beforeinput$|input$|textInput$|composition|paste$|copy$|cut$)/;
 
@@ -154,6 +173,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const knowledge = !isTemplate && typeof node.attrs.kind === "string" && chalkLeeIsKnowledgeBlock(editor.state.doc, node);
   const showStyleButton = isTemplate ? properties.propertiesAvailable !== false : Boolean(inspector.typesetBox);
   const columns = chalkLeeBoxColumns(node.attrs.columns);
+  const wrap = columns ? null : chalkLeeBoxWrap(node.attrs);
   return (
     <NodeViewWrapper
       as="section"
@@ -166,6 +186,9 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       data-frame-design={frame.design}
       data-untitled={untitled ? "true" : undefined}
       data-box-columns={columns?.count}
+      data-box-layout={wrap?.layout}
+      // Set beside the text, the block moves to a page whole, with the lines beside it.
+      data-pagination-keep-together={wrap ? "true" : undefined}
       style={{ ...(untitled ? chalkLeeUntitledFrameStyle(previewed?.runtimeStyle ?? node.attrs.runtimeStyle) : previewed?.runtimeStyle ?? node.attrs.runtimeStyle), ...chalkLeeFrameLabelWidthStyle(labelWidth), ...chalkLeeBoxColumnsStyle(columns) }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         // A click on the frame or padding, outside the text and the title, selects the whole box. The editor
@@ -207,6 +230,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
               <Palette size={15} strokeWidth={1.9} /></button> : null}
           {!isTemplate ? <>
             {showStyleButton ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
+            {columns ? null : <><ChalkLeeBoxWrapButtons editor={editor} boxId={id} /><i className="chalklee-question-bar-divider" aria-hidden="true" /></>}
             <button type="button" className="chalklee-box-bar-delete" title="删除这一块和其中的内容（可撤销）" aria-label={`删除${kindName}`}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setDeletePreview(true)}
