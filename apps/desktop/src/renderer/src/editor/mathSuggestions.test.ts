@@ -5,7 +5,7 @@ const labels = (letters: string) => chalkLeeMathSuggestions(letters).map(({ item
 
 describe("names typed in a formula", () => {
   it("lists what pinyin or a LaTeX name spells whole first, then what it begins", () => {
-    expect(labels("pingxing")).toEqual(["*平行"]);
+    expect(labels("pingxing")).toEqual(["*平行", "平行四边形"]);
     expect(labels("pi")[0]).toBe("*圆周率");
     expect(labels("ping")).toContain("平行");
     expect(labels("sqrt")).toEqual(["*根号"]);
@@ -29,7 +29,10 @@ describe("names typed in a formula", () => {
   });
 
   it("tells how a button's symbol or structure is typed", () => {
-    expect(["\\frac{#0}{#?}", "#0^{#?}", "\\le", "\\times", "\\sqrt{#0}", "\\angle", "^{\\circ}", "\\overrightarrow{#0}", "\\int_{#?}^{#?}"].map(chalkLeeMathTypingHint))
+    expect(["\\frac{#0}{#?}", "#0^{#?}", "\\le", "\\times", "\\sqrt{#0}", "\\angle", "^{\\circ}", "\\overrightarrow{#0}", "\\int_{#?}^{#?}"].map(latex => chalkLeeMathTypingHint(latex)))
       .toEqual(["/", "^", "<=", "*", "sqrt", "jiao", "du", "xiangliang", "jifen"]);
+    // Two names for one mark: each button tells its own.
+    expect(chalkLeeMathTypingHint("\\uparrow", "气体")).toBe("qiti");
+    expect(chalkLeeMathTypingHint("\\uparrow", "向上")).toBe("xiangshang");
   });
 });

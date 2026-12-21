@@ -45,7 +45,7 @@ export const CHALKLEE_MATH_SUGGESTIONS: readonly ChalkLeeMathSuggestion[] = [
   { label: "属于", keys: ["shuyu"], latex: "\\in" },
   { label: "不属于", keys: ["bushuyu", "notin"], latex: "\\notin" },
   { label: "包含于", keys: ["baohanyu", "ziji", "subseteq"], latex: "\\subseteq" },
-  { label: "真包含于", keys: ["zhenziji", "subsetneqq"], latex: "\\subsetneqq" },
+  { label: "真包含于", keys: ["zhenbaohanyu", "zhenziji", "subsetneqq"], latex: "\\subsetneqq" },
   { label: "交集", keys: ["jiaoji", "cap"], latex: "\\cap" },
   { label: "并集", keys: ["bingji", "cup"], latex: "\\cup" },
   { label: "空集", keys: ["kongji", "empty"], latex: "\\varnothing" },
@@ -72,6 +72,47 @@ export const CHALKLEE_MATH_SUGGESTIONS: readonly ChalkLeeMathSuggestion[] = [
   { label: "整数集", keys: ["zhengshu"], latex: "\\mathbf{Z}" },
   { label: "有理数集", keys: ["youlishu"], latex: "\\mathbf{Q}" },
   { label: "文字", keys: ["wenzi", "text"], latex: "\\text{#?}", preview: "\\text{文字}" },
+  { label: "分段函数", keys: ["fenduanhanshu", "piecewise"], latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
+  { label: "矩阵", keys: ["juzhen", "matrix"], latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
+  { label: "行列式", keys: ["hanglieshi", "vmatrix"], latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" },
+  { label: "小于等于", keys: ["xiaoyudengyu", "leq"], latex: "\\le" },
+  { label: "大于等于", keys: ["dayudengyu", "geq"], latex: "\\ge" },
+  { label: "小于等于（斜）", keys: ["xiaoyudengyu", "leqslant"], latex: "\\leqslant" },
+  { label: "大于等于（斜）", keys: ["dayudengyu", "geqslant"], latex: "\\geqslant" },
+  { label: "远小于", keys: ["yuanxiaoyu"], latex: "\\ll" },
+  { label: "远大于", keys: ["yuandayu"], latex: "\\gg" },
+  { label: "正比于", keys: ["zhengbi", "propto"], latex: "\\propto" },
+  { label: "波浪号", keys: ["bolanghao"], latex: "\\sim" },
+  { label: "偏导", keys: ["piandao", "partial"], latex: "\\partial" },
+  { label: "连乘号", keys: ["lianche", "prod"], latex: "\\prod" },
+  { label: "直角三角形", keys: ["zhijiaosanjiaoxing"], latex: "\\mathrm{Rt}\\triangle" },
+  { label: "正方形", keys: ["zhengfangxing", "square"], latex: "\\square" },
+  { label: "平行四边形", keys: ["pingxingsibianxing"], latex: "▱" },
+  { label: "包含", keys: ["baohan", "supseteq"], latex: "\\supseteq" },
+  { label: "真包含", keys: ["zhenbaohan", "supsetneqq"], latex: "\\supsetneqq" },
+  { label: "正整数集", keys: ["zhengzhengshu"], latex: "\\mathbf{N}^{*}" },
+  { label: "复数集", keys: ["fushu"], latex: "\\mathbf{C}" },
+  { label: "任意", keys: ["renyi", "forall"], latex: "\\forall" },
+  { label: "存在", keys: ["cunzai", "exists"], latex: "\\exists" },
+  { label: "逻辑且", keys: ["luojiqie", "land"], latex: "\\land" },
+  { label: "逻辑或", keys: ["luojihuo", "lor"], latex: "\\lor" },
+  { label: "逻辑非", keys: ["luojifei", "neg"], latex: "\\neg" },
+  { label: "向左", keys: ["xiangzuo"], latex: "\\leftarrow" },
+  { label: "左右", keys: ["zuoyoujiantou"], latex: "\\leftrightarrow" },
+  { label: "长箭头", keys: ["changjiantou"], latex: "\\longrightarrow" },
+  { label: "被推出", keys: ["beituichu"], latex: "\\Leftarrow" },
+  { label: "向上", keys: ["xiangshang"], latex: "\\uparrow" },
+  { label: "向下", keys: ["xiangxia"], latex: "\\downarrow" },
+  { label: "气体", keys: ["qiti"], latex: "\\uparrow" },
+  { label: "沉淀", keys: ["chendian"], latex: "\\downarrow" },
+  { label: "右上", keys: ["youshang"], latex: "\\nearrow" },
+  { label: "右下", keys: ["youxia"], latex: "\\searrow" },
+  { label: "可逆", keys: ["keni"], latex: "\\rightleftharpoons" },
+  { label: "条件箭头", keys: ["tiaojianjiantou", "xrightarrow"], latex: "\\xrightarrow{#?}", preview: "\\xrightarrow{\\text{点燃}}" },
+  { label: "上下条件", keys: ["shangxiatiaojian"], latex: "\\xrightarrow[#?]{#?}", preview: "\\xrightarrow[\\triangle]{\\text{催化剂}}" },
+  { label: "等号上条件", keys: ["denghaotiaojian"], latex: "\\overset{#?}{=}", preview: "\\overset{\\text{高温}}{=}" },
+  { label: "摄氏度", keys: ["sheshidu"], latex: "^{\\circ}\\mathrm{C}" },
+  { label: "正体文字", keys: ["zhengti", "mathrm"], latex: "\\mathrm{#?}", preview: "\\mathrm{kg}" },
   word("当", "dang"), word("时", "shi"), word("且", "qie"), word("或", "huo"), word("即", "ji"), word("则", "ze"),
   word("解得", "jiede"), word("其中", "qizhong")
 ];
@@ -116,12 +157,13 @@ const STRUCTURE_KEYS: Record<string, string> = { "\\frac": "/", "#0^": "^", "#0_
  * How to type what a button writes without the button, for its tooltip: the letters that turn into it as they are
  * typed, or else the pinyin that finds it by name.
  */
-export function chalkLeeMathTypingHint(latex: string): string | null {
+export function chalkLeeMathTypingHint(latex: string, label?: string): string | null {
   const structure = Object.entries(STRUCTURE_KEYS).find(([start]) => latex.startsWith(start));
   if (structure) return structure[1];
   const bare = (value: string) => value.replace(/\{#[0?@]\}|#[0?@]/g, "").replace(/\{\}/g, "");
   const typed = Object.entries(CHALKLEE_MATH_INLINE_SHORTCUTS).find(([, value]) => bare(value) === bare(latex));
   if (typed) return typed[0];
-  const named = CHALKLEE_MATH_SUGGESTIONS.find(item => bare(item.latex) === bare(latex));
+  const same = CHALKLEE_MATH_SUGGESTIONS.filter(item => bare(item.latex) === bare(latex));
+  const named = same.find(item => item.label === label) ?? same[0];
   return named?.keys[0] ?? null;
 }

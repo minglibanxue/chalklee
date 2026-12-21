@@ -5,7 +5,7 @@
 .app-shell .tree-row-star:hover { color: var(--cm-ui-muted); background: var(--cm-theme-hover-bg); }
 .assistant-attach:not([aria-disabled]):hover { background: var(--cm-theme-hover-bg); }
 :root,
-.chalklee-math-editor math-field,
+.chalklee-block-math-editing math-field,
 .chalklee-inline-math-editing math-field {
   --keycap-background-hover: var(--cm-theme-hover-bg);
   --keycap-primary-background-hover: var(--cm-theme-hover-bg);

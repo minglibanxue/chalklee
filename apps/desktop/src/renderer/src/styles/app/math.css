@@ -47,130 +47,10 @@
 
 .chalklee-math-node.selected.is-delete-preview { outline-color: var(--cm-ui-danger-border); }
 
-.chalklee-math-editor {
-  display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
-  width: min(480px, calc(100vw - 24px)); box-sizing: border-box;
-  padding: 16px; overflow: auto; overscroll-behavior: contain;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
-  border: 1px solid var(--cm-ui-divider); border-radius: 12px;
-  box-shadow: 0 14px 44px rgb(var(--cm-theme-shadow-rgb) / .18), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .06);
-  font: 400 var(--cm-font-size-small)/1.5 var(--cm-ui-font);
-  text-align: left; white-space: normal;
-}
-.chalklee-math-editor:popover-open { display: flex; flex-direction: column; gap: 12px; }
-.chalklee-math-editor::backdrop { background: transparent; pointer-events: none; }
-.chalklee-math-editor button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  box-sizing: border-box; padding: 0; color: var(--cm-ui-fg);
-  border: 1px solid transparent; border-radius: 6px; background: transparent;
-  font: inherit; cursor: pointer;
-}
-.chalklee-math-editor button:hover:not(:disabled) {
-  color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg);
-}
-.chalklee-math-editor button:focus-visible {
-  outline: 2px solid var(--cm-theme-accent-ink); outline-offset: 2px;
-}
-.chalklee-math-editor button:disabled { opacity: .4; cursor: default; }
-.chalklee-math-editor-header { display: flex; align-items: center; gap: 9px; }
-.chalklee-math-editor-header strong { color: var(--cm-ui-fg); font-size: var(--cm-font-size-body); font-weight: 600; }
-.chalklee-math-kind { padding: 2px 7px; border-radius: 4px; color: var(--cm-ui-muted); background: var(--cm-ui-surface); font-size: var(--cm-font-size-small); }
-.chalklee-math-editor .chalklee-math-close { width: 26px; height: 26px; margin-left: auto; color: var(--cm-ui-muted); }
-.chalklee-math-structures { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
-.chalklee-math-structures > button { flex-direction: column; height: 62px; gap: 5px; border-color: var(--cm-ui-divider); }
-.chalklee-math-structures > button > span:first-child { display: flex; align-items: center; justify-content: center; height: 28px; font-size: 18px; }
-.chalklee-math-structures > button > span:last-child { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-math-structures > button:last-child > span:first-child { font-size: var(--cm-font-size-body); }
-.chalklee-math-structures > button:hover { border-color: var(--cm-ui-border-strong); }
-.chalklee-math-symbols { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 3px; }
-.chalklee-math-symbols > button { height: 30px; font: 19px/1 "Times New Roman", serif; }
-.chalklee-math-symbols .chalklee-math-more-symbols { color: var(--cm-ui-muted); font: inherit; }
-.chalklee-math-more-symbols[aria-expanded="true"] svg { transform: rotate(180deg); }
-.chalklee-math-editor math-field {
-  display: block; flex: none; width: 100%; min-height: 90px; max-height: 180px;
-  box-sizing: border-box; padding: 16px 12px; overflow: auto;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface);
-  border: 1px solid var(--cm-ui-divider); border-radius: 8px;
-  font-size: 24px; outline: none;
-  --caret-color: var(--cm-theme-accent-ink);
-  --selection-background-color: var(--cm-theme-selection-surface);
-  --selection-color: var(--cm-ui-fg);
-  --contains-highlight-background-color: var(--cm-theme-hover-bg);
-  --placeholder-color: var(--cm-ui-subtle);
-  --smart-fence-color: var(--cm-theme-accent-ink);
-}
-.chalklee-math-editor math-field::part(virtual-keyboard-toggle),
-.chalklee-math-editor math-field::part(menu-toggle) { display: none; }
-.chalklee-math-editor math-field:focus-within {
-  border-color: rgb(var(--cm-theme-accent-rgb) / .65);
-  box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .1);
-}
-.chalklee-math-input-hint { margin-top: -4px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-math-editor .chalklee-math-source-toggle { justify-content: flex-start; align-self: flex-start; gap: 6px; min-height: 24px; color: var(--cm-ui-muted); }
-.chalklee-math-source-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
-.chalklee-math-latex-source { display: block; margin-top: -5px; }
-.chalklee-math-latex-source textarea {
-  display: block; width: 100%; min-height: 70px; max-height: 180px;
-  box-sizing: border-box; resize: vertical; padding: 9px 10px;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface);
-  border: 1px solid var(--cm-ui-divider); border-radius: 6px;
-  font: var(--cm-font-size-small)/1.6 ui-monospace, "SFMono-Regular", Menlo, monospace; outline: none;
-}
-.chalklee-math-latex-source textarea:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); box-shadow: 0 0 0 2px rgb(var(--cm-theme-accent-rgb) / .08); }
-.chalklee-math-editor-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--cm-ui-divider); }
-.chalklee-math-editor-actions > span { margin-right: auto; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-math-editor-actions button { height: 32px; padding: 0 12px; }
-.chalklee-math-editor-actions button.primary { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); }
-.chalklee-math-editor-actions button.primary:hover:not(:disabled) { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
 /* An inline formula written in the line: the field takes the formula's place at the paper's size; what it replaces is hidden meanwhile. */
 .chalklee-math-being-edited, .chalklee-math-being-replaced { display: none; }
 .chalklee-inline-math-editing { display: inline-block; vertical-align: baseline; text-indent: 0; white-space: normal; }
-.chalklee-inline-math-editing math-field {
-  display: inline-block; min-width: 1.6em; padding: 0 2px; vertical-align: baseline;
-  color: inherit; background: rgb(var(--cm-theme-accent-rgb) / .06);
-  border: 0; border-radius: 3px; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 1px;
-  font-size: inherit;
-  --caret-color: var(--cm-theme-accent-ink);
-  --selection-background-color: var(--cm-theme-selection-surface);
-  --selection-color: currentColor;
-  --contains-highlight-background-color: rgb(var(--cm-theme-accent-rgb) / .1);
-  --placeholder-color: var(--cm-ui-subtle);
-  --smart-fence-color: currentColor;
-}
-.chalklee-inline-math-editing math-field::part(container) { padding: 0; }
-.chalklee-inline-math-editing math-field::part(content) { padding: .08em 1px; }
-.chalklee-inline-math-editing math-field::part(virtual-keyboard-toggle),
-.chalklee-inline-math-editing math-field::part(menu-toggle) { display: none; }
-.chalklee-inline-math-bar {
-  display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
-  max-width: min(600px, calc(100vw - 16px)); box-sizing: border-box; padding: 3px;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
-  border: .5px solid var(--cm-ui-border); border-radius: 8px;
-  box-shadow: var(--cm-ui-float-shadow);
-  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
-}
-.chalklee-inline-math-bar:popover-open { display: flex; flex-direction: column; gap: 4px; }
-.chalklee-inline-math-bar::backdrop { background: transparent; pointer-events: none; }
-.chalklee-inline-math-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; }
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) button {
-  display: inline-grid; place-items: center; min-width: 26px; height: 26px; box-sizing: border-box; padding: 0 3px;
-  color: var(--cm-ui-fg); border: 0; border-radius: 5px; background: transparent;
-  font: 16px/1 "Times New Roman", serif; cursor: pointer;
-}
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) button:focus-visible { outline: 2px solid var(--cm-theme-accent-ink); outline-offset: 1px; }
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) .chalklee-inline-math-structure { min-width: 30px; overflow: hidden; font-size: 13px; }
-/* The equation system's two rows fit the bar's height. */
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) .chalklee-inline-math-structure[aria-label="插入方程组"] { font-size: 8px; }
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) :is(.chalklee-inline-math-more, .chalklee-inline-math-source-toggle) { color: var(--cm-ui-muted); }
-.chalklee-inline-math-more[aria-expanded="true"] svg { transform: rotate(180deg); }
-:is(.chalklee-inline-math-bar, .chalklee-math-toolbar) :is(.chalklee-inline-math-source-toggle[aria-pressed="true"], .chalklee-inline-math-more[aria-expanded="true"]) { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.chalklee-inline-math-bar-divider { flex: none; width: .5px; height: 16px; margin: 0 3px; background: var(--cm-ui-divider); }
-.chalklee-inline-math-source {
-  display: block; width: 100%; min-width: 300px; box-sizing: border-box; resize: vertical; padding: 6px 8px;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface); border: .5px solid var(--cm-ui-border); border-radius: 5px;
-  font: var(--cm-font-size-small)/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; outline: none;
-}
-.chalklee-inline-math-source:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); }
+.chalklee-inline-math-editing math-field { display: inline-block; min-width: 1.6em; vertical-align: baseline; }
 /* What the letters typed in a formula may name, listed under the caret. */
 .chalklee-math-suggestions {
   display: none; position: fixed; inset: auto; z-index: 101; margin: 0;
@@ -187,46 +67,143 @@
 .chalklee-math-suggestion-glyph { display: inline-grid; place-items: center; min-width: 30px; max-height: 28px; overflow: hidden; font: 15px/1 "Times New Roman", serif; }
 .chalklee-math-suggestion kbd { margin-left: auto; padding-left: 12px; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); }
 @media print { .chalklee-math-suggestions { display: none !important; } }
-/* Formulas kept at hand. */
-.chalklee-math-favorites { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 30px; }
-.chalklee-math-favorites-title { padding: 0 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-math-favorite { position: relative; display: inline-flex; }
-.chalklee-math-favorites button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px; padding: 0 6px;
-  border: 0; border-radius: 5px; color: var(--cm-ui-fg); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+/* A formula standing on its own line, written there: the field takes its place, aligned as it is. */
+.chalklee-block-math-editing { display: block; margin: 9px 0; padding: 2px 0; text-indent: 0; white-space: normal; }
+.chalklee-block-math-editing math-field { display: inline-block; min-width: 3em; max-width: 100%; vertical-align: top; }
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field {
+  padding: 0 2px;
+  color: inherit; background: rgb(var(--cm-theme-accent-rgb) / .06);
+  border: 0; border-radius: 3px; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 1px;
+  font-size: inherit;
+  --caret-color: var(--cm-theme-accent-ink);
+  --selection-background-color: var(--cm-theme-selection-surface);
+  --selection-color: currentColor;
+  --contains-highlight-background-color: rgb(var(--cm-theme-accent-rgb) / .1);
+  --placeholder-color: var(--cm-ui-subtle);
+  --smart-fence-color: currentColor;
 }
-.chalklee-math-favorite > button:first-child { max-width: 180px; overflow: hidden; font: 14px/1 "Times New Roman", serif; }
-.chalklee-math-favorites .chalklee-math-favorite-remove {
-  position: absolute; top: -4px; right: -4px; width: 16px; height: 16px; min-width: 0; padding: 0;
-  border-radius: 50%; color: var(--cm-ui-muted); background: var(--cm-ui-surface-raised); box-shadow: 0 0 0 .5px var(--cm-ui-border);
-  visibility: hidden;
-}
-.chalklee-math-favorite:hover .chalklee-math-favorite-remove, .chalklee-math-favorite:focus-within .chalklee-math-favorite-remove { visibility: visible; }
-.chalklee-math-favorites .chalklee-math-favorite-keep { color: var(--cm-ui-muted); }
-.chalklee-math-favorites .chalklee-math-favorite-keep:disabled { opacity: .45; cursor: default; }
-.chalklee-math-editor .chalklee-math-favorites { padding: 0 12px 6px; }
-/* A formula written in the line shows its tools in the editor's toolbar, over the text tools it has no use for. */
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(container) { padding: 0; }
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(content) { padding: .08em 1px; }
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(virtual-keyboard-toggle),
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(menu-toggle) { display: none; }
+
+/* The formula tools: in the editor's toolbar over the tools a formula has no use for, from its undo to its end. */
 .chalklee-toolbar-math-slot { display: contents; }
 .chalklee-math-toolbar {
   position: absolute; top: 0; z-index: 2;
-  height: calc(var(--cm-document-toolbar-height) - 1px); box-sizing: border-box; padding: 0 2px;
-  display: flex; align-items: center; gap: 1px; min-width: 0;
-  color: var(--cm-ui-fg); background: var(--cm-ui-surface-bright);
+  height: calc(var(--cm-document-toolbar-height) - 1px); box-sizing: border-box;
+  display: flex; align-items: center; min-width: 0;
+  background: var(--cm-ui-surface-bright);
+}
+/* Floating above the formula where there is no toolbar. */
+.chalklee-inline-math-bar {
+  display: none; position: fixed; inset: auto; z-index: 100; margin: 0;
+  width: min(560px, calc(100vw - 16px)); box-sizing: border-box; padding: 3px;
+  background: var(--cm-ui-surface-raised); border: .5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: var(--cm-ui-float-shadow);
+}
+.chalklee-inline-math-bar:popover-open { display: flex; }
+.chalklee-inline-math-bar::backdrop { background: transparent; pointer-events: none; }
+
+.chalklee-formula-tools {
+  display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 0; height: 100%;
+  color: var(--cm-ui-fg); font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+}
+.chalklee-formula-tools > .chalklee-toolbar-separator { flex: none; width: .5px; height: 16px; margin: 0 5px; background: var(--cm-ui-divider); }
+.chalklee-formula-tools button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  height: 30px; min-width: 30px; box-sizing: border-box; padding: 0 4px;
+  color: var(--cm-ui-muted); border: 0; border-radius: 7px; background: transparent;
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.chalklee-inline-math-bar .chalklee-formula-tools button { height: 28px; min-width: 28px; border-radius: 7px; }
+.chalklee-formula-tools button:hover:not(:disabled) { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
+.chalklee-formula-tools button:disabled { opacity: .38; cursor: default; }
+.chalklee-formula-tools button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .48); outline-offset: -1px; }
+.chalklee-formula-tools button:focus:not(:focus-visible) { outline: none; }
+.chalklee-formula-tools button.active { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-formula-tools button > svg { flex: none; stroke-width: 1.75; }
+/* A formula's stretching marks, as a vector's arrow, are as wide as what they cover. */
+.chalklee-formula-tools .chalklee-formula-tool-glyph svg { flex: 0 1 auto; }
+/* Formulas on the buttons read as they will on the paper. */
+.chalklee-formula-tools .chalklee-formula-tool { color: var(--cm-ui-fg); }
+.chalklee-formula-tool-glyph {
+  display: inline-flex; align-items: center; justify-content: center; max-width: 100%;
+  font: 400 16px/1 "Times New Roman", "STIX Two Math", serif; white-space: nowrap; pointer-events: none;
+}
+.chalklee-formula-tools-structures { display: flex; align-items: center; gap: 2px; flex: none; }
+.chalklee-formula-tools-structures .chalklee-formula-tool { min-width: 34px; }
+.chalklee-formula-tools-structures .chalklee-formula-tool-glyph { max-height: 26px; font-size: 15px; }
+/* As many symbols as fit, then “更多”; the rest of the toolbar keeps LaTeX and 完成 at its end. */
+.chalklee-formula-tools-symbols { display: flex; align-items: center; gap: 2px; flex: 1 1 auto; min-width: 64px; overflow: hidden; }
+.chalklee-formula-tools-symbols .chalklee-formula-tool { width: 30px; padding: 0; }
+.chalklee-formula-tools-symbols .chalklee-formula-tool-glyph { max-height: 26px; }
+.chalklee-formula-tools .chalklee-formula-tools-more { padding: 0 6px 0 8px; gap: 2px; }
+.chalklee-formula-tools-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.chalklee-formula-tools .chalklee-formula-tools-source { padding: 0 8px; }
+.chalklee-formula-tools .chalklee-formula-tools-done {
+  margin-left: 4px; padding: 0 10px 0 8px;
+  color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong);
+}
+.chalklee-formula-tools .chalklee-formula-tools-done:hover:not(:disabled) { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-deep); }
+
+/* What opens under the tools: all of them by kind, or the LaTeX source. */
+.chalklee-formula-tools-popover {
+  display: none; position: fixed; inset: auto; z-index: 101; margin: 0; box-sizing: border-box; overflow: hidden;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface-raised);
+  border: .5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: var(--cm-ui-float-shadow);
   font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
 }
-.chalklee-math-toolbar > .chalklee-toolbar-separator { flex: none; }
-/* What does not fit the toolbar wraps out of sight; the list below has it all. */
-.chalklee-math-toolbar-items { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 1px; flex: 0 1 auto; min-width: 30px; height: 26px; overflow: hidden; }
-.chalklee-math-toolbar-items > .chalklee-toolbar-separator { flex: none; align-self: center; }
-/* Under the buttons that open it, at the toolbar's right. */
-.chalklee-math-toolbar-panel {
-  position: absolute; top: calc(100% + 4px); right: 0; z-index: 1;
-  width: min(600px, var(--chalklee-math-panel-room, 600px)); box-sizing: border-box; padding: 3px;
-  display: flex; flex-direction: column; gap: 4px;
-  background: var(--cm-ui-surface-raised); border: .5px solid var(--cm-ui-border); border-radius: 8px; box-shadow: var(--cm-ui-float-shadow);
+.chalklee-formula-tools-popover:popover-open { display: flex; }
+.chalklee-formula-tools-popover::backdrop { background: transparent; pointer-events: none; }
+.chalklee-formula-tools-source-panel { width: 420px; padding: 6px; }
+.chalklee-math-source {
+  display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 6px 8px;
+  color: var(--cm-ui-fg); background: var(--cm-ui-surface); border: .5px solid var(--cm-ui-border); border-radius: 5px;
+  font: var(--cm-font-size-small)/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; outline: none;
 }
+.chalklee-math-source:focus { border-color: rgb(var(--cm-theme-accent-rgb) / .65); }
+
+.chalklee-formula-panel { width: 560px; height: min(400px, calc(100vh - 120px)); }
+.chalklee-formula-panel-kinds {
+  display: flex; flex-direction: column; gap: 2px; flex: none; width: 96px; box-sizing: border-box; padding: 6px; overflow: auto;
+  border-right: .5px solid var(--cm-ui-divider);
+}
+.chalklee-formula-tools .chalklee-formula-panel-kinds button { justify-content: flex-start; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--cm-ui-text); font-weight: 400; }
+.chalklee-formula-tools .chalklee-formula-panel-kinds button.active { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); font-weight: 500; }
+.chalklee-formula-panel-main { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.chalklee-formula-panel-body { flex: 1 1 auto; min-height: 0; padding: 6px 8px 8px; overflow: auto; overscroll-behavior: contain; }
+.chalklee-formula-panel-status {
+  display: flex; align-items: center; gap: 12px; flex: none; height: 32px; box-sizing: border-box; margin: 0; padding: 0 12px;
+  border-top: .5px solid var(--cm-ui-divider); color: var(--cm-ui-text); white-space: nowrap; overflow: hidden;
+}
+.chalklee-formula-panel-status > span + span { color: var(--cm-ui-muted); }
+.chalklee-formula-panel-status kbd { margin-left: 2px; color: var(--cm-ui-text); font: 500 var(--cm-font-size-small)/1 ui-monospace, "SFMono-Regular", Menlo, monospace; }
+.chalklee-formula-panel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; }
+.chalklee-formula-panel-grid.is-structure { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
+.chalklee-formula-panel-grid.is-word { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.chalklee-formula-tools .chalklee-formula-panel-cell { height: 36px; min-width: 0; padding: 0 2px; border-radius: 6px; }
+.chalklee-formula-tools .chalklee-formula-panel-cell.is-structure { flex-direction: column; gap: 4px; height: 70px; padding: 6px 4px 5px; }
+.chalklee-formula-panel-cell .chalklee-formula-tool-glyph { max-height: 32px; font-size: 18px; }
+.chalklee-formula-panel-cell.is-structure .chalklee-formula-tool-glyph { flex: 1 1 auto; max-height: 40px; font-size: 16px; }
+.chalklee-formula-panel-cell.is-word .chalklee-formula-tool-glyph { font-size: 16px; }
+.chalklee-formula-panel-name { color: var(--cm-ui-muted); font-weight: 400; line-height: 1; white-space: nowrap; }
+.chalklee-formula-panel-heading { margin: 6px 4px 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; }
+.chalklee-formula-panel-heading:not(:first-child) { margin-top: 14px; }
+.chalklee-formula-panel-empty { margin: 0 4px; color: var(--cm-ui-subtle); }
+.chalklee-formula-panel-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.chalklee-formula-panel-formula { position: relative; display: inline-flex; }
+.chalklee-formula-tools .chalklee-formula-panel-formula > button:first-child {
+  max-width: 220px; height: 36px; padding: 0 8px; color: var(--cm-ui-fg); border: .5px solid var(--cm-ui-divider);
+}
+.chalklee-formula-panel-formula .chalklee-formula-tool-glyph { max-height: 30px; font-size: 15px; }
+.chalklee-formula-tools .chalklee-formula-panel-forget {
+  position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; min-width: 0; padding: 0; border-radius: 50%;
+  color: var(--cm-ui-muted); background: var(--cm-ui-surface-raised); box-shadow: 0 0 0 .5px var(--cm-ui-border); visibility: hidden;
+}
+.chalklee-formula-panel-formula:is(:hover, :focus-within) .chalklee-formula-panel-forget { visibility: visible; }
+.chalklee-formula-tools .chalklee-formula-panel-keep { height: 36px; padding: 0 10px; color: var(--cm-ui-muted); font-weight: 400; }
 @media print {
-  .chalklee-math-editor, .chalklee-math-editor:popover-open, .chalklee-math-tools, .chalklee-inline-math-bar, .chalklee-math-toolbar { display: none !important; }
+  .chalklee-math-tools, .chalklee-inline-math-bar, .chalklee-math-toolbar, .chalklee-formula-tools-popover { display: none !important; }
 }
 
 [data-chalklee-inline-math] {

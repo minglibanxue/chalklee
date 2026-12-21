@@ -3,8 +3,8 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, type ChalkLeeMathEditRequest } from "./mathEditing";
 
 /**
- * A formula being written in the line itself: the math field sits where the formula will be, the text around it
- * flowing as it will, and nothing enters the document until the formula is done.
+ * A formula being written on the paper itself: the math field sits where the formula will be, in the line or on a line
+ * of its own, the text around it flowing as it will, and nothing enters the document until the formula is done.
  */
 export type ChalkLeeInlineMathEditing = {
   key: string;
@@ -17,11 +17,13 @@ export type ChalkLeeInlineMathEditing = {
   element: HTMLElement;
 };
 
+const isFormula = (name: string) => name === "mathInline" || name === "blockMath";
+
 export const chalkLeeInlineMathEditingKey = new PluginKey<ChalkLeeInlineMathEditing | null>("chalkLeeInlineMathEditing");
 
 /**
- * `canEdit` says whether formulas can be written now. A formula in the line is then written where it is clicked: one
- * click puts the caret at that place in it, as in the text around it. Shift extends the selection instead, and a
+ * `canEdit` says whether formulas can be written now. A formula is then written where it is clicked: one click puts
+ * the caret at that place in it, as in the text around it. Shift extends the selection instead, and a
  * formula is still selected whole by dragging across it.
  */
 export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => true) {
@@ -42,7 +44,7 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
     },
     props: {
       handleClickOn(view, _position, node, nodePosition, event, direct) {
-        if (!direct || node.type.name !== "mathInline" || !view.editable || !canEdit()) return false;
+        if (!direct || !isFormula(node.type.name) || !view.editable || !canEdit()) return false;
         if (event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
         const detail: ChalkLeeMathEditRequest = { kind: "edit", position: nodePosition, caret: { x: event.clientX, y: event.clientY } };
         view.dom.dispatchEvent(new CustomEvent(CHALKLEE_MATH_EDIT_REQUEST_EVENT, { detail }));
@@ -58,7 +60,7 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
         const decorations = [Decoration.widget(editing.position, () => editing.element, {
           key: editing.key, side: -1, marks, ignoreSelection: true, stopEvent: () => true
         })];
-        if (node?.type.name === "mathInline") decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: "chalklee-math-being-edited" }));
+        if (node && isFormula(node.type.name)) decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: "chalklee-math-being-edited" }));
         if (editing.replaced) decorations.push(Decoration.inline(editing.replaced.from, editing.replaced.to, { class: "chalklee-math-being-replaced" }));
         return DecorationSet.create(state.doc, decorations);
       }

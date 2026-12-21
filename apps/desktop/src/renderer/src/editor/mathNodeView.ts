@@ -22,7 +22,7 @@ function trashIcon() {
   return svg;
 }
 
-/** The formula is static on the paper. The editing panel opens only on request. */
+/** The formula is static on the paper; it is written in its place once clicked or asked for. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
   if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
     return { dom: document.createElement(node.type.name === "mathInline" ? "span" : "div") };
@@ -76,7 +76,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
 
   if (!edit) return { dom, ignoreMutation: () => true };
   formula.setAttribute("aria-keyshortcuts", "Enter F2");
-  formula.title = inline ? "点击编辑公式" : "双击编辑公式；选中后按 Enter 或 F2";
+  formula.title = "点击编辑公式";
   formula.addEventListener("dblclick", event => {
     event.preventDefault();
     event.stopPropagation();
@@ -120,7 +120,6 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
         event.stopPropagation();
       });
       const write = toolButton("编辑公式", edit);
-      write.setAttribute("aria-haspopup", "dialog");
       write.textContent = "编辑";
       tools.append(write);
       if (remove) {

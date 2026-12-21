@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
-import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathPopoverPosition, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue } from "./mathEditing";
+import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue } from "./mathEditing";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -251,14 +251,5 @@ describe("formula input and viewport boundaries", () => {
     let options: unknown;
     setChalkLeeMathFieldValue({ setValue: (_value, next) => { options = next; } } as Parameters<typeof setChalkLeeMathFieldValue>[0], "\\sqrt{x}");
     expect(options).toEqual({ silenceNotifications: true });
-  });
-
-  it("opens above bottom-edge formulas and keeps long source panels inside narrow windows", () => {
-    const viewport = { width: 1040, height: 680 };
-    const rect = chalkLeeMathPopoverPosition({ left: 1010, top: 610, bottom: 640 }, viewport, 350);
-    expect(rect.top + 350).toBeLessThan(610);
-    expect(rect.left + rect.width).toBeLessThanOrEqual(1028);
-    const tall = chalkLeeMathPopoverPosition({ left: -30, top: 15, bottom: 25 }, { width: 350, height: 420 }, 800);
-    expect(tall).toEqual({ left: 12, top: 12, width: 326, maxHeight: 396 });
   });
 });

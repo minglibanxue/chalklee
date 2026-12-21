@@ -332,7 +332,7 @@ function CardPaper({ snapshot, highlight, editing, active, foldLong = true, care
     if (!loaded) return;
     const leave = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-math-editor, [class*='ML__'], math-field, .question-card-done, .question-card-toolbar")) return;
+      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-formula-tools, .chalklee-inline-math-bar, [class*='ML__'], math-field, .question-card-done, .question-card-toolbar")) return;
       void commitRef.current();
     };
     document.addEventListener("pointerdown", leave, true);
@@ -356,7 +356,7 @@ function CardPaper({ snapshot, highlight, editing, active, foldLong = true, care
       onClick={editing ? event => event.stopPropagation() : undefined}
       onKeyDown={editing ? event => {
         event.stopPropagation();
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || (event.target as Element).closest?.(".chalklee-math-editor")) return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || (event.target as Element).closest?.(".chalklee-formula-tools")) return;
         event.preventDefault();
         void commitRef.current();
       } : undefined}>

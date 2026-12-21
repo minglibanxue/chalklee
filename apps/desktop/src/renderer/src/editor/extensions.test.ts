@@ -10,7 +10,7 @@ import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode } from "./extensions/nodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
 import { chalkLeeStructuralExtensions, insertChalkLeeParagraphAtGap } from "./extensions/questionNodes";
-import { chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction, chalkLeeMathEditorShouldStopKeyPropagation, readChalkLeeMathFieldValue, requestSelectedChalkLeeMathEdit, setChalkLeeMathFieldValue } from "./mathEditing";
+import { chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction, readChalkLeeMathFieldValue, requestSelectedChalkLeeMathEdit, setChalkLeeMathFieldValue } from "./mathEditing";
 import { chalkLeeOptionHasRenderableContent, chalkLeeOptionPreview } from "./extensions/authoringShared";
 import { distributeChalkLeeTablePaste, handleChalkLeeTablePaste, normalizeChalkLeeTableRepeatHeaders, parseChalkLeeTablePaste, splitChalkLeeCells, wholeChalkLeeCellSelection } from "./extensions/tableCommands";
 import { chalkLeeDeleteQuestionInTransaction, renumberFixedQuestionsAfterDeletion, duplicateQuestion, isChalkLeeGapCursorValid, makeChalkLeeSequentialNumbersAuto, moveQuestion } from "./extensions/questionCommands";
@@ -371,11 +371,7 @@ describe("ChalkLee visual math-field bridge", () => {
     expect(chalkLeeMathEditorKeyAction({ key: "x", metaKey: false, ctrlKey: false }, "visual")).toBeNull();
   });
 
-  it("lets the global save shortcut escape the formula dialog and detects transient drafts", () => {
-    expect(chalkLeeMathEditorShouldStopKeyPropagation({ key: "s", metaKey: true, ctrlKey: false })).toBe(false);
-    expect(chalkLeeMathEditorShouldStopKeyPropagation({ key: "S", metaKey: false, ctrlKey: true })).toBe(false);
-    expect(chalkLeeMathEditorShouldStopKeyPropagation({ key: "Enter", metaKey: false, ctrlKey: false })).toBe(true);
-    expect(chalkLeeMathEditorShouldStopKeyPropagation({ key: "s", metaKey: false, ctrlKey: false })).toBe(true);
+  it("detects transient formula drafts", () => {
     expect(chalkLeeMathDraftIsPending("x^2 + 1", "x^2")).toBe(true);
     expect(chalkLeeMathDraftIsPending("  x^2  ", "x^2")).toBe(false);
   });

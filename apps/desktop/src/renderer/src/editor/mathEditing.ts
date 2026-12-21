@@ -95,6 +95,12 @@ function continueAfterMath(transaction: Transaction, position: number) {
   }
 }
 
+/** The caret at `position`, in the line, or in the text nearest it on that side of a formula standing on its own line. */
+function besideMath(transaction: Transaction, position: number, side: "after" | "before") {
+  const $position = transaction.doc.resolve(position);
+  return $position.parent.inlineContent ? TextSelection.create(transaction.doc, position) : Selection.near($position, side === "before" ? -1 : 1);
+}
+
 /**
  * A completed formula is a single undoable edit; no placeholder touches the document. Writing continues after the
  * formula, or before it when the caret left it to the left. A formula emptied in the line is removed.
@@ -107,7 +113,7 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
     const node = state.doc.nodeAt(target.position);
     if (!node || node.type.name !== target.nodeType || String(node.attrs.latex ?? "") !== target.originalLatex) return null;
     const transaction = state.tr.delete(target.position, target.position + node.nodeSize);
-    if (continueWriting && transaction.doc.resolve(target.position).parent.inlineContent) transaction.setSelection(TextSelection.create(transaction.doc, target.position));
+    if (continueWriting) transaction.setSelection(besideMath(transaction, target.position, side));
     return closeHistory(transaction);
   }
   const transaction = state.tr;
@@ -134,9 +140,8 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
     position = transaction.selection.from - 1;
     if (position < 0 || transaction.doc.nodeAt(position)?.type.name !== "mathInline") return null;
   }
-  if (continueWriting && side === "before" && transaction.doc.resolve(position).parent.inlineContent) {
-    transaction.setSelection(TextSelection.create(transaction.doc, position));
-  } else if (continueWriting) continueAfterMath(transaction, position);
+  if (continueWriting && side === "before") transaction.setSelection(besideMath(transaction, position, side));
+  else if (continueWriting) continueAfterMath(transaction, position);
   return closeHistory(transaction);
 }
 
@@ -165,10 +170,6 @@ export function chalkLeeMathEditorKeyAction(event: MathKey, surface: "visual" | 
   return surface === "visual" || event.metaKey || event.ctrlKey ? "commit" : null;
 }
 
-export function chalkLeeMathEditorShouldStopKeyPropagation(event: MathKey) {
-  return !((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s");
-}
-
 export function chalkLeeMathDraftIsPending(draft: string, persistedLatex: string) {
   return draft.trim() !== persistedLatex;
 }
@@ -193,22 +194,4 @@ export function setChalkLeeMathFieldValue(element: MathFieldBridge, value: strin
   const latex = mathLiveLatex(editableChemistryLatex(value));
   if (element.setValue) element.setValue(latex, { silenceNotifications: true });
   else { element.value = latex; element.setAttribute("value", latex); }
-}
-
-export function chalkLeeMathPopoverPosition(
-  anchor: { left: number; top: number; bottom: number },
-  viewport: { width: number; height: number },
-  contentHeight: number
-) {
-  const margin = 12, gap = 10;
-  const width = Math.min(480, Math.max(0, viewport.width - margin * 2));
-  const maxHeight = Math.max(0, viewport.height - margin * 2);
-  const height = Math.min(contentHeight, maxHeight);
-  const below = anchor.bottom + gap;
-  const above = anchor.top - gap - height;
-  const top = below + height <= viewport.height - margin ? below : Math.max(margin, above);
-  return {
-    left: Math.max(margin, Math.min(anchor.left - 16, viewport.width - width - margin)),
-    top: Math.min(top, viewport.height - margin - height), width, maxHeight
-  };
 }
