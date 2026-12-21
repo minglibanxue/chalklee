@@ -1,7 +1,14 @@
 import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeRootFontFaces, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 
 export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
-export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | (string & {});
+export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | "wenkai" | "heavy" | (string & {});
+
+/**
+ * Faces shipped with the app (styles/app/bundled-fonts.css), the same on every computer and in a PDF: a regular script
+ * and a heavy sans-serif for display headings.
+ */
+export const CHALKLEE_BUNDLED_WENKAI = "LXGW WenKai Lite";
+export const CHALKLEE_BUNDLED_HEAVY_SANS = "Noto Sans SC Black";
 
 /** Computer Modern Roman with its bold and text italic: the faces formulas use, shipped with the app. */
 export const CHALKLEE_COMPUTER_MODERN = "KaTeX_Main";
@@ -22,7 +29,9 @@ export const CHINESE_FONT_FAMILIES: Record<string, readonly string[]> = {
   kaiti: ["Kaiti SC", "KaiTi", "STKaiti", "serif"],
   fangsong: ["STFangsong", "FangSong", "serif"],
   heiti: ["Heiti SC", "SimHei", "Noto Sans CJK SC", "sans-serif"],
-  yahei: ["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "sans-serif"]
+  yahei: ["Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "sans-serif"],
+  wenkai: [CHALKLEE_BUNDLED_WENKAI, "Kaiti SC", "KaiTi", "serif"],
+  heavy: [CHALKLEE_BUNDLED_HEAVY_SANS, "Heiti SC", "SimHei", "sans-serif"]
 };
 
 const CHINESE_ALIASES: Record<string, ChalkLeeChineseFont | null> = {
@@ -31,7 +40,9 @@ const CHINESE_ALIASES: Record<string, ChalkLeeChineseFont | null> = {
   楷体: "kaiti", kaiti: "kaiti", "kaiti sc": "kaiti", stkaiti: "kaiti",
   仿宋: "fangsong", fangsong: "fangsong", stfangsong: "fangsong",
   黑体: "heiti", heiti: "heiti", simhei: "heiti", "heiti sc": "heiti",
-  微软雅黑: "yahei", yahei: "yahei", "microsoft yahei": "yahei"
+  微软雅黑: "yahei", yahei: "yahei", "microsoft yahei": "yahei",
+  霞鹜文楷: "wenkai", wenkai: "wenkai", "lxgw wenkai lite": "wenkai",
+  思源粗黑: "heavy", heavy: "heavy", "noto sans sc black": "heavy"
 };
 
 const LATIN_ALIASES: Record<string, ChalkLeeLatinFont | null> = {
@@ -59,7 +70,7 @@ const CHINESE_FACE_LABELS: Record<string, string> = {
   "lantinghei sc": "兰亭黑",
   "source han serif cn": "思源宋体", "source han serif sc": "思源宋体",
   "source han sans cn": "思源黑体", "source han sans sc": "思源黑体",
-  "lxgw wenkai": "霞鹜文楷",
+  "lxgw wenkai": "霞鹜文楷", "lxgw wenkai lite": "霞鹜文楷", "noto sans sc black": "思源粗黑",
   stzhongsong: "华文中宋", stxingkai: "华文行楷", "xingkai sc": "行楷", "yuanti sc": "圆体", lisu: "隶书", youyuan: "幼圆"
 };
 

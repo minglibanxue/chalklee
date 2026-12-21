@@ -158,7 +158,7 @@ const StyleUpdate = Type.Object({
   cssEdits: Type.Optional(Type.Array(Type.Object({ find: Type.String({ minLength: 1, maxLength: 20_000 }), replace: Type.String({ maxLength: 20_000 }) }, strict), { minItems: 1, maxItems: 30 })),
   appendCss: Type.Optional(Type.String({ minLength: 1, maxLength: 20_000 })),
   body: Type.Optional(Type.Object({
-    chineseFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文中文字体（宋体、楷体、仿宋、黑体、微软雅黑或本机字体，null 恢复默认）" })),
+    chineseFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文中文字体（宋体、楷体、仿宋、黑体、微软雅黑、霞鹜文楷、思源粗黑或本机字体，null 恢复默认）" })),
     latinFont: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Null()], { description: "正文英文字体（Times New Roman、Computer Modern 或本机字体，null 恢复默认）" })),
     fontSizePt: Type.Optional(Type.Number({ minimum: 5, maximum: 72, description: "正文字号（pt）：小五 9、五号 10.5、小四 12、四号 14、三号 16" })),
     lineHeight: Type.Optional(Type.Number({ minimum: .8, maximum: 4, description: "正文行距倍数，默认约 1.49；按国标 GB 40070-2021 初高中小四用 1.75、小学三四年级四号用 1.85、小学一二年级三号用 1.9" })),

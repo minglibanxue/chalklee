@@ -1,4 +1,5 @@
 /* Application styles. Later files may override earlier ones, so keep this order. */
+@import "./app/bundled-fonts.css";
 @import "./app/shell.css";
 @import "./app/workspace-pane.css";
 @import "./app/tabs.css";

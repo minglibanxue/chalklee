@@ -1283,7 +1283,9 @@ const DOCX_EAST_ASIA_NAMES: Record<string, string> = {
   "fzxiaobiaosong-b05s": "方正小标宋简体",
   "microsoft jhenghei": "微软正黑体",
   pmingliu: "新细明体",
-  stzhongsong: "华文中宋", stxingkai: "华文行楷", lisu: "隶书", youyuan: "幼圆"
+  stzhongsong: "华文中宋", stxingkai: "华文行楷", lisu: "隶书", youyuan: "幼圆",
+  // The faces shipped with ChalkLee, as the faces every Word has that come nearest them.
+  "lxgw wenkai lite": "楷体", "noto sans sc black": "黑体"
 };
 const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "math", "emoji", "fangsong", "-apple-system", "blinkmacsystemfont"]);
 

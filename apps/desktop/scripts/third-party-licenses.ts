@@ -14,6 +14,9 @@ const NESTED_LEGAL_FILE = /^(licen[cs]e|copying|notice)([._-]|$)/i;
 const ASSET_NOTICES = [
   { name: "KaTeX font outlines", file: "../../../../../../packages/tikz/glyphs-OFL.txt" },
   { name: "Poppins font subset", file: "Poppins-OFL.txt" },
+  { name: "LXGW WenKai Lite font", file: "fonts/lxgw-wenkai-lite/OFL.txt" },
+  { name: "LXGW WenKai Lite web font packaging", file: "fonts/lxgw-wenkai-lite/LICENSE-webfont.txt" },
+  { name: "Noto Sans SC Black font", file: "fonts/noto-sans-sc-black/OFL.txt" },
   { name: "Lobe Icons", file: "ai-providers/LICENSE" },
   { name: "External app brand artwork", file: "external-apps/README.md" }
 ];

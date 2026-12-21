@@ -29,7 +29,9 @@ export const CHINESE_FONT_OPTIONS: readonly { value: ChalkLeeChineseFont; label:
   { value: "kaiti", label: "楷体" },
   { value: "fangsong", label: "仿宋" },
   { value: "heiti", label: "黑体" },
-  { value: "yahei", label: "微软雅黑" }
+  { value: "yahei", label: "微软雅黑" },
+  { value: "wenkai", label: "霞鹜文楷" },
+  { value: "heavy", label: "思源粗黑" }
 ];
 
 const LATIN_STORAGE_KEY = "chalklee.document.latinFont";
