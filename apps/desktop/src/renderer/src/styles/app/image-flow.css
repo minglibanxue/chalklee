@@ -55,24 +55,28 @@
 /* A picture placed by dragging may reach past its region (freeFloat): beside the options, the solutions and the
    questions after it. An empty float before it, as wide as nothing, holds it down, so the boxes above it keep their
    width; the picture itself clears it. On the left it keeps the next question's number off it. */
-.node-image:is([data-image-free="left"], [data-image-free="right"])::before { content: ""; display: block; width: 0; height: var(--chalklee-image-drop, 0pt); }
-.node-image[data-image-free="left"]::before { float: left; }
-.node-image[data-image-free="right"]::before { float: right; }
+:is(.node-image, .chalklee-image-lift):is([data-image-free="left"], [data-image-free="right"])::before { content: ""; display: block; width: 0; height: var(--chalklee-image-drop, 0pt); }
+:is(.node-image, .chalklee-image-lift)[data-image-free="left"]::before { float: left; }
+:is(.node-image, .chalklee-image-lift)[data-image-free="right"]::before { float: right; }
+/* Drawn beside the question before its own (besideQuestionId), the picture is held there instead. */
+.node-image:has(> [data-image-source])::before { content: none; }
 [data-chalklee-image][data-image-free][data-image-layout="wrap-left"]:not(#_#_) { margin-right: max(12pt, var(--chalklee-number-slot, 18pt)) !important; }
+/* The parts beside it are positioned and come later, so they would be drawn over it and take its clicks. */
+[data-chalklee-image][data-image-free] { z-index: 1; }
 /* The question holding such a picture, and those it may stand beside (data-image-flow, up to the next heading), lay their
    parts out in the paper's flow instead of a column of boxes, so the float reaches them and their lines go around it.
    Options, answers and analyses keep their own boxes, which narrow beside it or go below it. */
-.chalklee-editor-content > .node-question[data-image-flow] { clear: none; }
-.node-question[data-image-flow] > .chalklee-question-object:not(.group) > .chalklee-question-object-content > [data-node-view-content-react] {
+.chalklee-editor-content > :is(.node-question, .node-questionGroup)[data-image-flow] { clear: none; }
+:is(.node-question, .node-questionGroup)[data-image-flow] .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] {
   display: block;
 
-  & > [data-chalklee-region="stem"] {
-    display: block;
+  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions]) { display: block; }
+  /* The gap the column of boxes leaves between parts, and not after the last. */
+  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions], [data-chalklee-options]):not(:last-child) {
     padding-bottom: var(--chalklee-question-gap, 0px);
   }
   & > [data-chalklee-options] {
     display: flow-root;
-    padding-bottom: var(--chalklee-question-gap, 0px);
     --chalklee-option-indent: var(--chalklee-number-slot, 18pt);
     margin-inline-start: var(--chalklee-option-indent);
     min-width: min(calc(100% - var(--chalklee-option-indent)), max(50%, 12em));
@@ -97,9 +101,10 @@
 .chalklee-auto-image-cell > [data-chalklee-image] { margin: 0 auto !important; }
 .chalklee-question-object[data-pagination-split="true"],
 .chalklee-group-solution[data-pagination-split="true"] { break-inside: auto !important; }
-.chalklee-image-pair-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18pt; margin: 6pt 0 12pt; clear: both; break-inside: avoid; }
+.chalklee-image-pair-row { display: grid; grid-template-columns: repeat(var(--chalklee-pair-count, 2), minmax(0, 1fr)); gap: 18pt; margin: 6pt 0 12pt; clear: both; break-inside: avoid; }
 .chalklee-image-pair-row:has(.chalklee-image-node.selected) { position: relative; z-index: 12; }
-.chalklee-image-pair-cell { min-width: 0; text-align: center; }
+/* Pictures of different heights stand on one line, as in Word, so their captions line up. */
+.chalklee-image-pair-cell { min-width: 0; text-align: center; display: flex; flex-direction: column; justify-content: flex-end; }
 .chalklee-image-pair-slot { min-height: 1px; }
 .chalklee-image-pair-label { margin-top: 5pt; font-size: 9pt; color: inherit; }
 .chalklee-image-pair-row[data-suspended="true"] { display: none; }

@@ -4,7 +4,7 @@ import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIc
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, chalkLeeOwnPictureAlign, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeeCanPairImages, chalkLeeImagePairs, chalkLeePairCandidates, chalkLeePairImagesTransaction, chalkLeeOwnPictureAlign, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { chalkLeeFreeFloat, imageBoxStyle, ownImageBox, shownImageAlign } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
@@ -80,13 +80,21 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const role = placed ? chalkLeeImageRole(editor.state.doc, position) : inline ? "text" : "block";
   const candidates = columns === 1 && (role === "figure" || role === "block") ? chalkLeePairCandidates(editor.state.doc) : undefined;
   const owner = candidates?.find(i => i.node.attrs.id === node.attrs.id);
-  const previous = owner && candidates?.find(i => i.index === owner.index - 1);
-  const next = owner && candidates?.find(i => i.index === owner.index + 1);
-  // A picture in a row of pictures has no alignment of its own.
-  const placement = placed && !node.attrs.imagePairId && !slot ? chalkLeeImageAlignment(editor.state.doc, position) : null;
+  // In a row, the pictures before and after it can join it there; otherwise the picture can join its neighbours'.
+  const row = owner && node.attrs.imagePairId ? chalkLeeImagePairs(editor.state.doc).find(pair => pair.images.some(image => image.node.attrs.id === node.attrs.id)) : undefined;
+  const ends = row ? [row.images[0], row.images[row.images.length - 1]] : owner ? [owner, owner] : [];
+  const neighbour = (index: number) => candidates?.find(i => i.index === index && (row
+    ? chalkLeeCanPairImages(editor.state.doc, String(i.node.attrs.id), String(node.attrs.id))
+    : chalkLeeCanPairImages(editor.state.doc, String(node.attrs.id), String(i.node.attrs.id))));
+  const previous = ends.length ? neighbour(ends[0].index - 1) : undefined;
+  const next = ends.length ? neighbour(ends[1].index + 1) : undefined;
+  // Drawn beside the question before its own, a picture keeps its own placement; in a row of pictures it has none.
+  const lifted = slot?.classList.contains("chalklee-image-lift") ?? false;
+  const inRow = Boolean(slot) && !lifted;
+  const placement = placed && !node.attrs.imagePairId && !inRow ? chalkLeeImageAlignment(editor.state.doc, position) : null;
   // A shared row has no individual layout. Leaving all three choices available
   // lets the teacher take a picture out of the row with "独占一行".
-  const currentLayout = slot || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
+  const currentLayout = inRow || node.attrs.imagePairId ? "" : role === "figure" || layout === "auto" ? "block"
     : layout.startsWith("wrap-") ? "wrap" : layout;
   // Aligning a picture offers the same for the others, beside the button just clicked, until the picture is left.
   // A count, as setting the same value again may render without showing it, and the toolbar would miss the change.
@@ -117,7 +125,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
     editor.view.focus();
   };
   const pairWith = (id: string) => {
-    const transaction = chalkLeePairImagesTransaction(editor.state, String(node.attrs.id), id);
+    const transaction = row ? chalkLeePairImagesTransaction(editor.state, id, String(node.attrs.id)) : chalkLeePairImagesTransaction(editor.state, String(node.attrs.id), id);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
@@ -469,7 +477,11 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           })}
           {others && placement ? <button type="button" className="chalklee-image-align-all" title={`把另外 ${others.changed} 张图片也${alignAllLabels[placement].slice(2)}，可撤销；文字绕排、并排和拖动过位置的图片不变`} onClick={alignAll}>{alignAllLabels[placement]}</button> : null}
         </span> : null}
-        {node.attrs.imagePairId ? <button type="button" onClick={() => applyLayout("block")}>取消并排</button> : <>
+        {node.attrs.imagePairId ? <>
+          <button type="button" onClick={() => applyLayout("block")}>取消并排</button>
+          {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>{previous.label ? `加上${previous.label}的图` : "加上前一题的图"}</button> : null}
+          {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>{next.label ? `加上${next.label}的图` : "加上后一题的图"}</button> : null}
+        </> : <>
           {previous ? <button type="button" onClick={() => pairWith(String(previous.node.attrs.id))}>与上一题图并排</button> : null}
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
@@ -504,7 +516,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
     {createPortal(<figure className={chalkLeeIsInSelection(decorations) ? `${className} ${CHALKLEE_IN_SELECTION}` : className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
-      data-image-layout="block" data-image-align={own ?? undefined} contentEditable={false} style={style}>{content}</figure>, slot)}
+      data-image-layout={lifted ? layout : "block"} data-image-align={own ?? undefined} data-image-offset={lifted && node.attrs.offsetYPt ? "" : undefined}
+      data-image-free={lifted ? "" : undefined} contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
     data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined}

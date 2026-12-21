@@ -8,6 +8,8 @@ export type ImagePlacement = {
   offsetYPt: number;
   /** Wrapped beside whatever is there, past its own region if need be: see `freeFloat`. */
   free?: boolean;
+  /** Free, and drawn from the top of the question before its own: see `besideQuestionId`. */
+  besideQuestionId?: string;
 };
 
 type Dimensions = { widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; layout?: string | null };

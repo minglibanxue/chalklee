@@ -73,6 +73,11 @@ function blockCopier(
             if (ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
             else delete attrs.sourceBlankId;
           }
+          if (typeof attrs.besideQuestionId === "string") {
+            // Beside the question before its own, a picture stays so only if that question was copied with it.
+            if (ids.has(attrs.besideQuestionId)) attrs.besideQuestionId = ids.get(attrs.besideQuestionId);
+            else { delete attrs.besideQuestionId; delete attrs.offsetYPt; }
+          }
           if (typeof attrs.imagePairId === "string") {
             if (!pairs.has(attrs.imagePairId)) pairs.set(attrs.imagePairId, createId());
             attrs.imagePairId = pairs.get(attrs.imagePairId);

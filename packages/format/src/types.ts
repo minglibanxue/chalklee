@@ -212,6 +212,10 @@ export type ChalkLeeImageAttrs = {
    * solutions and the following questions, which flow around it. It stays in its own region; `offsetYPt` is measured
    * from its place there. */
   freeFloat?: boolean;
+  /** A picture placed free beside the question just before its own: that question's id. It is drawn from that
+   * question's top, `offsetYPt` below it, and still belongs to its own region. Once another block comes between, the
+   * picture is placed in its own region again. */
+  besideQuestionId?: ChalkLeeId;
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
   /** Shown, printed and exported instead of the original, which `assetId` keeps. */

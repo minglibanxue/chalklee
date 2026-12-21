@@ -178,6 +178,7 @@ function claimIds(blocks: readonly Node[], used: Set<string>, usedPairs: Set<str
     if (!attrs) return;
     if (typeof attrs.id === "string" && ids.has(attrs.id)) attrs.id = ids.get(attrs.id);
     if (typeof attrs.sourceBlankId === "string" && ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
+    if (typeof attrs.besideQuestionId === "string" && ids.has(attrs.besideQuestionId)) attrs.besideQuestionId = ids.get(attrs.besideQuestionId);
     if (typeof attrs.imagePairId === "string") {
       const pair = attrs.imagePairId;
       if (!pairs.has(pair)) pairs.set(pair, usedPairs.has(pair) ? createId() : pair);

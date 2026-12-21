@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { chalkLeeFreeFloat, chalkLeeImageHolderAttributes, imageBoxStyle, ownImageBox } from "./imagePlacement";
-import { chalkLeeImageFlowFrom } from "./imageFlow";
+import { chalkLeeImageFlowFrom, chalkLeeQuestionBefore } from "./imageFlow";
 import { chalkLeeElementScale } from "./viewport";
 import type { ChalkLeeImageDrop } from "./imageLayout";
 
@@ -70,8 +70,11 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
       for (const [name, value] of Object.entries(ownImageBox(box))) figure.style.setProperty(name, value);
     };
     apply(drop.placement);
-    if (position !== drop.pos || free !== Boolean(drop.placement.free) || !wrapper.isConnected) {
-      position = drop.pos;
+    // Beside the question before its own, the picture starts at that question's top.
+    const before = drop.placement.besideQuestionId ? chalkLeeQuestionBefore(editor.state.doc, drop.pos) : null;
+    const at = before ? before.pos + 1 : drop.pos;
+    if (position !== at || free !== Boolean(drop.placement.free) || !wrapper.isConnected) {
+      position = at;
       free = Boolean(drop.placement.free);
       const widget = Decoration.widget(position, wrapper, { side: -1, ignoreSelection: true, stopEvent: () => true });
       // A free picture reaches the questions after its own, as it will once placed.

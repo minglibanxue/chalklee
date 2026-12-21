@@ -79,6 +79,14 @@ export function chooseChalkLeeOptionColumns(groups: HTMLElement[], wraps: (optio
     trying = trying.filter(group => Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]")).some(wraps));
   }
   for (const group of trying) if (group.dataset.autoColumns !== "1") group.dataset.autoColumns = "1";
+  // Beside a picture placed free, how wide a group is depends on where the groups above it ended up: in order, one
+  // whose options wrap now takes fewer to a row.
+  for (const group of groups) {
+    if (!group.isConnected || group.dataset.autoColumns === "1" || !group.closest("[data-image-flow]")) continue;
+    const options = Array.from(group.querySelectorAll<HTMLElement>("[data-chalklee-option]"));
+    if (group.dataset.autoColumns === "4" && options.some(wraps)) group.dataset.autoColumns = "2";
+    if (group.dataset.autoColumns === "2" && options.some(wraps)) group.dataset.autoColumns = "1";
+  }
 }
 
 function queueChalkLeeOptionColumns(group: HTMLElement) {

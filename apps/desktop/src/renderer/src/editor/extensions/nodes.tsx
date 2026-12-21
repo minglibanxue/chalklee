@@ -193,6 +193,7 @@ export const ChalkLeeImageNode = Node.create({
     insetPt: { default: null, parseHTML: element => imageDistance(element, "data-image-inset") },
     offsetYPt: { default: null, parseHTML: element => imageDistance(element, "data-image-offset-y") },
     freeFloat: { default: null, parseHTML: element => element.getAttribute("data-image-free") === "true" ? true : null },
+    besideQuestionId: { default: null, parseHTML: element => element.getAttribute("data-image-beside") },
     imagePairId: { default: null },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
@@ -529,7 +530,7 @@ function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
   return { "data-chalklee-image": "", "data-node-id": attrs.id, "data-asset-id": attrs.assetId,
     "data-image-alt": attrs.alt, "data-image-caption": attrs.caption, "data-image-align": attrs.textAlign,
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
-    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt, "data-image-free": attrs.freeFloat ? "true" : null,
+    "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt, "data-image-free": attrs.freeFloat ? "true" : null, "data-image-beside": attrs.besideQuestionId,
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
 }

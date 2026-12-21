@@ -195,6 +195,7 @@
             "insetPt": { "$ref": "#/$defs/nonNegative" },
             "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "freeFloat": { "type": "boolean" },
+            "besideQuestionId": { "$ref": "#/$defs/id" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }

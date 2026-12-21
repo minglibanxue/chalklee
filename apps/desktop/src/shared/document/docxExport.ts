@@ -399,16 +399,36 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (stem?.type !== "questionStem") return;
       for (const node of stem.content) if (node.type === "image" && node.attrs.imagePairId) found.set(node.attrs.imagePairId, [...found.get(node.attrs.imagePairId) ?? [], { index, question: block, image: node.attrs }]);
     });
-    for (const items of found.values()) {
-      if (items.length !== 2 || items[1].index !== items[0].index + 1) continue;
+    for (const all of found.values()) {
+      // As the paper shows it: two to four questions one after another, the longest such run of the row.
+      let items: typeof all = [], current: typeof all = [];
+      for (const item of all) {
+        current = current.length && item.index === current[current.length - 1].index + 1 && current.length < 4 ? [...current, item] : [item];
+        if (current.length > items.length) items = current;
+      }
+      if (items.length < 2) continue;
       const name = (question: ChalkLeeQuestionNode) => question.attrs.number.mode === "none" ? "" : question.attrs.number.mode === "fixed"
         ? question.attrs.number.label.trim().replace(/^[（(]\s*(.+?)\s*[)）]$/, "$1").replace(/(.)[.．、]$/, "$1") : String(places.get(question.attrs.id) ?? "");
       // Captioned as Word papers caption a question's picture, 第2题图, which no reader takes for a question's number.
       const caption = (label: string) => !label ? "" : /^\d+$/.test(label) ? `第${label}题图` : `${label}图`;
-      pairRows.set(items[1].question.attrs.id, { images: items.map(item => item.image), labels: items.map(item => caption(name(item.question))) });
+      pairRows.set(items[items.length - 1].question.attrs.id, { images: items.map(item => item.image), labels: items.map(item => caption(name(item.question))) });
       items.forEach(item => pairedImages.add(item.image.id));
     }
   }
+  // Pictures placed free beside the question just before their own: anchored there, from that question's top.
+  const liftedInto = new Map<string, ChalkLeeImageAttrs[]>();
+  const liftedImages = new Set<string>();
+  document.content.content.forEach((block, index) => {
+    const before = document.content.content[index - 1];
+    if (!before || (before.type !== "question" && before.type !== "questionGroup") || (block.type !== "question" && block.type !== "questionGroup")) return;
+    const region = block.content[0];
+    if (region?.type !== (block.type === "question" ? "questionStem" : "questionMaterial")) return;
+    for (const node of region.content) {
+      if (node.type !== "image" || !node.attrs.freeFloat || node.attrs.besideQuestionId !== before.attrs.id || !String(node.attrs.layout ?? "").startsWith("wrap-")) continue;
+      liftedInto.set(before.attrs.id, [...liftedInto.get(before.attrs.id) ?? [], node.attrs]);
+      liftedImages.add(node.attrs.id);
+    }
+  });
   /** Pictures that sit side by side on the paper by themselves: consecutive plain pictures of one region that fit a row. */
   const rowWidth = contentWidth - 24;
   const rowable = (node: ChalkLeeBlockNode): node is Extract<ChalkLeeBlockNode, { type: "image" }> => node.type === "image" && node.attrs.layout == null && !node.attrs.imagePairId
@@ -476,7 +496,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           break;
         }
         case "image": {
-          if (pairedImages.has(node.attrs.id)) { if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt }))); break; }
+          if (pairedImages.has(node.attrs.id) || liftedImages.has(node.attrs.id)) { if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt }))); break; }
           // A picture with words after it in its region floats beside them; with none, it stands at its side. One placed
           // free of its region floats beside whatever comes next: the next paragraph written holds it.
           const flowing = nodes[index + 1]?.type === "paragraph" || Boolean(node.attrs.freeFloat);
@@ -926,10 +946,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     return rows.join("");
   };
-  /** The row of two neighbouring questions' pictures, each centred over its half, with its caption below. */
+  /** The row of neighbouring questions' pictures, each centred over its share of the line, with its caption below. */
   const pairRow = async (pair: { images: ChalkLeeImageAttrs[]; labels: string[] }, width: number) => {
-    const pictures = await Promise.all(pair.images.map(placeImage));
-    const tabs = [{ val: "center" as const, pos: width / 4 }, { val: "center" as const, pos: width * 3 / 4 }];
+    const count = pair.images.length, share = width / count;
+    // Each picture fits its share, as the paper shrinks it there.
+    const pictures = (await Promise.all(pair.images.map(placeImage))).map(picture => {
+      const scale = Math.min(1, (share - 18) / picture.width);
+      return scale < 1 ? { ...picture, width: picture.width * scale, height: picture.height * scale } : picture;
+    });
+    const tabs = Array.from({ length: count }, (_, index) => ({ val: "center" as const, pos: share * (index + .5) }));
     const named = pair.labels.some(Boolean);
     return p(pictures.map(picture => TAB + inlineDrawing(picture)).join(""), { tabs, keepNext: named || undefined, beforePt: 6, afterPt: named ? 0 : 6 })
       + (named ? p(pair.labels.map(label => TAB + run(label, [], ['<w:sz w:val="18"/>', '<w:szCs w:val="18"/>'])).join(""), { tabs, afterPt: 6 }) : "");
@@ -978,6 +1003,18 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     const choiceGroups = node.content.filter(part => part.type === "optionGroup");
     let choicePicture: WrappedPicture | undefined;
+    // The next question's picture placed beside this one: its first paragraph holds it, as the paper starts it there.
+    for (const attrs of inGroup ? [] : liftedInto.get(node.attrs.id) ?? []) {
+      const side = attrs.layout === "wrap-left" ? "left" : "right", image = await placeImage(attrs);
+      const room = Math.max(0, width - leftPt);
+      if (image.width > room * .55 && room > 0) {
+        image.height *= room * .55 / image.width;
+        image.width = room * .55;
+      }
+      const inset = Math.min(attrs.insetPt ?? 0, Math.max(0, room * .78 - image.width));
+      const top = Math.min(attrs.offsetYPt ?? 0, Math.max(0, pageTextHeight - image.height - 12));
+      floats.push(floatingDrawing(image, side, side === "left" ? leftPt + inset : inset ? width - image.width - inset : undefined, top));
+    }
     for (const [index, part] of node.content.entries()) {
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         // A blank's question with no words of its own (a cloze's) prints its number before its choices.

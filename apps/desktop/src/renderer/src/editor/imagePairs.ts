@@ -1,13 +1,14 @@
-import { AUTOMATIC, PAIRED, blockContentKinds } from "./blockContent";
+import { AUTOMATIC, FREE, PAIRED, blockContentKinds } from "./blockContent";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { chalkLeeImagePairs, chalkLeeRepairImagePairs } from "./imageLayout";
+import { chalkLeeImagePairs, chalkLeeRepairImagePairs, chalkLeeRepairLiftedPictures } from "./imageLayout";
 import { imageDropPreviewPlugin } from "./imageDropPreview";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { pictureLinePlugin } from "./pictureLines";
-import { chalkLeeImageFlowPlugin } from "./imageFlow";
+import { chalkLeeImageFlowPlugin, chalkLeeLiftedPictures } from "./imageFlow";
+import { chalkLeeImageHolderAttributes } from "./imagePlacement";
 
 export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
 /** Asks the paper to choose a new picture for the figure in `detail.nodeId`. */
@@ -79,7 +80,10 @@ export function chalkLeeImagePairPlugin() {
     return new Plugin({
       key: new PluginKey("chalkLeeImagePairs"),
       appendTransaction(transactions, _old, state) {
-        return transactions.some(tr => tr.docChanged) && (blockContentKinds(state.doc) & PAIRED) ? chalkLeeRepairImagePairs(state) : null;
+        if (!transactions.some(tr => tr.docChanged)) return null;
+        const kinds = blockContentKinds(state.doc);
+        const tr = kinds & PAIRED ? chalkLeeRepairImagePairs(state) : null;
+        return kinds & FREE ? chalkLeeRepairLiftedPictures(tr?.doc ?? state.doc, tr ?? state.tr) : tr;
       },
       props: {
         decorations(state) {
@@ -94,6 +98,7 @@ export function chalkLeeImagePairPlugin() {
             // The pair pages as one block from the first question down to its row.
             row.dataset.pairFrom = String(pair.from);
             row.dataset.pairTo = String(pair.rowAt);
+            row.style.setProperty("--chalklee-pair-count", String(pair.images.length));
             row.contentEditable = "false";
             for (const image of pair.images) {
               const cell = document.createElement("div");
@@ -110,6 +115,19 @@ export function chalkLeeImagePairPlugin() {
             }
             return row;
           }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
+          // A picture beside the question before its own is drawn at that question's top, as if it began there.
+          for (const lifted of kinds & FREE ? chalkLeeLiftedPictures(state.doc) : []) {
+            const holder = chalkLeeImageHolderAttributes(lifted.node.attrs);
+            decorations.push(Decoration.widget(lifted.besidePos + 1, () => {
+              const slot = document.createElement("div");
+              slot.className = "chalklee-image-lift";
+              slot.dataset.chalkleeImageSlot = String(lifted.node.attrs.id);
+              slot.dataset.imageFree = holder["data-image-free"];
+              slot.style.cssText = holder.style;
+              slot.contentEditable = "false";
+              return slot;
+            }, { side: -1, key: `lift:${lifted.node.attrs.id}:${holder["data-image-free"]}:${holder.style}`, ignoreSelection: true, stopEvent: () => true }));
+          }
           const rows = kinds & AUTOMATIC ? chalkLeeAutomaticImageRows(state.doc) : [];
           for (const group of rows) decorations.push(Decoration.widget(group.to, (_view, getPos) => {
             const row = document.createElement("div");
@@ -158,7 +176,7 @@ export function chalkLeeImagePairPlugin() {
     });
 }
 
-/** Keep a short pair's text and picture row on one page: the first question and the second one down to the row,
+/** Keep a short row's text and pictures on one page: the first question and the others down to the row in the last,
  * whose answer and analysis below it may continue on the next page. Oversized combinations and multicolumn
  * documents display each original image in its own question. */
 export function syncChalkLeeImagePairPagination(content: HTMLElement, scale: number, contentHeight: number) {
@@ -176,11 +194,11 @@ export function syncChalkLeeImagePairPagination(content: HTMLElement, scale: num
     const questions = Array.from(row.querySelectorAll<HTMLElement>("[data-pair-question]")).map(cell =>
       questionsById.get(cell.dataset.pairQuestion!));
     if (questions.some(q => !q)) continue;
-    const ready = row.querySelectorAll("[data-chalklee-image] img").length === 2;
+    const ready = row.querySelectorAll("[data-chalklee-image] img").length === questions.length;
     if (!suspended && !ready) continue;
     const rowHeight = suspended ? Number(row.dataset.measuredHeight ?? 0) : row.getBoundingClientRect().height / scale;
     if (!suspended) row.dataset.measuredHeight = String(rowHeight);
-    const [first, second] = questions as HTMLElement[];
+    const first = questions[0]!, second = questions[questions.length - 1]!;
     // Page gaps are out of the flow while this measures. A hidden row takes no room: measure down to where it stands.
     const solution = suspended && second.contains(row) ? Array.from(second.querySelectorAll<HTMLElement>(
       ':scope > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])'

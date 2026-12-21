@@ -945,6 +945,37 @@ describe("editable Word export", () => {
     expect(body).not.toContain('w:clear="all"');
   });
 
+  it("starts a picture placed beside the question before its own at that question's first line", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const lifted = question("q2");
+    lifted.content[0] = { type: "questionStem", attrs: { id: "q2-stem" }, content: [paragraph("q2-p", "如图，下列说法正确的是"),
+      { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-right", offsetYPt: 12, freeFloat: true, besideQuestionId: "q1" } }] };
+    document.content.content.push(question("q1"), lifted);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    // One picture, held by the first question's first paragraph, 12pt below its top.
+    expect(body.match(/<wp:anchor /g)).toHaveLength(1);
+    const first = body.slice(0, body.indexOf("下列说法"));
+    expect(first).toMatch(/<wp:anchor [^>]*>.*<wp:posOffset>152400<\/wp:posOffset>.*<wp:wrapSquare wrapText="left"\/>/s);
+    expect(body).not.toContain('w:clear="all"');
+    // Once another block comes between, it is drawn in its own question again.
+    document.content.content.splice(1, 0, { type: "paragraph", attrs: { id: "between" }, content: [{ type: "text", text: "隔开" }] } as any);
+    const apart = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(apart.indexOf("<wp:anchor ")).toBeGreaterThan(apart.indexOf("隔开"));
+  });
+
+  it("lets a group's material picture placed free reach its subquestions without clearing it", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    document.content.content.push({ type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("m-p", "如图，在正方形网格中"),
+        { type: "image", attrs: { id: "float", assetId: "picture", widthPt: 100, layout: "wrap-right", offsetYPt: 10, freeFloat: true } }] },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [question("s1"), question("s2")] }] } as any);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toMatch(/<wp:anchor [^>]*>.*<wp:posOffset>127000<\/wp:posOffset>.*<wp:wrapSquare wrapText="left"\/>/s);
+    expect(body).not.toContain('w:clear="all"');
+  });
+
   it("keeps the stem with its number, adjusts the option tabs for a left picture and clears a wide picture first", async () => {
     const document = createEmptyChalkLeeDocument("配图选择题");
     for (const [id, widthPt] of [["small", 84], ["large", 250]] as const) {
@@ -1000,6 +1031,25 @@ describe("editable Word export", () => {
     expect(body).toContain('<w:tab w:val="center"');
     // Plain pictures that fit side by side share one centred line, as on the paper.
     expect(body).toMatch(/<w:jc w:val="center"\/><\/w:pPr><w:r><w:drawing>(?:(?!<\/w:p>).)*<\/w:drawing><\/w:r><w:r><w:rPr><w:spacing [^>]*\/><\/w:rPr><w:t xml:space="preserve"> <\/w:t><\/w:r><w:r><w:drawing>/s);
+  });
+
+  it("lines up the pictures of three questions in one row after the last's choices, each in its third of the line", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const paired = (id: string) => {
+      const node = question(id);
+      node.content[0] = { type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, "选择正确的结果"), { type: "image", attrs: { id: `${id}-image`, assetId: "picture", widthPt: 240, imagePairId: "row" } }] };
+      return node;
+    };
+    document.content.content.push(paired("q1"), paired("q2"), paired("q3"));
+    const bytes = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
+    const lines = text(await parseDocx(bytes)).split("\n");
+    expect(lines.slice(lines.indexOf("3.\t选择正确的结果"))).toEqual(["3.\t选择正确的结果", "A. 甲\tB. 乙", "\t\t\t", "\t第1题图\t第2题图\t第3题图"]);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+    expect(body.match(/<w:tab w:val="center" w:pos="\d+"\/>/g)).toHaveLength(6);
+    // Each picture shrinks to fit its third of the line.
+    const widths = [...body.matchAll(/<wp:inline [^>]*><wp:extent cx="(\d+)"/g)].map(match => Number(match[1]) / 12700);
+    expect(widths).toHaveLength(3);
+    for (const width of widths) expect(width).toBeLessThan(150);
   });
 
   it("puts a cloze question's number before its choices and labels ChalkLee AI's answers as it wrote them", async () => {

@@ -255,6 +255,9 @@ export function regenerateChalkLeeNodeIds(
     const sourceBlankId = typeof node.attrs?.sourceBlankId === "string" ? node.attrs.sourceBlankId : null;
     const replacement = sourceBlankId ? replacements.get(sourceBlankId) : null;
     if (replacement) node.attrs = { ...node.attrs, sourceBlankId: replacement };
+    // A picture beside the question before its own stays beside that question's copy, if it was copied too.
+    const beside = typeof node.attrs?.besideQuestionId === "string" ? replacements.get(node.attrs.besideQuestionId) : undefined;
+    if (node.attrs?.besideQuestionId) node.attrs = { ...node.attrs, besideQuestionId: beside ?? null, ...beside ? {} : { offsetYPt: null } };
     node.content?.forEach(repairReferences);
   };
   assignIds(next);

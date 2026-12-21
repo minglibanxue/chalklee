@@ -4,10 +4,11 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
-import { chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
+import { chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
 import { createImageDropPreview } from "./imageDropPreview";
 import { IMAGE_EDGE_SNAP, placeImageAt, type DragPicture } from "./imagePlacement";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeFreeRegion, chalkLeeQuestionBefore } from "./imageFlow";
 import { chalkLeeElementScale } from "./viewport";
 import { isFinger } from "./press";
 import { chalkLeeImageRowRange } from "./imagePairs";
@@ -152,12 +153,12 @@ function dropHome(doc: PMNode, drop: ChalkLeeImageDrop) {
   return drop.kind === "inline" ? $pos.start($pos.depth - 1) : $pos.start();
 }
 
-/** The stem a picture may be placed past: a top-level question's, whose parts and the questions after it are in the
- * paper's flow when it does (see imageFlow.ts). Null for the body and for any other region. */
+/** The region a picture may be placed past: a top-level question's stem or a group's material, whose parts and the
+ * questions after it are in the paper's flow when it does (see imageFlow.ts). Null for the body and any other region. */
 function freeStem(doc: PMNode, pos: number, role: ReturnType<typeof chalkLeeImageRole>) {
   if (role !== "block" && role !== "figure") return null;
   const $pos = doc.resolve(pos), depth = role === "block" ? $pos.depth : $pos.depth - 1;
-  if (depth !== 2 || $pos.node(depth).type.name !== "questionStem" || $pos.node(1).type.name !== "question") return null;
+  if (depth !== 2 || chalkLeeFreeRegion($pos.node(1)) !== $pos.node(depth)) return null;
   return { stemPos: $pos.before(depth), end: $pos.end(depth) };
 }
 
@@ -211,9 +212,7 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
     const r = over.getBoundingClientRect();
     // The sides of another picture join it; its centre remains an ordinary line target.
     if (Math.abs(x - (r.left + r.width / 2)) > r.width * .2) {
-      const candidates = columns > 1 ? [] : chalkLeePairCandidates(state.doc);
-      const a = candidates.find(i => i.node.attrs.id === id), b = candidates.find(i => i.node.attrs.id === otherId);
-      if (a && b && Math.abs(a.index - b.index) === 1) return { drop: { kind: "pair", with: otherId! }, hint: { kind: "box", box: r, label: "并排放置" } };
+      if (columns === 1 && chalkLeeCanPairImages(state.doc, id, otherId!)) return { drop: { kind: "pair", with: otherId! }, hint: { kind: "box", box: r, label: "并排放置" } };
       if (target?.closest("[data-automatic-image-row]")) {
         const preview = atLine(x > r.left + r.width / 2 ? other.pos + other.node.nodeSize : other.pos, () => r);
         if (preview?.hint.kind === "caret") return preview;
@@ -259,6 +258,23 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
     }
     const grabY = size.grabY ?? .5, grabX = size.grabX ?? .5;
     const desiredTop = y - grabY * size.height;
+    // Above its question, a picture may stand beside the question before, from that one's top down into its own, on
+    // the page both start on.
+    const before = desiredTop < whole.top - 4 ? chalkLeeQuestionBefore(state.doc, stem.stemPos) : null;
+    const beforeElement = before ? (view.nodeDOM(before.pos) as HTMLElement | null)?.querySelector?.<HTMLElement>(".chalklee-question-object") : null;
+    if (before && beforeElement) {
+      const above = beforeElement.getBoundingClientRect().top;
+      const lift = column ?? { left: region.left, right: region.right };
+      const pageHeight = parseFloat(getComputedStyle(paper).getPropertyValue("--chalklee-page-content-height")) || Infinity;
+      const wrap = lift.right > lift.left && size.width <= (lift.right - lift.left) * .55
+        && placeImageAt(x, y, size, lift, above, false, scale, pageHeight, []).placement.textAlign !== "center";
+      if (wrap && pageBottomAt(paper, above) === pageBottomAt(paper, whole.top)) {
+        const top = Math.min(whole.top, Math.max(desiredTop, above, whole.top - size.height + Math.min(size.height, 16 * scale)));
+        const { placement, box } = placeImageAt(x, top + grabY * size.height, size, lift, above, true, scale, pageHeight, []);
+        const drop: ChalkLeeImageDrop = { kind: "place", pos: stem.end, placement: { ...placement, free: true, besideQuestionId: String(before.node.attrs.id) } };
+        if (valid(drop)) return { drop, hint: { kind: "box", box } };
+      }
+    }
     if (desiredTop > textBottom - 4) {
       column ??= { left: region.left, right: region.right };
       if (column.right <= column.left || size.width <= 0) return null;
@@ -423,7 +439,10 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
   if (!editor.isEditable || !(selection instanceof NodeSelection) || selection.node.type.name !== "image") return false;
   const node = selection.node, pos = selection.from;
   if (node.attrs.imagePairId || chalkLeeAutomaticRowOf(state.doc, String(node.attrs.id))) return false;
-  const holder = view.nodeDOM(pos) as HTMLElement | null;
+  const home = view.nodeDOM(pos) as HTMLElement | null;
+  // Beside the question before its own, the picture is drawn in that question, its column the slot's.
+  const lifted = node.attrs.besideQuestionId ? view.dom.querySelector<HTMLElement>(`.chalklee-image-lift[data-chalklee-image-slot="${CSS.escape(String(node.attrs.id))}"]`) : null;
+  const holder = lifted ?? home;
   const figure = holder?.matches?.("[data-chalklee-image]") ? holder : holder?.querySelector?.<HTMLElement>("[data-chalklee-image]");
   const picture = figure?.querySelector("img")?.getBoundingClientRect();
   if (!holder || !figure || !picture?.width || typeof getComputedStyle !== "function") return true;
@@ -444,7 +463,13 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
     attrs.textAlign = align;
     attrs.insetPt = align === "center" ? null : Math.round((align === "left" ? left : available - width - left) * 100) / 100 || null;
   }
-  if (dy) {
+  const own = lifted ? home?.closest<HTMLElement>(".chalklee-question-object")?.getBoundingClientRect() : null;
+  if (dy && own) {
+    // From the top of the question before down to its own question's top, some of it beside its own question.
+    const now = Number(node.attrs.offsetYPt) || 0, lowest = now + points(own.top - picture.top);
+    const highest = now + points(own.top - picture.height + Math.min(picture.height, 16 * scale) - picture.top);
+    attrs.offsetYPt = Math.round(Math.max(0, highest, Math.min(lowest, now + dy)) * 100) / 100 || null;
+  } else if (dy) {
     let offset = Math.max(0, (Number(node.attrs.offsetYPt) || 0) + dy);
     const question = figure.closest<HTMLElement>(".chalklee-question-object");
     if (dy > 0 && question) {
@@ -604,7 +629,13 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     }, { signal: controller.signal, passive: false, capture: true });
     window.addEventListener("pointerup", next => { if (next.pointerId === pointerId) { last = { x: next.clientX, y: next.clientY }; finish(true); } }, { signal: controller.signal, capture: true });
     window.addEventListener("pointercancel", next => { if (next.pointerId === pointerId) finish(false); }, { signal: controller.signal });
-    handle.addEventListener("lostpointercapture", () => finish(false), { signal: controller.signal });
+    // The preview can make the editor set the picture's element back among its siblings, which drops the capture: take
+    // it again while the button is down. A release has already finished the drag; one outside the window ends it here.
+    handle.addEventListener("lostpointercapture", () => queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      try { if (handle.isConnected) { handle.setPointerCapture(pointerId); return; } } catch { /* the pointer is gone */ }
+      finish(false);
+    }), { signal: controller.signal });
     window.addEventListener("blur", () => finish(false), { signal: controller.signal });
     window.addEventListener("keydown", next => {
       if (next.key === "Escape" || next.metaKey || next.ctrlKey) {

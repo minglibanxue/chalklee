@@ -284,12 +284,12 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
 /**
  * Replace a heading, paragraph or table, or change words inside any block (a question too, or the whole document without an id).
  * Boxes: wrap blocks that follow one another into a box, change a box's title or style, or unwrap it and keep its content.
- * Pictures: align them all, or those named, as their toolbar does.
+ * Pictures: align them all, or those named, as their toolbar does; place those named as dragging does.
  * Questions: merge material and the questions after it into one question, or split such a question again.
  */
 export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string }
-  | { pictures: "all" | string[]; align: ChalkLeePictureAlign }
+  | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace }
   | { merge: string[] }
   | { id: string; split: true }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }
@@ -319,7 +319,9 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
       continue;
     }
     if ("pictures" in edit) {
-      replaced += alignAgentPictures(next, edit.pictures, edit.align);
+      if (edit.place) replaced += placeAgentPictures(next, edit.pictures, edit.place, edit.align);
+      else if (edit.align) replaced += alignAgentPictures(next, edit.pictures, edit.align);
+      else throw new Error("图片要写 align（对齐）或 place（放到哪里）。");
       continue;
     }
     if ("merge" in edit) {
@@ -438,7 +440,7 @@ function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
       const { id, layout, imagePairId, insetPt } = node.attrs, wrapped = layout === "wrap-left" || layout === "wrap-right";
       if (named?.has(id)) {
         found.add(id);
-        if (imagePairId) throw new Error(`图片 ${id} 与相邻题的图并排，没有单独的对齐。`);
+        if (imagePairId) throw new Error(`图片 ${id} 与相邻几道题的图并排成一行，没有单独的对齐；要单独摆放时用 place。`);
         if (wrapped && align === "center") throw new Error(`图片 ${id} 是文字绕排，只能在左侧或右侧。`);
         set(node, wrapped ? { layout: `wrap-${align}` } : { textAlign: align });
       } else if (!named && !imagePairId && !wrapped && !insetPt && !(ALIGNED_REGIONS.includes(parent.type) && beside(parent.content, index))) set(node, { textAlign: align });
@@ -461,6 +463,78 @@ function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
   if (missing) throw new Error(`找不到图片 ${missing}，请重新读取文档；要对齐全部图片时 pictures 写 "all"。`);
   if (!eligible) throw new Error("文档里没有单独成行的图片：文字绕排、并排、拖动过位置的和选项、表格里的图不在“全部”之内，要改时写图片 id。");
   return changed;
+}
+
+/**
+ * Where a picture goes, as the teacher would drag it: on a line of its own; wrapped by the words of its region; beside
+ * its question's options and what follows them; beside the question before its own, from that one's top; in one row
+ * with the pictures of the questions next to it. It stays in its own question all along.
+ */
+export type ChalkLeePicturePlace = "line" | "text" | "options" | "previous" | "row";
+const PLACED_ATTRS = { insetPt: undefined, offsetYPt: undefined, freeFloat: undefined, besideQuestionId: undefined, imagePairId: undefined };
+
+function placeAgentPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[], place: ChalkLeePicturePlace, align?: ChalkLeePictureAlign) {
+  if (pictures === "all") throw new Error("place 要写图片 id 的数组，“全部”只能对齐。");
+  const top = document.content.content as any[];
+  // Where each named picture is: the block holding it, as a picture standing on its own (a figure line becomes one).
+  const located = pictures.map(id => {
+    let found: { parent: any; node: any; path: any[] } | null = null;
+    const visit = (parent: any, path: any[]) => (parent.content ?? []).forEach((node: any) => {
+      if (found) return;
+      if (node.type === "image" && node.attrs?.id === id) found = { parent, node, path };
+      else if (node.type === "paragraph" && (node.content ?? []).some((child: any) => child.type === "imageInline" && child.attrs?.id === id)) {
+        if (!onlyPictures(node) || node.content.length !== 1) throw new Error(`图片 ${id} 夹在文字里，先用图片上的“排版”改成单独一行。`);
+        node.type = "image"; node.attrs = { ...node.content[0].attrs }; delete node.content;
+        found = { parent, node, path };
+      } else visit(node, [...path, node]);
+    });
+    visit(document.content, []);
+    if (!found) throw new Error(`找不到图片 ${id}，请重新读取文档。`);
+    return { id, ...(found as { parent: any; node: any; path: any[] }) };
+  });
+  const set = (node: any, attrs: Record<string, unknown>) => {
+    node.attrs = { ...node.attrs, ...PLACED_ATTRS, ...attrs };
+    for (const [name, value] of Object.entries(node.attrs)) if (value === undefined || value === null) delete node.attrs[name];
+  };
+  // The question a picture of a stem or a group's material belongs to, and where that is among the top-level blocks.
+  const question = (item: typeof located[number]) => {
+    const owner = item.path[0], region = item.path[1];
+    const ok = item.path.length === 2 && (owner.type === "question" && region.type === "questionStem" || owner.type === "questionGroup" && region.type === "questionMaterial") && owner.content[0] === region;
+    return ok ? { owner, region, index: top.indexOf(owner) } : null;
+  };
+  const side = align === "left" ? "left" : "right";
+  if (place === "row") {
+    if (located.length < 2 || located.length > 4) throw new Error("并排成一行写 2～4 张图，每道题一张。");
+    const owners = located.map(item => { const found = question(item); if (!found || found.owner.type !== "question") throw new Error(`图片 ${item.id} 不在一道题的题干里，不能和别的题并排。`); return found; })
+      .sort((a, b) => a.index - b.index);
+    if (owners.some((owner, i) => i && owner.index !== owners[i - 1].index + 1)) throw new Error("并排的图要来自前后相连的几道题，每道题一张。");
+    const id = `pair_${crypto.randomUUID()}`;
+    // One row per question: the questions' other pictures leave theirs.
+    for (const { region } of owners) for (const node of region.content) if (node.type === "image" && node.attrs?.imagePairId) delete node.attrs.imagePairId;
+    for (const item of located) set(item.node, { layout: "block", imagePairId: id });
+    return located.length;
+  }
+  for (const item of located) {
+    const node = item.node;
+    if (place === "line") { set(node, { layout: "block", textAlign: align ?? "center" }); continue; }
+    if (align === "center") throw new Error(`图片 ${item.id} 放在文字旁边时只能在左侧或右侧。`);
+    if (place === "text") {
+      set(node, { layout: `wrap-${side}`, textAlign: side });
+      // Before the words it wraps, as the toolbar puts it.
+      const index = item.parent.content.indexOf(node), before = item.parent.content[index - 1];
+      if (before?.type === "paragraph") item.parent.content.splice(index - 1, 2, node, before);
+      continue;
+    }
+    const found = question(item);
+    if (!found) throw new Error(`图片 ${item.id} 不在一道题的题干或材料里，只能留在原处的段落间。`);
+    const previous = top[found.index - 1];
+    if (place === "previous" && !(previous?.type === "question" || previous?.type === "questionGroup")) throw new Error(`图片 ${item.id} 所在的题前面不是一道题，不能伸到前一题旁边。`);
+    // From the end of its stem, beside the options and the questions after it; beside the one before, from its top.
+    set(node, { layout: `wrap-${side}`, textAlign: side, freeFloat: true, besideQuestionId: place === "previous" ? previous.attrs.id : undefined });
+    found.region.content.splice(found.region.content.indexOf(node), 1);
+    found.region.content.push(node);
+  }
+  return located.length;
 }
 
 function boxKindAttrs(document: ChalkLeeDocument, named: string | undefined, label: string | undefined) {

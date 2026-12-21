@@ -1386,13 +1386,13 @@ function collectChalkLeeFlowItems(
   }
   items = replaceChalkLeeFlowRanges(items, keptRanges);
 
-  // Paired questions and their shared picture row move as one block. This comes after each question's own
+  // Questions whose pictures share a row move with the row as one block. This comes after each question's own
   // keep rules, which would otherwise replace the block with their parts and leave the row unmeasured.
   for (const row of content.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
     const from = Number(row.dataset.pairFrom), to = Number(row.dataset.pairTo);
     const firstId = row.querySelector<HTMLElement>("[data-pair-question]")?.dataset.pairQuestion;
     const first = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object")).find(q => q.dataset.nodeId === firstId);
-    if (!first || row.querySelectorAll("[data-chalklee-image]").length !== 2) continue;
+    if (!first || row.querySelectorAll("[data-chalklee-image]").length !== row.querySelectorAll("[data-pair-question]").length) continue;
     const top = first.getBoundingClientRect().top, bottom = row.getBoundingClientRect().bottom;
     for (let i = items.length - 1; i >= 0; i--) if (items[i].pos >= from && items[i].pos < to) items.splice(i, 1);
     items.push({ pos: from, top: (top - contentTop - gapHeightAbove(top)) / scale,
@@ -1404,7 +1404,7 @@ function collectChalkLeeFlowItems(
   for (const figure of content.querySelectorAll<HTMLElement>("[data-chalklee-image][data-image-free]")) {
     if (!figure.getClientRects().length) continue;
     const question = figure.closest<HTMLElement>(".chalklee-question-object");
-    const from = question ? chalkLeeNodeStartPosition(editor, question, "question") : chalkLeeNodeStartPosition(editor, figure);
+    const from = question ? chalkLeeNodeStartPosition(editor, question, question.classList.contains("group") ? "questionGroup" : "question") : chalkLeeNodeStartPosition(editor, figure);
     if (from == null) continue;
     const top = flowRect(question ?? figure).top;
     let bottom = flowRect(figure).bottom + (parseFloat(getComputedStyle(figure).marginBottom) || 0);

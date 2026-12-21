@@ -10,11 +10,11 @@ import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics }
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { placeImageAt } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { locateChalkLeeImageDrop } from "./imageDrag";
-import { chalkLeeImageFlowDecorations } from "./imageFlow";
+import { chalkLeeImageFlowDecorations, chalkLeeLiftedPictures } from "./imageFlow";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
@@ -176,6 +176,26 @@ describe("image flow and ownership", () => {
     state = state.apply(state.tr.insert(state.doc.child(0).nodeSize + state.doc.child(1).nodeSize, p("隔开")));
     expect(chalkLeeRepairImagePairs(state)).toBeNull();
     expect(chalkLeeImagePairs(state.doc)).toHaveLength(0);
+  });
+
+  it("lines up the pictures of up to four questions in one row, joined from either end", () => {
+    let state = stateFor(q("a"), q("b"), q("c"), q("d"), q("e"));
+    const row = () => chalkLeeImagePairs(state.doc).map(pair => pair.images.map(i => i.node.attrs.id.slice(0, 1)).join(""));
+    state = apply(state, chalkLeePairImagesTransaction(state, "b-img", "c-img"));
+    // Any picture of the row takes in the question just before or after it.
+    expect(chalkLeeCanPairImages(state.doc, "d-img", "b-img")).toBe(true);
+    expect(chalkLeeCanPairImages(state.doc, "e-img", "c-img")).toBe(false);
+    state = apply(state, chalkLeePairImagesTransaction(state, "d-img", "c-img"));
+    state = apply(state, chalkLeePairImagesTransaction(state, "a-img", "b-img"));
+    expect(row()).toEqual(["abcd"]);
+    // A row holds four; a fifth starts nothing, and pairs only after leaving room.
+    expect(chalkLeePairImagesTransaction(state, "e-img", "d-img")).toBeNull();
+    // Taking one out keeps the longest run of the rest together; a picture left alone loses its row.
+    state = apply(state, chalkLeeImageLayoutTransaction(state, "b-img", "block"));
+    expect(row()).toEqual(["cd"]);
+    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs.imagePairId).toBeNull();
+    state = apply(state, chalkLeePairImagesTransaction(state, "e-img", "d-img"));
+    expect(row()).toEqual(["cde"]);
   });
 
   it("keeps images reachable by keyboard and refuses moves outside the document", () => {
@@ -480,6 +500,32 @@ describe("free image placement", () => {
     for (const tr of [chalkLeeImageLayoutTransaction(state, "img", "inline"), chalkLeePairImagesTransaction(state, "img", "b-img")]) {
       expect(findChalkLeeImage(apply(state, tr).doc, "img")!.node.attrs).toMatchObject({ insetPt: null, offsetYPt: null, assetId: "asset" });
     }
+  });
+
+  it("draws a picture beside the question before its own until something comes between, and keeps it so in copies", async () => {
+    let state = stateFor(q("a"), q("b"));
+    const end = state.doc.child(0).nodeSize + 2 + state.doc.child(1).firstChild!.content.size;
+    state = apply(state, chalkLeeDropImageTransaction(state, "b-img", { kind: "place", pos: end, placement: { ...placement, free: true, besideQuestionId: "a" } }));
+    expect(findChalkLeeImage(state.doc, "b-img")!.node.attrs).toMatchObject({ ...placement, freeFloat: true, besideQuestionId: "a" });
+    expect(chalkLeeLiftedPictures(state.doc).map(item => [item.node.attrs.id, item.beside.attrs.id])).toEqual([["b-img", "a"]]);
+    // Both questions lay out in the paper's flow, the first holding the picture.
+    const flows = chalkLeeImageFlowDecorations(state.doc).find().map(decoration => (decoration as unknown as { type: { attrs: Record<string, string> } }).type.attrs["data-image-flow"]);
+    expect(flows).toEqual(["own", "own"]);
+    const lifted = state.doc;
+    // Copied with the question before it, the picture stays beside that question's copy; copied alone, it goes home.
+    const both = regenerateChalkLeeNodeIds({ type: "doc", content: [state.doc.child(0).toJSON(), state.doc.child(1).toJSON()] });
+    expect(both.content![1].content![0].content![1].attrs!.besideQuestionId).toBe(both.content![0].attrs!.id);
+    const alone = regenerateChalkLeeNodeIds(state.doc.child(1).toJSON());
+    expect(alone.content![0].content![1].attrs).toMatchObject({ besideQuestionId: null, offsetYPt: null, freeFloat: true });
+    const file = createEmptyChalkLeeDocument("题图");
+    file.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as typeof file.content;
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file, [{ id: "asset", path: "assets/asset.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }]));
+    expect(schema.nodeFromJSON(reopened.document.content).eq(state.doc)).toBe(true);
+    // A paragraph between the two sends it back to its own question, in the same step as the paragraph.
+    state = state.apply(closeHistory(state.tr).insert(state.doc.child(0).nodeSize, p("隔开", "between")));
+    expect(findChalkLeeImage(state.doc, "b-img")!.node.attrs).toMatchObject({ besideQuestionId: null, offsetYPt: null, freeFloat: true });
+    undo(state, tr => { state = state.apply(tr); });
+    expect(state.doc.eq(lifted)).toBe(true);
   });
 
   it("round-trips positioned pictures through the clipboard and an archive", async () => {

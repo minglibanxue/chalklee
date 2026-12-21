@@ -7,8 +7,9 @@ import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/st
 import { dropPoint } from "@tiptap/pm/transform";
 import type { ImagePlacement } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
+import { chalkLeeLiftedPictures } from "./imageFlow";
 
-const resetPosition = { insetPt: null, offsetYPt: null, freeFloat: null };
+const resetPosition = { insetPt: null, offsetYPt: null, freeFloat: null, besideQuestionId: null };
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
@@ -96,9 +97,13 @@ export function chalkLeeMoveImageTransaction(state: EditorState, id: string, des
 }
 
 export type ChalkLeePairImage = { node: PMNode; pos: number; question: PMNode; questionPos: number; index: number; label: string };
-/** `rowAt` is where the shared row is drawn: after the second question's stem and options, before its answer and
- * analysis, so the solutions shown under it can continue on the next page while the pictures stay with the prompts. */
-export type ChalkLeeImagePair = { id: string; images: [ChalkLeePairImage, ChalkLeePairImage]; from: number; to: number; rowAt: number };
+/** Pictures of two to four questions one after another, one each, in their order. `rowAt` is where the shared row is
+ * drawn: after the last question's stem and options, before its answer and analysis, so the solutions shown under it
+ * can continue on the next page while the pictures stay with the prompts. */
+export type ChalkLeeImagePair = { id: string; images: ChalkLeePairImage[]; from: number; to: number; rowAt: number };
+
+/** The most pictures one row holds: more would be too small to read. */
+export const CHALKLEE_PAIR_ROW_LIMIT = 4;
 
 const candidateCache = new WeakMap<PMNode, ChalkLeePairImage[]>();
 
@@ -142,31 +147,54 @@ export function chalkLeeImagePairs(doc: PMNode): ChalkLeeImagePair[] {
   const claimed = new Set<number>();
   const pairs: ChalkLeeImagePair[] = [];
   for (const [id, images] of groups) {
-    if (images.length !== 2 || images[1].index !== images[0].index + 1 || images.some(i => claimed.has(i.index))) continue;
-    images.forEach(i => claimed.add(i.index));
-    const second = images[1], to = second.questionPos + second.question.nodeSize;
+    // A row is questions one after another. One a question came between, or one that left, keeps its longest run.
+    let run: ChalkLeePairImage[] = [], current: ChalkLeePairImage[] = [];
+    for (const image of images) {
+      current = current.length && image.index === current[current.length - 1].index + 1 && current.length < CHALKLEE_PAIR_ROW_LIMIT ? [...current, image] : [image];
+      if (current.length > run.length) run = current;
+    }
+    if (run.length < 2 || run.some(i => claimed.has(i.index))) continue;
+    run.forEach(i => claimed.add(i.index));
+    const last = run[run.length - 1], to = last.questionPos + last.question.nodeSize;
     let rowAt = to;
-    second.question.forEach((child, offset) => {
-      if (rowAt === to && (child.type.name === "questionAnswer" || child.type.name === "questionAnalysis")) rowAt = second.questionPos + 1 + offset;
+    last.question.forEach((child, offset) => {
+      if (rowAt === to && (child.type.name === "questionAnswer" || child.type.name === "questionAnalysis")) rowAt = last.questionPos + 1 + offset;
     });
-    pairs.push({ id, images: images as [ChalkLeePairImage, ChalkLeePairImage], from: images[0].questionPos, to, rowAt });
+    pairs.push({ id, images: run, from: run[0].questionPos, to, rowAt });
   }
   return pairs;
 }
 
+/** Whether the picture `id` can go side by side with `otherId`: a picture of the question just before or after, or of
+ * one at either end of the row that picture is in, while the row has room. */
+export function chalkLeeCanPairImages(doc: PMNode, id: string, otherId: string) {
+  const candidates = chalkLeePairCandidates(doc);
+  const own = candidates.find(i => i.node.attrs.id === id), other = candidates.find(i => i.node.attrs.id === otherId);
+  if (!own || !other || own.index === other.index) return false;
+  const row = chalkLeeImagePairs(doc).find(pair => pair.images.some(image => image.node.attrs.id === otherId));
+  if (!row) return Math.abs(own.index - other.index) === 1;
+  if (row.images.some(image => image.node.attrs.id === id)) return false;
+  return row.images.length < CHALKLEE_PAIR_ROW_LIMIT && (own.index === row.images[0].index - 1 || own.index === row.images[row.images.length - 1].index + 1);
+}
+
+/** Puts the picture `firstId` side by side with `secondId`: in the row `secondId` is in, at the end next to its own
+ * question, or in a new row of the two. One row per question: the first picture leaves any row it was in, and so does
+ * any other picture of its question; the rest of that row stays together while two remain. */
 export function chalkLeePairImagesTransaction(state: EditorState, firstId: string, secondId: string) {
+  if (!chalkLeeCanPairImages(state.doc, firstId, secondId)) return null;
   const candidates = chalkLeePairCandidates(state.doc);
-  const first = candidates.find(i => i.node.attrs.id === firstId), second = candidates.find(i => i.node.attrs.id === secondId);
-  if (!first || !second || Math.abs(first.index - second.index) !== 1) return null;
-  const id = `pair_${crypto.randomUUID()}`;
+  const first = candidates.find(i => i.node.attrs.id === firstId)!, second = candidates.find(i => i.node.attrs.id === secondId)!;
+  const row = chalkLeeImagePairs(state.doc).find(pair => pair.images.some(image => image.node.attrs.id === secondId));
+  const id = row?.id ?? `pair_${crypto.randomUUID()}`;
   const tr = closeHistory(state.tr);
-  // One row per question. Re-pairing cleanly detaches the previous companion.
-  const previous = new Set(candidates.filter(i => i.index === first.index || i.index === second.index).map(i => i.node.attrs.imagePairId).filter(Boolean));
+  const leaving = new Set(candidates.filter(i => i.index === first.index && i.node.attrs.imagePairId).map(i => String(i.node.attrs.id)));
+  // A new pair takes the other picture out of a row it shared with its neighbour, as before.
+  if (!row && second.node.attrs.imagePairId) leaving.add(String(second.node.attrs.id));
   state.doc.descendants((node, pos) => {
-    if (isChalkLeeImage(node) && previous.has(node.attrs.imagePairId)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, imagePairId: null });
+    if (isChalkLeeImage(node) && leaving.has(String(node.attrs.id)) && node !== first.node && node !== second.node) tr.setNodeMarkup(pos, undefined, { ...node.attrs, imagePairId: null });
   });
   // Later one first, so a figure line turned into a block picture does not shift the other.
-  for (const item of [first, second].sort((a, b) => b.pos - a.pos)) {
+  for (const item of (row ? [first] : [first, second]).sort((a, b) => b.pos - a.pos)) {
     const attrs = { ...item.node.attrs, ...resetPosition, layout: "block", imagePairId: id };
     if (item.node.isInline) {
       const $pos = tr.doc.resolve(item.pos);
@@ -174,6 +202,17 @@ export function chalkLeePairImagesTransaction(state: EditorState, firstId: strin
     } else tr.setNodeMarkup(item.pos, undefined, attrs, item.node.marks);
   }
   return selectImage(tr, firstId);
+}
+
+/** A picture whose question no longer comes right after the one it stood beside goes back to its own region, at its
+ * place there: what it was lowered by counted from the other question. */
+export function chalkLeeRepairLiftedPictures(doc: PMNode, tr: Transaction) {
+  const lifted = new Set(chalkLeeLiftedPictures(doc).map(item => item.node));
+  doc.descendants((node, pos) => {
+    if (node.type.name === "image" && node.attrs.besideQuestionId && !lifted.has(node)) tr.setNodeMarkup(pos, undefined, { ...node.attrs, besideQuestionId: null, offsetYPt: null });
+    return node.isBlock;
+  });
+  return tr.docChanged ? tr : null;
 }
 
 export function chalkLeeRepairImagePairs(state: EditorState) {
@@ -322,11 +361,12 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   const removed = role === "figure" ? $pos.parent : node;
   let insert: PMNode;
   if (drop.kind === "place") {
-    const { layout, textAlign, insetPt, offsetYPt, free } = drop.placement;
+    const { layout, textAlign, insetPt, offsetYPt, free, besideQuestionId } = drop.placement;
     if (role === "text" || ![insetPt, offsetYPt].every(n => Number.isFinite(n) && n >= 0)) return null;
     const paragraph = role === "figure" ? removed.attrs : null;
     insert = schema.nodes.image.create({
       ...attrs, layout, textAlign, insetPt: insetPt || null, offsetYPt: offsetYPt || null, freeFloat: free && layout.startsWith("wrap-") ? true : null,
+      besideQuestionId: free && layout.startsWith("wrap-") && besideQuestionId || null,
       spaceBeforePt: paragraph?.spaceBeforePt ?? node.attrs.spaceBeforePt,
       spaceAfterPt: paragraph?.spaceAfterPt ?? node.attrs.spaceAfterPt
     });
