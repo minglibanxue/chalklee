@@ -5742,7 +5742,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-heading-apart={headingsApart}
-              data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
+              data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place === "left" || decoration.place === "right") ? "true" : undefined}
               data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}
               data-pristine={editor && chalkLeePristineBodySelectionPosition(editor.state.doc) !== null ? "true" : undefined}
               data-assistant={assistantBinding ? "true" : undefined}

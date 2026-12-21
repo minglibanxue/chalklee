@@ -259,6 +259,13 @@ img.ProseMirror-separator {
   flex: 0 1 auto;
 }
 
+/* The body starts at the top margin, where pagination and the clip between sheets put it. A template may still give
+   the first block a top margin of its own: that space stays inside the body, on the first page, instead of moving the
+   body down. */
+.chalklee-paper .chalklee-editor-content {
+  display: flow-root;
+}
+
 .chalklee-editor-content > :first-child {
   margin-top: 0;
 }
