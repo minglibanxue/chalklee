@@ -8,7 +8,7 @@ import { chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransac
 import { createImageDropPreview } from "./imageDropPreview";
 import { IMAGE_EDGE_SNAP, placeImageAt, type DragPicture } from "./imagePlacement";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
-import { chalkLeeFreeRegion, chalkLeeQuestionBefore } from "./imageFlow";
+import { chalkLeeFreeRegion, chalkLeeMeasureWithout, chalkLeeQuestionBefore } from "./imageFlow";
 import { chalkLeeElementScale } from "./viewport";
 import { isFinger } from "./press";
 import { chalkLeeImageRowRange } from "./imagePairs";
@@ -239,10 +239,9 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
     const ownStart = role === "figure" ? state.doc.resolve(source.pos).before() : source.pos;
     // While a picture is carried the paper shows it out of its place, and the pointer refers to that paper: measure the
     // stem and the question with the picture taken out.
-    let textBottom = region.top, whole = region, seen = 0, column: { left: number; right: number } | null = null;
-    measureWithout(view, ownStart, () => {
+    let textBottom = region.top, whole = region, column: { left: number; right: number } | null = null;
+    chalkLeeMeasureWithout(view, ownStart, () => {
       whole = question.getBoundingClientRect();
-      seen = seenBottom(question, whole.bottom);
       textBottom = stemElement.getBoundingClientRect().top;
       state.doc.nodeAt(stem.stemPos)!.forEach((child, offset) => {
         const pos = stem.stemPos + 1 + offset;
@@ -279,7 +278,7 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       // Centred, or too wide to have text beside it, it stands on lines of its own below the stem.
       const centred = placeImageAt(x, y, size, column, textBottom, false, scale, pageHeight, nearby).placement.textAlign === "center";
       const wrap = !centred && size.width <= (column.right - column.left) * .55;
-      const lowest = Math.max(textBottom, Math.min(seen - 12 * scale, pageBottomAt(paper, textBottom) - size.height - 2));
+      const lowest = Math.max(textBottom, Math.min(whole.bottom - 12 * scale, pageBottomAt(paper, textBottom) - size.height - 2));
       const top = Math.min(Math.max(desiredTop, textBottom), lowest);
       const { placement, box } = placeImageAt(x, top + grabY * size.height, size, column, textBottom, wrap, scale, pageHeight, nearby);
       const drop: ChalkLeeImageDrop = { kind: "place", pos: stem.end, placement: wrap ? { ...placement, free: true } : placement };
@@ -465,7 +464,11 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
   const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
   const columns = Math.max(1, Number(paper?.dataset.columnCount) || 1);
   const stem = wrap && columns === 1 ? freeStem(state.doc, pos, "block") : null;
-  const now = Number(node.attrs.offsetYPt) || 0, round = (pt: number) => Math.round(Math.max(0, pt) * 100) / 100 || null;
+  const round = (pt: number) => Math.round(Math.max(0, pt) * 100) / 100 || null;
+  // A free picture can stand higher than its offset says, held within its question when less of it shows: move it from
+  // where it stands (see chalkLeeImageFlowPlugin).
+  const held = !lifted && node.attrs.freeFloat ? parseFloat(getComputedStyle(holder, "::before").height) * .75 : NaN;
+  const now = Math.min(Number(node.attrs.offsetYPt) || 0, Number.isFinite(held) ? held : Infinity);
   // Where the picture goes in its region: it is drawn from the block it comes before.
   let target = pos;
   const own = lifted ? home?.closest<HTMLElement>(".chalklee-question-object")?.getBoundingClientRect() : null;
@@ -506,11 +509,11 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
     let offset = Math.max(0, now + dy);
     const question = figure.closest<HTMLElement>(".chalklee-question-object");
     if (dy > 0 && question) {
-      // The top of the picture stays within its question, beside what students see of it, as it is without the picture:
-      // the options it pushes down or narrows don't take it further.
+      // The top of the picture stays within its question, as it is without the picture: the parts it narrows or pushes
+      // down don't take it further.
       const $pos = state.doc.resolve(pos);
       let bottom = 0;
-      measureWithout(view, $pos.parent.isTextblock ? $pos.before() : pos, () => { bottom = seenBottom(question, question.getBoundingClientRect().bottom); });
+      chalkLeeMeasureWithout(view, $pos.parent.isTextblock ? $pos.before() : pos, () => { bottom = question.getBoundingClientRect().bottom; });
       const lowest = now + points(bottom - 12 * scale - picture.top);
       offset = Math.min(offset, Math.max(now, lowest));
     }
@@ -535,34 +538,6 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
   view.dispatch(tr.setMeta("composition", group).scrollIntoView());
   nudgeRun = { id, doc: view.state.doc, time, group };
   return true;
-}
-
-/** Measure the paper with the block at `pos` taken out. The editor must not take that moment for an edit: it would draw
- * the block again, and with it a selected picture, which ends a drag. */
-function measureWithout(view: EditorView, pos: number, measure: () => void) {
-  const block = view.nodeDOM(pos) as HTMLElement | null;
-  const display = block?.style?.display ?? "";
-  const { domObserver } = view as unknown as { domObserver?: { stop(): void; start(): void } };
-  domObserver?.stop();
-  if (block?.style) block.style.display = "none";
-  try {
-    measure();
-  } finally {
-    if (block?.style) block.style.display = display;
-    domObserver?.start();
-  }
-}
-
-/** How far down the top of a picture may go: to the last of its question that students see as well. Beside an answer or an
- * analysis it would be gone from there in the student version, and stand beside the questions after. */
-function seenBottom(question: Element, fallback: number) {
-  let bottom = -Infinity;
-  for (const part of question.querySelectorAll<HTMLElement>('[data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-options], [data-chalklee-answer-lines]')) {
-    if (part.closest('[data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution')) continue;
-    const rect = part.getBoundingClientRect();
-    if (rect.height > 0) bottom = Math.max(bottom, rect.bottom);
-  }
-  return Number.isFinite(bottom) ? bottom : fallback;
 }
 
 /** The first block of a free region other than the picture at `pos`, where a picture coming down from beside the question

@@ -12,7 +12,7 @@ export type ImagePlacement = {
   besideQuestionId?: string;
 };
 
-type Dimensions = { widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; layout?: string | null };
+type Dimensions = { id?: unknown; widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; layout?: string | null };
 
 /** How far down a picture stands, kept within one page. */
 const imageDrop = (attrs: Dimensions) => `min(${attrs.offsetYPt}pt, max(0pt, var(--chalklee-page-content-height, 10000pt) - ${(attrs.heightPt || 0) + 12}pt))`;
@@ -23,12 +23,16 @@ export const chalkLeeFreeFloat = (attrs: Dimensions) => Boolean(attrs.freeFloat 
 /**
  * The holder of a picture free to reach past its region. Its distance down is an empty float before the picture, as
  * wide as nothing: a margin on the picture would also narrow the options and frames above it, as their boxes keep clear
- * of a float's whole margin. `data-image-free` names the side the holder floats on. Always every key, as the renderer
- * only sets attributes.
+ * of a float's whole margin. `data-image-free` names the side the holder floats on, `data-image-holder` the picture, for
+ * the limit the paper sets on it (see chalkLeeImageFlowPlugin). Always every key, as the renderer only sets attributes.
  */
 export function chalkLeeImageHolderAttributes(attrs: Dimensions): Record<string, string> {
   const free = chalkLeeFreeFloat(attrs), side = attrs.layout === "wrap-left" ? "left" : "right";
-  return { "data-image-free": free ? side : "false", style: free && attrs.offsetYPt ? `--chalklee-image-drop: ${imageDrop(attrs)}` : "" };
+  return {
+    "data-image-free": free ? side : "false",
+    "data-image-holder": free && attrs.offsetYPt ? String(attrs.id ?? "") : "",
+    style: free && attrs.offsetYPt ? `--chalklee-image-drop: ${imageDrop(attrs)}` : ""
+  };
 }
 
 /** The preview and the saved picture use the same box. Keep the image in the flow even

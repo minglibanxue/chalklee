@@ -1,8 +1,9 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockContentKinds, FREE } from "./blockContent";
 import { chalkLeeRechooseOptionColumns } from "./extensions/optionNodeViews";
+import { chalkLeeElementScale } from "./viewport";
 
 const isFree = (node: ProseMirrorNode) => node.type.name === "image" && Boolean(blockContentKinds(node) & FREE);
 
@@ -127,19 +128,118 @@ function freePlaces(doc: ProseMirrorNode) {
   return places;
 }
 
-export const chalkLeeImageFlowPlugin = () => new Plugin({
-  key: new PluginKey("chalkLeeImageFlow"),
-  props: { decorations: state => chalkLeeImageFlowDecorations(state.doc) },
-  view: view => {
-    const rechoose = () => { for (const question of view.dom.querySelectorAll("[data-image-flow]")) chalkLeeRechooseOptionColumns(question); };
-    // A picture drawn beside the question before its own reaches its place later, through its slot, and says so.
-    const placed = () => { if (chalkLeeLiftedPictures(view.state.doc).length) rechoose(); };
-    view.dom.addEventListener("chalklee:image-layout-ready", placed);
-    return {
-      update(next, previous) {
-        if (next.state.doc !== previous.doc && freePlaces(next.state.doc) !== freePlaces(previous.doc)) rechoose();
-      },
-      destroy: () => view.dom.removeEventListener("chalklee:image-layout-ready", placed)
-    };
+/** Measure the paper with the block at `pos` taken out. The editor must not take that moment for an edit: it would draw
+ * the block again, and with it a selected picture, which would end a drag. */
+export function chalkLeeMeasureWithout(view: EditorView, pos: number, measure: () => void) {
+  const block = view.nodeDOM(pos) as HTMLElement | null;
+  const display = block?.style?.display ?? "";
+  const { domObserver } = view as unknown as { domObserver?: { stop(): void; start(): void } };
+  domObserver?.stop();
+  if (block?.style) block.style.display = "none";
+  try {
+    measure();
+  } finally {
+    if (block?.style) block.style.display = display;
+    domObserver?.start();
   }
-});
+}
+
+/** The questions holding free pictures, to tell when one changed. */
+function holdingQuestions(doc: ProseMirrorNode) {
+  const found: { node: ProseMirrorNode; pos: number }[] = [];
+  if (blockContentKinds(doc) & FREE) doc.forEach((block, pos) => { if (chalkLeeFlowingQuestion(block) && chalkLeeHoldsFreePicture(block)) found.push({ node: block, pos }); });
+  return found;
+}
+
+/**
+ * The top of a free picture stays within its question, 12px above its end, as placing it does. When less of the question
+ * shows than when it was placed, as on the student's paper without the answers and analyses, or after the question was
+ * shortened, the picture comes up as far as needed instead of standing beside the questions after it. A rule for each
+ * such picture limits the empty float above it; the copy of the paper for printing keeps to it, as the rules are the page's.
+ */
+function freePictureLimits(view: EditorView, scope: string, previous: Map<string, number>) {
+  const rules: string[] = [], limits = new Map<string, number>();
+  for (const { node: question, pos: questionPos } of holdingQuestions(view.state.doc)) {
+    chalkLeeFreeRegion(question)?.forEach((node, offset) => {
+      const id = node.attrs.id;
+      if (!isFree(node) || !node.attrs.offsetYPt || node.attrs.besideQuestionId || !id) return;
+      const pos = questionPos + 2 + offset;
+      const holder = view.nodeDOM(pos) as HTMLElement | null;
+      const picture = holder?.querySelector?.("[data-chalklee-image] img")?.getBoundingClientRect();
+      const box = holder?.closest?.<HTMLElement>(".chalklee-question-object");
+      if (!holder || !picture?.height || !box) return;
+      let bottom = 0;
+      chalkLeeMeasureWithout(view, pos, () => { bottom = box.getBoundingClientRect().bottom; });
+      const scale = chalkLeeElementScale(holder);
+      const drop = parseFloat(getComputedStyle(holder, "::before").height) || 0;
+      const measured = Math.max(0, Math.floor(drop + (bottom - 12 * scale - picture.top) / scale));
+      // Measured again with the limit in place, it may differ by a fraction: keep it then, or the paper would never settle.
+      const before = previous.get(String(id));
+      const limit = before !== undefined && Math.abs(before - measured) < 2 ? before : measured;
+      if (limit < node.attrs.offsetYPt / .75 - 1.5) {
+        limits.set(String(id), limit);
+        rules.push(`[data-image-caps="${scope}"] [data-image-holder="${CSS.escape(String(id))}"]::before { max-height: ${limit}px; }`);
+      }
+    });
+  }
+  previous.clear();
+  for (const [id, limit] of limits) previous.set(id, limit);
+  return rules.join("\n");
+}
+
+let flowScopes = 0;
+
+export const chalkLeeImageFlowPlugin = () => {
+  const scope = String(++flowScopes);
+  return new Plugin({
+    key: new PluginKey("chalkLeeImageFlow"),
+    props: {
+      decorations: state => chalkLeeImageFlowDecorations(state.doc),
+      attributes: { "data-image-caps": scope }
+    },
+    view: view => {
+      const rechoose = () => { for (const question of view.dom.querySelectorAll("[data-image-flow]")) chalkLeeRechooseOptionColumns(question); };
+      // A picture drawn beside the question before its own reaches its place later, through its slot, and says so.
+      const placed = () => { if (chalkLeeLiftedPictures(view.state.doc).length) rechoose(); };
+      view.dom.addEventListener("chalklee:image-layout-ready", placed);
+      // The limits follow the questions holding free pictures: what of them shows, and how long they are.
+      const sheet = view.dom.ownerDocument.createElement("style");
+      view.dom.ownerDocument.head.append(sheet);
+      let frame = 0, watched: ProseMirrorNode[] = [];
+      const limits = new Map<string, number>();
+      const limit = () => {
+        frame = 0;
+        if (!view.dom.isConnected) return;
+        const css = freePictureLimits(view, scope, limits);
+        if (sheet.textContent !== css) sheet.textContent = css;
+      };
+      const schedule = () => { if (!frame) frame = requestAnimationFrame(limit); };
+      const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+      const watch = () => {
+        const questions = holdingQuestions(view.state.doc);
+        if (questions.length === watched.length && questions.every((question, index) => question.node === watched[index])) return;
+        watched = questions.map(question => question.node);
+        resize?.disconnect();
+        for (const { pos } of questions) {
+          const element = view.nodeDOM(pos);
+          if (element instanceof Element) resize?.observe(element);
+        }
+        schedule();
+      };
+      watch();
+      return {
+        update(next, previous) {
+          if (next.state.doc === previous.doc) return;
+          if (freePlaces(next.state.doc) !== freePlaces(previous.doc)) rechoose();
+          watch();
+        },
+        destroy: () => {
+          view.dom.removeEventListener("chalklee:image-layout-ready", placed);
+          resize?.disconnect();
+          cancelAnimationFrame(frame);
+          sheet.remove();
+        }
+      };
+    }
+  });
+};
