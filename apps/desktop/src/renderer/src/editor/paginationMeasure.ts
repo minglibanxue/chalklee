@@ -1,6 +1,8 @@
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeImageRowRange } from "./imagePairs";
 import { chalkLeeFlowTextPositions } from "./flowTextPositions";
+import { chalkLeeFormulaBreaks } from "./formulaBreaks";
+import { renderChalkLeeMathMarkup } from "./mathMarkup";
 import { chalkLeeClosingKeepWithNext, chalkLeeHeldQuestionLeadIns, chalkLeeMaterialTitles, chalkLeeQuestionLeadInRun, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns, type ChalkLeeLeadInHold } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -38,9 +40,14 @@ const PAGINATION_ATOMS = [
   "p[data-node-id]:empty"
 ].join(",");
 
-/** Keep a formula that is wider than a whole text line on the paper. */
+/**
+ * Keep a formula that is wider than a whole text line on the paper: one in a line of text goes on to the next line after
+ * its equals and inequality signs, as printed mathematics breaks, and only a part still wider than a line, or a formula
+ * with nothing to break at, is made smaller.
+ */
 export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   const changes: { render: HTMLElement; zoom: string }[] = [];
+  let broken = false;
   const paragraphWidths = new Map<HTMLElement, { width: number; padding: number; indent: number }>();
   const horizontalPadding = (style: CSSStyleDeclaration) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
   for (const render of content.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
@@ -49,9 +56,12 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     const paragraph = formula.matches("[data-chalklee-block-math]") ? formula
       : formula.closest<HTMLElement>("p, h1, h2, h3, h4, h5, h6, .chalklee-answer-line");
     if (!paragraph || paragraph.closest("[data-chalklee-option]")) continue;
-    const shown = render.getBoundingClientRect().width / scale;
-    const width = shown / (Number(render.style.zoom) || 1);
-    if (!width) continue;
+    const parts = render.hasAttribute("data-broken") ? [...render.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")] : [render];
+    const widths = parts.map(part => {
+      const shown = part.getBoundingClientRect().width / scale;
+      return { part, shown, width: shown / (Number(part.style.zoom) || 1) };
+    });
+    if (!widths.some(({ width }) => width)) continue;
     let dimensions = paragraphWidths.get(paragraph);
     if (!dimensions) {
       const rect = paragraph.getClientRects()[0];
@@ -62,16 +72,39 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     }
     const padding = dimensions.padding + (paragraph === formula ? 0 : horizontalPadding(getComputedStyle(formula)));
     const available = dimensions.width - padding - dimensions.indent;
-    const zoom = available > 0 && width > available ? String(Math.floor(available / width * 1000) / 1000) : "";
-    // A zoomed formula lays out in whole layout units, so it measures a little differently: after 0.997 the next pass
-    // asked for 0.996 and then 0.997 again, and every pagination counted as a change. Keep a zoom within half a
-    // percent of the one wanted while the formula fits, to a fraction of a pixel.
-    const current = render.style.zoom;
-    if (current && current !== zoom && shown < available + .5 && Math.abs(Number(zoom || 1) - Number(current)) < .005) continue;
-    if (current !== zoom) changes.push({ render, zoom });
+    if (paragraph !== formula && parts[0] === render && available > 0 && widths[0].width > available && breakPaperFormula(render)) {
+      broken = true;
+      continue;
+    }
+    for (const { part, shown, width } of widths) {
+      if (!width) continue;
+      const zoom = available > 0 && width > available ? String(Math.floor(available / width * 1000) / 1000) : "";
+      // A zoomed formula lays out in whole layout units, so it measures a little differently: after 0.997 the next pass
+      // asked for 0.996 and then 0.997 again, and every pagination counted as a change. Keep a zoom within half a
+      // percent of the one wanted while the formula fits, to a fraction of a pixel.
+      const current = part.style.zoom;
+      if (current && current !== zoom && shown < available + .5 && Math.abs(Number(zoom || 1) - Number(current)) < .005) continue;
+      if (current !== zoom) changes.push({ render: part, zoom });
+    }
   }
   for (const { render, zoom } of changes) render.style.zoom = zoom;
-  return changes.length > 0;
+  return broken || changes.length > 0;
+}
+
+/** Draws a formula as its parts, with a place to break between each; the formula's text is its label. */
+function breakPaperFormula(render: HTMLElement) {
+  const parts = chalkLeeFormulaBreaks(render.getAttribute("aria-label") ?? "");
+  if (parts.length < 2) return false;
+  render.style.zoom = "";
+  render.setAttribute("data-broken", "");
+  render.replaceChildren(...parts.flatMap((part, index) => {
+    const piece = render.ownerDocument.createElement("span");
+    piece.className = "chalklee-math-piece";
+    piece.setAttribute("aria-hidden", "true");
+    piece.innerHTML = renderChalkLeeMathMarkup(part);
+    return index ? [render.ownerDocument.createElement("wbr"), piece] : [piece];
+  }));
+  return true;
 }
 
 // Page breaks map through edits in an unbroken question or a single line of text when

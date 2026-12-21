@@ -8,6 +8,12 @@
 .node-mathInline:is(.chalklee-math-before-closing, .chalklee-math-after-opening) > .chalklee-math-node { white-space: nowrap !important; }
 .node-mathInline.chalklee-math-before-closing::after, .node-mathInline.chalklee-math-after-opening::before { content: "\2060"; }
 
+/* A formula wider than its line goes on after its signs (paginationMeasure.ts), spaced as it was whole: a sign is
+   followed by a thick space. A formula held to punctuation still breaks between its own parts. */
+[data-chalklee-inline-math]:has(> .chalklee-math-render[data-broken]) { display: inline; }
+.chalklee-math-render[data-broken] { white-space: normal; }
+.chalklee-math-piece:not(:last-child) { margin-right: calc(5em / 18); }
+
 .chalklee-math-node.selected {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .35);
   outline-offset: 2px;

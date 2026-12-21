@@ -29,6 +29,8 @@ export function drawPaperFormula(editor: Editor | undefined, host: HTMLElement, 
       cache.delete(node);
       host.replaceChildren(...glyphs.childNodes);
     } else host.innerHTML = latex.trim() ? renderChalkLeeMathMarkup(latex) : '<span class="chalklee-math-empty">空公式</span>';
+    // Drawn whole again: the paper breaks it once more if it is still too wide for its line.
+    host.removeAttribute("data-broken");
     for (const child of host.children) child.setAttribute("aria-hidden", "true");
   };
   const pending = editor && batches.get(editor);
