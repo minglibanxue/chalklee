@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin } from "./mathHoldSpace";
 import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, typeMathInLetters, writeNamed, writeOverLetters, type MathOverMark } from "./mathFieldTyping";
-import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
+import { chalkLeeMathSuggestionsAfter, chalkLeeMathTypingHint, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { keepMathFavorite, readMathFavorites, writeMathFavorites } from "./mathFavorites";
 import {
   CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT, CHALKLEE_MATH_EDIT_REQUEST_EVENT, CHALKLEE_MATH_HOST_ATTRIBUTE, CHALKLEE_PENDING_EDITOR_DRAFT_EVENT,
@@ -193,6 +193,12 @@ const structures: { label: string; preview: string; latex: string; over?: MathOv
   { label: "上划线", preview: "\\overline{x}", latex: "\\overline{#0}", over: "bar" as const, more: true }
 ].map(item => ({ ...item, markup: convertLatexToMarkup(item.preview) }));
 
+/** A button's name, and how to type what it writes without it. */
+function withHint(label: string, latex: string) {
+  const hint = chalkLeeMathTypingHint(latex);
+  return hint ? `${label}　打 ${hint}` : label;
+}
+
 /** Symbols, the most used first: the line shows as many as fit and the rest are a click away. */
 const symbols = [
   ["角", "\\angle", "∠"], ["乘号", "\\times", "×"], ["度", "^{\\circ}", "°"], ["圆周率", "\\pi", "π"], ["三角形", "\\triangle", "△"],
@@ -376,13 +382,13 @@ function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnc
       <button type="button" className="chalklee-math-close" aria-label="取消公式编辑" title="取消（Esc）" onClick={onCancel}><X size={16} /></button>
     </div>
     <div className="chalklee-math-structures" role="group" aria-label="常用公式结构">
-      {structures.map(item => <button key={item.label} type="button" aria-label={`插入${item.label}`} title={item.label}
+      {structures.map(item => <button key={item.label} type="button" aria-label={`插入${item.label}`} title={withHint(item.label, item.latex)}
         onMouseDown={event => event.preventDefault()} onClick={() => insert(item.latex)}>
         <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: item.markup }} /><span>{item.label}</span>
       </button>)}
     </div>
     <div className="chalklee-math-symbols" role="group" aria-label="常用数学符号">
-      {symbols.slice(0, symbolsOpen ? symbols.length : 10).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
+      {symbols.slice(0, symbolsOpen ? symbols.length : 10).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={withHint(label, latex)}
         onMouseDown={event => event.preventDefault()} onClick={() => insert(latex)}>{glyph}</button>)}
       <button type="button" className="chalklee-math-more-symbols" aria-label={symbolsOpen ? "收起更多符号" : "更多数学符号"} aria-expanded={symbolsOpen}
         onMouseDown={event => event.preventDefault()} onClick={() => setSymbolsOpen(!symbolsOpen)}><ChevronDown size={14} /></button>
@@ -637,9 +643,9 @@ function InlineMathSession({ editor, toolbar, sessionKey, initialLatex, editing,
     if (!open) { lastSurface.current = "visual"; window.requestAnimationFrame(() => field.focus()); }
     else window.requestAnimationFrame(() => sourceRef.current?.focus());
   };
-  const structureButton = (item: (typeof structures)[number]) => <button key={item.label} type="button" className="chalklee-inline-math-structure" aria-label={`插入${item.label}`} title={item.label}
+  const structureButton = (item: (typeof structures)[number]) => <button key={item.label} type="button" className="chalklee-inline-math-structure" aria-label={`插入${item.label}`} title={withHint(item.label, item.latex)}
     onClick={() => write(item)}><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: item.markup }} /></button>;
-  const symbolButton = ([label, latex, glyph]: string[]) => <button key={label} type="button" aria-label={`插入${label}`} title={label} onClick={() => writeSymbol(latex)}>{glyph}</button>;
+  const symbolButton = ([label, latex, glyph]: string[]) => <button key={label} type="button" aria-label={`插入${label}`} title={withHint(label, latex)} onClick={() => writeSymbol(latex)}>{glyph}</button>;
   const source = <textarea ref={sourceRef} className="chalklee-inline-math-source" aria-label="LaTeX 源码" spellCheck={false} autoCapitalize="off" autoComplete="off" rows={2} value={draft}
     onFocus={() => { lastSurface.current = "source"; }}
     onChange={event => { change(event.target.value); syncVisual(event.target.value); }}

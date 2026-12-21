@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeMathSuggestions, chalkLeeMathSuggestionsAfter } from "./mathSuggestions";
+import { chalkLeeMathSuggestions, chalkLeeMathSuggestionsAfter, chalkLeeMathTypingHint } from "./mathSuggestions";
 
 const labels = (letters: string) => chalkLeeMathSuggestions(letters).map(({ item, exact }) => `${exact ? "*" : ""}${item.label}`);
 
@@ -26,5 +26,10 @@ describe("names typed in a formula", () => {
     expect([afterX.skip, afterX.items[0].item.label, afterX.items[0].exact]).toEqual([1, "圆周率", true]);
     expect(chalkLeeMathSuggestionsAfter("pingxing").skip).toBe(0);
     expect(chalkLeeMathSuggestionsAfter("xy")).toEqual({ skip: 0, items: [] });
+  });
+
+  it("tells how a button's symbol or structure is typed", () => {
+    expect(["\\frac{#0}{#?}", "#0^{#?}", "\\le", "\\times", "\\sqrt{#0}", "\\angle", "^{\\circ}", "\\overrightarrow{#0}", "\\int_{#?}^{#?}"].map(chalkLeeMathTypingHint))
+      .toEqual(["/", "^", "<=", "*", "sqrt", "jiao", "du", "xiangliang", "jifen"]);
   });
 });

@@ -1,4 +1,5 @@
 import type { MathOverMark } from "./mathFieldTyping";
+import { CHALKLEE_MATH_INLINE_SHORTCUTS } from "./mathTyping";
 
 /**
  * What can be written in a formula by name: typed in letters, by its pinyin or its LaTeX name, and picked from the
@@ -106,4 +107,21 @@ export function chalkLeeMathSuggestionsAfter(letters: string, extra: readonly Ch
     if (items.length) return { skip, items };
   }
   return { skip: 0, items: [] };
+}
+
+/** Ways of writing that a structure's own key starts, beyond its name. */
+const STRUCTURE_KEYS: Record<string, string> = { "\\frac": "/", "#0^": "^", "#0_": "_" };
+
+/**
+ * How to type what a button writes without the button, for its tooltip: the letters that turn into it as they are
+ * typed, or else the pinyin that finds it by name.
+ */
+export function chalkLeeMathTypingHint(latex: string): string | null {
+  const structure = Object.entries(STRUCTURE_KEYS).find(([start]) => latex.startsWith(start));
+  if (structure) return structure[1];
+  const bare = (value: string) => value.replace(/\{#[0?@]\}|#[0?@]/g, "").replace(/\{\}/g, "");
+  const typed = Object.entries(CHALKLEE_MATH_INLINE_SHORTCUTS).find(([, value]) => bare(value) === bare(latex));
+  if (typed) return typed[0];
+  const named = CHALKLEE_MATH_SUGGESTIONS.find(item => bare(item.latex) === bare(latex));
+  return named?.keys[0] ?? null;
 }
