@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeBlankAnswers, chalkLeeBracketAnswer } from "./answersInStem";
+import { chalkLeeBlankAnswers, chalkLeeBlankOwnAnswer, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer } from "./answersInStem";
 import { chalkLeeAnswerBracketFilled } from "./answerBracket";
 
 type Inline = { type: string; text?: string; attrs?: { latex: string } };
@@ -7,6 +7,23 @@ const answer = (...lines: Array<string | Inline[]>) => ({ type: "questionAnswer"
   type: "paragraph", content: typeof line === "string" ? [{ type: "text", text: line }] : line
 })) });
 const words = (parts: ReturnType<typeof chalkLeeBlankAnswers>) => parts?.map(part => part.map(node => node.type === "text" ? node.text : `[${node.attrs?.latex}]`).join(""));
+
+describe("a fill-in line's own answer", () => {
+  it("reads its words and formulas, and finds only the lines outside the questions", () => {
+    expect(chalkLeeBlankOwnAnswer("x 的范围是 $x>0$ 时")).toEqual([
+      { type: "text", text: "x 的范围是 " }, { type: "mathInline", attrs: { latex: "x>0" } }, { type: "text", text: " 时" }
+    ]);
+    expect(chalkLeeBlankOwnAnswer("  ")).toBeNull();
+    const line = (answer: string) => ({ type: "blank", attrs: { id: answer, answer } });
+    const found: string[] = [];
+    chalkLeeBlanksWithOwnAnswers({ type: "doc", content: [
+      { type: "paragraph", content: [line("定义域")] },
+      { type: "box", content: [{ type: "paragraph", content: [line("值域")] }] },
+      { type: "question", content: [{ type: "questionStem", content: [{ type: "paragraph", content: [line("题里的")] }] }] }
+    ] }, blank => found.push(String(blank.attrs?.id)));
+    expect(found).toEqual(["定义域", "值域"]);
+  });
+});
 
 describe("answers printed in the question", () => {
   it("puts letters, and √ or × for a 判断题, in the bracket, nothing else", () => {

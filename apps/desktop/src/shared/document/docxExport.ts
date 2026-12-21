@@ -8,7 +8,7 @@ import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, 
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
-import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
+import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
@@ -245,6 +245,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const inStem = document.appearance.answersInStem && options.answers !== false && options.solutionPlacement !== "end" ? document.appearance.answersInStem : null;
   const ink: ChalkLeeMark[] = [{ type: "textStyle", attrs: { color: inStem?.color ?? CHALKLEE_ANSWER_IN_STEM_COLOR } }];
   const blankAnswers = new Map<ChalkLeeInlineNode, ChalkLeeInlineNode[]>(), answersTaken = new Set<unknown>();
+  // A line in the explanation keeps the words it was made from: the teacher's paper prints them on it.
+  if (options.answers !== false) chalkLeeBlanksWithOwnAnswers(document.content as never, (blank, answer) => blankAnswers.set(blank as never, answer as never));
   /** A line with its answer on it, as wide as the line or the answer with room on each side. */
   const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[]) => {
     const line: ChalkLeeMark = { type: "underline" };

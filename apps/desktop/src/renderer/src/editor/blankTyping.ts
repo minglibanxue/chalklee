@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
 import { renderChalkLeeMathMarkup } from "./mathMarkup";
+import { chalkLeeBlankOwnAnswer } from "../../../shared/document/answersInStem";
 import { chalkLeeElementScale } from "./viewport";
 
 /**
@@ -226,10 +227,43 @@ function blankPlace(state: EditorState) {
   return $from.sameParent($to) && $from.parent.inlineContent && $from.parent.canReplaceWith($from.index(), selection.empty ? $from.index() : $to.indexAfter(), blank) ? selection : null;
 }
 
-export const chalkLeeCanMakeBlank = (state: EditorState) => blankPlace(state) !== null;
+export const chalkLeeCanMakeBlank = (state: EditorState) => blankPlace(state) !== null || blankWithAnswer(state) !== null;
 
 /** What the button says: what is selected gives way to the line, or a new one goes in at the caret. */
-export const chalkLeeMakeBlankLabel = (state: EditorState | undefined) => state && !state.selection.empty && chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线";
+export const chalkLeeMakeBlankLabel = (state: EditorState | undefined) => state && blankWithAnswer(state) ? "填空变回文字"
+  : state && !state.selection.empty && chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线";
+
+/** The words and formulas selected as a line's answer, its formulas in $…$; null where anything else is selected. */
+function writtenAnswer(doc: ProseMirrorNode, from: number, to: number): string | null {
+  let answer = "", plain = true;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (node.isText) answer += node.text!.slice(Math.max(0, from - pos), to - pos);
+    else if (node.type.name === "mathInline") answer += "$" + String(node.attrs.latex ?? "") + "$";
+    else if (node.isInline) plain = false;
+  });
+  return plain && answer.trim() ? answer.trim().slice(0, 200) : null;
+}
+
+/** The line selected, or the one the caret is in, when it keeps the words it was made from. */
+function blankWithAnswer(state: EditorState): { pos: number; node: ProseMirrorNode } | null {
+  const { selection } = state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== "blank" || !chalkLeeBlankOwnAnswer(selection.node.attrs.answer)) return null;
+  return { pos: selection.from, node: selection.node };
+}
+
+/** 填空变回文字: the line selected goes back to the words it was made from, which are left selected. */
+export function chalkLeeBlankToWordsTransaction(state: EditorState): Transaction | null {
+  const found = blankWithAnswer(state);
+  if (!found) return null;
+  const { schema } = state, marks = found.node.marks;
+  const words = (chalkLeeBlankOwnAnswer(found.node.attrs.answer) ?? []).flatMap(part => part.type === "text"
+    ? part.text ? [schema.text(part.text, marks)] : []
+    : [schema.nodes.mathInline.create({ latex: String(part.attrs?.latex ?? "") }, null, marks)]);
+  if (!words.length) return null;
+  const transaction = closeHistory(state.tr).replaceWith(found.pos, found.pos + found.node.nodeSize, words);
+  const end = found.pos + words.reduce((sum, node) => sum + node.nodeSize, 0);
+  return transaction.setSelection(TextSelection.create(transaction.doc, found.pos, end));
+}
 
 /** Room for the words taken out, as underscores would leave it: two to a Chinese character, one to a letter or digit. */
 function writtenWidthPt(doc: ProseMirrorNode, from: number, to: number) {
@@ -247,13 +281,22 @@ export function chalkLeeMakeBlankTransaction(state: EditorState, widthPt?: numbe
   if (!place) return null;
   const { from, to } = place, steps = Math.round((widthPt || (from === to ? DEFAULT_WIDTH : writtenWidthPt(state.doc, from, to))) / CHALKLEE_BLANK_UNDERSCORE_PT);
   const widest = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, room ?? MAX_WIDTH));
-  const node = state.schema.nodes.blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: Math.min(widest, Math.max(MIN_WIDTH, steps * CHALKLEE_BLANK_UNDERSCORE_PT)) });
+  // The words taken out stay with the line as its answer: a teacher's paper prints them on it, and they come back from it.
+  const answer = from === to ? null : writtenAnswer(state.doc, from, to);
+  const node = state.schema.nodes.blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: Math.min(widest, Math.max(MIN_WIDTH, steps * CHALKLEE_BLANK_UNDERSCORE_PT)), ...(answer ? { answer } : {}) });
   const transaction = closeHistory(state.tr).replaceRangeWith(from, to, node);
   return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));
 }
 
 /** Makes the selection a fill-in line as wide as it is drawn, or puts one at the caret, in one step to undo. */
 export function makeChalkLeeBlank(view: EditorView): boolean {
+  const back = chalkLeeBlankToWordsTransaction(view.state);
+  if (back) {
+    view.dispatch(back);
+    view.dispatch(closeHistory(view.state.tr));
+    view.focus();
+    return true;
+  }
   if (!chalkLeeCanMakeBlank(view.state)) return false;
   const { from, to } = view.state.selection, { node } = view.domAtPos(from);
   const transaction = chalkLeeMakeBlankTransaction(view.state, drawnWidthPt(view, from, to), paragraphRoomPt(node instanceof Element ? node : node.parentElement));

@@ -39,10 +39,22 @@ function hasContent(region: ProseMirrorNode): boolean {
   return found;
 }
 
+const answeredLines = new WeakMap<ProseMirrorNode, boolean>();
+/** Whether a line of text holds a fill-in line keeping its answer; an unchanged line is the same node, read once. */
+function linesWithAnswers(line: ProseMirrorNode) {
+  let found = answeredLines.get(line);
+  if (found === undefined) {
+    found = false;
+    line.forEach(child => { if (child.type.name === "blank" && typeof child.attrs.answer === "string" && child.attrs.answer.trim()) found = true; });
+    answeredLines.set(line, found);
+  }
+  return found;
+}
+
 /**
  * Which of answers and analysis some question in the editor has written, in boxes, groups and subquestions too, as
- * outputSolutionsPresent reads them from a saved document. Questions stand between blocks, so lines of text are passed
- * over: a long paper is read in a moment.
+ * outputSolutionsPresent reads them from a saved document, and whether a line of the explanation keeps its answer.
+ * Questions stand between blocks and each line is read once, so a long paper is read in a moment.
  */
 export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boolean; analysis: boolean } {
   const found = { answers: false, analysis: false };
@@ -54,7 +66,12 @@ export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boole
       if (!found[kind] && hasContent(node)) found[kind] = true;
       return false;
     }
-    return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup");
+    // A fill-in line in the explanation that keeps its answer is one too; a question's lines are filled from its answer.
+    if (node.isTextblock) {
+      if (!found.answers && linesWithAnswers(node)) found.answers = true;
+      return false;
+    }
+    return !(name === "questionStem" || name === "optionGroup" || found.answers && name === "table");
   });
   return found;
 }

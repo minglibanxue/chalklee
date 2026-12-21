@@ -22,6 +22,7 @@ import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "
 import { ChalkLeeTableKeyboardExtension } from "./extensions/tableCommands";
 import { ChalkLeeBoxKeyboardExtension, ChalkLeeBoxNode, ChalkLeeBoxStyleExtension } from "./extensions/boxNodes";
 import { ChalkLeeBlankTypingExtension } from "./blankTyping";
+import { ChalkLeeBlankOwnAnswersExtension } from "./blankOwnAnswers";
 import { ChalkLeeAnswerLineKeysExtension } from "./answerLineKeys";
 import { ChalkLeeQuestionFieldKeyboardExtension, ChalkLeeQuestionFieldSelectAllExtension } from "./questionFieldKeyboard";
 import { ChalkLeeFindReplaceExtension } from "./findReplace";
@@ -150,6 +151,7 @@ export const chalkLeeExtensions = [
   ChalkLeeInlineMathNode,
   ChalkLeeBlankNode,
   ChalkLeeBlankTypingExtension,
+  ChalkLeeBlankOwnAnswersExtension,
   ChalkLeePageBreakNode,
   ChalkLeeDividerNode,
   ChalkLeeAnswerLineKeysExtension,

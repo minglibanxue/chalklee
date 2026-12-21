@@ -79,3 +79,37 @@ export function chalkLeeStemBlanks(stem: Json | null | undefined): Json[] {
   if (stem) visit(stem);
   return found;
 }
+
+/**
+ * A fill-in line's own answer, the words it was made from: in the explanation of a lesson, a line a student fills in
+ * and a teacher's paper prints filled. Kept as written, its formulas in $…$; null for none.
+ */
+export function chalkLeeBlankOwnAnswer(answer: unknown): Json[] | null {
+  if (typeof answer !== "string" || !answer.trim()) return null;
+  const parts: Json[] = [];
+  let end = 0;
+  for (const match of answer.matchAll(/(?<!\\)\$([^$]+)(?<!\\)\$/g)) {
+    if (match.index! > end) parts.push({ type: "text", text: answer.slice(end, match.index) });
+    parts.push({ type: "mathInline", attrs: { latex: match[1] } });
+    end = match.index! + match[0].length;
+  }
+  if (end < answer.length) parts.push({ type: "text", text: answer.slice(end) });
+  return parts;
+}
+
+/**
+ * Each fill-in line outside the questions with an answer of its own, with that answer. A question's lines are filled from
+ * its 答案 instead (see `chalkLeeStemBlanks`), whatever a line keeps.
+ */
+export function chalkLeeBlanksWithOwnAnswers(root: Json, visit: (blank: Json, answer: Json[]) => void) {
+  const walk = (node: Json) => {
+    if (node.type === "question" || node.type === "questionGroup") return;
+    if (node.type === "blank") {
+      const answer = chalkLeeBlankOwnAnswer(node.attrs?.answer);
+      if (answer) visit(node, answer);
+      return;
+    }
+    for (const child of node.content ?? []) walk(child);
+  };
+  walk(root);
+}

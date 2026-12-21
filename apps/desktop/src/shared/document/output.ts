@@ -100,7 +100,10 @@ export function outputSolutionHasContent(node: { type: string; text?: string; co
 
 type OutputNode = { type: string; attrs?: Record<string, unknown>; text?: string; content?: readonly unknown[] };
 
-/** Which of answers and analysis some question has written, in boxes, groups and subquestions too. */
+/**
+ * Which of answers and analysis some question has written, in boxes, groups and subquestions too. A fill-in line in the
+ * explanation that keeps its answer is an answer as well: the teacher's paper prints it, the students' leaves it out.
+ */
 export function outputSolutionsPresent(root: OutputNode): { answers: boolean; analysis: boolean } {
   const found = { answers: false, analysis: false };
   const visit = (node: OutputNode) => {
@@ -110,8 +113,9 @@ export function outputSolutionsPresent(root: OutputNode): { answers: boolean; an
       if (!found[kind] && outputSolutionHasContent(node)) found[kind] = true;
       return;
     }
-    // Questions stand between blocks, never inside a line of text.
-    if (node.type === "text" || node.type === "paragraph" || node.type === "heading") return;
+    if (node.type === "blank") { if (typeof node.attrs?.answer === "string" && node.attrs.answer.trim()) found.answers = true; return; }
+    // Questions stand between blocks, never inside a line of text; a question's lines are filled from its answer.
+    if (node.type === "text" || node.type === "questionStem" || node.type === "optionGroup" || found.answers && (node.type === "paragraph" || node.type === "heading")) return;
     node.content?.forEach(child => visit(child as OutputNode));
   };
   visit(root);

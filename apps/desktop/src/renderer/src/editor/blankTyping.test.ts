@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionShape } from "./questionTypeMarks";
-import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction, chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, chalkLeeMakeBlankTransaction } from "./blankTyping";
+import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction, chalkLeeBlankToWordsTransaction, chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, chalkLeeMakeBlankTransaction } from "./blankTyping";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode]);
 const plugins = ChalkLeeBlankTypingExtension.config.addProseMirrorPlugins!.call({} as never) as Plugin[];
@@ -131,8 +131,23 @@ describe("工具栏的填空线", () => {
     expect(shape(blanked(over(1, 4)).doc)).toBe("[:42]取最大值 max");
     const second = doc.firstChild!.nodeSize + 1;
     expect(chalkLeeCanMakeBlank(over(4, second + 2))).toBe(false);
-    const line = blanked(alone);
-    expect(chalkLeeCanMakeBlank(line.apply(line.tr.setSelection(NodeSelection.create(line.doc, 2))))).toBe(false);
+    // The line made from the formula keeps it, and goes back to it.
+    const line = blanked(alone), chosen = line.apply(line.tr.setSelection(NodeSelection.create(line.doc, 2)));
+    expect(chalkLeeMakeBlankLabel(chosen)).toBe("填空变回文字");
+    expect(shape(chosen.apply(chalkLeeBlankToWordsTransaction(chosen)!).doc)).toBe(shape(doc));
+  });
+
+  it("留下选中的字作这条线的答案，变回文字时原样回来并选中", () => {
+    const state = blanked(over(1, 4));
+    const made = state.doc.firstChild!.child(0);
+    expect(made.attrs.answer).toBe("当$x=2$时");
+    const chosen = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 1)));
+    const back = chosen.apply(chalkLeeBlankToWordsTransaction(chosen)!);
+    expect(back.doc.firstChild!.textContent).toBe(doc.firstChild!.textContent);
+    expect(back.doc.firstChild!.child(1).attrs.latex).toBe("x=2");
+    expect([back.selection.from, back.selection.to]).toEqual([1, 4]);
+    // A line put in at the caret has no words to keep.
+    expect(blanked(over(4, 4)).doc.firstChild!.child(3).attrs.answer).toBeNull();
   });
 
   it("没有选中内容时在光标处加一条，不紧挨着已有的填空线", () => {

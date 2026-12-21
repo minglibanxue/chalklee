@@ -395,7 +395,7 @@ describe("editable Word export", () => {
     document.content.content.push({ ...paragraph("formatted", "保留格式"), content: [
       { type: "text", text: "保留格式", marks: [{ type: "bold" }, { type: "textStyle", attrs: { fontSizePt: 14, color: "#FF0000" } }] },
       { type: "mathInline", attrs: { latex: "\\frac{x^2}{2}" } },
-      { type: "blank", attrs: { id: "blank", label: "1", answer: "绝不泄露填空答案", widthPt: 48 } }
+      { type: "blank", attrs: { id: "blank", label: "1", answer: "线上的答案", widthPt: 48 } }
     ] }, question("q1"),
     { type: "image", attrs: { id: "image", assetId: "picture", widthPt: 80, alt: "示意图" } },
     { type: "table", attrs: { id: "table", columnWidthsPt: [90, 90] }, content: [
@@ -422,7 +422,8 @@ describe("editable Word export", () => {
     expect(result.sections[0].blocks.filter(block => block.kind === "table")).toHaveLength(1);
     expect(text(result)).toContain("\\frac{{x}^{2}}{2}");
     expect(text(result)).toContain("Dear Chris,");
-    expect(text(result)).not.toContain("绝不泄露填空答案");
+    // A line in the text keeps the words it was made from, and the teacher's paper prints them on it.
+    expect(text(result)).toContain("线上的答案");
     expect(result.assets).toHaveLength(1);
     const p = result.sections[0].blocks.find(block => block.kind === "paragraph" && block.inlines.some(i => i.kind === "text" && i.text === "保留格式"));
     expect(p?.kind === "paragraph" && p.inlines[0]).toMatchObject({ kind: "text", style: { bold: true, size: 14 * 4 / 3, color: "#FF0000" } });
@@ -571,6 +572,20 @@ describe("editable Word export", () => {
     expect(student).not.toContain("E5484D");
     expect(student).toContain("（　　）");
     expect(await body({ solutionPlacement: "end" })).not.toContain("E5484D");
+  });
+
+  it("prints a line's own answer in the explanation on the teacher's paper, and leaves the line empty on the students'", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.content.content = [{ type: "paragraph", attrs: { id: "p" }, content: [
+      { type: "text", text: "输入值组成的集合叫作函数的" }, { type: "blank", attrs: { id: "line", widthPt: 60, answer: "定义域" } }, { type: "text", text: "。" }
+    ] }];
+    const body = async (options: DocxExportOptions) => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), options, reader))).file("word/document.xml")!.async("string");
+    const teacher = await body({});
+    expect(XMLValidator.validate(teacher)).toBe(true);
+    expect(teacher).toMatch(/<w:u w:val="single"\/>[^]*?<w:color w:val="E5484D"\/>[^]*?定义域/);
+    const student = await body({ answers: false, analysis: false });
+    expect(student).not.toContain("定义域");
+    expect(student).toContain("____");
   });
 
   it("sets a run of the body in columns as a section of its own, going on from the same page", async () => {

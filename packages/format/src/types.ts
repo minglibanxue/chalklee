@@ -375,7 +375,10 @@ export type ChalkLeeBlankNode = {
     id: ChalkLeeId;
     label?: string;
     widthPt?: number;
-    /** Kept as written and not shown: the question's answer goes in its `questionAnswer`. */
+    /**
+     * In a question, kept as written and not shown: the question's answer goes in its `questionAnswer`. Outside the
+     * questions, the words the line stands for, formulas in `$…$`: papers with answers print them on the line.
+     */
     answer?: string;
     /** A box or a circle to write in, as primary-school papers print “□+□=□” or “10 ○ 9”; a line when absent. */
     shape?: "box" | "circle";

@@ -274,7 +274,9 @@
 .chalklee-answer-in-bracket-front > b { color: var(--chalklee-answer-in-stem-color, #E5484D); font-weight: 600; }
 
 .chalklee-blank-answer { display: none; }
-.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank]:has(> .chalklee-blank-answer) {
+/* A line's own answer, outside the questions, shows on every teacher's paper; a question's, where the paper prints its
+   answers under the questions. */
+:is(.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank], .chalklee-paper:not(.hide-answers) [data-chalklee-blank][data-own-answer]):has(> .chalklee-blank-answer) {
   width: auto !important;
   min-width: var(--chalklee-blank-width, 72pt);
   height: auto;
@@ -283,7 +285,7 @@
   line-height: normal;
   font-size: 1em;
 }
-.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank] > .chalklee-blank-answer {
+:is(.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank], .chalklee-paper:not(.hide-answers) [data-chalklee-blank][data-own-answer]) > .chalklee-blank-answer {
   display: inline;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
   white-space: nowrap;
