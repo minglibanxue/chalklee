@@ -29,6 +29,7 @@ import {
 export type ChalkLeeWatermarkPatch = Partial<Pick<ChalkLeeWatermark, "text" | "x" | "y" | "size" | "angle" | "opacity" | "color" | "pages" | "tile" | "gap">>;
 import { chalkLeeDocumentFontFamilies, parseChalkLeeChineseFontChoice, parseChalkLeeLatinFontChoice } from "../document/bodyFonts";
 import { chalkLeeDifficultyStyleSettled } from "../document/printedDifficulty";
+import { alignAgentBlocks } from "./documentEditing";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
   chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues,
@@ -73,6 +74,9 @@ export type AgentDesignPatch = {
   answerSpaceAmount?: "less" | "normal" | "more";
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: ChalkLeeTableStyle | null;
+  /** Where the paper's pictures, and its tables narrower than the line, stand: all of them now and those put in later. */
+  pictureAlign?: "left" | "center" | "right";
+  tableAlign?: "left" | "center" | "right";
   /** True prints each question's difficulty after its number as ★; false stops. */
   showDifficulty?: boolean;
   /** How the difficulty is printed: its look and colour; null for the standard ★. */
@@ -561,6 +565,9 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
   if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;
   else if (patch.answerSpaceAmount !== undefined) appearance.answerSpaceAmount = patch.answerSpaceAmount;
+  // As the rows in 正文和其他 and on 表格 do: written on each picture or table, and kept for those put in later.
+  if (patch.pictureAlign !== undefined) { appearance.pictureAlign = patch.pictureAlign; alignAgentBlocks(next, "pictures", patch.pictureAlign); }
+  if (patch.tableAlign !== undefined) { appearance.tableAlign = patch.tableAlign; alignAgentBlocks(next, "tables", patch.tableAlign); }
   if (patch.showDifficulty === true) appearance.showDifficulty = true;
   else if (patch.showDifficulty === false) delete appearance.showDifficulty;
   if (patch.difficultyStyle !== undefined) {

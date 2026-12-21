@@ -107,6 +107,8 @@ questionGroup                   题组
 
 `appearance.showDifficulty: true` 时，题号后面印出这道题的难度（`attrs.difficulty`），易一颗★到难五颗★，在出处前面，写作“1.★★★（2018 蛟川二模）”；只有文档中的大题和题组印，没有难度的题不印。省略时不印。ChalkLee 0.3 及更早版本保存文件时会去掉这一项。
 
+`appearance.pictureAlign` 是老师给全文图片选的位置（`left`、`center` 或 `right`）：单独成行的图片和图片行都写上同样的 `textAlign`，以后插入的也一样；文字绕排、并排、拖动过位置的和选项、表格里的图不变。`appearance.tableAlign` 同样是全文表格的位置，每张表格写上对应的 `attrs.align`。省略时各按自己的对齐或模板摆放。这两项只记老师的选择，显示时仍看每张图、每张表格自己的对齐，不认识它们的版本照常显示。
+
 `appearance.tableStyle` 是表格的样子，单独设过的表格用自己的 `table.attrs.style`（写法相同，整个取代全文的），不画线的表格（`borderless`）不受影响：`look` 为 `grid`（网格，省略时）、`threeLine`（三线表：上下粗线、表头下细线，没有竖线）、`header`（表头印在它颜色的浅底上）、`stripes`（只有横线，隔行浅底）或 `frame`（粗外框、细内线）；`filled` 为 `true` 时 `header` 和 `stripes` 的表头改为白字印在颜色本身上，`ruled` 为 `true` 时 `threeLine` 的各行之间加细线；`header` 是表头在哪：`row` 首行（省略时）、`column` 首列、`both` 首行和首列或 `none` 没有；`color` 是颜色，省略时网格、三线和外框为近黑色，其余用模板的主色。不认识这一项的版本照网格画。
 
 `appearance.citationStyle` 是题号后出处的样子：`look` 为 `paren`（（2018 蛟川二模），省略时）、`bracket`（【2018 蛟川二模】）、`small`（括号里的小一号灰字）、`tag`（字印在它颜色的浅色小块上）或 `outline`（细线圆角框）；`color` 是颜色，省略时括号跟正文同色，小字为灰色，小块和细框用模板的主色。不认识这一项的版本照圆括号印。
@@ -160,7 +162,7 @@ questionGroup                   题组
 
 ## 表格
 
-`table.attrs.widthPt` 是表格的总宽度，以磅为单位，不超过正文宽度，省略时占满正文宽度。`table.attrs.columnWidthsPt` 为每个逻辑列保存一个正数宽度，合并单元格按它覆盖的列计算；省略时按内容决定列宽。`table.attrs.borderless: true` 隐藏打印、PDF 和 Word 中的单元格边框（编辑时保留浅色虚线引导），用于口算阵列、比较大小或并排看图题等无框排版格。行的 `attrs.heightPt` 是目标最小高度，内容需要更多空间时不会被截掉。
+`table.attrs.widthPt` 是表格的总宽度，以磅为单位，不超过正文宽度，省略时占满正文宽度。比正文窄的表格按 `table.attrs.align` 摆放：`center` 居中，`right` 靠右，省略时靠左；不认识这一项的版本靠左画。`table.attrs.columnWidthsPt` 为每个逻辑列保存一个正数宽度，合并单元格按它覆盖的列计算；省略时按内容决定列宽。`table.attrs.borderless: true` 隐藏打印、PDF 和 Word 中的单元格边框（编辑时保留浅色虚线引导），用于口算阵列、比较大小或并排看图题等无框排版格。行的 `attrs.heightPt` 是目标最小高度，内容需要更多空间时不会被截掉。
 
 开头连续的若干行可以设 `attrs.repeatAsHeader: true`。重复的表头只出现在分页后的显示中，不保存在文档树里。表头的跨行合并必须在这组行之内，编辑行时保持这组行连续。
 

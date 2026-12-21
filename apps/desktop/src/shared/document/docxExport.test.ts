@@ -44,6 +44,21 @@ describe("editable Word export", () => {
     for (const grid of [byContent, byWidth]) expect(Math.abs(grid.reduce((sum, width) => sum + width, 0) - (595.28 - 108) * 20)).toBeLessThan(3);
   });
 
+  it("places a narrower table as on the paper: by Word's alignment on the page, by its indent within a question", async () => {
+    const document = createEmptyChalkLeeDocument("表格位置");
+    const row = (id: string) => ({ type: "tableRow" as const, attrs: { id }, content: [{ type: "tableCell" as const, attrs: { id: `${id}-c` }, content: [paragraph(`${id}-p`, "甲")] }] });
+    document.content.content.push(
+      { type: "table", attrs: { id: "left", widthPt: 200 }, content: [row("a")] },
+      { type: "table", attrs: { id: "centre", widthPt: 200, align: "center" }, content: [row("b")] },
+      { type: "table", attrs: { id: "right", widthPt: 200, align: "right" }, content: [row("c")] },
+      { type: "table", attrs: { id: "full", align: "center" }, content: [row("d")] }
+    );
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    const tables = [...body.matchAll(/<w:tblPr>(.*?)<\/w:tblPr>/g)].map(match => match[1]);
+    expect(tables.map(table => /<w:jc w:val="(\w+)"\/>/.exec(table)?.[1] ?? null)).toEqual([null, "center", "right", null]);
+    expect(tables.every(table => !table.includes("<w:tblInd"))).toBe(true);
+  });
+
   it("draws tables in the document's look: three rules, a shaded bold header, bands, a heavy frame", async () => {
     const document = createEmptyChalkLeeDocument("表格");
     const row = (id: string, cells: string[]) => ({ type: "tableRow" as const, attrs: { id }, content: cells.map((value, index) => ({ type: "tableCell" as const, attrs: { id: `${id}-${index}` }, content: [paragraph(`${id}-${index}-p`, value)] })) });

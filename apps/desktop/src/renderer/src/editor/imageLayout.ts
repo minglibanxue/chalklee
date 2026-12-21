@@ -8,6 +8,7 @@ import { dropPoint } from "@tiptap/pm/transform";
 import type { ImagePlacement } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { chalkLeeLiftedPictures } from "./imageFlow";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const resetPosition = { insetPt: null, offsetYPt: null, freeFloat: null, besideQuestionId: null };
 
@@ -315,25 +316,53 @@ function alignsWithOthers(doc: PMNode, pos: number, automatic: ReadonlySet<strin
   return true;
 }
 
-/** Aligns the other pictures as the picture `id` is, as one undoable change; null when there is none to align. */
-export function chalkLeeAlignAllImagesTransaction(state: EditorState, id: string): { transaction: Transaction; changed: number } | null {
-  const { doc } = state, found = findChalkLeeImage(doc, id);
-  // An automatic row is of centred pictures only: aligned otherwise, they would be put one under another.
-  const automatic = new Set(chalkLeeAutomaticImageRows(doc).flatMap(row => row.images.map(image => String(image.node.attrs.id))));
-  if (!found || !alignsWithOthers(doc, found.pos, automatic)) return null;
-  const align = chalkLeeImageAlignment(doc, found.pos)!, transaction = closeHistory(state.tr), paragraphs = new Set<number>();
+/** Pictures in an automatic row, which are centred ones only: aligned otherwise, they would be put one under another. */
+const automaticRowPictures = (doc: PMNode) => new Set(chalkLeeAutomaticImageRows(doc).flatMap(row => row.images.map(image => String(image.node.attrs.id))));
+
+/** Writes `align` on a picture that is aligned along with the others, on it or the picture line it stands in. */
+function alignPicture(transaction: Transaction, node: PMNode, pos: number, align: ChalkLeeImageAlign, paragraphs: Set<number>) {
+  if (!node.isInline) { transaction.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign: align }, node.marks); return; }
+  const $pos = transaction.doc.resolve(pos);
+  if (paragraphs.has($pos.before())) return;
+  paragraphs.add($pos.before());
+  transaction.setNodeMarkup($pos.before(), undefined, { ...$pos.parent.attrs, textAlign: align }, $pos.parent.marks);
+}
+
+/**
+ * The paper's 图片 setting: every picture aligned along with the others stands as `align`, and so do those put in later.
+ * One undoable change; `changed` counts the pictures that stood elsewhere. Null when neither they nor the setting change.
+ */
+export function chalkLeeAlignPicturesTransaction(state: EditorState, align: ChalkLeeImageAlign): { transaction: Transaction; changed: number } | null {
+  const { doc } = state, automatic = automaticRowPictures(doc), transaction = closeHistory(state.tr), paragraphs = new Set<number>();
   let changed = 0;
   doc.descendants((node, pos) => {
     if (!(blockContentKinds(node) & PICTURE)) return false;
     if (!isChalkLeeImage(node) || !alignsWithOthers(doc, pos, automatic) || standsAt(doc, pos, align)) return;
     changed += 1;
-    if (!node.isInline) { transaction.setNodeMarkup(pos, undefined, { ...node.attrs, textAlign: align }, node.marks); return; }
-    const $pos = doc.resolve(pos);
-    if (paragraphs.has($pos.before())) return;
-    paragraphs.add($pos.before());
-    transaction.setNodeMarkup($pos.before(), undefined, { ...$pos.parent.attrs, textAlign: align }, $pos.parent.marks);
+    alignPicture(transaction, node, pos, align, paragraphs);
   });
-  return changed ? { transaction, changed } : null;
+  const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (layout && layout.pictureAlign !== align) transaction.setDocAttribute("runtimeLayout", { ...layout, pictureAlign: align });
+  return transaction.docChanged ? { transaction, changed } : null;
+}
+
+/** Aligns the other pictures as the picture `id` is, as the paper's 图片 setting; null when there is nothing to change. */
+export function chalkLeeAlignAllImagesTransaction(state: EditorState, id: string): { transaction: Transaction; changed: number } | null {
+  const { doc } = state, found = findChalkLeeImage(doc, id);
+  if (!found || !alignsWithOthers(doc, found.pos, automaticRowPictures(doc))) return null;
+  return chalkLeeAlignPicturesTransaction(state, chalkLeeImageAlignment(doc, found.pos)!);
+}
+
+/** Pictures just put in, by id, stand as the paper's 图片 setting says, where they are aligned along with the others. */
+export function chalkLeeAlignNewPictures(transaction: Transaction, ids: ReadonlySet<string>, align: ChalkLeeImageAlign) {
+  const { doc } = transaction, paragraphs = new Set<number>();
+  let automatic: Set<string> | null = null;
+  doc.descendants((node, pos) => {
+    if (!(blockContentKinds(node) & PICTURE)) return false;
+    if (!isChalkLeeImage(node) || !ids.has(String(node.attrs.id))) return;
+    automatic ??= automaticRowPictures(doc);
+    if (alignsWithOthers(doc, pos, automatic) && !standsAt(doc, pos, align)) alignPicture(transaction, node, pos, align, paragraphs);
+  });
 }
 
 function removeFromFlow(tr: Transaction, from: number, node: PMNode) {

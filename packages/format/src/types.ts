@@ -275,6 +275,8 @@ export type ChalkLeeTableNode = {
     borderless?: boolean;
     /** This table drawn its own way, in place of the document's `appearance.tableStyle`. */
     style?: ChalkLeeTableStyle;
+    /** Where a table narrower than the line stands across it; absent: at the left. */
+    align?: "center" | "right";
   };
   content: ChalkLeeTableRowNode[];
 };
@@ -635,6 +637,13 @@ export type ChalkLeeAppearance = {
   answerSpaceStyle?: "blank" | "lines";
   /** How much of that space: less or more than ChalkLee reckons each question takes. Absent: as reckoned. */
   answerSpaceAmount?: "less" | "more";
+  /**
+   * Where the document's pictures stand, chosen for all of them: each picture on a line of its own is written with it,
+   * and pictures put in later are too. Absent: each where its template or its own alignment puts it.
+   */
+  pictureAlign?: "left" | "center" | "right";
+  /** Where the document's tables stand, chosen for all of them as pictures are, each written with it. Absent: at the left. */
+  tableAlign?: "left" | "center" | "right";
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

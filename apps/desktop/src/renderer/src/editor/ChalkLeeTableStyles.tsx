@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { CopyCheck, PanelTop, Undo2 } from "lucide-react";
 import { chalkLeeCssDeclarations, type ChalkLeeTableStyle } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
+import { ChalkLeeTableAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -50,11 +51,13 @@ export function chalkLeeOneTableTransaction(state: EditorState, pos: number, sty
  * a colour; and, for the looks that set a header apart, which cells head the table. A table drawn its own way can go
  * back to the document's look, and any look can be given to every table at once.
  */
-export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }: {
+export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true, onPreview }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   css?: string;
   tableId?: string | null;
+  /** Where the tables stand is asked; a template's sample has no tables of a paper to place. */
+  place?: boolean;
   /** The document's tables drawn in a look while it is pointed at; null shows them as they are. */
   onPreview(style: ChalkLeeTableStyle | undefined | null): void;
 }) {
@@ -82,6 +85,7 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
   const declared = chalkLeeCssDeclarations(css, [":root"]).get("--design-primary")?.trim();
   const main = /^#[0-9a-f]{6}$/i.test(declared ?? "") ? declared! : "#113264";
   const look = style.look ?? "grid", chosen = chalkLeeTableStyleChoice(style);
+  const headed = look === "threeLine" || look === "header" || look === "stripes";
   const dispatch = (transaction: Transaction | null) => {
     if (!transaction) return;
     editor.view.dispatch(closeHistory(transaction));
@@ -107,13 +111,14 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, onPreview }:
       })}
     </ChalkLeeLookChoices>
     {/* A grid or frame draws every cell alike, so only the looks that set a header apart ask where it is. */}
-    {look === "threeLine" || look === "header" || look === "stripes" ? <section className="chalklee-inspector-section" aria-label="表头">
+    {headed || place ? <section className="chalklee-inspector-section" aria-label="分项调整">
       <div className="chalklee-property-card">
-        <div className="chalklee-property-row">
+        {headed ? <div className="chalklee-property-row">
           <PanelTop size={16} strokeWidth={1.75} aria-hidden="true" /><span>表头</span>
           <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={style.header ?? "row"} options={HEADERS}
             onChange={value => apply({ ...style, header: value as ChalkLeeTableHeader })} />
-        </div>
+        </div> : null}
+        {place ? <ChalkLeeTableAlignRow editor={editor} align={layout.tableAlign} table={table} /> : null}
       </div>
     </section> : null}
     {unlike || (table && own) ? <section className="chalklee-property-group" aria-label="表格操作">

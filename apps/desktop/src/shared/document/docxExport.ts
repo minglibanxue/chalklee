@@ -679,7 +679,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     const boldRow = !plain && tableLook.boldHeader && tableLook.headerRow, boldColumn = !plain && tableLook.boldHeader && tableLook.headerColumn;
     const lookValue = ((boldRow ? 0x20 : 0) | (boldColumn ? 0x80 : 0) | 0x600).toString(16).toUpperCase().padStart(4, "0");
-    return `<w:tbl><w:tblPr>${boldRow || boldColumn ? `<w:tblStyle w:val="${headerStyle}"/>` : ""}<w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${indentPt ? `<w:tblInd w:w="${twips(indentPt)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="${lookValue}" w:firstRow="${boldRow ? 1 : 0}" w:lastRow="0" w:firstColumn="${boldColumn ? 1 : 0}" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
+    // A narrower table centred or on the right: across the page by Word's own alignment, within an indented part of a
+    // question by its indent, which Word's alignment would not keep to.
+    const align = node.attrs.align === "center" || node.attrs.align === "right" ? node.attrs.align : null, room = width - indentPt - tableWidth;
+    const shift = align && room > .5 ? (align === "center" ? room / 2 : room) : 0;
+    const place = shift && !indentPt ? `<w:jc w:val="${align}"/>` : "", offset = indentPt + (indentPt ? shift : 0);
+    return `<w:tbl><w:tblPr>${boldRow || boldColumn ? `<w:tblStyle w:val="${headerStyle}"/>` : ""}<w:tblW w:w="${twips(widths.reduce((a, b) => a + b, 0))}" w:type="dxa"/>${place}${offset ? `<w:tblInd w:w="${twips(offset)}" w:type="dxa"/>` : ""}<w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblLook w:val="${lookValue}" w:firstRow="${boldRow ? 1 : 0}" w:lastRow="0" w:firstColumn="${boldColumn ? 1 : 0}" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid>${widths.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
   };
   // A number in the paper's style and weight, and in the colour the document or its class chose; the blue the
   // application gives numbers until then is for reading on screen, and Word prints them black.

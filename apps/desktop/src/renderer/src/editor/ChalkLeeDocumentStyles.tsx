@@ -27,6 +27,7 @@ import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLee
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
 import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
+import { ChalkLeePictureAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { ChalkLeeNoneInDocument } from "./ChalkLeeTypesetPlaces";
 import { chalkLeeTableStyleChoice } from "../../../shared/document/tableLooks";
@@ -156,7 +157,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <ChalkLeeBodyStyles editor={editor} body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
       </>) },
     tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? chalkLeeTableStyleChoice(layout.tableStyle).name : "暂无",
-      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} onPreview={onTablePreview} />) },
+      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} place={!template} onPreview={onTablePreview} />) },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
@@ -228,7 +229,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     <ChalkLeeHeadingNumberingRows editor={editor} numbering={layout.headingNumbering} onNotice={onNotice} />
   </>);
   // 正文 and the paragraphs written for something: 说明, 引文, 学习目标; the paper's tables last.
-  const wordRows = styleRows("正文和其他", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}</>);
+  const wordRows = styleRows("正文和其他", roles, row("body", "正文"), false, <>{bodyRows}{row("tables", "表格")}{template ? null : <ChalkLeePictureAlignRow editor={editor} align={layout.pictureAlign} />}</>);
   // Each kind of question, whose page sets its frame, its number and the looks of its stems, options, answers and
   // analyses; 普通题's are the paper's own, which the others start from. How parts are numbered, options laid out and what
   // is printed after a number is set for all of them together under these.

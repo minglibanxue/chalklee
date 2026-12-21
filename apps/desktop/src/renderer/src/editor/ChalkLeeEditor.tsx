@@ -2100,6 +2100,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
         "manual-numbers-cleared": detail?.part === "1" ? "已取消手动编号；可撤销" : `已取消 ${detail?.part} 道题的手动编号；可撤销`,
         "pictures-aligned": `已对齐 ${detail?.part} 张图片；可撤销`,
+        "tables-aligned": `已对齐 ${detail?.part} 张表格；可撤销`,
         "manual-numbers-none": detail?.part === "1" ? "这道题没有手动编号" : "选中的题没有手动编号"
       };
       const message = detail ? messages[detail.state] ?? null : null;

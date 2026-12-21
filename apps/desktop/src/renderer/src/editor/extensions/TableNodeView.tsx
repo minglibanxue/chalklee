@@ -3,7 +3,7 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
-import { BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
+import { AlignCenterVertical, AlignEndVertical, AlignStartVertical, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight, resizeChalkLeeTableRowHeights, resizeChalkLeeTableWidth } from "../editing";
@@ -12,6 +12,9 @@ import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, setTableSize, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 import { chalkLeeTableStyleAttributes } from "../../../../shared/document/tableLooks";
+import { closeHistory } from "@tiptap/pm/history";
+import { chalkLeeAlignTableTransaction, chalkLeeAlignTablesTransaction, chalkLeeTableAlign } from "../blockAlign";
+import type { ChalkLeeBlockAlign } from "../layoutAppearance";
 
 export function TableNodeView({ editor, node, getPos, selected, updateAttributes, deleteNode }: NodeViewProps) {
   const resolvedPosition = typeof getPos === "function" ? getPos() : undefined;
@@ -518,6 +521,23 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     action();
   };
   const hasTableSelection = Boolean(activeCell && cellSelection);
+  // A table narrower than the line stands at its left, centre or right; aligning it offers the same for the others,
+  // beside the buttons, until the table is left.
+  const tableAlign = chalkLeeTableAlign(node);
+  const [alignedTables, countAlignedTables] = useState(0);
+  useEffect(() => { if (!toolsShown) countAlignedTables(0); }, [toolsShown]);
+  const allTables = alignedTables ? chalkLeeAlignTablesTransaction(editor.state, tableAlign) : null;
+  const alignTable = (align: ChalkLeeBlockAlign) => {
+    const transaction = position === false ? null : chalkLeeAlignTableTransaction(editor.state, position, align);
+    if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
+    countAlignedTables(count => count + 1);
+  };
+  const alignAllTables = () => {
+    const all = chalkLeeAlignTablesTransaction(editor.state, tableAlign);
+    if (!all?.changed) return;
+    editor.view.dispatch(all.transaction); editor.view.dispatch(closeHistory(editor.state.tr));
+    dispatchChalkLeeFreeAuthoringStatus(editor.view, "tables-aligned", String(all.changed));
+  };
   const canMergeSelection = Boolean(cellSelection?.multiple && mergeCells(editor.state));
   const canSplitSelection = Boolean(hasTableSelection && splitChalkLeeCells(editor.state));
   // Read out for screen readers only; the highlighted cells already show it on the paper.
@@ -696,6 +716,18 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           onClick={run(splitSelection)}
         ><Split size={15} strokeWidth={1.9} /><span>拆分</span></button>
         <i className="chalklee-table-tools-divider" aria-hidden="true" />
+        {tableWidthPt != null ? <>
+          {(["left", "center", "right"] as const).map(align => {
+            const Icon = TABLE_ALIGN_ICONS[align];
+            return <button key={align} type="button" className={`chalklee-table-tool-trigger icon-only${tableAlign === align ? " active" : ""}`}
+              title={`表格${TABLE_ALIGN_NAMES[align]}`} aria-label={`表格${TABLE_ALIGN_NAMES[align]}`} aria-pressed={tableAlign === align}
+              onClick={run(() => alignTable(align))}><Icon size={15} strokeWidth={1.9} /></button>;
+          })}
+          {allTables?.changed ? <button type="button" className="chalklee-table-tool-action chalklee-table-align-all"
+            title={`把另外 ${allTables.changed} 张表格也${TABLE_ALIGN_NAMES[tableAlign]}，以后插入的表格也这样，可撤销`}
+            onClick={run(alignAllTables)}>全部{TABLE_ALIGN_NAMES[tableAlign]}</button> : null}
+          <i className="chalklee-table-tools-divider" aria-hidden="true" />
+        </> : null}
         <button
           type="button"
           className="chalklee-table-tool-trigger icon-only chalklee-table-tools-delete"
@@ -751,7 +783,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
       <div
         ref={tableGridRef}
         className={`chalklee-table-grid${previewTableWidth?.corner ? " resizing-corner" : resizingBoundary == null && !previewTableWidth ? "" : " resizing-columns"}${resizingRow == null ? "" : " resizing-rows"}`}
-        style={tableWidthPt == null ? undefined : { width: `${tableWidthPt}pt`, maxWidth: "100%" }}
+        style={tableWidthPt == null ? undefined : { width: `${tableWidthPt}pt`, maxWidth: "100%", ...TABLE_PLACES[tableAlign] }}
       >
         <ChalkLeeNodeViewContent as="table" nodeView={{ editor, node, getPos }} data-chalklee-table="" data-table-id={node.attrs.id ?? undefined}
           data-borderless={node.attrs.borderless === true ? "true" : undefined}
@@ -899,6 +931,11 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     </NodeViewWrapper>
   );
 }
+
+const TABLE_ALIGN_NAMES = { left: "居左", center: "居中", right: "居右" } as const;
+const TABLE_ALIGN_ICONS = { left: AlignStartVertical, center: AlignCenterVertical, right: AlignEndVertical } as const;
+/** A narrower table's grid across the line. */
+const TABLE_PLACES: Record<ChalkLeeBlockAlign, CSSProperties> = { left: {}, center: { marginLeft: "auto", marginRight: "auto" }, right: { marginLeft: "auto" } };
 
 /** Room left above the toolbar at the top of the scrolling paper area once the table's top has gone past. */
 const TABLE_TOOLS_STICKY_GAP_PX = 8;

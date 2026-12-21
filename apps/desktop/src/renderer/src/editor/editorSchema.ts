@@ -1,4 +1,5 @@
 import { ChalkLeeImagePairsExtension } from "./imagePairs";
+import { ChalkLeeBlockAlignExtension } from "./blockAlign";
 import { ChalkLeeGroupSolutionsExtension } from "./groupSolutions";
 import { Extension, Mark } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
@@ -165,6 +166,7 @@ export const chalkLeeExtensions = [
   ChalkLeeQuestionCitationExtension,
   ChalkLeeMathPunctuationExtension,
   ChalkLeeImagePairsExtension,
+  ChalkLeeBlockAlignExtension,
   ChalkLeeGroupSolutionsExtension,
   ChalkLeeOptionAuthoringExtension,
   ChalkLeeQuestionRegionAuthoringExtension,

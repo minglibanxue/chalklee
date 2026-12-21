@@ -35,7 +35,7 @@ import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspaceP
 import type { HtmlPageShots } from "../workspace/htmlPageShots";
 import type { HtmlPageStep } from "../workspace/htmlPages";
 import { EXPORT_SUFFIX } from "../workspace/pdfExport";
-import { agentDocumentOutline, agentDocumentText, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
+import { agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
 import { agentContentBlocks } from "./content";
 import { AGENT_IMAGE_FILE, hasAgentImages, resolveAgentImages, type AgentImageSources } from "./images";
 import type { ImportHistory } from "../../shared/conversion/types";
@@ -1102,7 +1102,7 @@ export class AgentWorkspaceService {
         palette: chalkLeePaletteOf(appearance.design?.css)?.name ?? null, palettes: CHALKLEE_PALETTES.map(palette => palette.name),
         ...(({ seal, watermark }) => ({ sealLine: seal, watermark }))(chalkLeePaperMarks(appearance.pageDecorations)),
         metadata: { year: current.document.metadata.year ?? null, grade: current.document.metadata.grade ?? null, subject: current.document.metadata.subject ?? null, note: documentNote(current.document.metadata.note), citation: current.document.metadata.citation ?? null },
-        hideCitations: appearance.hideCitations === true, citationStyle: appearance.citationStyle ?? null, answerBracket: appearance.answerBracket ?? "stem", answerBracketWidth: appearance.answerBracketWidth ?? null, answerSpaceStyle: appearance.answerSpaceStyle ?? null, answerSpaceAmount: appearance.answerSpaceAmount ?? "normal", tableStyle: appearance.tableStyle ?? null, showDifficulty: appearance.showDifficulty === true, difficultyStyle: appearance.difficultyStyle ?? null,
+        hideCitations: appearance.hideCitations === true, citationStyle: appearance.citationStyle ?? null, answerBracket: appearance.answerBracket ?? "stem", answerBracketWidth: appearance.answerBracketWidth ?? null, answerSpaceStyle: appearance.answerSpaceStyle ?? null, answerSpaceAmount: appearance.answerSpaceAmount ?? "normal", tableStyle: appearance.tableStyle ?? null, pictureAlign: appearance.pictureAlign ?? null, tableAlign: appearance.tableAlign ?? null, showDifficulty: appearance.showDifficulty === true, difficultyStyle: appearance.difficultyStyle ?? null,
         ownStyleItems: chalkLeeOwnAppearanceItems(appearance), guide: AGENT_DESIGN_GUIDE };
     });
   }
@@ -1137,7 +1137,7 @@ export class AgentWorkspaceService {
     // covers the content as well as the look. So does what is written to the questions and blocks themselves, and
     // automatic numbers, which typed ones give way to.
     const classes = Object.values(patch.classes ?? {});
-    const content = Boolean(resolved || patch.questionStyles || patch.optionLayout || patch.kinds || patch.headingLook || patch.headingNumbering || classes.some(change => change?.remove || change?.optionLayout));
+    const content = Boolean(resolved || patch.questionStyles || patch.optionLayout || patch.kinds || patch.headingLook || patch.headingNumbering || patch.pictureAlign || patch.tableAlign || classes.some(change => change?.remove || change?.optionLayout));
     const template = !resolved && (patch.kinds || classes.some(change => change?.look !== undefined)) ? await this.templateOn(candidate) : undefined;
     const changed = Object.keys(patch).length || resolved
       ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}), ...(template ? { template } : {}) }), [], content ? "document" : "appearance")
@@ -1299,6 +1299,8 @@ export class AgentWorkspaceService {
         const unchangedRevision = numbered === current.document ? baseRevision : await agentDocumentRevision(numbered);
         // Questions added or removed by the edit keep a fixed-number excerpt (4, 5, 6…) continuous.
         const document = chalkLeeFixedNumberRunsAfterEdit(numbered, patch(numbered, current.archive.manifest));
+        // Pictures and tables it brings in stand as the paper's settings say, as when put in by hand.
+        alignNewAgentBlocks(numbered, document);
         assertImportDocument(document, false, "这次修改");
         if (await agentDocumentRevision(document) === unchangedRevision) return { path: entry.path, revision: baseRevision, saved: false, changed: false, updatedQuestionIds: [] };
         // Preserve submitted unsaved content and assets before making the agent's edit.

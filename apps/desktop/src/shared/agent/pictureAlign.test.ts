@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { updateAgentBlocks } from "./documentEditing";
+import { alignNewAgentBlocks, insertAgentBlocks, updateAgentBlocks } from "./documentEditing";
+import { patchAgentDesign } from "./design";
 
 const picture = (type: string, id: string, attrs = {}) => ({ type, attrs: { id, assetId: "asset", widthPt: 120, heightPt: 60, ...attrs } });
 const line = (id: string, pictures: object[], attrs = {}) => ({ type: "paragraph", attrs: { id, ...attrs }, content: pictures });
@@ -82,5 +83,31 @@ describe("placing pictures for ChalkLee AI", () => {
     expect(stemOf(document, "q5")).toEqual(["i5", "p5"]);
     expect(attrs(document, "i5")).toMatchObject({ layout: "wrap-right", textAlign: "right" });
     expect(attrs(document, "i5").freeFloat).toBeUndefined();
+  });
+
+  it("sets where all pictures and tables stand for the paper, now and for those put in later", () => {
+    const before = paper();
+    before.appearance = { ...before.appearance, defaults: {}, body: { fontSizePt: 10.5 } };
+    before.content.content.push({ type: "table", attrs: { id: "t", widthPt: 200 }, content: [] }, { type: "table", attrs: { id: "grid", borderless: true }, content: [] });
+    const document = patchAgentDesign(before, { pictureAlign: "right", tableAlign: "center" }) as any;
+    expect([document.appearance.pictureAlign, document.appearance.tableAlign]).toEqual(["right", "center"]);
+    expect(["row", "figure", "wide"].map(id => attrs(document, id).textAlign)).toEqual(["right", "right", "right"]);
+    expect([attrs(document, "t").align, attrs(document, "grid").align]).toEqual(["center", undefined]);
+    expect(attrs(document, "wrapped")).toEqual(attrs(before, "wrapped"));
+    const one = updateAgentBlocks(document, [{ id: "t", align: "left" }]).document;
+    expect(attrs(one, "t").align).toBeUndefined();
+    expect(() => updateAgentBlocks(document, [{ id: "row", align: "left" }])).toThrow("不是表格");
+  });
+
+  it("puts the pictures and tables an edit brings in where the paper's settings say, leaving the others", () => {
+    const before = paper();
+    before.appearance = { ...before.appearance, pictureAlign: "right", tableAlign: "center" };
+    const after = insertAgentBlocks(before, [
+      picture("image", "new-picture") as any, picture("image", "new-wrapped", { layout: "wrap-left" }) as any,
+      { type: "table", attrs: { id: "new-table", widthPt: 200 }, content: [] } as any, { type: "table", attrs: { id: "new-grid", borderless: true }, content: [] } as any
+    ], { at: "end" });
+    alignNewAgentBlocks(before, after);
+    expect([attrs(after, "new-picture").textAlign, attrs(after, "new-wrapped").layout, attrs(after, "new-table").align, attrs(after, "new-grid").align]).toEqual(["right", "wrap-left", "center", undefined]);
+    for (const id of ["row", "figure", "wide", "dragged"]) expect(attrs(after, id)).toEqual(attrs(before, id));
   });
 });

@@ -100,7 +100,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   // A count, as setting the same value again may render without showing it, and the toolbar would miss the change.
   const [aligned, countAligned] = useState(0);
   useEffect(() => { if (!editable) countAligned(0); }, [editable]);
-  const others = aligned && placement ? chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id)) : null;
+  const all = aligned && placement ? chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id)) : null, others = all?.changed ? all : null;
   const applyLayout = (value: string) => {
     const mode = imageLayouts.find(item => item.value === value)?.value;
     if (!mode) return;
@@ -118,7 +118,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   };
   const alignAll = () => {
     const all = chalkLeeAlignAllImagesTransaction(editor.state, String(node.attrs.id));
-    if (all) {
+    if (all?.changed) {
       editor.view.dispatch(all.transaction); editor.view.dispatch(closeHistory(editor.state.tr));
       dispatchChalkLeeFreeAuthoringStatus(editor.view, "pictures-aligned", String(all.changed));
     }

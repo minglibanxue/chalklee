@@ -17,6 +17,11 @@ export const ChalkLeeTableNode = Node.create({
   addAttributes: () => ({
     ...commonIdAttribute,
     widthPt: { default: null },
+    // Where a table narrower than the line stands: "center" or "right"; null at the left.
+    align: {
+      default: null,
+      parseHTML: (element: HTMLElement) => ["center", "right"].includes(element.getAttribute("data-align") ?? "") ? element.getAttribute("data-align") : null
+    },
     columnWidthsPt: {
       default: null,
       parseHTML: (element: HTMLElement) => parseTableColumnWidths(element.getAttribute("data-column-widths-pt"))
@@ -43,6 +48,7 @@ export const ChalkLeeTableNode = Node.create({
       "data-node-id": node.attrs.id,
       ...(savedWidths ? { "data-column-widths-pt": savedWidths.join(",") } : {}),
       ...(node.attrs.borderless === true ? { "data-borderless": "true" } : {}),
+      ...(node.attrs.align === "center" || node.attrs.align === "right" ? { "data-align": node.attrs.align } : {}),
       ...(node.attrs.style ? { "data-table-style": JSON.stringify(node.attrs.style) } : {}),
       style: tableStyle(node.attrs)
     }, ...(widths ? [["colgroup", {}, ...tableColumnPercentages(widths).map((width) => ["col", { style: `width:${width}%` }])]] : []), ["tbody", 0]];
@@ -105,7 +111,9 @@ export const ChalkLeeTableCellNode = Node.create({
 });
 
 function tableStyle(attrs: Record<string, unknown>) {
-  return attrs.widthPt == null ? undefined : `width:${attrs.widthPt}pt;max-width:100%`;
+  if (attrs.widthPt == null) return undefined;
+  const place = attrs.align === "center" ? ";margin-left:auto;margin-right:auto" : attrs.align === "right" ? ";margin-left:auto;margin-right:0" : "";
+  return `width:${attrs.widthPt}pt;max-width:100%${place}`;
 }
 
 function tableRowStyle(attrs: Record<string, unknown>) {

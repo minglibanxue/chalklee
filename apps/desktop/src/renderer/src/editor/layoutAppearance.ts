@@ -38,9 +38,16 @@ export type ChalkLeeEditorLayout = {
   answerSpaceStyle?: "blank" | "lines";
   /** Less or more of that room than the paper reckons; absent, as reckoned. */
   answerSpaceAmount?: "less" | "more";
+  /** Where the paper's pictures and tables stand, chosen for all of them; absent, each as it is. */
+  pictureAlign?: ChalkLeeBlockAlign;
+  tableAlign?: ChalkLeeBlockAlign;
   /** Template editing only: custom box-title matching keywords per sample box id; never written to `.chalklee` files. */
   templateBoxKeywords?: Record<string, string[]>;
 };
+
+/** Where a picture or a table stands across the line. */
+export type ChalkLeeBlockAlign = "left" | "center" | "right";
+export const isChalkLeeBlockAlign = (value: unknown): value is ChalkLeeBlockAlign => value === "left" || value === "center" || value === "right";
 
 export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditorLayout {
   const { appearance } = document;
@@ -62,14 +69,16 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.showDifficulty ? { showDifficulty: true } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: { ...appearance.difficultyStyle } } : {}),
     ...(appearance.answerSpaceStyle === "lines" || appearance.answerSpaceStyle === "blank" ? { answerSpaceStyle: appearance.answerSpaceStyle } : {}),
-    ...(appearance.answerSpaceAmount === "less" || appearance.answerSpaceAmount === "more" ? { answerSpaceAmount: appearance.answerSpaceAmount } : {})
+    ...(appearance.answerSpaceAmount === "less" || appearance.answerSpaceAmount === "more" ? { answerSpaceAmount: appearance.answerSpaceAmount } : {}),
+    ...(isChalkLeeBlockAlign(appearance.pictureAlign) ? { pictureAlign: appearance.pictureAlign } : {}),
+    ...(isChalkLeeBlockAlign(appearance.tableAlign) ? { tableAlign: appearance.tableAlign } : {})
   };
 }
 
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, answerSpaceAmount: _answerSpaceAmount, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, answerSpaceAmount: _answerSpaceAmount, pictureAlign: _pictureAlign, tableAlign: _tableAlign, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -92,7 +101,9 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.showDifficulty ? { showDifficulty: true } : {}),
       ...(layout.difficultyStyle && Object.keys(layout.difficultyStyle).length ? { difficultyStyle: layout.difficultyStyle } : {}),
       ...(layout.answerSpaceStyle === "lines" || layout.answerSpaceStyle === "blank" ? { answerSpaceStyle: layout.answerSpaceStyle } : {}),
-      ...(layout.answerSpaceAmount === "less" || layout.answerSpaceAmount === "more" ? { answerSpaceAmount: layout.answerSpaceAmount } : {})
+      ...(layout.answerSpaceAmount === "less" || layout.answerSpaceAmount === "more" ? { answerSpaceAmount: layout.answerSpaceAmount } : {}),
+      ...(isChalkLeeBlockAlign(layout.pictureAlign) ? { pictureAlign: layout.pictureAlign } : {}),
+      ...(isChalkLeeBlockAlign(layout.tableAlign) ? { tableAlign: layout.tableAlign } : {})
     }
   };
 }

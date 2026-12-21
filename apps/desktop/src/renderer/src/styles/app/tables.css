@@ -507,6 +507,8 @@
   color: var(--cm-ui-muted);
 }
 .chalklee-table-tool-trigger.icon-only > svg { color: currentColor; }
+/* 全部居中 and the like, offered beside the buttons just used: words in the theme colour, as for pictures. */
+.chalklee-table-tools .chalklee-table-align-all { padding: 0 6px; color: var(--cm-theme-accent-ink); font-weight: 500; }
 
 .chalklee-table-tools .chalklee-table-tools-delete:hover,
 .chalklee-table-tools .chalklee-table-tools-delete:focus-visible {

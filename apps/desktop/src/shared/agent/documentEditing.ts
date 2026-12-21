@@ -292,7 +292,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 
 const REPLACEABLE = ["heading", "paragraph", "table", "blockMath", "graphic"];
@@ -416,7 +416,7 @@ const ALIGNED_REGIONS = ["questionStem", "questionMaterial", "questionAnswer", "
  * lines of their own; those wrapped by text, shown side by side or dragged to a place keep it, and so do those in options
  * and table cells. Returns how many stood elsewhere.
  */
-function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[], align: ChalkLeePictureAlign) {
+function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[], align: ChalkLeePictureAlign, required = true, only?: ReadonlySet<string>) {
   const named = pictures === "all" ? null : new Set(pictures), found = new Set<string>();
   const width = chalkLeeColumnLayout(document.appearance.page).widthPt - 24;
   let eligible = 0, changed = 0;
@@ -443,7 +443,7 @@ function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
         if (imagePairId) throw new Error(`图片 ${id} 与相邻几道题的图并排成一行，没有单独的对齐；要单独摆放时用 place。`);
         if (wrapped && align === "center") throw new Error(`图片 ${id} 是文字绕排，只能在左侧或右侧。`);
         set(node, wrapped ? { layout: `wrap-${align}` } : { textAlign: align });
-      } else if (!named && !imagePairId && !wrapped && !insetPt && !(ALIGNED_REGIONS.includes(parent.type) && beside(parent.content, index))) set(node, { textAlign: align });
+      } else if (!named && (!only || only.has(id)) && !imagePairId && !wrapped && !insetPt && !(ALIGNED_REGIONS.includes(parent.type) && beside(parent.content, index))) set(node, { textAlign: align });
       return;
     }
     if (named) {
@@ -455,14 +455,51 @@ function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
         return;
       }
     } else if (node.type === "option" || node.type === "tableCell") return;
-    else if (ownLine(node)) { set(node, { textAlign: align }); return; }
+    else if (ownLine(node)) { if (!only || node.content.some((child: any) => only.has(child.attrs?.id))) set(node, { textAlign: align }); return; }
     visit(node);
   });
   visit(document.content);
   const missing = named && [...named].find(id => !found.has(id));
   if (missing) throw new Error(`找不到图片 ${missing}，请重新读取文档；要对齐全部图片时 pictures 写 "all"。`);
-  if (!eligible) throw new Error("文档里没有单独成行的图片：文字绕排、并排、拖动过位置的和选项、表格里的图不在“全部”之内，要改时写图片 id。");
+  if (!eligible && required) throw new Error("文档里没有单独成行的图片：文字绕排、并排、拖动过位置的和选项、表格里的图不在“全部”之内，要改时写图片 id。");
   return changed;
+}
+
+/**
+ * The paper's 图片 and 表格 settings: every picture or table aligned along with the others stands as `align`; with
+ * `only`, just those of these ids.
+ */
+export function alignAgentBlocks(document: ChalkLeeDocument, kind: "pictures" | "tables", align: ChalkLeePictureAlign, only?: ReadonlySet<string>) {
+  if (kind === "pictures") return alignAgentPictures(document, "all", align, false, only);
+  let changed = 0;
+  const visit = (node: any) => (node.content ?? []).forEach((child: any) => {
+    if (child.type !== "table") { visit(child); return; }
+    if (child.attrs?.borderless === true || (only && !only.has(child.attrs?.id)) || (child.attrs.align ?? "left") === align) return;
+    if (align === "left") delete child.attrs.align;
+    else child.attrs.align = align;
+    changed++;
+  });
+  visit(document.content);
+  return changed;
+}
+
+/**
+ * Pictures and tables an edit brings in stand as the paper's 图片 and 表格 settings say, as they do when put in by
+ * hand; those already on the paper keep their place.
+ */
+export function alignNewAgentBlocks(before: ChalkLeeDocument, after: ChalkLeeDocument) {
+  const { pictureAlign, tableAlign } = after.appearance;
+  if (!pictureAlign && !tableAlign) return;
+  const ids = (document: ChalkLeeDocument, types: string[]) => {
+    const found = new Set<string>();
+    const visit = (node: any) => { if (types.includes(node.type) && node.attrs?.id) found.add(String(node.attrs.id)); node.content?.forEach(visit); };
+    visit(document.content);
+    return found;
+  };
+  const fresh = (types: string[]) => { const old = ids(before, types); return new Set([...ids(after, types)].filter(id => !old.has(id))); };
+  const pictures = pictureAlign ? fresh(["image", "imageInline"]) : null, tables = tableAlign ? fresh(["table"]) : null;
+  if (pictureAlign && pictures?.size) alignAgentBlocks(after, "pictures", pictureAlign, pictures);
+  if (tableAlign && tables?.size) alignAgentBlocks(after, "tables", tableAlign, tables);
 }
 
 /**
@@ -617,7 +654,17 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; look?: AgentBlockLook | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null }) {
+  if (edit.align !== undefined) {
+    // Where one table narrower than the line stands.
+    let table: any;
+    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
+    visit(document.content);
+    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 align；图片用 {pictures:[id], align}。`);
+    if (edit.align === "left") delete table.attrs.align;
+    else table.attrs.align = edit.align;
+    if (edit.tableStyle === undefined && edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap && edit.look === undefined && edit.kind === undefined) return;
+  }
   if (edit.tableStyle !== undefined) {
     // One table drawn its own way, wherever it is: in the body, a box, a question. What is not written stays as it is
     // drawn now; the document's look itself leaves the table following the document.
