@@ -20,7 +20,7 @@ import {
   setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
   type AgentDecorationPatch, type AgentHeadingLook
 } from "./looks";
-import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookHasColours, chalkLeePaletteNamed } from "../document/palettes";
+import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeLookHasColours, chalkLeePaletteNamed, chalkLeeShippedInPalette, type ChalkLeePalette } from "../document/palettes";
 import {
   chalkLeePageWithSealRoom, isChalkLeeSeal, isChalkLeeWatermark, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
@@ -396,13 +396,14 @@ function agentQuestionNumberingPreset(name: string): ChalkLeeQuestionNumbering {
 }
 
 /** A box style as written by the model: the style itself, or a preset by name. */
-function agentBoxStyle(name: string, value: ChalkLeeBoxStyle | string, bodySizePt: number): ChalkLeeBoxStyle {
+function agentBoxStyle(name: string, value: ChalkLeeBoxStyle | string, bodySizePt: number, palette: ChalkLeePalette | null): ChalkLeeBoxStyle {
   let style: ChalkLeeBoxStyle;
   if (typeof value === "string") {
     const wanted = value.trim();
     const preset = CHALKLEE_BOX_PRESETS.find(item => item.name === wanted || item.id === wanted);
     if (!preset) throw new Error(`框样式 ${name}：“${wanted.slice(0, 20)}”不是预设样式名（${CHALKLEE_BOX_PRESETS.map(item => item.name).join("、")}）。`);
-    style = structuredClone(preset.style);
+    // In the document's colours, as the frames picked from 外框 are.
+    style = structuredClone(chalkLeeShippedInPalette(preset.style, palette));
   } else style = structuredClone(value);
   if (style.css) {
     try { validateChalkLeeBoxStyleCss(style.css); }
@@ -460,7 +461,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     else if (typeof frame === "string" && appearance.boxStyles?.[frame]) boxStyleRef = frame;
     else if (frame !== undefined) {
       const ref = `box.class-${category}`;
-      appearance.boxStyles = { ...appearance.boxStyles, [ref]: agentBoxStyle(ref, frame, appearance.body.fontSizePt) };
+      appearance.boxStyles = { ...appearance.boxStyles, [ref]: agentBoxStyle(ref, frame, appearance.body.fontSizePt, chalkLeeDocumentPalette(appearance.design?.css)) };
       boxStyleRef = ref;
     }
     table = chalkLeeCategoryNumberingWith(table, category, { ...numbering, ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(appliesTo ? { appliesTo: normalizeChalkLeeBoxKeywords(appliesTo) } : {}) });
@@ -491,7 +492,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       } else {
         // Written again whole, it stays the same kind's and for the same names unless they are written too.
         const { basedOn, appliesTo } = styles[name] ?? {};
-        styles[name] = { ...(typeof style === "string" ? {} : { ...(appliesTo ? { appliesTo } : {}), ...(basedOn ? { basedOn } : {}) }), ...agentBoxStyle(name, style, appearance.body.fontSizePt) };
+        styles[name] = { ...(typeof style === "string" ? {} : { ...(appliesTo ? { appliesTo } : {}), ...(basedOn ? { basedOn } : {}) }), ...agentBoxStyle(name, style, appearance.body.fontSizePt, chalkLeeDocumentPalette(appearance.design?.css)) };
       }
     }
     if (Object.keys(styles).length) appearance.boxStyles = styles;

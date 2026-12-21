@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeInColour, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_BOX_PRESETS } from "./boxPresets";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -9,6 +10,17 @@ const palette = (name: string) => CHALKLEE_PALETTES.find(item => item.name === n
 const coloured = CHALKLEE_BUILTIN_LAYOUTS.filter(chalkLeeLookHasColours);
 
 describe("palettes", () => {
+  it("draws a preset frame put in a document in the document's colours, and leaves it as shipped where it has none", () => {
+    const card = CHALKLEE_BOX_PRESETS.find(preset => preset.name === "知识卡")!.style;
+    const orange = palette("橙"), css = chalkLeeLookInPalette(layout("胶囊"), orange).design!.css;
+    expect(chalkLeeDocumentPalette(css)?.id).toBe("orange");
+    const drawn = chalkLeeShippedInPalette(card, chalkLeeDocumentPalette(css));
+    expect(drawn).toMatchObject({ border: { color: orange.primary.strong }, frame: { accentColor: orange.primary.strong }, backgroundColor: orange.primary.soft });
+    expect(drawn.name).toBe("知识卡");
+    expect(chalkLeeDocumentPalette(undefined)).toBeNull();
+    expect(chalkLeeShippedInPalette(card, null)).toBe(card);
+  });
+
   it("gives every template the palette's colours, its title, boxes, numbers and running lines alike", () => {
     const look = chalkLeeLookInPalette(layout("胶囊"), palette("紫"));
     expect(look.design!.css).toContain("--design-primary: #6550b9; --design-secondary: #107d98; --design-soft: #f4f0fe");

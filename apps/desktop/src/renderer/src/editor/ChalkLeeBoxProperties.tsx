@@ -27,7 +27,7 @@ import { chalkLeeStylePatchProblem, type ChalkLeeStylePatch } from "./paragraphS
 import { chalkLeeApplyStyle } from "./styleSteps";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
-import { chalkLeeInColour, chalkLeeMainColour } from "../../../shared/document/palettes";
+import { chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeMainColour, chalkLeeShippedInPalette } from "../../../shared/document/palettes";
 import { chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn } from "./questionCategories";
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleAppearance, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -240,6 +240,8 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
 
   const currentName = box ? chalkLeeBoxStyleName(layout, box.node.attrs.styleRef) : null;
   const ownStyles = layout?.boxStyles, defaultName = layout?.boxStyleRef;
+  const designCss = (editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css;
+  const palette = useMemo(() => chalkLeeDocumentPalette(designCss), [designCss]);
   const currentStyle = currentName ? ownStyles?.[currentName] : undefined;
   // 样式: the template's looks for such blocks, the one this kind has or was changed from among them.
   const looks = useMemo<Thumb[]>(() => {
@@ -267,10 +269,11 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
       ...CHALKLEE_BOX_PRESET_GROUPS.map(title => ({ title, kind: "preset" as const, thumbs: [
         // Only the blocks with 正文 may be set as the words round them are: knowledge can always be told from 正文.
         ...title === CHALKLEE_BOX_PRESET_GROUPS[0] && group === "body" ? [thumb(FRAMELESS, "无")] : [],
-        ...CHALKLEE_BOX_PRESETS.filter(preset => preset.group === title).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))
+        // In the document's colours, as everything else put in it is.
+        ...CHALKLEE_BOX_PRESETS.filter(preset => preset.group === title).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: chalkLeeShippedInPalette(preset.style, palette) }, preset.name))
       ] }))
     ];
-  }, [saved, currentStyle, ownStyles, template, layout, group]);
+  }, [saved, currentStyle, ownStyles, template, layout, group, palette]);
   // The thumbnails' CSS, and the current style's for 保存当前.
   const galleryCss = useMemo(() => chalkLeeBoxStylesCss({
     ...Object.fromEntries([...looks, ...groups.flatMap(item => item.thumbs)].map(thumb => [thumb.key, thumb.choice.style])),
@@ -491,6 +494,8 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const [saved] = useSavedBoxStyles();
   const ownStyles = layout?.boxStyles;
+  const designCss = (editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css;
+  const palette = useMemo(() => chalkLeeDocumentPalette(designCss), [designCss]);
   const sections = useMemo(() => {
     let index = 0;
     const thumb = (choice: ChalkLeeBoxStyleChoice, title: string) => ({ key: `frame-${index++}`, title, choice, current: choice.name === current });
@@ -518,9 +523,9 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
       ...(own.length ? [{ title: "本文档", groups: [{ title: "", thumbs: own }] }] : []),
       ...(mine.length ? [{ title: "我的样式", groups: [{ title: "", thumbs: mine }] }] : []),
       { title: "预设样式", groups: CHALKLEE_BOX_PRESET_GROUPS.map(group => ({ title: group,
-        thumbs: fresh(CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: preset.style }, preset.name))) })) }
+        thumbs: fresh(CHALKLEE_BOX_PRESETS.filter(preset => preset.group === group).map(preset => thumb({ name: chalkLeeBoxPresetStyleName(preset.id), style: chalkLeeShippedInPalette(preset.style, palette) }, preset.name))) })) }
     ];
-  }, [saved, current, ownStyles, layout, classFrames]);
+  }, [saved, current, ownStyles, layout, classFrames, palette]);
   const css = useMemo(() => chalkLeeBoxStylesCss(Object.fromEntries(sections.flatMap(section => section.groups.flatMap(group => group.thumbs)).map(item => [item.key, item.choice.style])),
     `.${GALLERY}`, { keepControls: false }), [sections]);
   const thumbs = sections.flatMap(section => section.groups.flatMap(group => group.thumbs));

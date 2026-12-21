@@ -304,6 +304,25 @@ export function chalkLeeInColour<T>(value: T, color: string): T {
   return painted(value, colours, ({ strength }) => palette.primary[strength]);
 }
 
+/**
+ * The palette a document is drawn in, for a look shipped in colours of its own put in it: the one chosen, or the
+ * document's own two colours; null for a document drawn without colours.
+ */
+export function chalkLeeDocumentPalette(css: string | undefined): ChalkLeePalette | null {
+  return chalkLeePaletteOf(css) ?? (css && chalkLeeLookSwatch({ design: { css } }) ? chalkLeeLookPalette(css) : null);
+}
+
+/**
+ * A look shipped in colours of its own, as a preset frame, in a document's palette, as the rest of the document is:
+ * its main colour and the tints of it take the palette's first colour; black, greys and other hues stay.
+ */
+export function chalkLeeShippedInPalette<T>(value: T, palette: ChalkLeePalette | null): T {
+  const main = palette ? chalkLeeMainColour(value) : null;
+  if (!main || !palette) return value;
+  const colours: LookColours = { primary: main, secondary: null, exact: new Map([[main, { which: "primary", strength: "strong" }]]), palette: null };
+  return painted(value, colours, slot => paletteColour(palette, slot));
+}
+
 /** The layout's colour variables for a colour of the teacher's own, to set on one kind alone: its own and a deeper shade, and a tint. */
 export function chalkLeeColourVariables(color: string): string | null {
   const palette = chalkLeeCustomPalette(color);
