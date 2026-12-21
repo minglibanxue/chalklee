@@ -238,9 +238,12 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
     const region = stemElement.getBoundingClientRect();
     const ownStart = role === "figure" ? state.doc.resolve(source.pos).before() : source.pos;
     // While a picture is carried the paper shows it out of its place, and the pointer refers to that paper: measure the
-    // stem and the question with the picture taken out.
+    // stem and the question with the picture taken out. The editor must not take that moment for an edit: it would draw
+    // the paragraph again, and with it a selected picture, which ends the drag.
     const carried = view.nodeDOM(ownStart) as HTMLElement | null;
     const display = carried?.style.display ?? "";
+    const { domObserver } = view as unknown as { domObserver?: { stop(): void; start(): void } };
+    domObserver?.stop();
     if (carried?.style) carried.style.display = "none";
     let textBottom = region.top, whole: DOMRect, column: { left: number; right: number } | null = null;
     try {
@@ -255,6 +258,7 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       });
     } finally {
       if (carried?.style) carried.style.display = display;
+      domObserver?.start();
     }
     const grabY = size.grabY ?? .5, grabX = size.grabX ?? .5;
     const desiredTop = y - grabY * size.height;
