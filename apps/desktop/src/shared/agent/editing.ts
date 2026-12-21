@@ -159,7 +159,8 @@ export function agentGraphicNode(item: Record<string, any>): ChalkLeeGraphicNode
     ...(typeof item.widthPercent === "number" && item.widthPercent !== 100 ? { widthPercent: Math.round(item.widthPercent) } : {}),
     ...(["left", "center", "right"].includes(item.textAlign) ? { textAlign: item.textAlign } : {}),
     ...(typeof item.caption === "string" && item.caption.trim() ? { caption: item.caption.trim() } : {}),
-    ...(typeof item.alt === "string" && item.alt.trim() ? { alt: item.alt.trim() } : {}) };
+    ...(typeof item.alt === "string" && item.alt.trim() ? { alt: item.alt.trim() } : {}),
+    ...(item.beside === "left" || item.beside === "right" ? { layout: item.beside === "left" ? "wrap-left" as const : "wrap-right" as const } : {}) };
   const issues = chalkLeeGraphicIssues(attrs);
   if (issues.length) throw new Error(issues.join(""));
   return { type: "graphic", attrs };

@@ -56,7 +56,7 @@ describe("波浪线 and 着重号", () => {
   it("make a fill-in line that keeps its answer, written by a model in the text or over words already there", () => {
     const [paragraph]: any = expandPdfImportBlocks([{ type: "paragraph", text: "输入值的集合叫<blank>定义域</blank>。" }], []);
     const line = paragraph.content.find((node: any) => node.type === "blank");
-    expect(line.attrs).toMatchObject({ answer: "定义域", widthPt: 60 });
+    expect(line.attrs).toMatchObject({ answer: "定义域", widthPt: 47 });
     const document = createEmptyChalkLeeDocument("讲义");
     document.content.content.push({ type: "paragraph", attrs: { id: "p" }, content: [text("分式的分母不能为零")] });
     const edited: any = updateAgentBlocks(document, [{ id: "p", find: "分母不能为零", replace: "<blank>分母不能为零</blank>" }]).document;

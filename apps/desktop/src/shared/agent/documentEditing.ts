@@ -294,7 +294,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
+  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> }
   | { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string };
 
@@ -693,7 +693,17 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }) {
+function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }) {
+  if (edit.borderless !== undefined) {
+    // A table without lines, setting a few items out in columns, or drawn again.
+    let table: any;
+    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
+    visit(document.content);
+    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 borderless；请重新读取文档结构。`);
+    if (edit.borderless) table.attrs.borderless = true;
+    else delete table.attrs.borderless;
+    if (edit.align === undefined && edit.tableStyle === undefined && edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap && edit.look === undefined && edit.kind === undefined) return;
+  }
   if (edit.align !== undefined) {
     // Where one table narrower than the line stands.
     let table: any;
@@ -739,6 +749,12 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
   const nodes = document.content.content as any[];
   const index = nodes.findIndex(node => node.attrs?.id === edit.id);
   const box = nodes[index];
+  if (box?.type === "graphic" && edit.beside !== undefined && edit.kind === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) {
+    // A drawing beside the lines explaining it, as a graph beside its definition; its width stays its share of the text.
+    if (edit.beside === null) delete box.attrs.layout;
+    else box.attrs.layout = `wrap-${edit.beside}`;
+    return;
+  }
   if (box?.type !== "box") throw new Error(`${edit.id} 不是框；修改文字用 find/replace，整块替换用 block。`);
   if (edit.unwrap) { nodes.splice(index, 1, ...box.content); return; }
   if (edit.kind === undefined && edit.label === undefined && edit.style === undefined && edit.beside === undefined && edit.widthPt === undefined) throw new Error("请提供框的 kind、label、style、beside 或 unwrap。");

@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Trash2, WrapText } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, chalkLeeStaticGraphicSvg } from "@chalklee/format";
 import { usePaperToolScale } from "./viewport";
@@ -19,11 +19,16 @@ export function chalkLeeGraphicWidthPercent(align: Align, pointerX: number, figu
  * A drawing in the flow. It shows as a picture, so its own animations play and nothing in it runs;
  * the print copy swaps in the still version.
  */
-export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, deleteNode }: NodeViewProps) {
+export function ChalkLeeGraphicView({ editor, node, selected, getPos, updateAttributes, deleteNode }: NodeViewProps) {
   const svg = String(node.attrs.svg ?? ""), printSvg = typeof node.attrs.printSvg === "string" ? node.attrs.printSvg : undefined;
   const picture = useMemo(() => chalkLeeGraphicPicture(svg), [svg]);
   const still = useMemo(() => chalkLeeGraphicPicture(chalkLeeStaticGraphicSvg({ svg, printSvg })), [svg, printSvg]);
-  const align: Align = node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
+  // 文字绕排: beside the text after it, a drawing in the body only. Its side is where it is aligned.
+  const wrapped = node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right" ? node.attrs.layout as "wrap-left" | "wrap-right" : null;
+  const position = typeof getPos === "function" ? getPos() : undefined;
+  const inBody = typeof position === "number" && editor.state.doc.resolve(position).depth === 0;
+  const align: Align = wrapped ? wrapped === "wrap-left" ? "left" : "right"
+    : node.attrs.textAlign === "left" || node.attrs.textAlign === "right" ? node.attrs.textAlign : "center";
   const percent = Number(node.attrs.widthPercent ?? 100);
   const [preview, setPreview] = useState<number | null>(null);
   const [deletePreview, setDeletePreview] = useState(false);
@@ -35,7 +40,8 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   const startResize = (event: PointerEvent<HTMLButtonElement>) => {
-    const figure = figureRef.current, text = figure?.parentElement;
+    // Beside the text, the drawing is a share of the column it floats in, not of its own box.
+    const figure = figureRef.current, text = wrapped ? figure?.parentElement?.parentElement : figure?.parentElement;
     if (!figure || !text) return;
     event.preventDefault(); event.stopPropagation();
     const handle = event.currentTarget;
@@ -55,9 +61,12 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     handle.addEventListener("pointercancel", end);
   };
   const shown = preview ?? percent;
+  // Aligned to the centre, a wrapped drawing stands on a line of its own again; to a side, it moves there.
+  const place = (value: Align) => change(wrapped ? value === "center" ? { layout: null, textAlign: "center" } : { layout: `wrap-${value}`, textAlign: value } : { textAlign: value });
+  const toggleWrap = () => change(wrapped ? { layout: null } : { layout: align === "left" ? "wrap-left" : "wrap-right", textAlign: align === "left" ? "left" : "right" });
   return <NodeViewWrapper as="figure" ref={figureRef} className={`chalklee-graphic-node${editable ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`}
-    data-chalklee-graphic="" data-node-id={node.attrs.id} contentEditable={false}
-    style={{ width: `${shown}%`, marginLeft: align === "left" ? 0 : "auto", marginRight: align === "right" ? 0 : "auto" }}>
+    data-chalklee-graphic="" data-node-id={node.attrs.id} data-graphic-layout={wrapped ?? undefined} contentEditable={false}
+    style={wrapped ? { width: preview === null ? "100%" : `${preview / Math.max(1, percent) * 100}%`, marginLeft: align === "right" ? "auto" : 0 } : { width: `${shown}%`, marginLeft: align === "left" ? 0 : "auto", marginRight: align === "right" ? 0 : "auto" }}>
     <span className="chalklee-graphic-surface">
       <img src={picture} data-chalklee-print-src={still} alt={String(node.attrs.alt ?? node.attrs.caption ?? "")} draggable={false} />
       {editable ? <span className="chalklee-image-resize-controls" contentEditable={false}>
@@ -69,7 +78,12 @@ export function ChalkLeeGraphicView({ editor, node, selected, updateAttributes, 
     <ChalkLeeCaption as="figcaption" caption={node.attrs.caption} editable={editable} onChange={caption => updateAttributes({ caption })} onDone={() => editor.view.focus()} />
     {editable && preview === null ? <span className="chalklee-image-tools" role="toolbar" aria-label="图形设置" contentEditable={false}>
       {alignments.map(([value, label, Icon]) => <button key={value} type="button" className={align === value ? "icon active" : "icon"} aria-pressed={align === value}
-        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => change({ textAlign: value })}><Icon size={15} strokeWidth={1.9} /></button>)}
+        title={`图形${label}`} aria-label={`图形${label}`} onClick={() => place(value)}><Icon size={15} strokeWidth={1.9} /></button>)}
+      {inBody || wrapped ? <>
+        <i className="chalklee-image-tools-divider" aria-hidden="true" />
+        <button type="button" className={wrapped ? "icon active" : "icon"} aria-pressed={Boolean(wrapped)} aria-label="文字绕排"
+          title={wrapped ? "取消文字绕排，独占一行" : "文字绕排：放在后面文字的旁边"} onClick={toggleWrap}><WrapText size={15} strokeWidth={1.9} /></button>
+      </> : null}
       <i className="chalklee-image-tools-divider" aria-hidden="true" />
       <button type="button" className="icon danger" title="删除图形（可撤销）" aria-label="删除图形"
         onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}

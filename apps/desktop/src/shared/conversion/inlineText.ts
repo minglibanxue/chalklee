@@ -20,7 +20,8 @@ export const hasConciseMarks = (text: string) => /<(u|b|strong|i|em|wave|dot|bla
 
 /**
  * A fill-in line that keeps its answer, as the explanation of a lesson has them: the teacher's paper prints the answer on
- * it, the students' leaves it empty. As wide as the answer with room on each side, two units to a Chinese character.
+ * it, the students' leaves it empty. As wide as the answer with a character and a half to spare, at half a character of
+ * the body (10.5pt) to a letter and a whole one to a Chinese character.
  */
 export function chalkLeeAnsweredBlank(answer: string, marks: ChalkLeeMark[] = []): ChalkLeeInlineNode {
   const text = answer.trim().slice(0, 200);
@@ -28,7 +29,7 @@ export function chalkLeeAnsweredBlank(answer: string, marks: ChalkLeeMark[] = []
   for (const character of text.replace(/\$([^$]+)\$/g, (_, latex: string) => "x".repeat(Math.ceil(latex.length / 2)))) {
     units += /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(character) ? 2 : 1;
   }
-  const widthPt = Math.min(360, Math.max(36, (units + 4) * 6));
+  const widthPt = Math.min(360, Math.max(36, Math.round((units + 3) * 5.25)));
   return { type: "blank", attrs: { id: `node_${crypto.randomUUID()}`, widthPt, ...(text ? { answer: text } : {}) }, ...(marks.length ? { marks } : {}) } as ChalkLeeInlineNode;
 }
 

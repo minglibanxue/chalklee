@@ -1525,9 +1525,9 @@ function collectChalkLeeFlowItems(
   });
   // A block set beside the text after it goes to a page with the lines beside it and the first line below it, as a
   // heading does with what follows: a page break among them would leave it standing over the foot of the page.
-  const wraps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-box-layout^='wrap-']")).flatMap(box => {
+  const wraps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-box[data-box-layout^='wrap-'], .node-graphic[data-graphic-layout^='wrap-'] > [data-chalklee-graphic]")).flatMap(box => {
     if (!box.getClientRects().length) return [];
-    const from = chalkLeeNodeStartPosition(editor, box, "box");
+    const from = chalkLeeNodeStartPosition(editor, box, box.matches("[data-chalklee-graphic]") ? "graphic" : "box");
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);
     if (from == null || !node) return [];
     const end = from + node.nodeSize, rect = box.getBoundingClientRect();

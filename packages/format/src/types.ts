@@ -265,6 +265,11 @@ export type ChalkLeeGraphicNode = {
     textAlign?: Exclude<ChalkLeeTextAlign, "justify">;
     alt?: string;
     caption?: string;
+    /**
+     * Set beside the text after it, on the left or the right, as a graph beside the lines explaining it: they wrap round
+     * it until they pass it. Absent: on a line of its own, placed by `textAlign`.
+     */
+    layout?: "wrap-left" | "wrap-right";
   };
 };
 

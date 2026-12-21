@@ -108,7 +108,8 @@
             "widthPercent": { "type": "number", "minimum": 10, "maximum": 100 },
             "textAlign": { "$ref": "#/$defs/shortAlign" },
             "alt": { "type": "string" },
-            "caption": { "type": "string" }
+            "caption": { "type": "string" },
+            "layout": { "enum": ["wrap-left", "wrap-right"] }
           }
         }
       }

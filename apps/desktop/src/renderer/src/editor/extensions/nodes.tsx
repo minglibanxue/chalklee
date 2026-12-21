@@ -252,7 +252,8 @@ export const ChalkLeeGraphicNode = Node.create({
     widthPercent: { default: null, parseHTML: element => element.hasAttribute("data-graphic-width") ? Number(element.getAttribute("data-graphic-width")) : null },
     textAlign: { default: null, parseHTML: element => element.getAttribute("data-graphic-align") },
     alt: { default: null, parseHTML: element => element.getAttribute("data-graphic-alt") },
-    caption: { default: null, parseHTML: element => element.getAttribute("data-graphic-caption") }
+    caption: { default: null, parseHTML: element => element.getAttribute("data-graphic-caption") },
+    layout: { default: null, parseHTML: element => /^wrap-(left|right)$/.test(element.getAttribute("data-graphic-layout") ?? "") ? element.getAttribute("data-graphic-layout") : null }
   }),
   parseHTML: () => [{ tag: "figure[data-chalklee-graphic]" }],
   renderHTML: ({ node }) => ["figure", {
@@ -261,9 +262,12 @@ export const ChalkLeeGraphicNode = Node.create({
     ...(node.attrs.widthPercent ? { "data-graphic-width": String(node.attrs.widthPercent) } : {}),
     ...(node.attrs.textAlign ? { "data-graphic-align": node.attrs.textAlign } : {}),
     ...(node.attrs.alt ? { "data-graphic-alt": node.attrs.alt } : {}),
-    ...(node.attrs.caption ? { "data-graphic-caption": node.attrs.caption } : {})
+    ...(node.attrs.caption ? { "data-graphic-caption": node.attrs.caption } : {}),
+    ...(node.attrs.layout ? { "data-graphic-layout": node.attrs.layout } : {})
   }],
-  addNodeView: () => ReactNodeViewRenderer(ChalkLeeGraphicView)
+  // The outer element floats when the drawing stands beside the text; the node view never removes an attribute it set,
+  // so the layout is always written, empty for none.
+  addNodeView: () => ReactNodeViewRenderer(ChalkLeeGraphicView, { attrs: ({ node }) => ({ "data-graphic-layout": typeof node.attrs.layout === "string" ? node.attrs.layout : "", style: node.attrs.layout ? `--chalklee-graphic-width: ${Number(node.attrs.widthPercent ?? 100)}%` : "" }) })
 });
 
 /** A copied formula carries its LaTeX as the text of its element; rendered Markdown has it in an attribute too. */

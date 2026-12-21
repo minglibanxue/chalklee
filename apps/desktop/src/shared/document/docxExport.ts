@@ -189,15 +189,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return `<w:r><w:drawing><wp:anchor distT="0" distB="${below}" distL="${side === "right" ? gap : 0}" distR="${side === "left" ? gap : 0}" simplePos="0" relativeHeight="${251658240 + id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column">${across}</wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(topPt * 12700)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="${side === "right" ? "left" : "right"}"/><wp:docPr id="${id}" name="图片 ${id}" descr="${xml(image.alt)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>${picture(image, id)}</wp:anchor></w:drawing></w:r>`;
   };
   // A drawing goes to Word as the picture it prints as, at its share of the text width.
-  const graphic = async (attrs: ChalkLeeGraphicNode["attrs"], width: number): Promise<string> => {
+  const graphicPlaced = async (attrs: ChalkLeeGraphicNode["attrs"], width: number): Promise<Placed> => {
     // Give the picture the viewBox's size, so it keeps its proportions when drawn as PNG.
     const file = chalkLeeGraphicSvgFile(chalkLeeStaticGraphicSvg(attrs)).replace(/^<svg\b([^>]*)>/i, (tag, attributes: string) => {
       const box = attributes.match(/\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);
       return box ? `<svg${attributes.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "")} width="${box[1]}" height="${box[2]}">` : tag;
     });
     const data = new TextEncoder().encode(file);
-    return inlineDrawing(placed(await embed(`graphic:${attrs.id}`, data, "image/svg+xml"), { widthPt: width * (attrs.widthPercent ?? 100) / 100, alt: attrs.alt ?? attrs.caption }));
+    return placed(await embed(`graphic:${attrs.id}`, data, "image/svg+xml"), { widthPt: width * (attrs.widthPercent ?? 100) / 100, alt: attrs.alt ?? attrs.caption });
   };
+  const graphic = async (attrs: ChalkLeeGraphicNode["attrs"], width: number) => inlineDrawing(await graphicPlaced(attrs, width));
 
   const run = (text: string, marks: ChalkLeeMark[] = [], own: string[] = []) => {
     if (!text) return "";
@@ -567,6 +568,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         }
         case "graphic": {
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
+          // Beside the text after it, the paragraph after it holds it, as a picture the words flow around.
+          if ((node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right") && nodes[index + 1]?.type === "paragraph") {
+            const side = node.attrs.layout === "wrap-left" ? "left" : "right", image = await graphicPlaced(node.attrs, at.width - at.leftPt);
+            floats.push(floatingDrawing(image, side, side === "left" ? at.leftPt : undefined, 0));
+            beside = { side, width: image.width + 12, remaining: image.height + 6, free: false };
+            break;
+          }
           parts.push(p(await graphic(node.attrs, at.width - at.leftPt), { style: at.style, leftPt: at.leftPt, align: node.attrs.textAlign ?? "center", keepNext }));
           if (node.attrs.caption) parts.push(p(run(node.attrs.caption), { style: at.style, leftPt: at.leftPt, align: "center" }));
           break;
