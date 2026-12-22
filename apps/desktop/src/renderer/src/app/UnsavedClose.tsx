@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { createPortal } from "react-dom";
 import { ImportDialog } from "../conversion/SingleImport";
 import { readChalkLeeAutoSavePreference } from "../editor/autoSave";
+import { endFigureEdit, hasFigureEdit, subscribeFigureEdit } from "../editor/figureEdits";
 import { flushQuestionCardEdit, hasQuestionCardEdit, subscribeQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { prepareWorkspaceEditors, workspaceEditorDirty } from "../workspace/editorSessions";
 import type { OpenTab } from "./tabs";
@@ -34,6 +35,7 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
   promptRef.current = prompt;
   // A question open on its library card counts too; it is saved before anything is asked.
   const cardEditing = useSyncExternalStore(subscribeQuestionCardEdit, hasQuestionCardEdit);
+  const figureEditing = useSyncExternalStore(subscribeFigureEdit, hasFigureEdit);
   const unsaved = tabs.some(tab => tab.dirty);
 
   const inputBlocked = useRef(false);
@@ -67,7 +69,7 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
     finally { savingRef.current = false; }
   };
 
-  useLayoutEffect(() => window.chalkLee.onCloseRequest(() => {
+  useLayoutEffect(() => window.chalkLee.onCloseRequest(kind => {
     if (promptRef.current || savingRef.current || flushingRef.current) return;
     const decide = () => {
       const dirty = tabsRef.current.filter(tabDirty);
@@ -75,18 +77,20 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
       else if (readChalkLeeAutoSavePreference() && !dirty.some(tab => tab.layoutSample)) void save(false);
       else setPrompt({ saving: false, error: null });
     };
-    if (!hasQuestionCardEdit()) { decide(); return; }
+    if (!hasFigureEdit() && !hasQuestionCardEdit()) { decide(); return; }
+    // The picture's editor lies over the window, so closing means closing that; only a quit goes on from there.
+    const over = kind === "close" && hasFigureEdit();
     flushingRef.current = true;
-    void flushQuestionCardEdit().then(saved => {
+    void endFigureEdit().then(saved => saved && !over && flushQuestionCardEdit()).then(saved => {
       flushingRef.current = false;
-      // The card stays open and says why it could not save.
+      // What could not be saved stays open and says why.
       if (saved) decide();
       else answer(false);
     });
   }), []);
 
   // Register the close listener before announcing that the renderer can answer.
-  useLayoutEffect(() => { window.chalkLee.reportUnsavedChanges(unsaved || cardEditing); }, [unsaved, cardEditing]);
+  useLayoutEffect(() => { window.chalkLee.reportUnsavedChanges(unsaved || cardEditing, figureEditing); }, [unsaved, cardEditing, figureEditing]);
 
   // Auto-save may finish the last document while the question is open: nothing is left to decide.
   useEffect(() => { if (prompt && !prompt.saving && !tabsRef.current.some(tabDirty)) answer(true); }, [prompt, unsaved]);

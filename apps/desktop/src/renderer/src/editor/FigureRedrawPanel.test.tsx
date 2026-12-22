@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { renderTikz, tikzParts } from "@chalklee/tikz";
 import type { FigureStep } from "../../../shared/redraw/figureHistory";
+import { endFigureEdit, hasFigureEdit } from "./figureEdits";
 import { chalkLeeExtensions } from "./editorSchema";
 import { FigureRedraws } from "./figureRedraws";
 import { FIGURE_ZOOM_MAX, FIGURE_ZOOM_MIN, fittedFigureSize, stepFigureZoom, wheelFigureZoom } from "./figureZoom";
@@ -220,7 +221,7 @@ describe("changing the drawing by hand", () => {
     return redraws;
   }
 
-  it("opens over the whole window from the comparison, and has nothing to write down when all was taken back", async () => {
+  it("opens over the paper from the comparison, and has nothing to write down when all was taken back", async () => {
     const redraws = await opened();
     act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
     await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
@@ -248,5 +249,34 @@ describe("changing the drawing by hand", () => {
     expect(redraws.opened()).toBeNull();
     redraws.undo("fig-1");
     expect(tikz(redraws)).toBe(source);
+  });
+
+  it("shows and hides the original with its own button, and keeps where it goes", async () => {
+    const redraws = await opened();
+    act(() => { redraws.edit("fig-1"); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    const shown = $<HTMLButtonElement>(".figure-editor-shown")!, places = [...dom.document.querySelectorAll<HTMLButtonElement>(".figure-editor-choices > button")];
+    const pressed = () => [shown, ...places].map(button => button.getAttribute("aria-pressed"));
+    expect(pressed()).toEqual(["true", "true", "false"]);
+    act(() => { places[1].click(); });
+    expect(pressed()).toEqual(["true", "false", "true"]);
+    act(() => { shown.click(); });
+    expect(pressed()).toEqual(["false", "false", "false"]);
+    act(() => { shown.click(); });
+    expect(pressed()).toEqual(["true", "false", "true"]);
+  });
+
+  it("writes down what was done when the window is asked to close", async () => {
+    const redraws = await opened();
+    act(() => { redraws.close(); });
+    act(() => { redraws.edit("fig-1"); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("a", { metaKey: true });
+    press("d", { metaKey: true });
+    let ended = false;
+    await act(async () => { ended = await endFigureEdit(); });
+    await settle();
+    expect([ended, hasFigureEdit(), $(".figure-editor"), redraws.opened()]).toEqual([true, false, null, null]);
+    expect(tikzParts(tikz(redraws))).toHaveLength(2 * all);
   });
 });

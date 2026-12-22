@@ -236,9 +236,9 @@ const revealMainWindow = () => {
   return true;
 };
 const unsavedClose = createUnsavedCloseGuard({
-  ask: () => {
+  ask: kind => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
-    mainWindow.webContents.send("app:close-request");
+    mainWindow.webContents.send("app:close-request", kind);
     return true;
   },
   reveal: revealMainWindow,
@@ -564,7 +564,7 @@ function createWindow(): void {
   // asked until a quit. Otherwise unsaved documents hold the close until the teacher decides in the app.
   mainWindow.on("close", event => {
     if (quitting) return;
-    if (!unsavedClose.asking && trayClose.close()) { event.preventDefault(); return; }
+    if (!unsavedClose.asking && !unsavedClose.within && trayClose.close()) { event.preventDefault(); return; }
     if (unsavedClose.hold("close")) event.preventDefault();
   });
   mainWindow.webContents.on("will-prevent-unload", event => { if (unsavedClose.approved) event.preventDefault(); });
@@ -1203,8 +1203,8 @@ function registerIpc(): void {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面应用中打开文件。");
     return openWorkspace(desktopDocumentLinks.workspaceToOpen(requestId));
   });
-  ipcMain.on("app:unsaved-changes", (event, unsaved: unknown) => {
-    if (event.sender === mainWindow?.webContents) unsavedClose.report(unsaved === true);
+  ipcMain.on("app:unsaved-changes", (event, unsaved: unknown, inEditor: unknown) => {
+    if (event.sender === mainWindow?.webContents) unsavedClose.report(unsaved === true, inEditor === true);
   });
   ipcMain.on("app:close-answer", (event, proceed: unknown) => {
     if (event.sender === mainWindow?.webContents) unsavedClose.answer(proceed === true);

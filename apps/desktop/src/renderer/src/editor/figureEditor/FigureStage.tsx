@@ -28,7 +28,7 @@ const SMOOTH = 45;
 
 type Aim = Place & { snap?: Snap | null };
 type Gesture =
-  | { kind: "pan"; from: Place; view: View }
+  | { kind: "pan"; from: Place; view: View; /** Where the original was pressed, for as long as it may be a click. */ tap?: Place }
   | { kind: "pinch"; view: View; from: [Place, Place] }
   | { kind: "box"; from: Place; pressed: Place; kept: readonly string[]; line: FigureLine | null }
   | { kind: "move"; from: Place; pressed: Place; parts: TikzPart[]; last?: Drag; to?: Place }
@@ -63,7 +63,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   dismissed: readonly Place[]; onDismiss: (at: Place) => void;
   handle: Ref<StageHandle>; /** How many places are put down for what is being drawn. */ onStep: (places: number) => void; onFocus: () => void; /** How large it shows, beside all of it showing. */ onView: (zoom: number) => void;
 }) {
-  const stage = useRef<HTMLDivElement>(null), gesture = useRef<Gesture | null>(null), touches = useRef(new Map<number, Place>()), space = useRef(false), moved = useRef(false), spent = useRef(0), waiting = useRef(0);
+  const stage = useRef<HTMLDivElement>(null), gesture = useRef<Gesture | null>(null), touches = useRef(new Map<number, Place>()), space = useRef(false), moved = useRef(false), moving = useRef(false), spent = useRef(0), waiting = useRef(0);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [hover, setHover] = useState<Hover>(null);
@@ -158,8 +158,8 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       spent.current = 0.6 * spent.current + 0.4 * (performance.now() - start);
     });
   };
-  const screenOf = (event: { clientX: number; clientY: number }): Place => { const frame = stage.current!.getBoundingClientRect(); return { x: event.clientX - frame.left, y: event.clientY - frame.top }; };
-  const lineAt = (spot: Place) => { let best: { line: FigureLine; off: number } | null = null; if (under) for (const one of lacking) { const off = near(pathOfLine(one), spot); if (off < reach && (!best || off < best.off)) best = { line: one, off }; } return best?.line ?? null; };
+  const screenOf = (event: { clientX: number; clientY: number }, pane: Element = stage.current!): Place => { const frame = pane.getBoundingClientRect(); return { x: event.clientX - frame.left, y: event.clientY - frame.top }; };
+  const lineAt = (spot: Place, seen = under) => { let best: { line: FigureLine; off: number } | null = null; if (seen) for (const one of lacking) { const off = near(pathOfLine(one), spot); if (off < reach && (!best || off < best.off)) best = { line: one, off }; } return best?.line ?? null; };
   const holdAt = (spot: Place) => {
     if (chosen.length !== 1) return null;
     const holds = holdsOf(chosen[0]).map(hold => ({ hold, off: hold.kind === "rim" ? near(chosen[0].path, spot) : away(hold.at, spot) })).filter(({ off }) => off < 1.2 * reach).sort((a, b) => a.off - b.off);
@@ -174,6 +174,25 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     return { x: snap.x, y: snap.y, snap };
   };
   const sign = (spot: Place, from?: Place): Mark | null => from ? signOn(look.sign, look.count, from, spot, spot, sheet.text) : markAt(look.sign, look.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
+
+  /** What a place on the original beside the drawing stands for: that part of the drawing, or a line it lacks. */
+  const onOriginal = (spot: Place): Extract<Hover, { kind: "part" | "line" }> | null => {
+    if (tool !== "select" || disabled || writing) return null;
+    const missing = lineAt(spot, true), part = missing ? null : partAt(parts, spot, reach);
+    return missing ? { kind: "line", line: missing } : part ? { kind: "part", part } : null;
+  };
+  const pressOriginal = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!view || event.button) return;
+    setFinger(event.pointerType === "touch");
+    session.setRefused(null);
+    onFocus();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    moving.current = false;
+    gesture.current = { kind: "pan", from: screenOf(event), view, tap: onDrawing(view, screenOf(event, event.currentTarget)) };
+  };
+  const trackOriginal = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (gesture.current) track(event); else if (view && event.pointerType !== "touch") setHover(onOriginal(onDrawing(view, screenOf(event, event.currentTarget))));
+  };
 
   const press = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!view || writing) return;
@@ -221,7 +240,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       } else setAim(tool === "line" || tool === "circle" ? aimed(spot, free, through[0]) : tool === "curve" && !through.length ? spot : tool === "curve" ? aimed(spot, free) : spot);
       return;
     }
-    if (going.kind === "pan") { moved.current = true; setView({ ...going.view, x: going.view.x + now.x - going.from.x, y: going.view.y + now.y - going.from.y }); return; }
+    if (going.kind === "pan") { if (going.tap && !moving.current && away(now, going.from) <= STILL) return; moving.current = true; moved.current = true; setView({ ...going.view, x: going.view.x + now.x - going.from.x, y: going.view.y + now.y - going.from.y }); return; }
     if (going.kind === "pinch") {
       const two = [...touches.current.values()];
       if (two.length < 2) return;
@@ -250,6 +269,10 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (going.kind === "pinch" && touches.current.size) return;
     gesture.current = null;
     const now = screenOf(event), spot = onDrawing(view, now), free = event.altKey;
+    if (going.kind === "pan" && going.tap && !moving.current) {
+      const there = onOriginal(going.tap);
+      if (there?.kind === "line") addLine(there.line); else session.setSelected(there ? [there.part.key] : []);
+    }
     if (going.kind === "pan" || going.kind === "pinch") return;
     const strayed = away(now, going.pressed) > STILL;
     if (going.kind === "box") {
@@ -358,12 +381,20 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const holds = tool === "select" && chosen.length === 1 && !drag ? holdsOf(chosen[0]) : [];
   const barBox = chosen.length && !drag && !box && !disabled && !writing && !through.length ? partsBox(chosen) : null;
   const cursor = tool === "select" ? hover?.kind === "part" ? "move" : hover ? "pointer" : "default" : "crosshair";
+  const offered = hover?.kind === "line" ? <path className="is-offered" d={d(pathOfLine(hover.line))} /> : null, offeredAt = hover?.kind === "line" && !drag ? onScreen(view, middleOf(pathOfLine(hover.line))) : null;
+  const offeredName = offeredAt ? <span className="figure-editor-snap" style={{ left: offeredAt.x, top: offeredAt.y }}>点一下补上</span> : null;
+  const hovered = hover?.kind === "part" && !drag ? partPaths(hover.part).map((path, i) => <path key={i} className="is-hovered" d={d(path)} />) : null;
   const picture = original.box ? <img className="figure-editor-original" src={source} alt="" draggable={false} style={placed(original.box, view)} /> : null;
 
   return <>
-    {beside ? <div key="original" className="figure-editor-stage" data-pane="" data-original=""
-      onPointerDown={event => { if (event.button) return; event.currentTarget.setPointerCapture?.(event.pointerId); gesture.current = { kind: "pan", from: screenOf(event), view }; }} onPointerMove={track} onPointerUp={release} onPointerCancel={() => { gesture.current = null; }}>
+    {beside ? <div key="original" className="figure-editor-stage" data-pane="" data-original="" style={hover?.kind === "part" || hover?.kind === "line" ? { cursor: "pointer" } : undefined}
+      onPointerDown={pressOriginal} onPointerMove={trackOriginal} onPointerUp={release} onPointerCancel={() => { gesture.current = null; }} onPointerLeave={() => { if (!gesture.current) setHover(null); }}>
       {picture}
+      <svg className="figure-editor-overlay" width={size.width} height={size.height} aria-hidden="true">
+        {tool === "select" ? found.map(({ finding, path }, i) => finding.kind === "missing" ? <path key={i} className="is-missing" d={d(path)} /> : null) : null}
+        {hovered}{offered}
+      </svg>
+      {offeredName}
     </div> : null}
     <div key="stage" ref={stage} className="figure-editor-stage" data-pane="" style={{ cursor }} onPointerDown={press} onPointerMove={track} onPointerUp={release}
       onPointerCancel={event => { touches.current.delete(event.pointerId); gesture.current = null; clear(); }} onPointerLeave={() => { if (!gesture.current) { setHover(null); setAim(null); } }}
@@ -378,8 +409,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       <FigureDrawing svg={shown.svg} frame={shown.frame} view={view} />
       <svg className="figure-editor-overlay" width={size.width} height={size.height} aria-hidden="true">
         {tool === "select" && !busy ? found.map(({ finding, path }, i) => <path key={i} className={finding.kind === "extra" ? "is-extra" : "is-missing"} d={d(path)} />) : null}
-        {hover?.kind === "part" && !drag ? partPaths(hover.part).map((path, i) => <path key={i} className="is-hovered" d={d(path)} />) : null}
-        {hover?.kind === "line" ? <path className="is-offered" d={d(pathOfLine(hover.line))} /> : null}
+        {hovered}{offered}
         {hover?.kind === "corner" && !drag ? <>
           {hover.corner.held.map(({ key, end }) => { const part = parts.find(one => one.key === key); return part ? <path key={key + end} className="is-hovered" d={d(part.path)} /> : null; })}
           <circle className="is-held" cx={onScreen(view, hover.corner.at).x} cy={onScreen(view, hover.corner.at).y} r={6} />
@@ -395,7 +425,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
         {box ? <rect className="is-box" {...(({ left, top, width: w, height: h }) => ({ x: left, y: top, width: w, height: h }))(placed(box, view))} /> : null}
       </svg>
       {snapAt && snap ? <span className="figure-editor-snap" style={{ left: snapAt.x, top: snapAt.y }}>{SNAP_NAMES[snap.kind]}</span> : null}
-      {hover?.kind === "line" && !drag ? <span className="figure-editor-snap" style={{ left: onScreen(view, middleOf(pathOfLine(hover.line))).x, top: onScreen(view, middleOf(pathOfLine(hover.line))).y }}>点一下补上</span> : null}
+      {beside ? null : offeredName}
       {tool === "select" && !drag && !box && !disabled && !writing ? found.map(({ finding, at }, i) => {
         const spot = onScreen(view, at), { title, Icon } = MENDS[finding.kind];
         return <span key={i} className="figure-editor-finding" data-kind={finding.kind} style={{ left: spot.x, top: spot.y }} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>

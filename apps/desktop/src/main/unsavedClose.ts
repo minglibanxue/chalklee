@@ -6,19 +6,20 @@ export type CloseKind = "close" | "quit";
  */
 export function createUnsavedCloseGuard(host: {
   /** Asks the page to settle its unsaved documents; false when the page cannot answer. */
-  ask(): boolean;
+  ask(kind: CloseKind): boolean;
   /** Brings the window forward while the question is still open. */
   reveal(): void;
   proceed(kind: CloseKind): void;
   /** Mirrors the state on the window, e.g. the dot in the macOS close button. */
   edited?(unsaved: boolean): void;
 }) {
-  let ready = false, unsaved = false, approved = false;
+  let ready = false, unsaved = false, within = false, approved = false;
   let pending: CloseKind | null = null;
   return {
-    report(value: boolean) {
+    report(value: boolean, inEditor = false) {
       ready = true;
       unsaved = value;
+      within = inEditor;
       host.edited?.(value);
       if (value && pending) host.reveal();
     },
@@ -31,7 +32,7 @@ export function createUnsavedCloseGuard(host: {
         host.reveal();
         return true;
       }
-      if (!host.ask()) return false;
+      if (!host.ask(kind)) return false;
       pending = kind;
       if (unsaved) host.reveal();
       return true;
@@ -47,7 +48,9 @@ export function createUnsavedCloseGuard(host: {
     get approved() { return approved; },
     /** A question is on screen, so the window is not going anywhere. */
     get asking() { return pending !== null; },
+    /** An editor lies over the documents: closing the window means closing that. */
+    get within() { return within; },
     /** A new window starts clean. */
-    reset() { ready = false; unsaved = false; approved = false; pending = null; }
+    reset() { ready = false; unsaved = false; within = false; approved = false; pending = null; }
   };
 }

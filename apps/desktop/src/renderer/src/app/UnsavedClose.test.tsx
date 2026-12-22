@@ -2,13 +2,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { holdFigureEdit } from "../editor/figureEdits";
 import { holdQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { registerWorkspaceEditor } from "../workspace/editorSessions";
 import type { OpenTab } from "./tabs";
 import { useUnsavedClose } from "./UnsavedClose";
 
 let root: Root;
-let requestClose: () => void;
+let requestClose: (kind?: "close" | "quit") => void;
 let answer: ReturnType<typeof vi.fn>;
 let unregister: () => void;
 const prepare = vi.fn(async (_save: boolean, _closing?: boolean) => () => {});
@@ -17,7 +18,7 @@ beforeEach(() => {
   const { window, document } = parseHTML("<html><body><div id='root'></div></body></html>");
   answer = vi.fn();
   Object.assign(window, {
-    chalkLee: { reportUnsavedChanges: vi.fn(), answerCloseRequest: answer, onCloseRequest: (listener: () => void) => { requestClose = listener; return () => {}; } },
+    chalkLee: { reportUnsavedChanges: vi.fn(), answerCloseRequest: answer, onCloseRequest: (listener: typeof requestClose) => { requestClose = listener; return () => {}; } },
     localStorage: { getItem: () => "false", setItem: () => {} }
   });
   vi.stubGlobal("window", window);
@@ -141,11 +142,39 @@ describe("closing the window with unsaved documents", () => {
     const flush = vi.fn(async () => true);
     const release = holdQuestionCardEdit(flush);
     mount([tab("试卷.chalklee", false)]);
-    expect(window.chalkLee.reportUnsavedChanges).toHaveBeenLastCalledWith(true);
+    expect(window.chalkLee.reportUnsavedChanges).toHaveBeenLastCalledWith(true, false);
     await act(async () => requestClose());
     release();
     expect(flush).toHaveBeenCalledOnce();
     expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("ends the picture being changed by hand instead of closing the window", async () => {
+    const end = vi.fn(async () => { release(); return true; }), release = holdFigureEdit(end);
+    mount([tab("试卷.chalklee", true)]);
+    expect(window.chalkLee.reportUnsavedChanges).toHaveBeenLastCalledWith(true, true);
+    await act(async () => requestClose("close"));
+    expect(end).toHaveBeenCalledOnce();
+    expect(answer).toHaveBeenCalledExactlyOnceWith(false);
+    expect([dialog(), prepare.mock.calls.length]).toEqual([null, 0]);
+    // With the picture done, closing means the window again.
+    await act(async () => requestClose("close"));
+    expect(dialog()).not.toBeNull();
+  });
+
+  it("saves the picture being changed by hand before quitting, and stays when it cannot", async () => {
+    window.localStorage.getItem = () => null;
+    let saved = false;
+    const release = holdFigureEdit(async () => saved);
+    mount([tab("试卷.chalklee", true)]);
+    await act(async () => requestClose("quit"));
+    expect(answer).toHaveBeenLastCalledWith(false);
+    expect(prepare).not.toHaveBeenCalled();
+    saved = true;
+    await act(async () => requestClose("quit"));
+    release();
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(answer).toHaveBeenLastCalledWith(true);
   });
 
   it("keeps the window when the card being edited cannot be saved", async () => {

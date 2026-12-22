@@ -59,6 +59,19 @@ describe("closing with unsaved documents", () => {
     expect(host.proceed).toHaveBeenCalledExactlyOnceWith("quit");
   });
 
+  it("tells the page whether the window or the app is closing, and knows of an editor over the documents", () => {
+    const { host, guard: closing } = guard();
+    closing.report(false, true);
+    expect(closing.within).toBe(true);
+    closing.hold("close");
+    expect(host.ask).toHaveBeenLastCalledWith("close");
+    closing.answer(false);
+    closing.report(true);
+    expect(closing.within).toBe(false);
+    closing.hold("quit");
+    expect(host.ask).toHaveBeenLastCalledWith("quit");
+  });
+
   it("does not hold the app when the page cannot answer", () => {
     const { guard: closing } = guard(false);
     closing.report(true);

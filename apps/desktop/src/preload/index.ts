@@ -31,9 +31,9 @@ const api: ChalkLeeDesktopApi = {
     ipcRenderer.on("agent-editor:request", handler);
     return () => ipcRenderer.removeListener("agent-editor:request", handler);
   },
-  reportUnsavedChanges: unsaved => ipcRenderer.send("app:unsaved-changes", unsaved),
+  reportUnsavedChanges: (unsaved, inEditor) => ipcRenderer.send("app:unsaved-changes", unsaved, inEditor),
   onCloseRequest: listener => {
-    const handler = () => listener();
+    const handler = (_event: Electron.IpcRendererEvent, kind: "close" | "quit") => listener(kind);
     ipcRenderer.on("app:close-request", handler);
     return () => ipcRenderer.removeListener("app:close-request", handler);
   },

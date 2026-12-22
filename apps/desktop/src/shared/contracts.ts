@@ -314,10 +314,13 @@ export interface ChalkLeeDesktopApi {
   unregisterAgentEditor(editorId: string): Promise<void>;
   onAgentEditorRequest(listener: (request: AgentEditorRequest) => void): () => void;
   reportAgentEditorReply(reply: AgentEditorReply): Promise<void>;
-  /** Whether any open document has unsaved edits, so closing the window or quitting asks first. */
-  reportUnsavedChanges(unsaved: boolean): void;
-  /** The window is closing or the app quitting while documents are unsaved; answer whether to go on. */
-  onCloseRequest(listener: () => void): () => void;
+  /**
+   * Whether any open document has unsaved edits, so closing the window or quitting asks first; and whether an editor
+   * lies over the documents, so closing the window closes that instead.
+   */
+  reportUnsavedChanges(unsaved: boolean, inEditor: boolean): void;
+  /** The window is closing or the app quitting; answer whether to go on. */
+  onCloseRequest(listener: (kind: "close" | "quit") => void): () => void;
   answerCloseRequest(proceed: boolean): void;
   getConversionTasks(): Promise<ConversionTask[]>;
   startConversion(request: StartConversionRequest): Promise<ConversionTask>;

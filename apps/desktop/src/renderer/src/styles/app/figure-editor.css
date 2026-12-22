@@ -1,25 +1,26 @@
-/* Changing a redrawn picture by hand, on the whole window. The sheet is white paper, in the dark as well, so what lies on
-   it keeps to colors that read on white; what surrounds it follows the theme. */
+/* Changing a redrawn picture by hand, on a large sheet over the paper. It stays clear of the title bar, whose buttons
+   close the whole window. The sheet is white paper, in the dark as well, so what lies on it keeps to colors that read
+   on white; what surrounds it follows the theme. */
+.figure-editor-backdrop { z-index: 279; }
 .figure-editor {
-  position: fixed; inset: 0; z-index: 280; outline: 0; display: flex; flex-direction: column;
+  position: fixed; inset: 48px 16px 16px; z-index: 280; outline: 0; display: flex; flex-direction: column; overflow: hidden;
   color: var(--cm-ui-text); background: var(--cm-ui-surface-soft); font: var(--cm-font-size-small)/1.5 var(--cm-ui-font);
-  user-select: none; -webkit-app-region: no-drag;
+  border-radius: 16px; box-shadow: 0 0 0 0.5px var(--cm-ui-border), 0 24px 80px rgb(var(--cm-theme-shadow-rgb) / .24), 0 2px 6px rgb(var(--cm-theme-shadow-rgb) / .1);
+  user-select: none;
 }
-.figure-editor > header { -webkit-app-region: drag; }
-.figure-editor > header :is(button, .figure-editor-choices) { -webkit-app-region: no-drag; }
 .figure-editor button { font: inherit; cursor: pointer; }
 .figure-editor button:disabled { opacity: .45; cursor: default; }
 .figure-editor > header { display: flex; align-items: center; gap: 10px; flex: none; height: 48px; box-sizing: border-box; padding: 0 12px; }
-[data-platform="macos"] .figure-editor > header { padding-left: 88px; }
 .figure-editor > header > strong { font-size: var(--cm-font-size-body); font-weight: 600; }
 .figure-editor-space { flex: 1; }
-.figure-editor-name { color: var(--cm-ui-muted); }
 .figure-editor-group { display: inline-flex; align-items: center; gap: 2px; }
 .figure-editor-group > button {
   display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 6px;
   color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 7px;
 }
 .figure-editor-group > .icon { width: 28px; padding: 0; }
+.figure-editor-group > .figure-editor-shown { gap: 5px; padding: 0 9px; color: var(--cm-ui-muted); }
+.figure-editor-group > .figure-editor-shown[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .figure-editor-group > .figure-editor-zoom { min-width: 48px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
 /* 9px = 7px + 2px inset. */
 .figure-editor-choices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--cm-ui-fill); }
@@ -41,7 +42,7 @@
 .figure-editor-tools > button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 
 .figure-editor-stages {
-  position: relative; flex: 1; display: flex; min-width: 0; overflow: hidden; background: #fff; border-radius: 12px;
+  position: relative; flex: 1; display: flex; min-width: 0; overflow: hidden; background: #fff; border-radius: 8px;
   box-shadow: 0 0 0 0.5px var(--cm-ui-border), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
 }
 .figure-editor-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
@@ -116,4 +117,4 @@
   background: var(--cm-ui-surface-raised); border: 0.5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1);
 }
 .figure-editor-foot > p > button { height: 24px; padding: 0 8px; color: var(--cm-theme-accent-ink); background: transparent; border: 0; border-radius: 6px; }
-@media print { .figure-editor { display: none !important; } }
+@media print { .figure-editor, .figure-editor-backdrop { display: none !important; } }

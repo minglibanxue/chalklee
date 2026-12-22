@@ -1,10 +1,11 @@
-import { ArrowUp, Check, Columns2, EyeOff, Layers2, LoaderCircle, Minus, Plus, Redo2, Square, Undo2 } from "lucide-react";
+import { ArrowUp, Check, Columns2, Eye, EyeOff, Layers2, LoaderCircle, Minus, Plus, Redo2, Square, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChalkLeeImageRedraw } from "@chalklee/format";
 import { FIGURE_SAID_MAX_LENGTH, type FigureArea } from "../../../../shared/redraw/figureRedraw";
 import type { FigureAlignment, FigurePixels } from "../../../../shared/redraw/figureDifference";
 import { RailSectionIcon } from "../../ui/RailSectionIcon";
+import { holdFigureEdit } from "../figureEdits";
 import type { Place } from "./geometry";
 import { FigureStage, type StageHandle } from "./FigureStage";
 import { countable } from "./marks";
@@ -13,9 +14,9 @@ import { FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } fr
 import { useOriginal } from "./useOriginal";
 import { useSession } from "./useSession";
 
-type Beside = "under" | "beside" | "none";
-const ORIGINALS: readonly { value: Beside; name: string; title: string; icon: typeof Layers2 }[] = [
-  { value: "under", name: "衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "并排", title: "原图放在左边对照", icon: Columns2 }, { value: "none", name: "隐藏", title: "不显示原图", icon: EyeOff }
+type Where = "under" | "beside";
+const ORIGINALS: readonly { value: Where; name: string; title: string; icon: typeof Layers2 }[] = [
+  { value: "under", name: "衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "并排", title: "原图放在左边对照", icon: Columns2 }
 ];
 
 export interface FigureEditorProps {
@@ -34,7 +35,7 @@ export interface FigureEditorProps {
   onClose: () => void;
 }
 
-/** Changes a redrawn picture by hand, on the whole window, with the original under it. */
+/** Changes a redrawn picture by hand, over the paper, with the original under it. */
 export function FigureEditor({ redraw, source, running, problem, align, pixels, onSave, onAsk, onStop, onClose }: FigureEditorProps) {
   const options = useMemo(() => ({ fontSizePt: redraw.fontSizePt, lineScale: redraw.lineScale, spacingScale: redraw.spacingScale }), [redraw.fontSizePt, redraw.lineScale, redraw.spacingScale]);
   const session = useSession(redraw.tikz, options), { sheet } = session;
@@ -43,7 +44,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
   const original = useOriginal(sheet, ratio, align, pixels);
   const [tool, setTool] = useState<Tool>("select");
   const [look, setLook] = useState<ToolLook>(FIRST_LOOK);
-  const [beside, setBeside] = useState<Beside>("under");
+  const [where, setWhere] = useState<Where>("under"), [shown, setShown] = useState(true);
   const [dismissed, setDismissed] = useState<readonly Place[]>([]);
   const [said, setSaid] = useState("");
   const [zoom, setZoom] = useState(1);
@@ -73,14 +74,20 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
     finally { setSaving(false); }
   };
   // Leaving in any other way must not lose what was done.
-  const leaving = useRef(save);
-  leaving.current = save;
   const done = useRef(false);
-  const close = async () => { if (!locked && await save()) { done.current = true; onClose(); } };
+  const leave = () => { done.current = true; onClose(); };
+  const close = async () => { if (!locked && await save()) leave(); };
+  // Nothing is unsaved while ChalkLee AI works on the drawing; that goes on without the editor.
+  const end = async () => { if (saving || !busy && !await save()) return false; leave(); return true; };
+  const leaving = useRef({ save, end });
+  leaving.current = { save, end };
+  const unsaved = useRef(false);
+  unsaved.current = session.tikz !== saved.current.tikz;
   useEffect(() => {
-    const keep = () => { void leaving.current(); };
+    const release = holdFigureEdit(() => leaving.current.end());
+    const keep = (event: BeforeUnloadEvent) => { if (unsaved.current) event.preventDefault(); void leaving.current.save(); };
     window.addEventListener("beforeunload", keep);
-    return () => { window.removeEventListener("beforeunload", keep); if (!done.current) keep(); };
+    return () => { release(); window.removeEventListener("beforeunload", keep); if (!done.current) void leaving.current.save(); };
   }, []);
 
   const text = said.trim();
@@ -123,7 +130,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
 
   const found = original.comparison?.found.length ?? 0, steps = stepsOf(tool, look), note = failed ?? session.refused ?? (busy ? null : problem);
   const count = countable(look.sign) && tool === "sign";
-  return createPortal(<div ref={root} className="figure-editor" role="dialog" aria-modal="true" aria-label="修改题图" tabIndex={-1} onKeyDown={keys}>
+  return createPortal(<><div className="figure-redraw-backdrop figure-editor-backdrop" onPointerDown={event => event.preventDefault()} /><div ref={root} className="figure-editor" role="dialog" aria-modal="true" aria-label="修改题图" tabIndex={-1} onKeyDown={keys}>
     <header>
       <strong>修改题图</strong>
       <div className="figure-editor-group">
@@ -131,9 +138,11 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         <button type="button" className="icon" disabled={locked || !session.canRedo} title="重做（⇧⌘Z）" aria-label="重做" onClick={session.redo}><Redo2 size={16} /></button>
       </div>
       <span className="figure-editor-space" />
-      <span className="figure-editor-name">原图</span>
-      <div className="figure-editor-choices" role="group" aria-label="原图">
-        {ORIGINALS.map(({ value, name, title, icon: Icon }) => <button key={value} type="button" aria-pressed={beside === value} title={title} onClick={() => setBeside(value)}><Icon size={14} />{name}</button>)}
+      <div className="figure-editor-group">
+        <button type="button" className="figure-editor-shown" aria-pressed={shown} title={shown ? "隐藏原图" : "显示原图"} onClick={() => setShown(!shown)}>{shown ? <Eye size={15} /> : <EyeOff size={15} />}原图</button>
+      </div>
+      <div className="figure-editor-choices" role="group" aria-label="原图放在哪里">
+        {ORIGINALS.map(({ value, name, title, icon: Icon }) => <button key={value} type="button" aria-pressed={shown && where === value} title={title} onClick={() => { setWhere(value); setShown(true); }}><Icon size={14} />{name}</button>)}
       </div>
       <div className="figure-editor-group">
         <button type="button" className="icon" title="缩小（⌘-）" aria-label="缩小" onClick={() => stage.current?.zoom(0.8)}><Minus size={15} /></button>
@@ -147,7 +156,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         {TOOLS.map(({ tool: one, name, key, icon: Icon }) => <button key={one} type="button" aria-pressed={tool === one} disabled={locked} title={`${name}（${key}）`} onClick={() => { setTool(one); focus(); }}><Icon size={17} /><span>{name}</span></button>)}
       </div>
       <div className="figure-editor-stages" data-busy={busy || undefined}>
-        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={beside === "under"} beside={beside === "beside"} tool={tool} look={look} width={width.current} disabled={locked}
+        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={shown && where === "under"} beside={shown && where === "beside"} tool={tool} look={look} width={width.current} disabled={locked}
           dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
         {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
           {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}
@@ -159,7 +168,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
           {tool === "area" ? FILLS.filter(({ fill }) => fill !== "black" && fill !== "white").map(({ fill, name }) => <button key={fill} type="button" aria-pressed={look.fill === fill} onClick={() => setLook({ ...look, fill })}>{name}</button>) : null}
         </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>图上标出了和原图不同的地方，点标记就能改</span></div> : null}
         <div className="figure-editor-foot">
-          {note ? <p role="alert">{note}{failed ? <button type="button" onClick={() => { done.current = true; onClose(); }}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}
+          {note ? <p role="alert">{note}{failed ? <button type="button" onClick={leave}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}
           <div className="figure-redraw-ask">
             <RailSectionIcon section="ai" size={15} />
             <textarea rows={1} value={said} maxLength={FIGURE_SAID_MAX_LENGTH} readOnly={busy} aria-label="告诉 ChalkLee AI 要修改的地方" placeholder={session.selected.length ? "告诉 ChalkLee AI 选中的地方怎么改" : "不想动手的，告诉 ChalkLee AI 哪里要改"} onChange={event => setSaid(event.target.value)}
@@ -170,5 +179,5 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         </div>
       </div>
     </div>
-  </div>, document.body);
+  </div></>, document.body);
 }
