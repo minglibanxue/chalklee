@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { keepMathFavorite, readMathFavorites, writeMathFavorites } from "./mathFavorites";
 import { chalkLeeMathTypingHint } from "./mathSuggestions";
 import {
-  CHALKLEE_MATH_STRUCTURE_GROUPS, CHALKLEE_MATH_SYMBOL_GROUPS, frequentMathSymbols, readMathRecent, withMathRecent, writeMathRecent,
+  CHALKLEE_MATH_QUICK_STRUCTURES, CHALKLEE_MATH_STRUCTURE_GROUPS, CHALKLEE_MATH_SYMBOL_GROUPS, frequentMathSymbols, readMathRecent, withMathRecent, writeMathRecent,
   type MathToolEntry, type MathToolGroup
 } from "./mathToolEntries";
 
@@ -58,11 +58,35 @@ export interface MathToolsProps {
 }
 
 /**
- * The formula tools: a few quiet buttons, as the rest of the toolbar. Structures and symbols open in lists under
- * them, drawn as they will read and named, with how to type each; typing is the quick way, and the lists teach it.
+ * The formula tools: a few quiet buttons, as the rest of the toolbar. In the toolbar the structures written most come
+ * first, one click each, while there is room for all of them; all structures and the symbols open in lists under their
+ * buttons, drawn as they will read and named, with how to type each. Typing is the quick way, and the tools teach it.
  * Nothing here takes the focus from the formula.
  */
 export function MathTools({ placement, formula, history, source, list, onList, onWrite, onDone }: MathToolsProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const quickRef = useRef<HTMLSpanElement>(null);
+  const [roomy, setRoomy] = useState(true);
+  const quickWidth = useRef(0);
+  const quick = placement === "toolbar" && roomy;
+  useLayoutEffect(() => fitGlyphs(quickRef.current), [quick]);
+  // The structures written most stand in the toolbar together or not at all: they go when the toolbar is too narrow
+  // for them, and come back once it has their room again.
+  useLayoutEffect(() => {
+    const row = rowRef.current;
+    if (!row || placement !== "toolbar") return;
+    const fit = () => {
+      const gap = row.querySelector<HTMLElement>(".chalklee-formula-tools-gap");
+      if (quickRef.current) {
+        quickWidth.current = quickRef.current.offsetWidth;
+        if (row.scrollWidth > row.clientWidth + 1) setRoomy(false);
+      } else if (gap && gap.offsetWidth - 16 >= quickWidth.current) setRoomy(true);
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(row);
+    return () => resize.disconnect();
+  }, [placement, roomy]);
   const structureRef = useRef<HTMLButtonElement>(null);
   const symbolRef = useRef<HTMLButtonElement>(null);
   const sourceRef = useRef<HTMLButtonElement>(null);
@@ -73,13 +97,22 @@ export function MathTools({ placement, formula, history, source, list, onList, o
     {icon}<span>{label}</span><ChevronDown size={13} aria-hidden="true" />
   </button>;
 
-  return <div className={`chalklee-formula-tools is-${placement}`} role="toolbar" aria-label="公式工具"
+  return <div ref={rowRef} className={`chalklee-formula-tools is-${placement}`} role="toolbar" aria-label="公式工具"
     onMouseDown={event => { if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault(); }}>
     {history ? <>
       <button type="button" className="chalklee-formula-tool-icon" aria-label="撤销" title="撤销（⌘/Ctrl + Z）" disabled={!history.canUndo} onClick={history.undo}><Undo2 size={15} /></button>
       <button type="button" className="chalklee-formula-tool-icon" aria-label="重做" title="重做（⌘/Ctrl + Shift + Z）" disabled={!history.canRedo} onClick={history.redo}><Redo2 size={15} /></button>
       <i className="chalklee-toolbar-separator" aria-hidden="true" />
     </> : null}
+    {quick ? <span ref={quickRef} className="chalklee-formula-tools-quick">
+      {CHALKLEE_MATH_QUICK_STRUCTURES.map(entry => {
+        const hint = hintOf(entry);
+        return <button key={entry.label} type="button" className="chalklee-formula-tool" aria-label={entry.label}
+          title={hint ? `${entry.label}　打 ${hint}` : entry.label} onClick={() => { onList(null); onWrite(entry); }}>
+          <span className="chalklee-formula-tool-glyph" aria-hidden="true" dangerouslySetInnerHTML={{ __html: mathToolMarkup(entry.preview ?? entry.latex) }} />
+        </button>;
+      })}
+    </span> : null}
     {menu("structure", structureRef, <Radical size={15} aria-hidden="true" />, "结构")}
     {menu("symbol", symbolRef, <Omega size={15} aria-hidden="true" />, "符号")}
     <button ref={sourceRef} type="button" className={`chalklee-formula-tools-source${source.open ? " active" : ""}`} aria-pressed={source.open}

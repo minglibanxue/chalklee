@@ -112,6 +112,10 @@ export const CHALKLEE_MATH_SYMBOL_GROUPS: readonly MathToolGroup[] = [
     .map(name => symbol(name, `\\${name}`, `\\${name}`)) }
 ];
 
+/** In the toolbar itself: the structures written most in papers, one click each. */
+export const CHALKLEE_MATH_QUICK_STRUCTURES: readonly MathToolEntry[] = ["分数", "根号", "上标", "下标", "绝对值", "向量"]
+  .map(label => CHALKLEE_MATH_STRUCTURE_GROUPS[0].entries.find(entry => entry.label === label)!);
+
 const symbols = CHALKLEE_MATH_SYMBOL_GROUPS.flatMap(group => group.entries);
 const find = (latex: string) => symbols.find(entry => entry.latex === latex)!;
 

@@ -142,6 +142,10 @@
   display: inline-flex; align-items: center; justify-content: center; max-width: 100%;
   font: 400 16px/1 "Times New Roman", "STIX Two Math", serif; white-space: nowrap; pointer-events: none;
 }
+/* The structures written most, drawn as they will read, at one size. */
+.chalklee-formula-tools-quick { display: flex; align-items: center; gap: 2px; flex: none; margin-right: 2px; }
+.chalklee-formula-tools .chalklee-formula-tool { min-width: 34px; padding: 0 4px; }
+.chalklee-formula-tools-quick .chalklee-formula-tool-glyph { max-height: 22px; font-size: 15px; }
 .chalklee-formula-tools :is(.chalklee-formula-tools-menu, .chalklee-formula-tools-source, .chalklee-formula-tools-done) { padding: 0 8px; }
 .chalklee-formula-tools .chalklee-formula-tools-menu { padding-right: 6px; }
 .chalklee-formula-tools-menu > svg:last-child { margin-left: -1px; color: var(--cm-ui-subtle); }
