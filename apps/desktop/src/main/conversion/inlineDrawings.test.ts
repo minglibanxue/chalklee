@@ -17,6 +17,16 @@ describe("blocks of words that are nowhere on the page", () => {
     expect(blocksAstray([line], [shape(110, 104, 3, 3, 8)], size)).toBe(1);
   });
 
+  it("are not the letters of choices placed a letter or two beside their print", () => {
+    const letters = ["A", "B", "C", "D"].map((text, index) => layout(text, [100 + index * 200, 400, 11, 14]));
+    const beside = [70, 325, 474, 700].map(x => shape(x, 402));
+    expect(blocksAstray(letters, beside, size)).toBe(0);
+    // Not one farther off, nor one on another line, nor words as far beside their print.
+    expect(blocksAstray(letters, beside.map(item => ({ ...item, x: item.x + 80 })), size)).toBe(4);
+    expect(blocksAstray(letters, beside.map(item => ({ ...item, y: 440 })), size)).toBe(4);
+    expect(blocksAstray([layout("【23题答案】", [100, 400, 90, 14])], [shape(70, 402)], size)).toBe(1);
+  });
+
   it("do not include pictures and tables, and one or two do not have a page read again", () => {
     expect(blocksAstray([layout("", [100, 900, 90, 18], "image"), layout("| a |", [100, 900, 90, 18], "table")], [], size)).toBe(0);
     expect(MOST_ASTRAY).toBe(2);

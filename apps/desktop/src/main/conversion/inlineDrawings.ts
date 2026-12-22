@@ -6,6 +6,8 @@ import { centredIn, joinRects, LARGE, layoutBox, pixelBox, unionRect, type InkSh
 export const MOST_ASTRAY = 2;
 /** A line of words in a box this tall, in thousandths of the page, was not placed at all. */
 const FAR_TOO_TALL = 300;
+/** A mark of so few characters, read in a box of its own, is often placed beside its print, by up to so many of its heights. */
+const MARK = 3, ASIDE = 2;
 const isWords = (layout: OcrLayout) => !!layout.text?.trim() && !["table", "image", "chart"].includes(layout.type);
 
 /** Print is this much darker than the paper around it, however pale; paper's grain is not. */
@@ -33,7 +35,8 @@ function hasPalePrint(pixels: Uint8Array, size: PageSize, rect: PixelRect): bool
  * How many blocks of words are not where anything is printed. A reading that goes on with what is not there, as with
  * answers to questions 14 to 23 after the last one, gives them places in the blank below, or the whole page. Boxes as
  * large as the page also hide from the check for unread print whatever was left out. With the page's `pixels`, what is
- * too pale to be among its shapes counts as printed, as most of a blurred scan is.
+ * too pale to be among its shapes counts as printed, as most of a blurred scan is. The letters under a question's
+ * pictures, each a little to the side of its box, say nothing against the rest of the page.
  */
 export function blocksAstray(layouts: readonly OcrLayout[], shapes: readonly InkShape[], size: PageSize, pixels?: Uint8Array): number {
   const printed = shapes.filter(shape => shape.ink >= 12);
@@ -41,8 +44,8 @@ export function blocksAstray(layouts: readonly OcrLayout[], shapes: readonly Ink
     if (!isWords(layout)) return false;
     const text = layout.text!.trim();
     if (layout.box[3] > FAR_TOO_TALL && text.length <= 40 && !text.includes("\n")) return true;
-    const rect = pixelBox(layout.box, size);
-    return !printed.some(shape => centredIn(shape, rect, 4)) && !(pixels && pixels.length >= size.width * size.height * 4 && hasPalePrint(pixels, size, rect));
+    const rect = pixelBox(layout.box, size), aside = [...text].length <= MARK ? rect.height * ASIDE : 0;
+    return !printed.some(shape => centredIn(shape, { ...rect, x: rect.x - aside, width: rect.width + aside * 2 }, 4)) && !(pixels && pixels.length >= size.width * size.height * 4 && hasPalePrint(pixels, size, rect));
   }).length;
 }
 
