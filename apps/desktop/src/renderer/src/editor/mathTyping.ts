@@ -30,20 +30,31 @@ export function mathFractionToTakeBack(atom: MathTypingAtom, previousKey: string
 /** Where Space takes the caret: on to the next box of the same structure, out past the structure, or out of the formula. */
 export type MathSpaceStep =
   | { kind: "branch"; owner: MathTypingAtom; branch: string }
+  | { kind: "cell"; cell: readonly MathTypingAtom[] }
   | { kind: "after"; owner: MathTypingAtom }
-  | { kind: "leave" };
+  | { kind: "leave"; afterNumber?: true };
 
 /**
  * Space ends the box the caret is in. Brackets are characters to whoever types them, not boxes: Space passes over
- * them to the structure around. A fraction's numerator goes on to its denominator, an index to its radicand and a
- * subscript to a superscript written with it; any other box is left for what follows the structure. In no box at
- * all, Space leaves the formula for the text.
+ * them to the structure around. A fraction's numerator goes on to its denominator, an index to its radicand, a
+ * subscript to a superscript written with it and a cell to the next one in its row, as a value to its condition;
+ * any other box is left for what follows the structure. In no box at all, Space leaves the formula for the text.
+ * A number that ends the formula, as in x², a₁ or ½, is done with Space as with anything else typed after it: Space
+ * there leaves the formula at once (`afterNumber`), unless the writer took that box back (`held`).
  */
-export function mathSpaceStep(atom: MathTypingAtom): MathSpaceStep {
+export function mathSpaceStep(atom: MathTypingAtom, held?: { owner: MathTypingAtom; branch: string } | null): MathSpaceStep {
+  const number = mathNumberBoxEnding(atom, held);
+  const superscriptNext = number?.branch === "subscript" && number.owner.branch("superscript");
+  if (number && !superscriptNext && endsFormula(number.owner)) return { kind: "leave", afterNumber: true };
   let child = atom, owner = atom.parent;
   while (owner?.type === "leftright" && owner.parent) { child = owner; owner = owner.parent; }
   if (!owner?.parent) return { kind: "leave" };
   const branch = child.parentBranch;
+  if (Array.isArray(branch) && isRows(owner)) {
+    const [row, column] = branch as readonly [number, number];
+    const next = column < owner.colCount - 1 ? owner.getCell(row, column + 1) : undefined;
+    if (next) return { kind: "cell", cell: next };
+  }
   if (typeof branch === "string") {
     const next = owner.type === "surd" && branch === "above" ? "body"
       : owner.type === "genfrac" && branch === "above" ? "below"
@@ -72,6 +83,25 @@ const continuesNumber = (char: string) => /^[0-9.]$/.test(char);
  */
 export function mathNumberBoxToLeave(atom: MathTypingAtom, char: string, held?: { owner: MathTypingAtom; branch: string } | null): { owner: MathTypingAtom; branch: string } | null {
   if (char.length !== 1 || continuesNumber(char) || /\s/.test(char)) return null;
+  return mathNumberBoxEnding(atom, held);
+}
+
+/** A structure standing last in the formula, not in a box or brackets: nothing follows it but the text. */
+function endsFormula(owner: MathTypingAtom) {
+  const formula = owner.parent, branch = owner.parentBranch;
+  if (!formula || formula.parent || typeof branch !== "string") return false;
+  const atoms = formula.branch(branch);
+  return atoms?.[atoms.length - 1] === owner;
+}
+
+const isRows = (atom: MathTypingAtom): atom is MathTypingRows =>
+  typeof (atom as Partial<MathTypingRows>).getCell === "function" && typeof (atom as Partial<MathTypingRows>).colCount === "number";
+
+/**
+ * The box the caret ends a number in, written up, down, under a bar or under a root: what is written after the number
+ * leaves it, whether typed or written with the tools. Not a box the writer took back into (`held`).
+ */
+export function mathNumberBoxEnding(atom: MathTypingAtom, held?: { owner: MathTypingAtom; branch: string } | null): { owner: MathTypingAtom; branch: string } | null {
   const owner = atom.parent, branch = atom.parentBranch;
   if (!owner || typeof branch !== "string" || !numberBox(owner, branch)) return null;
   if (held && held.owner === owner && held.branch === branch) return null;
@@ -110,7 +140,23 @@ export interface MathTypingRows extends MathTypingAtom {
 /** Where Enter goes in rows: on to an empty row already there, to a new row, or out of the rows from an empty last one. */
 export type MathEnterStep = { kind: "next-row"; cell: readonly MathTypingAtom[] } | { kind: "add-row" } | { kind: "finish" };
 
-const unwritten = (cell: readonly MathTypingAtom[] | undefined) => !cell || cell.every(atom => atom.type === "first" || atom.type === "placeholder");
+/** A box with nothing written in it: an empty box, or one with only the comma a piecewise function's rows come with. */
+const unwritten = (cell: readonly MathTypingAtom[] | undefined) => !cell || cell.every(atom => atom.type === "first" || atom.type === "placeholder" || atom.value === ",");
+
+/**
+ * A row that ends its first box with a comma, as a piecewise function's value is written before its condition: a row
+ * added after it is written the same way.
+ */
+export function mathRowEndsWithComma(rows: MathTypingRows, row: number): boolean {
+  if (rows.colCount < 2) return false;
+  const written = (rows.getCell(row, 0) ?? []).filter(atom => atom.type !== "first" && atom.type !== "placeholder");
+  return written[written.length - 1]?.value === ",";
+}
+
+/** The sign * writes: a dot in a formula with vectors, where a⃗·b⃗ is their product, and the times sign elsewhere. */
+export function mathTimesSign(formula: string): "\\cdot" | "\\times" {
+  return /\\(?:vec|overrightarrow)\b/.test(formula) ? "\\cdot" : "\\times";
+}
 
 /**
  * Enter in a system of equations starts its next row: the empty row a new system comes with, or a new one. Enter

@@ -234,6 +234,7 @@ describe("reading a formula from its field", () => {
     const field = (latex: string) => ({ getValue: (format?: string) => format === "latex-without-placeholders" ? latex : `${latex}\\placeholder{}` }) as unknown as HTMLElement;
     expect(readChalkLeeMathFieldValue(field("\\frac{a}{}"))).toBe("\\frac{a}{}");
     expect(readChalkLeeMathFieldValue(field("\\begin{cases}x+y=1\\\\ x-y=2\\\\ \\end{cases}"))).toBe("\\begin{cases}x+y=1\\\\ x-y=2\\end{cases}");
+    expect(readChalkLeeMathFieldValue(field("\\begin{cases}1, & x>0\\\\ 0, & x\\le 0\\\\ , & \\end{cases}"))).toBe("\\begin{cases}1, & x>0\\\\ 0, & x\\le 0\\end{cases}");
   });
 });
 

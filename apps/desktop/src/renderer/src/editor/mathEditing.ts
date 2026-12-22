@@ -182,11 +182,12 @@ type MathFieldBridge = HTMLElement & {
 
 /**
  * The formula a field holds, as the document keeps it: a box not written in stays empty rather than holding the
- * field's placeholder, and a system of equations ends at its last row, not at a row break with nothing after it.
+ * field's placeholder, and a system of equations ends at its last row, not at a row break with nothing after it, nor
+ * at an empty row that only has the comma a piecewise function's rows come with.
  */
 export function readChalkLeeMathFieldValue(element: MathFieldBridge) {
   const value = element.getValue?.("latex-without-placeholders") ?? element.value ?? element.getAttribute("value") ?? "";
-  return value.replace(/(?:\\\\\s*)+(?=\\end\{)/g, "");
+  return value.replace(/(?:\\\\[\s,&]*)+(?=\\end\{)/g, "");
 }
 
 export function setChalkLeeMathFieldValue(element: MathFieldBridge, value: string) {

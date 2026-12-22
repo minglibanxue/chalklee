@@ -5,8 +5,8 @@ import { convertLatexToMarkup, type MathfieldElement } from "mathlive";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
-import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin } from "./mathHoldSpace";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
+import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin, chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathHoldSpace";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
@@ -34,6 +34,9 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   const activeRef = useRef(active);
   activeRef.current = active;
   const draftRef = useRef("");
+  /** Typed beside a formula left a moment ago, to be written at its end once it is open again; then written in at once. */
+  const typedAhead = useRef("");
+  const typeIn = useRef<((text: string) => void) | null>(null);
   const readDraftRef = useRef<(() => string) | null>(null);
   const callbacks = useRef({ finish, open });
   callbacks.current = { finish, open };
@@ -42,11 +45,15 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
     if (key && !editor.isDestroyed) editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_PENDING_EDITOR_DRAFT_EVENT, { detail: { key, pending } }));
   }
 
-  /** `then`: Backspace or Delete, going on deleting into the text beside the formula once it is done. */
-  function finish(apply: boolean, focus: boolean, value = readDraftRef.current?.() ?? draftRef.current, side: "after" | "before" = "after", then?: ChalkLeeMathOpeningKey) {
+  /**
+   * `then`: Backspace or Delete, going on deleting into the text beside the formula once it is done. `afterNumber`:
+   * left with Space from a number ending it, which the next key may still go on with.
+   */
+  function finish(apply: boolean, focus: boolean, value = readDraftRef.current?.() ?? draftRef.current, side: "after" | "before" = "after", then?: ChalkLeeMathOpeningKey, afterNumber = false) {
     const current = sessionRef.current;
     if (!current || editor.isDestroyed) return;
     sessionRef.current = null;
+    typedAhead.current = "";
     setSession(null);
     // A formula emptied is removed, as deleting its last character in the line would.
     const transaction = apply ? chalkLeeMathCommitTransaction(editor.state, current.target, value, focus, { side, removeEmpty: true }) : null;
@@ -55,6 +62,9 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
       editor.view.dispatch(focus ? transaction.scrollIntoView() : transaction);
       if (transaction.docChanged) editor.view.dispatch(closeHistory(editor.state.tr));
       if (then) editor.commands.keyboardShortcut(then);
+      else if (afterNumber && focus && side === "after" && editor.state.selection.$from.nodeBefore?.type.name === "mathInline") {
+        editor.view.dispatch(editor.state.tr.setMeta(chalkLeeMathLeftKey, { at: editor.state.selection.from, reopened: false }));
+      }
     } else {
       if (apply && value.trim()) onNotice("原公式位置已变化，请重新选择位置后编辑");
       const clear = editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, null);
@@ -99,13 +109,23 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   useLayoutEffect(() => {
     if (editor.isDestroyed) return;
     editor.registerPlugin(chalkLeeInlineMathEditingPlugin(() => activeRef.current));
+    // Ahead of Space held: the key just after Space left a formula ending in a number may still be the formula's.
+    editor.registerPlugin(chalkLeeMathLeftPlugin({
+      reopen(position, text) {
+        typedAhead.current = text;
+        callbacks.current.open({ kind: "edit", position, caret: "end" });
+        if (!sessionRef.current) typedAhead.current = "";
+        return Boolean(sessionRef.current);
+      },
+      typeAhead(text) { if (typeIn.current) typeIn.current(text); else typedAhead.current += text; }
+    }));
     // Space held in the text starts a formula there, unless one is open already.
     editor.registerPlugin(chalkLeeHoldSpacePlugin(() => activeRef.current && !sessionRef.current, () => callbacks.current.open({ kind: "insert-inline" })));
     const dom = editor.view.dom;
     dom.setAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE, "");
     return () => {
       dom.removeAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE);
-      if (!editor.isDestroyed) editor.unregisterPlugin([chalkLeeInlineMathEditingKey, chalkLeeHoldSpaceKey]);
+      if (!editor.isDestroyed) editor.unregisterPlugin([chalkLeeInlineMathEditingKey, chalkLeeMathLeftKey, chalkLeeHoldSpaceKey]);
     };
   }, [editor]);
 
@@ -140,6 +160,8 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   return <MathSession key={session.key} editor={editor} toolbar={toolbar} sessionKey={session.key} initialLatex={session.initialLatex}
     editing={target.kind === "edit"} block={block} replaced={session.replaced} caret={target.kind === "edit" ? target.caret ?? "end" : "end"}
     openingKey={target.kind === "edit" ? target.key : undefined}
+    takeTypedAhead={() => { const typed = typedAhead.current; typedAhead.current = ""; return typed; }}
+    onTypedAhead={write => { typeIn.current = write; }}
     position={() => {
       const current = sessionRef.current?.target;
       if (!current) return null;
@@ -151,7 +173,7 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
       draftRef.current = value;
       notify(chalkLeeMathDraftIsPending(value, session.initialLatex));
     }}
-    onCommit={(value, focus, side, then) => finish(true, focus, value, side, then)} onCancel={() => finish(false, true)} onSave={onSave} />;
+    onCommit={(value, focus, side, then, afterNumber) => finish(true, focus, value, side, then, afterNumber)} onCancel={() => finish(false, true)} onSave={onSave} />;
 }
 
 let mathFacesSheet: CSSStyleSheet | null | undefined;
@@ -186,15 +208,19 @@ function withTextFaces(field: MathfieldElement, text: Element | null) {
  * Backspace or Delete in an empty field removes it, and in the line, at the field's end, goes on deleting in the text.
  * `openingKey`: the Backspace or Delete that reached the formula from the text, deleting its character once open.
  */
-function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block, replaced, caret, openingKey, position, readDraftRef, onChange, onCommit, onCancel, onSave }: {
+function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block, replaced, caret, openingKey, takeTypedAhead, onTypedAhead, position, readDraftRef, onChange, onCommit, onCancel, onSave }: {
   editor: Editor; toolbar: HTMLElement | null; sessionKey: string; initialLatex: string; editing: boolean;
   /** A formula on a line of its own, with its alignment. */
   block: { align: string } | null;
   replaced: { from: number; to: number } | null; caret: ChalkLeeMathCaret;
   openingKey?: ChalkLeeMathOpeningKey;
+  /** What was typed after the formula to go on with it, taken once to be written at its end. */
+  takeTypedAhead(): string;
+  /** Where what is still typed after it goes once the field is open, until the session ends. */
+  onTypedAhead(write: ((text: string) => void) | null): void;
   position(): number | null;
   readDraftRef: MutableRefObject<(() => string) | null>;
-  onChange(value: string): void; onCommit(value: string, focus: boolean, side?: "after" | "before", then?: ChalkLeeMathOpeningKey): void; onCancel(): void; onSave(): void;
+  onChange(value: string): void; onCommit(value: string, focus: boolean, side?: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber?: boolean): void; onCancel(): void; onSave(): void;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -286,9 +312,9 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
 
-    const leave = (side: "after" | "before", then?: ChalkLeeMathOpeningKey) => current.current.onCommit(current.current.readDraft(), true, side, then);
+    const leave = (side: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber = false) => current.current.onCommit(current.current.readDraft(), true, side, then, afterNumber);
     const detachNames = names.attach(field, wrapper);
-    const detachTyping = attachChalkLeeMathTyping(field, wrapper, () => leave("after"));
+    const detachTyping = attachChalkLeeMathTyping(field, wrapper, afterNumber => leave("after", undefined, afterNumber));
     const detachKeyboard = attachLetterKeyboard(field, wrapper);
     const detachEmptyBox = showCaretInEmptyBox(field);
     // Keys are read before the field acts on them, so Backspace and Delete see the formula as it was.
@@ -349,6 +375,11 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       field.focus();
       const clicked = typeof caret === "object" ? field.getOffsetFromPoint(caret.x, caret.y) : -1;
       field.position = caret === "start" ? 0 : clicked >= 0 ? clicked : field.lastOffset;
+      // Reached from the text by going on with it: what was typed there is written at its end.
+      const typeAhead = (text: string) => { for (const char of text) field.executeCommand(["typedText", char, { simulateKeystroke: true }]); };
+      onTypedAhead(typeAhead);
+      const typed = takeTypedAhead();
+      if (typed) { typeAhead(typed); return; }
       if (!openingKey) return;
       // Reached from the text by deleting: its one character goes, and the formula with it once nothing is left.
       field.executeCommand(openingKey === "Backspace" ? "deleteBackward" : "deleteForward");
@@ -356,6 +387,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     });
     return () => {
       readDraftRef.current = null;
+      onTypedAhead(null);
       window.cancelAnimationFrame(frame);
       resize.disconnect();
       window.removeEventListener("resize", place);
@@ -399,6 +431,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   }
   function write(entry: MathToolEntry) {
     const visual = lastSurface.current !== "source";
+    // What the tools write after a number in a box goes after it, as anything typed there would.
+    if (visual) leaveNumberBox(field);
     if (entry.over && visual) { writeOverLetters(field, entry.over); change(readDraft()); return; }
     if (entry.script && visual && writeScript(field, entry.script)) { change(readDraft()); return; }
     insert(entry.latex);

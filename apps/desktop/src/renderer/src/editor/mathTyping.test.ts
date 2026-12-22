@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxToLeave, mathSpaceStep, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
+import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxToLeave, mathRowEndsWithComma, mathSpaceStep, mathTimesSign, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
 
 type Spec = string | { type: string; value?: string; mode?: string; branches?: Record<string, Spec[]> };
 
@@ -54,7 +54,7 @@ describe("Space ends the box the caret is in", () => {
   });
 
   it("goes from a numerator to its denominator, then past the fraction", () => {
-    const formula = root("y", "=", fraction(["1"], ["2"]));
+    const formula = root("y", "=", fraction(["1"], ["2"]), "x");
     const bar = formula.branches.body[3];
     expect(mathSpaceStep(formula.end(3, "above"))).toEqual({ kind: "branch", owner: bar, branch: "below" });
     expect(mathSpaceStep(formula.end(3, "below"))).toEqual({ kind: "after", owner: bar });
@@ -69,7 +69,7 @@ describe("Space ends the box the caret is in", () => {
   });
 
   it("goes from a root's index to its radicand", () => {
-    const formula = root({ type: "surd", branches: { above: ["3"], body: ["2"] } });
+    const formula = root({ type: "surd", branches: { above: ["3"], body: ["2"] } }, "x");
     const surd = formula.branches.body[1];
     expect(mathSpaceStep(formula.end(1, "above"))).toEqual({ kind: "branch", owner: surd, branch: "body" });
     expect(mathSpaceStep(formula.end(1, "body"))).toEqual({ kind: "after", owner: surd });
@@ -81,6 +81,36 @@ describe("Space ends the box the caret is in", () => {
     const inDenominator = root(fraction(["1"], [{ type: "leftright", branches: { body: ["x", "+", "1"] } }]));
     const bar = inDenominator.branches.body[1];
     expect(mathSpaceStep(bar.branches.below[1].end("body"))).toEqual({ kind: "after", owner: bar });
+  });
+});
+
+describe("Space after a number that ends the formula", () => {
+  it("leaves the formula at once, the number's box being done", () => {
+    expect(mathSpaceStep(root("x", "=", fraction(["1"], ["2"])).end(3, "below"))).toEqual({ kind: "leave", afterNumber: true });
+    expect(mathSpaceStep(root(scripted("x", { superscript: ["2"] })).end(1, "superscript"))).toEqual({ kind: "leave", afterNumber: true });
+    expect(mathSpaceStep(root("A", scripted("D", { subscript: ["1", "0"] })).end(2, "subscript"))).toEqual({ kind: "leave", afterNumber: true });
+    expect(mathSpaceStep(root({ type: "surd", branches: { body: ["3"] } }).end(1, "body"))).toEqual({ kind: "leave", afterNumber: true });
+  });
+
+  it("ends only the box for letters, a number with more after it, a subscript before its superscript or one taken back", () => {
+    const letters = root(scripted("a", { subscript: ["n"] }));
+    expect(mathSpaceStep(letters.end(1, "subscript"))).toEqual({ kind: "after", owner: letters.branches.body[1] });
+    const more = root(scripted("x", { superscript: ["2"] }), "+", "1");
+    expect(mathSpaceStep(more.end(1, "superscript"))).toEqual({ kind: "after", owner: more.branches.body[1] });
+    const both = root(scripted("x", { subscript: ["1"], superscript: [] }));
+    expect(mathSpaceStep(both.end(1, "subscript"))).toEqual({ kind: "branch", owner: both.branches.body[1], branch: "superscript" });
+    const taken = root(scripted("x", { superscript: ["2"] }));
+    const x = taken.branches.body[1];
+    expect(mathSpaceStep(taken.end(1, "superscript"), { owner: x, branch: "superscript" })).toEqual({ kind: "after", owner: x });
+  });
+
+  it("ends only the box in a structure or brackets", () => {
+    const inNumerator = root(fraction([scripted("x", { superscript: ["2"] })], ["2"]));
+    const x = inNumerator.branches.body[1].branches.above[1];
+    expect(mathSpaceStep(x.end("superscript"))).toEqual({ kind: "after", owner: x });
+    const inBrackets = root({ type: "leftright", branches: { body: [scripted("x", { superscript: ["2"] })] } });
+    const y = inBrackets.branches.body[1].branches.body[1];
+    expect(mathSpaceStep(y.end("superscript"))).toEqual({ kind: "after", owner: y });
   });
 });
 
@@ -178,5 +208,50 @@ describe("Enter in a system of equations", () => {
   it("does nothing outside the rows' boxes", () => {
     const rows = system(["x"], null);
     expect(mathEnterStep(root("x").end(1), rows)).toBeNull();
+  });
+});
+
+/** Rows of two boxes each, as a piecewise function's values and conditions. */
+function pieces(...rowsWritten: string[][][]) {
+  const rows: MathTypingRows & { cells: Atom[][][] } = {
+    type: "array", rowCount: rowsWritten.length, colCount: 2, cells: [], parent: root(),
+    branch: () => undefined,
+    getCell: (row, column) => rows.cells[row]?.[column]
+  };
+  rows.cells = rowsWritten.map((row, index) => row.map((written, column) => {
+    const atoms = [new Atom({ type: "first" }), ...(written.length ? written.map(value => new Atom({ type: value === "," ? "mpunct" : "mord", value })) : [new Atom({ type: "placeholder" })])];
+    for (const atom of atoms) { atom.parent = rows as unknown as Atom; atom.parentBranch = [index, column] as unknown as string; }
+    return atoms;
+  }));
+  return rows;
+}
+
+describe("a piecewise function", () => {
+  it("goes from a value to its condition with Space, and past the rows from the condition", () => {
+    const rows = pieces([["1", ","], []], [[], []]);
+    expect(mathSpaceStep(rows.cells[0][0][1])).toEqual({ kind: "cell", cell: rows.cells[0][1] });
+    const step = mathSpaceStep(rows.cells[0][1][1]);
+    expect(step.kind).toBe("after");
+  });
+
+  it("goes on to the empty row the function comes with, though it has its comma", () => {
+    const rows = pieces([["1", ","], ["x"]], [[","], []]);
+    expect(mathEnterStep(rows.cells[0][1][1], rows)).toEqual({ kind: "next-row", cell: rows.cells[1][0] });
+    expect(mathEnterStep(rows.cells[1][1][1], rows)).toEqual({ kind: "finish" });
+  });
+
+  it("writes the comma of the row above in a row added after it", () => {
+    expect(mathRowEndsWithComma(pieces([["1", ","], ["x"]]), 0)).toBe(true);
+    expect(mathRowEndsWithComma(pieces([["1"], ["x"]]), 0)).toBe(false);
+    expect(mathRowEndsWithComma(system(["x", ","]), 0)).toBe(false);
+  });
+});
+
+describe("the sign * writes", () => {
+  it("is a dot among vectors and the times sign elsewhere", () => {
+    expect(mathTimesSign("\\vec{a}")).toBe("\\cdot");
+    expect(mathTimesSign("\\overrightarrow{AB}")).toBe("\\cdot");
+    expect(mathTimesSign("3")).toBe("\\times");
+    expect(mathTimesSign("\\vector")).toBe("\\times");
   });
 });

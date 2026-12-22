@@ -1,5 +1,5 @@
 import type { MathfieldElement } from "mathlive";
-import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxToLeave, mathSpaceStep, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
+import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxEnding, mathNumberBoxToLeave, mathRowEndsWithComma, mathSpaceStep, mathTimesSign, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
 
 /** What the rules read of the field's model: the atoms around the caret and the offsets between them. */
 interface MathTypingModel {
@@ -28,11 +28,11 @@ export function configureChalkLeeMathTyping(field: MathfieldElement) {
 }
 
 /**
- * Typing in a field, read on `host` ahead of the field so later listeners there see what was done: Space ends the box the caret is in and, in none, leaves the formula (`leave`); a number written
+ * Typing in a field, read on `host` ahead of the field so later listeners there see what was done: Space ends the box the caret is in and, in none, leaves the formula (`leave`, told whether a number ending the formula was left with it); a number written
  * up, down, under a bar or under a root is done once something else is typed, and Backspace right then takes that
  * back into the box; Enter in a system of equations adds a row. Returns the cleanup.
  */
-export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElement, leave: () => void): () => void {
+export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElement, leave: (afterNumber: boolean) => void): () => void {
   /** The box last left by typing, until the next key: Backspace then takes the character typed back into it. */
   let left: { owner: MathTypingAtom; branch: string; char: string; start: number; end: number; value: string | null } | null = null;
   /** A box taken back into keeps what is typed until Space ends it. */
@@ -40,11 +40,15 @@ export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElem
   /** The key typed before this one, for two slashes in a row. */
   let previousKey: string | null = null;
 
-  /** Puts the caret at the end of a box; an empty box shows a placeholder, chosen so that what is typed takes its place. */
+  /**
+   * Puts the caret at the end of a box; a box not written in yet shows a placeholder, as before a piecewise
+   * function's comma, chosen so that what is typed takes its place.
+   */
   const selectBoxEnd = (atoms: readonly MathTypingAtom[]) => {
     const model = typingModel(field), end = atoms[atoms.length - 1];
     if (!model || !end) return;
-    if (atoms.length === 2 && end.type === "placeholder") field.selection = { ranges: [[model.offsetOf(atoms[0]), model.offsetOf(end)]], direction: "forward" };
+    const empty = atoms.findIndex(atom => atom.type === "placeholder");
+    if (empty > 0) field.selection = { ranges: [[model.offsetOf(atoms[empty - 1]), model.offsetOf(atoms[empty])]], direction: "forward" };
     else field.position = model.offsetOf(end);
   };
   const keydown = (event: KeyboardEvent) => {
@@ -84,22 +88,35 @@ export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElem
       event.preventDefault();
       // Space held down ends one box, not every box in turn: it started the formula, or ends the box it was pressed in.
       if (event.repeat) return;
+      const kept = held;
       held = null;
       if (!model.selectionIsCollapsed) { field.position = Math.max(model.position, model.anchor); return; }
-      const step = mathSpaceStep(model.at(model.position));
-      if (step.kind === "leave") { leave(); return; }
+      const step = mathSpaceStep(model.at(model.position), kept);
+      if (step.kind === "leave") { leave(step.afterNumber === true); return; }
       if (step.kind === "after") { field.position = model.offsetOf(step.owner); return; }
-      selectBoxEnd(step.owner.branch(step.branch) ?? []);
+      selectBoxEnd(step.kind === "cell" ? step.cell : step.owner.branch(step.branch) ?? []);
       return;
     }
 
     const rows = model.parentEnvironment;
     const enter = event.key === "Enter" && plain(event) && !event.shiftKey && rows ? mathEnterStep(model.at(Math.max(model.position, model.anchor)), rows) : null;
-    if (enter) {
+    if (enter && rows) {
       event.preventDefault();
-      if (enter.kind === "add-row") field.executeCommand("addRowAfter");
+      if (enter.kind === "add-row") {
+        const row = rowOf(model.at(Math.max(model.position, model.anchor)), rows);
+        field.executeCommand("addRowAfter");
+        // A value written before its condition with a comma: the new row has its comma too, after an empty box.
+        if (row !== null && mathRowEndsWithComma(rows, row)) field.insert("#?,", { format: "latex", selectionMode: "placeholder", feedback: false });
+      }
       else if (enter.kind === "next-row") selectBoxEnd(enter.cell);
-      else if (rows) { field.executeCommand("removeRow"); field.position = model.offsetOf(rows); }
+      else { field.executeCommand("removeRow"); field.position = model.offsetOf(rows); }
+      return;
+    }
+
+    if (event.key === "*" && plain(event) && mathTimesSign(field.getValue()) === "\\cdot") {
+      event.preventDefault();
+      leaveNumberBox(field);
+      field.insert("\\cdot", { format: "latex", feedback: false });
       return;
     }
 
@@ -122,6 +139,24 @@ export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElem
     host.removeEventListener("keydown", keydown, true);
     field.removeEventListener("input", input);
   };
+}
+
+/** The row of `rows` an atom is in, or null. */
+function rowOf(atom: MathTypingAtom, rows: MathTypingRows): number | null {
+  let child = atom;
+  while (child.parent && child.parent !== rows) child = child.parent;
+  return child.parent === rows && Array.isArray(child.parentBranch) ? (child.parentBranch as readonly [number, number])[0] : null;
+}
+
+/**
+ * Leaves the number the caret ends in a box, as typing anything else after it would: what the tools write after x²,
+ * a₁ or ½ goes after it, not into its box.
+ */
+export function leaveNumberBox(field: MathfieldElement) {
+  const model = typingModel(field);
+  if (!model?.selectionIsCollapsed) return;
+  const box = mathNumberBoxEnding(model.at(model.position));
+  if (box) field.position = model.offsetOf(box.owner);
 }
 
 /** The element MathLive takes keys through: an editable span, written into each field's shadow root. */
