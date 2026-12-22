@@ -40,6 +40,7 @@ const DRAG = 4;
 /** Keys that move the caret or do nothing to the words, which the tags stay for. */
 const MOVING_KEYS = new Set(["Shift", "Alt", "Meta", "Control", "CapsLock", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 const QUESTIONS = new Set(["question", "questionGroup"]);
+const PICTURES = new Set(["image", "imageInline", "graphic"]);
 const TABLES = new Set(["table", "tableRow", "tableCell", "tableHeader"]);
 
 const isQuestion = (node: ProseMirrorNode | null | undefined) => Boolean(node && QUESTIONS.has(node.type.name));
@@ -132,6 +133,8 @@ function writingBlock(state: EditorState, remembered: ChalkLeeRememberedKinds): 
   const { selection, doc } = state;
   // A framed block selected whole, by its frame or title, says its kind.
   if (selection instanceof NodeSelection && selection.node.type.name === "box") return { type: "box", at: selection.from };
+  // A selected picture's toolbar can reach into the margin, where the tag, drawn over the whole paper, would cover it.
+  if (selection instanceof NodeSelection && PICTURES.has(selection.node.type.name)) return null;
   // An empty line has its + there: what goes on it is chosen from that, and the tag would cover it.
   if (chalkLeeLineInsertTarget(state)) return null;
   // A paragraph formatted by hand can give its look to its kind, or take its kind's back.

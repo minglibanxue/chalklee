@@ -9,6 +9,9 @@
   line-height: 0;
 }
 
+/* A first line set in or hung out is for words: it would move the picture off the frame drawn round it. */
+[data-chalklee-image], [data-chalklee-graphic] { text-indent: 0; }
+
 /* Inside a dragged selection the picture is tinted as one block (selectedObjects.ts), not also by the browser. */
 .chalklee-image-node { user-select: none; }
 /* The outline sits outside the image; lift it above a following image that starts flush below. */
@@ -17,6 +20,9 @@
    so lift the question above their margin controls and the gap strip under each, which would show their caret line
    through the toolbar and take its clicks. */
 .chalklee-question-object.is-editing:has(.chalklee-image-node.selected) { z-index: 14; }
+/* A document's CSS can give every option a layer of its own, as a transform does. The options after this one would then
+   cover the buttons of a picture or formula in it, and take their clicks. */
+.chalklee-question-object [data-chalklee-option]:has(.chalklee-image-node.selected, .chalklee-graphic-node.selected, .chalklee-math-tools) { z-index: 12; }
 /* Its own question's bars are in the same layer and would cover the toolbar: one it lands on steps aside. */
 .chalklee-question-object-head > [data-under-image-tools] { visibility: hidden; }
 .chalklee-paper:not(:focus-within) .chalklee-question-object-head > [data-under-image-tools] { visibility: visible; }
