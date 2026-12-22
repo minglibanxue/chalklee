@@ -65,8 +65,12 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
         const decorations = [Decoration.widget(editing.position, () => editing.element, {
           key: editing.key, side: -1, marks, ignoreSelection: true, stopEvent: () => true
         })];
+        if (node && isFormula(node.type.name)) {
+          // Until the field takes its place the formula shows as it is, though not as selected: the click that opens it
+          // selects it on the way, and its outline and buttons would flash meanwhile.
+          decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: editing.shown ? "chalklee-math-being-edited" : "chalklee-math-opening" }));
+        }
         if (!editing.shown) return DecorationSet.create(state.doc, decorations);
-        if (node && isFormula(node.type.name)) decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: "chalklee-math-being-edited" }));
         if (editing.replaced) decorations.push(Decoration.inline(editing.replaced.from, editing.replaced.to, { class: "chalklee-math-being-replaced" }));
         return DecorationSet.create(state.doc, decorations);
       }

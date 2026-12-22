@@ -53,6 +53,11 @@
 
 .chalklee-math-node.selected.is-delete-preview { outline-color: var(--cm-ui-danger-border); }
 
+/* Pressed to write in it, and until the field takes its place: not shown as selected meanwhile (mathNodeView.ts). */
+.chalklee-math-node.selected.is-pressed, .chalklee-math-opening > .chalklee-math-node.selected { outline: none; }
+.ProseMirror .chalklee-math-node.is-pressed > .chalklee-math-tools,
+.ProseMirror .chalklee-math-opening > .chalklee-math-node > .chalklee-math-tools { display: none; }
+
 /* An inline formula written in the line: the field takes the formula's place at the paper's size; what it replaces is hidden meanwhile. */
 .chalklee-math-being-edited, .chalklee-math-being-replaced { display: none; }
 .chalklee-inline-math-editing { display: inline-block; vertical-align: baseline; text-indent: 0; white-space: normal; }

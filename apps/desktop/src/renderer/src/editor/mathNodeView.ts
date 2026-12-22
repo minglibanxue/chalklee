@@ -77,6 +77,13 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
   if (!edit) return { dom, ignoreMutation: () => true };
   formula.setAttribute("aria-keyshortcuts", "Enter F2");
   formula.title = "点击编辑公式";
+  // A plain click writes in the formula (inlineMathEditing.ts), selecting it on the way from the press: it shows no
+  // outline or buttons until the click is over and has not opened it.
+  formula.addEventListener("mousedown", event => {
+    if (!(event instanceof MouseEvent) || event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !editor?.isEditable) return;
+    formula.classList.add("is-pressed");
+    window.addEventListener("mouseup", () => window.requestAnimationFrame(() => formula.classList.remove("is-pressed")), { once: true });
+  });
   formula.addEventListener("dblclick", event => {
     event.preventDefault();
     event.stopPropagation();
@@ -137,7 +144,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
     },
     deselectNode() {
       dom.classList.remove("ProseMirror-selectednode");
-      formula.classList.remove("selected", "is-delete-preview");
+      formula.classList.remove("selected", "is-delete-preview", "is-pressed");
       unbindScale?.();
       unbindScale = undefined;
       tools?.remove();
