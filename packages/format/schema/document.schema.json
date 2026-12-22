@@ -197,10 +197,24 @@
             "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "freeFloat": { "type": "boolean" },
             "besideQuestionId": { "$ref": "#/$defs/id" },
+            "pictureAnchor": { "$ref": "#/$defs/pictureAnchor" },
+            "studentAnchor": { "$ref": "#/$defs/pictureAnchor" },
             "imagePairId": { "$ref": "#/$defs/id" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
         }
+      }
+    },
+    "pictureAnchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offsetPt", "side", "insetPt"],
+      "properties": {
+        "blockId": { "$ref": "#/$defs/id" },
+        "textOffset": { "type": "integer", "minimum": 0 },
+        "offsetPt": { "type": "number" },
+        "side": { "enum": ["left", "right", "center"] },
+        "insetPt": { "$ref": "#/$defs/nonNegative" }
       }
     },
     "imageRedraw": {

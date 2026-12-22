@@ -1,3 +1,18 @@
+const labelled = '.chalklee-question-object[data-node-id], [data-chalklee-region="answer"][data-node-id], [data-chalklee-region="analysis"][data-node-id]';
+
+/** Moving a picture portal or preview does not change the set of labels.
+ * Reading computed padding for every question here would force a paper layout. */
+export function designLabelsChanged(records: MutationRecord[]) {
+  for (const record of records) for (const nodes of [record.addedNodes, record.removedNodes]) {
+    for (const node of nodes) {
+      if (node.nodeType !== 1) continue;
+      const element = node as Element;
+      if (element.matches(labelled) || element.querySelector(labelled)) return true;
+    }
+  }
+  return false;
+}
+
 /** Derived CSS keeps semantic labels aligned without mutating ProseMirror DOM. */
 export function chalkLeeDesignLayoutCss(paper: HTMLElement, scopeId: string): string {
   const scope = `[data-chalklee-design=${cssString(scopeId)}]`;

@@ -126,7 +126,11 @@ function queueChalkLeeOptionColumns(group: HTMLElement) {
  * beside a picture keep that width when it moves down, though four to a row would now fit above it.
  */
 export function chalkLeeRechooseOptionColumns(within: ParentNode) {
-  for (const group of within.querySelectorAll<HTMLElement>("[data-chalklee-options]")) if (liveOptionGroups.has(group)) queueChalkLeeOptionColumns(group);
+  for (const group of within.querySelectorAll<HTMLElement>("[data-chalklee-options]")) {
+    // A full row cannot gain another column. A real change of width will reach the observer.
+    if (group.dataset.autoColumns === "4" && optionWidths.has(group)) continue;
+    if (liveOptionGroups.has(group)) queueChalkLeeOptionColumns(group);
+  }
 }
 
 // An automatic layout only needs to watch the width. Share one observer across papers.
@@ -148,7 +152,13 @@ function observeOptionWidth(group: HTMLElement) {
         ? target.previousElementSibling?.matches('[data-chalklee-region="stem"]:has(> .node-image > [data-image-layout^="wrap-"])')
           || chosen !== undefined && Math.abs((target as HTMLElement).clientWidth - chosen) > 1
         : Math.abs(width - previous) > .5;
-      if (changed) queueChalkLeeOptionColumns(target as HTMLElement);
+      if (changed) {
+        // A moving picture can change the width again when the options change height. Finish this
+        // observer delivery before choosing the columns for the next frame.
+        requestAnimationFrame(() => {
+          if (liveOptionGroups.has(target as HTMLElement)) queueChalkLeeOptionColumns(target as HTMLElement);
+        });
+      }
     }
   });
   optionResizeObserver.observe(group);

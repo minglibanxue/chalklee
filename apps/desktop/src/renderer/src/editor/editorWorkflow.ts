@@ -545,7 +545,7 @@ export function createChalkLeeFrameTaskScheduler(
 
 export interface ChalkLeeReflowScheduler extends ChalkLeeFrameTaskScheduler {
   /** For an edit: in the next frame while reflows are quick, otherwise once typing pauses. */
-  scheduleForEdit(): void;
+  scheduleForEdit(budgetMs?: number): void;
   /** Whether a reflow is held back until typing pauses. It is pending as well. */
   waiting(): boolean;
 }
@@ -578,10 +578,10 @@ export function createChalkLeeReflowScheduler(
       stopWaiting();
       frame.schedule();
     },
-    scheduleForEdit() {
+    scheduleForEdit(budgetMs = SLOW_REFLOW_MS) {
       if (frame.pending()) return;
       stopWaiting();
-      if (cost < SLOW_REFLOW_MS) frame.schedule();
+      if (cost < budgetMs) frame.schedule();
       else timer = setTimeout(() => { timer = undefined; frame.schedule(); }, TYPING_PAUSE_MS);
     },
     cancel() {

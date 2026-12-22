@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeClearOfLinesShift } from "./floatingBarPlacement";
+import { chalkLeeClearOfLinesShift, chalkLeePictureBarPosition } from "./floatingBarPlacement";
+
+describe("picture controls at page breaks", () => {
+  const view = { top: 220, bottom: 750 };
+  it("moves two rows below the picture if the first row would fall in a page gap", () => {
+    const picture = { top: 272, bottom: 366 };
+    expect(chalkLeePictureBarPosition(picture, 61, view, false)).toEqual({ below: true, shift: 0 });
+    expect(chalkLeePictureBarPosition(picture, 33, view, false)).toEqual({ below: false, shift: 0 });
+  });
+
+  it("keeps option controls clear of the footer and large picture controls in view", () => {
+    expect(chalkLeePictureBarPosition({ top: 600, bottom: 697 }, 61, view, true)).toEqual({ below: false, shift: 0 });
+    const picture = { top: 80, bottom: 840 };
+    const { below, shift } = chalkLeePictureBarPosition(picture, 61, view, false);
+    expect(below).toBe(false);
+    expect(picture.top - 10 - 61 + shift).toBe(view.top);
+  });
+});
 
 describe("chalkLeeClearOfLinesShift", () => {
   it("stays put when the bar cuts no line", () => {

@@ -84,6 +84,7 @@
   color: var(--cm-ui-text); font: inherit;
 }
 .app-select-writing > input::placeholder { color: var(--cm-ui-subtle); }
+.app-select-writing > input[aria-invalid="true"] { box-shadow: inset 0 -.5px var(--cm-ui-danger); }
 .app-select-group { display: block; }
 /* Sections are divided from each other, and from options listed before any section, e.g. "添加…" at the end. */
 .app-select-group + .app-select-group, .app-select-option + .app-select-group { margin-top: 5px; padding-top: 5px; border-top: 0.5px solid var(--cm-ui-divider); }

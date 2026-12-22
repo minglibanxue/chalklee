@@ -257,8 +257,8 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   clone.removeAttribute("data-zoom");
   clone.querySelectorAll<HTMLElement>("[data-question-drop]").forEach((element) => element.removeAttribute("data-question-drop"));
   clone.querySelectorAll<HTMLElement>("[contenteditable]").forEach((element) => element.setAttribute("contenteditable", "false"));
-  clone.querySelectorAll<HTMLElement>(".selected, .ProseMirror-selectednode, .is-editing, .has-caret").forEach((element) => {
-    element.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret");
+  clone.querySelectorAll<HTMLElement>(".selected, .ProseMirror-selectednode, .is-editing, .has-caret, .is-linked-picture").forEach((element) => {
+    element.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret", "is-linked-picture");
   });
   clone.querySelectorAll<HTMLElement>('[data-chalklee-region="answer"], [data-chalklee-region="analysis"]').forEach((region) => {
     const hasVisibleContent = Boolean(region.textContent?.trim()) || Boolean(region.querySelector(

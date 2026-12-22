@@ -449,7 +449,9 @@ function alignAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
         found.add(id);
         if (imagePairId) throw new Error(`图片 ${id} 与相邻几道题的图并排成一行，没有单独的对齐；要单独摆放时用 place。`);
         if (wrapped && align === "center") throw new Error(`图片 ${id} 是文字绕排，只能在左侧或右侧。`);
-        set(node, wrapped ? { layout: `wrap-${align}` } : { textAlign: align });
+        set(node, wrapped ? { layout: `wrap-${align}`, ...node.attrs.pictureAnchor && {
+          pictureAnchor: { ...node.attrs.pictureAnchor, side: align, insetPt: 0 }
+        } } : { textAlign: align });
       } else if (!named && (!only || only.has(id)) && !imagePairId && !wrapped && !insetPt && !(ALIGNED_REGIONS.includes(parent.type) && beside(parent.content, index))) set(node, { textAlign: align });
       return;
     }
@@ -514,8 +516,9 @@ export function alignNewAgentBlocks(before: ChalkLeeDocument, after: ChalkLeeDoc
  * its question's options and what follows them; beside the question before its own, from that one's top; in one row
  * with the pictures of the questions next to it. It stays in its own question all along.
  */
-export type ChalkLeePicturePlace = "line" | "text" | "options" | "previous" | "row";
-const PLACED_ATTRS = { insetPt: undefined, offsetYPt: undefined, freeFloat: undefined, besideQuestionId: undefined, imagePairId: undefined };
+export type ChalkLeePicturePlace = "line" | "text" | "options" | "previous" | "row"
+  | { blockId?: string; offsetPt?: number; insetPt?: number };
+const PLACED_ATTRS = { insetPt: undefined, offsetYPt: undefined, freeFloat: undefined, pictureAnchor: undefined, studentAnchor: undefined, besideQuestionId: undefined, imagePairId: undefined };
 
 function placeAgentPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[], place: ChalkLeePicturePlace, align?: ChalkLeePictureAlign) {
   if (pictures === "all") throw new Error("place 要写图片 id 的数组，“全部”只能对齐。");
@@ -561,6 +564,22 @@ function placeAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
   for (const item of located) {
     const node = item.node;
     if (place === "line") { set(node, { layout: "block", textAlign: align ?? "center" }); continue; }
+    if (typeof place === "object") {
+      const { blockId, insetPt = 0, offsetPt = 0 } = place;
+      if (item.path.length && !question(item)) throw new Error(`图片 ${item.id} 只能在所在区域里调整。`);
+      const contains = (part: any): boolean => {
+        if (part.type === "table" || part.type === "option") return false;
+        if (part.attrs?.id === blockId) return ["question", "questionGroup", "paragraph", "optionGroup", "questionAnswer", "questionAnalysis", "answerLines"].includes(part.type);
+        return part.content?.some(contains) ?? false;
+      };
+      if (blockId && !top.some(root => ["question", "questionGroup", "paragraph"].includes(root.type) && contains(root))) {
+        throw new Error("请用卷面上的段落、题目、选项组、小题、答案或解析的 id。");
+      }
+      if (!Number.isFinite(insetPt) || insetPt < 0 || !Number.isFinite(offsetPt)) throw new Error("请用磅填写图片位置，离版心边缘的距离不能为负。");
+      set(node, { layout: `wrap-${side}`, textAlign: align ?? side, freeFloat: true, insetPt: insetPt || undefined,
+        pictureAnchor: { ...blockId && { blockId }, insetPt, offsetPt, side: align ?? side } });
+      continue;
+    }
     if (align === "center") throw new Error(`图片 ${item.id} 放在文字旁边时只能在左侧或右侧。`);
     if (place === "text") {
       set(node, { layout: `wrap-${side}`, textAlign: side });
@@ -574,7 +593,10 @@ function placeAgentPictures(document: ChalkLeeDocument, pictures: "all" | readon
     const previous = top[found.index - 1];
     if (place === "previous" && !(previous?.type === "question" || previous?.type === "questionGroup")) throw new Error(`图片 ${item.id} 所在的题上面不是一道题，不能放到上一题旁边。`);
     // From the end of its stem, beside the options and the questions after it; beside the one before, from its top.
-    set(node, { layout: `wrap-${side}`, textAlign: side, freeFloat: true, besideQuestionId: place === "previous" ? previous.attrs.id : undefined });
+    const options = place === "options" && found.owner.content.find((part: any) => part.type === "optionGroup");
+    set(node, { layout: `wrap-${side}`, textAlign: side, freeFloat: true,
+      pictureAnchor: options ? { blockId: options.attrs.id, offsetPt: 0, insetPt: 0, side } : undefined,
+      besideQuestionId: place === "previous" ? previous.attrs.id : undefined });
     found.region.content.splice(found.region.content.indexOf(node), 1);
     found.region.content.push(node);
   }

@@ -4,6 +4,7 @@ import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 import { isChalkLeeGapCursorValid } from "./extensions/questionCommands";
 import { onPress } from "./press";
+import { chalkLeeQuestionAt } from "./questionPicking";
 
 /** A click on the paper between two blocks places the caret there: between two questions, at the end of the line
  * above or at the start of the line below. The room left at the foot of a page, when the next block begins the next
@@ -69,8 +70,7 @@ export function trackChalkLeeQuestionSelection(
     const node = target as Node | null;
     return node?.nodeType === 1 ? node as Element : node?.parentElement ?? null;
   };
-  const questionFor = (element: Element) => content.contains(element)
-    ? element.closest<HTMLElement>(".chalklee-question-object[data-node-id]")?.dataset.nodeId ?? null : null;
+  const questionFor = (element: Element) => content.contains(element) ? chalkLeeQuestionAt(element, content) : null;
   const isControl = (element: Element) => Boolean(
     inspectorHost()?.closest(".workspace-inspector")?.contains(element)
     || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")

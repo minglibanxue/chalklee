@@ -2,6 +2,8 @@ import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { chalkLeeFirstLineIndentCss, editableBlockView } from "./editableBlockView";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
+import { changesOnlyPictures } from "../blockContent";
+import { placedPictureLine } from "../paragraphEdits";
 import { Fragment } from "@tiptap/pm/model";
 import { Decoration as PaperDecoration, DecorationSet, type Decoration } from "@tiptap/pm/view";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -124,7 +126,10 @@ export const ChalkLeeHeadingNode = Node.create({
       init: (_, state): { preview: ChalkLeeHeadingSplitPreview | null; set: DecorationSet } => ({ preview: null, set: headingNumbers(state.doc, null) }),
       apply: (transaction, before) => {
         const meta = transaction.getMeta(HEADING_NUMBERS) as ChalkLeeHeadingSplitPreview | null | undefined;
-        if (meta === undefined && !transaction.docChanged && !(before.preview && transaction.selectionSet)) return before;
+        if (meta === undefined && !(before.preview && (transaction.selectionSet || transaction.docChanged))) {
+          if (changesOnlyPictures(transaction)) return before;
+          if (placedPictureLine(transaction)) return { preview: null, set: before.set.map(transaction.mapping, transaction.doc) };
+        }
         // A preview lasts while its menu is open, on the paper as it was.
         const preview = meta !== undefined ? meta : null;
         return { preview, set: headingNumbers(transaction.doc, preview) };
@@ -133,7 +138,7 @@ export const ChalkLeeHeadingNode = Node.create({
     props: { decorations: state => HEADING_NUMBERS.getState(state)?.set },
     // Where the teacher split a heading moves with what is typed or taken away before it, as the words do.
     appendTransaction: (transactions, before, after) => {
-      if (!transactions.some(transaction => transaction.docChanged)) return null;
+      if (transactions.every(tr => changesOnlyPictures(tr) || placedPictureLine(tr))) return null;
       const splits: { id: unknown; at: number; length: number }[] = [];
       before.doc.forEach((node, offset) => {
         const length = node.type.name === "heading" ? node.attrs.numberLength : null;
@@ -193,6 +198,8 @@ export const ChalkLeeImageNode = Node.create({
     insetPt: { default: null, parseHTML: element => imageDistance(element, "data-image-inset") },
     offsetYPt: { default: null, parseHTML: element => imageDistance(element, "data-image-offset-y") },
     freeFloat: { default: null, parseHTML: element => element.getAttribute("data-image-free") === "true" ? true : null },
+    pictureAnchor: { default: null, parseHTML: element => pastedAnchor(element.getAttribute("data-picture-anchor")) },
+    studentAnchor: { default: null, parseHTML: element => pastedAnchor(element.getAttribute("data-student-anchor")) },
     besideQuestionId: { default: null, parseHTML: element => element.getAttribute("data-image-beside") },
     imagePairId: { default: null },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
@@ -526,6 +533,17 @@ function paragraphStyle(attrs: Record<string, unknown>, firstLine: string | null
   return styles.join(";") || undefined;
 }
 
+function pastedAnchor(value: string | null) {
+  if (!value) return null;
+  try {
+    const { blockId, textOffset, offsetPt, side, insetPt } = JSON.parse(value);
+    if (!Number.isFinite(offsetPt) || !Number.isFinite(insetPt) || insetPt < 0 || !["left", "right", "center"].includes(side)
+      || blockId !== undefined && (typeof blockId !== "string" || !blockId)
+      || textOffset !== undefined && (!Number.isSafeInteger(textOffset) || textOffset < 0)) return null;
+    return { ...(blockId ? { blockId } : {}), ...(textOffset != null ? { textOffset } : {}), offsetPt, side, insetPt };
+  } catch { return null; }
+}
+
 function imageDistance(element: HTMLElement, name: string) {
   const value = Number(element.getAttribute(name));
   return Number.isFinite(value) && value > 0 ? value : null;
@@ -538,6 +556,8 @@ function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
     "data-image-width": attrs.widthPt, "data-image-height": attrs.heightPt,
     "data-image-inset": attrs.insetPt, "data-image-offset-y": attrs.offsetYPt, "data-image-free": attrs.freeFloat ? "true" : null, "data-image-beside": attrs.besideQuestionId,
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
+    "data-picture-anchor": attrs.pictureAnchor ? JSON.stringify(attrs.pictureAnchor) : null,
+    "data-student-anchor": attrs.studentAnchor ? JSON.stringify(attrs.studentAnchor) : null,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
 }
 

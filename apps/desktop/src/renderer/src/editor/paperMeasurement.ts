@@ -11,6 +11,7 @@ import { collectPaperFormulas } from "./paperFormulas";
 import { chalkLeeLayoutAssetsLoading, syncChalkLeeMatchingPaginationLayout } from "./pagination";
 import { fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
 import { chooseChalkLeeOptionColumns } from "./extensions/optionNodeViews";
+import { settleMeasuredPictures } from "./imageAnchors";
 
 type PaperEditor = Editor & { contentComponent?: ReturnType<typeof createContentComponent> };
 
@@ -44,7 +45,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       content: initial as unknown as Content,
       onBeforeCreate: ({ editor: next }: { editor: PaperEditor }) => {
         next.contentComponent = editor.contentComponent;
-        trackMeasurementImages(next);
+        trackMeasurementImages(next, "pagination");
       }
     });
   } catch (error) {
@@ -88,6 +89,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       if (scroller) host.style.top = Math.round(scroller.scrollTop / scale - surface.offsetTop) + "px";
       chooseChalkLeeOptionColumns(Array.from(content.querySelectorAll('[data-chalklee-options][data-layout="auto"]')));
       fitChalkLeeWideFormulas(content, scale);
+      settleMeasuredPictures(measure.view);
       syncChalkLeeMatchingPaginationLayout(content, scale, height);
       syncQuestionPaginationLayout(content, scale, height);
       return scale;

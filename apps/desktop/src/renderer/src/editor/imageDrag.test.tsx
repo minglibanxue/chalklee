@@ -3,13 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
-import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
 import { history, undo } from "@tiptap/pm/history";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeInlineImageNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode } from "./extensions/nodes";
 import { useChalkLeeImageDrag } from "./imageDrag";
+import { createImageDropPreview, imageDropPreviewPlugin } from "./imageDropPreview";
 
-const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeInlineImageNode]);
+const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode]);
 let root: Root;
 let events: EventTarget;
 const PointerEventBase = Event;
@@ -40,7 +42,7 @@ function fixture() {
   dom.getBoundingClientRect = () => ({ left: 0, right: 500, top: 0, bottom: 500 }) as DOMRect;
   document.elementFromPoint = () => dom;
   const editor = { isEditable: true, isDestroyed: false, get state() { return state; }, view: {
-    dom, dispatch, focus: vi.fn(), posAtCoords: () => ({ pos: 6, inside: 4 }), coordsAtPos: () => ({ left: 80, top: 80, bottom: 100 })
+    dom, dispatch, focus: vi.fn(), hasFocus: () => false, posAtCoords: () => ({ pos: 6, inside: 4 }), coordsAtPos: () => ({ left: 80, top: 80, bottom: 100 })
   } } as unknown as Editor;
   let drag: ReturnType<typeof useChalkLeeImageDrag>;
   function Harness() { drag = useChalkLeeImageDrag(editor, "figure"); return null; }
@@ -60,11 +62,70 @@ function fixture() {
 }
 
 describe("image pointer dragging", () => {
+  it("restores a text selection when a direct picture preview is cancelled", () => {
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const image = schema.nodes.image.create({ id: "figure", assetId: "diagram" });
+    const doc = schema.nodes.doc.create(null, [image, schema.nodes.paragraph.create(null, schema.text("destination"))]);
+    const selection = TextSelection.create(doc, 6, 3);
+    const state = EditorState.create({ doc, selection, plugins: [history(), imageDropPreviewPlugin] });
+    const view = new EditorView(document.getElementById("paper"), { state });
+    try {
+      const editor = { get state() { return view.state; }, view } as Editor;
+      const source = view.nodeDOM(0) as HTMLElement;
+      const preview = createImageDropPreview(editor, source, source.querySelector("img")!, false);
+      preview.show({ kind: "place", pos: 0, placement: {
+        layout: "wrap-left", textAlign: "left", free: true, insetPt: 0, offsetYPt: 0,
+        anchor: { side: "left", insetPt: 0, offsetPt: 0 }
+      } }, { widthPt: 72 }, 10, 0);
+      expect(view.state.selection.eq(NodeSelection.create(doc, 0))).toBe(true);
+      preview.clear();
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(view.state.doc).toBe(doc);
+      expect(undo(view.state, view.dispatch)).toBe(false);
+    } finally { view.destroy(); }
+  });
+
+  it("keeps one preview while returning to a remounted source and cancels without an edit", () => {
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, schema.text("destination")));
+    const state = EditorState.create({ doc, plugins: [history(), imageDropPreviewPlugin] });
+    const view = new EditorView(document.getElementById("paper"), { state });
+    try {
+      const editor = { get state() { return view.state; }, view } as Editor;
+      const source = document.createElement("figure");
+      const image = document.createElement("img");
+      source.append(image);
+      document.body.append(source);
+      const preview = createImageDropPreview(editor, source, image, false);
+      preview.show({ kind: "place", pos: 0, placement: {
+        layout: "wrap-left", textAlign: "left", free: true, insetPt: 0, offsetYPt: 0,
+        anchor: { side: "left", insetPt: 0, offsetPt: 0 }
+      } }, { widthPt: 72 }, 10);
+      const carried = view.dom.querySelector("img");
+      expect(carried).not.toBeNull();
+      source.remove();
+      const next = document.createElement("figure");
+      next.append(document.createElement("img"));
+      document.body.append(next);
+      preview.mount(next);
+      expect(document.querySelectorAll("figure:not(.is-drag-previewing) img")).toHaveLength(1);
+      expect(view.dom.querySelector("img")).toBe(carried);
+      preview.clear();
+      expect(view.dom.querySelector("img")).toBeNull();
+      expect(next.classList.contains("is-drag-previewing")).toBe(false);
+      expect(view.state.doc).toBe(doc);
+      expect(undo(view.state, view.dispatch)).toBe(false);
+    } finally { view.destroy(); }
+  });
+
   it.each([false, true])("cancels a missed release before the next click (drag started: %s)", started => {
     const f = fixture();
     f.down();
     if (started) {
       f.pointer("pointermove", 1);
+      vi.mocked(requestAnimationFrame).mock.calls.at(-1)![0](16);
       expect(document.querySelector(".chalklee-image-drag-ghost")).not.toBeNull();
       expect(f.editing.classList.contains("is-image-drag-origin")).toBe(true);
     }

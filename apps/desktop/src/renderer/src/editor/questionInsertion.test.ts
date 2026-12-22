@@ -153,6 +153,22 @@ describe("question bank insertion", () => {
     expect(validate(document), JSON.stringify(validate.errors)).toBe(true);
   });
 
+  it("remaps the two positions of a picture when adding the question from the bank", () => {
+    const source = choice("q1", undefined, "img");
+    const figure = (source.content[0] as { content: { attrs: Record<string, unknown> }[] }).content[1];
+    figure.attrs = { id: "q1_img", assetId: "img", layout: "wrap-right", freeFloat: true,
+      pictureAnchor: { blockId: "q1_answerp", offsetPt: 3, side: "right", insetPt: 0 },
+      studentAnchor: { blockId: "q1_options", offsetPt: 5, side: "left", insetPt: 2 } };
+    const prepared = prepareQuestionInsertion([
+      snapshot("甲.chalklee", "q1", source, [{ id: "img", path: "assets/img.png", mediaType: "image/png", sha256: sha("a"), data: bytes(1) }])
+    ], target());
+    const [stem, options, answer] = prepared.nodes[0].content!;
+    const attrs = stem.content![1].attrs!;
+    expect(attrs.pictureAnchor.blockId).toBe(answer.content![0].attrs!.id);
+    expect(attrs.studentAnchor.blockId).toBe(options.attrs!.id);
+    expect(attrs.pictureAnchor.blockId).not.toBe("q1_answerp");
+  });
+
   it("composes a new paper from the basket that saves and reopens with every question and image", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).buffer;
     const paper = createQuestionPaper("组卷 10月23日", [

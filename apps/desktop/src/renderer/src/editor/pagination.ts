@@ -31,7 +31,7 @@ export function chalkLeeLayoutAssetsLoading(content: HTMLElement): Promise<void>
   // still empty. React moves it into the row after the slot tracker runs.
   // Read the images (and their load events) from their final owners.
   const empty = content.querySelectorAll<HTMLElement>(
-    ".chalklee-auto-image-cell:empty, .chalklee-image-pair-row:not([data-suspended='true']) .chalklee-image-pair-slot:empty"
+    ".chalklee-image-lift:empty, .chalklee-auto-image-cell:empty, .chalklee-image-pair-row:not([data-suspended='true']) .chalklee-image-pair-slot:empty"
   );
   if (empty.length) return waitForImageRows(content, empty);
   return loadingMedia(content);

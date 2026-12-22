@@ -28,6 +28,32 @@ describe("image display URLs", () => {
     } finally { images.clear(); }
   });
 
+  it("reuses a measured picture through an overlapping range and releases it after the last reference", async () => {
+    const images = createChalkLeeImageDisplayUrls(() => ({ data: Uint8Array.of(1), mediaType: "image/png" }));
+    const schema = new Schema({ nodes: { doc: { content: "text*" }, text: {} } });
+    const doc = schema.nodes.doc.create(null, schema.text("abc"));
+    let close!: () => void;
+    const view = { state: { doc }, on: (_: string, destroy: () => void) => { close = destroy; } } as unknown as Editor;
+    trackMeasurementImages(view, "pagination");
+    const mount = () => images.measureAsset(view, "figure", () => 1)!;
+    try {
+      const first = mount(), second = mount();
+      first.release();
+      first.release();
+      expect((await fetch(second.url)).ok).toBe(true);
+      second.release();
+      const next = mount();
+      expect(next.url).toBe(first.url);
+      expect((await fetch(next.url)).ok).toBe(true);
+      next.release();
+      await Promise.resolve();
+      await expect(fetch(next.url)).rejects.toThrow();
+      const last = mount();
+      close();
+      await expect(fetch(last.url)).rejects.toThrow();
+    } finally { close(); }
+  });
+
   it("shares the original image bytes and releases the URL with the editor", async () => {
     const images = createChalkLeeImageDisplayUrls();
     const source = "data:image/png;base64,AQID";

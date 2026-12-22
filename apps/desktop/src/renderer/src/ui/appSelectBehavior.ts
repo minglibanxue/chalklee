@@ -21,7 +21,7 @@ export interface AppSelectOption {
   /** Shown on hover as a small × at the row's end, which calls `onRemoveOption`; also its tooltip, e.g. "从列表中移除". */
   removeLabel?: string;
   /** Chosen, the row becomes a field to write a name in; Enter chooses the option's value with what was written after it. */
-  input?: { placeholder?: string; maxLength?: number };
+  input?: { placeholder?: string; maxLength?: number; accept?(text: string): boolean };
   /** The label's own style, so that a font is listed in its face. */
   style?: import("react").CSSProperties;
 }

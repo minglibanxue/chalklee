@@ -205,6 +205,16 @@ export type ChalkLeeInlineImageNode = {
   marks?: ChalkLeeMark[];
 };
 
+/** A position on the paper. A missing blockId measures from the owning question or body image.
+ * textOffset counts positions in the paragraph, so a rewrapped line follows its text. */
+export type ChalkLeePictureAnchor = {
+  blockId?: ChalkLeeId;
+  textOffset?: number;
+  offsetPt: number;
+  side: "left" | "right" | "center";
+  insetPt: number;
+};
+
 export type ChalkLeeImageAttrs = {
   id: ChalkLeeId;
   assetId: ChalkLeeId;
@@ -228,6 +238,10 @@ export type ChalkLeeImageAttrs = {
    * question's top, `offsetYPt` below it, and still belongs to its own region. Once another block comes between, the
    * picture is placed in its own region again. */
   besideQuestionId?: ChalkLeeId;
+  /** A reference on any page. It never changes which question contains this picture. */
+  pictureAnchor?: ChalkLeePictureAnchor;
+  /** A separate placement chosen while the usual anchor is hidden. */
+  studentAnchor?: ChalkLeePictureAnchor;
   /** Presentation only: images remain children of their own questions. */
   imagePairId?: ChalkLeeId;
   /** Shown, printed and exported instead of the original, which `assetId` keeps. */

@@ -45,10 +45,10 @@ describe("ChalkLee pagination", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it("measures automatic rows after pictures move out of their separate blocks", async () => {
+  it.each(["chalklee-auto-image-cell", "chalklee-image-lift"])("measures %s after pictures move out of their separate blocks", async cell => {
     const { document, window } = parseHTML(`<main>
       <img><img>
-      <div class="chalklee-auto-image-row"><div class="chalklee-auto-image-cell"></div><div class="chalklee-auto-image-cell"></div></div>
+      <div><div class="${cell}"></div><div class="${cell}"></div></div>
     </main>`);
     const content = document.querySelector("main")!;
     content.getClientRects = () => [] as unknown as DOMRectList;
@@ -62,7 +62,7 @@ describe("ChalkLee pagination", () => {
       const loading = chalkLeeLayoutAssetsLoading(content);
       expect(loading).not.toBeNull();
       const done = loading!.then(ready);
-      const cells = content.querySelectorAll(".chalklee-auto-image-cell");
+      const cells = content.querySelectorAll("." + cell);
       cells[0].append(images[0]);
       frames.shift()!(0);
       await Promise.resolve();

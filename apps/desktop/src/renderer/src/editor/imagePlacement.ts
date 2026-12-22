@@ -1,3 +1,4 @@
+import type { ChalkLeePictureAnchor } from "@chalklee/format";
 import type { CSSProperties } from "react";
 import type { ChalkLeeImageAlign, ChalkLeeImageLayout } from "./imageLayout";
 
@@ -8,6 +9,14 @@ export type ImagePlacement = {
   offsetYPt: number;
   /** Wrapped beside whatever is there, past its own region if need be: see `freeFloat`. */
   free?: boolean;
+  anchor?: ChalkLeePictureAnchor;
+  student?: boolean;
+  /** The preview's visual insertion point, independent of where the picture is stored. */
+  slot?: number;
+  /** Preview order when several floats start at the same position. */
+  slotOrder?: number;
+  /** Unscaled drop coordinate while the sheets reflow. Never stored in the document. */
+  paperTop?: number;
   /** Free, and drawn from the top of the question before its own: see `besideQuestionId`. */
   besideQuestionId?: string;
 };
@@ -23,14 +32,12 @@ export const chalkLeeFreeFloat = (attrs: Dimensions) => Boolean(attrs.freeFloat 
 /**
  * The holder of a picture free to reach past its region. Its distance down is an empty float before the picture, as
  * wide as nothing: a margin on the picture would also narrow the options and frames above it, as their boxes keep clear
- * of a float's whole margin. `data-image-free` names the side the holder floats on, `data-image-holder` the picture, for
- * the limit the paper sets on it (see chalkLeeImageFlowPlugin). Always every key, as the renderer only sets attributes.
+ * of a float's whole margin. `data-image-free` names the side the holder floats on.
  */
 export function chalkLeeImageHolderAttributes(attrs: Dimensions): Record<string, string> {
   const free = chalkLeeFreeFloat(attrs), side = attrs.layout === "wrap-left" ? "left" : "right";
   return {
     "data-image-free": free ? side : "false",
-    "data-image-holder": free && attrs.offsetYPt ? String(attrs.id ?? "") : "",
     style: free && attrs.offsetYPt ? `--chalklee-image-drop: ${imageDrop(attrs)}` : ""
   };
 }

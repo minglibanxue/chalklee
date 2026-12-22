@@ -31,12 +31,18 @@ export function chalkLeePickableQuestionIds(doc: ProseMirrorNode): Set<string> {
   return ids;
 }
 
-/** The whole question or group a point on the paper belongs to, not the subquestion inside a group. */
-export function chalkLeeOutermostQuestionId(target: Element, content: Element): string | null {
+/** Pictures may be in another question's text or in a shared row. Resolve their original
+ * location before deciding whether to take the subquestion or its whole group. A picture
+ * in the body has no question, even when placed beside one. */
+export function chalkLeeQuestionAt(target: Element, content: Element, whole = false): string | null {
+  const slot = target.closest<HTMLElement>("[data-chalklee-image-slot]");
+  if (slot?.dataset.pictureOwner) return slot.dataset.pictureOwner;
+  const source = slot ? content.querySelector(`[data-image-source="${CSS.escape(slot.dataset.chalkleeImageSlot!)}"]`) : target;
   let found: string | null = null;
-  for (let element = target.closest<HTMLElement>(".chalklee-question-object[data-node-id]"); element && content.contains(element);
+  for (let element = source?.closest<HTMLElement>(".chalklee-question-object[data-node-id]"); element && content.contains(element);
     element = element.parentElement?.closest<HTMLElement>(".chalklee-question-object[data-node-id]") ?? null) {
     found = element.dataset.nodeId ?? found;
+    if (!whole) break;
   }
   return found;
 }
@@ -46,7 +52,7 @@ export function chalkLeePickClickQuestion(event: MouseEvent, content: Element, d
   if (event.button !== 0 || !isPickModifier(event) || event.altKey) return null;
   const target = event.target instanceof Element ? event.target : null;
   if (!target || !content.contains(target) || target.closest(".chalklee-question-object-head, button, input, textarea, select")) return null;
-  const id = chalkLeeOutermostQuestionId(target, content);
+  const id = chalkLeeQuestionAt(target, content, true);
   return id && chalkLeePickableQuestionIds(doc).has(id) ? id : null;
 }
 

@@ -1,10 +1,11 @@
 import { MIN_ISOLATED_PAPER_BLOCKS } from "./questionStripes";
 import type { Content, Editor, EditorEvents, JSONContent } from "@tiptap/core";
 import { Fragment, Schema, type Node } from "@tiptap/pm/model";
-import { EditorState, NodeSelection, type Plugin } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
 import { removedPaperQuestions } from "./questionNumberStep";
 import { paperBlockOffset } from "./paperRange";
+import { pictureVisibility, picturePagePosition } from "./imageTargets";
 import { trackMeasurementImages } from "./imageDisplayUrls";
 
 // The editor, its plugins and all transactions always see the original document.
@@ -53,6 +54,11 @@ function rootOf(view: EditorView) {
 }
 
 export type PaperViewport = {
+  /** A free picture may be dragged across windows without keeping the intervening pages mounted. */
+  draggedPicture?: { id: string; student: boolean; doc: Node; from: number; offscreenAt: number; mount(image: HTMLImageElement): void };
+  alignPreview?: () => void;
+  /** Show the selected picture as soon as its page is known after changing versions. */
+  followedPicture?: { position(): number; ready: boolean };
   readonly pages: { first: number; last: number } | undefined;
   subscribePages(listener: () => void): () => void;
   showPages(first: number, last: number): void;
@@ -61,7 +67,7 @@ export type PaperViewport = {
   readonly start: number;
   readonly end: number;
   bounds(doc: Node): [number, number];
-  show(from: number, to: number, spansNextPage?: boolean): void;
+  show(from: number, to: number, spansNextPage?: boolean, drag?: { decorations?: Transaction; beforeSelection(): void }): void;
   expand(): void;
   reveal?: (position: number, queue?: boolean) => boolean;
   present?: (page?: number, ready?: () => void) => void;
@@ -70,7 +76,15 @@ export type PaperViewport = {
 };
 
 const windows = new WeakMap<Editor | EditorView, PaperViewport>();
-export function paperViewport(editor: Editor) { return windows.get(editor); }
+export function paperViewport(editor: Editor | EditorView) { return windows.get(editor); }
+
+function selectedPagePosition(view: EditorView) {
+  const { doc, selection } = view.state;
+  if (!(selection instanceof NodeSelection)) return selection.head;
+  return selection.node.attrs.pictureAnchor
+    ? picturePagePosition(doc, selection.from, pictureVisibility(view.dom.closest(".chalklee-paper")))
+    : selection.from;
+}
 
 // Undo can restore a caret or a selected question behind a virtual boundary.
 // Let locateSelection mount that page before ProseMirror needs its DOM.
@@ -78,23 +92,31 @@ export function deferPaperSelectionScroll(view: EditorView) {
   const viewport = windows.get(view);
   if (!viewport) return false;
   const selection = view.state.selection;
+  if (selection instanceof NodeSelection && selection.node.attrs.pictureAnchor) {
+    const target = selectedPagePosition(view);
+    return target < viewport.start || target >= viewport.end;
+  }
   return selection instanceof NodeSelection
     ? selection.from < viewport.start || selection.to > viewport.end
     : selection.head < viewport.start || selection.head > viewport.end;
 }
 
-/** A hundred image questions or several thousand formulas can cost more
- * to mount than a book of short paragraphs. Count the actual paper nodes,
- * including inline pictures, without decoding any assets. */
-export function needsPaperViewport(doc: JSONContent) {
+/** Formula-heavy questions with diagrams can cost as much to lay out as a
+ * book of short paragraphs. Count the nodes without decoding any assets. */
+export function needsPaperViewport(doc: JSONContent, picturesOnly = false) {
   const blocks = doc.content ?? [];
-  if (blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
-  if (blocks.length < 96) return false;
-  let images = 0, formulas = 0;
+  if (!picturesOnly && blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
+  if (blocks.length < 32) return false;
+  let images = 0, positioned = 0, formulas = 0;
   const dense = (node: JSONContent): boolean => {
-    if (node.type === "imageInline" || node.type === "image") return ++images >= 96;
-    if (node.type === "mathInline" || node.type === "blockMath") return ++formulas >= 2048;
-    return node.content?.some(dense) ?? false;
+    if (node.type === "imageInline" || node.type === "image") {
+      // Each floating picture also participates in measuring the neighbouring lines.
+      if (blocks.length >= 64 && node.attrs?.pictureAnchor && ++positioned >= 64) return true;
+      if (++images >= 96 && blocks.length >= 96) return true;
+    } else if (node.type === "mathInline" || node.type === "blockMath") {
+      if (++formulas >= 2048 && !picturesOnly && blocks.length >= 96) return true;
+    } else return node.content?.some(dense) ?? false;
+    return images >= 32 && formulas >= 512;
   };
   return blocks.some(dense);
 }
@@ -133,6 +155,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   let from = 0, to = 32, start = 0, end = 0, changed = true;
   let spansNextPage = false, tail: Node | null = null;
   let overlap: [number, number] | undefined;
+  let beforeSelection: (() => void) | undefined;
   const beforeTransaction = ({ transaction, nextState }: EditorEvents["beforeTransaction"]) => {
     if (!spansNextPage || nextState.doc === transaction.before) return;
     spansNextPage = false;
@@ -171,6 +194,11 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       if (overlap) render(...overlap);
       render(from, to);
     } finally { this.node = doc; this.innerDeco = source; changed = false; }
+    // Selection synchronization reads layout. A drag that hits the newly
+    // mounted text in this frame needs the final question wrappers already.
+    const finish = beforeSelection;
+    beforeSelection = undefined;
+    finish?.();
   };
   // Re-parsing at an edge (paste, mobile input, or a browser-joined line)
   // must never interpret a boundary as deleted document content.
@@ -209,7 +237,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       const [left, right] = indices(doc);
       return [paperBlockOffset(doc, left), paperBlockOffset(doc, right)];
     },
-    show(left, right, overflow = false) {
+    show(left, right, overflow = false, drag) {
       if (view.composing || view.isDestroyed) return;
       spansNextPage = overflow;
       if (from === left && to === right) return;
@@ -221,8 +249,11 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
       from = left;
       to = right;
       changed = true;
-      try { view.updateState(view.state); }
-      finally { overlap = undefined; }
+      beforeSelection = drag?.beforeSelection;
+      try {
+        if (drag?.decorations) view.dispatch(drag.decorations);
+        else view.updateState(view.state);
+      } finally { overlap = undefined; beforeSelection = undefined; }
     },
     expand() {
       if (!windows.delete(editor)) return;
@@ -243,8 +274,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
   windows.set(editor, viewport);
   windows.set(view, viewport);
   const locateSelection = () => {
-    const selection = view.state.selection;
-    if (deferPaperSelectionScroll(view)) viewport.reveal?.(selection instanceof NodeSelection ? selection.from : selection.head);
+    if (!viewport.draggedPicture && deferPaperSelectionScroll(view)) viewport.reveal?.(selectedPagePosition(view));
   };
   const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
     if (view.isDestroyed) return;

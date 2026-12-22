@@ -5,8 +5,9 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { printedCitation, questionCitation } from "../../../shared/document/citation";
 import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, printedDifficulty } from "../../../shared/document/printedDifficulty";
 import { blockDecorationSet } from "./blockDecorations";
+import { changesOnlyPictures } from "./blockContent";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
-import { chalkLeeInlineProseEdit } from "./paragraphEdits";
+import { chalkLeeInlineProseEdit, placedPictureLine } from "./paragraphEdits";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const isQuestion = (node: ProseMirrorNode) => node.type.name === "question" || node.type.name === "questionGroup";
@@ -102,10 +103,10 @@ export const ChalkLeeQuestionCitationExtension = Extension.create({
       state: {
         init: (_config, state) => chalkLeeCitationDecorations(state.doc),
         apply: (transaction, current) => {
-          if (!transaction.docChanged || onlyQuestionNumbersChanged(transaction)) return current;
+          if (changesOnlyPictures(transaction) || onlyQuestionNumbersChanged(transaction)) return current;
           // Inserting prose at the start of a stem leaves its prefix widgets
           // on the left. Neither the owner nor the first block type changes.
-          return chalkLeeInlineProseEdit(transaction)
+          return chalkLeeInlineProseEdit(transaction) || placedPictureLine(transaction)?.index()
             ? current.map(transaction.mapping, transaction.doc)
             : chalkLeeCitationDecorations(transaction.doc);
         }

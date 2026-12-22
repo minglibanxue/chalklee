@@ -21,6 +21,16 @@
 .chalklee-question-object-head > [data-under-image-tools] { visibility: hidden; }
 .chalklee-paper:not(:focus-within) .chalklee-question-object-head > [data-under-image-tools] { visibility: visible; }
 
+/* A picture outside its question shares the question's frame, without resize handles. */
+@media screen {
+  .chalklee-editor-scroll .chalklee-image-node.is-linked-picture:not(.is-drag-source, .is-drag-previewing) .chalklee-image-surface {
+    z-index: 3;
+    border-radius: 3px;
+    outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .58);
+    outline-offset: 1px;
+    box-shadow: 0 0 0 3px rgb(var(--cm-theme-accent-rgb) / .08);
+  }
+}
 .chalklee-image-node.selected .chalklee-image-surface {
   border-radius: 3px;
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .55);
@@ -33,7 +43,8 @@
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--cm-ui-danger-solid) 10%, transparent);
 }
 
-.chalklee-paper:not(:focus-within) .chalklee-image-tools,
+/* Keep the toolbar mounted while focus moves from the trigger to the width field. */
+.chalklee-paper:not(:focus-within) .chalklee-image-tools:not(:has(.app-select[data-open="true"])),
 .chalklee-paper:not(:focus-within) .chalklee-image-resize-controls {
   display: none;
 }
@@ -200,6 +211,18 @@
 .chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg { color: currentColor; }
 /* Buttons that belong together, such as the alignments, stay on one row when the toolbar needs two. */
 .chalklee-image-tools-group { display: flex; flex: none; align-items: center; gap: inherit; }
+.chalklee-image-tools-group > button.chalklee-image-owner {
+  padding: 0 6px;
+  color: var(--cm-theme-accent-ink);
+  font-weight: 500;
+}
+.chalklee-image-tools-group > button.chalklee-image-owner > span {
+  max-width: 8em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+}
 /* Only there after a picture is aligned: in the accent colour, it is noticed beside the button just clicked. */
 .chalklee-image-tools .chalklee-image-align-all { padding: 0 6px; color: var(--cm-theme-accent-ink); font-weight: 500; }
 

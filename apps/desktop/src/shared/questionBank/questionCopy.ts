@@ -1,3 +1,4 @@
+import { remapPictureAnchors } from "../document/pictureAnchor";
 import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
 import { chalkLeeKindAttrsIn } from "../document/blockKinds";
 import { knowledgeKindOf, type KnowledgeSnapshot } from "./knowledge";
@@ -73,6 +74,7 @@ function blockCopier(
             if (ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
             else delete attrs.sourceBlankId;
           }
+          remapPictureAnchors(attrs, ids);
           if (typeof attrs.besideQuestionId === "string") {
             // Beside the question before its own, a picture stays so only if that question was copied with it.
             if (ids.has(attrs.besideQuestionId)) attrs.besideQuestionId = ids.get(attrs.besideQuestionId);

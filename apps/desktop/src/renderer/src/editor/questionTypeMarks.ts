@@ -1,4 +1,5 @@
 import { Extension } from "@tiptap/core";
+import { changesOnlyPictures } from "./blockContent";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
@@ -184,7 +185,7 @@ export const chalkLeeQuestionTypePlugin = () => new Plugin<QuestionTypeState>({
     apply: (transaction, value) => {
       const course = transaction.getMeta(questionTypesKey) as string | null | undefined;
       if (course !== undefined && course !== value.course) return { course, ...questionTypeMarks(transaction.doc, course) };
-      if (!transaction.docChanged || !value.numbered && onlyQuestionNumbersChanged(transaction)) return value;
+      if (changesOnlyPictures(transaction) || !value.numbered && onlyQuestionNumbersChanged(transaction)) return value;
       // Typing in a book would otherwise read all of its questions again on each key.
       if (chalkLeeQuestionBodyEdit(transaction, (before, after) => sameSection(before, after, value.course)) && !choiceCountsChanged(transaction)) {
         return { ...value, decorations: value.decorations.map(transaction.mapping, transaction.doc) };

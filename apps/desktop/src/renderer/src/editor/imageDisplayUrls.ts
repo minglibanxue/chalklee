@@ -13,14 +13,18 @@ type ReadImageAsset = (id: string) => ChalkLeeImageAsset | undefined;
 
 // Measurement views share the paper's React tree. Keep their short-lived
 // object URLs separate from images used by the editor, printing and redraws.
-const measuring = new WeakMap<Editor, Set<string>>();
+type MeasuredImage = { url: string; users: number };
+const measuring = new WeakMap<Editor, { urls: Set<string>; shared?: Map<string, MeasuredImage> }>();
 
-export function trackMeasurementImages(editor: Editor) {
+export function trackMeasurementImages(editor: Editor, mode: "viewport" | "pagination" = "viewport") {
   const urls = new Set<string>();
-  measuring.set(editor, urls);
+  const shared = mode === "pagination" ? new Map<string, MeasuredImage>() : undefined;
+  measuring.set(editor, { urls, shared });
   editor.on("destroy", () => {
     for (const url of urls) URL.revokeObjectURL(url);
+    shared?.clear();
     urls.clear();
+    measuring.delete(editor);
   });
 }
 
@@ -43,11 +47,18 @@ export function base64(data: Uint8Array) {
 export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
   const urls = new Map<string, string>();
   const assets = new Map<string, string>();
+  // Keep only the intrinsic proportions when a measurement view releases its URL.
+  // A remounted, width-only image can reserve its height before the first paint.
+  const ratios = new Map<string, string>();
   function open(id: string) {
     const asset = readAsset?.(id);
     return asset && URL.createObjectURL(new Blob([asset.data as BlobPart], { type: asset.mediaType }));
   }
   return {
+    rememberRatio(id: string, image: HTMLImageElement) {
+      if (image.naturalWidth && image.naturalHeight) ratios.set(id, `auto ${image.naturalWidth} / ${image.naturalHeight}`);
+    },
+    ratio(id: string) { return ratios.get(id); },
     measureAsset(editor: Editor, id: string, position: () => number | undefined) {
       const pending = measuring.get(editor);
       if (!pending || assets.has(id)) return;
@@ -56,10 +67,32 @@ export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
       if (pos == null || pos < 0 || pos >= editor.state.doc.content.size) return;
       const at = editor.state.doc.resolve(pos);
       for (let depth = at.depth; depth > 0; depth--) if (at.node(depth).type.name === "table") return;
-      const url = open(id);
-      if (!url) return;
-      pending.add(url);
-      return { url, release() { if (pending.delete(url)) URL.revokeObjectURL(url); } };
+      const { urls, shared } = pending;
+      let image = shared?.get(id);
+      if (!image) {
+        const url = open(id);
+        if (!url) return;
+        urls.add(url);
+        image = { url, users: 0 };
+        shared?.set(id, image);
+      }
+      const entry = image;
+      entry.users++;
+      let held = true;
+      const revoke = () => {
+        if (entry.users || !urls.delete(entry.url)) return;
+        shared?.delete(id);
+        URL.revokeObjectURL(entry.url);
+      };
+      return { url: entry.url, release() {
+        if (!held) return;
+        held = false;
+        if (--entry.users) return;
+        // React detaches the old range before attaching the next. Let an
+        // overlapping range take over the decoded image in that same commit.
+        if (shared) queueMicrotask(revoke);
+        else revoke();
+      } };
     },
     getAsset(id: string) {
       const cached = assets.get(id);
@@ -82,6 +115,7 @@ export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
       for (const url of urls.values()) URL.revokeObjectURL(url);
       assets.clear();
       urls.clear();
+      ratios.clear();
     }
   };
 }

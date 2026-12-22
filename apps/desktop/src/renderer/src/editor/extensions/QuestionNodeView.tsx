@@ -7,8 +7,11 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListRestart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { goToQuestionPicture, useQuestionPictures } from "../questionPictures";
+import { ChalkLeeImageDisplayContext } from "../imageDisplayUrls";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
 import { observeActiveQuestion, chalkLeeQuestionRegionTransaction, findChalkLeeQuestionContext, indexedRootQuestion, selectedChalkLeeQuestionContext, type ChalkLeeQuestionContext } from "../editorContext";
 import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
@@ -22,7 +25,7 @@ import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { isFinger } from "../press";
 import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLabelWidthStyle } from "../ChalkLeeFrameLabel";
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
@@ -49,6 +52,24 @@ import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 
 const CLEAR_NUMBERS_KEY = () => window.chalkLee?.platform === "darwin" ? "⌘9" : "Ctrl+9";
+
+function QuestionPictures({ editor, question, images }: { editor: Editor; question: ProseMirrorNode; images: readonly string[] }) {
+  const display = useContext(ChalkLeeImageDisplayContext);
+  const go = (id: string) => goToQuestionPicture(editor, question.attrs.id, id);
+  const label = "查看题框外的图片";
+  if (images.length === 1) return <button type="button" className="text chalklee-question-pictures" title={label} aria-label={label}
+    onMouseDown={event => event.preventDefault()} onClick={event => { event.stopPropagation(); go(images[0]); }}>
+    <ImageIcon size={15} strokeWidth={1.9} aria-hidden="true" />题图
+  </button>;
+  return <AppSelect className="chalklee-question-pictures" value="" label={label} title={label} menuWidth={140}
+    triggerIcon={<><ImageIcon size={15} strokeWidth={1.9} aria-hidden="true" />{images.length} 张题图<ChevronDown size={12} aria-hidden="true" /></>}
+    options={images.map((value, i) => ({ value, label: `第 ${i + 1} 张图`, action: true }))}
+    renderOptionIcon={({ value }) => {
+      const image = question.firstChild?.content.content.find(node => node.attrs.id === value);
+      const url = image?.attrs.redraw?.svg ? chalkLeeGraphicPicture(image.attrs.redraw.svg) : image && display?.getAsset(image.attrs.assetId);
+      return url ? <img src={url} alt="" draggable={false} /> : <ImageIcon size={15} />;
+    }} onChange={go} />;
+}
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -197,6 +218,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [actionsOpen, setActionsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const outsideImages = useQuestionPictures(node.attrs.id, editing);
   const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
   const barShown = editing || selected || actionsOpen || addOpen || replaceTarget;
@@ -321,12 +343,16 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", sync);
     paper.addEventListener("chalklee:viewport-change", sync);
+    // A picture can move a question to a different sheet after its
+    // transaction. Recheck the header under the bar once the gaps settle.
+    paper.addEventListener("chalklee:pagination-change", sync);
     editor.on("transaction", sync);
     return () => {
       if (barSyncRef.current === sync) barSyncRef.current = null;
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", sync);
       paper.removeEventListener("chalklee:viewport-change", sync);
+      paper.removeEventListener("chalklee:pagination-change", sync);
       editor.off("transaction", sync);
       hole.clear();
       bar.style.removeProperty("--chalklee-question-bar-sticky");
@@ -356,7 +382,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   }, [editor, editing]);
   // The header gives the bar its place only while the bar shows.
   const barStepsAside = typing && !actionsOpen && !addOpen;
-  useLayoutEffect(() => { barSyncRef.current?.(); }, [barStepsAside]);
+  useLayoutEffect(() => { barSyncRef.current?.(); }, [barStepsAside, outsideImages.length]);
   useEffect(() => {
     if (!actionsOpen && !addOpen) return;
     const dismiss = (event: PointerEvent) => {
@@ -617,6 +643,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => originals!.toggle(original), true)}
           ><ImageIcon size={15} strokeWidth={1.9} /></button> : null}
+          {outsideImages.length ? <QuestionPictures editor={editor} question={node} images={outsideImages} /> : null}
           {editor.isEditable ? <>
             {leadingTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
             <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
@@ -1219,49 +1246,4 @@ function chalkLeeNearbyPageGaps(paper: HTMLElement, y: number): Array<{ top: num
     if (nextTop > prevBottom) gaps.push({ top: prevBottom, bottom: nextTop });
   }
   return gaps;
-}
-
-/** The bar each header and footer layer is making way for. */
-const runningHoleOwners = new WeakMap<HTMLElement, HTMLElement>();
-
-/**
- * The header and footer lie over the paper, so the bar of a question at the top of a page would be under the header:
- * crossed by its words, and every click on it taken for a click on the header. While the bar shows over them, they
- * leave out its place, which is then the bar's to draw and click; the rest of the header is clicked as before.
- */
-function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
-  let layer: HTMLElement | null = null, applied = "";
-  const clear = () => {
-    if (layer && runningHoleOwners.get(layer) === bar) {
-      layer.style.removeProperty("clip-path");
-      runningHoleOwners.delete(layer);
-    }
-    layer = null;
-    applied = "";
-  };
-  const sync = (zoom: number) => {
-    const running = [...paper.children].find((child): child is HTMLElement =>
-      child instanceof HTMLElement && child.classList.contains("chalklee-paper-running"));
-    const barRect = bar.getBoundingClientRect();
-    // Stepped aside while the teacher types, it shows nothing to make way for.
-    const shown = barRect.height > 0 && getComputedStyle(bar).pointerEvents !== "none";
-    const under = running && shown ? [...running.children].some(child => {
-      const rect = child.getBoundingClientRect();
-      return rect.bottom > barRect.top && rect.top < barRect.bottom && rect.right > barRect.left && rect.left < barRect.right;
-    }) : false;
-    if (!running || !under) { clear(); return; }
-    if (running !== layer) clear();
-    const box = running.getBoundingClientRect();
-    const at = (value: number, origin: number) => `${Math.round(((value - origin) / zoom) * 2) / 2}px`;
-    const edge = 2;
-    const left = at(barRect.left - edge, box.left), right = at(barRect.right + edge, box.left);
-    const top = at(barRect.top - edge, box.top), bottom = at(barRect.bottom + edge, box.top);
-    const value = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})`;
-    if (value === applied && runningHoleOwners.get(running) === bar) return;
-    running.style.clipPath = value;
-    runningHoleOwners.set(running, bar);
-    layer = running;
-    applied = value;
-  };
-  return { sync, clear };
 }

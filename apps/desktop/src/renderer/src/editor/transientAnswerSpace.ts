@@ -6,6 +6,8 @@ import type { EditorView } from "@tiptap/pm/view";
 import { answerSpaceStyleOfCount, autoAnswerSpaceStyle, type AnswerSpaceStyle } from "../../../shared/document/answerSpace";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { paperRangeOrigin } from "./paperRange";
+import { changesOnlyPictures } from "./blockContent";
+import { placedPictureLine } from "./paragraphEdits";
 
 /**
  * Room the paper gives worked questions while it prints no solutions under them, as the student's paper does: blank
@@ -201,7 +203,7 @@ function questionOfStem(doc: ProseMirrorNode, stemPos: number) {
  */
 function settleTeacherEdits(transactions: readonly Transaction[], _old: EditorState, state: EditorState): Transaction | null {
   const isEdit = (transaction: Transaction) => transaction.docChanged && !transaction.getMeta(CHALKLEE_TRANSIENT_ROOMS_META);
-  if (!transactions.some(isEdit)) return null;
+  if (!transactions.some(isEdit) || transactions.every(tr => changesOnlyPictures(tr) || placedPictureLine(tr)?.depth)) return null;
   const rooms = transientRoomsKey.getState(state)?.rooms ?? null;
   const taken = new Set<string>();
   // Where the edits changed the paper, as places in the paper now.

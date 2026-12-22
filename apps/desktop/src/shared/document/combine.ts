@@ -1,3 +1,4 @@
+import { remapPictureAnchors } from "./pictureAnchor";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
 import { questionCitation } from "./citation";
@@ -178,6 +179,7 @@ function claimIds(blocks: readonly Node[], used: Set<string>, usedPairs: Set<str
     if (!attrs) return;
     if (typeof attrs.id === "string" && ids.has(attrs.id)) attrs.id = ids.get(attrs.id);
     if (typeof attrs.sourceBlankId === "string" && ids.has(attrs.sourceBlankId)) attrs.sourceBlankId = ids.get(attrs.sourceBlankId);
+    remapPictureAnchors(attrs, ids, true);
     if (typeof attrs.besideQuestionId === "string" && ids.has(attrs.besideQuestionId)) attrs.besideQuestionId = ids.get(attrs.besideQuestionId);
     if (typeof attrs.imagePairId === "string") {
       const pair = attrs.imagePairId;

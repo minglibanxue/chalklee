@@ -1,9 +1,11 @@
 import { Extension } from "@tiptap/core";
 import { removedPaperQuestions } from "./questionNumberStep";
+import { changesOnlyPictures } from "./blockContent";
+import { reuseQuestionNumbers } from "./questionNames";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { paperRangeOrigin } from "./paperRange";
-import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
+import { chalkLeeQuestionBodyEdit, placedPictureLine } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
@@ -221,6 +223,16 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
         init: (_config, state) => chalkLeeAutoNumberDecorations(state.doc),
         apply: (transaction, decorations) => {
           if (!transaction.docChanged) return decorations;
+          if (changesOnlyPictures(transaction)) {
+            // Both the displayed labels and the marks for offscreen ranges
+            // still refer to exactly the same questions and positions.
+            reuseQuestionNumbers(transaction.before, transaction.doc);
+            const marks = paperNumbers.get(transaction.before);
+            if (marks) paperNumbers.set(transaction.doc, marks);
+            return decorations;
+          }
+          // Removing a picture's paragraph shifts mark positions, but no question changes its number.
+          if (placedPictureLine(transaction)) reuseQuestionNumbers(transaction.before, transaction.doc);
           if (chalkLeeQuestionBodyEdit(transaction)) return decorations.map(transaction.mapping, transaction.doc);
           if (paperRangeOrigin(transaction.doc)) return chalkLeeAutoNumberDecorations(transaction.doc);
           return mapFixedPaperSpacing(transaction, decorations) ?? chalkLeeAutoNumberDecorations(transaction.doc);

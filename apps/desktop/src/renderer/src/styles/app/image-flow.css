@@ -58,22 +58,76 @@
 :is(.node-image, .chalklee-image-lift):is([data-image-free="left"], [data-image-free="right"])::before { content: ""; display: block; width: 0; height: var(--chalklee-image-drop, 0pt); }
 :is(.node-image, .chalklee-image-lift)[data-image-free="left"]::before { float: left; }
 :is(.node-image, .chalklee-image-lift)[data-image-free="right"]::before { float: right; }
-/* Drawn beside the question before its own (besideQuestionId), the picture is held there instead. */
+/* The original and the carried picture each exclude text in just one place. */
+.chalklee-image-lift:has(> .is-drag-previewing)::before,
 .node-image:has(> [data-image-source])::before { content: none; }
 [data-chalklee-image][data-image-free][data-image-layout="wrap-left"]:not(#_#_) { margin-right: max(12pt, var(--chalklee-number-slot, 18pt)) !important; }
-/* The parts beside it are positioned and come later, so they would be drawn over it and take its clicks. */
-[data-chalklee-image][data-image-free] { z-index: 1; }
+/* The slot spans the text area. The same rules position the preview, the portal and its print copy. */
+[data-picture-fallback] { display: flow-root; }
+[data-picture-side] > [data-chalklee-image]:not(#_#_#_) {
+  max-width: 100% !important;
+  margin-block: 0 !important;
+  --picture-inset: min(var(--chalklee-picture-inset), max(0px, 100% - var(--picture-width, 0px)));
+}
+[data-picture-side="left"] > [data-chalklee-image]:not(#_#_#_) {
+  float: left;
+  clear: left;
+  margin-inline: var(--picture-inset) calc(var(--chalklee-number-slot, 18pt) + 4pt) !important;
+}
+[data-picture-side="right"] > [data-chalklee-image]:not(#_#_#_) {
+  float: right;
+  clear: right;
+  margin-inline: 12pt var(--picture-inset) !important;
+}
+[data-picture-side="center"] > [data-chalklee-image]:not(#_#_#_) {
+  float: right;
+  width: 100% !important;
+  margin-inline: 0 !important;
+  & > .chalklee-image-surface { margin-inline: auto !important; }
+}
+/* Two floats at one line share the same origin. A separate spacer
+   would start at the preceding float's top and add its offset a second time. */
+:is([data-picture-together], [data-picture-side="left"]:has(+ [data-picture-side="right"]),
+    [data-picture-side="right"]:has(+ [data-picture-side="left"]),
+    [data-picture-side="right"] + [data-picture-side="left"],
+    [data-picture-side="left"] + [data-picture-side="right"]) {
+  &::before { content: none; }
+  & > [data-chalklee-image]:not(#_#_#_) {
+    margin-block-start: var(--chalklee-image-drop, 0px) !important;
+    shape-outside: inset(var(--chalklee-image-drop, 0px) 0 0) margin-box;
+  }
+}
+/* The first float already occupies its own width and text gutter. */
+[data-picture-together="following"] > [data-chalklee-image]:not(#_#_#_) { clear: none; }
+[data-picture-together="following"][data-picture-side="left"] > [data-chalklee-image]:not(#_#_#_) {
+  margin-inline-start: calc(var(--picture-inset) - var(--chalklee-picture-leading) - var(--chalklee-number-slot, 18pt) - 4pt) !important;
+}
+[data-picture-together="following"][data-picture-side="right"] > [data-chalklee-image]:not(#_#_#_) {
+  margin-inline-end: calc(var(--picture-inset) - var(--chalklee-picture-leading) - 12pt) !important;
+}
+/* The picture must receive clicks above the insertion strip between questions. Selection lifts its controls higher. */
+:where([data-chalklee-image])[data-image-free] { z-index: 4; }
 /* The question holding such a picture, and those it may stand beside (data-image-flow, up to the next heading), lay their
    parts out in the paper's flow instead of a column of boxes, so the float reaches them and their lines go around it.
    Options, answers and analyses keep their own boxes, which narrow beside it or go below it. */
 .chalklee-editor-content > :is(.node-question, .node-questionGroup)[data-image-flow] { clear: none; }
+/* An inline spacer wraps below the picture. When the picture moves back to
+   the preceding question that spacer would shorten by the picture's height. */
+.chalklee-editor-content > :is([data-image-flow], [data-picture-side]) + .chalklee-page-gap { display: block; }
 :is(.node-question, .node-questionGroup)[data-image-flow] .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] {
   display: block;
 
+  /* Keep the final solution margin inside the question, as in the flex layout.
+     A zero-height table stops margin collapse without clearing the picture. */
+  &::after { content: ""; display: table; }
   & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions]) { display: block; }
   /* The gap the column of boxes leaves between parts, and not after the last. */
-  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions], [data-chalklee-options]):not(:last-child) {
+  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions], [data-chalklee-options]):not(:last-child, :has(+ [data-picture-side]:last-child)) {
     padding-bottom: var(--chalklee-question-gap, 0px);
+  }
+  /* Hidden solutions leave no trailing gap. Switching a question to flow during a drag must not move its neighbours. */
+  & > :is([data-chalklee-options], [data-chalklee-subquestions], [data-chalklee-region="stem"]):is(.hide-answers.hide-analysis *):not(:has(~ [data-chalklee-options], ~ [data-chalklee-subquestions])) {
+    padding-bottom: 0;
   }
   & > [data-chalklee-options] {
     display: flow-root;
@@ -86,6 +140,8 @@
     --chalklee-option-indent: 0px;
   }
   & > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) { display: flow-root; }
+  /* Leave room for the label and a readable line, or continue below the picture. */
+  & > [data-chalklee-region="analysis"] { min-width: min(14em, calc(100% - var(--chalklee-number-slot, 18pt))); }
   /* A group's answers and analyses stand together in one strip, which narrows the same way. */
   & > .chalklee-group-solution { display: flow-root; clear: none; }
   & > .chalklee-page-gap { display: block; }
@@ -119,7 +175,16 @@
 .chalklee-image-drag-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; }
 /* The widget replaces the source visually only, and takes part in the same text flow as the final picture. */
 .chalklee-image-preview { pointer-events: none; }
+/* Before the next pagination, newly wrapped lines must not cover a running
+   header or footer. Keep the outline at the edge of the printable area. */
+.chalklee-editor-surface:has(.chalklee-image-preview[data-picture-side]) {
+  mask-image: linear-gradient(to bottom, var(--cm-ui-text) calc(var(--chalklee-page-content-height) + 6px), transparent 0);
+  mask-size: 100% calc(var(--chalklee-page-height) + var(--cm-document-page-gap));
+  mask-position: 0 calc(var(--chalklee-preview-origin, 0px) - 3px);
+  mask-repeat: repeat-y;
+}
 .chalklee-image-preview > figure { outline: .5px dashed rgb(var(--cm-theme-accent-rgb) / .8); outline-offset: 2px; opacity: .85; }
+.chalklee-image-outside,
 .chalklee-image-node.is-drag-previewing,
 .node-image:has(> .is-drag-previewing),
 p:has(.is-drag-single-line) { display: none !important; }
@@ -129,6 +194,10 @@ p:has(.is-drag-single-line) { display: none !important; }
 /* The question the picture will land in takes the focus frame for the length of the drag. */
 .chalklee-question-object.is-editing.is-image-drag-origin:not(.is-image-drop-target)::before { opacity: 0; }
 .chalklee-question-object.is-image-drop-target::before { opacity: 1; }
+.chalklee-editor-content .chalklee-question-object:is(.is-image-drop-target, .is-image-drag-origin) > .chalklee-question-object-head > :is(.chalklee-question-bar, .chalklee-question-add) {
+  visibility: hidden;
+  pointer-events: none;
+}
 .chalklee-image-node.is-drag-source .chalklee-image-tools,
 .chalklee-image-node.is-drag-source .chalklee-image-resize-controls { visibility: hidden; }
 .chalklee-image-node img, .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grab; }

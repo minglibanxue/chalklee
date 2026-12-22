@@ -1,7 +1,7 @@
 import { Extension, type Editor } from "@tiptap/core";
 import { GapCursor } from "@tiptap/pm/gapcursor";
 import { isHistoryTransaction } from "@tiptap/pm/history";
-import { Plugin, PluginKey, Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
@@ -167,9 +167,15 @@ function pageGapGeometry(spec: ChalkLeePageGapSpec) {
 }
 
 export function setChalkLeePageGaps(editor: Editor, specs: ChalkLeePageGapSpec[]) {
+  const tr = chalkLeePageGapTransaction(editor, specs);
+  if (tr) editor.view.dispatch(tr);
+}
+
+/** A new visible range can install its gaps and picture decorations together. */
+export function chalkLeePageGapTransaction(editor: Editor, specs: ChalkLeePageGapSpec[], tr?: Transaction) {
   const signature = chalkLeePageGapSignature(specs);
   const current = chalkLeePaginationGapsKey.getState(editor.state);
-  if (current?.signature === signature) return;
+  if (current?.signature === signature) return tr;
   const mapped = new Map(current?.decorations.find().filter(mark => mark.spec.geometry).map(mark => [mark.from, mark]));
   const renumbered = new Map<number, ChalkLeePageGapSpec>();
   const widgets = specs.flatMap(spec => {
@@ -204,10 +210,10 @@ export function setChalkLeePageGaps(editor: Editor, specs: ChalkLeePageGapSpec[]
       gap.dataset.pageStart = String(spec.startPx);
     }
   }
-  if (samePageDecorations(current?.decorations, decorations)) return;
-  editor.view.dispatch(editor.state.tr
+  if (samePageDecorations(current?.decorations, decorations)) return tr;
+  return (tr ?? editor.state.tr)
     .setMeta(chalkLeePaginationGapsKey, { decorations, signature } satisfies ChalkLeePaginationGapsState)
-    .setMeta("addToHistory", false));
+    .setMeta("addToHistory", false);
 }
 
 /** A manual page break skips the remaining columns, without adding saved nodes. */

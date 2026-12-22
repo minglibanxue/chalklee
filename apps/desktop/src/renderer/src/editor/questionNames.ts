@@ -22,6 +22,11 @@ export function chalkLeeQuestionShownLabels(doc: ProseMirrorNode): ReadonlyMap<s
 
 const numbersByDoc = new WeakMap<ProseMirrorNode, { names: Map<string, string>; labels: Map<string, string | null> }>();
 
+export function reuseQuestionNumbers(before: ProseMirrorNode, after: ProseMirrorNode) {
+  const numbers = numbersByDoc.get(before);
+  if (numbers) numbersByDoc.set(after, numbers);
+}
+
 function questionNumbers(doc: ProseMirrorNode) {
   const cached = numbersByDoc.get(doc);
   if (cached) return cached;

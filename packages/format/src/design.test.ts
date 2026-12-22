@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeDesignWithoutVariables, validateChalkLeeDesign } from "./design";
+import { chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeDesignWithoutVariables, compileChalkLeeDesignStyles, validateChalkLeeDesign } from "./design";
 
 describe("heading looks in document CSS", () => {
+  it("measures heading bands and bylines locally but keeps sibling-dependent layout on the whole paper", () => {
+    const local = 'h2 { background: var(--design-primary); padding: 3pt; } [data-role="byline"] { margin-bottom: 5pt; }';
+    expect(compileChalkLeeDesignStyles(local, "paper").measurementCss).toContain("byline");
+    expect(compileChalkLeeDesignStyles(local + " h2 + p { margin-top: 8pt; }", "paper").measurementCss).toBeNull();
+    expect(compileChalkLeeDesignStyles("p:nth-child(2) { font-size: 18pt; }", "paper").measurementCss).toBeNull();
+  });
+
   const css = `:root { --design-primary: #123456; }
 h1 { color: red; }
 h2, [data-role="subtitle"] { color: blue; }

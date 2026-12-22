@@ -177,11 +177,20 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
         <Plus size={12} aria-hidden="true" />
         <input type="text" aria-label={option.label} placeholder={option.input.placeholder} maxLength={option.input.maxLength} spellCheck={false} autoComplete="off"
           ref={element => element?.focus({ preventScroll: true })}
+          onInput={event => event.currentTarget.removeAttribute("aria-invalid")}
           onKeyDown={event => {
             event.stopPropagation();
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter") { event.preventDefault(); write(option, event.currentTarget.value); }
-            else if (event.key === "Escape") {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              const input = event.currentTarget;
+              if (option.input?.accept && !option.input.accept(input.value)) {
+                input.setAttribute("aria-invalid", "true");
+                input.select();
+                return;
+              }
+              write(option, input.value);
+            } else if (event.key === "Escape") {
               event.preventDefault();
               setWriting(null);
               (editable ? inputRef.current : triggerRef.current)?.focus({ preventScroll: true });

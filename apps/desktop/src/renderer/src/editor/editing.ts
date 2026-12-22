@@ -1,3 +1,4 @@
+import { remapPictureAnchors } from "../../../shared/document/pictureAnchor";
 import type { JSONContent } from "@tiptap/core";
 import type { MarkType, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
@@ -256,6 +257,7 @@ export function regenerateChalkLeeNodeIds(
     const replacement = sourceBlankId ? replacements.get(sourceBlankId) : null;
     if (replacement) node.attrs = { ...node.attrs, sourceBlankId: replacement };
     // A picture beside the question before its own stays beside that question's copy, if it was copied too.
+    if (node.attrs) remapPictureAnchors(node.attrs, replacements);
     const beside = typeof node.attrs?.besideQuestionId === "string" ? replacements.get(node.attrs.besideQuestionId) : undefined;
     if (node.attrs?.besideQuestionId) node.attrs = { ...node.attrs, besideQuestionId: beside ?? null, ...beside ? {} : { offsetYPt: null } };
     node.content?.forEach(repairReferences);

@@ -78,6 +78,30 @@ describe("placing pictures for ChalkLee AI", () => {
     expect(attrs(alone, "i3")).toEqual({ id: "i3", assetId: "asset", widthPt: 120, heightPt: 60, layout: "block", textAlign: "left" });
   });
 
+  it("places a picture against content in its own question or at a signed distance from that question", () => {
+    const { document } = updateAgentBlocks(questions(), [
+      { pictures: ["i2"], place: { blockId: "p2b", insetPt: 8 }, align: "left" },
+      { pictures: ["i3"], place: { offsetPt: -120 } }
+    ]);
+    expect(attrs(document, "i2").pictureAnchor).toEqual({ blockId: "p2b", insetPt: 8, side: "left", offsetPt: 0 });
+    expect(attrs(document, "i3").pictureAnchor).toEqual({ insetPt: 0, side: "right", offsetPt: -120 });
+    expect(stemOf(document, "q3")).toContain("i3");
+    const adjacent = updateAgentBlocks(document, [{ pictures: ["i2"], place: { blockId: "p3" } }]).document;
+    expect(attrs(adjacent, "i2").pictureAnchor.blockId).toBe("p3");
+    expect(stemOf(adjacent, "q2")).toContain("i2");
+    expect(() => updateAgentBlocks(document, [{ pictures: ["i2"], place: { blockId: "missing" } }])).toThrow("卷面");
+    const group = questions();
+    group.content.content = [{ type: "questionGroup", attrs: { id: "g" }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [picture("image", "material")] },
+      { type: "subQuestionList", attrs: { id: "subs" }, content: group.content.content.slice(0, 2) }
+    ] }];
+    expect(() => updateAgentBlocks(group, [{ pictures: ["i1"], place: { blockId: "p2" } }])).toThrow("所在区域");
+    const material = updateAgentBlocks(group, [{ pictures: ["material"], place: { blockId: "p2" } }]).document;
+    expect(attrs(material, "material").pictureAnchor.blockId).toBe("p2");
+    const reset = updateAgentBlocks(document, [{ pictures: ["i2"], place: "line" }]).document;
+    expect(attrs(reset, "i2").pictureAnchor).toBeUndefined();
+  });
+
   it("wraps a picture beside the words before it, as the toolbar does", () => {
     const { document } = updateAgentBlocks(questions(), [{ pictures: ["i5"], place: "text" }]);
     expect(stemOf(document, "q5")).toEqual(["i5", "p5"]);

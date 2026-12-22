@@ -2,9 +2,10 @@ import type { Editor } from "@tiptap/core";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { parseHTML } from "linkedom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext } from "./editorContext";
 import { trackChalkLeeQuestionSelection } from "./questionSelection";
+import { chalkLeePickClickQuestion } from "./questionPicking";
 
 const schema = new Schema({ nodes: {
   doc: { content: "block+" },
@@ -31,8 +32,8 @@ function setup() {
       <div class="chalklee-editor-scroll-shell"><div class="chalklee-editor-scroll">
         <article class="chalklee-paper"><div><div id="editor">
           <p id="heading">标题</p>
-          <section class="chalklee-question-object" data-node-id="q1"><span id="title1" contenteditable="true">标题</span><p id="stem1">正文</p><span class="chalklee-page-gap" /></section>
-          <section class="chalklee-question-object" data-node-id="q2"><span id="title2" contenteditable="true">标题</span><p id="stem2">正文</p></section>
+          <section class="chalklee-question-object" data-node-id="q1"><span id="title1" contenteditable="true">标题</span><p id="stem1">正文</p><figure data-image-source="picture"></figure><span class="chalklee-page-gap" /></section>
+          <section class="chalklee-question-object" data-node-id="q2"><span id="title2" contenteditable="true">标题</span><p id="stem2">正文</p><div data-chalklee-image-slot="picture"><button id="picture-size">尺寸</button></div></section>
         </div></div></article>
       </div><div class="chalklee-line-insert">
         <button id="line-plus"><svg id="line-plus-icon"></svg></button>
@@ -99,6 +100,43 @@ function setup() {
 }
 
 describe("visible question selection and paper inspector", () => {
+  it("ticks a picture's owner even on a distant page, and never assigns a body picture to its neighbour", () => {
+    const { window, document } = parseHTML(`<main>
+      <section class="chalklee-question-object" data-node-id="q2">
+        <div data-chalklee-image-slot="fig" data-picture-owner="q1"><img></div>
+      </section>
+    </main>`);
+    const dom = document.querySelector("main")!;
+    const target = dom.querySelector("img")!;
+    const doc = schema.nodes.doc.create(null, ["q1", "q2"].map(id => schema.nodes.question.create({ id }, schema.nodes.paragraph.create())));
+    const click = { button: 0, ctrlKey: true, target } as unknown as MouseEvent;
+    vi.stubGlobal("window", { chalkLee: { platform: "win32" } });
+    vi.stubGlobal("Element", window.Element);
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    try {
+      expect(chalkLeePickClickQuestion(click, dom, doc)).toBe("q1");
+      target.parentElement!.removeAttribute("data-picture-owner");
+      expect(chalkLeePickClickQuestion(click, dom, doc)).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("keeps the original question active when using picture tools in another question", async () => {
+    const h = setup();
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    try {
+      await h.clickQuestion("q2");
+      h.send("#picture-size", "pointerdown");
+      expect(h.visible).toBe("q1");
+      await h.focus("#picture-size");
+      expect(h.visible).toBe("q1");
+      await h.clickQuestion("q2");
+      expect(h.visible).toBe("q2");
+    } finally {
+      h.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("leaves no question selected once the properties select a box whole, though the paper has no focus", async () => {
     const h = setup();
     await h.clickQuestion("q1");

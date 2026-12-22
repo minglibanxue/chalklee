@@ -1,18 +1,23 @@
-import { getSchema } from "@tiptap/core";
+import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { DOMParser, DOMSerializer } from "@tiptap/pm/model";
 import { parseHTML } from "linkedom";
-import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, type Transaction } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
+import { type ChalkLeePictureAnchor, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { placeImageAt } from "./imagePlacement";
+import { pictureFloatOffsets } from "./imageFloats";
+import { goToQuestionPicture, outsideQuestionPictures } from "./questionPictures";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
+import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { paperPictureDrop, pictureAnchorPlugin } from "./imageAnchors";
+import { pictureDependencies, picturePagePosition, picturesInWindow, pictureVisibility, studentPictureTargets, unchangedPaperBlocks } from "./imageTargets";
 import { locateChalkLeeImageDrop } from "./imageDrag";
 import { chalkLeeImageFlowDecorations, chalkLeeLiftedPictures } from "./imageFlow";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
@@ -404,7 +409,62 @@ describe("moving picture lines", () => {
 });
 
 describe("free image placement", () => {
+  it.each(["left", "right"])("keeps staggered pictures at the requested distance from the %s edge", side => {
+    const first = { side, top: 174, bottom: 274, inset: 3, width: 103 };
+    const next = { side, top: 255, bottom: 355, inset: 107, width: 103 };
+    const offsets = pictureFloatOffsets([first, next]);
+    // A second float starts past the first. Its correction must leave it exactly one unit away.
+    expect(first.inset + first.width + next.inset - offsets.get(1)!).toBe(107);
+    const reverse = pictureFloatOffsets([next, first]);
+    expect(next.inset + next.width + first.inset - reverse.get(1)!).toBe(3);
+    expect(pictureFloatOffsets([first, { ...next, inset: 80 }]).size).toBe(0);
+    expect(pictureFloatOffsets([first, { ...next, top: 274 }]).size).toBe(0);
+    expect(pictureFloatOffsets([first, { ...next, side: "center" }]).size).toBe(0);
+  });
+
   const placement = { layout: "wrap-right", textAlign: "right", insetPt: 21.5, offsetYPt: 9.25 } as const;
+
+  it("places a question picture on earlier and later sheets, keeping it whole and owned by the same stem", () => {
+    const state = stateFor(q("a"), q("b"), q("c"));
+    const { document } = parseHTML('<section class="chalklee-paper"><main></main></section>');
+    const paper = document.querySelector("section")!, dom = document.querySelector("main")!;
+    const pageHeight = 800, pitch = pageHeight + DOCUMENT_PAGE_GAP_PX;
+    const box = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 600, width: 600 }) as DOMRect;
+    dom.getBoundingClientRect = paper.getBoundingClientRect = () => box(0, pitch * 2 + pageHeight);
+    paper.style.cssText = "--chalklee-page-height:800px;--chalklee-page-top-margin:60px;--chalklee-page-content-height:680px";
+    const nodes = new Map<number, HTMLElement>();
+    const add = (pos: number, rect: DOMRect) => {
+      const el = document.createElement("div");
+      el.getBoundingClientRect = () => rect;
+      Object.defineProperty(el, "getClientRects", { value: () => [rect] });
+      nodes.set(pos, el);
+    };
+    state.doc.forEach((_, pos, index) => {
+      const top = pitch * index + 80;
+      add(pos, box(top, 200));
+      add(pos + 1, box(top, 200));
+      add(pos + 2, box(top, 40));
+    });
+    const source = findChalkLeeImage(state.doc, "b-img")!;
+    const view = { dom, state, nodeDOM: (pos: number) => nodes.get(pos), coordsAtPos: (pos: number) =>
+      box(pitch * state.doc.resolve(pos).index(0) + 80, 40) } as unknown as EditorView;
+    const drop = (y: number) => paperPictureDrop(view, paper, source, source.pos, 530, y, { width: 100, height: 100 }, true)!;
+    vi.stubGlobal("getComputedStyle", () => paper.style);
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    try {
+      for (const [page, blockId] of [[0, "a-p"], [2, "c-p"]] as const) {
+        const result = drop(pitch * page + 150);
+        expect(result.hint.box.top).toBe(pitch * page + 100);
+        const changed = apply(state, chalkLeeDropImageTransaction(state, "b-img", result.drop));
+        const placed = findChalkLeeImage(changed.doc, "b-img")!;
+        expect(changed.doc.resolve(placed.pos).node(1).attrs.id).toBe("b");
+        expect(placed.node.attrs.pictureAnchor).toMatchObject({ blockId, offsetPt: 15 });
+      }
+      expect(drop(-500).hint.box.top).toBe(60);
+      expect(drop(2 * pitch + 10).hint.box.top).toBe(2 * pitch + 60);
+      expect(drop(3 * pitch + 500).hint.box.top).toBe(2 * pitch + 640);
+    } finally { vi.unstubAllGlobals(); }
+  });
 
   it.each(["block", "wrap-right"])("moves a %s image past text while the pointer is still over the original image", layout => {
     const down = layout === "block";
@@ -526,6 +586,241 @@ describe("free image placement", () => {
     expect(findChalkLeeImage(state.doc, "b-img")!.node.attrs).toMatchObject({ besideQuestionId: null, offsetYPt: null, freeFloat: true });
     undo(state, tr => { state = state.apply(tr); });
     expect(state.doc.eq(lifted)).toBe(true);
+  });
+
+  it("links a picture extending beyond the frame, even when attached to the question's own text", () => {
+    const initial = stateFor(q("a"), q("b"));
+    const pos = findChalkLeeImage(initial.doc, "a-img")!.pos;
+    const anchor: ChalkLeePictureAnchor = { blockId: "a-p", side: "right", insetPt: 0, offsetPt: 45 };
+    const state = apply(initial, chalkLeeDropImageTransaction(initial, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    const { document } = parseHTML(`<main class="chalklee-paper" data-zoom="1.5"><article>
+      <section class="chalklee-question-object" data-node-id="a"></section>
+      <section class="chalklee-question-object" data-node-id="b">
+        <figure data-chalklee-image data-node-id="a-img"><span class="chalklee-image-surface"></span></figure>
+      </section>
+    </article></main>`);
+    const dom = document.querySelector("article")!;
+    const editor = { state, view: { state, dom } } as unknown as Editor;
+    const bounds = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 120, height: bottom - top } as DOMRect);
+    dom.querySelector("section")!.getBoundingClientRect = () => bounds(50, 150);
+    const picture = dom.querySelector("span")!;
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    vi.stubGlobal("getComputedStyle", () => ({ top: "-4px", bottom: "-4px", left: "-10px", right: "-10px" }));
+    try {
+      picture.getBoundingClientRect = () => bounds(84, 156);
+      expect(outsideQuestionPictures(editor, new Set(["a"])).size).toBe(0);
+      picture.getBoundingClientRect = () => bounds(100, 172);
+      expect(outsideQuestionPictures(editor, new Set(["b"])).size).toBe(0);
+      expect([...outsideQuestionPictures(editor, new Set(["a", "b"]))]).toEqual([["a-img", "a"]]);
+      dom.querySelector("section")!.remove();
+      expect(outsideQuestionPictures(editor, new Set(["a"])).get("a-img")).toBe("a");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("locates a picture on an unmounted page and returns to its owner without editing the document", () => {
+    const initial = stateFor(q("a"), q("b"));
+    const pos = findChalkLeeImage(initial.doc, "a-img")!.pos;
+    const anchor: ChalkLeePictureAnchor = { blockId: "b-p", side: "right", insetPt: 0, offsetPt: 0 };
+    let state = apply(initial, chalkLeeDropImageTransaction(initial, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    const { document, window } = parseHTML(`<main class="chalklee-paper"><article>
+      <section class="chalklee-question-object" data-node-id="a"></section>
+    </article></main>`);
+    const dom = document.querySelector("article")!;
+    const view = { dom, get state() { return state; }, focus() {}, dispatch(tr: Transaction) { state = state.apply(tr); } };
+    const editor = { view, get state() { return state; } } as unknown as Editor;
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    vi.stubGlobal("CustomEvent", window.CustomEvent);
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
+    vi.stubGlobal("getComputedStyle", () => ({}));
+    try {
+      expect(outsideQuestionPictures(editor, new Set(["a"])).get("a-img")).toBe("a");
+      state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, 0)));
+      state = state.apply(state.tr.insert(0, p("新增内容", "before")));
+      const doc = state.doc;
+      goToQuestionPicture(editor, "a", "a-img");
+      expect(doc.nodeAt(state.selection.from)?.attrs.id).toBe("a-img");
+      goToQuestionPicture(editor, "a");
+      expect(doc.nodeAt(state.selection.from)?.attrs.id).toBe("a");
+      expect(state.selection.to - state.selection.from).toBe(doc.child(1).nodeSize);
+      expect(state.doc).toBe(doc);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("renders once at the visible end of a long-distance placement and follows it on redo", () => {
+    const first = q("a"), middle = q("b"), last = q("c");
+    const at = first.nodeSize + middle.nodeSize;
+    const initial = stateFor(first, middle, last);
+    const anchor: ChalkLeePictureAnchor = { blockId: "c-p", textOffset: 1, offsetPt: 4, side: "left", insetPt: 8 };
+    const pos = findChalkLeeImage(initial.doc, "a-img")!.pos;
+    let state = apply(initial, chalkLeeDropImageTransaction(initial, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    const { doc } = state;
+    const hidden = { hidden: new Set<string>() };
+    expect(picturesInWindow(doc, 0, at, 0, hidden)).toEqual({ visible: [], outside: [pos] });
+    const end = picturesInWindow(doc, at, doc.content.size, 0, hidden);
+    expect(end.visible).toHaveLength(1);
+    expect(end.visible[0]).toMatchObject({ pos, remote: true, owner: { pos: at } });
+    const measured = picturesInWindow(doc, at, doc.content.size, at, hidden);
+    expect(measured.visible[0].owner.pos).toBe(0);
+    expect(pictureDependencies(doc, 1, 2)).toEqual([]);
+    expect(pictureDependencies(doc, 2, 3)).toEqual([doc.nodeAt(pos)]);
+    undo(state, tr => { state = state.apply(tr); });
+    expect(picturePagePosition(state.doc, pos, hidden)).toBe(pos);
+    expect(pictureDependencies(state.doc, 2, 3)).toEqual([]);
+    redo(state, tr => { state = state.apply(tr); });
+    expect(picturePagePosition(state.doc, pos, hidden)).toBe(at + 4);
+    expect(findChalkLeeImage(state.doc, "a-img")!.pos).toBe(pos);
+  });
+
+  it("falls back to the original question only when a distant solution is hidden", () => {
+    const solution = schema.nodes.questionAnalysis.create({ id: "analysis" }, [p("解答", "solution")]);
+    const target = schema.nodes.question.create({ id: "target" }, [q("other").firstChild!, solution]);
+    const initial = stateFor(target, q("source"));
+    const pos = findChalkLeeImage(initial.doc, "source-img")!.pos;
+    const anchor: ChalkLeePictureAnchor = { blockId: "solution", textOffset: 1, offsetPt: 0, side: "right", insetPt: 0 };
+    const { doc } = apply(initial, chalkLeeDropImageTransaction(initial, "source-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    const student = { hidden: new Set(["questionAnalysis"]) };
+    const teacher = { hidden: new Set<string>() };
+    expect(picturesInWindow(doc, 0, target.nodeSize, 0, student).visible).toHaveLength(0);
+    expect(picturesInWindow(doc, target.nodeSize, doc.content.size, 0, student).visible[0]).toMatchObject({ pos, hidden: true });
+    expect(picturesInWindow(doc, 0, target.nodeSize, 0, teacher).visible[0]).toMatchObject({ pos, remote: true });
+    expect(picturePagePosition(doc, pos, student)).toBe(target.nodeSize);
+    expect(picturePagePosition(doc, pos, teacher)).toBeLessThan(target.nodeSize);
+    expect(doc.nodeAt(pos)?.attrs.pictureAnchor).toEqual(anchor);
+    expect(unchangedPaperBlocks(initial.doc, doc)).toBe(0);
+    expect(unchangedPaperBlocks(doc, initial.doc)).toBe(0);
+    expect(unchangedPaperBlocks(doc, doc)).toBe(2);
+  });
+
+  it("keeps whole-question offsets on one student page even when only the other question is mounted", () => {
+    const solution = schema.nodes.questionAnalysis.create({ id: "analysis" }, [p("解答", "solution")]);
+    const other = schema.nodes.question.create({ id: "other" }, [q("other").firstChild!, solution]);
+    const initial = stateFor(q("a"), other);
+    const pos = findChalkLeeImage(initial.doc, "a-img")!.pos;
+    const anchor: ChalkLeePictureAnchor = { blockId: "other", side: "right", insetPt: 6, offsetPt: 120 };
+    const { doc } = apply(initial, chalkLeeDropImageTransaction(initial, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    const { document } = parseHTML('<main class="hide-analysis hide-answers"></main>');
+    const paper = document.querySelector("main")!;
+    const heights = new WeakMap<typeof doc, number>();
+    const end = doc.firstChild!.nodeSize;
+    const targets = studentPictureTargets(paper, doc, heights);
+    expect([...targets].map(block => block.pos)).toEqual([end]);
+    const student = pictureVisibility(paper);
+    heights.set(other, 85);
+    expect(picturePagePosition(doc, pos, student)).toBe(0);
+    expect(picturesInWindow(doc, end, doc.content.size, end, student).visible).toHaveLength(0);
+    expect(picturesInWindow(doc, 0, end, 0, student).visible[0]).toMatchObject({ pos, hidden: true });
+    heights.set(other, 150);
+    expect(picturePagePosition(doc, pos, student)).toBe(end);
+    expect(picturesInWindow(doc, 0, end, 0, student).outside).toEqual([pos]);
+    expect(picturesInWindow(doc, end, doc.content.size, end, student).visible[0]).toMatchObject({ remote: true });
+    expect(doc.nodeAt(pos)?.attrs.pictureAnchor).toEqual(anchor);
+    expect(unchangedPaperBlocks(doc, stateFor(doc.firstChild!, q("other")).doc)).toBe(0);
+  });
+
+  it("keeps text references inside and after a question when its figure leaves a paragraph", () => {
+    const line = schema.nodes.paragraph.create({ id: "figure-line" }, schema.nodes.imageInline.create({ id: "figure", assetId: "asset" }));
+    const middle = schema.nodes.question.create({ id: "b" }, schema.nodes.questionStem.create({ id: "b-stem" }, [line, p("读图", "b-p")]));
+    const { doc } = stateFor(q("a"), middle, q("c"));
+    let state = EditorState.create({ schema, doc, plugins: [history(), pictureAnchorPlugin()] });
+    const place = (id: string, blockId: string) => {
+      const image = findChalkLeeImage(state.doc, id)!;
+      const pos = image.node.isInline ? state.doc.resolve(image.pos).before() : image.pos;
+      const anchor: ChalkLeePictureAnchor = { blockId, textOffset: 1, offsetPt: 0, side: "right", insetPt: 4 };
+      state = apply(state, chalkLeeDropImageTransaction(state, id, { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    };
+    const target = (id: string) => {
+      const { pos } = findChalkLeeImage(state.doc, id)!;
+      return picturePagePosition(state.doc, pos, { hidden: new Set() });
+    };
+    place("a-img", "c-p");
+    place("c-img", "figure-line");
+    const before = target("a-img"), start = doc.firstChild!.nodeSize;
+    expect(target("c-img")).toBe(start + 4);
+    place("figure", "b-p");
+    expect(target("figure")).toBe(start + 5);
+    expect(target("a-img")).toBe(before - 2);
+    // The removed paragraph can no longer host another picture. Fall back to its owner.
+    expect(target("c-img")).toBe(start + state.doc.child(1).nodeSize);
+    expect(pictureDependencies(state.doc, 2, 3)).toEqual([findChalkLeeImage(state.doc, "a-img")!.node]);
+  });
+
+  it("shows each picture once when both versions, local pictures and distant owners share a page", () => {
+    const { doc } = stateFor(q("a"), q("b"), q("c"), q("d"));
+    let state = EditorState.create({ schema, doc, plugins: [history(), pictureAnchorPlugin()] });
+    const move = (from: string, to: string, student = false) => {
+      const id = from + "-img", pos = findChalkLeeImage(state.doc, id)!.pos;
+      const anchor: ChalkLeePictureAnchor = { blockId: to + "-p", textOffset: 1, offsetPt: 2, side: "left", insetPt: 4 };
+      state = apply(state, chalkLeeDropImageTransaction(state, id, { kind: "place", pos, placement: { ...placement, free: true, anchor, student } }));
+    };
+    const start = doc.child(0).nodeSize + doc.child(1).nodeSize;
+    const onThird = (student = false) => picturesInWindow(state.doc, start, start + state.doc.child(2).nodeSize, start,
+      { hidden: new Set(student ? ["questionAnswer", "questionAnalysis"] : []) }).visible.map(item => item.node.attrs.id);
+    move("a", "c");
+    move("a", "c", true);
+    move("c", "c");
+    move("d", "c");
+    expect(onThird()).toEqual(["a-img", "c-img", "d-img"]);
+    expect(onThird(true)).toEqual(onThird());
+    move("a", "b");
+    expect(onThird()).toEqual(["c-img", "d-img"]);
+    expect(onThird(true)).toEqual(["a-img", "c-img", "d-img"]);
+    state = state.apply(state.tr.insertText("新增", start + 3));
+    for (const id of ["c-img", "d-img"]) expect(findChalkLeeImage(state.doc, id)!.node.attrs.pictureAnchor.textOffset).toBe(3);
+    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs).toMatchObject({
+      pictureAnchor: { blockId: "b-p", textOffset: 1 }, studentAnchor: { blockId: "c-p", textOffset: 3 }
+    });
+  });
+
+  it("tracks text in the next question without transferring the picture or copying an external reference", () => {
+    const initial = stateFor(q("a"), q("b"));
+    let state = EditorState.create({ schema, doc: initial.doc, plugins: [history(), pictureAnchorPlugin()] });
+    const anchor: ChalkLeePictureAnchor = { blockId: "b-p", textOffset: 1, offsetPt: 4, side: "left", insetPt: 8 };
+    const pos = findChalkLeeImage(state.doc, "a-img")!.pos;
+    state = apply(state, chalkLeeDropImageTransaction(state, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor } }));
+    state = state.apply(state.tr.insertText("新增", state.doc.firstChild!.nodeSize + 3));
+    expect(findChalkLeeImage(state.doc, "a-img")!.node.attrs.pictureAnchor.textOffset).toBe(3);
+    const single = regenerateChalkLeeNodeIds(state.doc.firstChild!.toJSON());
+    const image = single.content![0].content![1];
+    expect(image.attrs!.assetId).toBe("asset");
+    expect(image.attrs!.pictureAnchor?.blockId).toBeUndefined();
+    const together = regenerateChalkLeeNodeIds(state.doc.toJSON()).content!;
+    expect(together[0].content![0].content![1].attrs!.pictureAnchor.blockId).toBe(together[1].content![0].content![0].attrs!.id);
+  });
+
+  it("keeps the picture with its owner and restores the two positions after edits, copying and reopening", async () => {
+    const initial = stateFor(q("a"), q("b"));
+    let state = EditorState.create({ schema, doc: initial.doc, plugins: [history(), pictureAnchorPlugin()] });
+    const place = (anchor: ChalkLeePictureAnchor, student = false) => {
+      const pos = findChalkLeeImage(state.doc, "a-img")!.pos;
+      state = apply(state, chalkLeeDropImageTransaction(state, "a-img", { kind: "place", pos, placement: { ...placement, free: true, anchor, student } }));
+    };
+    const main: ChalkLeePictureAnchor = { blockId: "a-p", textOffset: 1, offsetPt: -2, side: "right", insetPt: 21.5 };
+    const other: ChalkLeePictureAnchor = { offsetPt: 240, side: "left", insetPt: 10 };
+    const image = () => findChalkLeeImage(state.doc, "a-img")!.node.attrs;
+    place(main);
+    place(other, true);
+    expect(image()).toMatchObject({ pictureAnchor: main, studentAnchor: other });
+    state = state.apply(closeHistory(state.tr).insertText("新增", 3));
+    expect(image().pictureAnchor.textOffset).toBe(3);
+    undo(state, tr => { state = state.apply(tr); });
+    expect(image().pictureAnchor).toEqual(main);
+    // Removing a neighbour changes neither the placement nor the image's owner.
+    state = state.apply(closeHistory(state.tr).delete(state.doc.firstChild!.nodeSize, state.doc.content.size));
+    expect(image().studentAnchor).toEqual(other);
+    const copy = regenerateChalkLeeNodeIds(state.doc.firstChild!.toJSON());
+    const stem = copy.content![0].content!;
+    expect(stem[1].attrs!.pictureAnchor.blockId).toBe(stem[0].attrs!.id);
+    expect(stem[1].attrs!.studentAnchor).toEqual(other);
+    const { document } = parseHTML("<html><body></body></html>");
+    document.body.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(state.doc.content, { document: document as never }) as never);
+    const pasted = DOMParser.fromSchema(schema).parse(document.body as never);
+    expect(findChalkLeeImage(pasted, "a-img")!.node.attrs).toMatchObject({ pictureAnchor: main, studentAnchor: other });
+    const file = createEmptyChalkLeeDocument("题图");
+    file.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as typeof file.content;
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file, [{ id: "asset", path: "assets/asset.png", mediaType: "image/png", data: new Uint8Array([1]) }]));
+    expect(schema.nodeFromJSON(reopened.document.content).eq(state.doc)).toBe(true);
+    state = apply(state, chalkLeeImageLayoutTransaction(state, "a-img", "block"));
+    expect(image()).toMatchObject({ pictureAnchor: null, studentAnchor: null, freeFloat: null });
   });
 
   it("round-trips positioned pictures through the clipboard and an archive", async () => {

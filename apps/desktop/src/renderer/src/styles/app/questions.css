@@ -257,6 +257,23 @@
   color: var(--cm-ui-muted);
 }
 
+.chalklee-question-bar > button.chalklee-question-pictures,
+.chalklee-question-bar > button.chalklee-question-pictures > svg,
+.chalklee-question-pictures.app-select > .app-select-trigger,
+.chalklee-question-pictures.app-select > .app-select-trigger > svg { color: var(--cm-theme-accent-ink); }
+.chalklee-question-pictures.app-select { flex: none; width: max-content; }
+.chalklee-question-pictures.app-select > .app-select-trigger {
+  width: auto; height: 26px; padding: 0 5px; gap: 3px;
+  border: 0; border-radius: 5px; background: transparent;
+}
+.chalklee-question-pictures.app-select > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-question-pictures button > * { pointer-events: none; }
+.chalklee-question-pictures .app-select-option { min-height: 44px; }
+.chalklee-question-pictures .app-select-option-icon { width: 40px; height: 34px; }
+.chalklee-question-pictures .app-select-option-icon > img { width: 100%; height: 100%; object-fit: contain; background: var(--cm-document-paper-bg); }
+
 .chalklee-question-bar > button.text:is(.selected, [aria-expanded="true"], .chalklee-question-bar-confirm) > svg {
   color: currentColor;
 }

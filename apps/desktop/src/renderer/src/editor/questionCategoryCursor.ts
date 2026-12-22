@@ -7,6 +7,8 @@ import { CHALKLEE_BOX_ROLE_KEYWORDS } from "../../../shared/document/layouts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeePastedWhereItWas } from "./clipboardAttributes";
 import { chalkLeeDocumentCategories } from "./questionCategories";
+import { changesOnlyPictures } from "./blockContent";
+import { placedPictureLine } from "./paragraphEdits";
 
 /**
  * 新写下的题属于哪一类：文档里已经有题设成二类、三类时，再写下的题就跟着是那一类，纸上的编号（例1、练习1）和这一类
@@ -143,7 +145,7 @@ export function chalkLeeQuestionCategoryCursorPlugin() {
     key: new PluginKey("chalkLeeQuestionCategoryCursor"),
     appendTransaction(transactions, oldState, newState) {
       // 撤销删题放回来的是原来那道题，不是新写下的。
-      if (!transactions.some(transaction => transaction.docChanged) || transactions.some(isHistoryTransaction)) return null;
+      if (transactions.every(tr => changesOnlyPictures(tr) || placedPictureLine(tr)?.depth) || transactions.some(isHistoryTransaction)) return null;
       return chalkLeeCategoryStampTransaction(oldState, newState);
     }
   });

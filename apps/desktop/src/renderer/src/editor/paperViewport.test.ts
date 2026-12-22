@@ -38,6 +38,14 @@ describe("paged editor", () => {
     expect(needsPaperViewport(paper("imageInline", 2))).toBe(true);
     expect(needsPaperViewport(paper("mathInline", 20))).toBe(true);
     expect(needsPaperViewport(paper("text", 1))).toBe(false);
+    expect(needsPaperViewport(paper("mathInline", 20), true)).toBe(false);
+    const placed = { type: "image", attrs: { pictureAnchor: { side: "left", insetPt: 0, offsetPt: 0 } } };
+    expect(needsPaperViewport({ type: "doc", content: Array(80).fill(placed) }, true)).toBe(true);
+    expect(needsPaperViewport({ type: "doc", content: Array(8).fill(placed) }, true)).toBe(false);
+    const illustrated = paper("mathInline", 18).content.slice(0, 36);
+    expect(needsPaperViewport({ type: "doc", content: illustrated }, true)).toBe(false);
+    for (const question of illustrated) question.content[0].content[0].content.push({ type: "imageInline" });
+    expect(needsPaperViewport({ type: "doc", content: illustrated }, true)).toBe(true);
   });
 
   it("keeps the overlapping page and its text positions mounted in either scroll direction", () => {

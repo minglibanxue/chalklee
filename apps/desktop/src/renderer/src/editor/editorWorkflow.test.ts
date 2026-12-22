@@ -294,6 +294,18 @@ describe("ChalkLee editor workflow", () => {
       expect(task).toHaveBeenCalledTimes(2);
     });
 
+    it("defers pagination across repeated picture edits that would miss the next frame", () => {
+      const { scheduler, task, state, frame } = setup();
+      state.cost = 23;
+      scheduler.schedule(); frame();
+      for (let i = 0; i < 4; i++) { scheduler.scheduleForEdit(1000 / 60); vi.advanceTimersByTime(100); frame(); }
+      expect(task).toHaveBeenCalledTimes(1);
+      expect(scheduler.pending()).toBe(true);
+      vi.advanceTimersByTime(200); frame();
+      expect(task).toHaveBeenCalledTimes(2);
+      expect(scheduler.pending()).toBe(false);
+    });
+
     it("holds edits back until typing pauses once reflows are slow", () => {
       const { scheduler, task, state, frame } = setup();
       state.cost = 350;

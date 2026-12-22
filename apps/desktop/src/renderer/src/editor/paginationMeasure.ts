@@ -927,6 +927,9 @@ function measureChalkLeeAtom(
   indexedPosition?: (node: Node) => number | undefined, rootPosition?: number
 ) {
   if (element.closest("[data-linked-placeholder='true'], .chalklee-image-pair-row, .chalklee-auto-image-row") || element.getClientRects().length === 0) return;
+  // Page-positioned pictures are clamped after pagination. Counting them as text atoms would move
+  // the neighbouring question, then apply the same offset a second time on the next page.
+  if (element.parentElement?.matches("[data-picture-side]:not([data-picture-fallback])")) return;
   const keepTogetherQuestion = element.closest<HTMLElement>("[data-pagination-keep-together='true']");
   if (keepTogetherQuestion && keepTogetherQuestion !== element) return;
   const inline = element.matches("[data-chalklee-inline-math]");
@@ -1449,7 +1452,7 @@ function collectChalkLeeFlowItems(
   // A picture free to reach past its stem stays on its question's page: nothing breaks from the top of the question down
   // to the bottom of the picture, beside whatever follows it there. Too tall for a page, it is left to the parts.
   for (const figure of content.querySelectorAll<HTMLElement>("[data-chalklee-image][data-image-free]")) {
-    if (!figure.getClientRects().length) continue;
+    if (!figure.getClientRects().length || figure.parentElement?.matches("[data-picture-side]:not([data-picture-fallback])")) continue;
     const question = figure.closest<HTMLElement>(".chalklee-question-object");
     const from = question ? chalkLeeNodeStartPosition(editor, question, question.classList.contains("group") ? "questionGroup" : "question") : chalkLeeNodeStartPosition(editor, figure);
     if (from == null) continue;

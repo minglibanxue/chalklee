@@ -6,6 +6,20 @@ const regions = new Set(["questionStem", "questionMaterial", "questionAnswer", "
 const pictureLine = (node: Node) => node.type.name === "image" ||
   node.type.name === "paragraph" && node.childCount === 1 && node.firstChild?.type.name === "imageInline";
 
+/** Pulling a solitary image out of its paragraph changes document positions
+ * but leaves text in every other block intact. Exclude pasted or moved IDs. */
+export function placedPictureLine(transaction: Transaction) {
+  const [step] = transaction.steps;
+  if (transaction.steps.length !== 1 || !(step instanceof ReplaceStep) ||
+    step.slice.openStart || step.slice.openEnd || step.slice.content.childCount !== 1) return;
+  const image = step.slice.content.firstChild;
+  if (image?.type.name !== "image" || !image.attrs.id || !image.attrs.pictureAnchor) return;
+  const from = transaction.before.resolve(step.from), line = from.nodeAfter;
+  if (from.depth && from.parent.type.name !== "questionStem" && from.parent.type.name !== "questionMaterial") return;
+  if (line?.type.name === "paragraph" && step.to === step.from + line.nodeSize && line.childCount === 1 && line.firstChild?.type.name === "imageInline" &&
+    line.firstChild.attrs.id === image.attrs.id) return from;
+}
+
 /** A resize or move of an existing picture inside a region. Require the
  * original node for moves, including the paragraph ID of a figure line.
  * Structural paste, new wrappers and duplicates still need ID validation. */
@@ -15,6 +29,8 @@ export function chalkLeeExistingPictureEdit(transaction: Transaction) {
   const from = transaction.before.resolve(first.from), original = from.nodeAfter;
   if (!original || first.to !== first.from + original.nodeSize) return false;
   if (!second) {
+    // At the document edge a new block image may need a trailing paragraph.
+    if (placedPictureLine(transaction)?.depth) return true;
     const image = first.slice.content.firstChild;
     return first.slice.content.childCount === 1 && image?.type === original.type && image.isLeaf &&
       (image.type.name === "imageInline" || image.type.name === "image") && original.attrs.id === image.attrs.id;

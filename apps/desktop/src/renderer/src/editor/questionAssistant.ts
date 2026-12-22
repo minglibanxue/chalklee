@@ -114,7 +114,7 @@ export function chalkLeeRecognizableImage(doc: ProseMirrorNode, imageId: string)
   let found: { position: number; node: ProseMirrorNode; box: ProseMirrorNode | null } | null = null;
   doc.descendants((node, position) => {
     if (found) return false;
-    if (node.type.name !== "image" || node.attrs.id !== imageId) return true;
+    if (node.type.name !== "image" || node.attrs.id !== imageId) return node.type.name === "box";
     const $position = doc.resolve(position);
     let box: ProseMirrorNode | null = null;
     for (let depth = $position.depth; depth > 0; depth--) {

@@ -279,15 +279,13 @@
 :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-label=""] { padding-left: 0; }
 :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-label=""]::before { display: none; }
 
-/* 题目内容是带 gap 的纵向 flex，连成一块的解答抵消这段间距；两者之间的分页占位不改变这段距离。 */
-[data-chalklee-region="answer"] + [data-chalklee-region="analysis"],
-[data-chalklee-region="answer"] + .chalklee-page-gap + [data-chalklee-region="analysis"] {
+/* 每道题只有一对答案与解析。中间的分页占位和浮图都不是新的区域，不能改变解答框的间距。 */
+[data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"] {
   margin-top: calc(-1 * var(--chalklee-question-gap, 0px));
 }
 
-.chalklee-paper.hide-answers [data-chalklee-region="answer"] + [data-chalklee-region="analysis"],
-.chalklee-paper.hide-answers [data-chalklee-region="answer"] + .chalklee-page-gap + [data-chalklee-region="analysis"],
-#chalklee-print-root [data-chalklee-region="answer"][data-print-empty="true"] + [data-chalklee-region="analysis"] {
+.chalklee-paper.hide-answers [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"],
+#chalklee-print-root [data-chalklee-region="answer"][data-print-empty="true"] ~ [data-chalklee-region="analysis"] {
   margin-top: 8px;
 }
 
@@ -357,14 +355,13 @@
 }
 
 /* 答案与解析交界处重叠半像素，两边都画线时也只有一条。 */
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] + [data-chalklee-region="analysis"],
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] + .chalklee-page-gap + [data-chalklee-region="analysis"] {
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"] {
   margin-top: calc(-1 * var(--chalklee-question-gap, 0px) - .5px);
 }
 
 /* 框的开头：离选项近、离下一题远，看得出属于哪道题。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"],
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"]:not([data-chalklee-region="answer"] + :where([data-chalklee-region="analysis"])):not([data-chalklee-region="answer"] + .chalklee-page-gap + :where([data-chalklee-region="analysis"])),
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"]:not([data-chalklee-region="answer"] ~ :where([data-chalklee-region="analysis"])),
 .chalklee-paper.hide-answers .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"] {
   --chalklee-solution-pad: 6px;
   --chalklee-solution-edge-top: .5px;
@@ -374,7 +371,7 @@
 
 /* 框的结尾。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"],
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:not(:has(+ [data-chalklee-region="analysis"], + .chalklee-page-gap + [data-chalklee-region="analysis"])),
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:not(:has(~ [data-chalklee-region="analysis"])),
 .chalklee-paper.hide-analysis .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] {
   --chalklee-solution-pad-bottom: 6px;
   --chalklee-solution-edge-bottom: .5px;
@@ -391,22 +388,22 @@
   --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
 }
 
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(+ .chalklee-page-gap + [data-chalklee-region="analysis"]) {
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(~ .chalklee-page-gap ~ [data-chalklee-region="analysis"]) {
   --chalklee-solution-edge-bottom: .5px;
   --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
 }
 
 /* 圆角只在整个框的四角：跨页时答案与解析相接处也画了线，那里不画圆角，免得边上凹进一块。 */
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(+ [data-chalklee-region="analysis"]) {
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:has(~ [data-chalklee-region="analysis"]) {
   --chalklee-solution-corner-bottom: 0px;
 }
 
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] + [data-chalklee-region="analysis"] {
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"] {
   --chalklee-solution-corner-top: 0px;
 }
 
 /* 解析与答案重叠的半像素会伸到分页占位底下，开头的上边要盖在占位之上。 */
-.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-page-gap + [data-chalklee-region="analysis"] {
+.chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] ~ .chalklee-page-gap ~ [data-chalklee-region="analysis"] {
   --chalklee-solution-edge-top: .5px;
   --chalklee-solution-corner-top: var(--chalklee-solution-corner);
   z-index: 2;

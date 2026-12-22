@@ -54,6 +54,8 @@ import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertG
 import { ChalkLeeKnowledgeKindPicker } from "./ChalkLeeKnowledgeKindPicker";
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
+import { followSelectedPicture } from "./imageAnchors";
+import { blockContentKinds, FREE } from "./blockContent";
 import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, chalkLeeEditedTopLevelText, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoice, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
@@ -83,6 +85,7 @@ import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeUnframedKnowledge, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRemoved, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
 import { chalkLeeQuestionNames } from "./questionNames";
+import { PictureLinksContext, usePaperPictureLinks } from "./questionPictures";
 import { chalkLeeLayoutWithPaperPreview, chalkLeePaperElements, chalkLeePaperElementsTransaction, type ChalkLeePaperElement, type ChalkLeePaperElementsPatch, type ChalkLeePaperStylePreview } from "./paperElements";
 import { ChalkLeePaperElementProperties } from "./ChalkLeePaperElementProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -128,7 +131,7 @@ import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DormantPaperView, PaperAgentConnection } from "./dormantPaper";
 import type { AgentEditorRequest, AgentEditorSnapshot } from "../../../shared/agent/editing";
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentContentTransaction, chalkLeeAgentDocumentTransaction, chalkLeeAgentQuestionTransaction, chalkLeeAgentRunStep, chalkLeeEndsAgentRun, type ChalkLeeAgentRun } from "./agentTransaction";
-import { chalkLeeDesignLayoutCss } from "./designLayout";
+import { chalkLeeDesignLayoutCss, designLabelsChanged } from "./designLayout";
 import { chalkLeeBoxLabel, chalkLeeBoxStyleName, chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeInsertBoxTransaction, chalkLeeSelectBoxTransaction, findChalkLeeBox, selectedChalkLeeBox } from "./extensions/boxNodes";
 import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, chalkLeeBoxStyleTitle } from "./ChalkLeeBoxProperties";
@@ -511,10 +514,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, ownLooks]);
   const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
   const headingsApart = useMemo(() => chalkLeeHeadingLevelsNumberedApart(designSource), [designSource]);
+  const documentSheet = useMemo(() => designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope) : null, [designSource, designScope]);
   const designStyles = useMemo(() => mergeChalkLeeDesignStyles(
-    designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope) : null,
+    documentSheet,
     styleSource.trim() ? compileChalkLeeDesignStyles(styleSource, designScope, { ownSheet: true }) : null
-  ), [designSource, styleSource, designScope]);
+  ), [documentSheet, styleSource, designScope]);
   const designCss = designStyles?.css ?? "";
   // Each box style's own decoration CSS, and the style previewed on a box while its thumbnail is pointed at.
   // A style pointed at for one box, or in 排版 for every box of its kind, shown as `boxes` has it.
@@ -730,8 +734,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     onBeforeCreate: ({ editor: nextEditor }) => {
       installNodeViewPortals(nextEditor);
       const layout = editorContent.attrs?.runtimeLayout;
-      if (!isSample && !initialSolutionVisibility && !designSource && !layout?.cover && !layout?.tableOfContents
-        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent)) {
+      if (!isSample && !initialSolutionVisibility && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents
+        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent, !!documentSheet)) {
         const output = paperViewOptions(paperView, initialTeacherContent);
         const giveRoom = !layoutSample && output.answerSpace !== false && outputAnswerSpaceByDefault(initialTeacherContent, output);
         virtualizePaper(nextEditor, editorContent, giveRoom ? (doc, plugins) => initialPaperWithRooms(doc, plugins, transientRooms,
@@ -1060,11 +1064,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // replace their DOM after transactions. Reconcile once they are present.
     // Embedded/background browser views can pause animation frames. Semantic
     // label alignment must not depend on a frame becoming available.
-    const observer = new MutationObserver(sync);
+    const observer = new MutationObserver(records => {
+      // Custom sheets can style the label based on arbitrary neighbours.
+      if (documentSheet?.measurementCss === null || designLabelsChanged(records)) sync();
+    });
     observer.observe(paper, { childList: true, subtree: true });
     sync();
     return () => observer.disconnect();
-  }, [designCss, designScope, editor]);
+  }, [designCss, designScope, documentSheet, editor]);
 
   const editorDoc = editor?.state.doc;
   useLayoutEffect(() => {
@@ -2195,7 +2202,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         },
         content: nextContent
       });
-      const pause = snapshot.content.size >= 32_768 || savingArchive.manifest.assets.length >= 128 ? yieldToEditorInput : undefined;
+      // A few full-resolution figures can cost more to pack than hundreds of small ones.
+      // Let the archive writer yield between its 4 MiB batches during the same save.
+      const assets = savingArchive.manifest.assets;
+      const pause = snapshot.content.size >= 32_768 || assets.length >= 128
+        || assets.reduce((sum, asset) => sum + asset.byteLength, 0) >= 4 * 1024 * 1024 ? yieldToEditorInput : undefined;
       const normalized = normalizeChalkLeeDocument(nextDocument);
       if (pause) await pause();
       const issues = validateChalkLeeSemantics(normalized, savingArchive.manifest);
@@ -2348,16 +2359,21 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => {
     const scroller = scrollerRef.current, content = editor?.view.dom;
     if (!scroller || !content || !pickControls) return;
-    const onMouseDown = (event: MouseEvent) => {
+    const onPick = (event: MouseEvent) => {
+      // A picture normally starts dragging on pointerdown and selects itself on click.
+      // Let a press that ticks its question reach mousedown without either side effect.
+      if (event.type !== "mousedown" && !(event.target instanceof HTMLImageElement)) return;
       const binding = pickBindingRef.current;
       const id = binding && !editor!.isDestroyed ? chalkLeePickClickQuestion(event, content, editor!.state.doc) : null;
       if (!binding || !id) return;
-      event.preventDefault();
       event.stopPropagation();
+      if (event.type !== "mousedown") return;
+      event.preventDefault();
       binding.toggle(id, event.shiftKey);
     };
-    scroller.addEventListener("mousedown", onMouseDown, true);
-    return () => scroller.removeEventListener("mousedown", onMouseDown, true);
+    const events = ["pointerdown", "mousedown", "click"] as const;
+    for (const event of events) scroller.addEventListener(event, onPick, true);
+    return () => { for (const event of events) scroller.removeEventListener(event, onPick, true); };
   }, [editor, pickControls]);
   // Esc on the paper clears the ticks, as the bar says, wherever they were made. ProseMirror takes every Esc for
   // itself, so this is the last key handler of the paper: whatever else Esc closes there (search marks) goes first.
@@ -2381,6 +2397,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // A ticked question deleted from the paper leaves the picks; one only moved keeps its tick. Only an edit that
   // takes a question away counts, so a paper still loading or reloading never drops ticks it does not show yet.
   const pickedHere = pickControls?.idsIn(filePath);
+  const pictureLinks = usePaperPictureLinks(visible && !typesetting ? editor : null, questionId, pickedHere);
   useEffect(() => {
     if (!editor || !pickControls || !pickedHere?.size) return;
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
@@ -3461,7 +3478,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
     if (paperViewport(editor)) {
       const layout = editor.state.doc.attrs.runtimeLayout;
-      if (ordinaryFlow && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
+      // A block-local sheet can be measured in ranges. When changing the
+      // template, leave the old measurement context and lay out the full paper.
+      const localSheet = !columns && documentSheet && documentSheet.measurementCss !== null
+        && designSource === layoutDocument.appearance.design?.css && designSource === designRef.current?.css;
+      if ((ordinaryFlow || localSheet) && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
         if (paginateViewport(editor, layoutDocument, (pageCount, complete) => {
           if (editor.isDestroyed) return;
           setPartialPages(!complete);
@@ -3562,7 +3583,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // every text mutation whose page positions stayed the same.
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
     return measured;
-  }, [designSource, designStyles, editor, layoutDocument, solutionsAtEnd]);
+  }, [designSource, designStyles, documentSheet, editor, layoutDocument, solutionsAtEnd]);
 
   const preparingOutput = outputAction !== null || printing || exportingPdf;
   useLayoutEffect(() => {
@@ -3680,8 +3701,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const schedule = (reason?: "edit") => {
       pending = undefined;
       onlyEdits &&= reason === "edit";
-      if (reason === "edit") reflowScheduler.scheduleForEdit();
-      else reflowScheduler.schedule();
+      // Text already wraps beside a floating picture in the current frame. If repaginating the
+      // entire paper takes another frame, let repeated nudges and typing finish first.
+      if (reason === "edit") {
+        const floating = editor && (blockContentKinds(editor.state.doc) & FREE);
+        reflowScheduler.scheduleForEdit(floating ? 1000 / 60 : undefined);
+      } else reflowScheduler.schedule();
     };
     const scheduleFull = () => schedule();
     paginationSchedulerRef.current = { schedule, pending: reflowScheduler.pending };
@@ -4724,7 +4749,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setZoomMode("fit-width");
       fitPageToWidth();
     },
-    changePaperView: change => updatePaperView((view, present) => changePaperView(view, change, present)),
+    changePaperView: change => {
+      const apply = () => updatePaperView((view, present) => changePaperView(view, change, present));
+      if (editor && change.version && change.version !== paperViewRef.current.version) followSelectedPicture(editor.view, apply);
+      else apply();
+    },
     showOutput: options => updatePaperView((view, present) => paperViewFromOptions(view, options, present)),
     setQuestionStripesVisible: setStripePreference,
     goToPage: (requestedPage) => {
@@ -5873,7 +5902,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     <ChalkLeeBoxStylePreviewContext.Provider value={boxPreviews}>
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
-                          <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                          <PictureLinksContext.Provider value={pictureLinks}>
+                            <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                          </PictureLinksContext.Provider>
                         </ChalkLeeFigureRedrawsContext.Provider>
                         {editor && figureRedraws && visible ? <FigureHandOffContext.Provider value={figureHandOffApi}>
                           <FigureRedrawPanel editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} />

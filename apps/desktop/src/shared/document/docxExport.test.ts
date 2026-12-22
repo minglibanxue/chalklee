@@ -1085,6 +1085,32 @@ describe("editable Word export", () => {
     expect(body).not.toContain('w:clear="all"');
   });
 
+  it("exports a stem picture once at its analysis, its student placement or the end of the visible question", async () => {
+    const document = createEmptyChalkLeeDocument("试卷");
+    const q = question("q1");
+    const attrs = { id: "fig", assetId: "picture", widthPt: 100, layout: "wrap-right", freeFloat: true,
+      pictureAnchor: { blockId: "q1-analysis-p", offsetPt: 4, side: "right", insetPt: 0 } } as const;
+    q.content[0] = { type: "questionStem", attrs: { id: "q1-stem" }, content: [paragraph("q1-p", "如图所示"), { type: "image", attrs }] };
+    document.content.content.push(q, question("q2"));
+    const output = async (options: DocxExportOptions) => {
+      const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), options, reader))).file("word/document.xml")!.async("string");
+      expect(XMLValidator.validate(body)).toBe(true);
+      expect(body.match(/<wp:anchor /g)).toHaveLength(1);
+      return body;
+    };
+    const teacher = await output({});
+    expect(teacher.indexOf("<wp:anchor ")).toBeGreaterThan(teacher.indexOf("正确答案甲"));
+    expect(teacher).toMatch(/<wp:posOffset>50800<.*推理过程乙/s);
+    const student = { answers: false, analysis: false };
+    const fallback = await output(student);
+    expect(fallback.indexOf("<wp:anchor ")).toBeGreaterThan(fallback.indexOf("乙"));
+    expect(fallback.indexOf("<wp:anchor ")).toBeLessThan(fallback.indexOf("选择正确的结果"));
+    Object.assign(attrs, { studentAnchor: { blockId: "q1-p", offsetPt: 3, side: "left", insetPt: 0 } });
+    const moved = await output(student);
+    expect(moved.indexOf("<wp:anchor ")).toBeLessThan(moved.indexOf("如图所示"));
+    expect(moved).toMatch(/<wp:posOffset>38100<.*wrapText="right"/s);
+  });
+
   it("starts a picture placed beside the question before its own at that question's first line", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     const lifted = question("q2");

@@ -3,6 +3,10 @@
   syntax: "*";
   inherits: false;
 }
+@property --chalklee-preview-origin {
+  syntax: "*";
+  inherits: false;
+}
 
 .chalklee-paper-viewport {
   position: relative;
@@ -423,12 +427,8 @@ img.ProseMirror-separator {
    body text never paints above the active question's floating bars. Layering lives on
    ::before (frame) and .chalklee-question-object-head (toolbars) instead. */
 
-/*
- * The page clip makes the editing surface one layer, under the header and footer layer (z-index 3). While a picture or
- * a formula is selected it goes above, so the part of its toolbar in the page margin can be clicked; the rest of the margin is not
- * the surface's and stays the header's.
- */
-.chalklee-editor-surface:has(.chalklee-image-node.selected, .chalklee-math-tools) {
+/* Formula controls can extend into a page margin. */
+.chalklee-editor-surface:has(.chalklee-math-tools) {
   z-index: 4;
 }
 

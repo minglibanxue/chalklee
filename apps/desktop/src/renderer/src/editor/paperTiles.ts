@@ -1,11 +1,13 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
+import { pictureDependencies, studentPictureTargets } from "./imageTargets";
 import { createPaperMeasurer } from "./paperMeasurement";
 import { chalkLeeElementScale, PAPER_LAYOUT_DENSITY, paperDisplayStyle } from "./viewport";
 import { paperRange } from "./paperRange";
 import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
 import { yieldToEditorInput } from "./editing";
+import { blockContentKinds, FREE, PICTURE } from "./blockContent";
 
 const TILE_BUDGET = 800;
 const costs = new WeakMap<Node, number>();
@@ -25,6 +27,26 @@ function cost(block: Node) {
 // A top-level question also mounts its own controls, just like a question in a group.
 function mountCost(block: Node) {
   return cost(block) + (block.type.name === "question" ? 35 : 0);
+}
+
+// An image mounts its own view. A free picture also needs a host and a
+// measurement of the text without it. Keep this work out of the scroll budget.
+function measureCost(block: Node) {
+  const kinds = blockContentKinds(block);
+  return cost(block) + (kinds & FREE ? 40 : kinds & PICTURE ? 20 : 0);
+}
+
+function contextBlocks(doc: Node, start: number, direction: 1 | -1) {
+  // Keep short neighbours for line wrapping. On an illustrated page, limit
+  // the extra images so overlapping batches don't measure the page repeatedly.
+  let count = 0, illustrated = 0;
+  for (let i = start; i >= 0 && i < doc.childCount && count < 8; i += direction) {
+    const block = doc.child(i);
+    if (count && cost(block) >= 40) break;
+    if (blockContentKinds(block) & PICTURE && ++illustrated > 2) break;
+    count++;
+  }
+  return count;
 }
 
 /** Mount up to half of an approaching page early. Keep each batch small even when
@@ -53,6 +75,7 @@ export function hasDenseContent(doc: Node, from: number, to: number) {
 
 type Tile = {
   context: readonly Node[];
+  pictures: readonly Node[];
   before: number;
   count: number;
   first: boolean;
@@ -73,6 +96,7 @@ type MeasuredLayout = {
  * Key by immutable nodes, not indices. A deletion near the start of a book
  * can shift every subsequent position without invalidating its line boxes. */
 export class PaperTiles {
+  readonly studentHeights = new WeakMap<Node, number>();
   private saved = new WeakMap<Node, Tile>();
   private recent: MeasuredLayout[] = [];
 
@@ -110,26 +134,36 @@ export class PaperTiles {
     if (!tile || tile.first !== (index === 0) || tile.last !== (index + tile.count === doc.childCount)) return;
     const left = index - tile.before;
     if (left < 0 || left + tile.context.length > doc.childCount) return;
-    if (tile.context.every((node, i) => doc.child(left + i) === node)) return tile;
+    if (!tile.context.every((node, i) => doc.child(left + i) === node)) return;
+    const pictures = pictureDependencies(doc, left, left + tile.context.length);
+    if (pictures.length === tile.pictures.length && pictures.every((node, i) => node === tile.pictures[i])) return tile;
   }
 
   remember(doc: Node, from: number, to: number, left: number, right: number, rows: Line[], height: number) {
-    const tile = { context: doc.content.content.slice(left, right), before: from - left, count: to - from,
+    const tile = { context: doc.content.content.slice(left, right), pictures: pictureDependencies(doc, left, right), before: from - left, count: to - from,
       first: from === 0, last: to === doc.childCount, rows, height };
     this.saved.set(doc.child(from), tile);
     return tile;
   }
 
   range(doc: Node, i: number) {
-    let end = i + 1, weight = cost(doc.child(i));
-    while (end < doc.childCount && end - i < 96 && weight + cost(doc.child(end)) <= TILE_BUDGET && !this.lookup(doc, end)) {
-      weight += cost(doc.child(end++));
+    // A batch in a previously measured paper shares its frame with the
+    // live preview. Limit runs of floats without splitting sparse ranges.
+    const limit = this.recent.length ? 6 : Infinity;
+    let floats = blockContentKinds(doc.child(i)) & FREE ? 1 : 0;
+    let end = i + 1, weight = measureCost(doc.child(i));
+    while (end < doc.childCount && end - i < 96) {
+      const block = doc.child(end);
+      if ((blockContentKinds(block) & FREE) && ++floats > limit) break;
+      const next = measureCost(block);
+      if (weight + next > TILE_BUDGET || this.lookup(doc, end)) break;
+      weight += next;
+      end++;
     }
     // Never anchor two measurements to a fractional collapsed table border.
     while (end < doc.childCount && doc.child(end).type.name === "table") end++;
-    let left = i, right = end;
-    while (left && i - left < 8 && (left === i || cost(doc.child(left - 1)) < 40)) left--;
-    while (right < doc.childCount && right - end < 8 && (right === end || cost(doc.child(right)) < 40)) right++;
+    const left = i - contextBlocks(doc, i - 1, -1);
+    const right = end + contextBlocks(doc, end, 1);
     return { left, right, end };
   }
 }
@@ -141,10 +175,12 @@ function translate(item: Line, offset: number, top: number): Line {
 
 export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperTiles, scale: number, height: number,
   current: () => boolean, publish: (offsets: number[], rows: Line[], through: number, restored?: PageBreak[]) => PageBreak[] | undefined,
-  progressive: boolean) {
+  progressive: boolean, deferBackground: () => boolean, firstPicture?: () => number) {
   // Borderline lines can round differently at a distant scroll position.
   // An exact undo must recover the same page breaks, including table headers.
-  const restored = tiles.restoreLayout(doc, scale);
+  const paper = editor.view.dom.closest(".chalklee-paper")!;
+  const targets = studentPictureTargets(paper, doc, tiles.studentHeights);
+  const restored = targets.size ? undefined : tiles.restoreLayout(doc, scale);
   if (restored) {
     publish(restored.offsets, [], doc.childCount, restored.breaks);
     return;
@@ -160,6 +196,19 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
   const rows: Line[] = [];
   let lastScale = scale, zoomingUntil = 0;
   try {
+    for (const target of targets) {
+      if (!current()) return;
+      const index = doc.resolve(target.pos).index(0);
+      const range = paperRange(doc, index, index + 1);
+      batch ??= createPaperMeasurer(editor, range.doc);
+      const measuredScale = await batch.readRange(range.doc, height, current);
+      if (!measuredScale || !current()) return;
+      const question = batch.measure.view.nodeDOM(target.pos - range.offset);
+      if (!(question instanceof HTMLElement)) throw new Error("无法读取题目位置。");
+      tiles.studentHeights.set(target.node, question.getBoundingClientRect().height * .75 / measuredScale);
+    }
+    // Include the following block, since it may move a question opening to the next page.
+    const showAfter = firstPicture && current() ? doc.resolve(firstPicture()).index(0) + 2 : 0;
     for (let i = 0; i < doc.childCount;) {
       if (!current()) return;
       let tile = tiles.lookup(doc, i);
@@ -173,7 +222,9 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
             lastScale = zoom;
             zoomingUntil = performance.now() + 100;
           }
-          if (performance.now() >= zoomingUntil) break;
+          // Let the drag preview paint first while there are pages ahead.
+          // Scrolling towards the last measured page resumes pagination.
+          if (performance.now() >= zoomingUntil && !deferBackground()) break;
           await new Promise(requestAnimationFrame);
           if (!current()) return;
         }
@@ -213,9 +264,10 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
         if (!current()) return;
         slice = performance.now();
       }
-      if (i === doc.childCount || progressive && rows.length && (!last || performance.now() - last > 900)) {
+      if (i === doc.childCount || (progressive || showAfter) && i >= showAfter && rows.length && (!last || performance.now() - last > 900)) {
         const opening = !last;
         const breaks = publish(offsets, rows, i);
+        if (opening && showAfter && !breaks) continue;
         if (i === doc.childCount && breaks && current())
           tiles.rememberLayout({ content: doc.content, scale, offsets, breaks, tiles: used }, reusedBlocks);
         last = performance.now();

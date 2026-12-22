@@ -1,4 +1,6 @@
-import { AUTOMATIC, FREE, PAIRED, blockContentKinds } from "./blockContent";
+import { pictureAnchorPlugin } from "./imageAnchors";
+import { paperRangeOrigin } from "./paperRange";
+import { AUTOMATIC, FREE, LIFTED, PAIRED, blockContentKinds } from "./blockContent";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
@@ -46,6 +48,14 @@ export function observeChalkLeeImageSlot(content: HTMLElement, id: string, recei
   };
 }
 
+/** Bind a newly created slot before the first paint after a drop. */
+export function attachDroppedPicture(content: HTMLElement, id: string) {
+  const slots = imageSlotTrackers.get(content);
+  if (!slots) return;
+  const slot = content.querySelector<HTMLElement>(`.chalklee-image-lift[data-chalklee-image-slot="${CSS.escape(id)}"]`);
+  if (slot && !slot.firstElementChild) for (const binding of slots.bindings) if (binding.id === id) binding.receive(slot);
+}
+
 function trackImageSlots(content: HTMLElement) {
   const bindings = new Set<ImageSlotBinding>();
   let frame: number | undefined;
@@ -71,7 +81,7 @@ function trackImageSlots(content: HTMLElement) {
 export const ChalkLeeImagePairsExtension = Extension.create({
   name: "chalkLeeImagePairs",
   addProseMirrorPlugins() {
-    return [chalkLeeImagePairPlugin(), pictureLinePlugin(), imageDropPreviewPlugin, chalkLeeImageFlowPlugin()];
+    return [chalkLeeImagePairPlugin(), pictureLinePlugin(), imageDropPreviewPlugin, chalkLeeImageFlowPlugin(), pictureAnchorPlugin()];
   }
 });
 
@@ -83,7 +93,7 @@ export function chalkLeeImagePairPlugin() {
         if (!transactions.some(tr => tr.docChanged)) return null;
         const kinds = blockContentKinds(state.doc);
         const tr = kinds & PAIRED ? chalkLeeRepairImagePairs(state) : null;
-        return kinds & FREE ? chalkLeeRepairLiftedPictures(tr?.doc ?? state.doc, tr ?? state.tr) : tr;
+        return kinds & LIFTED ? chalkLeeRepairLiftedPictures(tr?.doc ?? state.doc, tr ?? state.tr) : tr;
       },
       props: {
         decorations(state) {
@@ -116,7 +126,7 @@ export function chalkLeeImagePairPlugin() {
             return row;
           }, { side: -10, key: `${pair.id}:${pair.from}:${pair.rowAt}:${pair.images.map(i => i.label).join(":")}`, ignoreSelection: true, stopEvent: () => true }));
           // A picture beside the question before its own is drawn at that question's top, as if it began there.
-          for (const lifted of kinds & FREE ? chalkLeeLiftedPictures(state.doc) : []) {
+          for (const lifted of kinds & LIFTED ? chalkLeeLiftedPictures(state.doc) : []) {
             const holder = chalkLeeImageHolderAttributes(lifted.node.attrs);
             decorations.push(Decoration.widget(lifted.besidePos + 1, () => {
               const slot = document.createElement("div");
@@ -159,7 +169,9 @@ export function chalkLeeImagePairPlugin() {
         const announce = () => {
           // An empty set still needs to notify previously paired pictures
           // to return to their original places, but there are no slots to find.
-          if (decorationsByDocument.get(view.state.doc) === DecorationSet.empty) withoutSlots.add(view.dom);
+          const doc = view.state.doc;
+          // A measurement range with no image nodes may still receive a picture from another page.
+          if (!(blockContentKinds(paperRangeOrigin(doc)?.paper ?? doc) & FREE) && decorationsByDocument.get(doc) === DecorationSet.empty) withoutSlots.add(view.dom);
           else withoutSlots.delete(view.dom);
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => view.dom.dispatchEvent(new Event(CHALKLEE_IMAGE_LAYOUT_EVENT)));

@@ -1,6 +1,9 @@
+import { anchoredHolder } from "./imageAnchors";
+import { alignPictureFloats } from "./imageFloats";
 import type { Editor } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import { chalkLeeFreeFloat, chalkLeeImageHolderAttributes, imageBoxStyle, ownImageBox } from "./imagePlacement";
 import { chalkLeeImageFlowFrom, chalkLeeQuestionBefore } from "./imageFlow";
 import { chalkLeeElementScale } from "./viewport";
@@ -35,23 +38,81 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
   const caption = source.querySelector(".chalklee-image-caption");
   if (caption) figure.append(caption.cloneNode(true));
   wrapper.append(figure);
-  let position: number | undefined, free = false;
-  const decorate = (set: DecorationSet) => {
-    if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(previewKey, set).setMeta("addToHistory", false));
+  let position: number | undefined, free = false, order = 0;
+  let origin = 0, previewScale = 1, desiredTop = 0, floatsChanged = false;
+  const move = (point: Pick<NonNullable<Place["placement"]["anchor"]>, "side" | "insetPt">, top: number) => {
+    desiredTop = top;
+    floatsChanged = true;
+    if (figure.dataset.imageAlign !== point.side) {
+      figure.dataset.imageAlign = point.side;
+      figure.dataset.imageLayout = point.side === "left" ? "wrap-left" : "wrap-right";
+    }
+    anchoredHolder(wrapper, point, (top - origin) / previewScale);
+  };
+  // Options may return to four columns after the pointer stops. The preview stays under the pointer.
+  const settle = () => {
+    if (!wrapper.isConnected || wrapper.style.display || !wrapper.dataset.pictureSide) return;
+    const top = wrapper.getBoundingClientRect().top;
+    if (Math.abs(top - origin) > .1) {
+      origin = top;
+      wrapper.style.setProperty("--chalklee-image-drop", Math.max(0, (desiredTop - origin) / previewScale) + "px");
+      floatsChanged = true;
+    }
+    if (floatsChanged) floatsChanged = alignPictureFloats(editor.view.dom, previewScale);
+  };
+  let tentative: { state: Editor["state"]; pos: number } | undefined;
+  const decorate = (set: DecorationSet, select?: number) => {
+    if (editor.isDestroyed) return;
+    const state = editor.state;
+    const tr = state.tr.setMeta(previewKey, set).setMeta("addToHistory", false);
+    // Select with the first preview so a direct drag has the same undo target
+    // as a preselected picture without opening its tools during the drop.
+    if (select != null) {
+      if (!(state.selection instanceof NodeSelection && state.selection.from === select)) {
+        if (set !== DecorationSet.empty) tentative = { state, pos: select };
+        tr.setSelection(NodeSelection.create(tr.doc, select));
+      }
+    } else if (set === DecorationSet.empty && tentative?.state.doc === state.doc &&
+      state.selection instanceof NodeSelection && state.selection.from === tentative.pos) {
+      tr.setSelection(tentative.state.selection).setStoredMarks(tentative.state.storedMarks);
+    }
+    if (set === DecorationSet.empty) tentative = undefined;
+    editor.view.dispatch(tr);
   };
   // Hit testing always sees the undisturbed paper, even if the preview made a
   // paragraph taller or moved the next question under the pointer.
-  const hide = () => {
+  const hide = (restore = false) => {
     wrapper.style.display = "none";
-    source.classList.remove("is-drag-previewing", "is-drag-single-line");
+    if (restore || !source.parentElement?.hasAttribute("data-picture-side")) {
+      source.classList.remove("is-drag-previewing", "is-drag-single-line");
+    }
   };
-  const clear = () => {
-    hide();
+  // Returning to the original page can replace the source element and
+  // release its old URL. Keep the decoded preview throughout the gesture.
+  const mount = (next: HTMLElement) => {
+    source = next;
+    if (position == null || wrapper.style.display) return;
+    source.classList.add("is-drag-previewing");
+    if (singleLine) source.classList.add("is-drag-single-line");
+  };
+  const finish = (select?: number) => {
+    // A document change already clears the preview. Keep it in place until
+    // then so there is no intermediate layout without either float.
+    if (select != null && position !== undefined && wrapper.isConnected && !editor.isDestroyed) {
+      const { state } = editor;
+      if (!(state.selection instanceof NodeSelection && state.selection.from === select)) {
+        editor.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, select)).setMeta("addToHistory", false));
+      }
+      source.classList.remove("is-drag-previewing", "is-drag-single-line");
+      return parseFloat(wrapper.style.getPropertyValue("--chalklee-image-drop"));
+    }
+    hide(true);
     if (position === undefined) return;
     position = undefined;
-    decorate(DecorationSet.empty);
+    decorate(DecorationSet.empty, select);
+    if (!editor.isDestroyed && wrapper.hasAttribute("data-picture-together")) alignPictureFloats(editor.view.dom, previewScale);
   };
-  const show = (drop: Place, attrs: Record<string, unknown>, targetTop: number): Place | null => {
+  const show = (drop: Place, attrs: Record<string, unknown>, targetTop: number, select?: number): Place | null => {
     const { layout, textAlign, offsetYPt } = drop.placement;
     figure.dataset.imageLayout = layout;
     const apply = (placement: Place["placement"]) => {
@@ -72,18 +133,36 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
     apply(drop.placement);
     // Beside the question before its own, the picture starts at that question's top.
     const before = drop.placement.besideQuestionId ? chalkLeeQuestionBefore(editor.state.doc, drop.pos) : null;
-    const at = before ? before.pos + 1 : drop.pos;
-    if (position !== at || free !== Boolean(drop.placement.free) || !wrapper.isConnected) {
+    const at = drop.placement.slot ?? (before ? before.pos + 1 : drop.pos);
+    const side = drop.placement.anchor ? drop.placement.slotOrder ?? 0 : -1;
+    if (position !== at || order !== side || free !== Boolean(drop.placement.free) || !wrapper.isConnected) {
       position = at;
+      order = side;
       free = Boolean(drop.placement.free);
-      const widget = Decoration.widget(position, wrapper, { side: -1, ignoreSelection: true, stopEvent: () => true });
-      // A free picture reaches the questions after its own, as it will once placed.
-      decorate(DecorationSet.create(editor.state.doc, [widget, ...(free ? chalkLeeImageFlowFrom(editor.state.doc, position) : [])]));
+      const widget = Decoration.widget(position, wrapper, { side, ignoreSelection: true, stopEvent: () => true });
+      // On a first drag the owning question also switches to flowing layout.
+      // Include both runs, without decorating any intervening questions twice.
+      const { doc } = editor.state;
+      const marks = [widget];
+      if (free) {
+        const owner = drop.placement.anchor && !chalkLeeFreeFloat(attrs) ? doc.resolve(drop.pos) : null;
+        if (owner?.depth) {
+          const first = Math.min(drop.pos, position), last = Math.max(drop.pos, position);
+          marks.push(...chalkLeeImageFlowFrom(doc, first, doc.resolve(last).index(0)), ...chalkLeeImageFlowFrom(doc, last));
+        } else marks.push(...chalkLeeImageFlowFrom(doc, position));
+      }
+      decorate(blockDecorationView(doc, blockDecorationSet(doc, marks)), drop.placement.anchor ? select : undefined);
     }
     if (!wrapper.isConnected) return null;
     wrapper.style.display = "";
-    source.classList.add("is-drag-previewing");
-    if (singleLine) source.classList.add("is-drag-single-line");
+    mount(source);
+    if (drop.placement.anchor) {
+      origin = wrapper.getBoundingClientRect().top;
+      previewScale = chalkLeeElementScale(wrapper);
+      move(drop.placement.anchor, targetTop);
+      return drop;
+    }
+    delete wrapper.dataset.pictureSide;
     // Taking a picture out of an earlier paragraph can lift the target. Measure the
     // actual anchor after removal, keeping the grab point under the pointer.
     const rect = surface.getBoundingClientRect();
@@ -97,5 +176,8 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
     apply(placement);
     return { ...drop, placement };
   };
-  return { hide, clear, show };
+  return {
+    hide, mount, clear: () => finish(), finish, show, move, settle,
+    get visible() { return wrapper.isConnected && !wrapper.style.display; }
+  };
 }

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
-import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { ChalkLeeQuestionCitationExtension, chalkLeeCitationDecorations, chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
@@ -16,7 +16,7 @@ import { patchAgentQuestions } from "../../../shared/agent/editing";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
-  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions
 ]);
 const paragraph = (text: string) => schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined);
 const question = (id: string, text: string, citation: string | null, sub?: ReturnType<typeof schema.nodes.question.create>) => sub
@@ -96,6 +96,26 @@ describe("question citations on the paper", () => {
     check();
     state = state.apply(state.tr.delete(0, state.doc.child(0).nodeSize));
     check();
+  });
+
+  it.each([true, false])("keeps citations aligned after floating a picture on its own line (first line: %s)", first => {
+    const plugins = ChalkLeeQuestionCitationExtension.config.addProseMirrorPlugins!.call({} as never);
+    const attrs = { id: "diagram", assetId: "figure" };
+    const line = schema.nodes.paragraph.create({ id: "line" }, schema.nodes.imageInline.create(attrs));
+    const intro = paragraph("看图回答");
+    const stem = schema.nodes.questionStem.create(null, first ? [line, intro] : [intro, line]);
+    const doc = schema.nodes.doc.create(null, [
+      schema.nodes.question.create({ id: "q1", citation: "来源一" }, stem),
+      question("q2", "下一题", "来源二")
+    ]);
+    const state = EditorState.create({ doc, plugins });
+    const from = 2 + (first ? 0 : intro.nodeSize);
+    const image = schema.nodes.image.create({ ...attrs, layout: "wrap-right", freeFloat: true,
+      pictureAnchor: { blockId: "q1", side: "right", insetPt: 0, offsetPt: 0 } });
+    const next = state.apply(state.tr.replaceWith(from, from + line.nodeSize, image));
+    const marks = plugins[0].getState(next);
+    expect(marks.find()).toHaveLength(first ? 1 : 2);
+    expect(marks.eq(chalkLeeCitationDecorations(next.doc))).toBe(true);
   });
 
   it("lets ChalkLee AI write and remove a whole question's citation, not a subquestion's", () => {
