@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { createPortal } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin } from "./mathHoldSpace";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, typeMathInLetters, writeNamed, writeOverLetters } from "./mathFieldTyping";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
@@ -290,6 +290,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     const detachNames = names.attach(field, wrapper);
     const detachTyping = attachChalkLeeMathTyping(field, wrapper, () => leave("after"));
     const detachKeyboard = attachLetterKeyboard(field, wrapper);
+    const detachEmptyBox = showCaretInEmptyBox(field);
     // Keys are read before the field acts on them, so Backspace and Delete see the formula as it was.
     // Deleting on from the text through the formula goes on into the text once nothing of the formula is left.
     let deletingThrough = openingKey ?? null;
@@ -361,6 +362,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       window.removeEventListener("scroll", place, true);
       detachTyping();
       detachKeyboard();
+      detachEmptyBox();
       detachNames();
       wrapper.removeEventListener("keydown", keys, true);
       wrapper.removeEventListener("keydown", isolate);

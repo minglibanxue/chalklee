@@ -169,6 +169,44 @@ export function attachLetterKeyboard(field: MathfieldElement, host: HTMLElement)
   };
 }
 
+let emptyBoxSheet: CSSStyleSheet | null | undefined;
+
+/**
+ * Shows the caret in an empty box: the field selects the box it moves into, so that what is typed takes its place,
+ * and draws no caret there. The box the caret is in is drawn in the caret's color, with the caret blinking in it, as
+ * the caret blinks between letters. Returns the cleanup.
+ */
+export function showCaretInEmptyBox(field: MathfieldElement): () => void {
+  const root = field.shadowRoot;
+  try {
+    if (emptyBoxSheet === undefined) {
+      emptyBoxSheet = new CSSStyleSheet();
+      emptyBoxSheet.replaceSync(`
+        :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id] { position: relative; color: var(--caret-color); opacity: 1; }
+        :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id]::after {
+          content: ""; position: absolute; left: 50%; top: 50%; height: .6em; transform: translate(-50%, -50%);
+          border-left: clamp(2px, .08em, 10px) solid var(--caret-color); border-radius: 1px;
+          animation: ML__caret-blink 1.05s step-end forwards infinite;
+        }
+        :host(.chalklee-in-empty-box) .ML__selection { background: transparent !important; }`);
+    }
+    if (root && emptyBoxSheet && !root.adoptedStyleSheets.includes(emptyBoxSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, emptyBoxSheet];
+  } catch { emptyBoxSheet = null; }
+  const follow = () => {
+    const ranges = field.selection.ranges;
+    const empty = ranges.length === 1 && ranges[0][1] - ranges[0][0] === 1 && field.getValue(field.selection, "latex") === "\\placeholder{}";
+    field.classList.toggle("chalklee-in-empty-box", empty);
+  };
+  follow();
+  field.addEventListener("selection-change", follow);
+  field.addEventListener("input", follow);
+  return () => {
+    field.removeEventListener("selection-change", follow);
+    field.removeEventListener("input", follow);
+    field.classList.remove("chalklee-in-empty-box");
+  };
+}
+
 /** A mark written over letters: a vector, an arc or a bar. */
 export type MathOverMark = "vector" | "arc" | "bar";
 const OVER_MARKS: Record<MathOverMark, (letters: number) => string> = {

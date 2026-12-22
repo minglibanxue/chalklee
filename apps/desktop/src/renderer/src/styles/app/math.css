@@ -94,7 +94,8 @@
   --smart-fence-color: currentColor;
 }
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(container) { padding: 0; }
-:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(content) { padding: 0 1px; }
+/* What stands out of its box, as an empty box's square, still shows over the field's spacing above and below. */
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(content) { padding: .12em 1px; margin: -.12em 0; }
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(virtual-keyboard-toggle),
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(menu-toggle) { display: none; }
 
