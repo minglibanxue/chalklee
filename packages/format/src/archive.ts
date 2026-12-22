@@ -227,7 +227,8 @@ async function packChalkLeeArchive(
   const stored = storedDocument(normalizeChalkLeeDocument(document));
   if (pause) await pause();
   // On long papers indentation alone can be larger than all the content.
-  const documentJson = stored.content.content.length >= 1024 ? JSON.stringify(stored) + "\n" : stableJson(stored);
+  const documentJson = stored.content.content.length < 1024 ? stableJson(stored)
+    : pause ? await longDocumentJson(stored, pause) : JSON.stringify(stored) + "\n";
   if (pause) await pause();
   const zip = new JSZip();
   zip.file(MIMETYPE_PATH, CHALKLEE_MEDIA_TYPE, { compression: "STORE", date: archiveDate });
@@ -348,6 +349,30 @@ function archiveMetadata(manifest: ChalkLeeManifest, stored: StoredDocument) {
 }
 
 type StoredDocument = Omit<ChalkLeeDocument, "schemaVersion" | "appearance"> & { schemaVersion: string; appearance?: ChalkLeeStoredAppearance };
+
+/** Keep the compact JSON and property order of a long paper while letting the editor
+ * paint between batches. The only array split here is the root list of blocks. */
+async function longDocumentJson(document: StoredDocument, pause: () => Promise<void>) {
+  const blocks = document.content.content;
+  const chunks: string[] = [];
+  let start = performance.now();
+  for (let i = 0; i < blocks.length; i += 128) {
+    chunks.push(JSON.stringify(blocks.slice(i, i + 128)).slice(1, -1));
+    if (performance.now() - start >= 4) {
+      await pause();
+      start = performance.now();
+    }
+  }
+  const withContent = (object: object, content: string) => {
+    const fields: string[] = [];
+    for (const [key, value] of Object.entries(object)) {
+      const json = key === "content" ? content : JSON.stringify(value);
+      if (json !== undefined) fields.push(JSON.stringify(key) + ":" + json);
+    }
+    return "{" + fields.join(",") + "}";
+  };
+  return withContent(document, withContent(document.content, "[" + chunks.join(",") + "]")) + "\n";
+}
 
 /** A file keeps only the appearance items the document changed; the rest follows the standard appearance. */
 function storedDocument(document: ChalkLeeDocument): StoredDocument {

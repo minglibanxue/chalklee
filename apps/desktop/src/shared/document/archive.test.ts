@@ -228,7 +228,9 @@ describe("saving an editable ChalkLee archive", () => {
     }));
     paper.content.content.push(...blocks);
     const figures = Array.from({ length: 130 }, (_, i) => image("fig" + i, [i, 2, 3]));
-    const editor = await openChalkLeeArchiveForEditing(await createChalkLeeArchive(paper, figures));
+    const original = await createChalkLeeArchive(paper, figures);
+    const originalText = await (await JSZip.loadAsync(original)).file("document.json")!.async("string");
+    const editor = await openChalkLeeArchiveForEditing(original);
     for (const assets of [figures.slice(1), figures.slice(1), figures]) {
       const { data, canonical } = await editor.prepareSave(paper, assets, undefined, async () => {});
       const saved = await readChalkLeeArchive(data);
@@ -236,6 +238,7 @@ describe("saving an editable ChalkLee archive", () => {
       expect(saved.document.content).toEqual(paper.content);
       expect(saved.assets).toEqual(Object.fromEntries(assets.map(a => [a.id, a.data])));
       const zip = await JSZip.loadAsync(data, { checkCRC32: true });
+      expect(await zip.file("document.json")!.async("string")).toBe(originalText);
       expect(Boolean(zip.file(figures[0].path))).toBe(assets === figures);
     }
   });
