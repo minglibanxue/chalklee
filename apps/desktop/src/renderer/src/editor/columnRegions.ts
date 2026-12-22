@@ -32,7 +32,8 @@ export function chalkLeeColumnsTarget(state: EditorState): ChalkLeeColumnsTarget
 }
 
 /** A run in columns that is no more than that: in its own look, without a frame or a title, so taking its columns away takes it away. */
-function isColumnsRun(state: EditorState, node: ProseMirrorNode) {
+/** A block of 分栏 with no look of its own: only the columns a run of the paper is set in, not a box the teacher drew. */
+export function isChalkLeeColumnsRun(state: EditorState, node: ProseMirrorNode) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   return chalkLeeBoxKindReader(state.doc)(node.attrs).word === CHALKLEE_COLUMNS_KIND && !chalkLeeBoxStyleShows(chalkLeeBoxStyle(layout, node.attrs.styleRef));
 }
@@ -46,7 +47,7 @@ export function chalkLeeBoxColumnsTransaction(state: EditorState, position: numb
   if (node?.type.name !== "box") return null;
   const current = chalkLeeBoxColumns(node.attrs.columns);
   if (count <= 1) {
-    if (isColumnsRun(state, node)) {
+    if (isChalkLeeColumnsRun(state, node)) {
       const transaction = state.tr.replaceWith(position, position + node.nodeSize, node.content);
       return closeHistory(transaction.setSelection(TextSelection.near(transaction.doc.resolve(Math.min(position + 1, transaction.doc.content.size)))));
     }

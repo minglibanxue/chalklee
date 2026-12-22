@@ -25,6 +25,8 @@ import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
 import { chalkLeeBoxColumns, chalkLeeBoxColumnsStyle } from "../boxColumns";
 import { chalkLeeBoxWrap } from "../boxWrap";
 import { ChalkLeeBoxWrapButtons } from "../ChalkLeeBoxWrapButtons";
+import { chalkLeeBoxColumnsTransaction, isChalkLeeColumnsRun } from "../columnRegions";
+import { TextColumns } from "../../ui/lucideBackports";
 
 /** Blocks that can go into a box; headings and other boxes stay outside. */
 const BOX_CONTENT = new Set(["paragraph", "image", "graphic", "blockMath", "table", "answerLines", "question", "questionGroup"]);
@@ -231,13 +233,20 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
           {!isTemplate ? <>
             {showStyleButton ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
             {columns ? null : <><ChalkLeeBoxWrapButtons editor={editor} boxId={id} /><i className="chalklee-question-bar-divider" aria-hidden="true" /></>}
-            <button type="button" className="chalklee-box-bar-delete" title="删除这一块和其中的内容（可撤销）" aria-label={`删除${kindName}`}
+            {/* Columns set on a run of the paper are taken off as they were put on, its content back across the page. */}
+            {columns && isChalkLeeColumnsRun(editor.state, node) ? <button type="button" className="selected" title="取消分栏，排回一栏" aria-label="取消分栏" aria-pressed="true"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => {
+                const at = position(), transaction = at === null ? null : chalkLeeBoxColumnsTransaction(editor.state, at, 1);
+                if (transaction) editor.view.dispatch(transaction.scrollIntoView());
+              })}><TextColumns size={15} strokeWidth={1.9} /></button>
+            : <button type="button" className="chalklee-box-bar-delete" title="删除这一块和其中的内容（可撤销）" aria-label={`删除${kindName}`}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => setDeletePreview(true)}
               onMouseLeave={() => setDeletePreview(false)}
               onFocus={() => setDeletePreview(true)}
               onBlur={() => setDeletePreview(false)}
-              onClick={run(removeBox)}><Trash2 size={15} strokeWidth={1.9} /></button>
+              onClick={run(removeBox)}><Trash2 size={15} strokeWidth={1.9} /></button>}
           </> : null}
         </div>
       </div> : null}
