@@ -10,18 +10,27 @@ const { svg, widthPt, heightPt, baselinePt } = renderTikz(source, { definitions 
 
 返回值还有 `labels`，是图中标注的原文；`textPt` 是多数标注的字号（磅，没有标注时为 0）；`warnings` 是能画出来、但多半不是想要的效果的写法，带行号，目前有两种：`decorate` 加 `markings` 只画出记号、没有画线本身，以及 `-- (A)+(x,y)` 另起一点、没有连线。`tikzChanges(before, after)` 返回一张可以叠在新图上的 SVG：新加的部分用蓝色，删掉的用红色；看起来没有变化时返回 `null`。它按图形元素的位置比较，不受整张图大小变化的影响。前后层次变了，而且互相遮挡、颜色不同时，换了前后的部分也用蓝色标出；只是代码顺序不同、看起来一样时，不算变化。
 
-## 压线的字母
+## 逐处修改
 
-`tikzParts(source, options)` 返回能单独修改的内容，去掉其中一项，图上只少它自己，别处不变。一项可以是一句代码画的内容、多边形或折线中较长的一条边、线上或面上的一处标注。循环画的、被裁剪的和图中仅有的内容不能单独去掉；后面还要用到的标注能改字，但 `removable` 为 `false`。每一项有 `key`、源码中的位置、文字内容 `words`、虚实、箭头、轮廓和一张只画这部分的 SVG，SVG 与整张图的画幅相同。`tikzPartAt(parts, x, y, reach)` 按 `viewBox` 中的坐标找到指向的内容，`tikzPart(source, key, options)` 只取其中一项。
+`tikzParts(source, options)` 返回图中能单独修改的内容：每条线、多边形或折线中较长的一条边、每处文字，循环画出的也逐一列出。每一项有 `key`、种类 `kind`、所属图形 `shape`、路径 `path`、虚实、箭头、线宽、填充、文字原文 `words` 和轮廓 `outlines`。`tikzPoints` 返回有名字的点，`tikzLineWidth` 返回多数线条的宽度。坐标都以图的原点为准，单位是磅，y 轴向下；`renderTikz` 返回的 `origin` 是 `viewBox` 左上角在这套坐标中的位置。
 
-修改和添加：
+`changeTikz(source, changes, options)` 一次做完几处修改，返回新的源码和改过、添上的各项的 `key`。只要有一处做不到，或者别的地方也会跟着变，就返回 `null`，一处都不改。
 
-- `removeTikzPart` 删除一项，返回修改后的源码；去掉一条边时，其余的边留在原处。
-- `dashTikzPart` 切换虚实线，`arrowTikzPart` 设置两端的箭头，`moveTikzPart` 移动单独的标注，`rewordTikzPart` 改标注的文字。
-- `addToTikz(source, addition, options)` 添一条线、一条平滑曲线、一个圆、一个点或一处文字。线宽、点的大小、箭头和字号与图中已有的一致，写在图的最后，不受前面裁剪的影响。
-- 这些函数除 `removeTikzPart` 外都返回 `{ source, key }`，`key` 用来在新源码中再次找到这一项。如果别处也会变，或者做不到，就返回 `null`。
+| `kind` | 作用 |
+|---|---|
+| `remove` | 删除；去掉图形的一条边时，其余的边留在原处 |
+| `path` | 换成新的路径，如移动端点、改弯度、剪掉一截 |
+| `look` | 改虚实、两端的箭头、线宽或填充 |
+| `move`、`copy` | 移动，或在旁边再放一份 |
+| `words` | 改文字 |
+| `add` | 添一条线或一块填充；`behind` 把填充放在所有线条下面 |
+| `label`、`dot` | 添一处文字或一个点 |
+
+- 线宽、点的大小、箭头和字号没有给出时与图中已有的一致。落在已有点上的端点按点名写，其余按坐标写。
+- 新加的内容不受图中裁剪的影响。
 - 文字按平时的写法给出，如 `A1`、`30°`、`√3`、`x²`，写进源码时换成对应的公式，斜体或正体与图中其他标注一致；有画不出的字符时抛出 `TikzError`。
-- `tikzGuides(source, options)` 返回手动画线时可以对准的位置，`snapTikz(guides, at, reach, from)` 找出 `at` 附近的端点、交点、圆心、中点、垂足、线上的点，或与 `from` 水平、竖直的位置。`tikzCurve(through, closed)` 给出添加前预览曲线用的 SVG 路径。坐标都用 `viewBox` 中的单位。
+
+## 压线的字母
 
 `renderTikz` 按 TikZ 的规则放置标注，不会自动避开线条。`clearTikzLabels(source, options)` 把压线的点名（如 `A`、`A_1`、`B'`）挪到点旁边最近的空处，用 `xshift`、`yshift` 写回源码并返回；`coveredTikzLabels(source, options)` 返回仍然压线的点名；`crowdedTikzLabels(source, options)` 返回所有压在线或别的文字上的标注原文，自己带填充底色的除外。标注完全位于一块不透明的填充之内时（如电表的圆），在这块填充之前画的线看不见，不算压线。`options` 应与绘图时相同。
 

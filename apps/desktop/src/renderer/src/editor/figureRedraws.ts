@@ -5,7 +5,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { createContext } from "react";
 import { CHALKLEE_REDRAW_SCALES, chalkLeeGraphicPicture, chalkLeeRedrawAtWidth, chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
 import type { FigureAgentItem, FigureAgentLook, FigureAgentRequest, FigureStyled } from "../../../shared/redraw/figureAgent";
-import { figureAlignment, figureDifference, type FigureAlignment } from "../../../shared/redraw/figureDifference";
+import { figureAlignment, figureDifference, type FigureAlignment, type FigurePixels } from "../../../shared/redraw/figureDifference";
 import { earlierChanges, earlierStep, figureStatus, keptStep, laterStep, pendingStep, shownStep, type FigureStatus, type FigureStep } from "../../../shared/redraw/figureHistory";
 import { FIGURE_QUESTION_MAX_LENGTH, type FigureArea, type FigureHandOffItem, type FigureRedrawRequest, type FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
@@ -59,6 +59,8 @@ export interface FigurePictures {
   difference(original: string, drawing: string): Promise<string | null>;
   /** How to lay the original over the drawing. */
   align(original: string, drawing: string): Promise<FigureAlignment | null>;
+  /** What a picture looks like with its longer side at `longer` px. */
+  pixels(source: string, longer: number): Promise<FigurePixels>;
 }
 
 interface FigureIndex { found: Map<unknown, { node: ProseMirrorNode; position: number }>; ids: string[] }
@@ -284,6 +286,8 @@ const behindChanged = () => { for (const listener of [...behindListeners]) liste
 export class FigureRedraws {
   /** The picture whose comparison is open. */
   openId: string | null = null;
+  /** Where changing the open drawing by hand was asked for, while that goes on. */
+  private handEdit: "panel" | "page" | null = null;
   /** The pictures kept together for the current review pass, including those already decided, until the panel closes. */
   private review: readonly string[] = NO_IDS;
   private states = new Map<string, FigureRedrawState>();
@@ -498,6 +502,8 @@ export class FigureRedraws {
   /** How many drawings wait to be used. */
   align(original: string, redraw: ChalkLeeImageRedraw): Promise<FigureAlignment | null> { return this.pictures.align(original, chalkLeeGraphicPicture(redraw.svg)); }
 
+  pixels(source: string, longer: number): Promise<FigurePixels> { return this.pictures.pixels(source, longer); }
+
   /** How many pictures are being drawn or wait in line, and how many drawings wait to be used. Only pictures with a record can wait. */
   activity(): FigureActivity {
     const pending = this.pendingCount();
@@ -596,7 +602,8 @@ export class FigureRedraws {
     const size = chalkLeeRedrawAtWidth(before.svg), frame = (svg: string) => chalkLeeRedrawSvg(svg, size);
     const redraw = chalkLeeRedrawFields({ ...before, tikz, svg: frame(renderTikz(tikz, before).svg) }), changed = tikzChanges(before.tikz, tikz, before);
     const look = this.look(imageId, true);
-    if (!look || !changed || chalkLeeRedrawIssues(redraw).length) throw new Error("没有改成，请说出要改的地方");
+    if (!look || chalkLeeRedrawIssues(redraw).length) throw new Error("这张图没有改成，请稍后再试");
+    if (!changed) return;
     this.keepDrawing({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) }, true);
   }
 
@@ -730,12 +737,30 @@ export class FigureRedraws {
       }
     }
     this.openId = imageId;
+    this.handEdit = null;
     void this.load(imageId);
     this.changed();
   }
+
+  /** Opens the drawing to change it by hand, and afterwards goes back to where that was asked for. */
+  edit(imageId: string): void {
+    if (!this.compared(imageId) && !this.drawing(imageId)) return;
+    const panel = this.openId === imageId;
+    if (!panel) this.open(imageId);
+    this.handEdit = panel ? "panel" : "page";
+    this.changed();
+  }
+  endEdit(): void {
+    const from = this.handEdit;
+    this.handEdit = null;
+    if (from === "page") this.close(); else this.changed();
+  }
+  readonly editing = () => this.handEdit !== null;
+
   close(): void {
     if (this.openId !== null || this.review.length) {
       this.openId = null;
+      this.handEdit = null;
       this.review = NO_IDS;
       this.changed();
     }
@@ -1033,6 +1058,7 @@ async function pixels(source: string, longer: number): Promise<ImageData> {
 }
 
 export const figurePictures: FigurePictures = {
+  pixels,
   async align(original, drawing) {
     const [before, after] = await Promise.all([pixels(original, 1000), pixels(drawing, 1000)]);
     return figureAlignment(before, after);

@@ -29,6 +29,35 @@ export interface Stroke { color: Rgb; width: number; opacity: number; dash: numb
 /** A label as written, and the spot its node was given. `bare` ones have no border or fill of their own. */
 export interface Label { text: string; at: Point; bare: boolean; filled: boolean; element: LabelElement }
 
+/** The axes a statement counts in. */
+export interface Frame { matrix: Matrix; ex: Point; ey: Point }
+/** The statement something was drawn by, as a place in the source; everything one run of it draws shares one. */
+export interface Origin {
+  from: number;
+  to: number;
+  name: string;
+  frame: Frame;
+  /** Whether that place is a loop around the statement, or around what it is in. */
+  looped: boolean;
+}
+/** A path before its corners are rounded and arrow heads or decorations take its place. */
+export interface Base { path: readonly Segment[]; /** Whether it is the path of the statement itself, not of an edge or a mark on it. */ main: boolean; decorated: boolean }
+/** Where everything drawn comes from, kept only when it is asked for. */
+export class Provenance {
+  readonly origins = new Map<Element, Origin>();
+  readonly bases = new Map<Element, Base>();
+  /** Which node draws it, counted over the whole picture. */
+  readonly nodes = new Map<Element, number>();
+  /** What every round of a loop runs, by where the loop starts. */
+  readonly rounds = new Map<number, { to: number; texts: string[] }>();
+  origin?: Origin;
+  base?: Base;
+  node?: number;
+  count = 0;
+  loop?: { from: number; to: number };
+  constructor(/** Where the body of the picture ends in the source. */ readonly end: number) {}
+}
+
 const MAX_ELEMENTS = 20_000;
 const MAX_SEGMENTS = 100_000;
 /** TeX cannot place anything further out either. */
@@ -99,6 +128,7 @@ export class Picture {
   baseline?: string;
   /** Whether a clip goes on to the end of the picture, so it would cut off whatever is added there. */
   clipped = false;
+  provenance?: Provenance;
   private state: State;
   private shapes = new Map<string, Shape>();
   private colors: Map<string, Rgb>;
@@ -116,7 +146,7 @@ export class Picture {
 
   constructor(
     private readonly tex: Tex, plain: Font, colors: ReadonlyMap<string, Rgb>, styles: ReadonlyMap<string, string>,
-    readonly lineScale: number, private readonly spacingScale: number
+    readonly lineScale: number, readonly spacingScale: number
   ) {
     this.colors = new Map(colors);
     this.state = initialState(plain, readTip("to", plain.size)!);
@@ -127,7 +157,7 @@ export class Picture {
   draw(options: string, body: string): void {
     this.every("picture", this.state, undefined, true);
     this.options(options, this.state, undefined, true);
-    this.run(body, true);
+    this.run(body, true, this.provenance?.end);
     this.clipped = this.clips > 0;
     for (; this.clips; this.clips--) this.emit({ type: "unclip" });
     this.elements.unshift(...this.background);
@@ -150,8 +180,8 @@ export class Picture {
   }
 
   /** What a place on the picture is called by whatever would be drawn next, such as `1.25,3`. */
-  coordinates(at: Point, digits = 3): string {
-    const { matrix, ex, ey } = this.state, { x, y } = apply(invert(matrix), at), area = ex.x * ey.y - ex.y * ey.x;
+  coordinates(at: Point, digits = 3, { matrix, ex, ey }: Frame = this.state): string {
+    const { x, y } = apply(invert(matrix), at), area = ex.x * ey.y - ex.y * ey.x;
     if (Math.abs(area) < 1e-9) throw new TikzError("坐标轴重合，无法定位。");
     // The larger a unit is, the more digits it takes to say where something is.
     const size = (axis: Point) => Math.max(0, Math.min(6, digits + Math.round(Math.log10(Math.hypot(axis.x, axis.y) * Math.sqrt(Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2])) / 28.45))));
@@ -159,10 +189,10 @@ export class Picture {
   }
 
   /** How many times as large what would be drawn next is, or nothing when it is not as large every way. */
-  get magnification(): number | null {
-    const [a, b, c, d] = this.state.matrix, size = Math.hypot(a, b);
-    return Math.abs(size - Math.hypot(c, d)) < 1e-6 * size && Math.abs(a * c + b * d) < 1e-6 * size * size ? size : null;
-  }
+  get magnification(): number | null { return magnification(this.state.matrix); }
+
+  /** What a statement at the end of the picture counts in. */
+  get frame(): Frame { const { matrix, ex, ey } = this.state; return { matrix, ex, ey }; }
 
   private em(state = this.state) { return state.plain.size; }
   /** How wide lines are drawn. */
@@ -196,6 +226,12 @@ export class Picture {
 
   private emit(element: Element): void {
     this.elements.push(element);
+    if (this.provenance) {
+      const { origin, base, node, origins, bases, nodes } = this.provenance;
+      if (origin) origins.set(element, origin);
+      if (base) bases.set(element, base);
+      if (node !== undefined) nodes.set(element, node);
+    }
     if (element.type === "path" || element.type === "clip") this.segments += element.path.length;
     if (++this.count > MAX_ELEMENTS || this.segments > MAX_SEGMENTS) throw new TikzError("这张图的内容太多。");
   }
@@ -206,7 +242,8 @@ export class Picture {
 
   // Commands
 
-  private run(text: string, outermost = false): void {
+  /** `end` is where the text ends in the source, if that is where it comes from. */
+  private run(text: string, outermost = false, end?: number): void {
     if (++this.nesting > 100) throw new TikzError("嵌套太深。");
     let rest = text;
     /** How much of `rest` is still the source itself rather than what a macro became. */
@@ -218,35 +255,43 @@ export class Picture {
       source = Math.min(source, rest.length);
       if (outermost) this.onStatement(source);
       if (rest[0] === ";") { rest = rest.slice(1); continue; }
-      const group = readGroup(rest, 0, "{");
-      if (group) { this.scoped("", group.body, false); rest = rest.slice(group.end); continue; }
+      const start = end !== undefined && source === rest.length ? end - rest.length : undefined, group = readGroup(rest, 0, "{");
+      if (group) { this.scoped("", group.body, false, start === undefined ? undefined : start + group.end - 1); rest = rest.slice(group.end); continue; }
       const command = readCommand(rest, 0);
       if (!command) throw new TikzError(`看不懂“${excerpt(rest)}”。`, undefined, excerpt(rest));
-      const { name, end } = command;
+      const { name, end: at } = command;
       if (this.tex.has(name) || this.tex.isConditional(name)) {
         this.tex.step(0, rest.length);
-        const after = this.tex.has(name) ? this.tex.call(name, rest, end) : this.tex.choose(name, rest, end);
-        source = Math.min(source, commonTail(rest.slice(end), after));
+        const after = this.tex.has(name) ? this.tex.call(name, rest, at) : this.tex.choose(name, rest, at);
+        source = Math.min(source, commonTail(rest.slice(at), after));
         rest = after;
         continue;
       }
-      rest = rest.slice(this.command(name, rest, end));
+      rest = rest.slice(this.command(name, rest, at, start));
     }
     this.nesting--;
   }
 
-  /** Carries out the command whose name ends at `at` and returns where it ends. */
-  private command(name: string, text: string, at: number): number {
+  /** Carries out the command whose name ends at `at` and returns where it ends; `from` is where it starts in the source. */
+  private command(name: string, text: string, at: number, from?: number): number {
+    const inSource = (end: number) => from === undefined ? undefined : from + end;
     if (Object.hasOwn(PATH_COMMANDS, name)) {
       const end = statementEnd(text, at);
-      const statement = text.slice(0, end);
+      const statement = text.slice(0, end), traced = this.provenance;
+      if (traced && !this.marking) traced.origin = from !== undefined ? { from, to: from + end, name, frame: this.frame, looped: false } : traced.loop && { ...traced.loop, name, frame: this.frame, looped: true };
       try { this.statement(name, text.slice(at, end - 1)); }
       catch (error) { if (error instanceof TikzError) error.statement ??= excerpt(statement); throw error; }
       return end;
     }
     if (name === "foreach") {
-      const loop = this.tex.loop(text, at), saved = this.state;
-      this.tex.repeat(loop, body => { this.state = { ...saved, styles: new Map(saved.styles) }; this.run(body); });
+      const loop = this.tex.loop(text, at), saved = this.state, traced = this.provenance, around = traced?.loop, texts: string[] = [];
+      if (traced && from !== undefined) { traced.loop = { from, to: from + loop.end }; traced.rounds.set(from, { to: from + loop.end, texts }); }
+      this.tex.repeat(loop, body => {
+        if (traced && from !== undefined) texts.push(this.tex.expand(body).trim());
+        this.state = { ...saved, styles: new Map(saved.styles) };
+        this.run(body);
+      });
+      if (traced) traced.loop = around;
       this.state = saved;
       return loop.end;
     }
@@ -255,13 +300,13 @@ export class Picture {
       if (environment?.body !== "scope") throw new TikzError(`还不支持环境 ${environment?.body ?? ""}。`);
       const options = readGroup(text, environment.end, "["), start = options?.end ?? environment.end;
       const close = environmentEnd(text, start, "scope");
-      this.scoped(options?.body ?? "", text.slice(start, close.start), true);
+      this.scoped(options?.body ?? "", text.slice(start, close.start), true, inSource(close.start));
       return close.end;
     }
     if (name === "scoped") {
       const options = readGroup(text, at, "["), start = skipSpace(text, options?.end ?? at), group = readGroup(text, start, "{");
       const end = group?.end ?? statementEnd(text, start);
-      this.scoped(options?.body ?? "", group?.body ?? text.slice(start, end), true);
+      this.scoped(options?.body ?? "", group?.body ?? text.slice(start, end), true, inSource(group ? end - 1 : end));
       return end;
     }
     if (name === "tikzset") {
@@ -296,7 +341,7 @@ export class Picture {
     throw new TikzError(`还不支持 \\${name}。`, undefined, excerpt(text));
   }
 
-  private scoped(options: string, body: string, ends: boolean): void {
+  private scoped(options: string, body: string, ends: boolean, end?: number): void {
     const saved = this.state, clips = this.clips, frozen = this.frozen, colors = this.colors;
     this.state = { ...saved, styles: new Map(saved.styles) };
     this.colors = new Map(colors);
@@ -307,7 +352,7 @@ export class Picture {
     const behind = this.behind, elements = this.elements;
     this.behind = false;
     if (behind) this.elements = [];
-    this.run(body);
+    this.run(body, false, end);
     this.tex.close();
     this.state = saved;
     this.colors = colors;
@@ -759,7 +804,7 @@ export class Picture {
     const text = this.tex.expand(name === "node" || name === "coordinate" || name === "pic" ? `${name} ${source}` : source);
     const path = new Path();
     this.trace(text, path, state);
-    this.finish(path, state);
+    this.finish(path, state, true);
   }
 
   /** Follows the operations of a path. */
@@ -1173,18 +1218,26 @@ export class Picture {
   }
 
   /** Strokes, fills or clips with a finished path, then draws its nodes. */
-  private finish(path: Path, state: State): void {
+  private finish(path: Path, state: State, main = false): void {
     // A move nothing was drawn from only matters for how big the picture is.
     const moves = path.segments.filter(segment => segment.type === "M").map(segment => segment.to);
     const segments = path.segments.filter((segment, i, all) => segment.type !== "M" || all[i + 1] !== undefined && all[i + 1].type !== "M");
     for (const segment of path.segments) if (![segment.to, ...(segment.type === "C" ? [segment.c1, segment.c2] : [])].every(p => Number.isFinite(p.x) && Number.isFinite(p.y))) throw new TikzError("算出的位置不是有效的数。");
-    this.paint(segments, state, moves);
+    this.paint(segments, state, moves, main);
     for (const marks of path.marks) this.plotMarks(marks.spots, marks.state);
     this.elements.push(...path.drawn);
   }
 
   /** Strokes, fills or clips with the parts of a path; `moves` are the places it goes to. */
-  private paint(source: readonly Segment[], state: State, moves: readonly Point[]): void {
+  private paint(source: readonly Segment[], state: State, moves: readonly Point[], main = false): void {
+    const traced = this.provenance;
+    // What draws a path once more belongs to it.
+    if (traced && !traced.base) {
+      traced.base = { path: source, main, decorated: state.decorate && state.decoration?.kind !== "markings" };
+      this.paint(source, state, moves);
+      traced.base = undefined;
+      return;
+    }
     let segments = roundCorners(source);
     const plain = segments, { decoration } = state;
     if (state.decorate && segments.length) {
@@ -1312,6 +1365,13 @@ export class Picture {
   }
 
   private node(spec: NodeSpec, around: State, along: Along, position: number): void {
+    const traced = this.provenance;
+    if (traced && traced.node === undefined) {
+      traced.node = traced.count++;
+      this.node(spec, around, along, position);
+      traced.node = undefined;
+      return;
+    }
     const state = forPath(around);
     state.startTip = state.endTip = null;
     state.shortenStart = state.shortenEnd = 0;
@@ -1384,6 +1444,12 @@ export class Picture {
 const moved = (path: readonly Segment[], matrix: Matrix): Segment[] => path.map(segment => segment.type === "C"
   ? { type: "C", c1: apply(matrix, segment.c1), c2: apply(matrix, segment.c2), to: apply(matrix, segment.to) }
   : { ...segment, to: apply(matrix, segment.to) });
+
+/** How many times as large something is, or nothing when it is not as large every way. */
+export function magnification([a, b, c, d]: Matrix): number | null {
+  const size = Math.hypot(a, b);
+  return Math.abs(size - Math.hypot(c, d)) < 1e-6 * size && Math.abs(a * c + b * d) < 1e-6 * size * size ? size : null;
+}
 
 const NODE = /^(node|coordinate)(?![A-Za-z])/;
 

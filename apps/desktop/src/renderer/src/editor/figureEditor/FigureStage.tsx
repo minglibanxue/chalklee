@@ -1,0 +1,422 @@
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from "react";
+import { ArrowLeftRight, Minus, Plus, X } from "lucide-react";
+import { renderTikz, type TikzChange, type TikzOptions, type TikzPart } from "@chalklee/tikz";
+import type { FigureFinding, FigureLine } from "../../../../shared/redraw/figureFindings";
+import { away, boxOf, centerOf, circle, drawn, line, minus, sidesOf, type Box, type Path, type Place } from "./geometry";
+import { FigureDrawing, placed } from "./FigureDrawing";
+import { barPlace, FigureSelectionBar, LOOSE } from "./FigureSelectionBar";
+import { FigureWordsField } from "./FigureWordsField";
+import { curveThrough } from "./curves";
+import { holdsOf, mended, move, outline, pull, pullCorner, type Drag, type Hold } from "./gestures";
+import { markAt, signOn, type Mark } from "./marks";
+import { bridges, netOf, regionAt } from "./regions";
+import { smoothed, trimmed } from "./reshaping";
+import { boxOfPart, partAt, partsBox, partsIn, sizeOf, type Sheet } from "./sheet";
+import { SNAP_NAMES, snapped, type Corner, type Snap } from "./snapping";
+import type { Tool, ToolLook } from "./tools";
+import { besides, followed, settled, traceOf } from "./tracing";
+import type { Original } from "./useOriginal";
+import type { Session } from "./useSession";
+import { fitted, onDrawing, onScreen, zoomed, type View } from "./view";
+
+/** In px: how near the pointer has to be, with a mouse and with a finger, and how far a press may stray and still be a click. */
+const REACH = 9, FINGER = 18, STILL = 4;
+/** Room around the drawing when all of it shows, and above what floats beside something. */
+const MARGIN = 56, TOP = 56;
+/** Drawing takes the time it takes; above this, in ms, only the outline follows the pointer. */
+const SMOOTH = 45;
+
+type Aim = Place & { snap?: Snap | null };
+type Gesture =
+  | { kind: "pan"; from: Place; view: View }
+  | { kind: "pinch"; view: View; from: [Place, Place] }
+  | { kind: "box"; from: Place; pressed: Place; kept: readonly string[]; line: FigureLine | null }
+  | { kind: "move"; from: Place; pressed: Place; parts: TikzPart[]; last?: Drag; to?: Place }
+  | { kind: "hold"; hold: Hold; part: TikzPart; pressed: Place; last?: Drag }
+  | { kind: "corner"; corner: Corner; pressed: Place; last?: Drag }
+  | { kind: "tool"; pressed: Place; from: Aim; first: boolean; stroke: Place[] };
+type Hover = { kind: "part"; part: TikzPart } | { kind: "line"; line: FigureLine } | { kind: "corner"; corner: Corner } | { kind: "hold" } | null;
+interface Writing { at: Place; initial: string; key?: string; /** Which way to go so that the words begin at the place. */ out?: Place }
+
+export interface StageHandle {
+  /** Each says whether there was anything to do. */
+  drop: () => boolean; back: () => boolean; finish: () => boolean;
+  fit: () => void; zoom: (by: number) => void; reword: (part: TikzPart) => void;
+}
+
+const near = (path: Path, spot: Place) => Math.min(...sidesOf(path).map(({ a, b }) => { const v = minus(b, a), l = v.x * v.x + v.y * v.y, t = l ? Math.max(0, Math.min(1, ((spot.x - a.x) * v.x + (spot.y - a.y) * v.y) / l)) : 0; return away(spot, { x: a.x + v.x * t, y: a.y + v.y * t }); }));
+const pathOfLine = ({ points, closed }: FigureLine): Path => [...points.map((to, i) => ({ type: i ? "L" as const : "M" as const, to })), ...(closed ? [{ type: "Z" as const, to: points[0] }] : [])];
+const middleOf = (path: Path): Place => { const sides = sidesOf(path), whole = sides.reduce((sum, { a, b }) => sum + away(a, b), 0); let left = whole / 2; for (const { a, b } of sides) { const length = away(a, b); if (left <= length && length) return { x: a.x + (b.x - a.x) * left / length, y: a.y + (b.y - a.y) * left / length }; left -= length; } return path[0]?.to ?? { x: 0, y: 0 }; };
+/** Places along everything drawn, a few px apart. */
+const inkOnScreen = (parts: readonly TikzPart[], view: View): Place[] => parts.flatMap(({ outlines }) => outlines.flatMap(({ spots }) => spots.map(spot => onScreen(view, spot)).flatMap((spot, i, all) => {
+  const before = all[i - 1] ?? spot, n = Math.min(60, Math.ceil(away(before, spot) / 12));
+  return n < 2 ? [spot] : Array.from({ length: n }, (_, k) => ({ x: before.x + (spot.x - before.x) * (k + 1) / n, y: before.y + (spot.y - before.y) * (k + 1) / n }));
+})));
+const onScreenBox = (box: Box, view: View): Box => boxOf([onScreen(view, { x: box.x0, y: box.y0 }), onScreen(view, { x: box.x1, y: box.y1 })]);
+const sidesBox = (from: Place, to: Place): Box => ({ x0: Math.min(from.x, to.x), y0: Math.min(from.y, to.y), x1: Math.max(from.x, to.x), y1: Math.max(from.y, to.y) });
+
+export function FigureStage({ session, sheet, options, source, original, under, beside, tool, look, width, disabled, dismissed, handle, onDismiss, onStep, onFocus, onView }: {
+  session: Session; sheet: Sheet; options: TikzOptions;
+  /** The original picture, what is known of it, and whether it shows under the drawing or beside it. */
+  source: string; original: Original; under: boolean; beside: boolean;
+  tool: Tool; look: ToolLook; /** How wide most lines were to begin with. */ width: number; disabled: boolean;
+  dismissed: readonly Place[]; onDismiss: (at: Place) => void;
+  handle: Ref<StageHandle>; /** How many places are put down for what is being drawn. */ onStep: (places: number) => void; onFocus: () => void; /** How large it shows, beside all of it showing. */ onView: (zoom: number) => void;
+}) {
+  const stage = useRef<HTMLDivElement>(null), gesture = useRef<Gesture | null>(null), touches = useRef(new Map<number, Place>()), space = useRef(false), moved = useRef(false), spent = useRef(0), waiting = useRef(0);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [hover, setHover] = useState<Hover>(null);
+  const [aim, setAim] = useState<Aim | null>(null);
+  const [through, setThrough] = useState<readonly Aim[]>([]);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [live, setLive] = useState<{ svg: string; frame: Box } | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const [stroke, setStroke] = useState<readonly Place[]>([]);
+  const [writing, setWriting] = useState<Writing | null>(null);
+  const [finger, setFinger] = useState(false);
+  const { parts, guides } = sheet, whole = sizeOf(sheet.frame), lacking = original.comparison?.lacking ?? [], shifted = original.comparison?.shifted ?? [];
+  const chosen = useMemo(() => parts.filter(({ key }) => session.selected.includes(key)), [parts, session.selected]);
+  const found = useMemo(() => (original.comparison?.found ?? []).map(finding => ({ finding, path: pathOf(finding, parts) })).map(one => ({ ...one, at: middleOf(one.path) }))
+    // What the teacher added, or how they made a line look, is meant to be so.
+    .filter(({ finding, path, at }) => path.length > 1 && !((finding.kind === "extra" || finding.kind === "dashes") && session.isOwn(path)) && !dismissed.some(other => away(other, at) < 0.03 * whole)), [original.comparison, parts, dismissed]);
+  const nets = useMemo(() => tool === "area" ? [netOf(parts), netOf(parts, bridges(parts, LOOSE * sheet.text))] : null, [tool === "area", parts]);
+  /** What encloses a place; sides that nearly meet do as well. */
+  const areaAt = (spot: Place) => nets && (regionAt(nets[0], spot) ?? regionAt(nets[1], spot));
+
+  // All of the drawing and of the original shows until the teacher looks closer.
+  const all = useMemo(() => { const { x0, y0, x1, y1 } = sheet.frame, { box } = original; return box && (under || beside) ? { x0: Math.min(x0, box.x0), y0: Math.min(y0, box.y0), x1: Math.max(x1, box.x1), y1: Math.max(y1, box.y1) } : sheet.frame; }, [sheet.frame, original.box, under || beside]);
+  const allNow = useRef(all);
+  allNow.current = all;
+  useLayoutEffect(() => {
+    const element = stage.current;
+    if (!element) return;
+    const measure = () => setSize({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const fit = () => { if (size?.width) { moved.current = false; setView(fitted(allNow.current, size.width, size.height, MARGIN)); } };
+  useLayoutEffect(() => { if (size?.width && !moved.current) setView(fitted(allNow.current, size.width, size.height, MARGIN)); }, [size, original.box, under || beside]);
+  useEffect(() => { if (view && size?.width) onView(view.k / fitted(all, size.width, size.height, MARGIN).k); }, [view?.k, all, size]);
+  useEffect(() => {
+    const element = stage.current?.parentElement;
+    if (!element) return;
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const frame = ((event.target as Element).closest?.("[data-pane]") ?? element).getBoundingClientRect(), at = { x: event.clientX - frame.left, y: event.clientY - frame.top };
+      moved.current = true;
+      setView(now => now && (event.ctrlKey || event.metaKey ? zoomed(now, Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) * 0.01), at) : { ...now, x: now.x - event.deltaX, y: now.y - event.deltaY }));
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, []);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== " " || (event.target as Element | null)?.closest?.("input, textarea, button")) return;
+      space.current = event.type === "keydown";
+      stage.current?.toggleAttribute("data-panning", space.current);
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    return () => { window.removeEventListener("keydown", key); window.removeEventListener("keyup", key); };
+  }, []);
+
+  const clear = () => { cancelAnimationFrame(waiting.current); waiting.current = 0; setDrag(null); setLive(null); setBox(null); setStroke([]); };
+  useEffect(() => { setThrough([]); setAim(null); setHover(null); setWriting(null); clear(); gesture.current = null; session.setRefused(null); if (tool !== "select") session.setSelected([]); }, [tool]);
+  useEffect(() => { onStep(through.length); }, [through.length]);
+  // What was pointed at may be gone since.
+  useEffect(() => { setHover(null); clear(); }, [sheet]);
+
+  const reworded = (part: TikzPart) => { if (part.words !== null) { session.setSelected([part.key]); setWriting({ at: centerOf(boxOfPart(part)), initial: part.words.replace(/^\$([^$]*)\$$/, "$1").replace(/[{}]/g, ""), key: part.key }); } };
+  const add = (path: Path, said: string, own: { dashed?: boolean; arrow?: boolean } = look, select = true) => session.change([{ kind: "add", path, look: { dashed: own.dashed, width: width || undefined, ...(own.arrow && path.at(-1)?.type !== "Z" ? { arrows: { start: false, end: true } } : {}) } }], said, { select });
+  const endCurve = (closed = false): boolean => {
+    const spots = through.filter((spot, i) => !i || away(spot, through[i - 1]) > 0.5);
+    setThrough([]);
+    return spots.length > 1 && add(spots.length === 2 ? line(spots[0], spots[1]) : curveThrough(spots, closed), "添一条曲线");
+  };
+  useImperativeHandle(handle, () => ({
+    drop: () => { const some = through.length > 0 || gesture.current !== null; setThrough([]); clear(); gesture.current = null; return some; },
+    back: () => { const some = through.length > 0; setThrough(through.slice(0, -1)); return some; },
+    finish: () => tool === "curve" && through.length > 1 && endCurve(),
+    fit, zoom: by => { moved.current = true; setView(now => now && size && zoomed(now, by, { x: size.width / 2, y: size.height / 2 })); }, reword: reworded
+  }));
+
+  const reach = view ? (finger ? FINGER : REACH) / view.k : 1;
+  /** Shows a change while it is being made: its outline at once, and the drawing as it will be right after. */
+  const show = (next: Drag) => {
+    setDrag(next);
+    cancelAnimationFrame(waiting.current);
+    if (spent.current > SMOOTH) return;
+    waiting.current = requestAnimationFrame(() => {
+      const start = performance.now(), made = session.attempt(next.changes);
+      if (made) { const { svg, origin } = renderTikz(made.tikz, options), [, , w, h] = /viewBox="([^"]+)"/.exec(svg)![1].split(" ").map(Number); setLive({ svg, frame: { x0: origin.x, y0: origin.y, x1: origin.x + w, y1: origin.y + h } }); } else setLive(null);
+      // A drawing that takes long now will not be faster at the next move.
+      spent.current = 0.6 * spent.current + 0.4 * (performance.now() - start);
+    });
+  };
+  const screenOf = (event: { clientX: number; clientY: number }): Place => { const frame = stage.current!.getBoundingClientRect(); return { x: event.clientX - frame.left, y: event.clientY - frame.top }; };
+  const lineAt = (spot: Place) => { let best: { line: FigureLine; off: number } | null = null; if (under) for (const one of lacking) { const off = near(pathOfLine(one), spot); if (off < reach && (!best || off < best.off)) best = { line: one, off }; } return best?.line ?? null; };
+  const holdAt = (spot: Place) => {
+    if (chosen.length !== 1) return null;
+    const holds = holdsOf(chosen[0]).map(hold => ({ hold, off: hold.kind === "rim" ? near(chosen[0].path, spot) : away(hold.at, spot) })).filter(({ off }) => off < 1.2 * reach).sort((a, b) => a.off - b.off);
+    return holds[0]?.hold ?? null;
+  };
+  const cornerAt = (spot: Place) => chosen.length ? null : sheet.corners.filter(({ at, held }) => held.length > 1 && away(at, spot) < reach).sort((a, b) => away(a.at, spot) - away(b.at, spot))[0] ?? null;
+  const aimed = (spot: Place, free: boolean, from?: Place): Aim => {
+    if (free) return spot;
+    const snap = snapped(guides, spot, reach, { from, directions: tool === "line" });
+    // A circle goes through a point, not to whatever line is near.
+    if (!snap || tool === "circle" && from && !["end", "crossing", "middle"].includes(snap.kind)) return spot;
+    return { x: snap.x, y: snap.y, snap };
+  };
+  const sign = (spot: Place, from?: Place): Mark | null => from ? signOn(look.sign, look.count, from, spot, spot, sheet.text) : markAt(look.sign, look.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
+
+  const press = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!view || writing) return;
+    const pressed = screenOf(event), touch = event.pointerType === "touch";
+    setFinger(touch);
+    session.setRefused(null);
+    onFocus();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    if (touch) {
+      touches.current.set(event.pointerId, pressed);
+      const two = [...touches.current.values()];
+      if (two.length === 2) { clear(); setThrough([]); gesture.current = { kind: "pinch", view, from: [two[0], two[1]] }; return; }
+      if (two.length > 2) return;
+    }
+    if (event.button === 1 || space.current) { event.preventDefault(); gesture.current = { kind: "pan", from: pressed, view }; return; }
+    if (event.button !== 0 || disabled) return;
+    const spot = onDrawing(view, pressed);
+    if (tool !== "select") {
+      const start = tool === "line" || tool === "circle" ? through[0] ?? aimed(spot, event.altKey) : tool === "sign" ? aimed(spot, event.altKey) : spot;
+      gesture.current = { kind: "tool", pressed, from: start, first: through.length === 0, stroke: [spot] };
+      if ((tool === "line" || tool === "circle") && !through.length) { session.setSelected([]); setThrough([start]); setAim(start); }
+      return;
+    }
+    const hold = event.shiftKey ? null : holdAt(spot);
+    if (hold) { gesture.current = { kind: "hold", hold, part: chosen[0], pressed }; return; }
+    const corner = event.shiftKey ? null : cornerAt(spot);
+    if (corner) { gesture.current = { kind: "corner", corner, pressed }; return; }
+    const part = partAt(parts, spot, reach);
+    if (!part) { gesture.current = { kind: "box", from: spot, pressed, kept: event.shiftKey ? session.selected : [], line: event.shiftKey ? null : lineAt(spot) }; return; }
+    const already = session.selected.includes(part.key);
+    if (event.shiftKey) { session.setSelected(already ? session.selected.filter(key => key !== part.key) : [...session.selected, part.key]); if (already) return; }
+    else if (!already) session.setSelected([part.key]);
+    gesture.current = { kind: "move", from: spot, pressed, parts: already || event.shiftKey ? parts.filter(({ key }) => key === part.key || session.selected.includes(key)) : [part] };
+  };
+
+  const track = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!view) return;
+    const now = screenOf(event), spot = onDrawing(view, now), going = gesture.current, free = event.altKey;
+    if (touches.current.has(event.pointerId)) touches.current.set(event.pointerId, now);
+    if (!going) {
+      if (disabled || writing || event.pointerType === "touch") return;
+      if (tool === "select") {
+        const hold = holdAt(spot), corner = hold ? null : cornerAt(spot), part = hold || corner ? null : partAt(parts, spot, reach), missing = hold || corner || part ? null : lineAt(spot);
+        setHover(hold ? { kind: "hold" } : corner ? { kind: "corner", corner } : part ? { kind: "part", part } : missing ? { kind: "line", line: missing } : null);
+      } else setAim(tool === "line" || tool === "circle" ? aimed(spot, free, through[0]) : tool === "curve" && !through.length ? spot : tool === "curve" ? aimed(spot, free) : spot);
+      return;
+    }
+    if (going.kind === "pan") { moved.current = true; setView({ ...going.view, x: going.view.x + now.x - going.from.x, y: going.view.y + now.y - going.from.y }); return; }
+    if (going.kind === "pinch") {
+      const two = [...touches.current.values()];
+      if (two.length < 2) return;
+      const [a, b] = going.from, before = centerOf(boxOf([a, b])), after = centerOf(boxOf([two[0], two[1]])), next = zoomed(going.view, away(two[0], two[1]) / Math.max(1, away(a, b)), before);
+      moved.current = true;
+      setView({ ...next, x: next.x + after.x - before.x, y: next.y + after.y - before.y });
+      return;
+    }
+    const strayed = away(now, going.pressed) > STILL;
+    if (going.kind === "tool") {
+      if (tool === "curve") { if (going.stroke.length > 1 || strayed) { going.stroke.push(spot); setStroke([...going.stroke]); } return; }
+      setAim(tool === "line" || tool === "circle" ? aimed(spot, free, going.from) : tool === "sign" && strayed ? aimed(spot, free) : spot);
+      return;
+    }
+    if (going.kind === "box") { if (strayed || box) { const next = sidesBox(going.from, spot); setBox(next); session.setSelected([...new Set([...going.kept, ...partsIn(parts, next).map(({ key }) => key)])]); } return; }
+    if (!strayed && !going.last) return;
+    if (going.kind === "move") { going.to = spot; going.last = move(sheet, going.parts, minus(spot, going.from), { reach, free }); }
+    else going.last = going.kind === "hold" ? pull(sheet, going.part, going.hold, spot, { reach, free }) : pullCorner(sheet, going.corner, spot, { reach, free });
+    show(going.last);
+  };
+
+  const release = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const going = gesture.current;
+    touches.current.delete(event.pointerId);
+    if (!going || !view) return;
+    if (going.kind === "pinch" && touches.current.size) return;
+    gesture.current = null;
+    const now = screenOf(event), spot = onDrawing(view, now), free = event.altKey;
+    if (going.kind === "pan" || going.kind === "pinch") return;
+    const strayed = away(now, going.pressed) > STILL;
+    if (going.kind === "box") {
+      setBox(null);
+      if (strayed) return;
+      if (going.line) addLine(going.line); else if (!going.kept.length) session.setSelected([]);
+      return;
+    }
+    if (going.kind === "tool") { draw(going, spot, strayed, free); return; }
+    const { last } = going;
+    clear();
+    if (!last) {
+      // A press on a corner without moving means the line there.
+      if (going.kind === "corner") { const part = partAt(parts, spot, reach); session.setSelected(part ? [part.key] : []); }
+      else if (going.kind === "move" && !event.shiftKey && session.selected.length > 1) { const part = partAt(parts, spot, reach); if (part) session.setSelected([part.key]); }
+      return;
+    }
+    if (going.kind === "move") {
+      const { changes } = move(sheet, going.parts, minus(going.to!, going.from), { reach, free }, true);
+      session.change(changes, going.parts.length > 1 ? `移动 ${going.parts.length} 处` : going.parts[0].words ? `移动文字 ${going.parts[0].words.slice(0, 12)}` : "移动一条线");
+    } else session.change(last.changes, going.kind === "corner" ? "移动一个顶点" : going.hold.kind === "rim" ? "改圆的大小" : going.hold.kind === "center" ? "移动圆" : going.hold.kind === "end" ? "移动线的端点" : "改曲线的弯度");
+  };
+
+  const draw = (going: Extract<Gesture, { kind: "tool" }>, spot: Place, strayed: boolean, free: boolean) => {
+    if (tool === "curve") {
+      setStroke([]);
+      if (going.stroke.length > 3 && strayed) {
+        setThrough([]);
+        // Along a line of the original, that line is what is meant.
+        const along = free || !under ? null : followed(going.stroke, lacking, Math.max(1.4 * reach, 0.03 * whole));
+        const path = along ? traceOf(along, guides, whole) : smoothed(going.stroke, 0.6 * reach);
+        if (path) add(along || path.at(-1)?.type === "Z" || free ? path : settled(path, guides, 1.3 * reach), "添一条曲线", { ...look, dashed: look.dashed || Boolean(along?.dashed) });
+        return;
+      }
+      const next = aimed(spot, free);
+      if (through.length > 2 && away(next, through[0]) < reach) { endCurve(true); return; }
+      if (!through.length) session.setSelected([]);
+      setThrough([...through, next]);
+      return;
+    }
+    if (tool === "line" || tool === "circle") {
+      // A press without moving puts down the first place only.
+      if (going.first && !strayed) return;
+      const from = going.from, to = aimed(spot, free, from);
+      setThrough([]);
+      setAim(null);
+      if (away(from, to) * view!.k < STILL) return;
+      if (tool === "circle") { add(circle(from, away(from, to)), "添一个圆"); return; }
+      const path = line(from, to), meant = free || !under || from.snap || to.snap ? null : besides(path, lacking, 1.5 * reach);
+      add(meant ? traceOf(meant, guides, whole) : path, "添一条线");
+      return;
+    }
+    if (tool === "dot") { const at = aimed(spot, free); session.change([{ kind: "dot", at }], "添一个点", { select: false }); return; }
+    if (tool === "label") {
+      const label = partAt(parts.filter(({ kind }) => kind === "label"), spot, reach);
+      if (label) reworded(label); else setWriting({ at: spot, initial: "" });
+      return;
+    }
+    if (tool === "sign") {
+      const wide = look.sign === "brace" || look.sign === "measure", to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot);
+      if (!mark) { session.setRefused(look.sign === "right" ? "这里没有直角，请点两条垂直的线中间" : look.sign === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
+      const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dashed: false, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[look.sign]}`, { select: false });
+      if (made && mark.label) setWriting({ at: mark.label.at, initial: "", out: mark.label.out });
+      return;
+    }
+    if (tool === "area") {
+      const region = areaAt(spot);
+      if (!region) { session.setRefused("这里没有围成一块，请先把边接好"); return; }
+      session.change([{ kind: "add", path: region, look: { fill: look.fill }, behind: true }], "涂阴影", { select: false });
+      return;
+    }
+    const cut = cutAt(spot);
+    if (cut) session.change([cut.rest.length ? { kind: "path", key: cut.part.key, path: cut.rest } : { kind: "remove", key: cut.part.key }], "剪掉一截", { select: false });
+  };
+  /** Where the middle of words goes that begin at a place. */
+  const besideOf = ({ at, out }: Writing, words: string): Place => {
+    const made = out && session.attempt([{ kind: "label", at, words }]), part = made && session.read(made.tikz).parts.find(({ key }) => made.keys.includes(key));
+    if (!out || !part) return at;
+    const { x0, y0, x1, y1 } = boxOfPart(part), half = (Math.abs(out.x) * (x1 - x0) + Math.abs(out.y) * (y1 - y0)) / 2;
+    return { x: at.x + out.x * half, y: at.y + out.y * half };
+  };
+  const cutAt = (spot: Place) => { const part = partAt(parts.filter(({ kind, width: wide }) => kind === "path" && wide > 0), spot, reach), found = part && trimmed(part, parts, spot); return found ? { part, ...found } : null; };
+  const addLine = (one: FigureLine) => add(traceOf(one, guides, whole), "补上原图的一条线", { dashed: one.dashed }, false);
+  const mend = (finding: FigureFinding) => {
+    if (finding.kind === "missing") addLine(finding.line);
+    else if (finding.kind === "extra") session.change([{ kind: "remove", key: finding.key }], "删掉多出的一条线", { select: false });
+    else if (finding.kind === "dashes") session.change([{ kind: "look", key: finding.key, look: { dashed: finding.dashed } }], finding.dashed ? "改成虚线" : "改成实线", { select: false });
+    else session.change(mended(sheet, parts.find(({ key }) => key === finding.key)!, finding.line), "移到原图的位置", { select: false });
+  };
+
+  const shown = live ?? sheet, busy = gesture.current !== null && drag !== null;
+  /** What a click would do now. */
+  const offer = useMemo((): { paths: Path[]; tone: "add" | "cut" | "area"; with: Path[] } | null => {
+    if (!aim || disabled) return null;
+    if (tool === "sign") { const mark = sign(aim, gesture.current?.kind === "tool" && away(gesture.current.from, aim) > reach && (look.sign === "brace" || look.sign === "measure") ? gesture.current.from : undefined); return mark && { paths: mark.paths.map(({ path }) => path), tone: "add", with: mark.with }; }
+    if (tool === "area") { const region = areaAt(aim); return region ? { paths: [region], tone: "area", with: [] } : null; }
+    if (tool === "cut") { const cut = cutAt(aim); return cut && { paths: [cut.cut], tone: "cut", with: [] }; }
+    if (!through.length) return null;
+    return { paths: [tool === "circle" ? circle(through[0], away(through[0], aim)) : tool === "line" ? line(through[0], aim) : curveThrough([...through, aim], false)], tone: "add", with: [] };
+  }, [aim, tool, look, through, nets, parts, disabled, reach]);
+
+  // The same element from the first moment on, as its size is followed.
+  if (!view || !size) return <>{null}<div key="stage" ref={stage} className="figure-editor-stage" data-pane="" /></>;
+  const d = (path: Path) => drawn(path, view), snap = drag ? drag.snap : aim?.snap, snapAt = snap && onScreen(view, snap);
+  const partPaths = (part: TikzPart): Path[] => part.kind === "path" ? [part.path] : part.outlines.map(({ spots }) => outline(spots));
+  const holds = tool === "select" && chosen.length === 1 && !drag ? holdsOf(chosen[0]) : [];
+  const barBox = chosen.length && !drag && !box && !disabled && !writing && !through.length ? partsBox(chosen) : null;
+  const cursor = tool === "select" ? hover?.kind === "part" ? "move" : hover ? "pointer" : "default" : "crosshair";
+  const picture = original.box ? <img className="figure-editor-original" src={source} alt="" draggable={false} style={placed(original.box, view)} /> : null;
+
+  return <>
+    {beside ? <div key="original" className="figure-editor-stage" data-pane="" data-original=""
+      onPointerDown={event => { if (event.button) return; event.currentTarget.setPointerCapture?.(event.pointerId); gesture.current = { kind: "pan", from: screenOf(event), view }; }} onPointerMove={track} onPointerUp={release} onPointerCancel={() => { gesture.current = null; }}>
+      {picture}
+    </div> : null}
+    <div key="stage" ref={stage} className="figure-editor-stage" data-pane="" style={{ cursor }} onPointerDown={press} onPointerMove={track} onPointerUp={release}
+      onPointerCancel={event => { touches.current.delete(event.pointerId); gesture.current = null; clear(); }} onPointerLeave={() => { if (!gesture.current) { setHover(null); setAim(null); } }}
+      onDoubleClick={event => {
+        if (disabled) return;
+        if (tool === "curve") { endCurve(); return; }
+        const part = tool === "select" ? partAt(parts, onDrawing(view, screenOf(event)), reach) : null;
+        if (part?.kind === "label") reworded(part);
+        else if (part) session.setSelected(parts.filter(({ shape }) => shape === part.shape).map(({ key }) => key));
+      }}>
+      {under && picture ? <div className="figure-editor-under">{picture}</div> : null}
+      <FigureDrawing svg={shown.svg} frame={shown.frame} view={view} />
+      <svg className="figure-editor-overlay" width={size.width} height={size.height} aria-hidden="true">
+        {tool === "select" && !busy ? found.map(({ finding, path }, i) => <path key={i} className={finding.kind === "extra" ? "is-extra" : "is-missing"} d={d(path)} />) : null}
+        {hover?.kind === "part" && !drag ? partPaths(hover.part).map((path, i) => <path key={i} className="is-hovered" d={d(path)} />) : null}
+        {hover?.kind === "line" ? <path className="is-offered" d={d(pathOfLine(hover.line))} /> : null}
+        {hover?.kind === "corner" && !drag ? <>
+          {hover.corner.held.map(({ key, end }) => { const part = parts.find(one => one.key === key); return part ? <path key={key + end} className="is-hovered" d={d(part.path)} /> : null; })}
+          <circle className="is-held" cx={onScreen(view, hover.corner.at).x} cy={onScreen(view, hover.corner.at).y} r={6} />
+        </> : null}
+        {!drag ? chosen.map(part => partPaths(part).map((path, i) => <path key={part.key + i} className="is-selected" d={d(path)} />)) : null}
+        {drag && !live ? drag.paths.map((path, i) => <path key={i} className="is-new" d={d(path)} />) : drag ? drag.paths.map((path, i) => <path key={i} className="is-selected" d={d(path)} />) : null}
+        {[...(snap?.with ?? []), ...(offer?.with ?? [])].map((path, i) => <path key={i} className="is-lit" d={d(path)} />)}
+        {offer?.paths.map((path, i) => <path key={i} className={offer.tone === "cut" ? "is-cut" : offer.tone === "area" ? "is-area" : "is-new"} d={d(path)} />)}
+        {stroke.length > 1 ? <path className="is-new" d={d(stroke.map((to, i) => ({ type: i ? "L" : "M", to })))} /> : null}
+        {tool === "curve" ? through.map((spot, i) => <circle key={i} className="is-hold" cx={onScreen(view, spot).x} cy={onScreen(view, spot).y} r={3.5} />) : null}
+        {holds.map((hold, i) => <circle key={i} className="is-hold" data-kind={hold.kind} cx={onScreen(view, hold.at).x} cy={onScreen(view, hold.at).y} r={hold.kind === "center" ? 3.5 : 5} />)}
+        {snapAt && snap ? <circle className={["end", "crossing", "center", "middle"].includes(snap.kind) ? "is-spot" : "is-on"} cx={snapAt.x} cy={snapAt.y} r={["end", "crossing", "center", "middle"].includes(snap.kind) ? 9 : 4} /> : null}
+        {box ? <rect className="is-box" {...(({ left, top, width: w, height: h }) => ({ x: left, y: top, width: w, height: h }))(placed(box, view))} /> : null}
+      </svg>
+      {snapAt && snap ? <span className="figure-editor-snap" style={{ left: snapAt.x, top: snapAt.y }}>{SNAP_NAMES[snap.kind]}</span> : null}
+      {hover?.kind === "line" && !drag ? <span className="figure-editor-snap" style={{ left: onScreen(view, middleOf(pathOfLine(hover.line))).x, top: onScreen(view, middleOf(pathOfLine(hover.line))).y }}>点一下补上</span> : null}
+      {tool === "select" && !drag && !box && !disabled && !writing ? found.map(({ finding, at }, i) => {
+        const spot = onScreen(view, at), { title, Icon } = MENDS[finding.kind];
+        return <span key={i} className="figure-editor-finding" data-kind={finding.kind} style={{ left: spot.x, top: spot.y }} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+          <button type="button" title={title} aria-label={title} onClick={() => mend(finding)}><Icon size={14} strokeWidth={2.4} /></button>
+          <button type="button" className="dismiss" title="这里没有错" aria-label="这里没有错" onClick={() => onDismiss(at)}><X size={11} strokeWidth={2.4} /></button>
+        </span>;
+      }) : null}
+      {barBox ? <FigureSelectionBar sheet={sheet} parts={chosen} originals={under ? [...lacking, ...shifted] : []} width={width} onChange={(changes, said) => session.change(changes, said)} onReword={reworded} onSelect={keys => session.setSelected(keys)}
+        onCopy={() => session.change(chosen.map(({ key }) => ({ kind: "copy", key, by: { x: 1.2 * sheet.text, y: 1.2 * sheet.text } })), "复制一份")}
+        style={barPlace(onScreenBox(barBox, view), inkOnScreen(parts, view), size.width, size.height, TOP)} /> : null}
+      {writing ? <FigureWordsField key={`${writing.at.x},${writing.at.y}`} at={onScreen(view, writing.at)} size={sheet.text * view.k} initial={writing.initial} placeholder="文字"
+        onDone={() => { setWriting(null); onFocus(); }}
+        onSubmit={words => writing.key ? session.change([{ kind: "words", key: writing.key, words }], `改文字 ${words.slice(0, 12)}`) : session.change([{ kind: "label", at: besideOf(writing, words), words }], `添文字 ${words.slice(0, 12)}`, { select: tool === "label" })} /> : null}
+    </div>
+  </>;
+}
+
+const MENDS: Record<FigureFinding["kind"], { title: string; Icon: typeof Plus }> = {
+  missing: { title: "原图这里有一条线，点一下补上", Icon: Plus }, extra: { title: "原图没有这条线，点一下删掉", Icon: Minus },
+  moved: { title: "原图的这条线在旁边，点一下移过去", Icon: ArrowLeftRight }, dashes: { title: "虚线、实线和原图不同，点一下改过来", Icon: Minus }
+};
+function pathOf(finding: FigureFinding, parts: readonly TikzPart[]): Path {
+  return finding.kind === "missing" || finding.kind === "moved" ? pathOfLine(finding.line) : parts.find(({ key }) => key === finding.key)?.path ?? [];
+}

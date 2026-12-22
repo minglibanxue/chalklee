@@ -1,0 +1,119 @@
+/* Changing a redrawn picture by hand, on the whole window. The sheet is white paper, in the dark as well, so what lies on
+   it keeps to colors that read on white; what surrounds it follows the theme. */
+.figure-editor {
+  position: fixed; inset: 0; z-index: 280; outline: 0; display: flex; flex-direction: column;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface-soft); font: var(--cm-font-size-small)/1.5 var(--cm-ui-font);
+  user-select: none; -webkit-app-region: no-drag;
+}
+.figure-editor > header { -webkit-app-region: drag; }
+.figure-editor > header :is(button, .figure-editor-choices) { -webkit-app-region: no-drag; }
+.figure-editor button { font: inherit; cursor: pointer; }
+.figure-editor button:disabled { opacity: .45; cursor: default; }
+.figure-editor > header { display: flex; align-items: center; gap: 10px; flex: none; height: 48px; box-sizing: border-box; padding: 0 12px; }
+[data-platform="macos"] .figure-editor > header { padding-left: 88px; }
+.figure-editor > header > strong { font-size: var(--cm-font-size-body); font-weight: 600; }
+.figure-editor-space { flex: 1; }
+.figure-editor-name { color: var(--cm-ui-muted); }
+.figure-editor-group { display: inline-flex; align-items: center; gap: 2px; }
+.figure-editor-group > button {
+  display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 6px;
+  color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 7px;
+}
+.figure-editor-group > .icon { width: 28px; padding: 0; }
+.figure-editor-group > .figure-editor-zoom { min-width: 48px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
+/* 9px = 7px + 2px inset. */
+.figure-editor-choices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--cm-ui-fill); }
+.figure-editor-choices > button {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px;
+}
+.figure-editor-choices > button[aria-pressed=true] { color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); }
+.figure-editor > header > .figure-editor-done {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 13px 0 10px; border: 0; border-radius: 7px;
+  color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font-weight: 500;
+}
+
+.figure-editor-body { flex: 1; display: flex; gap: 8px; min-height: 0; padding: 0 8px 8px; }
+.figure-editor-tools { display: flex; flex-direction: column; gap: 2px; flex: none; width: 52px; }
+.figure-editor-tools > button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 46px; padding: 0;
+  color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 9px; line-height: 16px;
+}
+.figure-editor-tools > button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+
+.figure-editor-stages {
+  position: relative; flex: 1; display: flex; min-width: 0; overflow: hidden; background: #fff; border-radius: 12px;
+  box-shadow: 0 0 0 0.5px var(--cm-ui-border), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+}
+.figure-editor-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
+.figure-editor-stage[data-original] { border-right: 0.5px solid #d9d9e0; cursor: grab; }
+.figure-editor-stage[data-original]:active { cursor: grabbing; }
+.figure-editor-stage[data-panning] { cursor: grab !important; }
+.figure-editor-stages[data-busy] .figure-editor-drawing { opacity: .45; }
+.figure-editor-original { position: absolute; max-width: none; pointer-events: none; }
+.figure-editor-under { position: absolute; inset: 0; opacity: .3; pointer-events: none; }
+.figure-editor-drawing { position: absolute; pointer-events: none; mix-blend-mode: multiply; }
+.figure-editor-overlay { position: absolute; inset: 0; pointer-events: none; }
+.figure-editor-overlay > * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.figure-editor-overlay > .is-hovered { stroke: #0090ff; stroke-opacity: .3; stroke-width: 7px; }
+.figure-editor-overlay > .is-selected { stroke: #0090ff; stroke-opacity: .55; stroke-width: 4px; }
+.figure-editor-overlay > .is-lit { stroke: #0090ff; stroke-opacity: .32; stroke-width: 7px; }
+.figure-editor-overlay > .is-new { stroke: #0588f0; stroke-width: 2px; }
+.figure-editor-overlay > .is-offered { stroke: #0588f0; stroke-width: 3px; }
+.figure-editor-overlay > .is-missing { stroke: #0090ff; stroke-opacity: .75; stroke-width: 2.5px; stroke-dasharray: 1 6; }
+.figure-editor-overlay > .is-extra { stroke: #e5484d; stroke-opacity: .5; stroke-width: 6px; }
+.figure-editor-overlay > .is-cut { stroke: #e5484d; stroke-width: 4px; }
+.figure-editor-overlay > .is-area { fill: rgb(0 144 255 / .18); fill-rule: evenodd; stroke: #0090ff; stroke-width: 1.5px; }
+.figure-editor-overlay > .is-box { fill: rgb(0 144 255 / .08); stroke: #0090ff; stroke-width: 1px; }
+.figure-editor-overlay > .is-hold { fill: #fff; stroke: #0588f0; stroke-width: 2px; }
+.figure-editor-overlay > .is-hold[data-kind="center"] { fill: #0588f0; }
+.figure-editor-overlay > .is-held { fill: rgb(0 144 255 / .2); stroke: #0588f0; stroke-width: 1.5px; }
+.figure-editor-overlay > .is-spot { fill: rgb(0 144 255 / .22); stroke: #0588f0; stroke-width: 1.5px; }
+.figure-editor-overlay > .is-on { fill: #0588f0; }
+.figure-editor-snap {
+  position: absolute; padding: 0 6px; color: #1c2024; background: #fff; border-radius: 5px; box-shadow: 0 0 0 0.5px #0090ff, 0 1px 4px rgb(0 0 0 / .1);
+  line-height: 20px; white-space: nowrap; pointer-events: none; transform: translate(14px, -30px);
+}
+
+/* What differs from the original. The mark does what it shows; taking it away is offered beside it. */
+.figure-editor-finding { position: absolute; display: flex; transform: translate(-11px, -11px); }
+.figure-editor-finding > button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; color: #fff; background: #0588f0; border: 0; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 5px rgb(0 0 0 / .25); }
+.figure-editor-finding[data-kind="extra"] > button { background: #dc3e42; }
+.figure-editor-finding > .dismiss { width: 16px; height: 16px; margin: -5px 0 0 2px; color: #60646c; background: #fff; box-shadow: 0 0 0 0.5px #d9d9e0, 0 1px 3px rgb(0 0 0 / .14); opacity: 0; }
+.figure-editor-finding:is(:hover, :focus-within) > .dismiss { opacity: 1; }
+@media (hover: none) { .figure-editor-finding > .dismiss { opacity: 1; } }
+
+.figure-editor-bar, .figure-editor-hint {
+  position: absolute; display: flex; align-items: center; gap: 2px; box-sizing: border-box; height: 34px; padding: 4px; color: var(--cm-ui-text); white-space: nowrap;
+  background: var(--cm-ui-surface-raised); border: 0.5px solid var(--cm-ui-border); border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .12), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08); transform: translateX(-50%);
+}
+.figure-editor-bar { z-index: 2; cursor: default; }
+.figure-editor :is(.figure-editor-bar, .figure-editor-hint) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: none; height: 26px; min-width: 26px; box-sizing: border-box; padding: 0 8px;
+  color: inherit; background: transparent; border: 0; border-radius: 6px;
+}
+.figure-editor .figure-editor-bar button.icon { width: 26px; padding: 0; }
+.figure-editor :is(.figure-editor-bar, .figure-editor-hint) button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.figure-editor-hint { z-index: 1; top: 10px; left: 50%; padding-left: 12px; }
+.figure-editor-hint > span { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; color: var(--cm-ui-muted); }
+.figure-editor-hint i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-style: normal; line-height: 1; }
+.figure-editor-hint > span[data-now] { color: var(--cm-ui-text); }
+.figure-editor-hint > span[data-now] i { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent); }
+.figure-editor-hint b { width: 0.5px; height: 16px; margin: 0 4px; background: var(--cm-ui-border); }
+
+.figure-editor-words {
+  position: absolute; z-index: 3; box-sizing: border-box; min-width: 64px; max-width: 320px; margin: 0; padding: 2px 8px; resize: none; field-sizing: content;
+  color: #1c2024; background: #fff; border: 0; border-radius: 6px; outline: 0; box-shadow: 0 0 0 1.5px #0588f0, 0 4px 14px rgb(0 0 0 / .14);
+  font-family: var(--cm-ui-font); line-height: 1.4; text-align: center; white-space: pre; transform: translate(-50%, -50%); cursor: text; user-select: text;
+}
+.figure-editor-words::placeholder { color: #8b8d98; }
+.figure-editor-empty { margin: auto; color: #60646c; }
+
+.figure-editor-foot { position: absolute; z-index: 2; left: 50%; bottom: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(520px, calc(100% - 32px)); transform: translateX(-50%); }
+.figure-editor-foot > .figure-redraw-ask { align-self: stretch; }
+.figure-editor-foot > p {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 100%; box-sizing: border-box; margin: 0; padding: 5px 12px; color: var(--cm-ui-text);
+  background: var(--cm-ui-surface-raised); border: 0.5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .1);
+}
+.figure-editor-foot > p > button { height: 24px; padding: 0 8px; color: var(--cm-theme-accent-ink); background: transparent; border: 0; border-radius: 6px; }
+@media print { .figure-editor { display: none !important; } }

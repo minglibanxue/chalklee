@@ -475,7 +475,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     if (!loaded) return;
     const leave = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-formula-tools, .chalklee-inline-math-bar, [class*='ML__'], math-field, .question-card-done, .question-card-toolbar, .figure-redraw-panel")) return;
+      if (shellRef.current?.contains(target) || target?.closest?.(".chalklee-formula-tools, .chalklee-inline-math-bar, [class*='ML__'], math-field, .question-card-done, .question-card-toolbar, .figure-redraw-panel, .figure-editor")) return;
       // While a picture is drawn the card stays open, so the drawing can take its place and be checked beside it.
       if (redrawsRef.current?.busy()) return;
       void commitRef.current();

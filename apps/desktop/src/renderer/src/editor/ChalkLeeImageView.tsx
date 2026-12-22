@@ -500,6 +500,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             editor.commands.setNodeSelection(position);
             editor.view.focus();
           }}
+          onDoubleClick={redraws && redraw && assetId && picturesEditable ? event => { event.stopPropagation(); redraws.edit(imageId); } : undefined}
           onLoad={event => {
             if (resource) displayUrls?.rememberRatio(resource, event.currentTarget);
             if (editable) setLoaded(true);
@@ -584,7 +585,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
         {showAssetTools && picturesEditable && !redraw ? <button type="button" disabled={!loaded} title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={15} strokeWidth={1.9} />裁剪</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {showAssetTools && assetId && picturesEditable ? redraws && redraw
-          ? <button type="button" disabled={!loaded} title="对照原图，说出要改的地方" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />对照修改</button>
+          ? <button type="button" disabled={!loaded} title="对照原图，让 ChalkLee AI 改或手动修改；双击图片直接手动修改" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />对照修改</button>
           : redraws && drawnStatus === "review" ? <button type="button" disabled={!loaded} title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />核对重画图</button>
           : redraws && drawnStatus === "original" ? <button type="button" disabled={!loaded} title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={15} strokeWidth={1.9} />换回重画图</button>
           : redraws && !redraw ? <button type="button" disabled={!loaded || working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {

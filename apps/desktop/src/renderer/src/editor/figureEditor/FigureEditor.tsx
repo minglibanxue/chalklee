@@ -1,0 +1,174 @@
+import { ArrowUp, Check, Columns2, EyeOff, Layers2, LoaderCircle, Minus, Plus, Redo2, Square, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { ChalkLeeImageRedraw } from "@chalklee/format";
+import { FIGURE_SAID_MAX_LENGTH, type FigureArea } from "../../../../shared/redraw/figureRedraw";
+import type { FigureAlignment, FigurePixels } from "../../../../shared/redraw/figureDifference";
+import { RailSectionIcon } from "../../ui/RailSectionIcon";
+import type { Place } from "./geometry";
+import { FigureStage, type StageHandle } from "./FigureStage";
+import { countable } from "./marks";
+import { pageOf, partsBox } from "./sheet";
+import { FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
+import { useOriginal } from "./useOriginal";
+import { useSession } from "./useSession";
+
+type Beside = "under" | "beside" | "none";
+const ORIGINALS: readonly { value: Beside; name: string; title: string; icon: typeof Layers2 }[] = [
+  { value: "under", name: "衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "并排", title: "原图放在左边对照", icon: Columns2 }, { value: "none", name: "隐藏", title: "不显示原图", icon: EyeOff }
+];
+
+export interface FigureEditorProps {
+  redraw: ChalkLeeImageRedraw;
+  /** The original picture. */
+  source: string;
+  running: "redraw" | "revise" | null;
+  problem: string | null;
+  align: () => Promise<FigureAlignment | null>;
+  pixels: (longer: number) => Promise<FigurePixels>;
+  /** Writes down what was changed. Fails when the picture was changed or taken away meanwhile. */
+  onSave: (before: ChalkLeeImageRedraw, tikz: string, said: string) => Promise<void>;
+  /** Asks ChalkLee AI for a change of the drawing as saved, at the marked place. Tells whether it was made. */
+  onAsk: (said: string, area: FigureArea | null) => Promise<boolean>;
+  onStop: () => void;
+  onClose: () => void;
+}
+
+/** Changes a redrawn picture by hand, on the whole window, with the original under it. */
+export function FigureEditor({ redraw, source, running, problem, align, pixels, onSave, onAsk, onStop, onClose }: FigureEditorProps) {
+  const options = useMemo(() => ({ fontSizePt: redraw.fontSizePt, lineScale: redraw.lineScale, spacingScale: redraw.spacingScale }), [redraw.fontSizePt, redraw.lineScale, redraw.spacingScale]);
+  const session = useSession(redraw.tikz, options), { sheet } = session;
+  // As wide for its height as the original.
+  const [, , pageWidth, pageHeight] = /viewBox="([^"]+)"/.exec(redraw.svg)?.[1].split(/[\s,]+/).map(Number) ?? [0, 0, 1, 1], ratio = pageWidth / pageHeight;
+  const original = useOriginal(sheet, ratio, align, pixels);
+  const [tool, setTool] = useState<Tool>("select");
+  const [look, setLook] = useState<ToolLook>(FIRST_LOOK);
+  const [beside, setBeside] = useState<Beside>("under");
+  const [dismissed, setDismissed] = useState<readonly Place[]>([]);
+  const [said, setSaid] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [step, setStep] = useState(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const root = useRef<HTMLDivElement>(null), stage = useRef<StageHandle>(null);
+  const width = useRef(sheet?.width ?? 0), busy = running !== null, locked = busy || saving;
+  const focus = () => root.current?.focus({ preventScroll: true });
+
+  // What ChalkLee AI, or another app, made of the drawing is one more step.
+  const saved = useRef(redraw);
+  useEffect(() => {
+    if (redraw.tikz === saved.current.tikz) { saved.current = redraw; return; }
+    saved.current = redraw;
+    session.put(redraw.tikz, "", []);
+  }, [redraw]);
+  useEffect(() => { focus(); }, []);
+  // The button that was pressed goes with what was selected, and the keys would go to the page.
+  useEffect(() => { if (document.activeElement === document.body) focus(); }, [session.selected, session.tikz, tool]);
+
+  const save = async (): Promise<boolean> => {
+    if (session.tikz === saved.current.tikz) return true;
+    setSaving(true);
+    try { await onSave(saved.current, session.tikz, session.said(saved.current.tikz)); setFailed(null); return true; }
+    catch (error) { setFailed(error instanceof Error ? error.message : "修改没有保存"); return false; }
+    finally { setSaving(false); }
+  };
+  // Leaving in any other way must not lose what was done.
+  const leaving = useRef(save);
+  leaving.current = save;
+  const done = useRef(false);
+  const close = async () => { if (!locked && await save()) { done.current = true; onClose(); } };
+  useEffect(() => {
+    const keep = () => { void leaving.current(); };
+    window.addEventListener("beforeunload", keep);
+    return () => { window.removeEventListener("beforeunload", keep); if (!done.current) keep(); };
+  }, []);
+
+  const text = said.trim();
+  const ask = async () => {
+    if (!text || locked || !sheet || !await save()) return;
+    const chosen = sheet.parts.filter(({ key }) => session.selected.includes(key)), { x0, y0, x1, y1 } = pageOf(sheet.frame, ratio);
+    let area: FigureArea | null = null;
+    if (chosen.length) {
+      const box = partsBox(chosen), pad = 0.4 * sheet.text, share = (value: number) => Math.max(0, Math.min(1, value));
+      const left = share((box.x0 - pad - x0) / (x1 - x0)), top = share((box.y0 - pad - y0) / (y1 - y0));
+      area = { x: left, y: top, width: Math.max(0.02, share((box.x1 + pad - x0) / (x1 - x0)) - left), height: Math.max(0.02, share((box.y1 + pad - y0) / (y1 - y0)) - top) };
+    }
+    if (await onAsk(text, area)) setSaid("");
+  };
+
+  const nudge = (x: number, y: number, far: boolean) => { const by = (far ? 0.5 : 0.08) * (sheet?.text ?? 10); return session.change(session.selected.map(key => ({ kind: "move", key, by: { x: x * by, y: y * by } })), "移动位置", { merge: "nudge" }); };
+  const keys = (event: React.KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || (event.target as Element).closest?.("input, textarea")) {
+      if (event.key === "Escape") { event.preventDefault(); focus(); }
+      return;
+    }
+    const command = event.metaKey || event.ctrlKey, key = event.key.toLowerCase(), act = (run: () => void) => { event.preventDefault(); run(); };
+    if (command && key === "z") { act(() => { if (locked) return; if (event.shiftKey) session.redo(); else if (!stage.current?.back()) session.undo(); }); return; }
+    if (command && (key === "=" || key === "+")) { act(() => stage.current?.zoom(1.25)); return; }
+    if (command && key === "-") { act(() => stage.current?.zoom(0.8)); return; }
+    if (command && key === "0") { act(() => stage.current?.fit()); return; }
+    if (event.key === "Escape") { act(() => { if (stage.current?.drop()) return; if (tool !== "select") setTool("select"); else session.setSelected([]); }); return; }
+    if (locked) return;
+    if (command && key === "a") { act(() => { setTool("select"); session.setSelected(sheet?.parts.map(part => part.key) ?? []); }); return; }
+    if (command && key === "d" && session.selected.length) { act(() => { const by = 1.2 * (sheet?.text ?? 10); session.change(session.selected.map(one => ({ kind: "copy", key: one, by: { x: by, y: by } })), "复制一份"); }); return; }
+    if (command || event.altKey) return;
+    if (event.key === "Enter") { if (stage.current?.finish()) event.preventDefault(); return; }
+    if (event.key === "Delete" || event.key === "Backspace") { act(() => { if (!stage.current?.back() && session.selected.length) session.change(session.selected.map(one => ({ kind: "remove", key: one })), session.selected.length > 1 ? `删除 ${session.selected.length} 处` : "删除一处"); }); return; }
+    const way = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+    if (way && session.selected.length) { act(() => nudge(way[0], way[1], event.shiftKey)); return; }
+    const chosen = TOOLS.find(one => one.key.toLowerCase() === key);
+    if (chosen) act(() => setTool(chosen.tool));
+  };
+
+  const found = original.comparison?.found.length ?? 0, steps = stepsOf(tool, look), note = failed ?? session.refused ?? (busy ? null : problem);
+  const count = countable(look.sign) && tool === "sign";
+  return createPortal(<div ref={root} className="figure-editor" role="dialog" aria-modal="true" aria-label="修改题图" tabIndex={-1} onKeyDown={keys}>
+    <header>
+      <strong>修改题图</strong>
+      <div className="figure-editor-group">
+        <button type="button" className="icon" disabled={locked || !session.canUndo} title="撤销（⌘Z）" aria-label="撤销" onClick={session.undo}><Undo2 size={16} /></button>
+        <button type="button" className="icon" disabled={locked || !session.canRedo} title="重做（⇧⌘Z）" aria-label="重做" onClick={session.redo}><Redo2 size={16} /></button>
+      </div>
+      <span className="figure-editor-space" />
+      <span className="figure-editor-name">原图</span>
+      <div className="figure-editor-choices" role="group" aria-label="原图">
+        {ORIGINALS.map(({ value, name, title, icon: Icon }) => <button key={value} type="button" aria-pressed={beside === value} title={title} onClick={() => setBeside(value)}><Icon size={14} />{name}</button>)}
+      </div>
+      <div className="figure-editor-group">
+        <button type="button" className="icon" title="缩小（⌘-）" aria-label="缩小" onClick={() => stage.current?.zoom(0.8)}><Minus size={15} /></button>
+        <button type="button" className="figure-editor-zoom" title="显示整张图（⌘0）" onClick={() => stage.current?.fit()}>{Math.round(zoom * 100)}%</button>
+        <button type="button" className="icon" title="放大（⌘+）" aria-label="放大" onClick={() => stage.current?.zoom(1.25)}><Plus size={15} /></button>
+      </div>
+      <button type="button" className="figure-editor-done" disabled={locked} onClick={() => void close()}><Check size={15} />完成</button>
+    </header>
+    <div className="figure-editor-body">
+      <div className="figure-editor-tools" role="toolbar" aria-label="工具" aria-orientation="vertical">
+        {TOOLS.map(({ tool: one, name, key, icon: Icon }) => <button key={one} type="button" aria-pressed={tool === one} disabled={locked} title={`${name}（${key}）`} onClick={() => { setTool(one); focus(); }}><Icon size={17} /><span>{name}</span></button>)}
+      </div>
+      <div className="figure-editor-stages" data-busy={busy || undefined}>
+        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={beside === "under"} beside={beside === "beside"} tool={tool} look={look} width={width.current} disabled={locked}
+          dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
+        {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
+          {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}
+          {tool === "line" || tool === "curve" || tool === "circle" ? <button type="button" aria-pressed={look.dashed} onClick={() => setLook({ ...look, dashed: !look.dashed })}>虚线</button> : null}
+          {tool === "line" || tool === "curve" ? <button type="button" aria-pressed={look.arrow} onClick={() => setLook({ ...look, arrow: !look.arrow })}>箭头</button> : null}
+          {tool === "sign" ? SIGNS.map(({ kind, name }) => <button key={kind} type="button" aria-pressed={look.sign === kind} onClick={() => setLook({ ...look, sign: kind })}>{name}</button>) : null}
+          {count ? <b /> : null}
+          {count ? [1, 2, 3].map(n => <button key={n} type="button" aria-pressed={look.count === n} title={look.sign === "angle" ? `${n} 道弧` : `${n} 道短线`} onClick={() => setLook({ ...look, count: n })}>{n}</button>) : null}
+          {tool === "area" ? FILLS.filter(({ fill }) => fill !== "black" && fill !== "white").map(({ fill, name }) => <button key={fill} type="button" aria-pressed={look.fill === fill} onClick={() => setLook({ ...look, fill })}>{name}</button>) : null}
+        </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>图上标出了和原图不同的地方，点标记就能改</span></div> : null}
+        <div className="figure-editor-foot">
+          {note ? <p role="alert">{note}{failed ? <button type="button" onClick={() => { done.current = true; onClose(); }}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}
+          <div className="figure-redraw-ask">
+            <RailSectionIcon section="ai" size={15} />
+            <textarea rows={1} value={said} maxLength={FIGURE_SAID_MAX_LENGTH} readOnly={busy} aria-label="告诉 ChalkLee AI 要修改的地方" placeholder={session.selected.length ? "告诉 ChalkLee AI 选中的地方怎么改" : "不想动手的，告诉 ChalkLee AI 哪里要改"} onChange={event => setSaid(event.target.value)}
+              onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(); } }} />
+            {busy ? <button type="button" className="figure-redraw-send stop" title="停止" aria-label="停止" onClick={onStop}><Square size={11} fill="currentColor" /></button>
+              : <button type="button" className="figure-redraw-send" title="交给 ChalkLee AI 修改（Enter）" aria-label="交给 ChalkLee AI 修改" disabled={!text || saving} onClick={() => void ask()}><ArrowUp size={15} /></button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>, document.body);
+}

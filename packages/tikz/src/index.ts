@@ -1,18 +1,16 @@
 import { changedElements } from "./changes";
 import { clearLabels, coveredLabels, crowdedLabels } from "./clear";
 import { reordered } from "./order";
-import { guidesOf, type TikzGuides } from "./guides";
-import { added, type TikzAddition, type TikzEdit } from "./hand";
-import { arrowedPart, dashedPart, movedPart, partsOf, rewordedPart, withoutPart, type TikzArrows, type TikzPart } from "./parts";
+import { usualWidth } from "./edit";
+import { changedSource, originOf, partsIn, type TikzChange, type TikzChanged, type TikzPart, type TikzPlace, type TikzSegment } from "./sheet";
 import type { Rgb } from "./color";
 import { TikzError } from "./error";
 import type { Font } from "./label";
 import { fitLineScale, mainLineWidth } from "./lines";
-import { defineColor, environmentEnd, Picture } from "./picture";
+import { defineColor, environmentEnd, Picture, Provenance } from "./picture";
 import { parseOptions, readCommand, readGroup, skipSpace, stripComments } from "./read";
 import { MARGIN, TEX_POINT, writeSvg } from "./svg";
 import { Tex } from "./tex";
-import { smoothCurves } from "./trace";
 
 export { TikzError } from "./error";
 export { MAIN_LINE_PT } from "./lines";
@@ -39,6 +37,8 @@ export interface TikzDrawing {
   /** Size in CSS points. */
   widthPt: number;
   heightPt: number;
+  /** Where the top left corner is on the drawing, as `tikzParts` counts places; it only moves when the drawing grows there. */
+  origin: TikzPlace;
   /** How far the baseline is above the bottom, for a picture inside a line of text. */
   baselinePt: number;
   /** How wide its main lines are in CSS points, 0 when it has none. */
@@ -84,65 +84,34 @@ export function crowdedTikzLabels(source: string, options: TikzOptions = {}): st
   return crowdedLabels(drawPicture(source, options), textSize(options));
 }
 
-export { snapped as snapTikz, type TikzGuides, type TikzSnap, type TikzSnapKind, type TikzSpot } from "./guides";
-export type { TikzAddition, TikzEdit } from "./hand";
-export { partAt as tikzPartAt, type TikzArrows, type TikzPart, type TikzShape } from "./parts";
+export type { TikzChange, TikzChanged, TikzPart, TikzPlace, TikzSegment } from "./sheet";
+export type { TikzFill, TikzLook } from "./edit";
+export type { TikzArrows } from "./write";
 
 /**
- * Everything in the drawing that can be changed on its own, in the order it is drawn: what one statement draws, each
- * side of a shape that has several long ones, and each label. What a loop draws, what is cut off by a clip, what the
- * rest needs or the only thing there is are not among them.
+ * Everything in the drawing that can be changed on its own, in the order it is drawn: what one statement draws, each side
+ * of a shape that has several long ones, and each label, also when a loop draws them.
  */
 export function tikzParts(source: string, options: TikzOptions = {}): TikzPart[] {
-  return partsOf(source, text => drawPicture(text, options), options.spacingScale ?? 1);
+  return partsIn(source, traced(options));
 }
 
-/** The part with this key, such as one just added, without looking for all others. */
-export function tikzPart(source: string, key: string, options: TikzOptions = {}): TikzPart | null {
-  return partsOf(source, text => drawPicture(text, options), options.spacingScale ?? 1, key)[0] ?? null;
+/**
+ * The source after these changes, made one after the other, or nothing when one of them would change anything else too.
+ * All keys are those of `tikzParts(source)`. Throws for words with a character that cannot be drawn.
+ */
+export function changeTikz(source: string, changes: readonly TikzChange[], options: TikzOptions = {}): TikzChanged | null {
+  return changedSource(source, changes, traced(options));
 }
 
-/** The source without a part, or nothing when something else would change. */
-export function removeTikzPart(source: string, part: TikzPart, options: TikzOptions = {}): string | null {
-  return withoutPart(source, part, text => drawPicture(text, options));
+/** The points the source has a name for, such as `A`, which may be drawn nowhere. */
+export function tikzPoints(source: string, options: TikzOptions = {}): (TikzPlace & { name: string })[] {
+  return drawPicture(source, options).namedPoints().filter(({ name }) => /^[\w\s']+$/.test(name)).map(({ name, at }) => ({ name, x: at.x, y: -at.y || 0 }));
 }
 
-/** The source with a part's solid lines dashed or its dashed ones solid, or nothing when something else would change. */
-export function dashTikzPart(source: string, part: TikzPart, options: TikzOptions = {}): TikzEdit | null {
-  return dashedPart(source, part, text => drawPicture(text, options));
-}
-
-/** The source with arrow heads at these ends of a part and no others, or nothing when that cannot be done. */
-export function arrowTikzPart(source: string, part: TikzPart, arrows: TikzArrows, options: TikzOptions = {}): TikzEdit | null {
-  return arrowedPart(source, part, arrows, text => drawPicture(text, options));
-}
-
-/** The source with a part's label moved right and down, in the units of the `viewBox`, or nothing when that cannot be done. */
-export function moveTikzPart(source: string, part: TikzPart, right: number, down: number, options: TikzOptions = {}): TikzEdit | null {
-  return movedPart(source, part, right, down, text => drawPicture(text, options));
-}
-
-/** The source with a part's label saying what a teacher typed, or nothing when that cannot be done. Throws for a character that cannot be drawn. */
-export function rewordTikzPart(source: string, part: TikzPart, words: string, options: TikzOptions = {}): TikzEdit | null {
-  return rewordedPart(source, part, words, text => drawPicture(text, options));
-}
-
-/** The source with something more in the drawing that looks like the rest of it, or nothing when that cannot be done. Throws for a character that cannot be drawn. */
-export function addToTikz(source: string, addition: TikzAddition, options: TikzOptions = {}): TikzEdit | null {
-  return added(source, addition, text => drawPicture(text, options));
-}
-
-/** What something drawn by hand can line up with, for `snapTikz`. */
-export function tikzGuides(source: string, options: TikzOptions = {}): TikzGuides {
-  return guidesOf(drawPicture(source, options));
-}
-
-/** The smooth line through these places, as the `d` of an SVG path, to show it before it is added. */
-export function tikzCurve(through: readonly { x: number; y: number }[], closed = false): string {
-  const at = ({ x, y }: { x: number; y: number }) => `${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`;
-  if (!through.length) return "";
-  const lines = through.length < 3 ? through.slice(1).map(spot => `L${at(spot)}`) : smoothCurves(through, closed).map(({ c1, c2, to }) => `C${at(c1)} ${at(c2)} ${at(to)}`);
-  return `M${at(through[0])}${lines.join("")}`;
+/** How wide most lines are in pt, as `TikzPart` counts it; what is added is as wide unless told. 0 without any lines. */
+export function tikzLineWidth(source: string, options: TikzOptions = {}): number {
+  return usualWidth(drawPicture(source, options).elements);
 }
 
 /**
@@ -163,13 +132,26 @@ export function renderTikz(source: string, options: TikzOptions = {}): TikzDrawi
     Math.sqrt(Math.abs(a * d - b * c)) * Math.max(0, ...inks.map(ink => ink.type === "glyph" || ink.type === "han" ? ink.size : 0))).sort((x, y) => x - y);
   const { svg, width, height } = writeSvg(picture.elements, picture.bounds, options.idPrefix ?? "", options.spacingScale ?? 1);
   return {
-    svg, widthPt: width, heightPt: height, baselinePt: (picture.baselineHeight() + MARGIN) / TEX_POINT,
+    svg, widthPt: width, heightPt: height, origin: originOf(picture), baselinePt: (picture.baselineHeight() + MARGIN) / TEX_POINT,
     lineWidthPt: mainLineWidth(picture.elements) / TEX_POINT, labels: picture.labels.map(label => label.text),
     textPt: (sizes[sizes.length >> 1] ?? 0) / TEX_POINT, warnings: [...warnings]
   };
 }
 
-function drawPicture(source: string, options: TikzOptions, warn: (message: string) => void = () => {}): Picture {
+/** Draws sources with what draws what, keeping the last few, as changes are tried against the same drawing over and over. */
+function traced(options: TikzOptions): (source: string) => Picture {
+  const kept = new Map<string, Picture>();
+  return source => {
+    const known = kept.get(source), picture = known ?? drawPicture(source, options, undefined, true);
+    kept.delete(source);
+    kept.set(source, picture);
+    if (kept.size > 6) kept.delete(kept.keys().next().value!);
+    return picture;
+  };
+}
+
+/** With `traced`, the picture knows which statement draws what; the source must have no comments then. */
+function drawPicture(source: string, options: TikzOptions, warn: (message: string) => void = () => {}, traced = false): Picture {
   if (source.length > MAX_SOURCE || (options.definitions?.length ?? 0) > MAX_SOURCE) throw new TikzError("代码太长。");
   const size = textSize(options);
   const plain: Font = { size, bold: false, italic: false, han: "song", color: [0, 0, 0] };
@@ -182,6 +164,8 @@ function drawPicture(source: string, options: TikzOptions, warn: (message: strin
     drawn = new Picture(tex, plain, colors, styles, options.lineScale ?? 1, options.spacingScale ?? 1);
     drawn.onStatement = remaining => { line = lineAt(bodyEnd + remaining); };
     drawn.onWarning = message => warn(line ? `第 ${line} 行：${message}` : message);
+    const end = text.length - bodyEnd;
+    if (traced && text.slice(0, end).endsWith(body)) drawn.provenance = new Provenance(end);
     tex.open();
     drawn.draw(settings, body);
   };

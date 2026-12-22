@@ -36,7 +36,7 @@ function setup(redraw: ChalkLeeImageRedraw | null = null, saved: FigureStep[] = 
   const notify = vi.fn();
   /** Whether the teacher can see the pictures. */
   const sight = { on: true };
-  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on, tells, ...(paper ? { paper: () => paper } : {}), ...(handOff ? { handOff } : {}) });
+  const redraws = new FigureRedraws(editor as unknown as Editor, api, { png, difference, align: async () => null, pixels: async () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) }) }, id => id === "asset" ? "blob:original" : undefined, notify, { seen: () => sight.on, tells, ...(paper ? { paper: () => paper } : {}), ...(handOff ? { handOff } : {}) });
   const asked = async () => { await vi.waitFor(() => expect(requests.length).toBeGreaterThan(0)); return requests.shift()!; };
   const current = (id = "figure") => findFigure(view.state.doc, id)?.node.attrs.redraw as ChalkLeeImageRedraw | null;
   const type = (text: string) => view.dispatch(view.state.tr.insertText(text, 1));
@@ -753,7 +753,7 @@ describe("changing a drawing by hand", () => {
     expect([current(), redraws.state("figure").change?.text]).toEqual([before, "已撤销“删除一处”"]);
   });
 
-  it("leaves the page alone while the drawing waits, and takes nothing that is old, the same or cannot be drawn", async () => {
+  it("leaves the page alone while the drawing waits, and takes nothing that is old, looks the same or cannot be drawn", async () => {
     const { redraws, view } = setup(null, [{ id: "s", assetId: "asset", at: 1, kind: "draw", from: null, redraw: before, waits: true }]), page = view.state.doc;
     await redraws.load("figure");
     const after = before.tikz.replace("$A$", "$B$");
@@ -761,7 +761,8 @@ describe("changing a drawing by hand", () => {
     expect([redraws.drawing("figure"), view.state.doc]).toMatchObject([{ redraw: { tikz: after }, used: false }, page]);
     await expect(redraws.change("figure", before, before.tikz.replace("$A$", "$C$"), "改字")).rejects.toThrow("改过了");
     const now = redraws.drawing("figure")!.redraw;
-    await expect(redraws.change("figure", now, `${now.tikz} `, "改字")).rejects.toThrow("没有改成");
+    // Changes that cancel each other out leave nothing to write down.
+    await redraws.change("figure", now, `${now.tikz} `, "改字");
     await expect(redraws.change("figure", now, "\\draw", "改字")).rejects.toThrow();
     expect(redraws.drawing("figure")!.redraw).toBe(now);
   });

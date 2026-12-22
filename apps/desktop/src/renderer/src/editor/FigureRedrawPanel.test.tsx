@@ -6,7 +6,7 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
-import { renderTikz, tikzGuides } from "@chalklee/tikz";
+import { renderTikz, tikzParts } from "@chalklee/tikz";
 import type { FigureStep } from "../../../shared/redraw/figureHistory";
 import { chalkLeeExtensions } from "./editorSchema";
 import { FigureRedraws } from "./figureRedraws";
@@ -26,6 +26,7 @@ vi.stubGlobal("WheelEvent", dom.window.WheelEvent ?? dom.window.Event);
 vi.stubGlobal("CSS", { escape: (value: string) => value });
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
+vi.stubGlobal("cancelAnimationFrame", () => {});
 dom.window.requestAnimationFrame = (callback: FrameRequestCallback) => { callback(0); return 1; };
 Object.defineProperty(dom.window, "innerWidth", { value: 1280, configurable: true });
 Object.defineProperty(dom.window, "innerHeight", { value: 840, configurable: true });
@@ -91,7 +92,8 @@ function createEditorAndRedraws(first: ChalkLeeImageRedraw = drawn("M0", 160, 12
   const pictures = {
     png: vi.fn(async () => ({ dataUrl: "data:image/png;base64,AA", width: 160, height: 120 })),
     difference: vi.fn(async () => null),
-    align: vi.fn(async () => null)
+    align: vi.fn(async () => null),
+    pixels: vi.fn(async () => ({ width: 1, height: 1, data: new Uint8ClampedArray([255, 255, 255, 255]) }))
   };
   const original = (assetId: string) => `blob:${assetId}`;
   const redraws = new FigureRedraws(editor, api, pictures, original, vi.fn());
@@ -204,83 +206,47 @@ describe("changing the drawing by hand", () => {
   const source = "\\begin{tikzpicture}\n\\coordinate (A) at (0,0);\n\\draw (A) -- (4,0) -- (4,3) -- cycle;\n\\node at (1,2) {$G$};\n\\end{tikzpicture}";
   const { svg } = renderTikz(source), [, , width, height] = /viewBox="([^"]+)"/.exec(svg)![1].split(" ").map(Number);
   const redraw = { tikz: source, svg: chalkLeeRedrawSvg(svg, { width: width * 2, height: height * 2 }) };
-  const $ = <T extends HTMLElement>(selector: string) => dom.document.querySelector<T>(selector)!;
-  const button = (text: string) => Array.from(dom.document.querySelectorAll<HTMLButtonElement>(".figure-redraw-panel button")).find(item => item.textContent === text);
-  const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)); });
-  /** At a place in the units of the drawing; the picture is shown twice as large. */
-  const pointer = (type: string, target: Element, x: number, y: number) => act(() => {
-    target.dispatchEvent(Object.assign(new dom.window.Event(type, { bubbles: true, cancelable: true }), { button: 0, pointerId: 1, clientX: x * 2, clientY: y * 2 }));
-  });
-  const press = (key: string, more: Record<string, unknown> = {}) => act(() => { $(".figure-redraw-panel").dispatchEvent(Object.assign(new dom.window.Event("keydown", { bubbles: true, cancelable: true }), { key, isComposing: false, ...more })); });
-  const cm = 72.27 / 2.54, at = (x: number, y: number) => [0.8 + x * cm + own.x, 0.8 + own.y - y * cm] as const;
-  // Where the drawing's own origin is, from the point that is there by name.
-  const origin = tikzGuides(source).points.find(({ name }) => name === "A")!, own = { x: origin.x - 0.8, y: origin.y - 0.8 };
+  const $ = <T extends HTMLElement>(selector: string) => dom.document.querySelector<T>(selector);
+  const settle = () => act(async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 5)); });
+  const press = (key: string, more: Record<string, unknown> = {}) => act(() => { $(".figure-editor")!.dispatchEvent(Object.assign(new dom.window.Event("keydown", { bubbles: true, cancelable: true }), { key, isComposing: false, ...more })); });
+  const tikz = (redraws: FigureRedraws) => redraws.drawing("fig-1")!.redraw.tikz;
+  const all = tikzParts(source).length;
 
   async function opened() {
-    // linkedom lays nothing out and follows no pointer.
-    Object.defineProperty(dom.window.Element.prototype, "setPointerCapture", { configurable: true, value: () => {} });
-    Object.defineProperty(dom.window.HTMLTextAreaElement.prototype, "select", { configurable: true, value: () => {} });
-    Object.defineProperty(dom.window.Element.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ left: 0, top: 0, right: width * 2, bottom: height * 2, x: 0, y: 0, width: width * 2, height: height * 2 }) });
     const { editor, redraws, original } = createEditorAndRedraws(redraw);
     await redraws.restore();
     act(() => { root.render(<FigureRedrawPanel editor={editor} redraws={redraws} original={original} />); redraws.reviewNext(); });
     await settle();
     return redraws;
   }
-  const tikz = (redraws: FigureRedraws) => redraws.drawing("fig-1")!.redraw.tikz;
 
-  it("draws a line with a tool, keeps the tool and selects what was drawn, and takes it back with the keys", async () => {
+  it("opens over the whole window from the comparison, and has nothing to write down when all was taken back", async () => {
     const redraws = await opened();
-    act(() => { button("线")!.click(); });
-    const layer = $(".figure-redraw-draw");
-    expect([button("线")!.getAttribute("aria-pressed"), dom.document.querySelectorAll(".figure-redraw-stage").length]).toEqual(["true", 1]);
-    pointer("pointerdown", layer, ...at(0.05, 0.05));
-    pointer("pointermove", layer, ...at(1, 1.5));
-    pointer("pointerup", layer, ...at(1, 1.5));
-    await settle();
-    expect(tikz(redraws)).toContain("\\draw (A) -- (1,1.5);\n\\end{tikzpicture}");
-    expect([button("线")!.getAttribute("aria-pressed"), button("改成虚线"), button("删除")].map(Boolean)).toEqual([true, true, true]);
-    act(() => { button("改成虚线")!.click(); });
-    await settle();
-    expect(tikz(redraws)).toContain("\\draw[dashed] (A) -- (1,1.5);");
-    press("z", { metaKey: true });
-    press("z", { metaKey: true });
-    await settle();
-    expect(tikz(redraws)).toBe(source);
-    // The tool goes first, then the panel.
-    press("Escape");
-    expect([Boolean($(".figure-redraw-draw")), redraws.opened()]).toEqual([false, "fig-1"]);
-    press("Escape");
-    expect(redraws.opened()).toBeNull();
-  });
-
-  it("goes through the places clicked for a curve, and drops it half drawn on Escape", async () => {
-    const redraws = await opened();
-    act(() => { button("曲线")!.click(); });
-    const layer = $(".figure-redraw-draw"), click = (x: number, y: number) => { pointer("pointerdown", layer, ...at(x, y)); pointer("pointerup", layer, ...at(x, y)); };
-    click(0.5, 2.5); click(1, 1.4);
-    press("Escape");
-    expect([Boolean($(".figure-redraw-draw")), tikz(redraws)]).toEqual([true, source]);
-    click(0.5, 2.5); click(1, 1.4); click(2, 2.4); click(2, 2.4);
-    await settle();
-    expect(tikz(redraws)).toContain("\\draw plot[smooth] coordinates {(0.5,2.5) (1,1.4) (2,2.4)};");
-  });
-
-  it("takes out one side with Delete, and changes a letter clicked with the text tool", async () => {
-    const redraws = await opened(), picture = Array.from(dom.document.querySelectorAll(".figure-redraw-picture")).at(-1)!;
-    pointer("pointerover", picture, ...at(3, 0));
-    await settle();
-    pointer("pointerdown", picture, ...at(3, 0));
-    pointer("pointerup", picture, ...at(3, 0));
+    act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("a", { metaKey: true });
     press("Delete");
+    press("z", { metaKey: true });
+    expect(tikz(redraws)).toBe(source);
+    act(() => { $<HTMLButtonElement>(".figure-editor-done")!.click(); });
     await settle();
-    expect(tikz(redraws)).toContain("\\draw (4,0) -- (4,3) -- (A);");
-    act(() => { button("文字")!.click(); });
+    expect([$(".figure-editor"), redraws.opened(), tikz(redraws)]).toEqual([null, "fig-1", source]);
+  });
+
+  it("writes everything down as one step, also when it is closed another way", async () => {
+    const redraws = await opened();
+    act(() => { redraws.close(); });
+    act(() => { redraws.edit("fig-1"); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("a", { metaKey: true });
+    press("d", { metaKey: true });
+    press("d", { metaKey: true });
+    act(() => { redraws.endEdit(); });
     await settle();
-    const layer = $(".figure-redraw-draw");
-    pointer("pointerdown", layer, ...at(1, 2));
-    pointer("pointerup", layer, ...at(1, 2));
-    const field = $<HTMLTextAreaElement>(".figure-redraw-words");
-    expect(field.textContent || field.value).toBe("G");
+    expect(tikzParts(tikz(redraws))).toHaveLength(3 * all);
+    // It was asked for on the page, so the comparison does not stay open.
+    expect(redraws.opened()).toBeNull();
+    redraws.undo("fig-1");
+    expect(tikz(redraws)).toBe(source);
   });
 });

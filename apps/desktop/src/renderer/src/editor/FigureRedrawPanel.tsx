@@ -1,36 +1,23 @@
 import type { Editor } from "@tiptap/core";
-import { ArrowUp, ChevronLeft, ChevronRight, Layers2, LoaderCircle, Maximize2, Minimize2, Redo2, Square, TriangleAlert, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { ArrowUp, ChevronLeft, ChevronRight, Layers2, LoaderCircle, Maximize2, Minimize2, PencilLine, Redo2, Square, TriangleAlert, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { chalkLeeGraphicPicture, chalkLeeRedrawAtWidth, chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
-import type { TikzEdit, TikzPart } from "@chalklee/tikz";
+import { chalkLeeGraphicPicture, chalkLeeRedrawAtWidth } from "@chalklee/format";
 import { FIGURE_SAID_MAX_LENGTH, missingFigurePoints, type FigureArea } from "../../../shared/redraw/figureRedraw";
 import type { FigureAlignment } from "../../../shared/redraw/figureDifference";
 import { figureQuestionText, findFigure, type FigureMark, type FigureRedraws } from "./figureRedraws";
 import { FIGURE_ZOOM_MAX, FIGURE_ZOOM_MIN, fittedFigureSize, stepFigureZoom, wheelFigureZoom, type FigureDimensions } from "./figureZoom";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
-import { FigureDrawingLayer, FigureHandTools, FigureWords, figureAdditionName, figureWordsName, type FigureDraft, type FigureFrame, type FigureTool } from "./FigureHandDrawing";
 import { FigureHandOffOffer, figureHandOffText, useFigureHandOff } from "./FigureHandOff";
+
+// Drawing by hand needs the whole drawing engine.
+const FigureEditor = lazy(() => import("./figureEditor/FigureEditor").then(({ FigureEditor }) => ({ default: FigureEditor })));
 
 /** How long the change stays shown on the drawing. */
 const CHANGE_SHOWN_MS = 10_000;
 const GAP = 10, EDGE = 8;
 /** Total horizontal/vertical inset inside `.figure-redraw-stage` (12px padding each side + 2px border/rounding slack). */
 const STAGE_INSET = 26;
-/** Room around the drawing while something is added, so it can go past the edge; as in the stylesheet. */
-const DRAWING_MARGIN = 20;
-/** The most room on each side for an original that reaches further than its drawing, as a share of the drawing. */
-const MOST_ROOM = 0.8;
-interface Room { left: number; right: number; top: number; bottom: number }
-const NO_ROOM: Room = { left: 0, right: 0, top: 0, bottom: 0 };
-/** What the original takes beyond the edges of its drawing, in shares of the drawing. */
-const roomFor = ({ x, y, scaleX, scaleY }: FigureAlignment): Room => {
-  const room = (value: number) => Math.min(MOST_ROOM, Math.max(0, value));
-  return { left: room(-x), right: room(x + scaleX - 1), top: room(-y), bottom: room(y + scaleY - 1) };
-};
-/** The most a drawing takes of the height while something is added in the small view. */
-const DRAWING_HEIGHT = 420;
-
 const percent = (value: number) => `${value * 100}%`;
 const areaStyle = ({ x, y, width, height }: FigureArea) => ({ left: percent(x), top: percent(y), width: percent(width), height: percent(height) });
 const within = (value: number) => Math.min(1, Math.max(0, value));
@@ -76,14 +63,14 @@ function useBesideFigure(panelRef: RefObject<HTMLElement | null>, editor: Editor
 
 /** The original beside its drawing, where the teacher says what to change. */
 export function FigureRedrawPanel({ editor, redraws, original }: { editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined }) {
-  const imageId = useSyncExternalStore(redraws.subscribe, redraws.opened);
+  const imageId = useSyncExternalStore(redraws.subscribe, redraws.opened), editing = useSyncExternalStore(redraws.subscribe, redraws.editing);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => { if (!imageId) setExpanded(false); }, [imageId]);
-  return imageId ? <Panel key={imageId} imageId={imageId} editor={editor} redraws={redraws} original={original} expanded={expanded} onExpandedChange={setExpanded} /> : null;
+  return imageId ? <Panel key={imageId} imageId={imageId} editor={editor} redraws={redraws} original={original} editing={editing} expanded={expanded} onExpandedChange={setExpanded} /> : null;
 }
 
-function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange }: {
-  imageId: string; editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined; expanded: boolean; onExpandedChange: (expanded: boolean) => void;
+function Panel({ imageId, editor, redraws, original, editing, expanded, onExpandedChange }: {
+  imageId: string; editor: Editor; redraws: FigureRedraws; original: (assetId: string) => string | undefined; editing: boolean; expanded: boolean; onExpandedChange: (expanded: boolean) => void;
 }) {
   const state = useSyncExternalStore(redraws.subscribe, () => redraws.state(imageId));
   const reviewList = useSyncExternalStore(redraws.subscribe, redraws.reviewList);
@@ -114,8 +101,6 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
   const [mark, setMark] = useState<FigureMark | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [overlaid, setOverlaid] = useState(false);
-  const [tool, setTool] = useState<FigureTool | null>(null);
-  const draft = useRef<FigureDraft>(null);
   const [opacity, setOpacity] = useState(50);
   const [zoom, setZoom] = useState(1);
   const close = useCallback(() => redraws.close(), [redraws]);
@@ -124,7 +109,7 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     onExpandedChange(next);
   }, [onExpandedChange]);
   const syncScroll = useCallback((sourceEl: HTMLDivElement, targetEl: HTMLDivElement | null) => {
-    if (!expanded || overlaid || tool || !targetEl || syncingScrollRef.current) return;
+    if (!expanded || overlaid || !targetEl || syncingScrollRef.current) return;
     const sourceMaxX = sourceEl.scrollWidth - sourceEl.clientWidth;
     const sourceMaxY = sourceEl.scrollHeight - sourceEl.clientHeight;
     const targetMaxX = targetEl.scrollWidth - targetEl.clientWidth;
@@ -136,7 +121,7 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     targetEl.scrollLeft = nextLeft;
     targetEl.scrollTop = nextTop;
     window.requestAnimationFrame(() => { syncingScrollRef.current = false; });
-  }, [expanded, overlaid, tool]);
+  }, [expanded, overlaid]);
   const handleWheelZoom = useCallback((deltaY: number) => {
     if (!expanded) {
       if (deltaY < 0) toggleExpanded(true);
@@ -155,6 +140,7 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
   }, [change]);
 
   useEffect(() => {
+    if (editing) return;
     const leave = (event: PointerEvent) => {
       const target = event.target as Element | null;
       if (panelRef.current?.contains(target) || (!expanded && target?.closest?.(`[data-chalklee-image][data-node-id="${CSS.escape(imageId)}"]`))) return;
@@ -162,10 +148,10 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     };
     document.addEventListener("pointerdown", leave, true);
     return () => document.removeEventListener("pointerdown", leave, true);
-  }, [imageId, expanded, close]);
+  }, [imageId, editing, expanded, close]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded || editing) return;
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       event.preventDefault();
@@ -175,7 +161,7 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     };
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
-  }, [expanded, toggleExpanded]);
+  }, [expanded, editing, toggleExpanded]);
 
   const question = useMemo(() => figureQuestionText(doc, imageId), [doc, imageId]);
   const [letters, setLetters] = useState<{ shown: readonly string[]; covered: readonly string[]; doubtful: boolean } | null>(null);
@@ -183,96 +169,39 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     let stale = false;
     setLetters(null);
     // The engine is only needed here, to check the letters of drawings saved earlier as well.
-    if (redraw) void import("@chalklee/tikz").then(loaded => {
+    if (redraw) void import("@chalklee/tikz").then(({ coveredTikzLabels, renderTikz }) => {
       if (stale) return;
-      setEngine(loaded);
-      const { coveredTikzLabels, renderTikz } = loaded;
       const { labels, warnings } = renderTikz(redraw.tikz, redraw);
       setLetters({ shown: labels, covered: coveredTikzLabels(redraw.tikz, redraw), doubtful: warnings.length > 0 });
     }).catch(() => {});
     return () => { stale = true; };
   }, [redraw?.tikz, redraw?.fontSizePt, redraw?.lineScale]);
-  const [engine, setEngine] = useState<typeof import("@chalklee/tikz") | null>(null);
-  // Looked for once the pointer is on the drawing, as each part takes drawing it again.
-  const [looked, setLooked] = useState(false);
-  /** Which part is selected, and of which source, so nothing else is once that has changed. */
-  const [selection, setSelection] = useState<{ tikz: string; key: string } | null>(null);
-  const [rewording, setRewording] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
-  const busy = state.running !== null, drawing = tool !== null && !busy;
-  const parts = useMemo(() => {
-    if (!engine || !redraw || !looked || drawing && tool !== "label") return [];
-    try { return engine.tikzParts(redraw.tikz, redraw); } catch { return []; }
-  }, [engine, looked, drawing && tool !== "label", redraw?.tikz, redraw?.fontSizePt, redraw?.lineScale, redraw?.spacingScale]);
-  const selected = useMemo(() => {
-    if (!engine || !redraw || selection?.tikz !== redraw.tikz) return null;
-    try { return parts.find(({ key }) => key === selection.key) ?? engine.tikzPart(redraw.tikz, selection.key, redraw); } catch { return null; }
-  }, [engine, parts, selection, redraw?.tikz, redraw?.fontSizePt, redraw?.lineScale, redraw?.spacingScale]);
-  const guides = useMemo(() => {
-    if (!engine || !redraw || !drawing) return null;
-    try { return engine.tikzGuides(redraw.tikz, redraw); } catch { return null; }
-  }, [engine, drawing, redraw?.tikz, redraw?.fontSizePt, redraw?.lineScale, redraw?.spacingScale]);
-  useEffect(() => { setRefused(null); setRewording(false); }, [redraw?.tikz]);
-  useEffect(() => { if (busy) setTool(null); }, [busy]);
-  /** The frame of the drawing before it was changed by hand. */
-  const handFrame = useRef<string | null>(null);
-  /** Takes over what a change on the drawing makes of its source, and says why when it cannot be done. */
-  const edit = async (make: () => TikzEdit | string | null, said: string, impossible = "这里不能单独修改，请说出要改的地方"): Promise<boolean> => {
-    setRefused(null);
-    try {
-      const made = make();
-      if (!made || !redraw) throw new Error(impossible);
-      const tikz = typeof made === "string" ? made : made.source;
-      handFrame.current = frame?.join(" ") ?? null;
-      await redraws.change(imageId, redraw, tikz, said);
-      setShown(null);
-      setSelection(typeof made === "string" ? null : { tikz, key: made.key });
-      return true;
-    } catch (error) { setRefused(error instanceof Error ? error.message : "没有改成，请说出要改的地方"); return false; }
-  };
-  /** Where the keys for what is selected or being drawn are heard. */
-  const focusPanel = () => panelRef.current?.focus({ preventScroll: true });
-  // The button that was pressed goes with what was selected, and the keys would go to the page.
-  const drawnFrom = useRef(redraw?.tikz);
-  useEffect(() => {
-    if (drawnFrom.current !== redraw?.tikz && document.activeElement === document.body) focusPanel();
-    drawnFrom.current = redraw?.tikz;
-  }, [redraw?.tikz]);
-  const removeSelected = () => {
-    if (!engine || !redraw || !selected?.removable) return;
-    void edit(() => engine.removeTikzPart(redraw.tikz, selected, redraw), selected.words === null ? "删除一处" : `删除文字${figureWordsName(selected.words)}`);
-  };
-  const frame = useMemo<FigureFrame | null>(() => /viewBox="([^"]+)"/.exec(redraw?.svg ?? "")?.[1].split(" ").map(Number) ?? null, [redraw?.svg]);
+  const busy = state.running !== null;
   const [alignment, setAlignment] = useState<FigureAlignment | null>(null);
-  const aligned = useRef(false);
   // Until it is known for a changed drawing, the original stays where it was.
   useEffect(() => { setAlignment(null); }, [source]);
   useEffect(() => {
     let stale = false;
-    // What is traced has to stay where it is as long as the frame does.
-    const kept = aligned.current && handFrame.current !== null && handFrame.current === frame?.join(" ");
-    handFrame.current = null;
-    if (kept) return;
-    aligned.current = false;
-    if ((overlaid || drawing || looked) && source && redraw) void redraws.align(source, redraw).then(value => { if (!stale) { setAlignment(value); aligned.current = true; } }).catch(() => {});
+    if (overlaid && source && redraw) void redraws.align(source, redraw).then(value => { if (!stale) setAlignment(value); }).catch(() => {});
     return () => { stale = true; };
-  }, [overlaid || drawing || looked, source, redraw?.svg, redraws]);
-  const room = useMemo(() => alignment ? roomFor(alignment) : NO_ROOM, [alignment]);
+  }, [overlaid, source, redraw?.svg, redraws]);
   const missing = question && letters ? missingFigurePoints(question, letters.shown) : [];
   const drawingSize = useMemo<FigureDimensions | null>(() => {
     if (!redraw) return null;
     try { const { width, height } = chalkLeeRedrawAtWidth(redraw.svg); return { width, height }; } catch { return null; }
   }, [redraw?.svg]);
 
-  useBesideFigure(panelRef, editor, imageId, redraw !== null, !expanded);
+  useBesideFigure(panelRef, editor, imageId, redraw !== null && !editing, !expanded);
 
   if (!redraw || !source) return null;
+  if (editing) return <Suspense fallback={null}><FigureEditor redraw={redraw} source={source} running={state.running} problem={state.problem} align={() => redraws.align(source, redraw)} pixels={longer => redraws.pixels(source, longer)}
+    onSave={(before, tikz, name) => redraws.change(imageId, before, tikz, name)} onAsk={(asked, area) => redraws.revise(imageId, asked, area && { on: "current", area })} onStop={() => redraws.stop(imageId)}
+    onClose={() => { redraws.endEdit(); if (!redraws.opened()) editor.view.focus(); }} /></Suspense>;
   const text = said.trim();
   const { earlier, later } = redraws.around(imageId);
   const send = async () => {
     if (!text || busy) return;
     setShown(null);
-    setTool(null);
     if (await redraws.revise(imageId, text, mark)) { setSaid(""); setMark(null); }
   };
   const goTo = (target: string) => { redraws.reveal(target); redraws.open(target); };
@@ -290,21 +219,13 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
     {expanded ? <div className="figure-redraw-backdrop" aria-hidden="true" /> : null}
     <div ref={panelRef} className="figure-redraw-panel" data-expanded={expanded || undefined} role="dialog" aria-modal={expanded || undefined} aria-label="对照修改题图" tabIndex={-1} onKeyDown={event => {
       event.stopPropagation();
-      const typing = Boolean((event.target as Element).closest?.("input, textarea")), act = (done: boolean) => { if (done) event.preventDefault(); return done; };
-      if (!typing && !busy) {
-        if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "z") {
-          event.preventDefault();
-          if (event.shiftKey) redraws.redo(imageId); else if (!draft.current?.back()) redraws.undo(imageId);
-          return;
-        }
-        if (event.key === "Enter" && act(draft.current?.finish() ?? false)) return;
-        if ((event.key === "Delete" || event.key === "Backspace") && act(draft.current?.back() || Boolean(selected?.removable))) { removeSelected(); return; }
+      if (!busy && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "z" && !(event.target as Element).closest?.("input, textarea")) {
+        event.preventDefault();
+        if (event.shiftKey) redraws.redo(imageId); else redraws.undo(imageId);
+        return;
       }
       if (event.key === "Escape" && !event.nativeEvent.isComposing) {
         event.preventDefault();
-        // First what is half drawn, then the tool, and only then the panel.
-        if (draft.current?.drop()) return;
-        if (tool) { setTool(null); return; }
         if (expanded) { toggleExpanded(false); return; }
         close();
         editor.view.focus();
@@ -324,48 +245,26 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
         <button type="button" className="figure-redraw-icon-button" aria-pressed={overlaid} title={overlaid ? "左右对照" : "把原图叠在重画图上对照"} aria-label="叠图对照" onClick={() => { setZoom(1); setOverlaid(value => !value); }}><Layers2 size={15} /></button>
         <button type="button" className="figure-redraw-icon-button" disabled={busy || !earlier} title="撤销这张图的修改" aria-label="撤销" onClick={() => redraws.undo(imageId)}><Undo2 size={15} /></button>
         <button type="button" className="figure-redraw-icon-button" disabled={busy || !later} title="重做这张图的修改" aria-label="重做" onClick={() => redraws.redo(imageId)}><Redo2 size={15} /></button>
+        <button type="button" className="figure-redraw-text-button figure-redraw-by-hand" disabled={busy} title="打开大图，自己添线、改字、拖动和删除（双击重画图也可以）" onClick={() => redraws.edit(imageId)}><PencilLine size={14} />手动修改</button>
         <button type="button" className="figure-redraw-text-button" disabled={busy} title="照着原图重新画，可撤销" onClick={() => { setShown(null); void redraws.redraw(imageId); }}>{state.declined ? "仍然重画" : "重新画一张"}</button>
         {!inReview && status === "used" ? <button type="button" className="figure-redraw-text-button" disabled={busy} title="换回原来的图片，之后可以再换回重画图" onClick={() => void redraws.restoreOriginal(imageId)}>恢复原图</button> : null}
         <button type="button" className="figure-redraw-icon-button" aria-label="关闭" onClick={close}><X size={15} /></button>
       </header>
-      <FigureHandTools onNear={() => setLooked(true)} tool={drawing ? tool : null} selected={selected} disabled={busy || !engine} onTool={next => { setTool(next); if (next) setSelection(null); }} actions={{
-        onWords: () => setRewording(true), onRemove: removeSelected,
-        onDash: () => void edit(() => engine!.dashTikzPart(redraw.tikz, selected!, redraw), selected!.dashed ? "把虚线改成实线" : "把实线改成虚线"),
-        onArrow: (arrows, said) => void edit(() => engine!.arrowTikzPart(redraw.tikz, selected!, arrows, redraw), said)
-      }} />
-      <div className="figure-redraw-pictures" data-overlaid={overlaid || drawing || undefined}>
-        {overlaid || drawing ? null : <MarkedPicture caption="原图" source={source} mark={mark?.on === "original" ? mark.area : null} disabled={busy} expanded={expanded} zoom={zoom} fallbackSize={drawingSize}
+      <div className="figure-redraw-pictures" data-overlaid={overlaid || undefined}>
+        {overlaid ? null : <MarkedPicture caption="原图" source={source} mark={mark?.on === "original" ? mark.area : null} disabled={busy} expanded={expanded} zoom={zoom} fallbackSize={drawingSize}
           stageRef={originalStageRef} onStageScroll={el => syncScroll(el, currentStageRef.current)} onWheelZoom={handleWheelZoom}
           onMark={area => setMark(area && { on: "original", area })} />}
-        <MarkedPicture caption={drawing ? "重画后，淡色的是原图" : overlaid ? "原图叠在重画图上" : "重画后"} aside={drawing ? null : overlaid
+        <MarkedPicture caption={overlaid ? "原图叠在重画图上" : "重画后"} aside={overlaid
           ? <label className="figure-redraw-opacity"><span>重画图</span><input type="range" min={0} max={100} value={opacity} aria-label="原图的透明度" onChange={event => setOpacity(Number(event.target.value))} /><span>原图</span></label>
           : shown ? <span className="figure-redraw-keys"><i className="added" />新加<i className="removed" />删掉</span> : null} source={chalkLeeGraphicPicture(redraw.svg)} mark={mark?.on === "current" ? mark.area : null} disabled={busy} expanded={expanded} zoom={zoom} fallbackSize={drawingSize}
           stageRef={currentStageRef} onStageScroll={el => syncScroll(el, originalStageRef.current)} onWheelZoom={handleWheelZoom}
-          onMark={area => setMark(area && { on: "current", area })}
-          parts={{
-            parts, selected, frame: redraw.svg, find: engine?.tikzPartAt, onNear: () => setLooked(true),
-            onSelect: part => {
-              setSelection(part && { tikz: redraw.tikz, key: part.key });
-              setRefused(null);
-              // For the keys, unless something is being said to the AI.
-              if (part && !text) focusPanel();
-            },
-            onOpen: part => { if (part.words !== null) setRewording(true); },
-            onMove: (part, right, down) => void edit(() => engine!.moveTikzPart(redraw.tikz, part, right, down, redraw), `移动文字${figureWordsName(part.words)}`)
-          }}
-          layer={drawing && tool && engine && guides && frame ? <FigureDrawingLayer key={tool} tool={tool} engine={engine} guides={guides} frame={frame} draft={draft}
-            parts={parts} rewording={rewording} onStart={focusPanel} onReword={part => { setSelection({ tikz: redraw.tikz, key: part.key }); setRewording(true); }}
-            onAdd={addition => edit(() => engine.addToTikz(redraw.tikz, addition, redraw), figureAdditionName(addition), "没有画上，请换个位置再试")} /> : null} drawing={drawing} room={room}>
-          {overlaid || drawing ? <img className="figure-redraw-over" src={source} alt="" draggable={false} data-below={drawing || undefined} style={{
-            ...(drawing ? {} : { opacity: opacity / 100 }),
-            ...(alignment ? { transform: `translate(${alignment.x * 100}%, ${alignment.y * 100}%) scale(${alignment.scaleX}, ${alignment.scaleY})` } : {})
+          onMark={area => setMark(area && { on: "current", area })} onOpen={() => redraws.edit(imageId)}>
+          {overlaid ? <img className="figure-redraw-over" src={source} alt="" draggable={false} style={{
+            opacity: opacity / 100, ...(alignment ? { transform: `translate(${alignment.x * 100}%, ${alignment.y * 100}%) scale(${alignment.scaleX}, ${alignment.scaleY})` } : {})
           }} /> : null}
-          {rewording && selected?.words && selected.center && frame && engine ? <FigureWords key={selected.key} frame={frame} at={{ x: selected.center[0], y: selected.center[1] }} initial={selected.words} onDone={byKey => { setRewording(false); if (byKey) focusPanel(); }}
-            onSubmit={words => edit(() => engine.rewordTikzPart(redraw.tikz, selected, words, redraw), `改文字${figureWordsName(selected.words)}`)} /> : null}
-          {shown && !overlaid && !drawing ? <img className="figure-redraw-changed" src={chalkLeeGraphicPicture(shown)} alt="蓝色是新加的部分，红色是删掉的部分" draggable={false} /> : null}
+          {shown && !overlaid ? <img className="figure-redraw-changed" src={chalkLeeGraphicPicture(shown)} alt="蓝色是新加的部分，红色是删掉的部分" draggable={false} /> : null}
         </MarkedPicture>
       </div>
-      {refused ? <p className="figure-redraw-note problem" role="alert">{refused}</p> : null}
       {missing.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />题干提到点 {missing.join("、")}，图中没有标出，请对照原图</p> : null}
       {letters?.doubtful ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />有的线可能没有画出来，请对照原图</p> : null}
       {letters?.covered.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />字母 {letters.covered.join("、")} 压在线上，旁边没有合适的空处</p> : null}
@@ -416,33 +315,11 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
   </>, document.body);
 }
 
-/** How near to a line, in px, the pointer has to be to point at it, and how far a press may stray and still be a click. */
-const POINTED = 6, STILL = 3;
-
-interface PictureParts {
-  parts: readonly TikzPart[];
-  selected: TikzPart | null;
-  /** The drawing, whose frame the parts are in. */
-  frame: string;
-  find?: typeof import("@chalklee/tikz").tikzPartAt;
-  onNear: () => void;
-  onSelect: (part: TikzPart | null) => void;
-  /** Clicked twice. */
-  onOpen: (part: TikzPart) => void;
-  /** Right and down, in the units of the drawing. */
-  onMove: (part: TikzPart, right: number, down: number) => void;
-}
-
-/**
- * A picture on which dragging marks a place. A click without dragging takes the mark away, and selects the part of the
- * drawing that is there. A selected label can be dragged to another place.
- */
-function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom, fallbackSize, stageRef, onStageScroll, onWheelZoom, onMark, parts, layer, drawing = false, room = NO_ROOM, children }: {
+/** A picture on which dragging marks a place. A click without dragging takes the mark away. */
+function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom, fallbackSize, stageRef, onStageScroll, onWheelZoom, onMark, onOpen, children }: {
   caption: string; aside?: ReactNode; source: string; mark: FigureArea | null; disabled: boolean; expanded: boolean; zoom: number; fallbackSize?: FigureDimensions | null;
   stageRef?: RefObject<HTMLDivElement>; onStageScroll?: (stage: HTMLDivElement) => void; onWheelZoom?: (deltaY: number) => void;
-  onMark: (area: FigureArea | null) => void; parts?: PictureParts; children?: ReactNode;
-  /** Whether something is being added, and what takes that, over the picture and the room around it. */
-  drawing?: boolean; layer?: ReactNode; room?: Room;
+  onMark: (area: FigureArea | null) => void; /** Clicked twice. */ onOpen?: () => void; children?: ReactNode;
 }) {
   const localStageRef = useRef<HTMLDivElement>(null);
   const stageElRef = stageRef ?? localStageRef;
@@ -453,9 +330,6 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
   const [natural, setNatural] = useState<FigureDimensions | null>(fallbackSize ?? null);
   const [stageSize, setStageSize] = useState<FigureDimensions | null>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
-  const pressed = useRef<{ x: number; y: number; label: TikzPart | null } | null>(null);
-  const [pointed, setPointed] = useState<TikzPart | null>(null);
-  const [moved, setMoved] = useState<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     const img = imgRef.current;
@@ -468,11 +342,10 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
 
   useLayoutEffect(() => {
     const stage = stageElRef.current;
-    if (!expanded && !drawing || !stage) { setStageSize(null); return; }
-    const margin = drawing ? 2 * DRAWING_MARGIN : 0;
+    if (!expanded || !stage) { setStageSize(null); return; }
     const measure = () => {
-      const width = Math.floor(stage.offsetWidth - (expanded ? STAGE_INSET : 0) - margin);
-      const height = Math.floor(expanded ? stage.offsetHeight - STAGE_INSET - margin : Math.min(DRAWING_HEIGHT, window.innerHeight / 2));
+      const width = Math.floor(stage.offsetWidth - STAGE_INSET);
+      const height = Math.floor(stage.offsetHeight - STAGE_INSET);
       setStageSize(width > 0 && height > 0 ? { width, height } : null);
     };
     measure();
@@ -480,7 +353,7 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [expanded, drawing, stageElRef]);
+  }, [expanded, stageElRef]);
 
   useEffect(() => {
     const stage = stageElRef.current;
@@ -495,11 +368,7 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
     return () => stage.removeEventListener("wheel", onWheel);
   }, [stageElRef]);
 
-  const { left, right, top, bottom } = drawing ? room : NO_ROOM, wide = 1 + left + right, high = 1 + top + bottom;
-  const whole = natural && stageSize ? fittedFigureSize({ width: natural.width * wide, height: natural.height * high }, stageSize, zoom) : null;
-  const sized = whole && { width: Math.round(whole.width / wide), height: Math.round(whole.height / high) };
-  const roomStyle = drawing && sized ? Object.fromEntries(([["left", left * sized.width], ["right", right * sized.width], ["top", top * sized.height], ["bottom", bottom * sized.height]] as const)
-    .map(([side, size]) => [`--room-${side}`, `${DRAWING_MARGIN + Math.round(size)}px`])) : undefined;
+  const sized = natural && stageSize ? fittedFigureSize(natural, stageSize, zoom) : null;
 
   useLayoutEffect(() => {
     const stage = stageElRef.current;
@@ -516,20 +385,11 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
     stage.scrollTop = Math.min(maxTop, Math.max(0, centerRef.current.y * stage.scrollHeight - stage.clientHeight / 2));
   }, [expanded, zoom, sized?.width, sized?.height, stageElRef]);
 
-  const frame = parts && /viewBox="([^"]+)"/.exec(parts.frame)?.[1].split(" ").map(Number);
-  const partOf = (event: { clientX: number; clientY: number }) => {
-    if (!parts?.find || !frame || disabled) return null;
-    const box = canvasRef.current!.getBoundingClientRect(), [x, y, width, height] = frame, unit = width / box.width;
-    return parts.find(parts.parts, x + (event.clientX - box.left) * unit, y + (event.clientY - box.top) * height / box.height, POINTED * unit);
-  };
-  const strayed = (event: ReactPointerEvent<HTMLElement>) => pressed.current !== null && Math.hypot(event.clientX - pressed.current.x, event.clientY - pressed.current.y) > STILL;
-  // What was pointed at may be gone since.
-  const shown = disabled ? null : parts?.selected ?? (pointed && !drawing && parts?.parts.includes(pointed) ? pointed : null);
   const spot = (event: ReactPointerEvent<HTMLElement>) => {
     const box = canvasRef.current!.getBoundingClientRect();
     return { x: within((event.clientX - box.left) / box.width), y: within((event.clientY - box.top) / box.height) };
   };
-  const end = () => { start.current = null; pressed.current = null; setMoved(null); };
+  const end = () => { start.current = null; };
   return <figure>
     <figcaption>{caption}{aside}</figcaption>
     <div ref={stageElRef} className="figure-redraw-stage" onScroll={event => {
@@ -540,51 +400,30 @@ function MarkedPicture({ caption, aside, source, mark, disabled, expanded, zoom,
       };
       onStageScroll?.(stage);
     }}>
-      <div className="figure-redraw-picture" data-disabled={disabled || undefined} data-sized={sized ? "true" : undefined} data-drawing={drawing || undefined} style={roomStyle}
+      <div className="figure-redraw-picture" data-disabled={disabled || undefined} data-sized={sized ? "true" : undefined}
         onPointerDown={event => {
-          if (disabled || drawing || event.button !== 0) return;
+          if (disabled || event.button !== 0) return;
           event.preventDefault();
           event.currentTarget.setPointerCapture(event.pointerId);
-          const part = partOf(event), label = part && part.key === parts?.selected?.key && part.movable ? part : null;
-          pressed.current = { x: event.clientX, y: event.clientY, label };
-          if (label) return;
           start.current = spot(event);
           onMark(null);
         }}
-        onPointerEnter={parts?.onNear}
-        onPointerLeave={() => setPointed(null)}
-        onDoubleClick={event => { const part = drawing || disabled ? null : partOf(event); if (part) parts?.onOpen(part); }}
+        onDoubleClick={disabled ? undefined : onOpen}
         onPointerMove={event => {
-          if (drawing) return;
-          if (pressed.current?.label) {
-            if (moved || strayed(event)) setMoved({ x: event.clientX - pressed.current.x, y: event.clientY - pressed.current.y });
-            return;
-          }
-          if (!pressed.current) setPointed(partOf(event));
           const from = start.current;
           if (!from) return;
           const to = spot(event), width = Math.abs(to.x - from.x), height = Math.abs(to.y - from.y);
           if (width > 0.02 || height > 0.02) onMark({ x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.max(width, 0.02), height: Math.max(height, 0.02) });
         }}
-        onPointerUp={event => {
-          if (drawing) return;
-          const label = pressed.current?.label, still = pressed.current !== null && !strayed(event), box = canvasRef.current!.getBoundingClientRect();
-          if (label && moved && frame) parts?.onMove(label, moved.x * frame[2] / box.width, moved.y * frame[3] / box.height);
-          else if (still) parts?.onSelect(partOf(event));
-          end();
-        }}
-        onPointerCancel={end} data-pointed={shown && !drawing ? shown.key === parts?.selected?.key && shown.movable ? "label" : "part" : undefined}>
+        onPointerUp={end} onPointerCancel={end}>
         <div ref={canvasRef} className="figure-redraw-canvas" style={sized ? { width: `${sized.width}px`, height: `${sized.height}px` } : undefined}>
           <img ref={imgRef} src={source} alt={caption} draggable={false} onLoad={event => {
             const { naturalWidth, naturalHeight } = event.currentTarget;
             if (naturalWidth > 0 && naturalHeight > 0) setNatural({ width: naturalWidth, height: naturalHeight });
           }} />
-          {shown && parts ? <img className="figure-redraw-part" data-selected={shown.key === parts.selected?.key || undefined} alt="" draggable={false}
-            src={chalkLeeGraphicPicture(chalkLeeRedrawSvg(shown.svg, chalkLeeRedrawAtWidth(parts.frame)))} style={moved ? { transform: `translate(${moved.x}px, ${moved.y}px)` } : undefined} /> : null}
           {children}
-          {mark && !drawing ? <span className="figure-redraw-mark" style={areaStyle(mark)} /> : null}
+          {mark ? <span className="figure-redraw-mark" style={areaStyle(mark)} /> : null}
         </div>
-        {layer}
       </div>
     </div>
   </figure>;

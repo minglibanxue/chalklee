@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import { tikzParts, tikzPoints } from "@chalklee/tikz";
+import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, traced, type Path } from "./geometry";
+import { curveAlong, curveThrough, spread } from "./curves";
+import { mended, pullCorner } from "./gestures";
+import { markAt } from "./marks";
+import { bridges, netOf, regionAt } from "./regions";
+import { endMoved, holds, joined, looseEnds, pulled, smoothed, trimmed } from "./reshaping";
+import { clearOf, letterAt, partAt, sheetOf } from "./sheet";
+import { cornersOf, guidesOf, snapped } from "./snapping";
+import { besides, followed, traceOf } from "./tracing";
+
+const CM = 28.45274;
+const p = (x: number, y: number) => at(x * CM, -y * CM);
+const sheet = (body: string) => { const source = `\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`; return { parts: tikzParts(source), points: tikzPoints(source) }; };
+const area = (path: Path) => parts(path).map(one => { const spots = traced(one).map(({ place }) => place); return Math.abs(spots.reduce((sum, a, i) => { const b = spots[(i + 1) % spots.length]; return sum + a.x * b.y - a.y * b.x; }, 0) / 2) / CM ** 2; });
+const near = (a: { x: number; y: number }, b: { x: number; y: number }, off = 0.05) => expect(away(a, b)).toBeLessThan(off);
+
+const triangle = `\\coordinate (A) at (0,3); \\coordinate (B) at (0,0); \\coordinate (C) at (4,0);\n\\draw (A) -- (B) -- (C) -- cycle;\n\\draw (B) -- (1.44,1.92);`;
+
+describe("lining up", () => {
+  const { parts: all, points } = sheet(triangle), guides = guidesOf(all, points);
+
+  it("goes to ends, crossings and middles first and then onto lines", () => {
+    expect(snapped(guides, p(0.05, 2.95), 4)).toMatchObject({ kind: "end" });
+    near(snapped(guides, p(0.05, 2.95), 4)!, p(0, 3));
+    expect(snapped(guides, p(2.03, 0.04), 4)).toMatchObject({ kind: "middle" });
+    expect(snapped(guides, p(3, 0.05), 4)).toMatchObject({ kind: "line", with: [expect.anything()] });
+    expect(snapped(guides, p(3, 3), 4)).toBeNull();
+  });
+
+  it("finds the foot of a perpendicular and lines that are level or parallel", () => {
+    expect(snapped(guides, p(1.5, 0.05), 4, { from: p(1.5, 2) })).toMatchObject({ kind: "foot" });
+    const level = snapped(guides, p(6, 1.03), 4, { from: p(3, 1) })!;
+    expect(level.kind).toBe("level");
+    near(level, at(p(6, 1).x, p(3, 1).y), 0.1);
+    const parallel = snapped(guides, p(6.02, 1.0), 4, { from: p(2, 4), directions: true })!;
+    expect(parallel.kind).toBe("parallel");
+    expect((parallel.y - p(2, 4).y) / (parallel.x - p(2, 4).x)).toBeCloseTo(0.75, 3);
+  });
+
+  it("does not line up with what is being moved", () => {
+    const own = new Set(all.map(({ key }) => key));
+    expect(snapped(guidesOf(all, []), p(0.05, 2.95), 4, { without: own })).toBeNull();
+  });
+
+  it("knows which lines come together at a corner", () => {
+    const corner = cornersOf(all).find(({ at }) => away(at, p(0, 0)) < 0.1)!;
+    expect(corner.held).toHaveLength(3);
+  });
+});
+
+describe("reshaping", () => {
+  it("cuts what sticks out up to the line it crosses, and the middle of a line on both sides", () => {
+    const { parts: all } = sheet("\\draw (0,0) -- (4,0);\n\\draw (1,-1) -- (1,2);\n\\draw (3,-1) -- (3,2);"), [flat, first] = all;
+    const up = trimmed(first, all, p(1, -0.5))!;
+    expect(up.rest).toHaveLength(2);
+    near(ends(up.rest)[0], p(1, 0));
+    const middle = trimmed(flat, all, p(2, 0))!;
+    expect(parts(middle.rest).map(lengthOf).map(length => length / CM)).toEqual([expect.closeTo(1, 2), expect.closeTo(1, 2)]);
+    expect(trimmed(first, [first], p(1, 1))!.rest).toEqual([]);
+  });
+
+  it("cuts an arc out of a circle and leaves the rest of it", () => {
+    const { parts: all } = sheet("\\draw (0,0) circle (1);\n\\draw (-2,0) -- (2,0);"), { rest, cut } = trimmed(all[0], all, p(0, 1))!;
+    expect(isClosed(rest)).toBe(false);
+    expect(lengthOf(rest) / CM).toBeCloseTo(Math.PI, 1);
+    expect(boxOf(traced(cut).map(({ place }) => place)).y1).toBeLessThan(0.1);
+  });
+
+  it("joins two lines at a corner, shortening one and lengthening the other", () => {
+    const found = joined(line(p(0, 0), p(3, 0)), line(p(2, 2), p(2, 0.3)))!;
+    near(found.at, p(2, 0));
+    expect(found.paths.map(path => lengthOf(path) / CM)).toEqual([expect.closeTo(2, 2), expect.closeTo(2, 2)]);
+    expect(joined(line(p(0, 0), p(3, 0)), line(p(0, 1), p(3, 1)))).toBeNull();
+  });
+
+  it("bends a curve only around the place it is pulled at", () => {
+    const path = curveThrough([p(0, 0), p(1, 1), p(2, 0), p(3, 1), p(4, 0)], false), next = pulled(path, 1, p(1, 1.5));
+    expect(holds(path)).toHaveLength(5);
+    near(next[1].to, p(1, 1.5));
+    [0, 2, 3, 4].forEach(i => near(next[i].to, path[i].to));
+    near(ends(endMoved(path, "end", p(4, 1)))[1], p(4, 1));
+    near(ends(endMoved(path, "end", p(4, 1)))[0], p(0, 0));
+  });
+
+  it("keeps a closed curve closed when it is pulled where it starts", () => {
+    const next = pulled(circle(p(0, 0), 20), 0, at(p(0, 0).x + 30, p(0, 0).y));
+    expect(isClosed(next)).toBe(true);
+    near(next[0].to, next[4].to);
+  });
+
+  it("turns a shaky stroke into a line, a circle or a smooth curve", () => {
+    const shaky = (n: number, f: (t: number) => [number, number]) => Array.from({ length: n }, (_, i) => { const [x, y] = f(i / (n - 1)); return at(x + Math.sin(i * 7) * 0.6, y + Math.cos(i * 5) * 0.6); });
+    expect(smoothed(shaky(40, t => [t * 120, t * 50]), 2)).toHaveLength(2);
+    const round = smoothed(shaky(60, t => [60 + 40 * Math.cos(2 * Math.PI * t), 60 + 40 * Math.sin(2 * Math.PI * t)]), 2)!;
+    expect(roundOf(round)!.r).toBeCloseTo(40, 0);
+    const wave = smoothed(shaky(80, t => [t * 160, 30 * Math.sin(6 * t)]), 2)!;
+    expect(wave.length).toBeGreaterThan(3);
+    expect(wave.length).toBeLessThan(12);
+  });
+
+  it("finds lines that stop short or run past, but not what is meant to stop there", () => {
+    const { parts: all } = sheet("\\draw (0,0) -- (4,0);\n\\draw (1,2) -- (1,0.2);\n\\draw (3,2) -- (3,-0.2);\n\\draw (2,2) -- (2,1);"), ends = (i: number) => looseEnds(all, all[i].key, 12).map(({ kind, end }) => [kind, end]);
+    expect([ends(1), ends(2), ends(3)]).toEqual([[["gap", "end"]], [["past", "end"]], []]);
+    const whole = sheet(triangle).parts;
+    expect(whole.flatMap(({ key }) => looseEnds(whole, key, 12))).toEqual([]);
+  });
+});
+
+describe("areas", () => {
+  it("fills what lines enclose, along curves as they are", () => {
+    const { parts: all } = sheet(triangle), net = netOf(all);
+    expect(area(regionAt(net, p(0.3, 1.5))!)).toEqual([expect.closeTo(2.16, 1)]);
+    expect(area(regionAt(net, p(2, 0.5))!)).toEqual([expect.closeTo(3.84, 1)]);
+    expect(regionAt(net, p(3, 3))).toBeNull();
+    const half = regionAt(netOf(sheet("\\draw (0,0) circle (1);\n\\draw (-2,0) -- (2,0);").parts), p(0, 0.4))!;
+    expect(area(half)[0]).toBeCloseTo(Math.PI / 2, 1);
+    expect(half.filter(({ type }) => type === "C")).toHaveLength(2);
+  });
+
+  it("leaves out what lies inside, whether it touches the outside or not", () => {
+    const inner = regionAt(netOf(sheet("\\draw (-2,-2) rectangle (2,2);\n\\draw (0,0) circle (1);").parts), p(1.8, 1.8))!;
+    expect(area(inner)).toEqual([expect.closeTo(16, 1), expect.closeTo(Math.PI, 1)]);
+    const corner = regionAt(netOf(sheet("\\draw (-1,-1) rectangle (1,1);\n\\draw (0,0) circle (1);").parts), p(0.95, 0.95))!;
+    expect(area(corner)[0]).toBeCloseTo((4 - Math.PI) / 4, 1);
+  });
+});
+
+describe("signs", () => {
+  const { parts: all, points } = sheet(triangle);
+  it("puts a right angle where lines are square, whatever else goes through the corner", () => {
+    const mark = markAt("right", 1, all, points, p(0.3, 0.3), 4, 10)!;
+    expect(mark.paths).toHaveLength(1);
+    near(mark.paths[0].path[1].to, at(6.5, -6.5), 0.2);
+    expect(markAt("right", 1, all, points, p(3.6, 0.1), 4, 10)).toBeNull();
+  });
+  it("puts arcs into the angle the pointer is in and strokes on the side it is at", () => {
+    expect(markAt("angle", 2, all, points, p(3.4, 0.2), 4, 10)!.paths).toHaveLength(2);
+    const ticks = markAt("ticks", 2, all, points, p(0.02, 1), 4, 10)!;
+    expect(ticks.paths).toHaveLength(2);
+    near(at((ticks.paths[0].path[0].to.x + ticks.paths[1].path[1].to.x) / 2, (ticks.paths[0].path[0].to.y + ticks.paths[1].path[1].to.y) / 2), p(0, 1.5), 0.2);
+  });
+  it("puts a brace and a measure on the side the pointer is at", () => {
+    const below = markAt("brace", 1, all, points, p(2, -0.4), 4, 10)!, above = markAt("measure", 1, all, points, p(-0.4, 1.5), 4, 10)!;
+    expect(below.label!.at.y).toBeGreaterThan(p(0, 0).y);
+    expect(above.label!.at.x).toBeLessThan(0);
+    expect(above.paths[0].look).toEqual({ arrows: { start: true, end: true } });
+  });
+});
+
+describe("signs beside others", () => {
+  it("measures the whole side, not from one sign on it to the next", () => {
+    const { parts: all, points } = sheet("\\draw (0,0) -- (4,0);\n\\draw (0,0) -- (4,3);\n\\draw (2,0.1) -- (2,-0.1);\n\\draw (0.6,0) arc (0:36.87:0.6);\n\\draw (3,0) -- (3,2.25);"), mark = markAt("brace", 1, all, points, p(2, -0.5), 10, 10)!;
+    near(ends(mark.with[0])[0], p(0, 0));
+    near(ends(mark.with[0])[1], p(3, 0));
+  });
+  it("measures up to the corner, not to the sign of the right angle in it", () => {
+    const { parts: all, points } = sheet("\\draw (0,0) -- (4,0) -- (4,3) -- cycle;\n\\draw (3.6,0) -- (3.6,0.4) -- (4,0.4);"), spans = (kind: "measure" | "brace", x: number, y: number) => ends(markAt(kind, 1, all, points, p(x, y), 10, 10)!.with[0]);
+    for (const spot of spans("measure", 4.3, 1.5)) expect(Math.min(...[p(4, 0), p(4, 3)].map(corner => Math.hypot(corner.x - spot.x, corner.y - spot.y)))).toBeLessThan(0.2);
+    for (const spot of spans("brace", 2, -0.3)) expect(Math.min(...[p(0, 0), p(4, 0)].map(corner => Math.hypot(corner.x - spot.x, corner.y - spot.y)))).toBeLessThan(0.2);
+  });
+});
+
+describe("curves", () => {
+  const bends = (path: Path) => path.flatMap((one, i) => { const next = path[i + 1]; return one.type === "C" && next?.type === "C" ? [Math.abs(Math.atan2((one.to.x - one.c2.x) * (next.c1.y - one.to.y) - (one.to.y - one.c2.y) * (next.c1.x - one.to.x), (one.to.x - one.c2.x) * (next.c1.x - one.to.x) + (one.to.y - one.c2.y) * (next.c1.y - one.to.y)))] : []; });
+
+  it("goes through every place without a corner, and a parabola through three of its places", () => {
+    const wave = curveThrough([p(0, 0), p(1, 1.2), p(1.4, 0.3), p(3, 1)], false);
+    expect(wave.map(({ to }) => to)).toEqual([p(0, 0), p(1, 1.2), p(1.4, 0.3), p(3, 1)]);
+    expect(Math.max(...bends(wave))).toBeLessThan(1e-6);
+    for (const { place } of traced(curveThrough([p(-1, 1), p(0, 0), p(1, 1)], false))) near(place, p(place.x / CM, (place.x / CM) ** 2), 0.02 * CM);
+  });
+
+  it("runs along a drawn line in a few even pieces", () => {
+    const wave = Array.from({ length: 120 }, (_, i) => p(i / 20, Math.sin(i / 20))), path = curveAlong(wave, 0.6, false);
+    expect(path.length).toBeLessThan(7);
+    expect(Math.max(...bends(path))).toBeLessThan(1e-3);
+    for (const spot of wave) expect(nearest(path, spot)!.away).toBeLessThan(0.7);
+    const oval = curveAlong(Array.from({ length: 90 }, (_, i) => p(3 * Math.cos(i / 90 * 2 * Math.PI), Math.sin(i / 90 * 2 * Math.PI))), 0.6, true);
+    expect(isClosed(oval)).toBe(true);
+    expect(area(oval)[0]).toBeCloseTo(3 * Math.PI, 0);
+  });
+
+  it("spreads places evenly", () => { expect(spread([p(0, 0), p(1, 0), p(1, 1)], CM / 2)).toHaveLength(5); });
+});
+
+describe("what the original shows", () => {
+  const sheetIn = (body: string) => sheetOf(`\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`, {}), dashed = false, closed = false;
+
+  it("becomes a clean line that ends on what is there", () => {
+    const { guides, parts: all } = sheetIn(triangle), size = 4 * CM;
+    const straight = traceOf({ points: [p(0.03, 0.04), p(2.05, 1.52)], straight: true, dashed, closed }, guides, size);
+    near(ends(straight)[0], p(0, 0));
+    // A dashed line that was first seen after a gap goes on to the side it comes from.
+    const gap = traceOf({ points: [p(0.2, 1), p(1, 1)], straight: true, dashed: true, closed }, guides, size);
+    near(ends(gap)[0], p(0, 1));
+    expect(all).toHaveLength(4);
+    const round = traceOf({ points: Array.from({ length: 40 }, (_, i) => p(2 + Math.cos(i / 40 * 2 * Math.PI), 2 + Math.sin(i / 40 * 2 * Math.PI))), straight: false, dashed, closed: true }, guides, size);
+    expect(roundOf(round)!.r).toBeCloseTo(CM, 0);
+  });
+
+  it("is what a stroke or a line beside it was meant to be", () => {
+    const one = { points: [p(0, 0), p(4, 0)], straight: true, dashed, closed }, other = { ...one, points: [p(0, 2), p(4, 2)] };
+    expect(followed(Array.from({ length: 30 }, (_, i) => p(0.1 + i * 0.13, 0.05 * Math.sin(i))), [other, one], 4)?.points).toHaveLength(2);
+    expect(followed([p(0, 1), p(1, 1), p(2, 1)], [one, other], 4)).toBeNull();
+    expect(besides(line(p(0.05, 0.1), p(4, 0.05)), [other, one], 6)).toBe(one);
+  });
+
+  it("takes along whatever ends where a line is put right", () => {
+    const wrong = sheetIn("\\draw (0,0) -- (4,0);\n\\draw (0,3) -- (2.5,0);\n\\draw (4,3) -- (2.5,0);\n\\node[below] at (2.5,0) {$E$};"), changes = mended(wrong, wrong.parts[1], { points: [p(2, 0), p(0, 3)], straight: true, dashed, closed });
+    expect(changes.map(({ kind }) => kind)).toEqual(["path", "path", "move"]);
+    for (const change of changes) if (change.kind === "path") expect(ends(change.path as Path).some(end => away(end, p(2, 0)) < 0.1)).toBe(true);
+    const alone = sheetIn("\\draw (0,3) -- (2.5,-0.4);\n\\draw (0,3) -- (0,0) -- (4,0);"), [change, ...rest] = mended(alone, alone.parts[0], { points: [p(0.02, 3), p(2, 0)], straight: true, dashed, closed });
+    expect(rest).toEqual([]);
+    if (change.kind === "path") { near(ends(change.path as Path)[0], p(0, 3)); near(ends(change.path as Path)[1], p(2, 0)); }
+    // The corner that is nearly right is left to the lines that share it.
+    const shared = sheetIn("\\draw (0,3) -- (2.3,0);\n\\draw (0,3) -- (-2,0);\n\\draw (-2,0) -- (4,0);"), only = mended(shared, shared.parts[0], { points: [p(0.24, 2.66), p(1.9, 0)], straight: true, dashed: true, closed });
+    expect(only.map(({ kind }) => kind)).toEqual(["path"]);
+  });
+
+  it("keeps what ends on a side on it when a corner is pulled", () => {
+    const one = sheetIn("\\draw (0,0) -- (4,0);\n\\draw (4,0) -- (0,3);\n\\draw (0,0) -- (1.6,1.8);\n\\node[right] at (1.6,1.8) {$F$};"), corner = one.corners.find(({ held }) => held.length === 2 && held.some(({ key }) => key === one.parts[1].key))!;
+    const { changes } = pullCorner(one, corner, p(5, 0), { reach: 1, free: true }), inner = changes.find(change => change.kind === "path" && change.key === one.parts[2].key);
+    expect(changes.map(({ kind }) => kind)).toEqual(["path", "path", "path", "move"]);
+    if (inner?.kind === "path") near(ends(inner.path as Path)[1], p(2, 1.8));
+  });
+});
+
+describe("the sheet", () => {
+  it("finds letters before lines, and the letter that names a corner", () => {
+    const one = sheetOf("\\begin{tikzpicture}\n\\draw (0,0) -- (4,0) -- (4,3);\n\\node[right] at (4,0) {$B$};\n\\end{tikzpicture}", {}), letter = one.parts.find(({ kind }) => kind === "label")!;
+    expect(partAt(one.parts, p(2, 0.03), 3)?.kind).toBe("path");
+    expect(letterAt(one, p(4, 0))?.key).toBe(letter.key);
+    const onto = { x: -0.75 * one.text, y: -CM }, by = clearOf(one.parts, letter, onto, one.text);
+    expect(away(by, onto)).toBeGreaterThan(0.5);
+  });
+
+  it("fills an area whose sides nearly meet", () => {
+    const { parts: all } = sheet("\\draw (0,0) -- (4,0);\n\\draw (4,0) -- (4,2.85);\n\\draw (0,0) -- (4,3);");
+    expect(regionAt(netOf(all), p(3, 1))).toBeNull();
+    expect(area(regionAt(netOf(all, bridges(all, 8)), p(3, 1))!)[0]).toBeCloseTo(6, 0);
+  });
+});

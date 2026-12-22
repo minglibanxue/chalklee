@@ -11,7 +11,7 @@ const STRAY = 0.002;
 const ONLY_ORIGINAL = [0xe5, 0x48, 0x4d], ONLY_DRAWING = [0x00, 0x90, 0xff], BOTH = [0xb9, 0xbb, 0xc6];
 
 /** Where something is drawn, told from the paper, which a scan may show in gray. */
-function inkOf({ width, height, data }: FigurePixels): Uint8Array {
+export function inkOf({ width, height, data }: FigurePixels): Uint8Array {
   const light = new Uint8Array(width * height), counts = new Uint32Array(256);
   for (let i = 0; i < light.length; i++) counts[light[i] = Math.round(0.299 * data[4 * i] + 0.587 * data[4 * i + 1] + 0.114 * data[4 * i + 2])]++;
   let paper = 255;

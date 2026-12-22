@@ -124,6 +124,7 @@
   display: inline-flex; align-items: center; justify-content: center; flex: none; height: 24px; padding: 0 7px;
   color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer;
 }
+.figure-redraw-panel .figure-redraw-by-hand { gap: 4px; color: var(--cm-theme-accent-ink); }
 .figure-redraw-panel .figure-redraw-icon-button { width: 24px; padding: 0; }
 .figure-redraw-panel .figure-redraw-zoom-value { min-width: 44px; padding: 0 5px; font-variant-numeric: tabular-nums; }
 .figure-redraw-panel button:disabled { opacity: .45; cursor: default; }
@@ -161,40 +162,7 @@
 /* Laid over each other, the two are drawn at the same size and place. */
 .figure-redraw-pictures[data-overlaid] { grid-template-columns: 1fr; }
 .figure-redraw-pictures[data-overlaid] .figure-redraw-picture:not([data-sized]) > .figure-redraw-canvas > img:first-child { max-height: min(420px, 50vh); }
-.figure-redraw-part { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .45; pointer-events: none; }
-.figure-redraw-part[data-selected] { opacity: .85; }
-.figure-redraw-picture[data-pointed="part"] { cursor: pointer; }
-.figure-redraw-picture[data-pointed="label"] { cursor: move; }
-
-/* Changing the drawing by hand: what can be added on the left, what to do with the selected part on the right. */
-.figure-redraw-tools { display: flex; align-items: center; gap: 2px; height: 26px; }
-.figure-redraw-tools button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; height: 24px; padding: 0 7px;
-  color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 6px; font: inherit; white-space: nowrap; cursor: pointer;
-}
-.figure-redraw-tools > .figure-redraw-tool[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.figure-redraw-hint { flex: 1; min-width: 0; padding-right: 2px; overflow: hidden; color: var(--cm-ui-muted); text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.figure-redraw-part-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-/* 20px is also what the panel leaves out of the size of the drawing. An original that reaches further has more. */
-.figure-redraw-picture[data-drawing] { padding: var(--room-top, 20px) var(--room-right, 20px) var(--room-bottom, 20px) var(--room-left, 20px); }
-.figure-redraw-draw { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
-.figure-redraw-draw-area { position: absolute; inset: var(--room-top, 20px) var(--room-right, 20px) var(--room-bottom, 20px) var(--room-left, 20px); line-height: 1.5; }
-.figure-redraw-draw-area > svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.figure-redraw-draw-area > svg > * { fill: none; stroke: var(--cm-theme-accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.figure-redraw-draw-area > svg > .placed { fill: var(--cm-theme-accent); stroke: none; }
-/* Drawings are on white paper in the dark as well, so what is beside them is too. */
-.figure-redraw-snap, .figure-redraw-words {
-  position: absolute; left: var(--x); top: var(--y); box-sizing: border-box; color: #1c2024; background: #fff; border-radius: 4px;
-  font: var(--cm-font-size-small)/18px var(--cm-ui-font); white-space: nowrap;
-}
-.figure-redraw-snap { padding: 0 4px; transform: translate(10px, -26px); box-shadow: 0 0 0 0.5px var(--cm-theme-accent); pointer-events: none; }
-.figure-redraw-words {
-  z-index: 1; left: clamp(32px, var(--x), calc(100% - 32px)); top: clamp(10px, var(--y), calc(100% - 10px)); min-width: 56px; max-width: 220px; margin: 0; padding: 3px 6px; resize: none; field-sizing: content;
-  border: 0; outline: 0; box-shadow: 0 0 0 1px var(--cm-theme-accent), 0 2px 8px rgb(var(--cm-theme-shadow-rgb) / .16);
-  font-size: var(--cm-font-size-body); line-height: 20px; text-align: center; white-space: pre; transform: translate(-50%, -50%); cursor: text; user-select: text;
-}
 .figure-redraw-over { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 0 0; pointer-events: none; }
-.figure-redraw-over[data-below] { opacity: .35; mix-blend-mode: multiply; }
 .figure-redraw-opacity { display: flex; align-items: center; gap: 6px; }
 .figure-redraw-opacity > input { width: 120px; accent-color: var(--cm-theme-accent-strong); }
 .figure-redraw-panel .figure-redraw-icon-button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
