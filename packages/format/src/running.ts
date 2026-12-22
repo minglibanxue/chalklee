@@ -1,4 +1,4 @@
-import { chalkLeePageSize } from "./decorations";
+import { chalkLeePageMargins, chalkLeePageSize } from "./decorations";
 import type { ChalkLeeAppearance, ChalkLeeHeaderFooter, ChalkLeePageAppearance, ChalkLeeRunningLine, ChalkLeeRunningRule, ChalkLeeRunningText } from "./types";
 
 /** What a document without its own header and footer prints: the page count, centred in the footer. */
@@ -113,12 +113,13 @@ export function chalkLeeRunningGapPt(marginPt: number) {
 export const CHALKLEE_RUNNING_RULE_PADDING_PT = 3;
 
 /**
- * Where the header or the footer of a right-hand page stands on the sheet, in points from its top left: the box its words
+ * Where the header or the footer of a body page stands on its sheet, in points from its top left: the box its words
  * and rules take, which a band drawn under it as a page decoration has to cover. Its words take 1.4 lines of their size.
+ * The page, counted from 1, matters with `mirrorMargins`, whose even pages have their margins the other way round.
  */
-export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer") {
-  const sheet = chalkLeePageSize(page), margins = page.marginsPt;
-  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, 1));
+export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt" | "mirrorMargins">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", pageNumber = 1) {
+  const sheet = chalkLeePageSize(page), margins = chalkLeePageMargins(page, pageNumber);
+  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, pageNumber));
   const rule = look.rule ? CHALKLEE_RUNNING_RULE_PADDING_PT + chalkLeeRunningRuleWidthPt(look.rule) : 0;
   const height = look.fontSizePt * 1.4 + rule * (look.rule?.bothSides ? 2 : 1);
   const top = place === "header" ? margins.top - chalkLeeRunningGapPt(margins.top) - height : sheet.height - margins.bottom + chalkLeeRunningGapPt(margins.bottom);

@@ -36,7 +36,7 @@
 .chalklee-paper-viewport > .chalklee-paper {
   position: absolute;
   top: 0;
-  left: 0;
+  left: var(--chalklee-paper-left, 0);
 }
 
 .chalklee-paper-sheets {
@@ -87,14 +87,15 @@
   display: block;
 }
 
-/* With drawings in the side margins, a page break covers only the body width, so the drawings stay whole. */
+/* With drawings in the side margins, a page break covers only the body width, so the drawings stay whole; so it does
+   where a book's left-hand pages stand aside from the right-hand ones. */
 /* Pagination measures the authored flow without the current page spacers; front-matter pages keep theirs. */
 .chalklee-pagination-measuring .chalklee-page-gap:not(.chalklee-front-spacer *),
 .chalklee-pagination-measuring .chalklee-page-repeat-header {
   display: none !important;
 }
 
-.chalklee-paper[data-side-decorations="true"] .chalklee-page-gap {
+.chalklee-paper:is([data-side-decorations="true"], [data-mirror-margins="true"]) .chalklee-page-gap {
   background: linear-gradient(var(--chalklee-page-background, #fff), var(--chalklee-page-background, #fff))
     var(--chalklee-gap-body-ml, 0px) 0 / calc(100% - var(--chalklee-gap-body-ml, 0px) - var(--chalklee-gap-body-mr, 0px)) 100% no-repeat;
 }

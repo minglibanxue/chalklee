@@ -3,6 +3,7 @@ import type { ChalkLeeColumnRule, ChalkLeePageAppearance } from "@chalklee/forma
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
 import { CHALKLEE_CUSTOM_PAPER, CHALKLEE_PAPERS, CHALKLEE_PAPER_SIDE_MM, chalkLeeMarginPreset, chalkLeeMarginPresets, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch, type ChalkLeePagePatch } from "./pageSettings";
 import { AppSelect } from "../ui/AppSelect";
+import { SettingsSwitch } from "../settings/settingsControls";
 
 const mm = (pt: number) => Math.round(pt * 254 / 72) / 10;
 const columnLabels = ["单栏", "双栏", "三栏", "四栏", "五栏", "六栏", "七栏", "八栏", "九栏", "十栏", "十一栏", "十二栏"];
@@ -79,9 +80,17 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
           }} />
       </div>
       {showCustomMargins ? <div ref={marginInputsRef} className="chalklee-margin-inputs">
-        {([['top', '上'], ['bottom', '下'], ['left', '左'], ['right', '右']] as const).map(([side, label]) => <PageMillimetreInput key={side} label={label} value={page.marginsPt[side]}
-          max={mm((side === "top" || side === "bottom" ? height - page.marginsPt[side === "top" ? "bottom" : "top"] : width - page.marginsPt[side === "left" ? "right" : "left"]) - 36)}
-          onChange={value => onChange?.({ marginsPt: { [side]: value } })} />)}
+        {/* A book's even pages have them the other way round: left and right are the spine's side and the outer one. */}
+        {([['top', '上', '上'], ['bottom', '下', '下'], ['left', '左', '内侧'], ['right', '右', '外侧']] as const).map(([side, label, bound]) => {
+          const name = page.mirrorMargins ? bound : label;
+          return <PageMillimetreInput key={side} label={name.slice(0, 1)} ariaLabel={`${name}页边距（毫米）`} value={page.marginsPt[side]}
+            max={mm((side === "top" || side === "bottom" ? height - page.marginsPt[side === "top" ? "bottom" : "top"] : width - page.marginsPt[side === "left" ? "right" : "left"]) - 36)}
+            onChange={value => onChange?.({ marginsPt: { [side]: value } })} />;
+        })}
+      </div> : null}
+      {showCustomMargins || page.mirrorMargins ? <div className="chalklee-property-row">
+        <span>奇偶页对称</span>
+        <SettingsSwitch label="奇偶页页边距对称" checked={Boolean(page.mirrorMargins)} onChange={on => onChange?.({ mirrorMargins: on || undefined })} />
       </div> : null}
     </div>
   </fieldset>;

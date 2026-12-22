@@ -879,6 +879,11 @@ export type ChalkLeePageAppearance = {
   /** A line down the middle of the space between columns; absent, none. */
   columnRule?: ChalkLeeColumnRule;
   marginsPt: ChalkLeeSpacing;
+  /**
+   * Printed on both sides and bound, as a book: `left` is the margin on the spine's side and `right` the outer one, so
+   * the even pages, the left-hand ones, have them the other way round. Body pages are counted from 1.
+   */
+  mirrorMargins?: boolean;
   background: ChalkLeePaint;
   printBackground: boolean;
 };

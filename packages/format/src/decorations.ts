@@ -1,6 +1,6 @@
 import { chalkLeeSvgIssues } from "./graphic";
 import type { ChalkLeeRunningValues } from "./running";
-import type { ChalkLeePageAppearance, ChalkLeePageDecoration } from "./types";
+import type { ChalkLeePageAppearance, ChalkLeePageDecoration, ChalkLeeSpacing } from "./types";
 
 export const CHALKLEE_PAGE_DECORATION_LIMIT = 12;
 
@@ -17,10 +17,27 @@ export function chalkLeePageSize(page: Pick<ChalkLeePageAppearance, "size" | "or
   return page.orientation === "landscape" ? { width: height, height: width } : { width, height };
 }
 
-/** Where each area sits on a page, in points from the page's top-left corner. */
-export function chalkLeePageDecorationArea(page: ChalkLeePageAppearance, place: ChalkLeePageDecoration["place"]) {
-  const { width, height } = chalkLeePageSize(page);
+/**
+ * A body page's margins, the page counted from 1: with `mirrorMargins` an even page has its left and right exchanged,
+ * the spine being on its right.
+ */
+export function chalkLeePageMargins(page: Pick<ChalkLeePageAppearance, "marginsPt" | "mirrorMargins">, pageNumber = 1): ChalkLeeSpacing {
   const m = page.marginsPt;
+  return page.mirrorMargins && pageNumber % 2 === 0 ? { ...m, left: m.right, right: m.left } : m;
+}
+
+/**
+ * How far a body page's sheet stands to the right of where it would without `mirrorMargins`, in points: the body text
+ * keeps its place, the sheet moves round it.
+ */
+export function chalkLeePageShiftPt(page: Pick<ChalkLeePageAppearance, "marginsPt" | "mirrorMargins">, pageNumber: number) {
+  return chalkLeePageMargins(page, pageNumber) === page.marginsPt ? 0 : page.marginsPt.left - page.marginsPt.right;
+}
+
+/** Where each area sits on a page, in points from the page's top-left corner; a body page's number mirrors its margins. */
+export function chalkLeePageDecorationArea(page: ChalkLeePageAppearance, place: ChalkLeePageDecoration["place"], pageNumber = 1) {
+  const { width, height } = chalkLeePageSize(page);
+  const m = chalkLeePageMargins(page, pageNumber);
   const top = m.top, bodyHeight = Math.max(0, height - m.top - m.bottom);
   if (place === "page") return { x: 0, y: 0, width, height };
   if (place === "left") return { x: 0, y: top, width: m.left, height: bodyHeight };

@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationVaries, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
+  CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationVaries, chalkLeePageShiftPt, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeRunningText, type ChalkLeeRunningValues, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -26,19 +26,30 @@ export function usePaperPageRange(editor: Editor | null) {
   return useSyncExternalStore(viewport?.subscribePages ?? noSubscription, () => viewport?.pages, fullPaper);
 }
 
+/** A sheet's page of the body, counted from 1; the cover and contents before it have none. */
+const bodyPage = (sheet: number, front: number) => sheet + 1 - front;
+
+/**
+ * How far a sheet stands to the right of where the paper starts, in px. The body text keeps one column down the paper;
+ * with mirrored margins a book's left-hand pages move round it, so their margins are the other way round.
+ */
+export function chalkLeeSheetShiftPx(page: ChalkLeePageAppearance, sheet: number, front: number) {
+  return sheet < front ? 0 : chalkLeePageShiftPt(page, bodyPage(sheet, front)) * 4 / 3;
+}
+
 // Ordinary papers and print mount all sheets. A windowed paper mounts only nearby batches.
 // When the page count changes React only reconciles the affected batches.
 const SHEETS_PER_BATCH = 32;
-const PaperSheets = memo(function PaperSheets({ start, count, background, height }: {
-  start: number; count: number; background: React.CSSProperties; height: number;
+const PaperSheets = memo(function PaperSheets({ start, count, background, height, page, front }: {
+  start: number; count: number; background: React.CSSProperties; height: number; page: ChalkLeePageAppearance; front: number;
 }) {
   return <>{Array.from({ length: count }, (_, i) =>
-    <div key={start + i} className="chalklee-paper-sheet" style={{ ...background, top: (start + i) * (height + DOCUMENT_PAGE_GAP_PX) }} />
+    <div key={start + i} className="chalklee-paper-sheet" style={{ ...background, top: (start + i) * (height + DOCUMENT_PAGE_GAP_PX), left: chalkLeeSheetShiftPx(page, start + i, front) || undefined }} />
   )}</>;
 });
 
-export const ChalkLeePaperSheets = memo(function ChalkLeePaperSheets({ editor, pageCount, background, height }: {
-  editor: Editor | null; pageCount: number; background: React.CSSProperties; height: number;
+export const ChalkLeePaperSheets = memo(function ChalkLeePaperSheets({ editor, pageCount, background, height, page, front }: {
+  editor: Editor | null; pageCount: number; background: React.CSSProperties; height: number; page: ChalkLeePageAppearance; front: number;
 }) {
   const range = usePaperPageRange(editor);
   const first = Math.floor((range?.first ?? 0) / SHEETS_PER_BATCH) * SHEETS_PER_BATCH;
@@ -46,7 +57,7 @@ export const ChalkLeePaperSheets = memo(function ChalkLeePaperSheets({ editor, p
   const batches = [];
   for (let start = first; start <= last; start += SHEETS_PER_BATCH) {
     batches.push(<PaperSheets key={start} start={start} count={Math.min(SHEETS_PER_BATCH, pageCount - start)}
-      background={background} height={height} />);
+      background={background} height={height} page={page} front={front} />);
   }
   return <>{batches}</>;
 });
@@ -167,6 +178,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
   const pageTop = (page: number) => page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX);
+  // The header and footer, and the watermark, keep to the body text; the rest of a sheet's drawing moves with the sheet.
+  const sheetLeft = (page: number) => chalkLeeSheetShiftPx(paper, page, front);
   const sheet = (place: Place, page: number) => {
     if (page < front) return null;
     const values = chalkLeeSheetRunningValues(page, front, pageCount, title, headings);
@@ -234,19 +247,21 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     .flatMap(edge => [edge, edge + columns.gapPt * 4 / 3]);
   // The seal is drawn with the paper; over it, on each page it is on, its margin selects it as a header's band does.
   const seal = onSelect ? layout.pageDecorations?.find(isChalkLeeSeal) : undefined;
-  const sealArea = seal ? chalkLeePageDecorationArea(paper, "left") : null;
-  const sealTarget = (page: number) => !seal || !sealArea?.width || page < front || !chalkLeePaperDecorationShows(seal, page + 1, front) ? null : (
-    <div key={`seal-${page}`} className="chalklee-seal-target" data-selected={selected === "seal" ? "true" : undefined} title="密封线"
-      onClick={() => onSelect?.("seal")}
-      style={{ top: pageTop(page) + sealArea.y * 4 / 3, left: sealArea.x * 4 / 3, width: sealArea.width * 4 / 3, height: sealArea.height * 4 / 3 }} />
-  );
+  const sealTarget = (page: number) => {
+    const sealArea = seal && page >= front ? chalkLeePageDecorationArea(paper, "left", bodyPage(page, front)) : null;
+    return !seal || !sealArea?.width || !chalkLeePaperDecorationShows(seal, page + 1, front) ? null : (
+      <div key={`seal-${page}`} className="chalklee-seal-target" data-selected={selected === "seal" ? "true" : undefined} title="密封线"
+        onClick={() => onSelect?.("seal")}
+        style={{ top: pageTop(page) + sealArea.y * 4 / 3, left: sheetLeft(page) + sealArea.x * 4 / 3, width: sealArea.width * 4 / 3, height: sealArea.height * 4 / 3 }} />
+    );
+  };
   // The watermark, while its page is open, and the 装饰 pictures, while theirs is: framed on each page they are on,
   // dragged to move one and by a corner of the chosen one to size it, as far as the paper's edge. While dragging, a
   // picture of the drawing alone follows the pointer and the drawing is changed once, when it is let go.
   const [moving, setMoving] = useState<{ index: number; dx: number; dy: number; scale: number } | null>(null);
   const bodyArea = chalkLeePageDecorationArea(paper, "content"), sheetArea = chalkLeePageDecorationArea(paper, "page");
   const decorations = layout.pageDecorations ?? [];
-  type Movable = { index: number; current: boolean; box: { x: number; y: number; width: number; height: number; angle: number }; size: number; sizes: readonly [number, number]; change(dx: number, dy: number, scale: number): Transaction | null };
+  type Movable = { index: number; current: boolean; box: { x: number; y: number; width: number; height: number; angle: number }; size: number; sizes: readonly [number, number]; onSheet?: boolean; change(dx: number, dy: number, scale: number): Transaction | null };
   const movables = ((): Movable[] => {
     if (!editor) return [];
     if (selected === "watermark") {
@@ -262,7 +277,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
       const shown = chalkLeePagePictureOf(decoration);
       if (!shown) return [];
       const box = chalkLeePagePictureBox(paper, shown);
-      return [{ index, current: index === picture, box: { ...box, angle: 0 }, size: shown.size, sizes: [.03, 1] as const,
+      return [{ index, current: index === picture, box: { ...box, angle: 0 }, size: shown.size, sizes: [.03, 1] as const, onSheet: true,
         change: (dx: number, dy: number, scale: number) => chalkLeePageDecorationTransaction(editor.state, index, scale !== 1 ? { size: shown.size * scale }
           : { x: (box.x + dx) / Math.max(1, sheetArea.width), y: (box.y + dy) / Math.max(1, sheetArea.height) }) }];
     });
@@ -318,7 +333,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     return <div key={`frame-${movable.index}-${page}`} className="chalklee-watermark-frame" data-current={movable.current ? "true" : undefined}
       title={movable.current ? "拖动移动，拖动角上调整大小" : "拖动移动"} onPointerDown={event => drag(event, movable, false)}
       style={{
-        left: (movable.box.x + (shift?.dx ?? 0)) * 4 / 3, top: pageTop(page) + (movable.box.y + (shift?.dy ?? 0)) * 4 / 3,
+        left: (movable.onSheet ? sheetLeft(page) : 0) + (movable.box.x + (shift?.dx ?? 0)) * 4 / 3, top: pageTop(page) + (movable.box.y + (shift?.dy ?? 0)) * 4 / 3,
         width: movable.box.width * (shift?.scale ?? 1) * 4 / 3, height: movable.box.height * (shift?.scale ?? 1) * 4 / 3,
         transform: `translate(-50%, -50%) rotate(${movable.box.angle}deg)`
       }}>
@@ -330,19 +345,21 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     const movable = moving && movables.find(item => item.index === moving.index);
     if (!moving || !movable || !movingAlone || !movingDrawn || !chalkLeePaperDecorationShows(movingDrawn, page + 1, front)) return null;
     return <div key={`moving-${page}`} className="chalklee-page-decoration" data-moving="true" aria-hidden="true" style={{
-      top: pageTop(page) + movingArea.y * 4 / 3, left: movingArea.x * 4 / 3, width: movingArea.width * 4 / 3, height: movingArea.height * 4 / 3,
+      top: pageTop(page) + movingArea.y * 4 / 3, left: sheetLeft(page) + chalkLeePageDecorationArea(paper, movingDrawn.place, bodyPage(page, front)).x * 4 / 3, width: movingArea.width * 4 / 3, height: movingArea.height * 4 / 3,
       backgroundImage: `url("${movingAlone}")`,
       transformOrigin: `${(movable.box.x - movingArea.x) * 4 / 3}px ${(movable.box.y - movingArea.y) * 4 / 3}px`,
       transform: `translate(${moving.dx * 4 / 3}px, ${moving.dy * 4 / 3}px) scale(${moving.scale})`
     }} />;
   };
-  const bodyGuide = (page: number) => page < front ? null : (
-    <div key={`guide-${page}`} className="chalklee-paper-guide" aria-hidden="true" style={{ top: pageTop(page), width: pageWidthPx, height: pageHeightPx }}>
+  const bodyGuide = (page: number) => {
+    if (page < front) return null;
+    const shift = sheetLeft(page);
+    return <div key={`guide-${page}`} className="chalklee-paper-guide" aria-hidden="true" style={{ top: pageTop(page), left: shift || undefined, width: pageWidthPx, height: pageHeightPx }}>
       <i data-axis="x" style={{ top }} /><i data-axis="x" style={{ top: bottom }} />
-      <i data-axis="y" style={{ left }} /><i data-axis="y" style={{ left: right }} />
-      {gutters.map(x => <i key={x} data-axis="y" style={{ left: x, top, bottom: pageHeightPx - bottom }} />)}
-    </div>
-  );
+      <i data-axis="y" style={{ left: left - shift }} /><i data-axis="y" style={{ left: right - shift }} />
+      {gutters.map(x => <i key={x} data-axis="y" style={{ left: x - shift, top, bottom: pageHeightPx - bottom }} />)}
+    </div>;
+  };
   return (
     <div className="chalklee-paper-running" aria-label="页眉页脚">
       {/* Page drawings are drawn with the paper, under the text; one being dragged follows the pointer here. */}
@@ -388,12 +405,13 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
       for (const place of placeKey.split(",") as DecorationPlace[]) {
         const shown = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
         if (!shown.length) continue;
-        const area = chalkLeePageDecorationArea(page, place);
+        const area = chalkLeePageDecorationArea(page, place, bodyPage(index, front)), shift = chalkLeeSheetShiftPx(page, index, front);
         const own = shown.some(chalkLeePageDecorationVaries);
-        const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : ""}`;
+        // A side margin of a mirrored page is the other side's width: its drawing is drawn again to fit it.
+        const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : shift ? "~" : ""}`;
         if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, chalkLeeSheetRunningValues(index, front, pageCount, title, headings)));
         const picture = pictures.get(key);
-        if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area });
+        if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area, x: area.x + shift * 3 / 4 });
       }
     }
     return items;

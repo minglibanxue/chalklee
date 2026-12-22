@@ -61,4 +61,12 @@ describe("where a header and a footer stand on the sheet", () => {
     // The standard footer: 9pt words 12pt below the body, the most a gap takes.
     expect(chalkLeeRunningLineBox(page, { footer: { center: "第 {page} 页" } }, "footer")).toEqual({ leftPt: 56, rightPt: 539.3, topPt: 797.9, bottomPt: 810.5 });
   });
+
+  it("stands on a left-hand page with the spine's margin on its right when the margins mirror", () => {
+    const book = { ...page, mirrorMargins: true, marginsPt: { ...page.marginsPt, left: 80 } };
+    const header = { header: { right: "{chapter}", style: { fontSizePt: 12 } } };
+    expect(chalkLeeRunningLineBox(book, header, "header", 1)).toMatchObject({ leftPt: 80, rightPt: 539.3 });
+    expect(chalkLeeRunningLineBox(book, header, "header", 2)).toMatchObject({ leftPt: 56, rightPt: 515.3 });
+    expect(chalkLeeRunningLineBox({ ...book, mirrorMargins: false }, header, "header", 2)).toMatchObject({ leftPt: 80, rightPt: 539.3 });
+  });
 });

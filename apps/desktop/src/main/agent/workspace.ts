@@ -1098,8 +1098,12 @@ export class AgentWorkspaceService {
           const area = chalkLeePageDecorationArea(appearance.page, place);
           return [place, { widthPt: Math.round(area.width * 10) / 10, heightPt: Math.round(area.height * 10) / 10 }];
         })),
-        // Where the header and footer words stand on a right-hand page, for a band drawn under them.
-        runningLines: { header: chalkLeeRunningLineBox(appearance.page, chalkLeeHeaderFooter(appearance), "header"), footer: chalkLeeRunningLineBox(appearance.page, chalkLeeHeaderFooter(appearance), "footer") },
+        // Where the header and footer words stand on a right-hand page, for a band drawn under them; with mirrored
+        // margins, on a left-hand page as well.
+        runningLines: (({ page }) => ({
+          header: chalkLeeRunningLineBox(page, chalkLeeHeaderFooter(appearance), "header"), footer: chalkLeeRunningLineBox(page, chalkLeeHeaderFooter(appearance), "footer"),
+          ...page.mirrorMargins ? { evenHeader: chalkLeeRunningLineBox(page, chalkLeeHeaderFooter(appearance), "header", 2), evenFooter: chalkLeeRunningLineBox(page, chalkLeeHeaderFooter(appearance), "footer", 2) } : {}
+        }))(appearance),
         layouts: layouts.map(layout => ({ name: layout.name, builtIn: layout.builtIn })),
         palette: chalkLeePaletteOf(appearance.design?.css)?.name ?? null, palettes: CHALKLEE_PALETTES.map(palette => palette.name),
         ...(({ seal, watermark }) => ({ sealLine: seal, watermark }))(chalkLeePaperMarks(appearance.pageDecorations)),

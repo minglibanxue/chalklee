@@ -991,6 +991,7 @@
         "widthPt": { "$ref": "#/$defs/positive" },
         "heightPt": { "$ref": "#/$defs/positive" },
         "marginsPt": { "$ref": "#/$defs/spacing" },
+        "mirrorMargins": { "type": "boolean" },
         "background": { "$ref": "#/$defs/paint" },
         "printBackground": { "type": "boolean" },
         "columnCount": { "type": "integer", "minimum": 1, "maximum": 12 },

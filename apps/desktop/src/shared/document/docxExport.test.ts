@@ -528,6 +528,16 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(await zip.generateAsync({ type: "uint8array" })))).toContain("a 不等于 0 是必要条件");
   });
 
+  it("keeps a book's mirrored margins, the spine's side as Word's inside margin", async () => {
+    const document = createEmptyChalkLeeDocument("一轮复习");
+    document.appearance.page = { ...document.appearance.page, mirrorMargins: true, marginsPt: { ...document.appearance.page.marginsPt, left: 90, right: 54 } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const [body, settings] = await Promise.all(["document", "settings"].map(name => zip.file(`word/${name}.xml`)!.async("string")));
+    expect(XMLValidator.validate(settings)).toBe(true);
+    expect(settings).toMatch(/<w:settings [^>]*><w:mirrorMargins\/><w:defaultTabStop/);
+    expect(body).toMatch(/<w:pgMar [^>]*w:right="1080"[^>]*w:left="1800"/);
+  });
+
   it("gives a book's even pages their own header and names each page's chapter", async () => {
     const document = createEmptyChalkLeeDocument("一轮复习");
     document.appearance.headerFooter = { header: { left: "{title}", right: "{chapter}" }, footer: { right: "{page}" }, differentOddEven: true, evenHeader: { left: "{section}" } };
@@ -539,6 +549,7 @@ describe("editable Word export", () => {
     for (const part of [body, odd, even, oddFooter, evenFooter, settings]) expect(XMLValidator.validate(part)).toBe(true);
     expect(body).toMatch(/<w:headerReference w:type="default"[^>]*\/><w:headerReference w:type="even"/);
     expect(settings).toContain("<w:evenAndOddHeaders/>");
+    expect(settings).not.toContain("<w:mirrorMargins/>");
     expect(odd).toContain('w:instr="STYLEREF &quot;heading 1&quot;"');
     expect(even).toContain('w:instr="STYLEREF &quot;heading 2&quot;"');
     expect(even).not.toContain("一轮复习");

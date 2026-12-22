@@ -55,6 +55,20 @@ function flushFrames() {
 }
 
 describe("custom page margin editing", () => {
+  it("mirrors a book's margins on its even pages, its left and right then the spine's side and the outer one", () => {
+    const { changed } = mount({ ...page, marginsPt: { top: 72, bottom: 72, left: 90, right: 54 } });
+    const names = () => [...container.querySelectorAll(".chalklee-margin-inputs input")].map(input => input.getAttribute("aria-label"));
+    expect(names()).toEqual(["上页边距（毫米）", "下页边距（毫米）", "左页边距（毫米）", "右页边距（毫米）"]);
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="奇偶页页边距对称"]')!.click());
+    expect(changed).toHaveBeenLastCalledWith({ mirrorMargins: true });
+    expect(names()).toEqual(["上页边距（毫米）", "下页边距（毫米）", "内侧页边距（毫米）", "外侧页边距（毫米）"]);
+    // Equal margins hide the inputs; the switch stays while it is on, so it can be turned off.
+    chooseMargin("标准");
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="奇偶页页边距对称"]')!.click());
+    expect(changed).toHaveBeenLastCalledWith({ mirrorMargins: undefined });
+    expect(container.querySelector('[aria-label="奇偶页页边距对称"]')).toBeNull();
+  });
+
   it("selects custom exclusively and brings its inputs into view without changing page values", () => {
     const { changed } = mount();
     expect(marginChoice()).toBe("标准");

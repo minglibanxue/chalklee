@@ -172,6 +172,7 @@ const StyleUpdate = Type.Object({
     columnCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })), columnGapPt: Type.Optional(Type.Number({ minimum: 0 })),
     columnRule: Type.Optional(Type.Union([ColumnRule, Type.Null()], { description: "整份分栏时栏间的分隔线；null 不要" })),
     printBackground: Type.Optional(Type.Boolean()),
+    mirrorMargins: Type.Optional(Type.Boolean({ description: "奇偶页对称（对称页边距），双面印刷装订成书时用：marginsPt.left 是装订一侧（内侧）、right 是外侧，双数页左右对调；false 关闭" })),
     marginsPt: Type.Optional(Type.Object({
       top: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), right: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })),
       bottom: Type.Optional(Type.Number({ minimum: 0, maximum: 360 })), left: Type.Optional(Type.Number({ minimum: 0, maximum: 360 }))

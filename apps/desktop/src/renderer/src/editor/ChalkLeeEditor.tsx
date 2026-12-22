@@ -159,7 +159,7 @@ import { chalkLeeCaretIn, chalkLeeCaretKindLookTransaction, chalkLeeKindLookWord
 import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxKindPreview, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
-import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, chalkLeeLayoutNamesHeadings, usePaperPageRange, type ChalkLeeRunningHeadings } from "./ChalkLeeRunningLines";
+import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, chalkLeeLayoutNamesHeadings, chalkLeeSheetShiftPx, usePaperPageRange, type ChalkLeeRunningHeadings } from "./ChalkLeeRunningLines";
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
@@ -1263,6 +1263,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, updatePaperView]);
   const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
   const frontPages = chalkLeeFrontPageCount({ page: pageAppearance, cover: layout.cover, tableOfContents: layout.tableOfContents }, tocEntries.length);
+  // How far a book's left-hand sheets stand aside from its right-hand ones; the paper is as wide as both together.
+  const sheetsAsidePx = pageMetrics.pageCount - frontPages > 1 ? chalkLeeSheetShiftPx(layoutDocument.appearance.page, frontPages + 1, frontPages) : 0;
   // A contents entry clicked on the paper puts the caret at the start of its heading.
   const goToHeading = useCallback((id: string) => {
     if (!editor) return;
@@ -3331,7 +3333,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       scroller.clientWidth,
       Number.parseFloat(style.paddingLeft) || 0,
       Number.parseFloat(style.paddingRight) || 0,
-      pageSizePx(layoutDocument).width
+      pageSizePx(layoutDocument).width + Math.abs(sheetsAsidePx)
     )));
     if (scroller.hasAttribute("data-layout-pending") && scroller.scrollTop === 0 && scroller.scrollLeft === 0) {
       // No visible position to preserve on the first fit.
@@ -3348,7 +3350,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       else applyZoom(nextZoom, undefined, reading);
     }
     setFitReady(true);
-  }, [applyZoom, layoutDocument]);
+  }, [applyZoom, layoutDocument, sheetsAsidePx]);
 
   useLayoutEffect(() => {
     if (layoutVisible || !paginationReady || (zoomMode === "fit-width" && !fitReady)) return;
@@ -5731,7 +5733,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
             // Isolate movement of the page margins from the wrapped column fragments.
             willChange: columnCount > 1 ? "transform" : undefined,
-            width: pageWidth * zoom / 100,
+            // A book's left-hand sheets stand aside from the right-hand ones: the two together are centred.
+            width: (pageWidth + Math.abs(sheetsAsidePx)) * zoom / 100,
+            ...sheetsAsidePx < 0 ? { "--chalklee-paper-left": `${-sheetsAsidePx * zoom / 100}px` } as React.CSSProperties : {},
             height: (pageMetrics.pageCount * pageHeight + (pageMetrics.pageCount - 1) * DOCUMENT_PAGE_GAP_PX) * zoom / 100
           }}>
             <article
@@ -5764,6 +5768,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-heading-apart={headingsApart}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place === "left" || decoration.place === "right") ? "true" : undefined}
+              data-mirror-margins={layoutDocument.appearance.page.mirrorMargins && layoutDocument.appearance.page.marginsPt.left !== layoutDocument.appearance.page.marginsPt.right ? "true" : undefined}
               data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}
               data-pristine={editor && chalkLeePristineBodySelectionPosition(editor.state.doc) !== null ? "true" : undefined}
               data-assistant={assistantBinding ? "true" : undefined}
@@ -5849,7 +5854,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {designCss ? <style data-chalklee-design-sheet="">{designCss}</style> : null}
               {boxStylesCss ? <style data-chalklee-box-styles="">{boxStylesCss}</style> : null}
               <div ref={paperSheetsRef} className="chalklee-paper-sheets" aria-hidden="true">
-                <ChalkLeePaperSheets editor={editor} pageCount={pageMetrics.pageCount} background={pageBackground} height={pageHeight} />
+                <ChalkLeePaperSheets editor={editor} pageCount={pageMetrics.pageCount} background={pageBackground} height={pageHeight}
+                  page={layoutDocument.appearance.page} front={frontPages} />
                 <ChalkLeePageDecorationLayer range={sheetRange} layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle} headings={runningHeadings}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>

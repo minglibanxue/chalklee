@@ -29,6 +29,7 @@ export function createChalkLeePrintRoot(paper: HTMLElement, page: ChalkLeePageAp
   // A heading stays with what follows it, as the editor's own pagination keeps it.
   printStyle.textContent = `@page { size: ${size.width}pt ${size.height}pt; margin: ${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt;${content ? chalkLeeRunningPageCss(content, bodyPages) : ""} }
 ${content && chalkLeeHeaderFooter(content.appearance).differentOddEven ? `@page :left {${chalkLeeRunningPageCss(content, bodyPages, 2)} }` : ""}
+${page.mirrorMargins ? `@page :left { margin-left: ${margins.right}pt; margin-right: ${margins.left}pt; }` : ""}
 ${content ? chalkLeeRunningFirstPageCss(content) : ""}
 ${front ? chalkLeeFrontPageCss() : ""}
 ${content ? chalkLeePageDecorationCss(content, front) : ""}
@@ -427,7 +428,7 @@ export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0)
     for (const [place, box] of [["left", "left-middle"], ["right", "right-middle"]] as const) {
       if (!decorations.some(decoration => decoration.place === place)) continue;
       const shown = decorations.filter(decoration => decoration.place === place && shows(decoration, sample));
-      const picture = chalkLeePageDecorationPicture(shown, chalkLeePageDecorationArea(document.appearance.page, place), document.metadata.title);
+      const picture = chalkLeePageDecorationPicture(shown, chalkLeePageDecorationArea(document.appearance.page, place, sample), document.metadata.title);
       boxes.push(`@${box} { content: ${picture ? `url("${picture}")` : "none"}; }`);
     }
     if (boxes.length) rules.push(`@page ${selector} { ${boxes.join(" ")} }`);

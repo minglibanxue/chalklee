@@ -266,6 +266,10 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 题目样式设 `breakBefore: "page"` 时，使用该样式的每道题在屏幕、打印、PDF 和 Word 中都另起一页；超过一页的题接到下一页，小题与所在题组保持在一起。给默认题目样式设 `breakBefore: "page"`，每页放一道题，增删题目或调整顺序后依然如此。
 
+## 奇偶页对称
+
+`appearance.page.mirrorMargins` 可选，为 `true` 时文档按双面印刷、装订成书排版：`marginsPt.left` 是装订一侧（内侧）的页边距，`marginsPt.right` 是外侧的。单数页（书的右手页）照写的排，双数页（左手页）左右两边对调，正文宽度不变，所以换行和分页与不对称时相同。页码从正文第一页算起，封面和目录不算。左右页边的页面装饰在双数页按对调后的宽度画；导出 Word 时写成 Word 的对称页边距。
+
 ## 分栏
 
 `appearance.page.columnCount` 可选，为 1–12 的整数，默认 1；`appearance.page.columnGapPt` 可选，为非负磅值，默认 24 pt。没有这两个字段的文件保持单栏。
