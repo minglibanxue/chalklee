@@ -32,7 +32,7 @@ import { RunawayReplyError } from "./runaway";
 import { uncoveredPageInk } from "./crop";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { preparePdfReferences } from "./pdfReferences";
-import { assertPdfTranscriptFigures, repairPdfTranscriptFigures, UncheckedFiguresError } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, FigureFindingsError, repairPdfTranscriptFigures, UncheckedFiguresError } from "./pdfFigureFidelity";
 import { checkPdfTranscriptText } from "./pdfTextFidelity";
 import { recognitionDoubtConcerns } from "./referenceFallback";
 import { parseTranscript } from "./transcript";
@@ -940,6 +940,45 @@ describe("PDF content references", () => {
     expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
     expect(blocks.findIndex(block => block.includes("page_1_figure_1"))).toBeLessThan(blocks.findIndex(block => block.includes("甲")));
     expect(result.input.units[0].figureDoubts).toBeUndefined();
+  });
+
+  it("repairs what was found in the crops along with whose a figure is, without checking them again to find it", async () => {
+    const figures = [1, 2].map(index => ({ id: `figure_${index}`, crop: [100, index * 300, 200, 200] as [number, number, number, number], alt: "题图", questionNumber: String(index + 1) }));
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify({ ...transcript("2. 说法正确的是\nA. 甲\nB. 乙\nC. 丙\nD. 丁 [[figure_1]]\n3. 如图 [[figure_2]]\n图2"), figures }));
+    vi.mocked(assertPdfTranscriptFigures).mockImplementationOnce(async (_credentials, transcript) => {
+      throw new FigureFindingsError("题图归属不符：原稿该图属于题干或解析，当前却归入D 选项。（figure_1）", { ...transcript, markdown: transcript.markdown.replace("\n图2", "") },
+        "实际题图核对：figure_1: 实际裁片仍包含独立选项前缀 D，文档已提供选项编号，须裁去该前缀并保留完整图形。；figure_2: 右边框缺失");
+    });
+    vi.mocked(repairPdfTranscriptFigures).mockImplementation(async (_credentials, transcript) => transcript);
+    const result = (await prepare([unit(1)]))!;
+    expect(repairPdfTranscriptFigures).toHaveBeenCalledOnce();
+    // A choice's letter is no finding about a drawing that is the question's own.
+    expect(vi.mocked(repairPdfTranscriptFigures).mock.calls[0][3]).toBe("实际题图核对：figure_2: 右边框缺失");
+    expect(assertPdfTranscriptFigures).toHaveBeenCalledTimes(2);
+    expect(importText({ content: result.input.units[0].blocks })).not.toContain("图2");
+    expect(result.input.units[0].figureDoubts).toBeUndefined();
+  });
+
+  it("tries once to tell figures given one crop apart, and again only when that helped or did not come through", async () => {
+    const crowd = (ids: number[]) => new Error(`实际题图核对：${ids.map(id => `figure_${id}: 裁框与 另外几张图几乎重合，但它在正文中有自己的位置，不是重复引用：按这个标记在原稿中实际所指的图重新裁取，不要合并`).join("；")}`);
+    const figures = [1, 2, 3, 4, 5].map(index => ({ id: `figure_${index}`, crop: [100, 100, 200, 200] as [number, number, number, number], alt: "算式" }));
+    /** The rounds' findings in turn, and what the repairs come to. */
+    const run = async (rounds: number[][], repairs: (Error | undefined)[] = []) => {
+      await rm(cacheDirectory, { recursive: true, force: true }); await mkdir(cacheDirectory);
+      vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ ...transcript("1. 算式 [[figure_1]][[figure_2]]\n2. [[figure_3]][[figure_4]]\n3. [[figure_5]]"), figures }));
+      vi.mocked(assertPdfTranscriptFigures).mockReset().mockImplementation(async (_credentials, transcript, unit, _signal, _observe, audited) => {
+        const open = (rounds.length > 1 ? rounds.shift()! : rounds[0]).filter(id => !audited?.has(`settled:${unit.id}:figure_${id}`));
+        if (open.length) throw crowd(open);
+        return transcript;
+      });
+      vi.mocked(repairPdfTranscriptFigures).mockReset().mockImplementation(async (_credentials, transcript) => { const failed = repairs.shift(); if (failed) throw failed; return transcript; });
+      const result = (await prepare([unit(1)]))!;
+      return [vi.mocked(repairPdfTranscriptFigures).mock.calls.length, result.input.units[0].figureDoubts?.length ?? 0];
+    };
+    expect(await run([[1, 2, 3]])).toEqual([1, 3]);
+    expect(await run([[1, 2, 3, 4, 5], [1, 2, 3], []])).toEqual([2, 0]);
+    expect(await run([[1, 2, 3], []], [new Error("Connection error.: write EPIPE")])).toEqual([2, 0]);
+    expect(await run([[1, 2, 3]], [new Error("裁图修复没有及时得到结果。"), new Error("裁图修复没有及时得到结果。")])).toEqual([2, 3]);
   });
 
   it("reads a page the model read once more for a figure's place, then keeps the crop for the teacher and says why it was read again", async () => {

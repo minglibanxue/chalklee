@@ -14,7 +14,7 @@ import { checkPdfNativeText } from "./pdfNativeText";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { checkPdfTranscriptText, closestPrintedLine, pdfChangedDigits, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingWords, restorePrintedCharacters } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
-import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, crowdedFigureIssue, duplicatePdfFigureBounds, FigureFindingsError, figureIssueParts, groupAdjacentPdfFigures, ownPictureKey, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError, withoutCombinedChoices, withoutRepeatedPictures } from "./pdfFigureFidelity";
 import { runConversionWork } from "./conversionWork";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
@@ -337,7 +337,7 @@ export async function preparePdfReferences(options: {
             // A new reading has new figures under the same ids: what was settled for the last reading's crops by id alone
             // (an edge already moved once, a side already trimmed, a crop kept for the teacher) does not carry over.
             // Checks keyed by pixels still do.
-            for (const key of figureAudits) if (/^(?:edges|trim|settled|looked|passed):/.test(key)) figureAudits.delete(key);
+            for (const key of figureAudits) if (/^(?:edges|trim|settled|own|thought|passed):/.test(key)) figureAudits.delete(key);
             // Any reading may leave a formula's delimiters out ("2y^{|m-2|}" in running text); the checks see it as a formula.
             recognized = { ...recognized, markdown: delimitBareFormulas(recognized.markdown) };
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
@@ -367,8 +367,9 @@ export async function preparePdfReferences(options: {
             // A picture of the PDF that is left out is put back by its place. Read once more for it, the page comes back with
             // other mistakes. It is as the PDF has it, so the checks of crops have nothing to look for.
             const { transcript: whole, added, unsure } = addMissingPictures(original, text, pdfMissingPictures(original, text, input.units.filter(unit => unit.id !== original.id)));
-            for (const id of added) figureAudits.add(settledFigureKey(figureSource.id, id));
-            for (const { id, crop } of whole.figures) if (tablePictures.includes(JSON.stringify(crop))) figureAudits.add(settledFigureKey(figureSource.id, id));
+            for (const id of [...added, ...whole.figures.filter(({ crop }) => tablePictures.includes(JSON.stringify(crop))).map(({ id }) => id)])
+              figureAudits.add(settledFigureKey(figureSource.id, id)).add(ownPictureKey(figureSource.id, id));
+            const own = (id: string) => figureAudits.has(ownPictureKey(figureSource.id, id));
             let transcript = await checkPdfTranscriptFigures(credentials, whole, figureSource, signal, observe);
             transcript = usePdfDrawings(groupAdjacentPdfFigures(transcript, figureSource), figureSource);
             pageFigures = Math.max(pageFigures, transcript.figures.length);
@@ -383,7 +384,8 @@ export async function preparePdfReferences(options: {
               if (!parts.size) for (const id of new Set(text.match(/figure_\d+/g) ?? [])) parts.set(id, text.replace(/^实际题图核对：/, ""));
               return parts;
             };
-            let lastError: unknown;
+            const listed = (open: Map<string, string>) => open.size ? `实际题图核对：${[...open].map(([id, issue]) => `${id}: ${issue}`).join("；")}` : "";
+            let lastError: unknown, crowded = Infinity;
             const unanswered = new Map<string, number>();
             // No more rounds: the figures still in question keep their crops. Reading the page again would only crop the
             // same drawings again; a check that never named a figure leaves nothing to point to, and the page stays an image.
@@ -392,7 +394,7 @@ export async function preparePdfReferences(options: {
               // Out of time, or with all that was found pointed out already, the figures that have not passed are pointed
               // out as well. That says nothing against the page's words.
               if (outOfTime || !open.size && doubts.size) for (const { id } of transcript.figures) {
-                if (!open.has(id) && !doubts.has(id) && !figureAudits.has(passedFigureKey(figureSource.id, id))) open.set(id, `题图核对没有返回可用结果：${id}`);
+                if (!open.has(id) && !doubts.has(id) && !own(id) && !figureAudits.has(passedFigureKey(figureSource.id, id))) open.set(id, `题图核对没有返回可用结果：${id}`);
               }
               if (!open.size && !doubts.size) { figureRepairExhausted = true; throw lastError; }
               open.forEach((issue, id) => keepAsCropped(id, issue));
@@ -418,6 +420,7 @@ export async function preparePdfReferences(options: {
                   repairing = false;
                 }
                 transcript = groupAdjacentPdfFigures(trimOptionLetters(completePdfFigureStrokes(transcript, figureSource), figureSource), figureSource);
+                transcript = withoutRepeatedPictures(withoutCombinedChoices(transcript, figureSource), figureSource, own);
                 transcript = await assertPdfTranscriptFigures(credentials, transcript, figureSource, signal, observe, figureAudits);
                 break;
               }
@@ -429,18 +432,28 @@ export async function preparePdfReferences(options: {
                 // references, not another crop of the combined drawing.
                 if (error instanceof Error && /^(?:图形选项未拆分|图注重复转录|题图归属不符|图文类型不符)：/.test(error.message)) {
                   const found = figurePlaceIssues(error.message);
+                  // What was found in the crops holds wherever the figures belong, and is what to repair next.
+                  const crops = error instanceof FigureFindingsError ? findings(error.crops) : new Map<string, string>();
+                  if (error instanceof FigureFindingsError) transcript = error.transcript;
                   // Only its line made it a choice's, and the page says it is the question's own.
                   const own = [...found ?? []].flatMap(([id, issue]) => issue.startsWith("题图归属不符：原稿该图属于题干或解析") ? [id] : []);
                   const moved = own.length && own.length === found!.size ? aboveChoices(transcript, own) : undefined;
-                  if (moved) { transcript = moved; figureIssue = ""; continue; }
+                  if (moved) {
+                    transcript = moved;
+                    // A choice's letter was looked for in it as a choice's drawing.
+                    for (const id of own) if (/独立选项前缀/.test(crops.get(id) ?? "")) crops.delete(id);
+                    figureIssue = listed(crops);
+                    continue;
+                  }
                   const placed = transcript.wordBoxes || readForPlace ? found : undefined;
                   if (!placed) { readForPlace ||= !!found; throw error; }
                   if ([...placed.keys()].every(id => doubts.has(id))) { stopRepairing(new Map()); break; }
-                  placed.forEach((issue, id) => keepAsCropped(id, issue));
-                  figureIssue = "";
+                  placed.forEach((issue, id) => { keepAsCropped(id, issue); crops.delete(id); });
+                  figureIssue = listed(crops);
                   continue;
                 }
                 lastError = error;
+                if (error instanceof FigureFindingsError) transcript = error.transcript;
                 const reason = hidden(error instanceof Error ? error.message : String(error));
                 // Every other figure passed. The ones whose check never gave a usable reply are asked about once more,
                 // then kept for the teacher to look at: that says nothing against the crop, let alone the page.
@@ -468,12 +481,16 @@ export async function preparePdfReferences(options: {
                   : reason.startsWith("实际题图核对：") ? reason : "";
                 // A figure repaired once that is left only with a stray mark at its edge keeps its crop: further rounds
                 // over a speck or a bracket's arc cost the page's calls and seldom clear it.
-                const open = findings(next), spent = [...open].filter(([id, issue]) => (repairs.get(id) ?? 0) >= FIGURE_REPAIRS
-                  || (repairs.get(id) ?? 0) >= 1 && strayMarkFigureIssue(issue));
+                // Figures given one crop that a repair left so are not told apart by another; no recorded page's were.
+                const open = findings(next), together = [...open.values()].filter(crowdedFigureIssue).length, stuck = !repairing && together >= crowded;
+                if (!repairing) crowded = together || Infinity;
+                const spent = [...open].filter(([id, issue]) => (repairs.get(id) ?? 0) >= FIGURE_REPAIRS
+                  || (repairs.get(id) ?? 0) >= 1 && strayMarkFigureIssue(issue)
+                  || crowdedFigureIssue(issue) && (stuck || (repairs.get(id) ?? 0) >= 2));
                 if (spent.length) {
                   for (const [id, issue] of spent) { keepAsCropped(id, issue); open.delete(id); }
                   // With nothing left to repair, the next round only checks the figures not yet passed.
-                  next = open.size ? `实际题图核对：${[...open].map(([id, issue]) => `${id}: ${issue}`).join("；")}` : "";
+                  next = listed(open);
                 }
                 figureIssue = next;
               }

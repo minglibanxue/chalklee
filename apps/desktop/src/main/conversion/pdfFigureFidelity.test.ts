@@ -8,7 +8,7 @@ vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof impo
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";
 import { runImportAgent } from "./model";
 import { auditImportContent } from "./audit";
-import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
+import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, FigureFindingsError, ownPictureKey, settledFigureKey, withoutCombinedChoices, withoutRepeatedPictures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
 
 const unit: ImportUnit = { id: "page_2", label: "第2页", page: 2, blocks: [], images: [] };
 const original: ImportTranscript = { markdown: "18. 如图，求三角形的面积。\n条件为 $a=3$。\n19. 如图1，求抛物线的顶点。", figures: [], uncertainties: [], warnings: [] };
@@ -74,6 +74,101 @@ describe("PDF figure completeness", () => {
     // Its result is what the next check sees, which then has nothing left to ask about either figure.
     await assertPdfTranscriptFigures(credentials, result, page, new AbortController().signal, undefined, audited);
     expect(vi.mocked(auditImportContent).mock.calls.at(-1)![2]).toMatchObject({ ids: [] });
+  });
+  it("tells what was found in the crops apart from whose a figure is, with the captions found repeated taken off", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = { ...original, markdown: "5. 如图。\n[[figure_1]]\n图1\n6. 如图。\n[[figure_2]]\n7. 如图。\n[[figure_3]]", figures: [100, 300, 500].map((top, index) => (
+      { id: `figure_${index + 1}`, crop: [100, top, 200, 100] as [number, number, number, number], alt: "题图" })) };
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    vi.mocked(auditImportContent).mockResolvedValueOnce([{ id: "figure_1", reason: "图注重复转录：图1", duplicateCaptions: ["图1"] },
+      { id: "figure_2", reason: "题图归属不符：原稿该图属于题干或解析，当前却归入 A 选项。" }, { id: "figure_2", reason: "右边框缺失" }, { id: "figure_3", reason: "图例被截断" }]);
+    const error = await assertPdfTranscriptFigures(credentials, source, page, new AbortController().signal).then(() => undefined, error => error);
+    expect(error).toBeInstanceOf(FigureFindingsError);
+    expect(error).toMatchObject({ message: "题图归属不符：原稿该图属于题干或解析，当前却归入 A 选项。（figure_2）", crops: "实际题图核对：figure_2: 右边框缺失；figure_3: 图例被截断" });
+    expect(error.transcript.markdown).not.toContain("图1");
+  });
+  it("lets a quick look pass a repaired crop, but not where only thinking it over had found the drawing cut", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    /** Whether the check after a repair may be a quick look, by what the check before it had found. */
+    const quickAfter = async (reason: string, cut: ("right" | "bottom")[] = []) => {
+      const audited = new Set<string>(), source: ImportTranscript = { ...original, markdown: "5. 如图。\n[[figure_1]]", wordBoxes: [], figures: [{ id: "figure_1", crop: [100, 100, 200, 100], alt: "题图" }] };
+      vi.mocked(cutCropEdges).mockReturnValue(cut);
+      vi.mocked(auditImportContent).mockResolvedValueOnce([{ id: "figure_1", reason }]);
+      await expect(assertPdfTranscriptFigures(credentials, source, page, new AbortController().signal, undefined, audited)).rejects.toThrow(reason);
+      vi.mocked(cutCropEdges).mockReset().mockReturnValue([]);
+      await assertPdfTranscriptFigures(credentials, { ...source, figures: [{ ...source.figures[0], crop: [100, 100, 220, 100] }] }, page, new AbortController().signal, undefined, audited);
+      return vi.mocked(auditImportContent).mock.calls.at(-1)![2].clear!("figure_1");
+    };
+    expect(await quickAfter("实际裁片混入图外正文：2. 下一题。缩回对应边缘以去掉正文，完整保留图形、单位及图内说明。")).toBe(true);
+    expect(await quickAfter("裁片底边混入下一题题干一行，图形完整")).toBe(true);
+    expect(await quickAfter("裁片右边缘的“指针”只显示“指”，“针”被截断", ["right"])).toBe(true);
+    expect(await quickAfter("裁片右边缘箭头后的省略号未包含")).toBe(false);
+    expect(await quickAfter("左边缘有一条竖线，是相邻图的边框")).toBe(false);
+  });
+  it("goes on checking a page's other figures past those left to the teacher with one crop", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const figure = (id: string, left: number) => ({ id, crop: [left, 300, 120, 40] as [number, number, number, number], alt: "算式" });
+    const source: ImportTranscript = { ...original, markdown: "(1) [[figure_1]] 变成 [[figure_2]]\n[[figure_3]]\n[[figure_4]]", figures: [figure("figure_1", 200), figure("figure_2", 201), figure("figure_3", 200), figure("figure_4", 700)] };
+    const audited = new Set(["figure_1", "figure_2", "figure_3"].map(id => settledFigureKey(unit.id, id)));
+    vi.mocked(auditImportContent).mockResolvedValueOnce([]);
+    await assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal, undefined, audited);
+    expect(vi.mocked(auditImportContent).mock.calls.at(-1)![2].ids).toEqual(["figure_4"]);
+  });
+  it("leaves out a crop of a question's choices together once each choice has its own", () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const choice = (label: string, index: number) => ({ id: `figure_${index + 1}`, crop: [225 + index * 140, 537, 110, 78] as [number, number, number, number], alt: `${label} 选项图`, questionNumber: "1", optionLabel: label });
+    const row = { id: "figure_8", crop: [193, 528, 628, 130] as [number, number, number, number], alt: "四个选项的图", questionNumber: "1" };
+    const source: ImportTranscript = { ...original, markdown: "1. 成分为硅酸盐的是\n[[figure_8]]\nA. [[figure_1]] 泥活字\nB. [[figure_2]] 木活字\nC. [[figure_3]] 铜活字\nD. [[figure_4]] 铅活字\n2. 下一题", figures: [...["A", "B", "C", "D"].map(choice), row] };
+    const result = withoutCombinedChoices(source, page);
+    expect(result.figures.map(figure => figure.id)).toEqual(["figure_1", "figure_2", "figure_3", "figure_4"]);
+    expect(result.markdown).toBe(source.markdown.replace("[[figure_8]]", ""));
+    // The paper's instructions are numbered as its questions are, and the choices may be read as a table.
+    const table = { ...source, markdown: "1. 答卷前填写姓名。\n2. 保持答题卡清洁。\n\n1. 成分为硅酸盐的是\n\n[[figure_8]]\n\n|  |  |  |  |\n| --- | --- | --- | --- |\n| A. [[figure_1]] 泥活字 | B. [[figure_2]] 木活字 | C. [[figure_3]] 铜活字 | D. [[figure_4]] 铅活字 |\n\n2. 下一题" };
+    expect(withoutCombinedChoices(table, page).figures).toHaveLength(4);
+    // A choice whose drawing only the whole row holds, a figure of another question, and a drawing of the question's own beside its choices keep it.
+    const without = { ...source, markdown: source.markdown.replace("[[figure_4]] ", ""), figures: source.figures.filter(figure => figure.id !== "figure_4") };
+    expect(withoutCombinedChoices(without, page)).toBe(without);
+    const others = { ...source, figures: source.figures.map(figure => figure === row ? { ...row, questionNumber: "2" } : figure) };
+    expect(withoutCombinedChoices(others, page)).toBe(others);
+    const size = { width: 1000, height: 1000 }, pixels = new Uint8Array(size.width * size.height * 4).fill(255);
+    const box = (left: number, top: number, side: number) => { for (let y = top; y < top + side; y++) for (let x = left; x < left + side; x++) pixels.fill(0, (y * size.width + x) * 4, (y * size.width + x) * 4 + 3); };
+    const crops = vi.mocked(importCropRect).getMockImplementation()!;
+    vi.mocked(importCropRect).mockImplementation((_url, [x, y, width, height]) => ({ image: { toBitmap: () => pixels }, rect: { x, y, width, height }, size }) as never);
+    try {
+      box(240, 550, 40); box(300, 630, 12);
+      expect(withoutCombinedChoices(source, page).figures).toHaveLength(4);
+      box(500, 622, 30);
+      expect(withoutCombinedChoices(source, page)).toBe(source);
+    } finally { vi.mocked(importCropRect).mockImplementation(crops); }
+  });
+  it("leaves out a crop of pictures the PDF has itself, unless it shows something more", () => {
+    const line = (text: string, box: [number, number, number, number]) => ({ ref: text, text, box });
+    const page = (...lines: ReturnType<typeof line>[]): ImportUnit => ({ ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }],
+      pdfText: { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: [line("(a) 空间本底", [240, 740, 120, 12]), ...lines] } });
+    const figure = (id: string, crop: [number, number, number, number]) => ({ id, crop, alt: "地图" });
+    const source: ImportTranscript = { ...original, markdown: "| [[figure_2]] | [[figure_3]] |\n| --- | --- |\n| (a)空间本底 | (b)人流通勤 |\n[[figure_4]] [[figure_5]]\n5. 最高值城市是",
+      figures: [figure("figure_2", [120, 460, 375, 270]), figure("figure_3", [510, 460, 375, 270]), figure("figure_4", [111, 446, 408, 320]), figure("figure_5", [502, 446, 400, 300])] };
+    const own = (id: string) => ["figure_2", "figure_3"].includes(id), ids = (transcript: ImportTranscript) => transcript.figures.map(figure => figure.id);
+    const result = withoutRepeatedPictures(source, page(), own);
+    expect(ids(result)).toEqual(["figure_2", "figure_3"]);
+    expect(result.markdown).not.toMatch(/figure_[45]/);
+    // Words the page does not have otherwise are only in the crop.
+    expect(ids(withoutRepeatedPictures(source, page(line("注：1－采空区", [130, 745, 80, 10])), own))).toEqual(["figure_2", "figure_3", "figure_4"]);
+    // Two crops of a reading are told apart by looking at the page, and a page without its words read cannot say.
+    expect(withoutRepeatedPictures(source, page(), () => false)).toBe(source);
+    expect(withoutRepeatedPictures(source, { ...page(), pdfText: undefined }, own)).toBe(source);
+  });
+  it("finds a crop on the same place as a picture of the PDF, which is not checked itself", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const figure = (id: string, left: number) => ({ id, crop: [left, 300, 220, 140] as [number, number, number, number], alt: "地图" });
+    const source: ImportTranscript = { ...original, markdown: "[[figure_1]]\n5. 如图\n[[figure_2]]", figures: [figure("figure_1", 200), figure("figure_2", 201)] };
+    const audited = new Set([settledFigureKey(unit.id, "figure_1"), ownPictureKey(unit.id, "figure_1")]);
+    const check = () => assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal, undefined, audited);
+    await expect(check()).rejects.toThrow("figure_1 与 figure_2 重复引用");
+    // Once left to the teacher, it is not found again.
+    audited.add(settledFigureKey(unit.id, "figure_2"));
+    await expect(check()).resolves.toMatchObject({ figures: source.figures });
   });
   it("removes a figure's number read away from the figure when the crop shows it", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };

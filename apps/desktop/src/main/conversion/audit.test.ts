@@ -18,13 +18,13 @@ describe("independent pixel audit coverage", () => {
   describe("with DeepSeek", () => {
     const deepSeek = { provider: "deepseek", model: "vision", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only" };
     /** The stages asked, with how they were to be thought over, and what came of it. */
-    const audited = async (replies: string[], options: { clear?: boolean; credentials?: object; optionLabel?: string } = {}) => {
+    const audited = async (replies: string[], options: { clear?: boolean; cut?: boolean; credentials?: object; optionLabel?: string } = {}) => {
       const call = vi.spyOn(agent, "runImportAgent");
       replies.forEach(text => call.mockResolvedValueOnce(text));
       try {
         const issues = await auditImportContent({ ...deepSeek, ...options.credentials } as never, "figures", {
           ids: ["figure_1"], context: { markdown: "[[figure_1]]", figures: [{ id: "figure_1", ...(options.optionLabel ? { optionLabel: options.optionLabel } : {}) }] }, images: [],
-          ...(options.clear === undefined ? {} : { clear: () => options.clear! })
+          ...(options.clear === undefined ? {} : { clear: () => options.clear! }), ...(options.cut ? { cut: () => true } : {})
         }, new AbortController().signal);
         return { issues: issues.map(issue => issue.reason), asked: call.mock.calls.map(([credentials, , , , , , stage]) => [stage, credentials.reasoningEffort]) };
       } finally { call.mockRestore(); }
@@ -49,6 +49,16 @@ describe("independent pixel audit coverage", () => {
       expect(await audited([words, reply()], { clear: true, credentials: { ...tool, model: "deepseek-v4.1-flash" } }))
         .toEqual({ issues: [], asked: [["audit-figures-quick", undefined], ["audit-figures", "low"]] });
       expect(await audited([reply()], { clear: true, credentials: { ...tool, model: "hy4flash" } })).toEqual({ issues: [], asked: [["audit-figures", undefined]] });
+    });
+
+    it("only looks quickly at a crop the program has found cut, which is repaired whatever the look says", async () => {
+      const quick = [["audit-figures-quick", undefined]];
+      expect(await audited([reply()], { cut: true })).toEqual({ issues: [], asked: quick });
+      expect(await audited([words], { cut: true })).toEqual({ issues: [expect.stringContaining("A. 甲是细胞核")], asked: quick });
+      // Whose choice it is takes a thorough check once the crop is whole; a look with no usable answer takes one now.
+      expect(await audited([reply({ sourceOptionLabel: "unknown" })], { cut: true, optionLabel: "A" })).toEqual({ issues: [], asked: quick });
+      expect((await audited(["not JSON", "not JSON", reply()], { cut: true })).asked.at(-1)).toEqual(["audit-figures", "low"]);
+      expect((await audited([reply()], { cut: true, credentials: { provider: "other", baseUrl: "https://example.invalid" } })).asked).toEqual([["audit-figures", undefined]]);
     });
 
     it("thinks over a crop the program is not sure of at once, as it does where it is not told", async () => {
@@ -123,6 +133,22 @@ describe("independent pixel audit coverage", () => {
       expect(call).toHaveBeenCalledTimes(3);
       await expect(auditImportContent(credentials, "figures", input, new AbortController().signal)).rejects.toThrow("没有完整覆盖");
     } finally { call.mockRestore(); }
+  });
+  it("keeps what was found in a page's other figures when one figure's check gets no reply, unless the service failed", async () => {
+    const run = async (failure: string) => {
+      const call = vi.spyOn(agent, "runImportAgent").mockImplementation(async (_credentials, prompt) => {
+        if (JSON.parse(prompt).id === "figure_1") throw new Error(failure);
+        return reply({ checkedIds: ["figure_2"], outsideBodyText: ["2. 下一题"] });
+      });
+      const unchecked: string[] = [];
+      try {
+        const issues = await auditImportContent({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" } as never, "figures", { ids: ["figure_1", "figure_2"], images: [],
+          context: { markdown: "[[figure_1]]\n[[figure_2]]", figures: [{ id: "figure_1" }, { id: "figure_2" }] }, unchecked: id => unchecked.push(id) }, new AbortController().signal);
+        return { found: issues.map(issue => issue.id), unchecked, calls: call.mock.calls.length };
+      } finally { call.mockRestore(); }
+    };
+    expect(await run("模型返回了空结果，请重试。")).toEqual({ found: ["figure_2"], unchecked: ["figure_1"], calls: 2 });
+    await expect(run("503: Service Unavailable")).rejects.toThrow("503");
   });
   it("drops a caption or text the check says the crop holds when the page prints it only away from the crop", async () => {
     const call = vi.spyOn(agent, "runImportAgent").mockResolvedValue(reply({ oldQuestionCaptions: ["第6题图"], outsideBodyText: ["则∠BGF="] }));

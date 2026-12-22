@@ -6,9 +6,9 @@ import { runImportAgent, type ImportCallObserver, type ImportCredentials } from 
 import { askBriefly } from "./briefAnswer";
 import { ImportPageFailure, pageFailure } from "./draft";
 import { cropImportImage } from "./cropImage";
-import { auditImportContent, FIGURE_CAPTION_RULE, isFigureNumberCaption } from "./audit";
+import { auditImportContent, FIGURE_CAPTION_RULE, isFigureNumberCaption, type ImportAuditIssue } from "./audit";
 import { unreadBesideCrop } from "./cropBeside";
-import { pageInkShapes, pixelBox, type InkShape } from "./pageInk";
+import { centredIn, pageInkShapes, pixelBox, type InkShape } from "./pageInk";
 import { completeCropStrokes, cropComponentBox, cropContextBitmap, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, erasedInkShare, importCropRect, inkComponentsAt, pixelCropBox, trimCropOptionLetter, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk, type CropSide, type PixelPoint, type PixelRect } from "./crop";
 import { type ImportBox, normalizeTranscriptBox, parseTranscript, prefixMaskFits, type ImportTranscript, type TranscriptFigure } from "./transcript";
 
@@ -107,6 +107,75 @@ export function trimOptionLetters(original: ImportTranscript, unit: ImportUnit):
     if (figure.prefixMask && !prefixMaskFits(figure.crop, figure.prefixMask)) delete figure.prefixMask;
   });
   return transcript;
+}
+
+/**
+ * A row of a question's choices, cropped whole as one figure where each choice's drawing has its own crop as well, is
+ * that row printed twice. It is left out once every choice the question has is cropped, and no other drawing is in it.
+ */
+export function withoutCombinedChoices(original: ImportTranscript, unit: ImportUnit): ImportTranscript {
+  const page = unit.images.find(image => image.id === unit.id);
+  if (!page || original.figures.length < 3) return original;
+  const bounds = (figure: TranscriptFigure) => figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
+  const area = (box: readonly number[]) => box[2] * box[3];
+  const combined = original.figures.filter(figure => {
+    const whole = bounds(figure);
+    if (!whole || figure.optionLabel) return false;
+    const parts = original.figures.filter(other => {
+      const box = bounds(other);
+      return other.optionLabel && box && area(box) < area(whole) * .7 && duplicatePdfFigureBounds(whole, box);
+    });
+    const number = parts[0]?.questionNumber, labels = new Set(parts.map(part => part.optionLabel!));
+    if (!number || labels.size < 2 || labels.size !== parts.length || parts.some(part => part.questionNumber !== number)
+      || figure.questionNumber && figure.questionNumber !== number) return false;
+    const printed = choiceLabelsOf(original.markdown, number, parts.map(part => part.id));
+    if (printed.length < 2 || printed.some(label => !labels.has(label))) return false;
+    return !drawnBeside(page.dataUrl, whole, parts.map(part => bounds(part)!));
+  });
+  return withoutFigures(original, combined);
+}
+/**
+ * A crop of what the PDF's own pictures show, which the page has already with the words printed beside them, is those
+ * pictures over again: a table's pictures read in its cells and once more below it. `own` tells the PDF's pictures.
+ */
+export function withoutRepeatedPictures(original: ImportTranscript, unit: ImportUnit, own: (id: string) => boolean): ImportTranscript {
+  const page = unit.images.find(image => image.id === unit.id), pictures = original.figures.filter(figure => own(figure.id) && figure.crop);
+  if (!page || !pictures.length || !unit.pdfText) return original;
+  const plain = (text: string) => text.normalize("NFKC").replace(/\s/g, ""), text = plain(original.markdown);
+  const inside = (box: readonly number[], x: number, y: number) => x >= box[0] && x <= box[0] + box[2] && y >= box[1] && y <= box[1] + box[3];
+  const repeated = original.figures.filter(figure => {
+    const whole = figure.crop;
+    if (!whole || own(figure.id) || figure.optionLabel) return false;
+    const shown = pictures.filter(({ crop }) => crop![2] * crop![3] <= whole[2] * whole[3] && duplicatePdfFigureBounds(whole, crop)).map(({ crop }) => crop!);
+    if (!shown.length || shown.reduce((sum, box) => sum + box[2] * box[3], 0) < whole[2] * whole[3] * .5) return false;
+    const words = unit.pdfText!.lines.filter(({ box: [x, y, w, h] }) => inside(whole, x + w / 2, y + h / 2) && !shown.some(box => inside(box, x + w / 2, y + h / 2)));
+    return words.every(line => text.includes(plain(line.text))) && !drawnBeside(page.dataUrl, whole, shown);
+  });
+  return withoutFigures(original, repeated);
+}
+function withoutFigures(original: ImportTranscript, left: readonly TranscriptFigure[]): ImportTranscript {
+  if (!left.length) return original;
+  const markdown = left.reduce((text, figure) => text.replace(`[[${figure.id}]]`, ""), original.markdown);
+  return { ...structuredClone(original), markdown, figures: original.figures.filter(figure => !left.includes(figure)) };
+}
+/** Whether a crop has a drawing besides those in these parts of it. What is drawn round them, as a table's frame, is none. */
+function drawnBeside(dataUrl: string, whole: ImportBox, parts: readonly (readonly number[])[]): boolean {
+  const { image, size, rect } = importCropRect(dataUrl, whole);
+  const rects = parts.map(part => pixelBox(part as ImportBox, size)), drawn = size.height * DRAWN;
+  return pageInkShapes(image.toBitmap(), size).some(shape => Math.min(shape.width, shape.height) >= drawn && centredIn(shape, rect)
+    && !rects.some(part => centredIn(shape, part) || centredIn(part, shape)));
+}
+/** Taller and wider than this, in parts of the page's height, a printed shape is no letter of the text. */
+const DRAWN = .025;
+/**
+ * The letters of a question's choices, as its lines are read. The question is the one these figures are marked in: the
+ * paper's instructions are numbered from 1 as well.
+ */
+function choiceLabelsOf(markdown: string, number: string, figureIds: readonly string[]): string[] {
+  const starts = importQuestionAnchors(markdown);
+  const text = starts.flatMap((match, at) => match[1] === number ? [markdown.slice(match.index!, starts[at + 1]?.index ?? markdown.length)] : [])
+    .find(text => figureIds.every(id => text.includes(`[[${id}]]`)));
+  return text ? [...new Set([...text.matchAll(/(?:^|[\s\]）)|])([A-H])[.．、]/gm)].map(match => match[1]))] : [];
 }
 
 /** Keep side-by-side panels of the same printed question together. This also
@@ -241,6 +310,14 @@ function sharingPlace(figure: TranscriptFigure, figures: readonly TranscriptFigu
   return figures.filter(other => other === figure || duplicatePdfFigureBounds(bounds(figure), bounds(other)));
 }
 const CROWDED = 3;
+/** Whether a finding is that a figure was given the crop of several others. */
+export const crowdedFigureIssue = (issue: string): boolean => /几乎重合，但它在正文中有自己的位置/.test(issue);
+/**
+ * Whether a check found something wrong with a drawing itself, as a line cut off or a stroke of another's. Words read
+ * in a crop are found again by any look at it; this may take thinking over to see.
+ */
+const drawingFinding = (reason: string): boolean => !/^(?:实际裁片混入图外正文|实际裁片仍|原稿周边实际可见的子图标注|图注重复转录|题图归属不符|图文类型不符|图形选项未拆分)/.test(reason)
+  && (/截断|缺失|缺少|遗漏|未包含|未出现|不完整|未闭合|中断|残/.test(reason) || !/正文|题干|文字|选项|前缀|图注|题号/.test(reason));
 
 export function applyPdfFigureRepair(original: ImportTranscript, unit: ImportUnit, raw: string): ImportTranscript {
   const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
@@ -526,13 +603,16 @@ async function requestFigureRepair(credentials: ImportCredentials, transcript: I
 
 /** Validate the pixels that will actually be saved, not just the presence of a
  * marker and an in-range rectangle. A readable page can still have bad crops. */
-export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: ImportUnit) {
+export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: ImportUnit, left: (id: string) => boolean = () => false, own: (id: string) => boolean = () => false) {
   const page = unit.images.find(image => image.id === unit.id);
   if (!page || !transcript.figures.length) return [] as { id: string; reason: string }[];
+  // A figure left as it is to the teacher keeps its place; the page's other figures go on being checked.
+  const open = transcript.figures.filter(figure => !left(figure.id));
   const bounds = (figure: TranscriptFigure) => figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
   // Figures given one crop that are no duplicates: each is cropped again where its own marker is printed, one reply each.
-  const crowded = transcript.figures.flatMap(figure => {
-    const sharing = sharingPlace(figure, transcript.figures, bounds);
+  const crowded = open.flatMap(figure => {
+    if (own(figure.id)) return [];
+    const sharing = sharingPlace(figure, open, bounds);
     if (sharing.length < CROWDED) return [];
     const others = sharing.filter(other => other !== figure).map(other => other.id);
     return [`${figure.id}: 裁框与 ${others.slice(0, 3).join("、")}${others.length > 3 ? ` 等另外 ${others.length} 张图` : ""}几乎重合，但它在正文中有自己的位置，不是重复引用：按这个标记在原稿中实际所指的图重新裁取，不要合并`];
@@ -540,9 +620,9 @@ export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: 
   if (crowded.length) throw new Error(`实际题图核对：${crowded.join("；")}`);
   // Every pair at once: one repair round merges them all, where a pair a round took a page ten rounds.
   const duplicates: string[] = [];
-  for (let index = 0; index < transcript.figures.length; index++) for (const other of transcript.figures.slice(index + 1)) {
-    const figure = transcript.figures[index];
-    if (duplicatePdfFigureBounds(bounds(figure), bounds(other))) duplicates.push(`${figure.id} 与 ${other.id}`);
+  for (let index = 0; index < open.length; index++) for (const other of open.slice(index + 1)) {
+    const figure = open[index];
+    if (!(own(figure.id) && own(other.id)) && duplicatePdfFigureBounds(bounds(figure), bounds(other))) duplicates.push(`${figure.id} 与 ${other.id}`);
   }
   if (duplicates.length)
     throw new Error(`实际题图核对：${duplicates.join("、")} 重复引用了原稿同一位置。请对照原页保留正确题目位置的一个标记，用 duplicateOf 合并重复引用；局部小图已包含在完整大图中时，保留大图，移除重复小图。`);
@@ -567,8 +647,19 @@ export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: 
 /** Marks in a page's audit memo a figure that keeps its crop after its repairs: it is not checked or repaired again. */
 export const settledFigureKey = (unitId: string, figureId: string) => `settled:${unitId}:${figureId}`;
 
+/** Marks a settled figure as a picture the PDF itself has, which was never in question. */
+export const ownPictureKey = (unitId: string, figureId: string) => `own:${unitId}:${figureId}`;
 /** Marks a figure whose crop, as it is now, passed its check. */
 export const passedFigureKey = (unitId: string, figureId: string) => `passed:${unitId}:${figureId}`;
+
+/**
+ * What a round of checks found wrong. `transcript` is the page with the captions found repeated taken off, which holds
+ * whatever is done about the rest. A message about whose a figure is, or whether it is one, leaves out what was found in
+ * the crops themselves: that is `crops`, so that no figure has to be looked at again to know it.
+ */
+export class FigureFindingsError extends Error {
+  constructor(message: string, readonly transcript: ImportTranscript, readonly crops = "") { super(message); }
+}
 
 /** Every other figure passed; these are the ones whose check gave no usable reply, which says nothing about the crop. */
 export class UncheckedFiguresError extends Error {
@@ -580,7 +671,9 @@ export class UncheckedFiguresError extends Error {
 export async function assertPdfTranscriptFigures(credentials: ImportCredentials, transcript: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver, audited = new Set<string>()): Promise<ImportTranscript> {
   const page = unit.images.find(image => image.id === unit.id);
   if (!page || !transcript.figures.length) return transcript;
-  const cutEdges = inspectPdfTranscriptFigures(transcript, unit);
+  const settled = (id: string) => audited.has(settledFigureKey(unit.id, id));
+  const own = (id: string) => audited.has(ownPictureKey(unit.id, id));
+  const cutEdges = inspectPdfTranscriptFigures(transcript, unit, id => settled(id) && !own(id), own);
   const crops = transcript.figures.map(figure => {
     const asset = unit.images.find(image => image.id === figure.assetId);
     if (!figure.crop && !asset) throw new Error(`实际题图核对：${figure.id} 缺少原图。`);
@@ -609,13 +702,12 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     ])).digest("hex");
   };
   // Nothing of the figure is cut through or left beside its crop, as far as the page's words are known. Which choice a
-  // picture is, unless the page says so where it is printed, and what a repair did to it, are for the thorough check:
-  // only a page's first round can be quick.
-  const looked = `looked:${unit.id}`, firstRound = !audited.has(looked);
-  audited.add(looked);
+  // picture is, unless the page says so where it is printed, is for the thorough check, and so is whether a repair put
+  // right what only that check had found.
+  const thought = (id: string) => `thought:${unit.id}:${id}`;
   const clear = (id: string) => {
     const figure = transcript.figures.find(figure => figure.id === id);
-    if (!transcript.wordBoxes || !figure?.crop || figure.optionLabel && !figure.placed || figure.prefixMask || figure.eraseInk || !firstRound || cutEdges.some(issue => issue.id === id)) return false;
+    if (!transcript.wordBoxes || !figure?.crop || figure.optionLabel && !figure.placed || figure.prefixMask || figure.eraseInk || audited.has(thought(id)) || cutEdges.some(issue => issue.id === id)) return false;
     // In a line of words, what is beside the crop is in the line's box, as the "l" of a "Cl" cut off.
     const [x, y, w, h] = figure.crop;
     if (transcript.wordBoxes.some(([wx, wy, ww, wh]) => Math.max(0, Math.min(x + w, wx + ww) - Math.max(x, wx)) * Math.max(0, Math.min(y + h, wy + wh) - Math.max(y, wy)) > w * h * .05)) return false;
@@ -629,12 +721,11 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
   };
   let inkShapes: InkShape[] | undefined;
   const keys = new Map(crops.map(crop => [crop.id, keyOf(transcript.markdown, crop.id)]));
-  const settled = (id: string) => audited.has(settledFigureKey(unit.id, id));
   const pending = crops.filter(crop => !audited.has(keys.get(crop.id)!) && !settled(crop.id));
   const ids = new Set(pending.map(crop => crop.id));
   for (const id of ids) audited.delete(passedFigureKey(unit.id, id));
   const unchecked = new Set<string>();
-  const checked = await auditImportContent(credentials, "figures", { ids: [...ids], clear, unchecked: id => unchecked.add(id), context: { markdown: transcript.markdown, figures: transcript.figures.filter(figure => ids.has(figure.id))
+  const checked = await auditImportContent(credentials, "figures", { ids: [...ids], clear, cut: id => cutEdges.some(issue => issue.id === id) && !audited.has(`edges:${unit.id}:${id}`), unchecked: id => unchecked.add(id), context: { markdown: transcript.markdown, figures: transcript.figures.filter(figure => ids.has(figure.id))
     .map(({ eraseInk, ...figure }) => ({ ...figure, ...embeddedPdfImage(figure, unit) ? { embedded: true } : {}, ...eraseInk?.length ? { erasedStrokes: true } : {} })) },
     images: [...pending, ...neighbors.filter(image => ids.has(image.id.replace(/^source_/, "")))],
     printedAway: (id, text) => printedAwayFromCrop(unit.pdfText?.lines ?? [], boundsOf(id), text) }, signal, observe);
@@ -691,6 +782,8 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     audited.add(`edges:${unit.id}:${issue.id}`);
     return !retried;
   });
+  for (const { id, reason } of normalizedChecked)
+    if (!cutEdges.some(issue => issue.id === id) && drawingFinding(reason)) audited.add(thought(id));
   const details = [...normalizedChecked.filter(issue => !(removed.has(issue.id) && issue.reason.startsWith("图注重复转录："))), ...edges];
   // A repair of one image does not invalidate another image's unchanged
   // pixels and source context. Never memoize a rejected or incomplete check.
@@ -701,8 +794,9 @@ export async function assertPdfTranscriptFigures(credentials: ImportCredentials,
     audited.add(passedFigureKey(unit.id, crop.id));
   }
   const combined = details.filter(issue => /^(?:图形选项未拆分|图注重复转录|题图归属不符|图文类型不符)：/.test(issue.reason));
-  if (combined.length) throw new Error(combined.map(issue => `${issue.reason}（${issue.id}）`).join("；"));
-  if (details.length) throw new Error(`实际题图核对：${details.map(issue => `${issue.id}: ${issue.reason}`).join("；")}`);
+  const list = (issues: ImportAuditIssue[]) => issues.length ? `实际题图核对：${issues.map(issue => `${issue.id}: ${issue.reason}`).join("；")}` : "";
+  if (combined.length) throw new FigureFindingsError(combined.map(issue => `${issue.reason}（${issue.id}）`).join("；"), result, list(details.filter(issue => !combined.includes(issue))));
+  if (details.length) throw new FigureFindingsError(list(details), result);
   if (unchecked.size) throw new UncheckedFiguresError([...unchecked]);
   return result;
 }
