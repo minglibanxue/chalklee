@@ -7,7 +7,7 @@ import { runImportWithRecovery } from "./retry";
 import { runConversionWork } from "./conversionWork";
 import { RunawayReplyError, runawayRepeat } from "./runaway";
 import { leastThinking } from "./leastThinking";
-import { currentUsageMeter, weighedUsage } from "./usageBudget";
+import { currentUsageMeter, fillCutUsage, isEstimatedUsage, weighedUsage } from "./usageBudget";
 import { USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { captureThoughtSignatures, isGeminiModel, type ThoughtSignatureCapture } from "./geminiSignatures";
 
@@ -130,15 +130,15 @@ export async function importStream(credentials: ImportCredentials, json = false)
 type ProviderStream = (selected: Model<any>, context: StreamContext, options?: StreamOptions) => ReturnType<typeof streamSimple>;
 
 /**
- * Counts each reply against the meter of the conversion asking. Once it is spent, a request is not sent: it is answered
- * at once with why, as a service turns one away, so what is done is kept and delivered as when the balance runs out.
+ * Counts each reply against the meter of the conversion asking, one that was cut short too. Once it is spent, a request
+ * is not sent: it is answered at once with why, as a service turns one away, so what is done is kept and delivered as
+ * when the balance runs out.
  */
 async function metered(stream: ProviderStream): Promise<ProviderStream> {
   const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai/utils/event-stream");
   return (selected, context, options) => {
     const meter = currentUsageMeter();
-    if (!meter) return stream(selected, context, options);
-    if (meter.spent) {
+    if (meter?.spent) {
       const refused = createAssistantMessageEventStream();
       const error: AssistantMessage = {
         role: "assistant", content: [], api: selected.api, provider: selected.provider, model: selected.id, stopReason: "error", errorMessage: USAGE_PROBLEM, timestamp: Date.now(),
@@ -148,7 +148,11 @@ async function metered(stream: ProviderStream): Promise<ProviderStream> {
       return refused;
     }
     const reply = stream(selected, context, options);
-    void reply.result().then(message => { meter.used += weighedUsage(message.usage); }, () => undefined);
+    // Asked for before anyone reads the reply, so its usage is whole by the time it is reported.
+    void reply.result().then(message => {
+      fillCutUsage(message, context);
+      if (meter) meter.used += weighedUsage(message.usage);
+    }, () => undefined);
     return reply;
   };
 }
@@ -205,7 +209,7 @@ export function importReviewStream(credentials: ImportCredentials) {
 
 export function reportImportCall(message: AssistantMessage, stage: string, observe?: ImportCallObserver, durationMs?: number): void {
   observe?.({ stage, model: message.model, input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, totalTokens: message.usage.totalTokens,
-    ...(durationMs === undefined ? {} : { durationMs, endedAt: Date.now() }) });
+    ...(isEstimatedUsage(message) ? { estimated: true as const } : {}), ...(durationMs === undefined ? {} : { durationMs, endedAt: Date.now() }) });
 }
 
 /** Reports each reply of an agent with the time since its turn started: the request, the wait and the whole reply. */

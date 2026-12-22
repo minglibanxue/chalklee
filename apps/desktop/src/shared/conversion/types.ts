@@ -316,6 +316,8 @@ export interface ImportModelCall {
   output: number;
   cacheRead: number;
   totalTokens: number;
+  /** The reply was cut short before the service reported its usage, which is worked out from what had arrived. */
+  estimated?: true;
   /** From the start of the request to the end of the reply. */
   durationMs?: number;
   /** When the reply ended, in milliseconds since the epoch. */

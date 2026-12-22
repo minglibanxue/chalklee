@@ -2,15 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import { streamSimple } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as streamResponses } from "@earendil-works/pi-ai/api/openai-responses";
 import { streamSimple as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { clampThinkingLevel, normalizeContext } from "@earendil-works/pi-ai";
-import { importModel, importStream, importReviewModel, importReviewStream } from "./model";
+import { clampThinkingLevel, normalizeContext, type AssistantMessage } from "@earendil-works/pi-ai";
+import { importModel, importStream, importReviewModel, importReviewStream, runImportAgent } from "./model";
+import type { ImportModelCall } from "../../shared/conversion/types";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { UsageMeter, withUsageMeter } from "./usageBudget";
 import { conversionServiceProblem, isRateLimitFailure, isTransientImportFailure, USAGE_PROBLEM } from "../../shared/conversion/failure";
 
-vi.mock("@earendil-works/pi-ai/api/openai-completions", () => ({ streamSimple: vi.fn() }));
-vi.mock("@earendil-works/pi-ai/api/openai-responses", () => ({ streamSimple: vi.fn() }));
-vi.mock("@earendil-works/pi-ai/api/anthropic-messages", () => ({ streamSimple: vi.fn() }));
+vi.mock("@earendil-works/pi-ai/api/openai-completions", () => ({ streamSimple: vi.fn(() => ({ result: () => new Promise(() => undefined) })) }));
+vi.mock("@earendil-works/pi-ai/api/openai-responses", () => ({ streamSimple: vi.fn(() => ({ result: () => new Promise(() => undefined) })) }));
+vi.mock("@earendil-works/pi-ai/api/anthropic-messages", () => ({ streamSimple: vi.fn(() => ({ result: () => new Promise(() => undefined) })) }));
 vi.mock("./visionImage", () => ({ importVisionImage: vi.fn() }));
 
 describe("a conversion's use of the model", () => {
@@ -37,6 +38,54 @@ describe("a conversion's use of the model", () => {
     expect(isTransientImportFailure(USAGE_PROBLEM) || isRateLimitFailure(USAGE_PROBLEM)).toBe(false);
     // Outside a conversion, as in chat, nothing is counted or turned away.
     expect((await ask()).stopReason).toBe("stop");
+    vi.mocked(streamSimple).mockReset();
+  });
+});
+
+describe("a reply cut short", () => {
+  const credentials = { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only" };
+  const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  const cut = (content: AssistantMessage["content"], usage: Partial<typeof none> = {}, errorMessage = "Request was aborted") => {
+    const model = importModel(credentials);
+    vi.mocked(streamSimple).mockReset().mockImplementation(() => {
+      const reply = createAssistantMessageEventStream();
+      const error: AssistantMessage = { role: "assistant", content, api: model.api, provider: model.provider, model: model.id, stopReason: "aborted", errorMessage, timestamp: Date.now(), usage: { ...none, ...usage } };
+      queueMicrotask(() => { reply.push({ type: "start", partial: error }); reply.push({ type: "error", reason: "aborted", error }); reply.end(); });
+      return reply;
+    });
+  };
+  const ask = async () => {
+    const calls: ImportModelCall[] = [], meter = new UsageMeter(100_000);
+    await expect(withUsageMeter(meter, () => runImportAgent(credentials, "核对这张图。".repeat(50), [], new AbortController().signal, "你是核对员。", call => calls.push(call), "audit-figures"))).rejects.toThrow();
+    return { call: calls[0], used: meter.used, count: calls.length };
+  };
+
+  it("counts the thinking that had arrived and the request it answered, and says so in the record", async () => {
+    cut([{ type: "thinking", thinking: "左边的字母印在图外。".repeat(300) }]);
+    const { call, used, count } = await ask();
+    expect(count).toBe(1);
+    expect(call).toMatchObject({ stage: "audit-figures", estimated: true, cacheRead: 0 });
+    // 3000 and 306 Chinese characters, at 0.8 a character.
+    expect(call.output).toBe(2400);
+    expect(call.input).toBeGreaterThan(230);
+    expect(call.input).toBeLessThan(260);
+    expect(call.totalTokens).toBe(call.input + call.output);
+    expect(used).toBe(call.input + call.output);
+  });
+
+  it("keeps what the service did report, and counts nothing for a request that never answered", async () => {
+    // Anthropic-style services report the request as a reply begins, and only its first token.
+    cut([{ type: "text", text: "题".repeat(1000) }], { input: 700, cacheRead: 5000, output: 1 });
+    expect((await ask()).call).toMatchObject({ input: 700, cacheRead: 5000, output: 800, estimated: true });
+    cut([{ type: "text", text: "题".repeat(1000) }], { input: 700, output: 650 });
+    const reported = (await ask()).call;
+    expect(reported).toMatchObject({ input: 700, output: 650 });
+    expect(reported).not.toHaveProperty("estimated");
+    cut([]);
+    const silent = await ask();
+    expect(silent.used).toBe(0);
+    expect(silent.call).toMatchObject({ input: 0, output: 0 });
+    expect(silent.call).not.toHaveProperty("estimated");
     vi.mocked(streamSimple).mockReset();
   });
 });
