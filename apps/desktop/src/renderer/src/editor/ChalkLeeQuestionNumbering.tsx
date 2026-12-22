@@ -10,6 +10,10 @@ import { CHALKLEE_ANSWER_BRACKET_PLACES, CHALKLEE_ANSWER_BRACKET_WIDTH, CHALKLEE
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { AppSelect } from "../ui/AppSelect";
+import { ColorRow } from "./ChalkLeeWordRows";
+
+/** Answers printed in the questions are red unless a colour is chosen, as a teacher marks a paper. */
+const CHALKLEE_ANSWER_IN_STEM_COLOR = "#E5484D";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
@@ -127,6 +131,8 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { ed
         options={[{ value: "under", label: "题目下方" }, { value: "stem", label: "填进括号和横线" }]}
         onChange={value => set({ answersInStem: value === "stem" ? inStem ?? {} : undefined })} />
     </div>
+    {inStem ? <ColorRow label="答案颜色" value={inStem.color ?? null} shown={CHALKLEE_ANSWER_IN_STEM_COLOR} reset="默认"
+      onChange={color => set({ answersInStem: color ? { ...inStem, color } : (({ color: _color, ...rest }) => rest)(inStem) })} /> : null}
   </>;
 }
 
