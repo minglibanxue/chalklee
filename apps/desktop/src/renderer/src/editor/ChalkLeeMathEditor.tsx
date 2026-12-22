@@ -3,7 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { convertLatexToMarkup, type MathfieldElement } from "mathlive";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin, chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathHoldSpace";
 import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
@@ -131,7 +131,9 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
 
   useLayoutEffect(() => {
     const dom = editor.view.dom;
-    const request = (event: Event) => callbacks.current.open((event as CustomEvent<ChalkLeeMathEditRequest>).detail);
+    // Opened at once, before the next frame: the click that opens a formula has selected it, and until the field is
+    // marked on the paper the formula would show its outline and buttons (inlineMathEditing.ts).
+    const request = (event: Event) => flushSync(() => callbacks.current.open((event as CustomEvent<ChalkLeeMathEditRequest>).detail));
     const flush = () => callbacks.current.finish(true, active);
     const map = ({ transaction }: { transaction: Transaction }) => {
       const current = sessionRef.current;

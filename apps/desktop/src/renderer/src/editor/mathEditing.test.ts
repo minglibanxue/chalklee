@@ -64,6 +64,17 @@ describe("transactional formula editing", () => {
     expect(state.doc.eq(doc)).toBe(true);
   });
 
+  it("leaves a formula done without writing on no longer selected", () => {
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("已知"), math(), schema.text("，求解。") ]));
+    const state = EditorState.create({ schema, doc, selection: NodeSelection.create(doc, 3), plugins: [history()] });
+    const target = chalkLeeMathTarget(state, { kind: "edit", position: 3 })!;
+    for (const draft of ["x^3", String(doc.nodeAt(3)?.attrs.latex)]) {
+      const next = state.apply(chalkLeeMathCommitTransaction(state, target, draft, false)!);
+      expect(next.selection instanceof TextSelection && next.selection.from).toBe(4);
+      expect(next.doc.nodeAt(3)?.attrs.latex).toBe(draft);
+    }
+  });
+
   it("inserts a block formula and a continuation paragraph inside the original question region", () => {
     const stem = schema.nodes.questionStem.create(null, paragraph("题干"));
     const answer = schema.nodes.questionAnswer.create(null, paragraph("答案保留"));

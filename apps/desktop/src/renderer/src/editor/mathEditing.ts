@@ -103,7 +103,9 @@ function besideMath(transaction: Transaction, position: number, side: "after" | 
 
 /**
  * A completed formula is a single undoable edit; no placeholder touches the document. Writing continues after the
- * formula, or before it when the caret left it to the left. A formula emptied in the line is removed.
+ * formula, or before it when the caret left it to the left. A formula emptied in the line is removed. A formula left
+ * otherwise, as by pressing elsewhere, is no longer selected by the click that opened it: it would show its buttons
+ * until the press moves the caret.
  */
 export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkLeeMathTarget, draft: string, continueWriting = true,
   { side = "after", removeEmpty = false }: { side?: "after" | "before"; removeEmpty?: boolean } = {}) {
@@ -142,6 +144,9 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
   }
   if (continueWriting && side === "before") transaction.setSelection(besideMath(transaction, position, side));
   else if (continueWriting) continueAfterMath(transaction, position);
+  else if (target.kind === "edit" && state.selection instanceof NodeSelection && state.selection.from === position) {
+    transaction.setSelection(besideMath(transaction, position + (transaction.doc.nodeAt(position)?.nodeSize ?? 1), "after"));
+  }
   return closeHistory(transaction);
 }
 
