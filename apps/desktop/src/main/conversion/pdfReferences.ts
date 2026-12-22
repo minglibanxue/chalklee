@@ -45,6 +45,7 @@ import { settleTwoReadings } from "./thirdReading";
 import { readRest } from "./readRest";
 import { readWritingLines } from "./writingLines";
 import { unreadDrawings, withDrawings } from "./unreadDrawings";
+import { withChoiceRows } from "./choiceRows";
 import { blocksAstray, drawnInLines, MOST_ASTRAY, placeInlineDrawings } from "./inlineDrawings";
 import { usePdfDrawings } from "./pdfDrawingFigures";
 import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
@@ -698,6 +699,8 @@ export async function preparePdfReferences(options: {
                 const framed = reader ? await readFramedTables(tabled.recognition, ink.pixels, ink.shapes, ink.size, ink.type, box => readPlace(reader, page, box, signal)) : { recognition: tabled.recognition, pictures: [] };
                 signal.throwIfAborted();
                 recognition = framed.recognition;
+                if (reader) recognition = { ...recognition, layouts: await withChoiceRows(recognition.layouts, ink.shapes, ink.size, ink.type, box => readPlace(reader, page, box, signal)) };
+                signal.throwIfAborted();
                 if (reader) recognition = { ...recognition, layouts: await numbersOutOfFigures(recognition.layouts, ink.shapes, ink.size, ink.type, box => readPlace(reader, page, box, signal)) };
                 signal.throwIfAborted();
                 if (reader) recognition = { ...recognition, layouts: await withStrayWords(recognition.layouts, ink.shapes, ink.size, ink.type, box => readPlace(reader, page, box, signal)) };
