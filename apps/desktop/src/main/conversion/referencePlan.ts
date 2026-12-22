@@ -1,6 +1,7 @@
 import { importSectionLabel, isImportAnswerHeading } from "../../shared/conversion/answerSource";
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
+import { leastThinking } from "./leastThinking";
 import { serviceTurns } from "./serviceTurns";
 import { isOpeningTitle, openingTitle, sectionSeries } from "./sectionTitles";
 
@@ -233,7 +234,8 @@ function parseFragments(raw: string): PlannedFragment[] {
 
 /**
  * Output allowed for one reply: a paragraph takes about 25 tokens to place, so this leaves ample room,
- * while a reply that keeps going past the paragraphs it was given (a runaway) ends within seconds.
+ * while a reply that keeps going past the paragraphs it was given (a runaway) ends within seconds. A model that cannot
+ * go without thinking spends output on that too, and is not held to it.
  */
 const replyTokens = (paragraphs: number) => Math.min(8000, 1500 + paragraphs * 60);
 /** This many paragraphs left at the end of a part are more than one question, and more than the repair is for. */
@@ -269,7 +271,7 @@ async function reply(options: { prompt: string; systemPrompt: string; credential
     try {
       // Plain text: a JSON-only response format sometimes ran on with blank output until the limit.
       const prompt = attempt ? `${options.prompt}\n\n上次的回复无法使用：${error}。请修正后重新返回完整 JSON。` : options.prompt;
-      const ask = () => runImportAgent({ ...options.credentials, maxOutputTokens: replyTokens(options.paragraphs) }, prompt, [], options.signal,
+      const ask = () => runImportAgent({ ...options.credentials, ...(leastThinking(options.credentials) ? {} : { maxOutputTokens: replyTokens(options.paragraphs) }) }, prompt, [], options.signal,
         options.systemPrompt, options.observe, options.stage, "text");
       raw = await (options.turn ? options.turn(ask) : ask());
     } catch (failure) {

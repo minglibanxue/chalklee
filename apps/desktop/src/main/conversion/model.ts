@@ -6,6 +6,7 @@ import type { AiApiStyle, AiCliProviderId, AiThinkingLevel } from "../../shared/
 import { runImportWithRecovery } from "./retry";
 import { runConversionWork } from "./conversionWork";
 import { RunawayReplyError, runawayRepeat } from "./runaway";
+import { leastThinking } from "./leastThinking";
 import { currentUsageMeter, weighedUsage } from "./usageBudget";
 import { USAGE_PROBLEM } from "../../shared/conversion/failure";
 import { captureThoughtSignatures, isGeminiModel, type ThoughtSignatureCapture } from "./geminiSignatures";
@@ -112,7 +113,8 @@ const fixedTemperature = (credentials: ImportCredentials) =>
 
 /** Load the selected transport only when a model request is needed. */
 export async function importStream(credentials: ImportCredentials, json = false) {
-  const stream = await metered(await requestStream(credentials, json)), { isLate } = credentials;
+  const least = leastThinking(credentials);
+  const stream = await metered(await requestStream(least ? { ...credentials, reasoningEffort: least } : credentials, json)), { isLate } = credentials;
   // A command-line tool starts a program for each request and may print nothing until it is done: how long others took says little.
   if (!isLate || credentials.cli) return stream;
   return (selected: Model<any>, context: StreamContext, options?: StreamOptions) => {

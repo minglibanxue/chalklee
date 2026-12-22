@@ -50,9 +50,19 @@ describe("thinking levels per model", () => {
   });
 
   it("falls back to the common levels for models the catalog does not describe", async () => {
-    expect(await modelThinking({ provider: "volcengine", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", api: "openai-completions" }, "doubao-seed-2-1-lite-260915"))
+    expect(await modelThinking({ provider: "volcengine", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", api: "openai-completions" }, "ep-20261201-abcde"))
       .toEqual({ levels: ["off", "low", "medium", "high"] });
     expect((await modelThinking({ provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions" }, "deepseek-next")).model).toBeUndefined();
+  });
+
+  it("takes the levels of services without a catalog from their documentation", async () => {
+    const ark = (model: string) => modelThinking({ provider: "volcengine", baseUrl: "https://ark.cn-beijing.volces.com/api/v3", api: "openai-completions" }, model);
+    expect((await ark("glm-5-3-flash-260828")).levels).toEqual(["low", "high", "max"]);
+    expect(await ark("doubao-seed-2-1-lite-260915")).toMatchObject({ levels: ["off", "low", "medium", "high"], model: { compat: { thinkingFormat: "deepseek" } } });
+    const hub = (api: "openai-completions" | "openai-responses") => modelThinking({ provider: "tokenhub", baseUrl: "https://tokenhub.tencentmaas.com/v1", api }, "deepseek/deepseek-flash");
+    expect((await hub("openai-completions")).model?.compat).toMatchObject({ thinkingFormat: "deepseek" });
+    // The documented switch is Chat Completions'.
+    expect((await hub("openai-responses")).model).toBeUndefined();
   });
 
   it("uses the nearest accepted level, upwards first, and keeps the default", () => {

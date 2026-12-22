@@ -5,7 +5,7 @@ import { clearOfLabels, clearOfWords, separatePictures, fitBoxes, untitleLines }
 import { ocrPageTranscript, proseFormulaLine } from "./ocrTranscript";
 import { delimitBareFormulas, lockTranscript } from "./transcript";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
-import { ANSWER_TIMES, NO_ANSWER, TOO_LATE } from "./briefAnswer";
+import { answerTime, ANSWER_TIMES, NO_ANSWER, TOO_LATE } from "./briefAnswer";
 import type { OcrLayout, OcrReference } from "./ocrReference";
 import { blanksIn, printedRules, underlineWords } from "./printedRules";
 import { wholeSum, wholeSums } from "./printedSums";
@@ -631,7 +631,7 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
   const question = async <T>(prompt: string, input: string | ((attempt: number) => string), id: string, dataUrl: string, stage: string, use: (answer: any) => T | undefined): Promise<T | undefined> => {
     for (let attempt = 0; attempt < 3; attempt++) {
       let raw: string;
-      try { raw = await ask({ ...credentials, answerTimeoutMs: ANSWER_TIMES[attempt] }, typeof input === "string" ? input : input(attempt), [{ ...page, id, dataUrl }], signal, prompt, observe, stage, "json"); }
+      try { raw = await ask({ ...credentials, answerTimeoutMs: answerTime(credentials, ANSWER_TIMES[attempt]) }, typeof input === "string" ? input : input(attempt), [{ ...page, id, dataUrl }], signal, prompt, observe, stage, "json"); }
       catch (error) {
         signal.throwIfAborted();
         // An empty reply, one that ran on until it was cut, or one that never came says nothing about this place. A

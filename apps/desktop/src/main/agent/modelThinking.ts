@@ -64,6 +64,29 @@ export interface ModelThinking extends CliModelThinking {
 /** Models the catalog does not know get the common levels; the service decides whether it accepts them. */
 const UNKNOWN: ModelThinking = { levels: ["off", "low", "medium", "high"] };
 
+/** Turned on and off with `thinking: { type }`, and taking a level when on. */
+const SWITCHED: ModelThinking = { ...UNKNOWN, model: { reasoning: true, compat: { thinkingFormat: "deepseek", supportsReasoningEffort: true } } };
+/** The same, turned off with a level of "none". */
+const SWITCHED_BY_LEVEL: ModelThinking = { ...UNKNOWN, model: { reasoning: true, levelMap: { off: "none" }, compat: { thinkingFormat: "openai", supportsReasoningEffort: true } } };
+/** Cannot stop thinking; only takes a level. */
+const ALWAYS: ModelThinking = {
+  levels: ["low", "high", "max"],
+  model: { reasoning: true, levelMap: { off: null, minimal: null, medium: null, xhigh: null, max: "max" }, compat: { thinkingFormat: "openai", supportsReasoningEffort: true } }
+};
+
+/**
+ * Services pi-ai has no catalog for, by their own documentation (2026-12-22). Sent nothing, or a switch the service does
+ * not know, these models think at their default: high, or the highest there is. Models not named there stay unknown.
+ */
+const DOCUMENTED: Partial<Record<AiProviderId, readonly [RegExp, ModelThinking][]>> = {
+  // https://ark.volcengine.com/region:cn-beijing/docs/deep-thinking
+  volcengine: [[/^(?:glm-5-[34]|kimi-k3)/i, ALWAYS], [/^(?:deepseek-v4|doubao-seed-(?:2|character)|glm-5-2)/i, SWITCHED]],
+  // https://cloud.tencent.com/document/product/1823/131208; it does not say of hy4-flash.
+  tokenhub: [[/(?:^|\/)(?:glm-5\.3|kimi-k3)/i, ALWAYS], [/(?:^|\/)(?:deepseek-(?:flash|v4)|hy4$)/i, SWITCHED]],
+  // https://docs.ollama.com/api/openai-compatibility
+  ollama: [[/^glm-5\.3/i, ALWAYS], [/^deepseek-v4/i, SWITCHED_BY_LEVEL]]
+};
+
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
 export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string, cliCatalog: "load" | "cached" = "load"): Promise<ModelThinking> {
   if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command, cliCatalog);
@@ -113,7 +136,9 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
       ...(limits ? { limits } : {})
     };
   }
-  return UNKNOWN;
+  // These are written for Chat Completions.
+  if (service.api !== "openai-completions") return UNKNOWN;
+  return DOCUMENTED[service.provider]?.find(([models]) => models.test(model))?.[1] ?? UNKNOWN;
 }
 
 /** The level actually used: the chosen one, or the nearest the model accepts, looking upwards first. */
