@@ -77,11 +77,11 @@
 @media print { .chalklee-math-suggestions { display: none !important; } }
 /* A formula standing on its own line, written there: the field takes its place, aligned as it is. */
 .chalklee-block-math-editing { display: block; margin: 9px 0; padding: 2px 0; text-indent: 0; white-space: normal; }
-.chalklee-block-math-editing math-field { display: inline-block; min-width: 3em; max-width: 100%; vertical-align: top; }
+.chalklee-block-math-editing math-field { display: inline-block; max-width: 100%; vertical-align: baseline; }
 /* The field sets the formula where it shows on the paper, to the pixel. A formula in the line keeps 2px either side
    and .12em above and below it outside its own line, as its shown box does: a line holding only that formula keeps
    its height. One on its own line has nothing around it; the margins take back the field's padding. */
-.chalklee-block-math-editing math-field { margin: -.08em -2px; padding: 0 1px; }
+.chalklee-block-math-editing math-field { margin: 0 -2px; padding: 0 1px; }
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field {
   color: inherit; background: rgb(var(--cm-theme-accent-rgb) / .06);
   border: 0; border-radius: 3px; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 1px;
@@ -94,8 +94,7 @@
   --smart-fence-color: currentColor;
 }
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(container) { padding: 0; }
-.chalklee-inline-math-editing math-field::part(content) { padding: 0 1px; }
-.chalklee-block-math-editing math-field::part(content) { padding: .08em 1px; }
+:is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(content) { padding: 0 1px; }
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(virtual-keyboard-toggle),
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field::part(menu-toggle) { display: none; }
 
