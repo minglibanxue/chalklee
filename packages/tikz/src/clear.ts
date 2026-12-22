@@ -190,13 +190,25 @@ export function written(source: string, labels: readonly Label[], label: Label, 
     .filter(node => node.text === label.text);
   const same = labels.filter(other => other.text === label.text);
   if (nodes.length !== same.length) return undefined;
-  const { end } = nodes[same.indexOf(label)], options = readGroup(text, end, "[");
+  return nudged(source, nodes[same.indexOf(label)].end, by);
+}
+
+/** Writes a move into the options of a node, which come right after `end`. */
+export function nudged(source: string, end: number, by: Point): string {
+  const options = readGroup(source.replace(/(\\[\s\S])|%[^\n]*/g, (found, escaped?: string) => escaped ?? " ".repeat(found.length)), end, "[");
   const moved = /(?:^|,)\s*xshift=(-?[\d.]+)pt,\s*yshift=(-?[\d.]+)pt\s*$/.exec(options?.body ?? "");
   const size = (value: number) => String(Math.round(value * 100) / 100);
   const move = `xshift=${size(by.x + Number(moved?.[1] ?? 0))}pt,yshift=${size(by.y + Number(moved?.[2] ?? 0))}pt`;
   if (!options) return `${source.slice(0, end)}[${move}]${source.slice(end)}`;
   const close = options.end - 1, kept = source.slice(0, close - (moved?.[0].length ?? 0));
   return `${kept}${/[[,]\s*$/.test(kept) ? "" : ","}${move}${source.slice(close)}`;
+}
+
+/** The same for a node that is turned or scaled: a move that comes before that goes where it says. */
+export function nudgedFirst(source: string, end: number, by: Point): string {
+  const moved = /^\[\s*xshift=(-?[\d.]+)pt,\s*yshift=(-?[\d.]+)pt\s*,/.exec(source.slice(end)), size = (value: number) => String(Math.round(value * 100) / 100);
+  const move = `[xshift=${size(by.x + Number(moved?.[1] ?? 0))}pt,yshift=${size(by.y + Number(moved?.[2] ?? 0))}pt,`;
+  return source.slice(0, end) + move + source.slice(end + (moved?.[0].length ?? 1));
 }
 
 /** Whether the two drawings are the same but for one label, moved by `by`. */

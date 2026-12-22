@@ -12,6 +12,21 @@ export function subpaths(path: readonly Segment[]): Segment[][] {
   return parts;
 }
 
+/** How far a smooth curve's control points reach towards the neighbouring points, measured from TikZ's output. */
+const SMOOTH = 0.27751;
+
+/** The curves of a smooth line through every spot, from the first one on and back to it when it is a `cycle`. */
+export function smoothCurves(spots: readonly Point[], cycle: boolean, tension = 0.5): Extract<Segment, { type: "C" }>[] {
+  const n = spots.length, reach = (i: number): Point => {
+    const before = cycle ? spots[(i + n - 1) % n] : spots[i - 1], after = cycle ? spots[(i + 1) % n] : spots[i + 1];
+    return before && after ? times(sub(after, before), SMOOTH * tension) : point(0, 0);
+  };
+  return Array.from({ length: cycle ? n : n - 1 }, (_, i) => {
+    const to = spots[(i + 1) % n];
+    return { type: "C", c1: add(spots[i], reach(i)), c2: sub(to, reach((i + 1) % n)), to };
+  });
+}
+
 const CURVE_STEPS = 12;
 
 /** The parts of a path as points, with curves as short straight lines. */

@@ -15,10 +15,11 @@ import { shadingColor, type Shading } from "./shade";
 import { Shape, type ShapeKind } from "./shape";
 import { forPath, initialState, type NodeState, type PlotKind, type State } from "./state";
 import { Tex } from "./tex";
-import { circleOf, endAngle, reversed, roundCorners, shortenEnd, subpaths } from "./trace";
+import { circleOf, endAngle, reversed, roundCorners, shortenEnd, smoothCurves, subpaths } from "./trace";
 
 export type Element =
-  | { type: "path"; path: Segment[]; stroke?: Stroke; fill?: { color: Rgb; opacity: number; pattern?: string; shading?: Shading }; evenOdd: boolean }
+  /** `tip` is the head of an arrow, which belongs to the line drawn before it. */
+  | { type: "path"; path: Segment[]; stroke?: Stroke; fill?: { color: Rgb; opacity: number; pattern?: string; shading?: Shading }; evenOdd: boolean; tip?: true }
   | { type: "label"; inks: Ink[]; matrix: Matrix; opacity: number }
   | { type: "clip"; path: Segment[]; evenOdd: boolean }
   | { type: "unclip" };
@@ -32,8 +33,6 @@ const MAX_ELEMENTS = 20_000;
 const MAX_SEGMENTS = 100_000;
 /** TeX cannot place anything further out either. */
 const MAX_REACH = 16_383;
-/** How far a smooth curve's control points reach towards the neighbouring points, measured from TikZ's output. */
-const SMOOTH = 0.27751;
 /** How far the control points of `to` curves reach, relative to the distance between their ends. */
 const TO_REACH = 0.3915;
 
@@ -98,6 +97,8 @@ export class Picture {
   /** Called with what TikZ allows but hardly anyone means, such as a line that does not show. */
   onWarning: (message: string) => void = () => {};
   baseline?: string;
+  /** Whether a clip goes on to the end of the picture, so it would cut off whatever is added there. */
+  clipped = false;
   private state: State;
   private shapes = new Map<string, Shape>();
   private colors: Map<string, Rgb>;
@@ -115,7 +116,7 @@ export class Picture {
 
   constructor(
     private readonly tex: Tex, plain: Font, colors: ReadonlyMap<string, Rgb>, styles: ReadonlyMap<string, string>,
-    private readonly lineScale: number, private readonly spacingScale: number
+    readonly lineScale: number, private readonly spacingScale: number
   ) {
     this.colors = new Map(colors);
     this.state = initialState(plain, readTip("to", plain.size)!);
@@ -127,6 +128,7 @@ export class Picture {
     this.every("picture", this.state, undefined, true);
     this.options(options, this.state, undefined, true);
     this.run(body, true);
+    this.clipped = this.clips > 0;
     for (; this.clips; this.clips--) this.emit({ type: "unclip" });
     this.elements.unshift(...this.background);
     if (this.bounds.empty) throw new TikzError("图里没有画任何内容。");
@@ -140,6 +142,26 @@ export class Picture {
     const text = this.baseline.trim();
     const y = text.startsWith("(") ? apply(this.state.matrix, this.spot(unwrap(text), this.state).local).y : text ? this.length(text, this.state) : 0;
     return y - this.bounds.minY;
+  }
+
+  /** The points that were given a name, without nodes that have a size. */
+  namedPoints(): { name: string; at: Point }[] {
+    return [...this.shapes].flatMap(([name, shape]) => shape.kind === "coordinate" ? [{ name, at: shape.center }] : []);
+  }
+
+  /** What a place on the picture is called by whatever would be drawn next, such as `1.25,3`. */
+  coordinates(at: Point, digits = 3): string {
+    const { matrix, ex, ey } = this.state, { x, y } = apply(invert(matrix), at), area = ex.x * ey.y - ex.y * ey.x;
+    if (Math.abs(area) < 1e-9) throw new TikzError("坐标轴重合，无法定位。");
+    // The larger a unit is, the more digits it takes to say where something is.
+    const size = (axis: Point) => Math.max(0, Math.min(6, digits + Math.round(Math.log10(Math.hypot(axis.x, axis.y) * Math.sqrt(Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2])) / 28.45))));
+    return [[(x * ey.y - y * ey.x) / area, size(ex)], [(y * ex.x - x * ex.y) / area, size(ey)]].map(([value, places]) => String(Number(value.toFixed(places)) || 0)).join(",");
+  }
+
+  /** How many times as large what would be drawn next is, or nothing when it is not as large every way. */
+  get magnification(): number | null {
+    const [a, b, c, d] = this.state.matrix, size = Math.hypot(a, b);
+    return Math.abs(size - Math.hypot(c, d)) < 1e-6 * size && Math.abs(a * c + b * d) < 1e-6 * size * size ? size : null;
   }
 
   private em(state = this.state) { return state.plain.size; }
@@ -1099,16 +1121,8 @@ export class Picture {
     }
     if (joined) path.segments.push({ type: "L", to: spots[0], round: state.round }); else move({ at: spots[0] });
     const last = path.segments.length;
-    if (smooth && n > 2) {
-      const reach = (i: number): Point => {
-        const before = cycle ? spots[(i + n - 1) % n] : spots[i - 1], after = cycle ? spots[(i + 1) % n] : spots[i + 1];
-        return before && after ? times(sub(after, before), SMOOTH * tension) : point(0, 0);
-      };
-      for (let i = 1; i < (cycle ? n + 1 : n); i++) {
-        const a = spots[i - 1], b = spots[i % n];
-        path.segments.push({ type: "C", c1: add(a, reach(i - 1)), c2: sub(b, reach(i % n)), to: b });
-      }
-    } else if (kind) {
+    if (smooth && n > 2) path.segments.push(...smoothCurves(spots, cycle, tension));
+    else if (kind) {
       const back = invert(state.matrix);
       for (let i = 1; i < n; i++) {
         const a = apply(back, spots[i - 1]), b = apply(back, spots[i]);
@@ -1245,7 +1259,7 @@ export class Picture {
       color: state.stroke, width, opacity: state.strokeOpacity, dash: [], cap: drawn.path.length < 4 ? "butt" : "round", join: drawn.outlined ? "miter" : "round", miter: state.miter
     };
     this.emit({
-      type: "path", path: drawn.path, evenOdd: false,
+      type: "path", path: drawn.path, evenOdd: false, tip: true,
       ...(drawn.filled ? { fill: { color: state.stroke, opacity: state.strokeOpacity } } : {}), ...(drawn.filled && !drawn.outlined ? {} : { stroke })
     });
     this.cover(state, bounds => bounds.addPath(drawn.path, drawn.filled && !drawn.outlined ? 0 : width / 2));

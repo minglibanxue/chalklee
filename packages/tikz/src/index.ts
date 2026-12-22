@@ -1,7 +1,9 @@
 import { changedElements } from "./changes";
 import { clearLabels, coveredLabels, crowdedLabels } from "./clear";
 import { reordered } from "./order";
-import { dashedPart, movedPart, partsOf, withoutPart, type TikzPart } from "./parts";
+import { guidesOf, type TikzGuides } from "./guides";
+import { added, type TikzAddition, type TikzEdit } from "./hand";
+import { arrowedPart, dashedPart, movedPart, partsOf, rewordedPart, withoutPart, type TikzArrows, type TikzPart } from "./parts";
 import type { Rgb } from "./color";
 import { TikzError } from "./error";
 import type { Font } from "./label";
@@ -10,6 +12,7 @@ import { defineColor, environmentEnd, Picture } from "./picture";
 import { parseOptions, readCommand, readGroup, skipSpace, stripComments } from "./read";
 import { MARGIN, TEX_POINT, writeSvg } from "./svg";
 import { Tex } from "./tex";
+import { smoothCurves } from "./trace";
 
 export { TikzError } from "./error";
 export { MAIN_LINE_PT } from "./lines";
@@ -81,14 +84,22 @@ export function crowdedTikzLabels(source: string, options: TikzOptions = {}): st
   return crowdedLabels(drawPicture(source, options), textSize(options));
 }
 
-export { partAt as tikzPartAt, type TikzPart, type TikzShape } from "./parts";
+export { snapped as snapTikz, type TikzGuides, type TikzSnap, type TikzSnapKind, type TikzSpot } from "./guides";
+export type { TikzAddition, TikzEdit } from "./hand";
+export { partAt as tikzPartAt, type TikzArrows, type TikzPart, type TikzShape } from "./parts";
 
 /**
- * Everything in the drawing that one statement alone draws, in the order it is drawn. What a loop draws, what is cut
- * off by a clip, what the rest needs or the only thing there is are not among them.
+ * Everything in the drawing that can be changed on its own, in the order it is drawn: what one statement draws, each
+ * side of a shape that has several long ones, and each label. What a loop draws, what is cut off by a clip, what the
+ * rest needs or the only thing there is are not among them.
  */
 export function tikzParts(source: string, options: TikzOptions = {}): TikzPart[] {
   return partsOf(source, text => drawPicture(text, options), options.spacingScale ?? 1);
+}
+
+/** The part with this key, such as one just added, without looking for all others. */
+export function tikzPart(source: string, key: string, options: TikzOptions = {}): TikzPart | null {
+  return partsOf(source, text => drawPicture(text, options), options.spacingScale ?? 1, key)[0] ?? null;
 }
 
 /** The source without a part, or nothing when something else would change. */
@@ -97,13 +108,41 @@ export function removeTikzPart(source: string, part: TikzPart, options: TikzOpti
 }
 
 /** The source with a part's solid lines dashed or its dashed ones solid, or nothing when something else would change. */
-export function dashTikzPart(source: string, part: TikzPart, options: TikzOptions = {}): string | null {
+export function dashTikzPart(source: string, part: TikzPart, options: TikzOptions = {}): TikzEdit | null {
   return dashedPart(source, part, text => drawPicture(text, options));
 }
 
+/** The source with arrow heads at these ends of a part and no others, or nothing when that cannot be done. */
+export function arrowTikzPart(source: string, part: TikzPart, arrows: TikzArrows, options: TikzOptions = {}): TikzEdit | null {
+  return arrowedPart(source, part, arrows, text => drawPicture(text, options));
+}
+
 /** The source with a part's label moved right and down, in the units of the `viewBox`, or nothing when that cannot be done. */
-export function moveTikzPart(source: string, part: TikzPart, right: number, down: number, options: TikzOptions = {}): string | null {
+export function moveTikzPart(source: string, part: TikzPart, right: number, down: number, options: TikzOptions = {}): TikzEdit | null {
   return movedPart(source, part, right, down, text => drawPicture(text, options));
+}
+
+/** The source with a part's label saying what a teacher typed, or nothing when that cannot be done. Throws for a character that cannot be drawn. */
+export function rewordTikzPart(source: string, part: TikzPart, words: string, options: TikzOptions = {}): TikzEdit | null {
+  return rewordedPart(source, part, words, text => drawPicture(text, options));
+}
+
+/** The source with something more in the drawing that looks like the rest of it, or nothing when that cannot be done. Throws for a character that cannot be drawn. */
+export function addToTikz(source: string, addition: TikzAddition, options: TikzOptions = {}): TikzEdit | null {
+  return added(source, addition, text => drawPicture(text, options));
+}
+
+/** What something drawn by hand can line up with, for `snapTikz`. */
+export function tikzGuides(source: string, options: TikzOptions = {}): TikzGuides {
+  return guidesOf(drawPicture(source, options));
+}
+
+/** The smooth line through these places, as the `d` of an SVG path, to show it before it is added. */
+export function tikzCurve(through: readonly { x: number; y: number }[], closed = false): string {
+  const at = ({ x, y }: { x: number; y: number }) => `${Math.round(x * 100) / 100} ${Math.round(y * 100) / 100}`;
+  if (!through.length) return "";
+  const lines = through.length < 3 ? through.slice(1).map(spot => `L${at(spot)}`) : smoothCurves(through, closed).map(({ c1, c2, to }) => `C${at(c1)} ${at(c2)} ${at(to)}`);
+  return `M${at(through[0])}${lines.join("")}`;
 }
 
 /**

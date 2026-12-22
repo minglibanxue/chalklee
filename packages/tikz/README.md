@@ -12,7 +12,16 @@ const { svg, widthPt, heightPt, baselinePt } = renderTikz(source, { definitions 
 
 ## 压线的字母
 
-`tikzParts(source, options)` 返回能单独修改的内容：每一项对应一句代码，去掉这句后只少它画的内容，别处不变。循环画的、被裁剪的、后面还要用到的内容，以及图中仅有的内容不在其中。每一项有源码中的位置、轮廓和一张只画这部分的 SVG，SVG 与整张图的画幅相同；`tikzPartAt(parts, x, y, reach)` 按 `viewBox` 中的坐标找到指向的内容。`removeTikzPart`、`dashTikzPart` 和 `moveTikzPart` 分别删除、切换虚实线和移动单独的标注，返回修改后的源码；如果别处也会变，或者做不到，就返回 `null`。
+`tikzParts(source, options)` 返回能单独修改的内容，去掉其中一项，图上只少它自己，别处不变。一项可以是一句代码画的内容、多边形或折线中较长的一条边、线上或面上的一处标注。循环画的、被裁剪的和图中仅有的内容不能单独去掉；后面还要用到的标注能改字，但 `removable` 为 `false`。每一项有 `key`、源码中的位置、文字内容 `words`、虚实、箭头、轮廓和一张只画这部分的 SVG，SVG 与整张图的画幅相同。`tikzPartAt(parts, x, y, reach)` 按 `viewBox` 中的坐标找到指向的内容，`tikzPart(source, key, options)` 只取其中一项。
+
+修改和添加：
+
+- `removeTikzPart` 删除一项，返回修改后的源码；去掉一条边时，其余的边留在原处。
+- `dashTikzPart` 切换虚实线，`arrowTikzPart` 设置两端的箭头，`moveTikzPart` 移动单独的标注，`rewordTikzPart` 改标注的文字。
+- `addToTikz(source, addition, options)` 添一条线、一条平滑曲线、一个圆、一个点或一处文字。线宽、点的大小、箭头和字号与图中已有的一致，写在图的最后，不受前面裁剪的影响。
+- 这些函数除 `removeTikzPart` 外都返回 `{ source, key }`，`key` 用来在新源码中再次找到这一项。如果别处也会变，或者做不到，就返回 `null`。
+- 文字按平时的写法给出，如 `A1`、`30°`、`√3`、`x²`，写进源码时换成对应的公式，斜体或正体与图中其他标注一致；有画不出的字符时抛出 `TikzError`。
+- `tikzGuides(source, options)` 返回手动画线时可以对准的位置，`snapTikz(guides, at, reach, from)` 找出 `at` 附近的端点、交点、圆心、中点、垂足、线上的点，或与 `from` 水平、竖直的位置。`tikzCurve(through, closed)` 给出添加前预览曲线用的 SVG 路径。坐标都用 `viewBox` 中的单位。
 
 `renderTikz` 按 TikZ 的规则放置标注，不会自动避开线条。`clearTikzLabels(source, options)` 把压线的点名（如 `A`、`A_1`、`B'`）挪到点旁边最近的空处，用 `xshift`、`yshift` 写回源码并返回；`coveredTikzLabels(source, options)` 返回仍然压线的点名；`crowdedTikzLabels(source, options)` 返回所有压在线或别的文字上的标注原文，自己带填充底色的除外。标注完全位于一块不透明的填充之内时（如电表的圆），在这块填充之前画的线看不见，不算压线。`options` 应与绘图时相同。
 

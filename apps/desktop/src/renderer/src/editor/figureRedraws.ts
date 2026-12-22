@@ -574,8 +574,8 @@ export class FigureRedraws {
     this.keepDrawing(request, false);
   }
 
-  private keepDrawing({ imageId, assetId, redraw, before, said, changed }: Extract<FigureAgentRequest, { operation: "keep" }>, includeKept: boolean): void {
-    const look = this.look(imageId, includeKept), base = (includeKept ? this.compared(imageId)?.redraw : this.drawing(imageId)?.redraw) ?? null;
+  private keepDrawing({ imageId, assetId, redraw, before, said, changed }: Extract<FigureAgentRequest, { operation: "keep" }>, byHand: boolean): void {
+    const look = this.look(imageId, byHand), base = (byHand ? this.compared(imageId)?.redraw : this.drawing(imageId)?.redraw) ?? null;
     if (!look || look.node.attrs.assetId !== assetId || (base?.tikz ?? null) !== before) throw new Error("这张题图在这期间改过了，请重新查看后再提交。");
     if (!this.free(imageId) || this.state(imageId).waiting) throw new Error("这张题图正在重画，或文档暂时不能修改，请稍后再试。");
     const place = look.redraw !== null, from = place ? this.stepOf(imageId, assetId, look.redraw) : look.shown?.id ?? null;
@@ -583,7 +583,8 @@ export class FigureRedraws {
     this.given.set(imageId, this.record(imageId, {
       assetId, kind: base && said !== undefined ? "revise" : "draw", from, ...(base && said !== undefined ? { said } : {}), redraw, ...(place ? {} : { waits: true as const })
     }).id);
-    this.update(imageId, { problem: null, declined: null, change: base ? { svg: redraw.svg, shown: changed, text: "已修改，请对照原图" } : null });
+    // What the teacher did by hand needs no showing.
+    this.update(imageId, { problem: null, declined: null, change: base && !byHand ? { svg: redraw.svg, shown: changed, text: "已修改，请对照原图" } : null });
   }
 
   /**
