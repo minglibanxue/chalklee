@@ -331,6 +331,23 @@ describe("PDF figure completeness", () => {
     await expect(checkPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal)).rejects.toThrow("候选未逐张核对");
     expect(runImportAgent).toHaveBeenCalledTimes(4);
   });
+  it("gives every box as corners and asks for candidate decisions only when there are candidates", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source = { ...original, figures: [{ id: "figure_1", crop: [441, 764, 94, 53] as [number, number, number, number], alt: "三角形", questionNumber: "18" }], markdown: `${original.markdown}\n[[figure_1]]` };
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue('{"figures":[]}');
+    expect(await checkPdfTranscriptFigures(credentials, source, page, new AbortController().signal)).toBe(source);
+    const [, input, , , prompt] = vi.mocked(runImportAgent).mock.calls[0];
+    expect(JSON.parse(input).existingFigures).toEqual([{ id: "figure_1", crop: [441, 764, 535, 817], alt: "三角形", questionNumber: "18" }]);
+    expect(JSON.parse(input)).not.toHaveProperty("candidates");
+    expect(prompt).not.toContain("candidateChecks");
+
+    const candidate = { id: "table", dataUrl: "data:image/png;base64,YQ==", widthPt: 100, heightPt: 100, pageBounds: [100, 200, 100, 50] as [number, number, number, number] };
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue(JSON.stringify({ figures: [], checks: [{ id: "table", containsFigure: false }], candidateChecks: [{ id: "table", containsMissingFigure: false }] }));
+    await checkPdfTranscriptFigures(credentials, source, { ...page, images: [...page.images, candidate] }, new AbortController().signal);
+    const call = vi.mocked(runImportAgent).mock.calls.find(call => call[4]?.includes("candidateChecks"))!;
+    expect(JSON.parse(call[1]).candidates).toEqual([expect.objectContaining({ id: "table", crop: [100, 200, 200, 250] })]);
+  });
   it("recovers only missing candidate checks without losing accepted decisions or source text", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 },
       ...["table", "formula"].map((id, index) => ({ id, dataUrl: "data:image/png;base64,YQ==", widthPt: 100, heightPt: 100, pageBounds: [100 + index * 200, 200, 100, 100] as [number, number, number, number] }))] };
