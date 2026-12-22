@@ -14,7 +14,7 @@ import { checkPdfNativeText } from "./pdfNativeText";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { checkPdfTranscriptText, closestPrintedLine, pdfChangedDigits, pdfMissingBlankLines, pdfMissingPrintedLines, pdfMissingWords, restorePrintedCharacters } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
-import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, crowdedFigureIssue, duplicatePdfFigureBounds, FigureFindingsError, figureIssueParts, groupAdjacentPdfFigures, ownPictureKey, passedFigureKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError, withoutCombinedChoices, withoutRepeatedPictures } from "./pdfFigureFidelity";
+import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, crowdedFigureIssue, duplicatePdfFigureBounds, FigureFindingsError, figureIssueParts, groupAdjacentPdfFigures, ownPictureKey, passedFigureKey, readCropKey, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue, trimOptionLetters, UncheckedFiguresError, withoutCombinedChoices, withoutRepeatedPictures } from "./pdfFigureFidelity";
 import { runConversionWork } from "./conversionWork";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
 import { checkPdfTranscriptTables } from "./pdfTableFidelity";
@@ -337,7 +337,7 @@ export async function preparePdfReferences(options: {
             // A new reading has new figures under the same ids: what was settled for the last reading's crops by id alone
             // (an edge already moved once, a side already trimmed, a crop kept for the teacher) does not carry over.
             // Checks keyed by pixels still do.
-            for (const key of figureAudits) if (/^(?:edges|trim|settled|own|thought|passed):/.test(key)) figureAudits.delete(key);
+            for (const key of figureAudits) if (/^(?:edges|trim|settled|own|read|thought|passed):/.test(key)) figureAudits.delete(key);
             // Any reading may leave a formula's delimiters out ("2y^{|m-2|}" in running text); the checks see it as a formula.
             recognized = { ...recognized, markdown: delimitBareFormulas(recognized.markdown) };
             const tabled = await checkPdfTranscriptTables(credentials, recognized, figureSource, signal, observe);
@@ -371,6 +371,13 @@ export async function preparePdfReferences(options: {
               figureAudits.add(settledFigureKey(figureSource.id, id)).add(ownPictureKey(figureSource.id, id));
             const own = (id: string) => figureAudits.has(ownPictureKey(figureSource.id, id));
             let transcript = await checkPdfTranscriptFigures(credentials, whole, figureSource, signal, observe);
+            const place = ({ crop, assetId }: ImportTranscript["figures"][number]) => JSON.stringify([crop, assetId]);
+            /** The figures that are still where they were. */
+            const unmoved = (before: ImportTranscript, after: ImportTranscript) => {
+              const places = new Map(before.figures.map(figure => [figure.id, place(figure)]));
+              return after.figures.filter(figure => places.get(figure.id) === place(figure)).map(({ id }) => id);
+            };
+            for (const id of unmoved(whole, transcript)) figureAudits.add(readCropKey(figureSource.id, id));
             transcript = usePdfDrawings(groupAdjacentPdfFigures(transcript, figureSource), figureSource);
             pageFigures = Math.max(pageFigures, transcript.figures.length);
             let figureIssue = "";
@@ -416,7 +423,10 @@ export async function preparePdfReferences(options: {
                   for (const id of ids) repairs.set(id, (repairs.get(id) ?? 0) + 1);
                   // Each round says which figures and how many times, so a long repair is seen to be moving.
                   emit(`正在修${figureNames(ids)}（第 ${Math.max(1, ...ids.map(id => repairs.get(id)!))} 次）`);
-                  transcript = usePdfDrawings(await repairPdfTranscriptFigures(credentials, transcript, figureSource, figureIssue, signal, observe, figureAudits), figureSource, true);
+                  const repaired = await repairPdfTranscriptFigures(credentials, transcript, figureSource, figureIssue, signal, observe, figureAudits);
+                  const same = new Set(unmoved(transcript, repaired));
+                  for (const { id } of repaired.figures) if (!same.has(id)) figureAudits.delete(readCropKey(figureSource.id, id));
+                  transcript = usePdfDrawings(repaired, figureSource, true);
                   repairing = false;
                 }
                 transcript = groupAdjacentPdfFigures(trimOptionLetters(completePdfFigureStrokes(transcript, figureSource), figureSource), figureSource);

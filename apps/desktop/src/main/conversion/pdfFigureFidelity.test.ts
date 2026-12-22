@@ -8,7 +8,7 @@ vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof impo
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";
 import { runImportAgent } from "./model";
 import { auditImportContent } from "./audit";
-import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, FigureFindingsError, ownPictureKey, settledFigureKey, withoutCombinedChoices, withoutRepeatedPictures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
+import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, FigureFindingsError, ownPictureKey, passedFigureKey, readCropKey, settledFigureKey, withoutCombinedChoices, withoutRepeatedPictures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
 
 const unit: ImportUnit = { id: "page_2", label: "第2页", page: 2, blocks: [], images: [] };
 const original: ImportTranscript = { markdown: "18. 如图，求三角形的面积。\n条件为 $a=3$。\n19. 如图1，求抛物线的顶点。", figures: [], uncertainties: [], warnings: [] };
@@ -86,6 +86,25 @@ describe("PDF figure completeness", () => {
     expect(error).toBeInstanceOf(FigureFindingsError);
     expect(error).toMatchObject({ message: "题图归属不符：原稿该图属于题干或解析，当前却归入 A 选项。（figure_2）", crops: "实际题图核对：figure_2: 右边框缺失；figure_3: 图例被截断" });
     expect(error.transcript.markdown).not.toContain("图1");
+  });
+  it("asks nothing about a crop as the OCR read it that has nothing cut, beside it or of the page's words in it", async () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const source: ImportTranscript = { ...original, markdown: "5. 如图。\n[[figure_1]]", wordBoxes: [[100, 50, 300, 15]], figures: [{ id: "figure_1", crop: [100, 100, 200, 100], alt: "题图" }] };
+    const read = readCropKey(unit.id, "figure_1"), asked = async (transcript: ImportTranscript, ...keys: string[]) => {
+      const audited = new Set(keys);
+      vi.mocked(auditImportContent).mockClear().mockResolvedValue([]);
+      await assertPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, transcript, page, new AbortController().signal, undefined, audited);
+      expect(audited.has(passedFigureKey(unit.id, "figure_1"))).toBe(true);
+      return vi.mocked(auditImportContent).mock.calls.at(-1)?.[2].ids ?? [];
+    };
+    expect(await asked(source, read)).toEqual([]);
+    // Drawn or moved by a model, or on a page no OCR has read.
+    expect(await asked(source)).toEqual(["figure_1"]);
+    expect(await asked({ ...source, wordBoxes: undefined }, read)).toEqual(["figure_1"]);
+    // A caption is small beside its figure, but is a line of its own on the page as well.
+    expect(await asked({ ...source, wordBoxes: [[180, 185, 40, 12]] }, read)).toEqual(["figure_1"]);
+    // Which choice it is has only been read from its line.
+    expect(await asked({ ...source, figures: [{ ...source.figures[0], optionLabel: "A" }] }, read)).toEqual(["figure_1"]);
   });
   it("lets a quick look pass a repaired crop, but not where only thinking it over had found the drawing cut", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };

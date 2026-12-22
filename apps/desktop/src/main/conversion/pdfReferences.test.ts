@@ -959,6 +959,19 @@ describe("PDF content references", () => {
     expect(result.input.units[0].figureDoubts).toBeUndefined();
   });
 
+  it("remembers which crops are as they were read, until a repair moves them", async () => {
+    const figures = [1, 2].map(index => ({ id: `figure_${index}`, crop: [100, index * 300, 200, 200] as [number, number, number, number], alt: "题图" })), read: string[][] = [];
+    vi.mocked(runImportAgent).mockResolvedValue(JSON.stringify({ ...transcript("2. 如图 [[figure_1]]\n3. 如图 [[figure_2]]"), figures }));
+    vi.mocked(assertPdfTranscriptFigures).mockImplementation(async (_credentials, transcript, _unit, _signal, _observe, audited) => {
+      read.push([...audited!].filter(key => key.startsWith("read:")));
+      if (read.length === 1) throw new Error("实际题图核对：figure_2: 右边框缺失");
+      return transcript;
+    });
+    vi.mocked(repairPdfTranscriptFigures).mockImplementation(async (_credentials, transcript) => ({ ...transcript, figures: transcript.figures.map(figure => figure.id === "figure_2" ? { ...figure, crop: [100, 600, 260, 200] } : figure) }));
+    expect((await prepare([unit(1)]))!.failure).toBe("");
+    expect(read).toEqual([["read:page_1:figure_1", "read:page_1:figure_2"], ["read:page_1:figure_1"]]);
+  });
+
   it("tries once to tell figures given one crop apart, and again only when that helped or did not come through", async () => {
     const crowd = (ids: number[]) => new Error(`实际题图核对：${ids.map(id => `figure_${id}: 裁框与 另外几张图几乎重合，但它在正文中有自己的位置，不是重复引用：按这个标记在原稿中实际所指的图重新裁取，不要合并`).join("；")}`);
     const figures = [1, 2, 3, 4, 5].map(index => ({ id: `figure_${index}`, crop: [100, 100, 200, 200] as [number, number, number, number], alt: "算式" }));
