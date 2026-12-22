@@ -200,7 +200,7 @@ describe("tagging converted questions", () => {
     runImportAgent.mockImplementation(async (_credentials, input) => {
       active++; maximum = Math.max(maximum, active);
       const batch = JSON.parse(input).questions;
-      await new Promise(resolve => setTimeout(resolve, batch[0].id === "q0" ? 15 : 1));
+      await new Promise(resolve => setTimeout(resolve, batch[0].id === "q1" ? 15 : 1));
       active--;
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
     });
@@ -218,7 +218,7 @@ describe("tagging converted questions", () => {
       active++; maximum = Math.max(maximum, active);
       const batch = JSON.parse(input).questions;
       // The first batch is slow: the others do not wait for it.
-      await new Promise(resolve => setTimeout(resolve, batch[0].id === "q0" ? 40 : 1));
+      await new Promise(resolve => setTimeout(resolve, batch[0].id === "q1" ? 40 : 1));
       active--;
       return JSON.stringify({ tags: Object.fromEntries(batch.map((q: any) => [q.id, ["平方根"]])) });
     });
@@ -270,7 +270,7 @@ describe("tagging converted questions", () => {
     runImportAgent.mockImplementation(async (used, input) => {
       const batch = JSON.parse(input).questions;
       // The second batch stalls the first time it is asked. Nothing has come back yet to say how long a request takes.
-      if (batch[0].id === "q21" && !stalled++) {
+      if (batch[0].id === "q22" && !stalled++) {
         late.push(used.isLate(600_000));
         await new Promise(resolve => setTimeout(resolve, 40));
         // The others took some milliseconds: late only after half a minute.
@@ -297,7 +297,7 @@ describe("tagging converted questions", () => {
       runImportAgent.mockImplementation(async (used, input) => {
         const batch = JSON.parse(input).questions;
         // The first six are asked together, and each takes 40 seconds.
-        if (batch[0].id === "q240") late.push(used.isLate(190_000), used.isLate(210_000));
+        if (batch[0].id === "q241") late.push(used.isLate(190_000), used.isLate(210_000));
         else {
           if (++begun === 6) { clock = 40_000; allBegun(); }
           await together;
@@ -330,6 +330,27 @@ describe("tagging converted questions", () => {
     expect(asked.flat().sort()).toEqual(["求 8 的立方根", "求 9 的平方根"]);
     expect(result).toMatchObject({ tagged: 7, rated: 7, early: 5 });
     expect((final.content.content as any[]).slice(1).map(node => node.attrs.tags)).toEqual([...Array(5).fill(["平方根"]), ["立方根"], ["平方根"]]);
+  });
+
+  it("names questions to the model briefly, and gives each its own answers back", async () => {
+    memoryStore({ groups: [], tags: [] });
+    const nodeId = (i: number) => `node_0b9d3c52-6c1e-4f0a-9a53-${String(i).padStart(12, "0")}`;
+    const document = paper("九年级数学练习", Array.from({ length: 12 }, (_, i) => question(nodeId(i), i % 2 ? "求立方根" : "求平方根")));
+    const asked: string[] = [];
+    runImportAgent.mockImplementation(async (_credentials, input) => {
+      expect(input).not.toContain("node_");
+      const batch = JSON.parse(input).questions;
+      asked.push(...batch.map((q: any) => q.id));
+      const each = (value: (q: any) => unknown) => Object.fromEntries(batch.map((q: any) => [q.id, value(q)]));
+      // A printed number, or another batch's question, is nobody's.
+      return JSON.stringify({ types: { ...each(() => "计算题"), 1: "作图题" }, difficulty: { ...each(q => q.text.includes("立方") ? "hard" : "easy"), 2: "medium" },
+        tags: { ...each(q => [q.text.includes("立方") ? "立方根" : "平方根"]), [batch[0].id === "q1" ? "q12" : "q1"]: ["一次函数"] } });
+    });
+    const result = await tagConvertedQuestions("/w", document, "练习.doc", credentials, new AbortController().signal);
+    expect(asked.sort()).toEqual(Array.from({ length: 12 }, (_, i) => `q${i + 1}`).sort());
+    expect(result).toMatchObject({ tagged: 12, rated: 12 });
+    expect((document.content.content as any[]).map(node => [node.attrs.tags, node.attrs.difficulty]))
+      .toEqual(Array.from({ length: 12 }, (_, i) => i % 2 ? [["立方根"], "hard"] : [["平方根"], "easy"]));
   });
 
   it("asks a batch once more when its reply cannot be read", async () => {

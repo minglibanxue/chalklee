@@ -341,20 +341,26 @@ async function askInBatches(document: ChalkLeeDocument, context: TaggingContext,
     const usual = [...replied].sort((a, b) => a - b)[replied.length >> 1];
     return usual !== undefined && elapsedMs > Math.max(STUCK_MS, STUCK_TIMES * usual);
   };
+  // A reply names each question up to three times, and node IDs took seven tenths of it. Short ones, not repeated
+  // between batches and unlike the printed numbers, so one written wrongly is dropped rather than another question's.
+  const shortIds = new Map(entries.map((entry, index) => [entry, `q${index + 1}`]));
   // Independent questions share one vocabulary. Read concurrently, then
   // merge in document order; no document or tag-tree writes happen midway.
   const ask = async (batch: typeof entries) => {
     const started = Date.now();
+    const named = new Map(batch.map(entry => [shortIds.get(entry)!, entry.questionId]));
     const raw = await runImportAgent({ ...credentials, isLate }, JSON.stringify({
-      paper: document.metadata.title, ...(course ? { course: course.id } : {}), questionTypes, ...vocabulary, questions: batch.map(entry => questionDigest(entry, told))
+      paper: document.metadata.title, ...(course ? { course: course.id } : {}), questionTypes, ...vocabulary, questions: batch.map(entry => ({ ...questionDigest(entry, told), id: shortIds.get(entry) }))
     }), [], signal, prompt, call => calls.push(call), "tagging", "json");
     replied.push(Date.now() - started);
-    return parseTaggingReply(raw, new Set(batch.map(entry => entry.questionId)), clean, choose);
+    const reply = parseTaggingReply(raw, new Set(named.keys()), clean, choose);
+    const byNode = <T>(found: Map<string, T>) => new Map([...found].map(([id, value]) => [named.get(id)!, value]));
+    return { ...reply, tags: byNode(reply.tags), types: byNode(reply.types), difficulty: byNode(reply.difficulty) };
   };
-  // A reply takes as long as the tags it writes, about seven seconds a thousand tokens and a question a hundred, and
-  // the conversion waits for the longest: a paper is shared among the requests sent at once, in batches of five or
-  // more, below which a request is mostly its own overhead. DeepSeek does not limit requests at once; other services
-  // take six, where a paper's pages are read ten at a time.
+  // A reply takes as long as the tags it writes, about seven seconds a thousand tokens, and the conversion waits for
+  // the longest: a paper is shared among the requests sent at once, in batches of five or more, below which a request
+  // is mostly its own overhead. DeepSeek does not limit requests at once; other services take six, where a paper's
+  // pages are read ten at a time.
   const atOnce = credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl) ? 8 : 6;
   const size = Math.min(BATCH, Math.max(MIN_BATCH, Math.ceil(entries.length / atOnce)));
   const batches: (typeof entries)[] = [];
