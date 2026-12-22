@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { createPortal } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin } from "./mathHoldSpace";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters } from "./mathFieldTyping";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
@@ -400,6 +400,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   function write(entry: MathToolEntry) {
     const visual = lastSurface.current !== "source";
     if (entry.over && visual) { writeOverLetters(field, entry.over); change(readDraft()); return; }
+    if (entry.script && visual && writeScript(field, entry.script)) { change(readDraft()); return; }
     insert(entry.latex);
     // A mark raised after a letter, as the degree sign, leaves the caret back on the line to go on writing.
     if (visual && entry.latex.startsWith("^") && !entry.latex.includes("#")) { leaveRaisedMark(field); change(readDraft()); }

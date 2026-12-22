@@ -1,4 +1,4 @@
-import type { MathOverMark } from "./mathFieldTyping";
+import type { MathOverMark, MathScript } from "./mathFieldTyping";
 
 /**
  * What the formula tools write: structures to fill in, symbols, function names and kept formulas. `latex` is written
@@ -10,6 +10,8 @@ export interface MathToolEntry {
   latex: string;
   preview?: string;
   over?: MathOverMark;
+  /** A power or an index, written on what is just before the caret as typing ^ or _ does. */
+  script?: MathScript;
   /** Typed as it is, on the keyboard. */
   typed?: string;
 }
@@ -30,9 +32,9 @@ export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathToolGroup[] = [
   { id: "basic", label: "常用", look: "structure", entries: [
     { label: "分数", latex: "\\frac{#0}{#?}", preview: "\\frac{a}{b}" },
     { label: "根号", latex: "\\sqrt{#0}", preview: "\\sqrt{x}" },
-    { label: "上标", latex: "#0^{#?}", preview: "x^{2}" },
-    { label: "下标", latex: "#0_{#?}", preview: "x_{1}" },
-    { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}" },
+    { label: "上标", latex: "#0^{#?}", preview: "x^{2}", script: "superscript" },
+    { label: "下标", latex: "#0_{#?}", preview: "x_{1}", script: "subscript" },
+    { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}", script: "both" },
     { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
     { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
     { label: "弧", latex: "\\overset{\\frown}{#0}", preview: "\\overset{\\frown}{AB}", over: "arc" },

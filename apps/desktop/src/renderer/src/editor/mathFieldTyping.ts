@@ -207,6 +207,27 @@ export function showCaretInEmptyBox(field: MathfieldElement): () => void {
   };
 }
 
+/** A power, an index or both. */
+export type MathScript = "superscript" | "subscript" | "both";
+/** What a power or an index is written on when it is written after it: not an operator, a comma, an opening bracket, a word or nothing. */
+const SCRIPT_BASES = new Set(["mord", "mclose", "leftright", "surd", "genfrac", "accent", "overunder", "operator", "mop", "subsup", "box", "placeholder"]);
+
+/**
+ * Writes a power or an index on what is just before the caret, as typing ^ or _ does: x then a power is x², not x and
+ * an empty base. Returns false where there is nothing to write it on, or a selection, for the empty base or the
+ * selection to take it.
+ */
+export function writeScript(field: MathfieldElement, script: MathScript): boolean {
+  const model = typingModel(field);
+  if (!model?.selectionIsCollapsed || field.mode !== "math") return false;
+  const base = model.at(model.position);
+  if (!SCRIPT_BASES.has(base.type) || base.mode === "text") return false;
+  if (script !== "both") { field.executeCommand(script === "superscript" ? "moveToSuperscript" : "moveToSubscript"); return true; }
+  if (base.branch("superscript") || base.branch("subscript")) return false;
+  field.insert("_{#?}^{#?}", { format: "latex", selectionMode: "placeholder", focus: true, feedback: false });
+  return true;
+}
+
 /** A mark written over letters: a vector, an arc or a bar. */
 export type MathOverMark = "vector" | "arc" | "bar";
 const OVER_MARKS: Record<MathOverMark, (letters: number) => string> = {
