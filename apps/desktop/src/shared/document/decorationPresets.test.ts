@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeWithDecorationPreset } from "./decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetMirrored, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeWithDecorationPreset } from "./decorationPresets";
 import { chalkLeeWithPageDecoration } from "./pagePictures";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookPalette } from "./palettes";
 import { chalkLeePaperMarksRedrawn } from "./paperMarks";
@@ -23,6 +23,17 @@ describe("built-in decorations", () => {
     expect(both.map(chalkLeeDecorationPresetOf)).toEqual(["corners", "waves"]);
     const full = Array.from({ length: CHALKLEE_PAGE_DECORATION_LIMIT }, (): ChalkLeePageDecoration => ({ place: "left", svg: "<svg/>" }));
     expect(chalkLeeWithDecorationPreset(full, page, "waves", sky)).toEqual(full);
+  });
+
+  it("faces the other way on a book's even pages, what was drawn by hand staying as written", () => {
+    const [drawn] = chalkLeeWithDecorationPreset([], page, "side", sky);
+    const mirrored = chalkLeeDecorationPresetMirrored(drawn);
+    const { width } = chalkLeePageSize(page);
+    expect(mirrored.svg).toContain(`<g transform="matrix(-1 0 0 1 ${Math.round(width * 10) / 10} 0)">`);
+    expect(chalkLeeDecorationPresetOf(mirrored)).toBe("side");
+    expect(chalkLeePageDecorationIssues([mirrored])).toEqual([]);
+    const own: ChalkLeePageDecoration = { place: "page", svg: '<svg viewBox="0 0 100 100"><text x="10" y="20">第一章</text></svg>' };
+    expect(chalkLeeDecorationPresetMirrored(own)).toBe(own);
   });
 
   it("keeps a depth and the pages it shows on, changed like a picture's, through a new paper", () => {

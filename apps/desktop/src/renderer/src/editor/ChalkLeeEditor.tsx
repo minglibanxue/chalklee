@@ -5093,6 +5093,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         <InspectorSubpage page="document" title={CHALKLEE_PAPER_ELEMENT_NAMES[subjectPaperElement]} paperElement
           action={paperElements.none?.some(item => item === subjectPaperElement) ? <ChalkLeeNoneInDocument /> : undefined} onBack={() => setPaperElementPageClosed(true)}>
           <ChalkLeePaperElementProperties key={subjectPaperElement} editor={editor} layout={layout} element={subjectPaperElement} onPreview={setPaperStylePreview}
+            differentOddEven={Boolean(pageAppearance.differentOddEven)} onDifferentOddEven={apart => changePage({ differentOddEven: apart || undefined })}
             picture={paperPicture} onPicture={setPaperPicture}
             on={paperElementOn(subjectPaperElement)} onSwitch={subjectPaperElement === "decoration" ? undefined : on => changePaperElements(
               subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? {} : null }
@@ -5768,7 +5769,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-heading-apart={headingsApart}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place === "left" || decoration.place === "right") ? "true" : undefined}
-              data-mirror-margins={layoutDocument.appearance.page.mirrorMargins && layoutDocument.appearance.page.marginsPt.left !== layoutDocument.appearance.page.marginsPt.right ? "true" : undefined}
+              data-mirror-margins={layoutDocument.appearance.page.differentOddEven && layoutDocument.appearance.page.marginsPt.left !== layoutDocument.appearance.page.marginsPt.right ? "true" : undefined}
               data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}
               data-pristine={editor && chalkLeePristineBodySelectionPosition(editor.state.doc) !== null ? "true" : undefined}
               data-assistant={assistantBinding ? "true" : undefined}

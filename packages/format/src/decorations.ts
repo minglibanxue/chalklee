@@ -18,19 +18,19 @@ export function chalkLeePageSize(page: Pick<ChalkLeePageAppearance, "size" | "or
 }
 
 /**
- * A body page's margins, the page counted from 1: with `mirrorMargins` an even page has its left and right exchanged,
- * the spine being on its right.
+ * A body page's margins, the page counted from 1: with `differentOddEven` an even page has its left and right
+ * exchanged, the spine being on its right.
  */
-export function chalkLeePageMargins(page: Pick<ChalkLeePageAppearance, "marginsPt" | "mirrorMargins">, pageNumber = 1): ChalkLeeSpacing {
+export function chalkLeePageMargins(page: Pick<ChalkLeePageAppearance, "marginsPt" | "differentOddEven">, pageNumber = 1): ChalkLeeSpacing {
   const m = page.marginsPt;
-  return page.mirrorMargins && pageNumber % 2 === 0 ? { ...m, left: m.right, right: m.left } : m;
+  return page.differentOddEven && pageNumber % 2 === 0 ? { ...m, left: m.right, right: m.left } : m;
 }
 
 /**
- * How far a body page's sheet stands to the right of where it would without `mirrorMargins`, in points: the body text
- * keeps its place, the sheet moves round it.
+ * How far a body page's sheet stands to the right of where it would with its margins as written, in points: the body
+ * text keeps its place, the sheet moves round it.
  */
-export function chalkLeePageShiftPt(page: Pick<ChalkLeePageAppearance, "marginsPt" | "mirrorMargins">, pageNumber: number) {
+export function chalkLeePageShiftPt(page: Pick<ChalkLeePageAppearance, "marginsPt" | "differentOddEven">, pageNumber: number) {
   return chalkLeePageMargins(page, pageNumber) === page.marginsPt ? 0 : page.marginsPt.left - page.marginsPt.right;
 }
 

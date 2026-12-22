@@ -28,8 +28,8 @@ export function createChalkLeePrintRoot(paper: HTMLElement, page: ChalkLeePageAp
   const bodyPages = front ? Math.max(1, paper.querySelectorAll(".chalklee-paper-sheet").length - front) : undefined;
   // A heading stays with what follows it, as the editor's own pagination keeps it.
   printStyle.textContent = `@page { size: ${size.width}pt ${size.height}pt; margin: ${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt;${content ? chalkLeeRunningPageCss(content, bodyPages) : ""} }
-${content && chalkLeeHeaderFooter(content.appearance).differentOddEven ? `@page :left {${chalkLeeRunningPageCss(content, bodyPages, 2)} }` : ""}
-${page.mirrorMargins ? `@page :left { margin-left: ${margins.right}pt; margin-right: ${margins.left}pt; }` : ""}
+${content && page.differentOddEven ? `@page :left {${chalkLeeRunningPageCss(content, bodyPages, 2)} }` : ""}
+${page.differentOddEven && margins.left !== margins.right ? `@page :left { margin-left: ${margins.right}pt; margin-right: ${margins.left}pt; }` : ""}
 ${content ? chalkLeeRunningFirstPageCss(content) : ""}
 ${front ? chalkLeeFrontPageCss() : ""}
 ${content ? chalkLeePageDecorationCss(content, front) : ""}
@@ -351,10 +351,11 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
     chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] });
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
-  const overriding = page % 2 === 0 && Boolean(headerFooter.differentOddEven);
+  const differentOddEven = document.appearance.page.differentOddEven;
+  const overriding = page % 2 === 0 && Boolean(differentOddEven);
   const cleared = (edge: string, slot: string) => ` @${edge}-${slot} { content: none; border: 0; }`;
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {
-    const line = chalkLeeRunningLineFor(headerFooter, place, page);
+    const line = chalkLeeRunningLineFor(headerFooter, place, page, differentOddEven);
     if (!chalkLeeRunningLineVisible(line)) {
       if (overriding) rules.push(...CHALKLEE_RUNNING_SLOTS.map(slot => cleared(edge, slot)));
       continue;

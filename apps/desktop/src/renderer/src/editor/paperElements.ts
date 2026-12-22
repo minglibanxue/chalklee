@@ -276,24 +276,6 @@ export function chalkLeeRunningFirstPageTransaction(state: EditorState, hidden: 
   return state.tr.setDocAttribute("runtimeLayout", next);
 }
 
-/**
- * One undoable step that sets a book's even pages apart. They start as the odd pages mirrored, and keep the text given
- * to them until they are no longer apart.
- */
-export function chalkLeeRunningOddEvenTransaction(state: EditorState, apart: boolean) {
-  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  if (!layout) return null;
-  const headerFooter: ChalkLeeHeaderFooter = { ...chalkLeeHeaderFooter({ headerFooter: layout.headerFooter }) };
-  if (Boolean(headerFooter.differentOddEven) === apart) return null;
-  if (apart) headerFooter.differentOddEven = true;
-  else {
-    delete headerFooter.differentOddEven;
-    delete headerFooter.evenHeader;
-    delete headerFooter.evenFooter;
-  }
-  return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter });
-}
-
 /** One undoable step that draws a header's or footer's page number plainly or in a badge, keeping its look otherwise. */
 export function chalkLeePageNumberTransaction(state: EditorState, place: "header" | "footer", pageNumber: ChalkLeePageNumberStyle | null) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;

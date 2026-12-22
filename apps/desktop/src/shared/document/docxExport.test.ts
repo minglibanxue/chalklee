@@ -530,7 +530,7 @@ describe("editable Word export", () => {
 
   it("keeps a book's mirrored margins, the spine's side as Word's inside margin", async () => {
     const document = createEmptyChalkLeeDocument("一轮复习");
-    document.appearance.page = { ...document.appearance.page, mirrorMargins: true, marginsPt: { ...document.appearance.page.marginsPt, left: 90, right: 54 } };
+    document.appearance.page = { ...document.appearance.page, differentOddEven: true, marginsPt: { ...document.appearance.page.marginsPt, left: 90, right: 54 } };
     const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
     const [body, settings] = await Promise.all(["document", "settings"].map(name => zip.file(`word/${name}.xml`)!.async("string")));
     expect(XMLValidator.validate(settings)).toBe(true);
@@ -540,7 +540,8 @@ describe("editable Word export", () => {
 
   it("gives a book's even pages their own header and names each page's chapter", async () => {
     const document = createEmptyChalkLeeDocument("一轮复习");
-    document.appearance.headerFooter = { header: { left: "{title}", right: "{chapter}" }, footer: { right: "{page}" }, differentOddEven: true, evenHeader: { left: "{section}" } };
+    document.appearance.page = { ...document.appearance.page, differentOddEven: true };
+    document.appearance.headerFooter = { header: { left: "{title}", right: "{chapter}" }, footer: { right: "{page}" }, evenHeader: { left: "{section}" } };
     document.content.content.push({ type: "heading", attrs: { id: "h1", level: 1 }, content: [{ type: "text", text: "第一章 集合" }] });
     const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
     const body = await zip.file("word/document.xml")!.async("string");

@@ -19,10 +19,13 @@ export function chalkLeeHeaderFooter(appearance: Pick<ChalkLeeAppearance, "heade
 /** What a page shows for the fields; a page outside any 大标题 or 标题 1 has them empty. */
 export type ChalkLeeRunningValues = { page: number; pages: number; title: string; chapter?: string; section?: string };
 
-/** Header or footer, the line a page shows: on an even page of a book set apart, the even text in the odd line's look. */
-export function chalkLeeRunningLineFor(headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", page: number): ChalkLeeRunningLine | undefined {
+/**
+ * Header or footer, the line a page shows: on an even page of a book whose odd and even pages differ (the page's
+ * `differentOddEven`), the even text in the odd line's look.
+ */
+export function chalkLeeRunningLineFor(headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", page: number, differentOddEven: boolean | undefined): ChalkLeeRunningLine | undefined {
   const line = headerFooter[place];
-  if (!headerFooter.differentOddEven || page % 2 === 1) return line;
+  if (!differentOddEven || page % 2 === 1) return line;
   const even = place === "header" ? headerFooter.evenHeader : headerFooter.evenFooter;
   const text: ChalkLeeRunningText = even ?? (line ? chalkLeeMirroredRunningText(line) : {});
   const shown: ChalkLeeRunningLine = { ...line };
@@ -115,11 +118,11 @@ export const CHALKLEE_RUNNING_RULE_PADDING_PT = 3;
 /**
  * Where the header or the footer of a body page stands on its sheet, in points from its top left: the box its words
  * and rules take, which a band drawn under it as a page decoration has to cover. Its words take 1.4 lines of their size.
- * The page, counted from 1, matters with `mirrorMargins`, whose even pages have their margins the other way round.
+ * The page, counted from 1, matters with `differentOddEven`, whose even pages have their margins the other way round.
  */
-export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt" | "mirrorMargins">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", pageNumber = 1) {
+export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt" | "differentOddEven">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", pageNumber = 1) {
   const sheet = chalkLeePageSize(page), margins = chalkLeePageMargins(page, pageNumber);
-  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, pageNumber));
+  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, pageNumber, page.differentOddEven));
   const rule = look.rule ? CHALKLEE_RUNNING_RULE_PADDING_PT + chalkLeeRunningRuleWidthPt(look.rule) : 0;
   const height = look.fontSizePt * 1.4 + rule * (look.rule?.bothSides ? 2 : 1);
   const top = place === "header" ? margins.top - chalkLeeRunningGapPt(margins.top) - height : sheet.height - margins.bottom + chalkLeeRunningGapPt(margins.bottom);

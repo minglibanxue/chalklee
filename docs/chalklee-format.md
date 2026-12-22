@@ -266,9 +266,14 @@ PDF 原稿的锚点除页码 `page` 外，还可以带 `box`，表示内容在�
 
 题目样式设 `breakBefore: "page"` 时，使用该样式的每道题在屏幕、打印、PDF 和 Word 中都另起一页；超过一页的题接到下一页，小题与所在题组保持在一起。给默认题目样式设 `breakBefore: "page"`，每页放一道题，增删题目或调整顺序后依然如此。
 
-## 奇偶页对称
+## 奇偶页不同
 
-`appearance.page.mirrorMargins` 可选，为 `true` 时文档按双面印刷、装订成书排版：`marginsPt.left` 是装订一侧（内侧）的页边距，`marginsPt.right` 是外侧的。单数页（书的右手页）照写的排，双数页（左手页）左右两边对调，正文宽度不变，所以换行和分页与不对称时相同。页码从正文第一页算起，封面和目录不算。左右页边的页面装饰在双数页按对调后的宽度画；导出 Word 时写成 Word 的对称页边距。
+`appearance.page.differentOddEven` 可选，为 `true` 时文档按双面印刷、装订成书排版，双数页（书的左手页）是单数页（右手页）左右对调后的样子：
+
+- 页边距：`marginsPt.left` 是装订一侧（内侧）的页边距，`marginsPt.right` 是外侧的，双数页两边对调。正文宽度不变，所以换行和分页与不对调时相同。左右页边的页面装饰在双数页按对调后的宽度画。
+- 页眉页脚：双数页显示单数页左右对调后的文字，页码始终在外侧；`headerFooter.evenHeader`、`evenFooter` 可以给双数页另写文字（见“页眉页脚”）。
+
+页码从正文第一页算起，封面和目录不算。导出 Word 时写成 Word 的“奇偶页不同”页眉页脚，左右页边距不同时还写成对称页边距。
 
 ## 分栏
 
@@ -424,7 +429,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 }
 ```
 
-每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）或 `square`（实心方块），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。`differentOddEven` 让双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
+每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）或 `square`（实心方块），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。纸张设为奇偶页不同（`appearance.page.differentOddEven`）时，双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
 
 没有 `headerFooter` 的文档在页脚居中显示 `第 {page} 页／共 {pages} 页`，`{}` 表示页眉页脚都不显示。编辑器、打印、PDF 和 Word 使用同一设置，打印时的页眉页脚由页边距区域生成。
 

@@ -9,6 +9,7 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
 import { chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction } from "./paperElements";
 import { chalkLeePagePictureBox, chalkLeePagePictureOf } from "../../../shared/document/pagePictures";
+import { chalkLeeDecorationPresetMirrored } from "../../../shared/document/decorationPresets";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
@@ -130,8 +131,8 @@ export function chalkLeeRunningSlotTransaction(state: EditorState, place: Place,
   if (!layout) return null;
   const current = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const value = chalkLeeRunningTextFromEditing(text.replace(/[\r\n\t\u2028\u2029]+/g, " ")).trim().slice(0, 200);
-  if (even && current.differentOddEven) {
-    const shown = runningTextOf(chalkLeeRunningLineFor(current, place, 2));
+  if (even && (state.doc.attrs.runtimePage as ChalkLeePageAppearance | null)?.differentOddEven) {
+    const shown = runningTextOf(chalkLeeRunningLineFor(current, place, 2, true));
     if ((shown[slot] ?? "") === value) return null;
     const next: ChalkLeeRunningText = { ...shown, [slot]: value };
     if (!value) delete next[slot];
@@ -183,8 +184,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const sheet = (place: Place, page: number) => {
     if (page < front) return null;
     const values = chalkLeeSheetRunningValues(page, front, pageCount, title, headings);
-    const line = chalkLeeRunningLineFor(headerFooter, place, values.page);
-    const even = Boolean(headerFooter.differentOddEven) && values.page % 2 === 0;
+    const line = chalkLeeRunningLineFor(headerFooter, place, values.page, paper.differentOddEven);
+    const even = Boolean(paper.differentOddEven) && values.page % 2 === 0;
     const visible = chalkLeeRunningLineVisible(line);
     const marginPt = place === "header" ? margins.top : margins.bottom;
     const top = pageTop(page) + (place === "header" ? 0 : pageHeightPx - marginPt * 4 / 3);
@@ -218,7 +219,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
                   editor.view.dispatch(closeHistory(editor.state.tr));
                 }} />
               : <span key={slot} className="chalklee-running-slot" data-slot={slot} data-editable={editable ? "true" : undefined}
-                  title={editable ? `点击修改${even ? "偶数页" : headerFooter.differentOddEven ? "奇数页" : ""}${name}` : undefined}
+                  title={editable ? `点击修改${even ? "偶数页" : paper.differentOddEven ? "奇数页" : ""}${name}` : undefined}
                   onMouseDown={event => { if (editable) event.preventDefault(); }}
                   onClick={() => { if (!editable) return; onSelect?.(place); setEditing({ place, slot, page }); }}>
                   {runningSlotContent(text, values, line?.style?.pageNumber, look.color)}
@@ -403,12 +404,15 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
     const end = range ? Math.min(pageCount, range.last + 1) : pageCount;
     for (let index = Math.max(front, range?.first ?? 0); index < end; index++) {
       for (const place of placeKey.split(",") as DecorationPlace[]) {
-        const shown = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
-        if (!shown.length) continue;
+        const chosen = decorations.filter(decoration => decoration.place === place && chalkLeePaperDecorationShows(decoration, index + 1, front));
+        if (!chosen.length) continue;
         const area = chalkLeePageDecorationArea(page, place, bodyPage(index, front)), shift = chalkLeeSheetShiftPx(page, index, front);
+        // A book's even page is the odd one the other way round: a side margin is the other side's width, and the
+        // built-in decorations face the other way. Its drawing is drawn again for it.
+        const even = Boolean(page.differentOddEven) && index >= front && bodyPage(index, front) % 2 === 0;
+        const shown = even ? chosen.map(chalkLeeDecorationPresetMirrored) : chosen;
         const own = shown.some(chalkLeePageDecorationVaries);
-        // A side margin of a mirrored page is the other side's width: its drawing is drawn again to fit it.
-        const key = `${place}:${shown.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : shift ? "~" : ""}`;
+        const key = `${place}:${chosen.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : shift || even ? "~" : ""}`;
         if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, chalkLeeSheetRunningValues(index, front, pageCount, title, headings)));
         const picture = pictures.get(key);
         if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area, x: area.x + shift * 3 / 4 });

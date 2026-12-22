@@ -817,10 +817,9 @@ export type ChalkLeeHeaderFooter = {
   /** The first page (e.g. a cover) shows neither. */
   differentFirstPage?: boolean;
   /**
-   * The even pages, a book's left-hand ones, have text of their own, in the odd pages' look. Without `evenHeader` or
-   * `evenFooter` they show the odd pages' mirrored, its left and right exchanged, so the page number stays outside.
+   * With the page's `differentOddEven`, the text of the even pages, a book's left-hand ones, in the odd pages' look.
+   * Without it they show the odd pages' text with its left and right exchanged, so the page number stays outside.
    */
-  differentOddEven?: boolean;
   evenHeader?: ChalkLeeRunningText;
   evenFooter?: ChalkLeeRunningText;
   fontFamilies?: string[];
@@ -880,10 +879,12 @@ export type ChalkLeePageAppearance = {
   columnRule?: ChalkLeeColumnRule;
   marginsPt: ChalkLeeSpacing;
   /**
-   * Printed on both sides and bound, as a book: `left` is the margin on the spine's side and `right` the outer one, so
-   * the even pages, the left-hand ones, have them the other way round. Body pages are counted from 1.
+   * 奇偶页不同: printed on both sides and bound, as a book, whose even pages, the left-hand ones, are the odd pages the
+   * other way round. `marginsPt.left` is the margin on the spine's side and `right` the outer one; the header and the
+   * footer have their left and right exchanged, so the page number stays outside, unless the header and footer's
+   * `evenHeader` or `evenFooter` give the even pages text of their own. Body pages are counted from 1.
    */
-  mirrorMargins?: boolean;
+  differentOddEven?: boolean;
   background: ChalkLeePaint;
   printBackground: boolean;
 };

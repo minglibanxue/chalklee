@@ -65,7 +65,7 @@ it("moves a book's left-hand sheets round the body text when the margins mirror"
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.querySelector("aside")!);
   const paper = createEmptyChalkLeeDocument("讲义");
-  const page = { ...paper.appearance.page, mirrorMargins: true, marginsPt: { ...paper.appearance.page.marginsPt, left: 90, right: 54 } };
+  const page = { ...paper.appearance.page, differentOddEven: true, marginsPt: { ...paper.appearance.page.marginsPt, left: 90, right: 54 } };
   const lefts = () => Array.from(document.querySelectorAll<HTMLElement>(".chalklee-paper-sheet"), sheet => sheet.style.left);
   try {
     // The spine's margin is on the right of an even page: the sheet stands 36 pt further right, so the text keeps its place.

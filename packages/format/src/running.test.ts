@@ -5,17 +5,16 @@ import { chalkLeeRunningHeadings, chalkLeeRunningLineBox, chalkLeeRunningLineFor
 describe("running headers and footers", () => {
   const headerFooter = {
     header: { left: "{title}", right: "{chapter}", rule: true, style: { color: "#0d74ce" } },
-    footer: { right: "{page}" },
-    differentOddEven: true
+    footer: { right: "{page}" }
   };
 
   it("mirrors the odd pages' text on even pages until they have their own", () => {
-    expect(chalkLeeRunningLineFor(headerFooter, "footer", 3)).toEqual({ right: "{page}" });
-    expect(chalkLeeRunningLineFor(headerFooter, "footer", 4)).toEqual({ left: "{page}" });
-    expect(chalkLeeRunningLineFor(headerFooter, "header", 2)).toEqual({ left: "{chapter}", right: "{title}", rule: true, style: { color: "#0d74ce" } });
+    expect(chalkLeeRunningLineFor(headerFooter, "footer", 3, true)).toEqual({ right: "{page}" });
+    expect(chalkLeeRunningLineFor(headerFooter, "footer", 4, true)).toEqual({ left: "{page}" });
+    expect(chalkLeeRunningLineFor(headerFooter, "header", 2, true)).toEqual({ left: "{chapter}", right: "{title}", rule: true, style: { color: "#0d74ce" } });
     const own = { ...headerFooter, evenHeader: { center: "高一数学" } };
-    expect(chalkLeeRunningLineFor(own, "header", 2)).toEqual({ center: "高一数学", rule: true, style: { color: "#0d74ce" } });
-    expect(chalkLeeRunningLineFor({ ...own, differentOddEven: false }, "header", 2)).toEqual(headerFooter.header);
+    expect(chalkLeeRunningLineFor(own, "header", 2, true)).toEqual({ center: "高一数学", rule: true, style: { color: "#0d74ce" } });
+    expect(chalkLeeRunningLineFor(own, "header", 2, false)).toEqual(headerFooter.header);
   });
 
   it("names the chapter and section each page is in", () => {
@@ -63,10 +62,10 @@ describe("where a header and a footer stand on the sheet", () => {
   });
 
   it("stands on a left-hand page with the spine's margin on its right when the margins mirror", () => {
-    const book = { ...page, mirrorMargins: true, marginsPt: { ...page.marginsPt, left: 80 } };
+    const book = { ...page, differentOddEven: true, marginsPt: { ...page.marginsPt, left: 80 } };
     const header = { header: { right: "{chapter}", style: { fontSizePt: 12 } } };
     expect(chalkLeeRunningLineBox(book, header, "header", 1)).toMatchObject({ leftPt: 80, rightPt: 539.3 });
     expect(chalkLeeRunningLineBox(book, header, "header", 2)).toMatchObject({ leftPt: 56, rightPt: 515.3 });
-    expect(chalkLeeRunningLineBox({ ...book, mirrorMargins: false }, header, "header", 2)).toMatchObject({ leftPt: 80, rightPt: 539.3 });
+    expect(chalkLeeRunningLineBox({ ...book, differentOddEven: false }, header, "header", 2)).toMatchObject({ leftPt: 80, rightPt: 539.3 });
   });
 });

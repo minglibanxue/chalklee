@@ -30,7 +30,7 @@ import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePi
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeCoverStyleTransaction, chalkLeePageNumberTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningOddEvenTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
+  chalkLeeCoverStyleTransaction, chalkLeePageNumberTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeSealDecorations, chalkLeeSealTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction,
   chalkLeeDecorationPresetDecorations, chalkLeeDecorationPresetTransaction, chalkLeeCitationStyleTransaction, chalkLeeDifficultyStyleTransaction, chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction,
   type ChalkLeePaperElement, type ChalkLeePaperStylePreview
 } from "./paperElements";
@@ -47,7 +47,7 @@ const TOC_LEVELS = [{ value: "1", label: "只列一级标题" }, { value: "2", l
  * The style of a cover, contents, header, footer or seal selected on the paper: described to ChalkLee AI or chosen
  * from the presets, which change its look and keep its words.
  */
-export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch, picture = null, onPicture }: {
+export function ChalkLeePaperElementProperties({ editor, layout, element, onPreview, on = true, onSwitch, picture = null, onPicture, differentOddEven = false, onDifferentOddEven }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
   element: ChalkLeePaperElement;
@@ -59,6 +59,9 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   on?: boolean;
   /** 排版 and a template: its switch, first on its page. */
   onSwitch?(on: boolean): void;
+  /** The page's 奇偶页不同, the paper settings' switch too: a header and footer is where it is looked for as well. */
+  differentOddEven?: boolean;
+  onDifferentOddEven?(on: boolean): void;
 }) {
   // Nothing stays previewed once this panel is gone.
   const previewRef = useRef(onPreview);
@@ -231,10 +234,10 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
                 <SettingsSwitch label="首页不显示页眉页脚" checked={Boolean(headerFooter.differentFirstPage)}
                   onChange={hidden => apply(chalkLeeRunningFirstPageTransaction(editor.state, hidden))} />
               </div> : null}
-              <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentOddEven ? "true" : undefined}>
+              {/* The page's own setting, the same as the paper's: margins, header, footer and decorations turn together. */}
+              <div className="chalklee-property-row chalklee-paper-element-row" data-on={differentOddEven ? "true" : undefined}>
                 <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>奇偶页不同</span>
-                <SettingsSwitch label="奇偶页页眉页脚不同" checked={Boolean(headerFooter.differentOddEven)}
-                  onChange={apart => apply(chalkLeeRunningOddEvenTransaction(editor.state, apart))} />
+                <SettingsSwitch label="奇偶页不同" checked={differentOddEven} disabled={!onDifferentOddEven} onChange={apart => onDifferentOddEven?.(apart)} />
               </div>
             </div>
           </section> : null}

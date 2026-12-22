@@ -82,16 +82,17 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
       {showCustomMargins ? <div ref={marginInputsRef} className="chalklee-margin-inputs">
         {/* A book's even pages have them the other way round: left and right are the spine's side and the outer one. */}
         {([['top', '上', '上'], ['bottom', '下', '下'], ['left', '左', '内侧'], ['right', '右', '外侧']] as const).map(([side, label, bound]) => {
-          const name = page.mirrorMargins ? bound : label;
+          const name = page.differentOddEven ? bound : label;
           return <PageMillimetreInput key={side} label={name.slice(0, 1)} ariaLabel={`${name}页边距（毫米）`} value={page.marginsPt[side]}
             max={mm((side === "top" || side === "bottom" ? height - page.marginsPt[side === "top" ? "bottom" : "top"] : width - page.marginsPt[side === "left" ? "right" : "left"]) - 36)}
             onChange={value => onChange?.({ marginsPt: { [side]: value } })} />;
         })}
       </div> : null}
-      {showCustomMargins || page.mirrorMargins ? <div className="chalklee-property-row">
-        <span>奇偶页对称</span>
-        <SettingsSwitch label="奇偶页页边距对称" checked={Boolean(page.mirrorMargins)} onChange={on => onChange?.({ mirrorMargins: on || undefined })} />
-      </div> : null}
+      {/* A book's even pages the other way round: its margins, header, footer and decorations, one setting. */}
+      <div className="chalklee-property-row">
+        <span>奇偶页不同</span>
+        <SettingsSwitch label="奇偶页不同" checked={Boolean(page.differentOddEven)} disabled={!onChange} onChange={on => onChange?.({ differentOddEven: on || undefined })} />
+      </div>
     </div>
   </fieldset>;
 }

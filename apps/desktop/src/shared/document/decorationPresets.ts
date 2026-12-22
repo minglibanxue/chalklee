@@ -213,6 +213,18 @@ export function chalkLeeDecorationPresetOf(decoration: ChalkLeePageDecoration): 
   return id && CHALKLEE_DECORATION_PRESETS.some(preset => preset.id === id) ? id : null;
 }
 
+/**
+ * A built-in decoration as an even page of a book whose odd and even pages differ draws it: left and right the other way
+ * round, as the facing page's. Having no words, it reads the same; anything else is drawn as written.
+ */
+export function chalkLeeDecorationPresetMirrored(decoration: ChalkLeePageDecoration): ChalkLeePageDecoration {
+  const tag = chalkLeeDecorationPresetOf(decoration) ? tagOf(decoration) : null;
+  const width = tag && /\sviewBox="0 0 ([\d.]+) [\d.]+"/.exec(tag)?.[1];
+  if (!tag || !width || !decoration.svg.trimEnd().endsWith("</svg>")) return decoration;
+  const at = decoration.svg.indexOf(tag) + tag.length, end = decoration.svg.lastIndexOf("</svg>");
+  return { ...decoration, svg: `${decoration.svg.slice(0, at)}<g transform="matrix(-1 0 0 1 ${width} 0)">${decoration.svg.slice(at, end)}</g></svg>` };
+}
+
 /** A built-in decoration drawn on the page in a palette's colours and at a depth, which it keeps to be drawn again so. */
 export function chalkLeeDecorationPresetDrawn(page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, opacity = 1): ChalkLeePageDecoration | null {
   const preset = CHALKLEE_DECORATION_PRESETS.find(item => item.id === id);
