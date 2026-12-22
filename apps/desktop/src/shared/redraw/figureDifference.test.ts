@@ -30,6 +30,16 @@ describe("lining up an original with its drawing", () => {
     expect(figureAlignment(picture(200, 100, lines), picture(200, 100, lines))).toBeNull();
   });
 
+  it("lays what is in both on each other when something at the edge is missing from one of them", () => {
+    // Without the line on the left, all else is larger in the same frame, and further to the left.
+    const shapes = [[80, 20, 2, 60], [80, 20, 100, 2], [178, 20, 2, 60], [80, 78, 100, 2], [120, 40, 30, 2]], scale = 1.4;
+    const original = picture(200, 100, [[10, 48, 60, 2], ...shapes]), drawing = picture(200, 100, shapes.map(([left, top, w, h]) => [(left - 60) * scale, (top - 14) * scale, w * scale, h * scale].map(Math.round)));
+    const found = figureAlignment(original, drawing)!;
+    expect(Math.abs(found.scaleX - scale)).toBeLessThan(0.03);
+    expect(Math.abs(found.x + found.scaleX * 0.4 - (80 - 60) * scale / 200)).toBeLessThan(0.015);
+    expect(Math.abs(found.y + found.scaleY * 0.2 - (20 - 14) * scale / 100)).toBeLessThan(0.02);
+  });
+
   it("leaves them as they are when one reaches much further or is empty", () => {
     const part = picture(200, 100, [[10, 10, 90, 2], [10, 88, 90, 2]]);
     expect([figureAlignment(picture(200, 100, FRAME), part), figureAlignment(part, picture(200, 100, FRAME)), figureAlignment(part, picture(200, 100, []))]).toEqual([null, null, null]);
