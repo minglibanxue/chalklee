@@ -200,7 +200,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const [wrapper] = useState(() => {
     const element: HTMLElement = document.createElement(block ? "div" : "span");
-    element.className = block ? "chalklee-block-math-editing" : "chalklee-inline-math-editing";
+    // Drawn out of sight first: the formula shows as it is until the field has drawn it (see `shown`).
+    element.className = `${block ? "chalklee-block-math-editing" : "chalklee-inline-math-editing"} is-drawing`;
     if (block) element.style.textAlign = block.align;
     element.contentEditable = "false";
     element.append(document.createElement("math-field"));
@@ -277,6 +278,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       bar.popover = "manual";
       bar.showPopover();
     }
+    // In place before it is first drawn.
+    place();
     const resize = new ResizeObserver(place);
     resize.observe(slot?.parentElement ?? wrapper);
     resize.observe(bar);
@@ -336,7 +339,11 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     field.addEventListener("input", input);
     field.addEventListener("undo-state-change", undoable);
     document.addEventListener("pointerdown", outside, true);
+    // The field draws the formula in the next frame, before this: it then takes the formula's place in one step.
     const frame = window.requestAnimationFrame(() => {
+      wrapper.classList.remove("is-drawing");
+      const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      if (now?.key === sessionKey) editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, { ...now, shown: true }));
       place();
       field.focus();
       const clicked = typeof caret === "object" ? field.getOffsetFromPoint(caret.x, caret.y) : -1;

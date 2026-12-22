@@ -15,6 +15,11 @@ export type ChalkLeeInlineMathEditing = {
   /** Text the new formula will replace, hidden while the field shows it as a formula. */
   replaced: { from: number; to: number } | null;
   element: HTMLElement;
+  /**
+   * The field has drawn the formula and takes its place. Until then it is laid out out of sight and what it is to
+   * replace stays, so that the two change places at once and nothing on the paper moves.
+   */
+  shown?: boolean;
 };
 
 const isFormula = (name: string) => name === "mathInline" || name === "blockMath";
@@ -60,6 +65,7 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
         const decorations = [Decoration.widget(editing.position, () => editing.element, {
           key: editing.key, side: -1, marks, ignoreSelection: true, stopEvent: () => true
         })];
+        if (!editing.shown) return DecorationSet.create(state.doc, decorations);
         if (node && isFormula(node.type.name)) decorations.push(Decoration.node(editing.position, editing.position + node.nodeSize, { class: "chalklee-math-being-edited" }));
         if (editing.replaced) decorations.push(Decoration.inline(editing.replaced.from, editing.replaced.to, { class: "chalklee-math-being-replaced" }));
         return DecorationSet.create(state.doc, decorations);
