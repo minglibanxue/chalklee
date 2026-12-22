@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { createPortal, flushSync } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin, chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathHoldSpace";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
@@ -368,6 +368,37 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     field.addEventListener("input", input);
     field.addEventListener("undo-state-change", undoable);
     document.addEventListener("pointerdown", outside, true);
+    // Opened by a drag on the formula: what is dragged over is selected once the field is drawn, the selection
+    // following the pointer until it is let go, as a drag in the field does.
+    const dragging = typeof caret === "object" && caret.from ? { from: caret.from, to: { x: caret.x, y: caret.y }, anchor: -1, drawn: false } : null;
+    const followDrag = () => {
+      if (!dragging?.drawn) return;
+      const { from, to } = dragging;
+      if (dragging.anchor < 0) dragging.anchor = field.getOffsetFromPoint(from.x, from.y, { bias: 0 });
+      const focus = field.getOffsetFromPoint(to.x, to.y, { bias: to.x < from.x ? -1 : to.x > from.x ? 1 : 0 });
+      if (dragging.anchor >= 0 && focus >= 0) selectChalkLeeMathRange(field, dragging.anchor, focus);
+    };
+    const stopDrag = () => {
+      window.removeEventListener("mousemove", drag, true);
+      window.removeEventListener("mouseup", drag, true);
+    };
+    const drag = (event: MouseEvent) => {
+      if (!dragging) return;
+      dragging.to = { x: event.clientX, y: event.clientY };
+      followDrag();
+      if (event.type !== "mouseup" && event.buttons & 1) return;
+      stopDrag();
+      // The paper's own selection, drawn on by the drag past the formula, is the formula again, as after a click.
+      const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      const { selection, doc } = editor.state;
+      if (now?.key === sessionKey && now.editing && !(selection instanceof NodeSelection && selection.from === now.position)) {
+        editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(doc, now.position)));
+      }
+    };
+    if (dragging) {
+      window.addEventListener("mousemove", drag, true);
+      window.addEventListener("mouseup", drag, true);
+    }
     // The field draws the formula in the next frame, before this: it then takes the formula's place in one step.
     const frame = window.requestAnimationFrame(() => {
       wrapper.classList.remove("is-drawing");
@@ -377,6 +408,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       field.focus();
       const clicked = typeof caret === "object" ? field.getOffsetFromPoint(caret.x, caret.y) : -1;
       field.position = caret === "start" ? 0 : clicked >= 0 ? clicked : field.lastOffset;
+      if (dragging) { dragging.drawn = true; followDrag(); }
       // Reached from the text by going on with it: what was typed there is written at its end.
       const typeAhead = (text: string) => { for (const char of text) field.executeCommand(["typedText", char, { simulateKeystroke: true }]); };
       onTypedAhead(typeAhead);
@@ -391,6 +423,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       readDraftRef.current = null;
       onTypedAhead(null);
       window.cancelAnimationFrame(frame);
+      stopDrag();
       resize.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);

@@ -1,6 +1,6 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { NodeView } from "@tiptap/pm/view";
-import { requestChalkLeeMathEdit } from "./mathEditing";
+import { requestChalkLeeMathEdit, type ChalkLeeMathCaret } from "./mathEditing";
 import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
 
@@ -27,11 +27,11 @@ export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererP
   if (!(editor as typeof editor & { contentComponent?: unknown }).contentComponent) {
     return { dom: document.createElement(node.type.name === "mathInline" ? "span" : "div") };
   }
-  return mathView(node, editor, () => {
+  return mathView(node, editor, caret => {
     const position = getPos();
     if (typeof position !== "number") return;
     editor.commands.setNodeSelection(position);
-    requestChalkLeeMathEdit(editor, { kind: "edit", position });
+    requestChalkLeeMathEdit(editor, { kind: "edit", position, ...(caret ? { caret } : {}) });
   }, () => {
     const position = getPos();
     if (typeof position === "number") editor.chain().focus().setNodeSelection(position).deleteSelection().run();
@@ -42,7 +42,7 @@ export function readOnlyMathView(node: NodeViewRendererProps["node"]): NodeView 
   return mathView(node);
 }
 
-function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: () => void, remove?: () => void): NodeView {
+function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRendererProps["editor"], edit?: (caret?: ChalkLeeMathCaret) => void, remove?: () => void): NodeView {
   const inline = node.type.name === "mathInline";
   const tag = inline ? "span" : "div";
   const dom = document.createElement(tag);
@@ -78,11 +78,28 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
   formula.setAttribute("aria-keyshortcuts", "Enter F2");
   formula.title = "点击编辑公式";
   // A plain click writes in the formula (inlineMathEditing.ts), selecting it on the way from the press: it shows no
-  // outline or buttons until the click is over and has not opened it.
+  // outline or buttons until the click is over and has not opened it. Dragged from the press, the formula opens at
+  // once with what is dragged over selected, as in the field. One selected before the press is dragged away instead.
   formula.addEventListener("mousedown", event => {
     if (!(event instanceof MouseEvent) || event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !editor?.isEditable) return;
+    const from = { x: event.clientX, y: event.clientY };
+    const selected = formula.classList.contains("selected");
     formula.classList.add("is-pressed");
-    window.addEventListener("mouseup", () => window.requestAnimationFrame(() => formula.classList.remove("is-pressed")), { once: true });
+    const press = new AbortController();
+    const over = () => {
+      press.abort();
+      window.requestAnimationFrame(() => formula.classList.remove("is-pressed"));
+    };
+    window.addEventListener("mouseup", over, { signal: press.signal });
+    window.addEventListener("dragstart", over, { signal: press.signal });
+    if (selected) return;
+    window.addEventListener("mousemove", move => {
+      if (!(move.buttons & 1)) { over(); return; }
+      // Further than the editor takes for a click.
+      if (Math.abs(move.clientX - from.x) <= 4 && Math.abs(move.clientY - from.y) <= 4) return;
+      over();
+      edit({ x: move.clientX, y: move.clientY, from });
+    }, { signal: press.signal });
   });
   formula.addEventListener("dblclick", event => {
     event.preventDefault();

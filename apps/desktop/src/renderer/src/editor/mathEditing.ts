@@ -10,8 +10,11 @@ export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draf
 export const CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT = "chalklee-flush-pending-editor-drafts";
 
 export interface ChalkLeePendingEditorDraftDetail { key: string; pending: boolean }
-/** Where the caret starts in a formula opened for editing: at one end, or where it was clicked. */
-export type ChalkLeeMathCaret = "start" | "end" | { x: number; y: number };
+/**
+ * Where the caret starts in a formula opened for editing: at one end, or where it was clicked. Pressed `from` a point
+ * and dragged, what is dragged over is selected, the selection following the pointer until it is let go.
+ */
+export type ChalkLeeMathCaret = "start" | "end" | { x: number; y: number; from?: { x: number; y: number } };
 /** A key that reached a formula from the text beside it, done once the formula is open: Backspace or Delete. */
 export type ChalkLeeMathOpeningKey = "Backspace" | "Delete";
 export type ChalkLeeMathEditRequest = { kind: "edit"; position: number; caret?: ChalkLeeMathCaret; key?: ChalkLeeMathOpeningKey }

@@ -20,11 +20,30 @@ function typingModel(field: MathfieldElement): MathTypingModel | null {
 const plain = (event: KeyboardEvent) => !event.metaKey && !event.ctrlKey && !event.altKey;
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn"]);
 
-/** Sets how letters and numbers are typed in a field: no letters turn into symbols unasked, and x^10 stays one exponent. */
+/**
+ * Sets how letters and numbers are typed in a field: no letters turn into symbols unasked, and x^10 stays one exponent.
+ * A box not written in yet is a plain square, as boxes are drawn on paper.
+ */
 export function configureChalkLeeMathTyping(field: MathfieldElement) {
   field.inlineShortcuts = CHALKLEE_MATH_INLINE_SHORTCUTS;
   field.smartSuperscript = false;
   field.mathModeSpace = "";
+  field.placeholderSymbol = "\u25A1";
+}
+
+/**
+ * Selects from `anchor` to `focus` as a drag in the field does: a fraction, a root or a script whose every part is
+ * passed over is taken whole.
+ */
+export function selectChalkLeeMathRange(field: MathfieldElement, anchor: number, focus: number) {
+  const model = (field as unknown as { _mathfield?: { model?: { extendSelectionTo?: (anchor: number, focus: number) => void; selection?: { ranges: [number, number][] } } } })._mathfield?.model;
+  let range: [number, number] = anchor <= focus ? [anchor, focus] : [focus, anchor];
+  if (model?.extendSelectionTo) {
+    model.extendSelectionTo(anchor, focus);
+    range = model.selection?.ranges[0] ?? range;
+  }
+  // Set through the field, which draws it.
+  field.selection = { ranges: [range], direction: focus < anchor ? "backward" : "forward" };
 }
 
 /**
@@ -209,7 +228,8 @@ let emptyBoxSheet: CSSStyleSheet | null | undefined;
 /**
  * Shows the caret in an empty box: the field selects the box it moves into, so that what is typed takes its place,
  * and draws no caret there. The box the caret is in is drawn in the caret's color, with the caret blinking in it, as
- * the caret blinks between letters. Returns the cleanup.
+ * the caret blinks between letters. Every caret in the field is the text's: a straight line a pixel wide. Returns
+ * the cleanup.
  */
 export function showCaretInEmptyBox(field: MathfieldElement): () => void {
   const root = field.shadowRoot;
@@ -217,10 +237,11 @@ export function showCaretInEmptyBox(field: MathfieldElement): () => void {
     if (emptyBoxSheet === undefined) {
       emptyBoxSheet = new CSSStyleSheet();
       emptyBoxSheet.replaceSync(`
+        :is(.ML__caret, .ML__text-caret, .ML__latex-caret)::after { --_caret-width: 1px; border-radius: 0; }
         :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id] { position: relative; color: var(--caret-color); opacity: 1; }
         :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id]::after {
           content: ""; position: absolute; left: 50%; top: 50%; height: .6em; transform: translate(-50%, -50%);
-          border-left: clamp(2px, .08em, 10px) solid var(--caret-color); border-radius: 1px;
+          border-left: 1px solid var(--caret-color);
           animation: ML__caret-blink 1.05s step-end forwards infinite;
         }
         :host(.chalklee-in-empty-box) .ML__selection { background: transparent !important; }`);

@@ -87,12 +87,14 @@
    and .12em above and below it outside its own line, as its shown box does: a line holding only that formula keeps
    its height. One on its own line has nothing around it; the margins take back the field's padding. */
 .chalklee-block-math-editing math-field { margin: 0 -2px; padding: 0 1px; }
+/* A plain box with square corners, its line at the edge of its tint. What is selected in it takes the color of
+   words selected on the paper. */
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing) math-field {
   color: inherit; background: rgb(var(--cm-theme-accent-rgb) / .06);
-  border: 0; border-radius: 3px; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 1px;
+  border: 0; border-radius: 0; outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 0;
   font-size: inherit;
   --caret-color: var(--cm-theme-accent-ink);
-  --selection-background-color: var(--cm-theme-selection-surface);
+  --selection-background-color: Highlight;
   --selection-color: currentColor;
   --contains-highlight-background-color: rgb(var(--cm-theme-accent-rgb) / .1);
   --placeholder-color: var(--cm-ui-subtle);
