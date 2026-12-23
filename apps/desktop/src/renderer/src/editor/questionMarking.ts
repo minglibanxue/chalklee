@@ -64,8 +64,11 @@ interface Reading {
   analysis: Piece[] | null;
 }
 
-/** `answer`: where the answer filled in the brackets before the number is, "(B) 1." */
-type Start = { value: number | null; label: string; length: number; answer?: { from: number; to: number } };
+/**
+ * `answer`: where the answer filled in the brackets before the number is, "(B) 1." `named`: a label that only opens a
+ * question, 例2 or 【练习19】; a solution can speak of 习题2 at the start of a line.
+ */
+type Start = { value: number | null; label: string; length: number; named?: boolean; answer?: { from: number; to: number } };
 
 /** The stop after a printed label, which its number is written without. */
 const LABEL_STOP = /[.．、:：\s]+$/u;
@@ -78,9 +81,9 @@ function questionStart(line: Line): Start | null {
   const named = importQuestionLabel(text), example = named && importPrintedExampleLabel(named.label);
   if (named) {
     const length = text.indexOf(named.label) + named.label.length;
-    if (example) return { value: null, label: importWrittenExampleLabel(example), length };
+    if (example) return { value: null, label: importWrittenExampleLabel(example), length, named: true };
     // 练习4 and 第6题 number the question whose words they open; on a line of their own they may be a title.
-    if (text.slice(length).trim()) return { value: null, label: named.label.replace(LABEL_STOP, ""), length };
+    if (text.slice(length).trim()) return { value: null, label: named.label.replace(LABEL_STOP, ""), length, named: /^[【[［〔]/u.test(named.label) };
   }
   const anchor = importQuestionAnchors(text).find(match => match.index === 0);
   if (!anchor || !/[.．、]/.test(anchor[0])) return null;
@@ -149,7 +152,7 @@ function questionStarts(lines: readonly Line[], from: number, before?: Before) {
     if (start.value !== null && !titled && (NUMBERED_STEP.test(rest) || (last !== null && start.value <= last))) return;
     // The next number of the paper, or a label (例2, 【变式▪18】), is a question even right after a solution; another
     // number there is a step of it.
-    if (solved && !titled && start.value !== null && !(last !== null && start.value === last + 1)) {
+    if (solved && !titled && !start.named && !(start.value !== null && last !== null && start.value === last + 1)) {
       const next = candidates[at + 1]?.index ?? lines.length;
       const own = lines.slice(index, next);
       if (!own.some(line => optionLine(line) || labelLine(line))) return;

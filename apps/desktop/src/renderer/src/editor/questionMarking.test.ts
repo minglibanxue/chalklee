@@ -191,6 +191,12 @@ describe("一段讲义里没认出的题", () => {
     expect(parts(next.doc.lastChild!)).toEqual({ stem: "下面讲一讲均值不等式的由来" });
   });
 
+  it("keeps an exercise a solution speaks of in the solution", () => {
+    const { state: next } = mark(select(state([p("s", "15．展示两道习题的解答过程"), p("n", "【解析】习题1中第二步出错；"), p("m", "习题2 中第三步应为 x=3；"), p("t", "例3 已知 a>0")]), "15．", "a>0"));
+    expect(kinds(next)).toEqual(["15", "例3"]);
+    expect(parts(next.doc.firstChild!).analysis).toBe("习题1中第二步出错；/习题2 中第三步应为 x=3；");
+  });
+
   it("does not take a point of the text for the question a line under it is in", () => {
     const { state: next } = mark(caret(state([p("k", "1．集合的概念"), p("t", "把研究对象统称为元素")]), "研究对象"));
     expect(kinds(next)).toEqual(["1．集合的概", "auto"]);

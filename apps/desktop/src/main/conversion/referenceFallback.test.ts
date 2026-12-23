@@ -242,6 +242,14 @@ describe("organizing what the agent left", () => {
     expect(importText(questions(document)[1])).toContain("第三步应为");
   });
 
+  it("starts a question at a label printed in brackets with a dot before its number, whatever is above it", () => {
+    const input = prepared(["1．已知 a=1，求 b。", "【答案】b=2", "解析：代入得 b=2。", "【变式▪17】（2022•江苏苏州高一校考）已知 abc=1，求证：a>0。", "【答案】证明见解析", "解析：因为 a>0", "三式相加得证。",
+      "【变式▪18】已知 a+b=1，求证：b>0。", "【答案】证明见解析", "解析：因为 a,b 都为正实数", "【练习▪19】（1）已知 a>0；", "（2）求证 b>0。", "【答案】（1）略；（2）略。", "解析：（1）略"]), base = template(input);
+    const filled = organizeRemainingReferences({ ...input, splitRules: compileMarkerRules(normalizeMarkerRules(undefined)) }, base, newAutonomousDraft());
+    const found = questions(compileUnfinishedReferenceDraft(input, base, filled.draft).document);
+    expect(found.map(block => importText(block).replace(/\s+/g, "").slice(0, 8))).toEqual(["已知a=1，求b", "已知abc=1，", "已知a+b=1，", "【练习▪19】（"]);
+  });
+
   it("reads the points under a paper's instructions as its instructions, over a line the page wrapped", () => {
     const input = prepared(["说明：", "1. 答题前填写姓名。", "2. 选择题用2B铅笔涂黑，如需改动，用橡皮", "擦干净后再涂。", "3. 考试结束后交回答题卡。",
       "一、选择题", "1. 下列正确的是（ ）", "A. 甲", "B. 乙", "2. 下列错误的是（ ）", "A. 丙", "B. 丁"]), base = template(input);
