@@ -20,6 +20,7 @@ import { imagePointsPerPixel } from "../../../shared/conversion/imageResolution"
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
 import { parseWsd } from "@chalklee/word";
+import { eeBodyPageNumbers } from "./eePageFields";
 import { parseLatexDocument } from "../../../shared/latex/document";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "../../../shared/conversion/prepareWord";
 
@@ -244,11 +245,12 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       const rendered = await renderPdfPicture(asset.bytes, signal);
       return { ...rendered, widthPt: width !== undefined ? width * .75 : rendered.widthPt, heightPt: height !== undefined ? height * .75 : rendered.heightPt, ...(role ? { role } : {}) };
     }
+    const canvas = document.createElement("canvas");
+    const image = new Image();
     const url = URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], { type: asset.mime }));
     try {
-      const image = new Image(); image.src = url;
+      image.src = url;
       await image.decode(); check();
-      const canvas = document.createElement("canvas");
       // A vector form can contain fine lettering across an entire sheet.
       // Rasterize it once at print resolution, bounded like a printed figure.
       const paper = asset.mime === "image/svg+xml" ? sheet : undefined;
@@ -264,11 +266,19 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       // A size written with the picture is in CSS pixels; its own is at the resolution its file records.
       const own = width === undefined && height === undefined ? imagePointsPerPixel(asset.bytes) : .75;
       return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : image.naturalWidth * own, heightPt: height !== undefined ? height * .75 : image.naturalHeight * own, ...(role ? { role } : {}) };
-    } finally { URL.revokeObjectURL(url); }
+    } finally {
+      // A print-resolution sheet can hold tens of megabytes. Release
+      // its bitmap before the next sheet, including on cancellation.
+      canvas.width = canvas.height = 1;
+      image.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    }
   };
   if (/\.wsd$/i.test(sourcePath)) {
     progress("正在提取 EE 的文字、公式和插图");
-    return prepareStructuredImport(result, parseWsd(new Uint8Array(data)), signal, readImage);
+    const model = parseWsd(new Uint8Array(data));
+    const pageNumbers = await eeBodyPageNumbers(model, signal);
+    return prepareStructuredImport(result, model, signal, readImage, pageNumbers);
   }
   if (/\.tex$/i.test(sourcePath)) {
     progress("正在提取 LaTeX 的文字、公式、图片和表格");

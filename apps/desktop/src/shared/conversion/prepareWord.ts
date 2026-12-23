@@ -3,8 +3,9 @@ import { importPdfPageSize } from "./pdfPage";
 import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
 import { framedRunTable, framedWordsKey } from "./framedRuns";
 import type { ImportFrameLook, ImportImage, PreparedImport } from "./types";
-import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
+import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, sliceInlineContent, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
 import { expandWordAnswerSources } from "./answerText";
+import { eeInterleavedParts, eeNoteRefs, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
 import { compileOptionalSplitRules } from "./splitRules";
 import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
@@ -48,7 +49,8 @@ export function joinWordDocument(document: WordDocument, more: WordDocument): vo
 }
 
 /** Share native content references between Word, EE, Markdown and LaTeX. */
-export async function prepareStructuredImport(result: PreparedImport, document: WordDocument, signal: AbortSignal, readImage: ImportWordImage): Promise<PreparedImport> {
+export async function prepareStructuredImport(result: PreparedImport, document: WordDocument, signal: AbortSignal, readImage: ImportWordImage,
+  pageNumbers?: ReadonlyMap<WordInline, string>): Promise<PreparedImport> {
   signal.throwIfAborted();
   const markdown = document.format === "markdown", latex = document.format === "latex";
   // Text sources carry no Word layout residue to tidy: their paragraphs and spaces are already meant.
@@ -61,6 +63,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   // A full-page form includes the margins in its artwork. A ChalkLee
   // document has one paper size, so mixed sections keep the usual flow.
   const first = document.sections[0];
+  const responseSheets = document.format === "wsd" ? eeResponseSheets(document.sections) : undefined;
   const form = document.format === "wsd" && first?.fullPageImages && document.sections.every(s =>
     s.fullPageImages && s.page.width === first.page.width && s.page.height === first.page.height)
     ? importPdfPageSize(first.page.width * .75, first.page.height * .75) : undefined;
@@ -88,8 +91,14 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   };
   async function inlines(input: WordInline[]): Promise<ChalkLeeInlineNode[]> {
     const output: ChalkLeeInlineNode[] = [];
-    for (const inline of input) {
+    for (const source of input) {
       signal.throwIfAborted();
+      let inline = source;
+      if (document.format === "wsd" && source.kind === "page-number" && !source.style?.hidden) {
+        const value = pageNumbers?.get(source);
+        if (!value) warnings.add("有一处 EE 正文页码未能确定，请对照原稿核对。");
+        inline = { kind: "text", text: value || "[页码待核对]", style: source.style ?? {} };
+      }
       if (inline.kind === "math") {
         if (inline.source === "mathtype") {
           if (inline.latex && isPlausibleImportFormula(inline.latex)) nativeMathType++;
@@ -228,21 +237,20 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     for (const block of input) {
       signal.throwIfAborted();
       if (block.kind === "table") {
-        if (!textSource && block.rows.length && block.rows.length <= 40 && block.rows.every(row => row.every(emptyCell)))
+        const preserve = block.preserveAsTable || responseSheets?.has(block);
+        if (!textSource && !preserve && block.rows.length && block.rows.length <= 40 && block.rows.every(row => row.every(emptyCell)))
           output.push({ type: "answerLines", attrs: { id: id() }, content: block.rows.map(() => ({ type: "answerLine", attrs: { id: id() } })) });
         else {
           const result = await table(block);
-          if (block.preserveAsTable) prose.add(result.attrs.id);
+          if (preserve) prose.add(result.attrs.id);
+          else if (document.format === "wsd" && block.exerciseRole) eeStyles.set(result.attrs.id, block.exerciseRole);
           output.push(result);
         }
         continue;
       }
-      if (document.format === "wsd" && block.styleId === "ee-page" && block.pageBreakBefore && output.length) {
-        const ref = id();
-        output.push({ type: "pageBreak", attrs: { id: ref } });
-        prose.add(ref);
-      }
       if (form && block.styleId === "ee-page" && block.inlines.length === 1 && block.inlines[0].kind === "image") {
+        // Each full-size block already fills its sheet. A separate break
+        // marker needs space of its own and can create a blank reverse.
         // A missing image would discard the entire page.
         const assetId = await addImage(block.inlines[0]);
         if (!assetId) throw new Error("有一页 EE 原稿无法读取，请检查原稿。");
@@ -251,6 +259,11 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         output.push({ type: "image", attrs: { id: ref, assetId, layout: "block",
           widthPt: form.widthPt, heightPt: form.heightPt, spaceBeforePt: 0, spaceAfterPt: 0 } });
         continue;
+      }
+      if (document.format === "wsd" && block.styleId === "ee-page" && block.pageBreakBefore && output.length) {
+        const ref = id();
+        output.push({ type: "pageBreak", attrs: { id: ref } });
+        prose.add(ref);
       }
       const lineRuns = block.inlines.map(i => i.kind === "text"
         ? { text: i.text, underline: i.style.underline, sizeHalfPoints: i.style.size ? i.style.size * 1.5 : undefined }
@@ -281,8 +294,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       if (block.marker) content.unshift({ type: "text", text: block.marker + (block.markerFollow === "nothing" ? "" : " ") });
       const attrs = paragraphAttrs(block);
       if (document.format === "wsd") {
-        if (block.styleId === "ee-prose") prose.add(attrs.id);
-        if (block.styleId) eeStyles.set(attrs.id, block.styleId);
+        if (block.bookmarks?.length) (result.sourceBookmarks ??= {})[attrs.id] = block.bookmarks;
+        const role = responseSheets?.has(block) ? "ee-prose" : block.exerciseRole ?? block.styleId;
+        if (role === "ee-prose") prose.add(attrs.id);
+        if (role) eeStyles.set(attrs.id, role);
         const { box, frame, blankLines } = block.print ?? {};
         if (box && (box.color || box.fill)) {
           const before = eeFrames.get(output.at(-1)?.attrs.id ?? "");
@@ -336,12 +351,26 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const originalBlocks = separateGluedQuestionNumbers(textSource ? content : joinWrappedLines(splitWordSourceBlocks(preserveWordColumns(content))));
   const rules = compileOptionalSplitRules(result.splitRules);
   const originalEntries = wordSourceEntries(originalBlocks, undefined, undefined, new Set(), rules);
+  // One answer style can span a short answer and several paragraphs
+  // of explanation. A printed heading changes the role for the rest of
+  // that run, including diagrams. Preserve the original print styling.
+  let explaining = false;
+  if (eeStyles.size) for (const { ref, text } of originalEntries) {
+    const role = eeStyles.get(ref);
+    if (role !== "ee-answer" && role !== "ee-analysis" || wordAnswerLabel.test(text)) explaining = false;
+    else if (/^\s*【/.test(text) && (wordAnalysisLabel.test(text) || /^\s*【小问\s*\d+\s*详解】/.test(text))) explaining = true;
+    if (explaining && role === "ee-answer") eeStyles.set(ref, "ee-analysis");
+  }
+  if (eeStyles.size) eeTypedPrompts(originalEntries, eeStyles);
+  const parts = document.format === "wsd" ? eeInterleavedParts(originalEntries, eeStyles) : undefined;
+  const written = document.format === "wsd" ? eeWrittenExercises(originalEntries, eeStyles) : undefined;
   const sourceRoles = Object.fromEntries(originalEntries.map(entry => [entry.ref, entry.role]));
   const sourceNumbers = Object.fromEntries(originalEntries.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   // Some teaching notes reuse one numbered style for several alternating
   // prompts and worked lines. Keep their order instead of collecting all the
   // worked lines at the end as a single question's answer.
   if (eeStyles.size) {
+    for (const ref of eeNoteRefs(originalEntries, eeStyles)) prose.add(ref);
     let start = -1, solved = false, resumed = false;
     originalEntries.forEach(({ ref }, index) => {
       const style = eeStyles.get(ref);
@@ -349,7 +378,16 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         start = style === "ee-question" ? index : -1;
         solved = resumed = false;
       } else if (start >= 0) {
-        if (style === "ee-continuation" && solved) resumed = true;
+        if (style === "ee-continuation" && solved && !parts?.has(ref)) {
+          const line = originalBlocks[index];
+          // A spacer after a worked solution has no prompt of its own.
+          // A figure or a formula can resume the exercise without any text.
+          if (line.type === "paragraph" && !line.content?.some(run => run.type !== "text" || run.text.trim())) {
+            eeStyles.delete(ref);
+            return;
+          }
+          resumed = true;
+        }
         if (style === "ee-answer") solved = true;
         if (resumed) {
           for (; start <= index; start++) prose.add(originalEntries[start].ref);
@@ -364,6 +402,15 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   for (const entry of document.format === "wsd" ? originalEntries : []) {
     const { ref } = entry;
     const style = eeStyles.get(ref);
+    const exercise = written?.get(ref);
+    if (exercise) {
+      prose.delete(ref);
+      attached.add(ref);
+      sourceNumbers[ref] = exercise.number;
+      sourceRoles[ref] = exercise.solutionFor ? "analysis" : "body";
+      owner = undefined;
+      continue;
+    }
     if (prose.has(ref)) {
       sourceRoles[ref] = "body";
       delete sourceNumbers[ref];
@@ -371,14 +418,43 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       owner = undefined;
       continue;
     }
-    if (style === "ee-question") owner = entry.questionNumber;
-    else if (entry.role === "heading") owner = undefined;
+    // A list of notes can use the same numbers as the exercises below it.
+    // Native prompt and continuation roles end any preceding worked solution.
+    if (style === "ee-question") {
+      owner = entry.text.match(/^\s*(\d{1,5})[．.、]/)?.[1] ?? entry.questionNumber;
+      sourceRoles[ref] = "body";
+    } else if (entry.type === "heading") owner = undefined;
+    if (owner && (style === "ee-question" || style === "ee-continuation")) {
+      sourceNumbers[ref] = owner;
+      sourceRoles[ref] = "body";
+      attached.add(ref);
+      continue;
+    }
     if (!owner || (style !== "ee-answer" && style !== "ee-analysis")) continue;
     attached.add(ref);
     sourceNumbers[ref] = owner;
-    if (style === "ee-analysis" || entry.role === "body") sourceRoles[ref] = style === "ee-analysis" ? "analysis" : "answer";
+    sourceRoles[ref] = style === "ee-analysis" ? "analysis" : "answer";
   }
-  const sourceBlocks = expandWordAnswerSources(originalBlocks, (ref, number, kind) => {
+  // When "7. (1) …" starts a group without shared material, give the
+  // printed parent number its own reference. Its paragraph is the group's
+  // editable material. The first prompt keeps its own number and styling.
+  const separated = parts?.size ? originalBlocks.flatMap((block): ChalkLeeBlockNode[] => {
+    const ref = block.attrs.id;
+    const part = parts.get(ref);
+    if (part?.prompt !== ref || block.type !== "paragraph" || !block.content?.length) return [block];
+    const plain = block.content.map(x => x.type === "text" ? x.text : "\uFFFC").join("");
+    const prefix = plain.match(/^\s*\d+[.．、]\s*/)?.[0];
+    if (!prefix || prefix.length === plain.length) return [block];
+    const id = ref + "_part";
+    parts.delete(ref);
+    parts.set(id, part);
+    attached.add(id);
+    sourceRoles[id] = "body";
+    sourceNumbers[id] = sourceNumbers[ref];
+    return [{ ...block, content: sliceInlineContent(block.content, 0, prefix.length) },
+      { ...block, attrs: { ...block.attrs, id }, content: sliceInlineContent(block.content, prefix.length, plain.length) }];
+  }) : originalBlocks;
+  const sourceBlocks = expandWordAnswerSources(separated, (ref, number, kind) => {
     sourceRoles[ref] = number ? "answer" : kind === "unsure" ? "body" : "heading";
     if (number) sourceNumbers[ref] = number; else delete sourceNumbers[ref];
   }, new Set(), attached);
@@ -387,8 +463,18 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const numbers = new Map(entries.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   for (const pending of chunkWordSourceBlocks(sourceBlocks)) {
     const serialized = JSON.stringify(pending), number = result.units.length + 1;
+    const solutions = written?.size ? pending.flatMap(({ attrs: { id } }) => {
+      const ref = written.get(id)?.solutionFor;
+      return ref ? [[id, ref]] : [];
+    }) : [];
+    const exerciseParts = parts?.size ? pending.flatMap(({ attrs: { id } }) => {
+      const part = parts.get(id);
+      return part ? [[id, part]] : [];
+    }) : [];
     result.units.push({ id: "part_" + number, label: "第 " + number + " 部分", blocks: pending, nativeReferences: true,
       ...(prose.size ? { proseRefs: pending.map(block => block.attrs.id).filter(ref => prose.has(ref)) } : {}),
+      ...(exerciseParts.length ? { exerciseParts: Object.fromEntries(exerciseParts) } : {}),
+      ...(solutions.length ? { solutionOwners: Object.fromEntries(solutions) } : {}),
       sourceRoles: Object.fromEntries(pending.map(block => [block.attrs.id, roles.get(block.attrs.id)!])),
       sourceQuestionNumbers: Object.fromEntries(pending.filter(block => numbers.has(block.attrs.id)).map(block => [block.attrs.id, numbers.get(block.attrs.id)!])),
       images: images.filter(image => serialized.includes('"' + image.id + '"')) });

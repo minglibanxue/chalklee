@@ -102,6 +102,7 @@ export function splitOptionRuns(units: ImportUnit[]): ImportUnit[] {
   return units.map(unit => {
     const roles = new Map(wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers).map(entry => [entry.ref, entry.role]));
     const added: Record<string, NonNullable<ImportUnit["sourceRoles"]>[string]> = {};
+    const groups = { ...unit.exerciseParts }, numbers = { ...unit.sourceQuestionNumbers };
     let changed = false;
     const blocks = unit.blocks.flatMap((block): ChalkLeeBlockNode[] => {
       if (block.type !== "paragraph") { if (block.type !== "image") expected = undefined; return [block]; }
@@ -116,10 +117,15 @@ export function splitOptionRuns(units: ImportUnit[]): ImportUnit[] {
       return parts.map((part, index) => {
         const ref = index ? `${id}_choice_${part.label}` : id;
         if (index && unit.sourceRoles?.[id]) added[ref] = unit.sourceRoles[id];
+        if (index && unit.exerciseParts?.[id]) {
+          groups[ref] = { prompt: unit.exerciseParts[id].prompt };
+          if (unit.sourceQuestionNumbers?.[id]) numbers[ref] = unit.sourceQuestionNumbers[id];
+        }
         return { ...block, attrs: { ...block.attrs, id: ref }, content: sliceInlines(content, part.from, part.to) } as ChalkLeeBlockNode;
       });
     });
     if (!changed) return unit;
-    return { ...unit, blocks, ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles, ...added } } : {}) };
+    return { ...unit, blocks, ...(unit.exerciseParts ? { exerciseParts: groups, sourceQuestionNumbers: numbers } : {}),
+      ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles, ...added } } : {}) };
   });
 }

@@ -71,6 +71,10 @@ export interface ImportUnit {
   nativeReferences?: boolean;
   /** Paragraphs explicitly identified as prose by the original. */
   proseRefs?: string[];
+  /** An explicit match between a worked solution line and its prompt, including across chunks. */
+  solutionOwners?: Record<string, string>;
+  /** Entries in parts with interleaved solutions. Label is present only at a part's start. */
+  exerciseParts?: Record<string, { prompt: string; label?: string }>;
   sourceRoles?: Record<string, "body" | "heading" | "answer" | "analysis">;
   /** A visually confirmed compact answer key can omit its printed answer title. */
   answerStartRef?: string;
@@ -145,6 +149,8 @@ export interface PreparedImport {
   printedBodyPt?: Record<string, number>;
   /** The looks of the original's frames in colour, by the words in each (`framedWordsKey`). */
   frameLooks?: Record<string, ImportFrameLook>;
+  /** Original paragraph references that carry one or more named locations. */
+  sourceBookmarks?: Record<string, string[]>;
 }
 
 export interface ImportProgress {

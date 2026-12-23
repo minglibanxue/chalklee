@@ -116,7 +116,7 @@ const NO_THEME = /题|节|章|考|期中|期末|模拟|学年|学期|阅读|写�
 /** What a part says about answering it is not what its questions are about: "本大题共 5 小题，每小题 3 分。" */
 const INSTRUCTIONS = /本大题|本题共|本部分|本卷|本试卷|注意事项|满分|共\s*\d+\s*小?题|每小?题\s*\d|每空\s*\d|答题[纸卡]|写在|作答|涂黑|符合题目要求|选出最佳|听(?:下面|第)|directions?\s*[:：]/i;
 /** A lesson's explanation, "考点一：不定代词" or "知识点 2", is no scene of the questions after it. */
-const EXPLANATION = /^\s*(?:考点|知识点|知识梳理|要点|方法|技巧|归纳|总结|规律)/;
+const EXPLANATION = /^\s*(?:模块\s*[一二三四五六七八九十\d]|考点|知识点|知识梳理|要点|难点|方法|技巧|归纳|总结|规律|(?:常见|典型)?(?:误区|易错|错因))/;
 /** A material ends before a label such as "练习：" or "【典型例题】" that leads into exercises. */
 const EXERCISE_LABEL = /^\s*(?:【[^】]{1,10}】|[^。！？]{0,8}(?:练习|例题|习题|训练|检测|作业|测试)[^。！？]{0,4})\s*[:：]?\s*$/;
 
@@ -156,7 +156,8 @@ export function groupImportThemedSections(document: ChalkLeeDocument) {
     const [, ordinal, theme] = title.match(THEMED_SECTION) ?? [];
     // A theme is said in Chinese words: "光" after its number, two characters or more without one; not "A" over a passage.
     // Its score after it, "（本大题共16分）", says nothing of how to answer.
-    if (!theme || theme.length > 20 || NO_THEME.test(theme) || INSTRUCTIONS.test(title.replace(/[（(][^（）()]*[）)]\s*$/, "")) || (theme.match(/\p{Script=Han}/gu)?.length ?? 0) < (ordinal ? 1 : 2)) continue;
+    if (!theme || theme.length > 20 || NO_THEME.test(theme) || EXPLANATION.test(theme)
+      || INSTRUCTIONS.test(title.replace(/[（(][^（）()]*[）)]\s*$/, "")) || (theme.match(/\p{Script=Han}/gu)?.length ?? 0) < (ordinal ? 1 : 2)) continue;
     let end = index + 1;
     while (end < blocks.length && blocks[end].type !== "heading") end++;
     const first = blocks.findIndex((block, at) => at > index && at < end && (block.type === "question" || block.type === "questionGroup"));

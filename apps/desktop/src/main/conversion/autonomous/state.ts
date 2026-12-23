@@ -197,6 +197,15 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
     // the reading knew it. Comparing with the original goes from one to the other by these.
     const placed = new Map<string, ChalkLeeSourceAnchor["locator"]>();
     for (const [nodeId, ref] of prepared.sourceNodes) {
+      // Preserve named locations on the referenced content, even when
+      // the paragraph becomes part of a question or a table.
+      const names = input.sourceBookmarks?.[ref];
+      if (names?.length) {
+        for (const name of names) document.provenance!.anchors!.push({
+          nodeId, sourceId: "original", locator: { kind: "wsd", note: "书签 " + name }
+        });
+        continue;
+      }
       const source = units.find(source => source.page && onPage(source, ref));
       if (!source) continue;
       const box = boxOfRef(source.sourceBoxes, ref);

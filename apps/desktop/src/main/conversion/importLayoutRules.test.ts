@@ -141,7 +141,7 @@ describe("structure restored after conversion", () => {
       groupImportThemedSections(paper);
       expect(paper.content.content.map((node: any) => node.type)).toEqual(["heading", "questionGroup", "heading", "questionGroup"]);
     }
-    for (const [first, second] of [["A", "B"], ["高一物理期中考试", "电磁感应"], ["第一节（共5小题；每小题1.5分，满分7.5分）", "第二节（共10小题；每小题1.5分，满分15分）"]]) {
+    for (const [first, second] of [["A", "B"], ["模块1 角的平分线", "模块二 全等三角形"], ["高一物理期中考试", "电磁感应"], ["第一节（共5小题；每小题1.5分，满分7.5分）", "第二节（共10小题；每小题1.5分，满分15分）"]]) {
       const paper = titled(first, second), before = JSON.stringify(paper);
       groupImportThemedSections(paper);
       expect(JSON.stringify(paper)).toBe(before);

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { importAppearance } from "./importDocument";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "./prepareWord";
-import { defaultPage, type WordAsset, type WordDocument } from "@chalklee/word";
+import { defaultPage, type WordAsset, type WordDocument, type WordInline } from "@chalklee/word";
 import { wordSourceEntries } from "./wordSource";
 import type { PreparedImport } from "./types";
 import { docFixture, join, nativeEquationFixture, pictureFixture, pngFixture, sprm } from "../../../../../packages/word/test-fixtures/binaryDoc";
@@ -59,6 +59,28 @@ const mtef = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1, 1, 0, 2, 0, 131, 120, 0, 
 const object = (id: string) => '<w:object><v:shape style="width:48pt;height:24pt"><v:imagedata r:id="image"/></v:shape><o:OLEObject ProgID="Equation.DSMT4" r:id="' + id + '" ObjectID="' + id + '"/></w:object>';
 
 describe("EE form conversion", () => {
+  it("keeps the printed numbers in body text, excluding running headers and footers", async () => {
+    const fields: WordInline[] = [{ kind: "page-number", reference: "current", style: { bold: true } },
+      { kind: "page-number", reference: "next" }, { kind: "page-number", reference: "last" }];
+    const text = (text: string): WordInline => ({ kind: "text", text, style: {} });
+    const band = { kind: "paragraph" as const, id: "running", style: {}, textStyle: {}, inlines: [text("页眉页脚"), ...fields] };
+    const doc: WordDocument = {
+      format: "wsd", warnings: [], assets: [], sections: [{ page: defaultPage(), header: [band], footer: [band],
+        blocks: [{ ...band, id: "body", inlines: [text("本页"), fields[0]!, text("，续见"), fields[1]!, text("，末页"), fields[2]!,
+          { kind: "page-number", style: { hidden: true } }] }] }]
+    };
+    const convertNumbers = (map?: Map<WordInline, string>) => prepareStructuredImport({
+      sourcePath: "/workspace/fields.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, doc, new AbortController().signal, image, map);
+    const result = await convertNumbers(new Map(fields.map((field, i) => [field, ["7", "8", "12"][i]!])));
+    expect(bodyText(result)).toBe("本页7，续见8，末页12");
+    expect(nodes(result.units)).toContainEqual(expect.objectContaining({ text: "7", marks: expect.arrayContaining([{ type: "bold" }]) }));
+    expect(result.warnings.some(w => w.includes("页码"))).toBe(false);
+    const fallback = await convertNumbers();
+    expect(bodyText(fallback).match(/页码待核对/g)).toHaveLength(3);
+    expect(fallback.warnings.filter(w => w.includes("页码"))).toHaveLength(1);
+  });
+
   it("keeps uniform full-page images on landscape paper without a second set of margins", async () => {
     const input = { sourcePath: "/workspace/form.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: [] };
     const doc: WordDocument = {
@@ -72,11 +94,12 @@ describe("EE form conversion", () => {
     const result = await prepareStructuredImport(input, doc, new AbortController().signal, image);
     expect(result.page).toMatchObject({ size: "A3", orientation: "landscape", marginsPt: { top: 0, right: 0, bottom: 0, left: 0 } });
     const blocks = result.units.flatMap(u => u.blocks);
-    expect(blocks.map(b => b.type)).toEqual(["image", "pageBreak", "image"]);
+    expect(blocks.map(b => b.type)).toEqual(["image", "image"]);
     const pictures = result.units.flatMap(u => u.images);
     expect(pictures).toHaveLength(2);
     for (const [i, picture] of pictures.entries()) {
-      expect(blocks[2 * i]).toMatchObject({ attrs: { assetId: picture.id, widthPt: 1190.55, heightPt: 841.89 } });
+      expect(blocks[i]).toMatchObject({ attrs: { assetId: picture.id, widthPt: 1190.55, heightPt: 841.89,
+        spaceBeforePt: 0, spaceAfterPt: 0 } });
     }
     await expect(prepareStructuredImport({ ...input, units: [] }, doc, new AbortController().signal,
       async () => null)).rejects.toThrow("有一页 EE 原稿无法读取");

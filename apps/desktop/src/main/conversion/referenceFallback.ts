@@ -25,6 +25,8 @@ interface Candidate {
   inlineOptions?: boolean;
   /** Pictures on lines of their own after its options, the question's own unless another option follows. */
   pictures?: Entry[];
+  /** Where separately solved parts start within the original reading order. */
+  partStarts?: Map<string, string>;
 }
 
 /** A line that is only pictures: as read from the original, or kept as its address where a web picture did not download. */
@@ -63,13 +65,38 @@ function titleInQuestion(entries: Entry[], at: number, placed: Set<string>): boo
   return false;
 }
 
-function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules): Candidate[] {
+function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules,
+  solutionOwners = new Map<string, string>(), exerciseParts = new Map<string, { prompt: string; label?: string }>()): Candidate[] {
   const found: Candidate[] = [];
+  const prompts = new Map<string, Candidate>();
+  const paired = new Set(solutionOwners.values());
   let open: Candidate | undefined, listNext: string | undefined, opening = true;
   const points = importInstructionPoints(entries);
   // Titles and what is printed before the paper's first part, option or question: its title, who set it, its instructions.
   const front = new Set<string>(), words = (entry: Entry) => entry.text.replace(/\s/g, "");
   entries.forEach((entry, at) => {
+    const part = exerciseParts.get(entry.ref);
+    if (part && open && open.entries[0].ref === part.prompt && !placed.has(entry.ref) &&
+        entry.questionNumber === open.number && !open.options.length && entry.role !== "heading") {
+      if (part.label !== undefined) (open.partStarts ??= new Map()).set(entry.ref, part.label);
+      open.entries.push(entry);
+      if (entry.role === "body") open.stem.push({ ref: entry.ref });
+      else open[entry.role].push(solutionRef(entry));
+      return;
+    }
+    const prompt = solutionOwners.get(entry.ref);
+    if (prompt && entry.role === "analysis") {
+      open = undefined;
+      listNext = undefined;
+      const question = prompts.get(prompt);
+      if (question && !placed.has(entry.ref) && question.number === entry.questionNumber) {
+        const first = !question.analysis.length;
+        const label = first ? entry.text.match(/^\s*(\d{1,3})\s*[.．、]/) : undefined;
+        question.entries.push(entry);
+        question.analysis.push({ ref: entry.ref, ...(label?.[1] === question.number ? { stripPrefix: label[0].trim() } : {}) });
+      }
+      return;
+    }
     opening &&= !found.length && !importSectionLabel(entry.text) && !/^\s*[A-H]\s*[.．、]/.test(entry.text);
     // The stages of a question that runs on in parts are titled inside it: it stays open across them.
     if (open && entry.role === "heading" && !placed.has(entry.ref) && !open.options.length && !open.answer.length && !open.analysis.length && titleInQuestion(entries, at, placed)) {
@@ -78,7 +105,8 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     if ((entry.role === "heading" || opening) && words(entry).length >= 4) front.add(words(entry));
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
     // Printed again, as over its answers or a copy with them, it ends the question before it.
-    if (found.length && front.has(words(entry))) { open = undefined; listNext = undefined; return; }
+    // A score-only first line can be identical in two separate papers.
+    if (found.length && front.has(words(entry)) && !paired.has(entry.ref)) { open = undefined; listNext = undefined; return; }
     // "习题1：计算…" in a question that shows two exercises, "习题2 中第三步应为…" in its solution: a label of the paper's own
     // exercises (习题1, 练习2, 第3题), not the teacher's marker nor a worked example's, on a line the reading gives the
     // question open, is that question speaking of them, as the reading has it.
@@ -104,6 +132,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       const first = importNumberedFirstOption(entry.text)?.replace(/\s/g, "");
       open = { number: printed, at, entries: [entry], stem: first ? [] : [{ ref: entry.ref, ...(prefix ? { stripPrefix: prefix } : {}) }], options: first ? [{ label: "A", content: [{ ref: entry.ref, stripPrefix: first }] }] : [], answer: [], analysis: [] };
       found.push(open);
+      if (paired.has(entry.ref)) prompts.set(entry.ref, open);
       return;
     }
     // Converting by rules, a question whose number the rules did not read, once the question before it has its own
@@ -175,7 +204,57 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
   return found;
 }
 
+// A numbered EE exercise can have choices inside a subpart, several runs of
+// choices, or even start with "A、B 表示…". When no single set can be
+// separated, keep all the printed labels in the stem and the solution in
+// its own fields. The question number is the only prefix to remove.
+function keepEmbeddedChoices(candidate: Candidate) {
+  const { entries, number } = candidate;
+  if (!number || (!candidate.unclear && candidate.options.length !== 1) ||
+      entries.some(entry => entry.role === "heading" || entry.questionNumber && entry.questionNumber !== number)) return;
+  const body = entries.filter(entry => entry.role === "body");
+  if (body[0] !== entries[0] || body[0].questionNumber !== number &&
+      body.filter(entry => /^\s*A[.．、]/.test(entry.text)).length < 2) return;
+  let first = candidate.stem[0];
+  if (first?.ref !== body[0].ref) {
+    const label = body[0].text.match(/^\s*(\d+)\s*[．.、]/);
+    if (label?.[1] !== number) return;
+    first = { ref: body[0].ref, stripPrefix: label[0].trim() };
+  }
+  candidate.stem = [first, ...body.slice(1).map(entry => ({ ref: entry.ref }))];
+  candidate.options = [];
+  candidate.unclear = false;
+  candidate.inlineOptions = true;
+}
+
 const questionBlock = (candidate: Candidate) => {
+  if (candidate.partStarts && candidate.partStarts.size >= 2) {
+    const questions: { type: "question"; number: string; stem: any[]; kind?: "choice"; answer?: any[]; analysis?: any[] }[] = [];
+    // A single solution printed after all the parts can refer to the whole
+    // exercise. Only distribute solutions actually interleaved with the parts.
+    const starts = candidate.partStarts;
+    const shared = candidate.entries.findLastIndex(e => starts.has(e.ref)) <
+      candidate.entries.findIndex(e => e.role === "answer" || e.role === "analysis");
+    const lines = new Map(candidate.entries.map(entry => [entry.ref, entry.text]));
+    const material = [];
+    for (const [index, entry] of candidate.entries.entries()) {
+      const label = candidate.partStarts.get(entry.ref);
+      if (label !== undefined) questions.push({ type: "question", number: label, stem: [] });
+      const current = questions.at(-1);
+      if (!current) material.push(index ? { ref: entry.ref } : candidate.stem[0]);
+      else if (entry.role === "answer" || entry.role === "analysis") {
+        if (!shared) (current[entry.role] ??= []).push(solutionRef(entry));
+      }
+      else current.stem.push({ ref: entry.ref, ...(label ? { stripPrefix: label } : {}) });
+    }
+    for (const child of questions) {
+      if (child.stem.some((line, index) => /^\s*A[．.、]/.test(lines.get(line.ref) ?? "") &&
+          /^\s*B[．.、]/.test(lines.get(child.stem[index + 1]?.ref) ?? ""))) child.kind = "choice";
+    }
+    return { type: "questionGroup", kind: "composite", number: candidate.number, material, questions,
+      ...(shared && candidate.answer.length ? { answer: candidate.answer } : {}),
+      ...(shared && candidate.analysis.length ? { analysis: candidate.analysis } : {}) };
+  }
   const stemText = candidate.entries.filter(entry => candidate.stem.some(part => part.ref === entry.ref)).map(entry => entry.text).join("\n");
   return {
     // Its label printed in the stem, a question with a marker of words ("例1") is not numbered again.
@@ -564,7 +643,9 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     const level = headingLevelAt(entry.text, compiled);
     if (level) headingLevels.set(entry.ref, level);
   }
-  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled),
+  const solutionOwners = new Map(input.units.flatMap(unit => Object.entries(unit.solutionOwners ?? {})));
+  const exerciseParts = new Map(input.units.flatMap(unit => Object.entries(unit.exerciseParts ?? {})));
+  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled, solutionOwners, exerciseParts),
     numbers = new Set(found.map(candidate => candidate.number));
   // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
   // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the
@@ -577,18 +658,9 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
     // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
-    const marked = custom || opensRun || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+    const marked = custom || opensRun || !!candidate.partStarts?.size || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked) continue;
-    // An EE experiment can have several sets of choices inside the same numbered exercise.
-    // Preserve their labels, drawings and intervening instructions in reading order.
-    if (candidate.unclear && /\.wsd$/i.test(input.sourcePath) && candidate.number && candidate.stem[0]?.ref === candidate.entries[0].ref
-      && candidate.entries.every(entry => entry.role === "body" && (!entry.questionNumber || entry.questionNumber === candidate.number))
-      && candidate.entries.filter(entry => /^\s*A[.．、]/.test(entry.text)).length > 1) {
-      candidate.stem = [candidate.stem[0], ...candidate.entries.slice(1).map(entry => ({ ref: entry.ref }))];
-      candidate.options = [];
-      candidate.unclear = false;
-      candidate.inlineOptions = true;
-    }
+    if (/\.wsd$/i.test(input.sourcePath)) keepEmbeddedChoices(candidate);
     // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
     // questions after it, with no options or solution of their own, are known by.
     if (candidate.unclear || candidate.options.length === 1) { known.add(candidate.number); continue; }

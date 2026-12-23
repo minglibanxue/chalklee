@@ -22,6 +22,204 @@ let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
 describe("EE native paragraph roles", () => {
+  async function readEe(blocks: WordBlock[], ...more: WordBlock[][]) {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
+    const signal = new AbortController().signal;
+    const sourcePath = path.join(root, "练习.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [blocks, ...more].map(blocks => ({ blocks, page: defaultPage(), header: [], footer: [] })), assets: [], warnings: [] }, signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    return document.content.content;
+  }
+  const row = (text: string, styleId = "ee-prose", marker?: string): WordParagraph => ({
+    ...paragraph(text), styleId, marker, inlines: [{ kind: "text", text, style: {} }]
+  });
+
+  it.each([
+    ["练习", "1", "2", "B", 2], ["另一套练习", "1", "2", "B", 3], ["练习", "3", "4", "B", 3],
+    ["练习", "1", "2", "统计", 3]
+  ] as const)("separates a response grid in %s with columns %s, %s and value %s", async (title, first, second, value, count) => {
+    const heading = (name: string, heading: number) => ({ ...row(name, ""), heading });
+    const rows = [["编号", first, second], ["填写", "", value]].map(cells => cells.map(s => ({ span: 1, blocks: [row(s)] })));
+    const repeated = row("填写结果。", "ee-question", "3．");
+    const content = await readEe([
+      heading("练习", 1), row("甲题。", "ee-question", "1．"), row("乙题。", "ee-question", "2．")
+    ], [
+      heading(title, 1), heading("随卷记录", 6),
+      { kind: "table", id: "grid", widths: [], rows, headerRows: 0 }, repeated
+    ]);
+    expect(content.filter(n => n.type === "question")).toHaveLength(count);
+    expect(content.some(n => n.type === "table" || n.type === "box" && n.content?.some(b => b.type === "table"))).toBe(true);
+    expect(content.map(importText).join("")).toContain("填写结果");
+    expect(repeated.styleId).toBe("ee-question");
+  });
+
+  it("keeps lesson explanations separate from the numbered exercises but groups shared passages", async () => {
+    const section = (title: string, number: number) => [
+      { ...row(title, ""), heading: 4 },
+      row("小车从起点沿直线向东运动，经过一段时间后回到出发点，整个过程中速度的方向发生了改变。"),
+      row("求小车的位移。", "ee-question", `${number}．`),
+      row("求小车的平均速度。", "ee-question", `${number + 1}．`)
+    ];
+    const content = await readEe([
+      ...section("误区一、位移的方向", 1), ...section("易错点２、混淆速度和速率", 3),
+      ...section("一、小车运动", 5), ...section("二、往返行程", 7)
+    ]);
+    expect(content.filter(block => block.type === "question" || block.type === "questionGroup")
+      .map(block => block.type === "question" && block.attrs.number.mode === "fixed" ? block.attrs.number.label : block.type))
+      .toEqual(["1", "2", "3", "4", "questionGroup", "questionGroup"]);
+    for (const index of [1, 5]) expect(JSON.stringify(content[index])).toContain("小车从起点");
+  });
+
+  it("keeps the whole explanation after a label inside a native answer run", async () => {
+    const content = await readEe([
+      row("这组数据的中位数是几？", "ee-question", "1．"), row("三", "ee-answer", "【答案】"),
+      row("【分析】先排序。", "ee-answer"), row("【详解】从小到大排列各数。", "ee-analysis"),
+      row("取中间的数。", "ee-answer"),
+      row("这组数据一共有几个数？", "ee-question", "2．"), row("五", "ee-answer", "【答案】")
+    ]);
+    const [first, second] = content;
+    if (first.type !== "question" || second.type !== "question") throw new Error("missing questions");
+    expect(importText(first.content.find(n => n.type === "questionAnswer")!).trim()).toBe("三");
+    expect(importText(first.content.find(n => n.type === "questionAnalysis")!)).toMatch(/先排序.*从小到大.*取中间/s);
+    expect(importText(second.content.find(n => n.type === "questionAnswer")!).trim()).toBe("五");
+    expect(second.content.some(n => n.type === "questionAnalysis")).toBe(false);
+  });
+
+  it("keeps interleaved answers and explanations inside their individual parts", async () => {
+    const content = await readEe([
+      row("甲、乙两车同时出发。", "ee-question", "7．"), row("两地相距六十千米。", "ee-continuation"),
+      { kind: "table", id: "data", exerciseRole: "ee-continuation", widths: [], headerRows: 0,
+        rows: [[{ span: 1, blocks: [row("速度和时间")] }]] },
+      row("（1）求甲车的路程。", "ee-continuation"), row("二十千米。", "ee-answer", "【答案】"),
+      row("速度乘时间。", "ee-analysis", "【解析】"), row("(2)求乙车的路程。", "ee-continuation"),
+      row("总路程减去甲车路程。", "ee-analysis", "【解析】"),
+      row("求两车的平均速度。", "ee-question", "8．"), row("另求两车的速度和。", "ee-continuation")
+    ]);
+    expect(content.map(b => b.type)).toEqual(["questionGroup", "question"]);
+    const group = content[0];
+    if (group.type !== "questionGroup") throw new Error("missing parts");
+    expect(group.attrs.number).toMatchObject({ label: "7" });
+    expect(importText(group.content[0])).toContain("两地相距六十千米");
+    expect(importText(group.content[0])).toContain("速度和时间");
+    const parts = group.content.find(n => n.type === "subQuestionList")!.content;
+    expect(parts).toHaveLength(2);
+    expect(parts[0].content.map(n => n.type)).toEqual(["questionStem", "questionAnswer", "questionAnalysis"]);
+    expect(importText(parts[0])).toMatch(/甲车的路程.*二十千米.*速度乘时间/s);
+    expect(parts[1].content.map(n => n.type)).toEqual(["questionStem", "questionAnalysis"]);
+    expect(importText(parts[1])).toContain("总路程减去甲车路程");
+    expect(importText(content[1])).not.toContain("总路程");
+  });
+
+  it("keeps ambiguous and embedded EE choices in their numbered question with its solution", async () => {
+    const content = await readEe([
+      row("A、B 表示两个数，求它们的和。", "ee-question", "1．"), row("先相加。", "ee-analysis", "【解析】"),
+      row("选出偶数。", "ee-question", "2．"), row("A．4 B．5 C．7 D．9", "ee-continuation"),
+      row("说明你的理由。", "ee-continuation"), row("能被二整除。", "ee-analysis", "【解析】"),
+      row("选择最小值。", "ee-question", "3．"), row("A.8  B15 C20 D30", "ee-continuation"), row("八。", "ee-answer", "【答案】")
+    ]);
+    expect(content.map(n => n.type)).toEqual(["question", "question", "question"]);
+    expect(content.map(n => importText(n).replace(/\s/g, ""))).toEqual([
+      "A、B表示两个数，求它们的和。先相加。", "选出偶数。A．4B．5C．7D．9说明你的理由。能被二整除。", "选择最小值。A.8B15C20D30八。"
+    ]);
+    expect(content.map(n => n.type === "question" && n.content.at(-1)?.type)).toEqual(["questionAnalysis", "questionAnalysis", "questionAnswer"]);
+  });
+
+  it("keeps named EE stages and first-line parts with the matching worked lines, including column order", async () => {
+    const content = await readEe([
+      row("【初探】作中线。", "ee-question", "1．"), row("连接中点。", "ee-analysis", "【解析】"),
+      row("【迁移】求长度。", "ee-continuation"), row("再作垂线。", "ee-analysis", "【解析】"),
+      row("(1)求甲。", "ee-question", "2．"), row("甲解。", "ee-analysis", "【解析】"),
+      row("(3)求丙。", "ee-continuation"), row("丙解。", "ee-analysis", "【解析】"),
+      row("(2)求乙。", "ee-continuation"), row("1.分情况。", "ee-analysis", "【解析】"),
+      row("2.合并。", "ee-analysis"), row("(4)求丁。", "ee-continuation"), row("丁解。", "ee-analysis", "【解析】")
+    ]);
+    const parts = content.map(group => group.type === "questionGroup" &&
+      group.content.find(region => region.type === "subQuestionList")!.content.map(q => importText(q).replace(/\s/g, "")));
+    expect(parts).toEqual([["【初探】作中线。连接中点。", "【迁移】求长度。再作垂线。"],
+      ["求甲。甲解。", "求丙。丙解。", "求乙。1.分情况。2.合并。", "求丁。丁解。"]]);
+  });
+
+  it("keeps the choices in each formula-numbered EE part and a shared answer on the group", async () => {
+    const part = (n: number): WordParagraph => ({
+      ...row("", n === 1 ? "ee-question" : "ee-continuation", n === 1 ? "3．" : undefined),
+      inlines: [{ kind: "math", mathml: "", latex: `\\left(${n}\\right)` }, { kind: "text", text: "选出偶数。", style: {} }]
+    });
+    const content = await readEe([
+      part(1), row("A．4 B．5 C．7 D．9", "ee-continuation"),
+      part(2), row("A．1 B．2 C．3 D．5", "ee-continuation"), row("甲乙", "ee-answer", "【答案】")
+    ]);
+    expect(content).toHaveLength(1);
+    const group = content[0];
+    if (group.type !== "questionGroup") throw new Error("missing group");
+    expect(group.attrs.number).toMatchObject({ label: "3" });
+    expect(group.content.map(n => n.type)).toEqual(["questionMaterial", "subQuestionList", "questionAnswer"]);
+    const parts = group.content.find(region => region.type === "subQuestionList")!.content;
+    expect(parts.map(q => q.content.find(n => n.type === "optionGroup")?.content.length)).toEqual([4, 4]);
+    expect(parts.map(q => JSON.stringify(q.content))).toEqual([expect.stringContaining("(1"), expect.stringContaining("(2")]);
+    expect(importText(group.content.at(-1)!)).toContain("甲乙");
+  });
+
+  it("recovers a solved typed prompt between a worked question and the next automatic EE number", async () => {
+    const content = await readEe([
+      row("试求原价。", "ee-question", "9．"), row("除以折扣。", "ee-analysis", "【解析】"),
+      row("1．试求运费。", "ee-continuation"), row("分段计费。", "ee-analysis", "【解析】"),
+      row("试求总价。", "ee-question", "2．"), row("合计。", "ee-analysis", "【解析】")
+    ]);
+    expect(content.map(q => q.type === "question" && q.attrs.number)).toMatchObject([{ label: "9" }, { label: "1" }, { label: "2" }]);
+    expect(content.map(q => importText(q).replace(/\s/g, ""))).toEqual(["试求原价。除以折扣。", "试求运费。分段计费。", "试求总价。合计。"]);
+  });
+
+  it("keeps a solution with its exercise when a blank continuation follows", async () => {
+    const content = await readEe([
+      row("求速度。", "ee-question", "1．"), row("路程和时间如下。", "ee-continuation"),
+      row(" ", "ee-continuation"),
+      row("求时间。", "ee-question", "2．"), row("速度和路程如下。", "ee-continuation"),
+      row("两小时。", "ee-answer", "【答案】"), row("　", "ee-answer"),
+      row("路程除以速度。", "ee-analysis", "【解析】"), row("", "ee-continuation")
+    ]);
+    const questions = content.filter(node => node.type === "question");
+    expect(questions.map(q => q.attrs.number)).toMatchObject([{ label: "1" }, { label: "2" }]);
+    expect(questions[1].content.map(n => [n.type, importText(n).replace(/\s/g, "")])).toEqual([
+      ["questionStem", "求时间。速度和路程如下。"], ["questionAnswer", "两小时。"], ["questionAnalysis", "路程除以速度。"]
+    ]);
+  });
+
+  it("keeps notes and restarts actual exercises with the same numbers under one heading", async () => {
+    const content = await readEe([
+      { ...row("知识要点", ""), heading: 3 },
+      row("速度的定义", "ee-question", "1．"), row("路程与时间的比值。", "ee-continuation"),
+      row("时间的求法", "ee-question", "2．"), row("路程除以速度。", "ee-continuation"),
+      row("已知路程，求速度。", "ee-question", "1．"), row("甲", "ee-answer", "【答案】"),
+      row("先换单位。", "ee-analysis", "【解析】"),
+      row("计算时间。", "ee-question", "2．"), row("乙", "ee-answer", "【答案】")
+    ]);
+    const questions = content.filter(node => node.type === "question");
+    expect(questions.map(q => q.attrs.number)).toMatchObject([{ label: "1" }, { label: "2" }]);
+    expect(questions.map(q => importText(q).replace(/\s/g, ""))).toEqual(["已知路程，求速度。甲先换单位。", "计算时间。乙"]);
+    expect(content.filter(n => n.type === "paragraph" || n.type === "box").map(importText).join("")).toContain("时间的求法");
+  });
+
+  it("pairs complete scored runs within a paper and leaves incomplete or mismatched keys in order", async () => {
+    const paper = (name: string) => [
+      { ...row(name, ""), heading: 3 }, row("3. (本小题满分 4 分)"), row(name + "甲题"),
+      row("4．（5 分）" + name + "乙题"), row("参考答案："),
+      row("3."), row("解：" + name + "甲解"), row("4．(1)证明：" + name + "乙解")
+    ];
+    const content = await readEe([...paper("上卷"), ...paper("下卷"), ...paper("附卷").slice(0, -1), row("5．解：题号有误")]);
+    const questions = content.filter(node => node.type === "question");
+    expect(questions.map(q => q.attrs.number)).toMatchObject([{ label: "3" }, { label: "4" }, { label: "3" }, { label: "4" }]);
+    for (const [i, name] of ["上卷甲", "上卷乙", "下卷甲", "下卷乙"].entries()) {
+      const q = questions[i];
+      expect(importText(q)).toContain(name + "题");
+      expect(importText(q.content.find(n => n.type === "questionAnalysis")!)).toContain(name + "解");
+    }
+    expect(content.filter(n => n.type === "paragraph").map(n => importText(n)).join("")).toMatch(/附卷甲题.*附卷乙题.*附卷甲解.*题号有误/);
+  });
+
   it("keeps an EE frame round explanations as a block of knowledge in its colours, headings and framed titles outside", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
     const signal = new AbortController().signal;
@@ -48,7 +246,8 @@ describe("EE native paragraph roles", () => {
     const line = (id: string, text: string, styleId?: string, marker?: string) => ({
       ...paragraph(id), styleId, marker, inlines: [{ kind: "text" as const, text, style: {} }]
     });
-    const blocks = [line("a", "1．等式的性质", "ee-prose"), line("b", "计算和。", undefined, "例1"), line("c", "先相加。", undefined, "【解析】")];
+    const blocks = [{ ...line("a", "1．等式的性质", "ee-prose"), bookmarks: ["加法", "性质一"] },
+      line("b", "计算和。", undefined, "例1"), line("c", "先相加。", undefined, "【解析】")];
     const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
       { format: "wsd", sections: [{ blocks, page: defaultPage(), header: [], footer: [] }], assets: [], warnings: [] }, signal, async () => null);
     const result = await importDocumentByRules(root, input, signal, () => {});
@@ -57,6 +256,9 @@ describe("EE native paragraph roles", () => {
     const content = document.content.content;
     expect(content.map(node => node.type)).toEqual(["paragraph", "question"]);
     expect(importText(content[0])).toContain("1．等式的性质");
+    expect(importText(content[0])).not.toContain("性质一");
+    expect(document.provenance?.anchors?.filter(a => a.nodeId === content[0].attrs.id).map(a => a.locator))
+      .toEqual([{ kind: "wsd", note: "书签 加法" }, { kind: "wsd", note: "书签 性质一" }]);
     expect(content[1]).toMatchObject({ content: expect.arrayContaining([expect.objectContaining({ type: "questionAnalysis" })]) });
     expect(importText(content[1])).toContain("先相加");
   });

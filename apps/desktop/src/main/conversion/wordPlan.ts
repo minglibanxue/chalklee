@@ -512,7 +512,8 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
         // An answer split from "【答案】26. F 27. A" keeps its item number; inside question 26 it is that question's label.
         : ["stem", "material", "answer", "analysis"].includes(region ?? "") && printedQuestion
           && sameNumber
-          && (!printedQuestion[2] || /^[（(]/.test(number ?? ""))
+          // A step printed "2." within the solution of part (2) is its own content.
+          && (!!printedQuestion[2] === /^[（(]/.test(number ?? ""))
           && (region !== "material" || !/^\s*_{2,}/.test(text.slice(answered.length + printedQuestion[0].length))) ? answered + printedQuestion[0]
         : printedQuestion && misprintedHere(printedQuestion[1]) ? answered + printedQuestion[0]
         // Its number misprinted with a comma after it.
@@ -529,7 +530,7 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
       const rest = text.slice(wordPrefixLength(text, node.stripPrefix));
       const own = rest.match(/^\s*(?:(\d{1,3})[ \t]*(?:\.(?!\d)|[．、])|[（(]\s*(\d{1,3}|I{1,3}|IV|VI{0,3}|IX|X|[Ⅰ-Ⅻ])\s*[）)])[ \t]*/i);
       const ownNumber = own && (own[1] ?? own[2]).normalize("NFKC").toUpperCase() === (number ?? "").normalize("NFKC").replace(/[()\s]/g, "").replace(/[.．、]$/, "").toUpperCase()
-        && (!own[2] || /^[（(]/.test(number ?? ""));
+        && (!!own[2] === /^[（(]/.test(number ?? ""));
       if (ownNumber && rest.slice(own[0].length).trim()) node.stripPrefix = text.slice(0, text.length - rest.length) + own[0];
     }
     for (const [key, value] of Object.entries(node)) if (value && typeof value === "object") labels(value, number, option, ["stem", "material", "answer", "analysis"].includes(key) ? key : region, answerEntry);
