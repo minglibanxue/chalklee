@@ -250,6 +250,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   const names = useMathNameList(() => change(readDraft()));
   const listOpen = useRef(list);
   listOpen.current = list;
+  const sourceOpenRef = useRef(sourceOpen);
+  sourceOpenRef.current = sourceOpen;
   const current = useRef({ draft, onCommit, onCancel, onSave, onChange, readDraft });
   current.current = { draft, onCommit, onCancel, onSave, onChange, readDraft };
 
@@ -285,17 +287,9 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     } catch { current.current.onCancel(); return; }
     readDraftRef.current = () => current.current.readDraft();
 
-    const shown = (element: Element | null | undefined): element is Element => Boolean(element?.getClientRects().length);
     const place = slot ? () => {
-      // Over the toolbar from the document's undo to its end: the formula's own undo stands where the document's did.
-      const row = slot.parentElement;
-      const box = row?.getBoundingClientRect();
-      if (!row || !box) return;
-      const undo = row.querySelector(".chalklee-toolbar-history-group button");
-      const file = row.querySelector(".chalklee-toolbar-file-group");
-      const left = shown(undo) ? undo.getBoundingClientRect().left - box.left : shown(file) ? file.getBoundingClientRect().right - box.left + 6 : 10;
-      const end = parseFloat(getComputedStyle(row).paddingRight) || 0;
-      Object.assign(bar.style, { left: `${left}px`, right: `${end}px` });
+      // Take the whole editor toolbar while writing a formula so the document's buttons stay out of the way.
+      Object.assign(bar.style, { left: "0px", right: "0px" });
     } : () => {
       if (!wrapper.isConnected) return;
       const target = block ? wrapper.querySelector("math-field") ?? wrapper : wrapper;
@@ -336,8 +330,8 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       });
       if (!action) return;
       event.preventDefault();
-      // Escape closes the open list of structures or symbols first; the formula is cancelled only by the next.
-      if (action === "cancel" && listOpen.current) setList(null);
+      // Escape closes an open list or the LaTeX source first; the formula is cancelled only by the next.
+      if (action === "cancel" && (listOpen.current || sourceOpenRef.current)) { setList(null); setSourceOpen(false); }
       else if (action === "cancel") current.current.onCancel();
       else if (action === "remove") current.current.onCommit("", true, "before");
       else if (action === "remove-forward") current.current.onCommit("", true, "after");

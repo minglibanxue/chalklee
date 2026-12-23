@@ -17,6 +17,19 @@ export interface MathToolEntry {
   typed?: string;
 }
 
+export interface MathToolSection {
+  label?: string;
+  entries: readonly MathToolEntry[];
+}
+
+export interface MathStructureGroup {
+  id: "frac-root" | "script-mark" | "bracket-system" | "operator-science";
+  label: string;
+  /** Columns in the group's own popover grid so rows sit neatly without trailing holes. */
+  columns: 3 | 4;
+  sections: readonly MathToolSection[];
+}
+
 export interface MathToolGroup {
   id: string;
   label: string;
@@ -28,45 +41,60 @@ export interface MathToolGroup {
 const symbol = (label: string, latex: string, preview?: string): MathToolEntry => ({ label, latex, ...(preview ? { preview } : {}) });
 const key = (label: string, latex: string, typed: string, preview?: string): MathToolEntry => ({ ...symbol(label, latex, preview), typed });
 
-/** The structures, in groups listed one after another: the ones written most first. */
-export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathToolGroup[] = [
-  { id: "basic", label: "常用", look: "structure", entries: [
-    { label: "分数", latex: "\\frac{#0}{#?}", preview: "\\frac{a}{b}" },
-    { label: "根号", latex: "\\sqrt{#0}", preview: "\\sqrt{x}" },
-    { label: "上标", latex: "#0^{#?}", preview: "x^{2}", script: "superscript" },
-    { label: "下标", latex: "#0_{#?}", preview: "x_{1}", script: "subscript" },
-    { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}", script: "both" },
-    { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
-    { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
-    { label: "弧", latex: "\\overset{\\frown}{#0}", preview: markedArcs("\\overset{\\frown}{AB}"), over: "arc" },
-    { label: "上划线", latex: "\\overline{#0}", preview: "\\overline{x}", over: "bar" },
-    { label: "立方根", latex: "\\sqrt[3]{#0}", preview: "\\sqrt[3]{x}" },
-    { label: "n 次方根", latex: "\\sqrt[#?]{#0}", preview: "\\sqrt[n]{x}" },
-    { label: "小括号", latex: "\\left(#0\\right)", preview: "\\left(x\\right)", typed: "(" },
-    { label: "中括号", latex: "\\left[#0\\right]", preview: "\\left[x\\right]", typed: "[" },
-    { label: "大括号", latex: "\\left\\{#0\\right\\}", preview: "\\left\\{x\\right\\}", typed: "{" },
-    { label: "文字", latex: "\\text{#?}", preview: "\\text{文字}" }
+/**
+ * The structures grouped as peers in the toolbar: fractions and roots, scripts and over-marks, brackets and systems,
+ * and calculus, counting and science. Narrow toolbars and floating bars collapse them into one combined list.
+ */
+export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathStructureGroup[] = [
+  { id: "frac-root", label: "分式根式", columns: 4, sections: [
+    { entries: [
+      { label: "分数", latex: "\\frac{#0}{#?}", preview: "\\frac{a}{b}" },
+      { label: "根号", latex: "\\sqrt{#0}", preview: "\\sqrt{x}" },
+      { label: "立方根", latex: "\\sqrt[3]{#0}", preview: "\\sqrt[3]{x}" },
+      { label: "n 次方根", latex: "\\sqrt[#?]{#0}", preview: "\\sqrt[n]{x}" }
+    ] }
   ] },
-  { id: "system", label: "方程与矩阵", look: "structure", entries: [
-    { label: "方程组", latex: "\\begin{cases}#0\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
-    { label: "三行方程组", latex: "\\begin{cases}#0\\\\#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\\\z\\end{cases}" },
-    { label: "分段函数", latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
-    { label: "矩阵", latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
-    { label: "行列式", latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" }
+  { id: "script-mark", label: "上下标", columns: 3, sections: [
+    { entries: [
+      { label: "上标", latex: "#0^{#?}", preview: "x^{2}", script: "superscript" },
+      { label: "下标", latex: "#0_{#?}", preview: "x_{1}", script: "subscript" },
+      { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}", script: "both" },
+      { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
+      { label: "弧", latex: "\\overset{\\frown}{#0}", preview: markedArcs("\\overset{\\frown}{AB}"), over: "arc" },
+      { label: "上划线", latex: "\\overline{#0}", preview: "\\overline{x}", over: "bar" }
+    ] }
   ] },
-  { id: "counting", label: "求和、积分与计数", look: "structure", entries: [
-    { label: "求和", latex: "\\sum_{#?}^{#?}", preview: "\\sum_{i=1}^{n}" },
-    { label: "积分", latex: "\\int_{#?}^{#?}", preview: "\\int_{a}^{b}" },
-    { label: "极限", latex: "\\lim_{#?}", preview: "\\lim_{x\\to 0}" },
-    { label: "对数", latex: "\\log_{#?}#?", preview: "\\log_{a}x" },
-    { label: "组合数", latex: "\\mathrm{C}_{#?}^{#?}", preview: "\\mathrm{C}_{n}^{m}" },
-    { label: "排列数", latex: "\\mathrm{A}_{#?}^{#?}", preview: "\\mathrm{A}_{n}^{m}" }
+  { id: "bracket-system", label: "括号方程", columns: 4, sections: [
+    { label: "括号", entries: [
+      { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
+      { label: "小括号", latex: "\\left(#0\\right)", preview: "\\left(x\\right)", typed: "(" },
+      { label: "中括号", latex: "\\left[#0\\right]", preview: "\\left[x\\right]", typed: "[" },
+      { label: "大括号", latex: "\\left\\{#0\\right\\}", preview: "\\left\\{x\\right\\}", typed: "{" }
+    ] },
+    { label: "方程与矩阵", entries: [
+      { label: "方程组", latex: "\\begin{cases}#0\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
+      { label: "三行方程组", latex: "\\begin{cases}#0\\\\#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\\\z\\end{cases}" },
+      { label: "分段函数", latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
+      { label: "矩阵", latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
+      { label: "行列式", latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" }
+    ] }
   ] },
-  { id: "science", label: "理化", look: "structure", entries: [
-    { label: "条件箭头", latex: "\\xrightarrow{#?}", preview: "\\xrightarrow{\\text{点燃}}" },
-    { label: "上下条件", latex: "\\xrightarrow[#?]{#?}", preview: "\\xrightarrow[\\triangle]{\\text{催化剂}}" },
-    { label: "等号上条件", latex: "\\overset{#?}{=}", preview: "\\overset{\\text{高温}}{=}" },
-    { label: "正体文字", latex: "\\mathrm{#?}", preview: "\\mathrm{kg}" }
+  { id: "operator-science", label: "运算理化", columns: 4, sections: [
+    { label: "求和、积分与计数", entries: [
+      { label: "求和", latex: "\\sum_{#?}^{#?}", preview: "\\sum_{i=1}^{n}" },
+      { label: "积分", latex: "\\int_{#?}^{#?}", preview: "\\int_{a}^{b}" },
+      { label: "极限", latex: "\\lim_{#?}", preview: "\\lim_{x\\to 0}" },
+      { label: "对数", latex: "\\log_{#?}#?", preview: "\\log_{a}x" },
+      { label: "组合数", latex: "\\mathrm{C}_{#?}^{#?}", preview: "\\mathrm{C}_{n}^{m}" },
+      { label: "排列数", latex: "\\mathrm{A}_{#?}^{#?}", preview: "\\mathrm{A}_{n}^{m}" }
+    ] },
+    { label: "理化与文字", entries: [
+      { label: "条件箭头", latex: "\\xrightarrow{#?}", preview: "\\xrightarrow{\\text{点燃}}" },
+      { label: "上下条件", latex: "\\xrightarrow[#?]{#?}", preview: "\\xrightarrow[\\triangle]{\\text{催化剂}}" },
+      { label: "等号上条件", latex: "\\overset{#?}{=}", preview: "\\overset{\\text{高温}}{=}" },
+      { label: "正体文字", latex: "\\mathrm{#?}", preview: "\\mathrm{kg}" },
+      { label: "文字", latex: "\\text{#?}", preview: "\\text{文字}" }
+    ] }
   ] }
 ];
 
@@ -114,10 +142,6 @@ export const CHALKLEE_MATH_SYMBOL_GROUPS: readonly MathToolGroup[] = [
   { id: "function", label: "函数", look: "word", entries: ["sin", "cos", "tan", "cot", "arcsin", "arccos", "arctan", "log", "ln", "lg", "lim", "max", "min", "exp"]
     .map(name => symbol(name, `\\${name}`, `\\${name}`)) }
 ];
-
-/** In the toolbar itself: the structures written most in papers, one click each. */
-export const CHALKLEE_MATH_QUICK_STRUCTURES: readonly MathToolEntry[] = ["分数", "根号", "上标", "下标", "绝对值", "向量"]
-  .map(label => CHALKLEE_MATH_STRUCTURE_GROUPS[0].entries.find(entry => entry.label === label)!);
 
 const symbols = CHALKLEE_MATH_SYMBOL_GROUPS.flatMap(group => group.entries);
 const find = (latex: string) => symbols.find(entry => entry.latex === latex)!;
