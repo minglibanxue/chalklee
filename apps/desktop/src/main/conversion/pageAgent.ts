@@ -4,10 +4,13 @@ import { nativeImage } from "electron";
 import { Type, type TSchema } from "typebox";
 import type { ChalkLeeBlockNode } from "@chalklee/format";
 import type { ImportUnit } from "../../shared/conversion/types";
+import { isDeepSeekModel } from "./deepSeekModel";
+import { differentCharacters, missingQuestions, writtenLines } from "./pageWords";
 import { importCallReporter, importReviewModel, importReviewStream, type ImportCallObserver, type ImportCredentials } from "./model";
 import { importVisionImage } from "./visionImage";
 import { cropContextBitmap, cropPixels, cutCropEdges, importCropRect } from "./crop";
-import { fitFigure } from "./cropFit";
+import { addsOnlyWords, fitFigure, spareDrawing } from "./cropFit";
+import { pageInkShapes, type InkShape } from "./pageInk";
 import { cropImportFigure } from "./sharpFigures";
 import { runImportWithRecovery } from "./retry";
 import { captureThoughtSignatures } from "./geminiSignatures";
@@ -34,7 +37,7 @@ export const PAGE_AGENT_PROMPT = `你是把扫描的教辅、练习册、试卷�
 做法：
 1. 先通读整页，分清三类内容：
    - 页面装饰：页眉页脚、页码、二维码及旁边的“智能批改”“视频讲解”、栏目口号（如“大家都会做，我做得快”）、纯装饰的色块和花边。全部略去。
-   - 标题：单元名、课题名、大题标题（“一、算一算。”）、栏目标题（“第1关 练速度”）。
+   - 标题：单元名、课题名、大题标题（“一、算一算。”）、栏目标题（“第1关 练速度”）。序号印在圆圈、色块或图标里的也要写上（“① 我的幼儿园”“二、判断题”）。
    - 题目：印有题号的题（1. 2.）和小题（(1) (2)）。
 2. 只有画出来的内容才裁成图：插图、实物图、数轴、计数器、方块、卡片图等。独立成行的文字、算式、括号、作答方框、选择项都写成文字，不裁进图里。但用火柴棒、小棒、积木、算珠等摆成或画成的数字和算式，以及题目要求移动、添减、拼摆或观察其形状的图案都是图，看起来像数字或算式也不写成文字，每个算式各裁一张。
    - 画在图上、位置和图形对应的作答框和数字（数轴下的方框和刻度数、图中的格子、图上标的数）属于这张图，留在图里，不擦掉，也不另写成文字。
@@ -328,17 +331,24 @@ export function figureQuestion(blocks: PageBlock[], id: string): string | undefi
 
 /** What the model is told of a page whose figures are cropped and whose words are read. */
 function preparedNote({ figures, text }: PreparedPage): string {
-  return `${figures.length ? `图已经裁好，编号 fig_1 到 fig_${figures.length}。第二张图片是同一页，红框和数字标出它们的位置（红框和数字不是原稿）。
+  return `${figures.length ? `图已经裁好，编号 fig_1 到 fig_${figures.length}。第二张图片是同一页，红框和数字标出它们的位置，浅蓝线每 100 一条、边上的数字是坐标（这些都不是原稿）。
 - 裁片大多可以直接用，在内容里写 {fig_1} 就行，不用先看裁片，也不用重裁。
-- 二维码、星星、栏目小图标、卡通装饰等不属于题目的，不要用。作答用的方框、圆圈和它们组成的算式写成文字，独立成行的文字、算式和表格也写成文字，都不用裁片。
-- 只有红框截断了图、漏了属于图的标注，或者带进了别的内容时，才用 crop_figure 以原来的 id 重裁。几个红框其实是一张图的，用其中一个 id 重裁成一张。漏掉的图用 fig_101 起的新 id 裁。裁框只要大致准确，会自动按图形边缘补全或收紧。
+- 二维码、星星、栏目小图标、卡通装饰等不属于题目的，不要用。作答用的方框、圆圈和它们组成的算式写成文字，独立成行的文字、算式和表格也写成文字，都不用裁片。红框里和图连在一起的作答框、括号、数字留在图里，不重裁，也不另写成文字。
+- 红框是按印出的笔画量出来的，看着包住了图就是准的，不用估算坐标去核对。方框、圆圈、格子有几个数不清时，照识别出的文字写。
+- 夹在句子里的小图也裁好了，在句子里它印着的位置写 {fig_1} 这样的编号。识别文字里的表情符号是把小图认错了，不照写。
+- 只有红框截断了图、漏了属于图的标注，或者带进了别的内容时，才用 crop_figure 以原来的 id 重裁。几个红框其实是一张图的，用其中一个 id 加 merge 合成一张，不用写裁框。裁框没问题、只是混进了一行字时，写 id 和 erase，也不用写裁框。漏掉的图用 fig_101 起的新 id 裁。裁框照浅蓝线上的坐标读，只要大致准确，会自动按图形边缘补全或收紧。
 - 要裁的图和 write_page 放在同一轮：先调用所有 crop_figure，接着调用 write_page，在内容里直接用这些 id。裁片和预览会一起返回，有问题再改。` : "这一页没有找到图。确实有图时，用 crop_figure 裁。"}
 下面是识别出的文字，{fig_1} 等是图的位置。文字可能有错字、漏字或者顺序不对，一律以原图为准：
 <recognized>
 ${text}
 </recognized>
-没有要裁的图就直接用 write_page 写出整页内容，预览没有问题就调用 finish。`;
+没有要裁的图就直接用 write_page 写出整页内容，预览没有问题就调用 finish。写之前不用反复推敲：写完会看到预览，有错再改。`;
 }
+
+const unionBox = (boxes: readonly ImportBox[]): ImportBox => {
+  const left = Math.min(...boxes.map(box => box[0])), top = Math.min(...boxes.map(box => box[1]));
+  return [left, top, Math.max(...boxes.map(box => box[0] + box[2])) - left, Math.max(...boxes.map(box => box[1] + box[3])) - top];
+};
 
 /** Whether two boxes are of one figure: more than half of what both cover is in both. */
 function samePlace([ax, ay, aw, ah]: ImportBox, [bx, by, bw, bh]: ImportBox): boolean {
@@ -360,12 +370,14 @@ export async function runPageAgent(options: {
   const { unit, signal } = options;
   const page = unit.images.find(image => image.id === unit.id);
   if (!page) throw new Error(`${unit.label}没有原稿图像。`);
-  // Laying out a page well takes the model's thinking: a moderate level, sent as the nearest one the model has, which can
-  // be a higher one. Looking over what it wrote takes less: more than half of a page's time went to that, and the pages
-  // a paper waited for were those written again and again.
+  // Laying out a page takes a moderate level of the model's thinking. One with none between low and high, as DeepSeek,
+  // is asked for low: at high most of it went to working out coordinates and boxes, which the page now comes with.
+  // Looking over what was written takes less: more than half of a page's time went to that, and the pages a paper
+  // waited for were those written again and again.
+  const moderate = options.credentials.thinking?.levelMap?.medium === null || isDeepSeekModel(options.credentials) ? "low" as const : "medium" as const;
   // The two are one conversation: what Gemini signed while writing is sent back while looking.
   const signatures = captureThoughtSignatures(options.credentials.fetch);
-  const credentials = { ...options.credentials, signatures, reasoningEffort: options.credentials.reasoningEffort ?? "medium" as const };
+  const credentials = { ...options.credentials, signatures, reasoningEffort: options.credentials.reasoningEffort ?? moderate };
   const looking = { ...options.credentials, signatures, reasoningEffort: options.credentials.reasoningEffort ?? "low" as const };
   const started = Date.now();
   const prepared = options.prepared;
@@ -374,9 +386,11 @@ export async function runPageAgent(options: {
     if (!image) { const whole = nativeImage.createFromDataURL(page.dataUrl); image = { pixels: whole.toBitmap(), size: whole.getSize() }; }
     return image;
   };
+  let shapes: InkShape[] | undefined;
+  const printed = () => { const { pixels, size } = pageImage(); return shapes ??= pageInkShapes(pixels, size); };
   const figures = new Map<string, PageFigure>(prepared?.figures.map(figure => [figure.id, figure])), exhausted = new Set<string>();
   // Every crop asked for: refused one more of a figure, a model goes on cropping the same place under another name.
-  const crops: { id: string; box: ImportBox }[] = [];
+  const crops: { id: string; box: ImportBox }[] = [], keptWhole = new Set<string>();
   /** Every crop there was, those cropped beforehand first. */
   const everyCrop: PageFigure[] = [...figures.values()];
   // Of those cropped beforehand, ornaments and answer boxes are left unused: only what the page shows is kept.
@@ -396,7 +410,8 @@ export async function runPageAgent(options: {
     execute: async (_id, args) => {
       signal.throwIfAborted();
       if (++toolCalls > MAX_TURNS * 8 || finished) throw new Error("本页的工具调用已结束。");
-      const call = `${name}:${JSON.stringify(args)}`, repeated = calledBefore.has(call);
+      // The same page over figures cropped again is another page.
+      const call = `${name}:${JSON.stringify(args)}${name === "write_page" ? crops.length : ""}`, repeated = calledBefore.has(call);
       calledNow.add(call);
       const { id } = (args ?? {}) as { id?: unknown }, step = round.push(typeof id === "string" ? `${name} ${id.slice(0, 20)}` : name) - 1, now = round;
       try {
@@ -412,19 +427,32 @@ export async function runPageAgent(options: {
   const box = Type.Array(Type.Number(), { minItems: 4, maxItems: 4 });
   const tools: AgentTool[] = [
     tool("crop_figure", "从原页裁出一张图（整页 0..1000 的 [left, top, right, bottom]）。返回实际裁片和它在原页中的位置。", Type.Object({
-      id: Type.String({ description: "图的编号，如 fig_1；用同一个编号重裁会替换旧裁片" }), box,
-      erase: Type.Optional(Type.Array(box, { maxItems: 12, description: "要擦成白色的区域，同样用整页坐标" }))
-    }), async ({ id, box: value, erase = [] }) => {
+      id: Type.String({ description: "图的编号，如 fig_1；用同一个编号重裁会替换旧裁片" }), box: Type.Optional(box),
+      merge: Type.Optional(Type.Array(Type.String(), { minItems: 2, maxItems: 12, description: "把这几个编号的裁片合成一张图，如 [\"fig_2\", \"fig_3\"]，这时不写 box" })),
+      erase: Type.Optional(Type.Array(box, { maxItems: 12, description: "要擦成白色的区域，同样用整页坐标。裁框没问题、只是混进了别的内容时，只写 id 和 erase，不写 box" }))
+    }), async ({ id, box: value, merge, erase = [] }) => {
       if (!FIGURE_ID.test(id)) throw new Error("id 只能用字母、数字、下划线，如 fig_1。");
-      const given = pageBox(value), tried = crops.filter(crop => crop.id === id || samePlace(crop.box, given)), latest = tried.at(-1)?.id ?? id;
+      const joined = (merge as string[] | undefined)?.map(part => figures.get(part)?.box), missing = joined?.findIndex(part => !part) ?? -1;
+      if (missing >= 0) throw new Error(`没有 ${merge[missing]} 这张裁片。`);
+      const still = !joined && !value && erase.length ? figures.get(id) : undefined;
+      if (!joined && !value && !still) throw new Error("请写 box，或用 merge 写要合成一张的几个编号；裁框不变、只擦掉一块时写已有的 id 和 erase。");
+      const given = joined ? unionBox(joined as ImportBox[]) : still?.box ?? pageBox(value), tried = crops.filter(crop => crop.id === id || samePlace(crop.box, given)), latest = tried.at(-1)?.id ?? id;
       if (tried.length > MAX_RECROPS) { exhausted.add(latest); throw new Error(`这个位置已经裁过 ${tried.length} 次，不能再裁，换编号也一样。请直接使用裁片 ${latest}。`); }
       const asked = (erase as unknown[]).map(pageBox), before = figures.get(id);
       if (given[2] < 8 || given[3] < 8) throw new Error("裁框太小。");
       const { pixels, size: pageSize } = pageImage();
-      const fitted = fitFigure(pixels, pageSize, given, asked, prepared?.words);
+      const words = prepared?.words, fitted = fitFigure(pixels, pageSize, given, asked, words);
       // Cropped again and fitted to the same place, it is wanted as it was asked for this time.
       const same = fitted && before && fitted.box.every((edge, at) => Math.abs(edge - before.box[at]) < 1) && JSON.stringify(fitted.erase) === JSON.stringify(before.erase);
-      const { box: crop, erase: areas } = fitted && !same ? fitted : { box: given, erase: asked };
+      const chosen = still ? { box: still.box, erase: [...still.erase, ...asked] } : fitted && !same ? fitted : { box: given, erase: asked }, crop = chosen.box;
+      if (words && before && value && !asked.length && !keptWhole.has(id) && addsOnlyWords(printed(), pageSize, before.box, crop, words)) {
+        keptWhole.add(id);
+        throw new Error(`没有换：原来的 ${id} 四边没有切到图形，这样裁只会多带进旁边的文字。预览里图缩小了，看着缺的在裁片里都有；没有别的要改就直接调用 finish。确实要把那些文字也裁进图里，就把 box 再放宽一点重裁。`);
+      }
+      // A place to erase that is read a little off the page goes through the drawing itself.
+      const spared = words ? asked.flatMap(area => spareDrawing(pixels, printed(), pageSize, crop, area, words.type)) : asked;
+      if (asked.length && !spared.length) throw new Error("erase 的位置在图形上，擦了会缺一块，没有擦。请照浅蓝线重新读要擦的那块的坐标；擦不擦都不影响做题时，直接用现在的裁片。");
+      const areas = [...chosen.erase.filter(area => !asked.includes(area)), ...spared];
       const { dataUrl, rect, size } = cropImportFigure(unit, page, crop, undefined, undefined, areas);
       crops.push({ id, box: given });
       changedAt = turns;
@@ -434,7 +462,8 @@ export async function runPageAgent(options: {
       everyCrop.push(figures.get(id)!);
       const { image } = importCropRect(page.dataUrl, crop);
       const context = cropContextBitmap(image.toBitmap(), size, rect);
-      return { content: [text(`已裁出 ${id}${crop !== given ? "，裁框已按图形边缘自动调整" : ""}。下面是实际裁片，以及它在原页中的位置（红框）。`), importVisionImage(dataUrl), text(`${id} 在原页中的位置：`), importVisionImage(context.dataUrl)] };
+      return { content: [text(`已裁出 ${id}${crop !== given ? "，裁框已按图形边缘自动调整" : ""}，裁框是 [${[crop[0], crop[1], crop[0] + crop[2], crop[1] + crop[3]].map(Math.round).join(", ")}]。下面是实际裁片，以及它在原页中的位置（红框）。`), importVisionImage(dataUrl), text(`${id} 在原页中的位置：`), importVisionImage(context.dataUrl),
+        ...(blocks && shown(id) ? [text(`页面里的 ${id} 已经换成这张，内容不用重写。裁片没有问题、也没有别的要改时，直接调用 finish。`)] : [])] };
     }),
     tool("write_page", "写出整页内容（整页替换），返回按内容排出的预览。", Type.Object({ blocks: Type.Array(Type.Any(), { maxItems: 200 }) }), async ({ blocks: written }) => {
       writeTried = true;
@@ -446,8 +475,10 @@ export async function runPageAgent(options: {
       blocks = value as PageBlock[];
       changedAt = turns;
       const unused = [...own].filter(id => !shown(id));
+      const differences = prepared?.text ? differentCharacters(prepared.text.split("\n"), writtenLines(blocks)) : [];
+      const missing = prepared?.text ? missingQuestions(prepared.text.split("\n"), writtenLines(blocks)) : [];
       const images = options.preview ? await options.preview(blocks, kept(), signal).catch(() => []) : [];
-      return { content: [text(`已写入 ${blocks.length} 个块。${unused.length ? `这些裁片没有用到：${unused.join("、")}。` : ""}${images.length ? "下面是按内容排出的预览，请对照原页检查。" : ""}`), ...images.slice(0, 2).map(importVisionImage)] };
+      return { content: [text(`已写入 ${blocks.length} 个块。${unused.length ? `这些裁片没有用到：${unused.join("、")}。` : ""}${differences.length ? `这几处和识别文字差一个字，请看原页：${differences.map(item => `写的是“${item.written}”，识别为“${item.read}”`).join("；")}。写错了就改，识别错了不用管。` : ""}${missing.length ? `识别文字里的这几句没有写进来，请看原页，是题目就补上：${missing.map(line => `“${line}”`).join("；")}。` : ""}${images.length ? "下面是按内容排出的预览，请对照原页检查。" : ""}`), ...images.slice(0, 2).map(importVisionImage)] };
     }),
     tool("finish", "整页确认无误后调用。", Type.Object({
       note: Type.Optional(Type.String({ maxLength: 600 })),

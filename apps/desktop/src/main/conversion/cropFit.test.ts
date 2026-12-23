@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fitCrop, fitFigure } from "./cropFit";
+import { addsOnlyWords, fitCrop, fitFigure, spareDrawing } from "./cropFit";
+import { layoutBox, pageInkShapes, pixelBox } from "./pageInk";
 
 const size = { width: 400, height: 300 }, type = 16;
 type Colour = [number, number, number];
@@ -79,5 +80,37 @@ describe("a figure's crop put right at its edges", () => {
     const page = sheet().frame(100, 90, 80, 60);
     expect(fitFigure(page.pixels, size, [260, 290, 200, 220], [[0, 0, 100, 100]], { places: [[0, 900, 1000, 50]], type })).toEqual({ box: [242.5, 290, 217.5, 220], erase: [[0, 0, 100, 100]] });
     expect(fitFigure(page.pixels, size, [240, 280, 230, 240])).toBeUndefined();
+  });
+});
+
+describe("words in a figure's crop", () => {
+  const box = (x: number, y: number, width: number, height: number) => layoutBox(rect(x, y, width, height), size);
+  const places = (boxes: ReturnType<typeof box>[]) => boxes.map(item => { const { x, y, width, height } = pixelBox(item, size); return [x, y, width, height].map(Math.round); });
+  /** A line of eight letters with a drawing after them. */
+  const page = sheet();
+  for (let at = 0; at < 8; at++) page.fill(20 + at * 20, 60, 14, 14);
+  page.frame(190, 40, 60, 40);
+  const shapes = pageInkShapes(page.pixels, size);
+
+  it("are what is made white, and nothing of the drawing, where the place asked for goes through the drawing", () => {
+    const crop = box(95, 30, 170, 150), spare = (area: ReturnType<typeof box>) => places(spareDrawing(page.pixels, shapes, size, crop, area, type));
+    expect(spare(box(95, 50, 85, 30))).toEqual([[95, 50, 85, 30]]);
+    expect(spare(box(150, 50, 60, 40))).toEqual([[150, 50, 38, 32]]);
+    expect(spare(box(180, 30, 30, 30))).toEqual([]);
+    // A number on a ruler is the ruler's.
+    const ruler = sheet().frame(100, 100, 120, 30).fill(150, 108, 14, 14).fill(150, 140, 14, 14), under = spareDrawing(ruler.pixels, pageInkShapes(ruler.pixels, size), size, box(95, 95, 130, 65), box(90, 104, 140, 56), type);
+    expect(places(under)).toEqual([[90, 132, 140, 28]]);
+    // What is mostly outside the crop is another figure's: it can be cut.
+    expect(places(spareDrawing(page.pixels, shapes, size, box(95, 30, 110, 60), box(185, 30, 25, 60), type))).toEqual([[185, 30, 25, 60]]);
+  });
+
+  it("are not a reason to crop a whole figure again, as what a crop cut or left out is", () => {
+    const under = sheet().frame(100, 100, 120, 30).frame(240, 100, 30, 30);
+    for (let at = 0; at < 6; at++) under.fill(100 + at * 20, 140, 14, 14);
+    const all = pageInkShapes(under.pixels, size), words = { type, places: [box(98, 136, 120, 22)] }, only = (before: ReturnType<typeof box>, after: ReturnType<typeof box>) => addsOnlyWords(all, size, before, after, words);
+    expect(only(box(96, 96, 128, 38), box(90, 90, 136, 70))).toBe(true);
+    expect(only(box(96, 96, 128, 38), box(90, 90, 186, 70))).toBe(false);
+    expect(only(box(96, 96, 100, 38), box(90, 90, 136, 44))).toBe(false);
+    expect(only(box(96, 96, 128, 38), box(120, 90, 100, 44))).toBe(false);
   });
 });

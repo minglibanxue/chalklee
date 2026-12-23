@@ -146,3 +146,53 @@ export function fitFigure(pixels: Uint8Array, size: PageSize, box: ImportBox, er
   const fitted = fitCrop(pixels, size, pixelBox(box, size), words && { places: rects(words.places), type: words.type }, rects(erase));
   return fitted && { box: layoutBox(fitted.rect, size), erase: [...erase, ...fitted.erase.map(rect => layoutBox(rect, size))] };
 }
+
+/** Type is no larger than this many times its height; a drawing's shape is. */
+const LETTER = 1.6;
+const isLetter = (shape: PixelRect, type: number) => Math.max(shape.width, shape.height) <= type * LETTER;
+
+/** What is left of a place without another: up to four of them. */
+function without(place: PixelRect, taken: PixelRect): PixelRect[] {
+  if (!sharedArea(place, taken)) return [place];
+  const right = place.x + place.width, foot = place.y + place.height, top = Math.max(place.y, taken.y), bottom = Math.min(foot, taken.y + taken.height);
+  return [
+    { x: place.x, y: place.y, width: place.width, height: top - place.y }, { x: place.x, y: bottom, width: place.width, height: foot - bottom },
+    { x: place.x, y: top, width: taken.x - place.x, height: bottom - top }, { x: taken.x + taken.width, y: top, width: right - taken.x - taken.width, height: bottom - top }
+  ].filter(({ width, height }) => width > 1 && height > 1);
+}
+
+/**
+ * What to make white in a figure's box where a place asked for goes through the figure: what is beside the drawing it
+ * cuts, and not a corner of that. A place read a little off the page took the corner. A smudge or a
+ * line of words joined up that is mostly in the place, and small in the figure, is what it was asked for. None where nothing is printed beside the drawing.
+ */
+export function spareDrawing(pixels: Uint8Array, shapes: readonly PixelRect[], size: PageSize, box: ImportBox, asked: ImportBox, type: number): ImportBox[] {
+  const rect = pixelBox(box, size), left = pixelBox(asked, size), x = Math.max(0, Math.round(left.x)), y = Math.max(0, Math.round(left.y));
+  const area = { x, y, width: Math.min(size.width, Math.round(left.x + left.width)) - x, height: Math.min(size.height, Math.round(left.y + left.height)) - y };
+  const cut = shapes.filter(shape => {
+    const all = shape.width * shape.height, shared = sharedArea(shape, area);
+    return !isLetter(shape, type) && shared > 0 && (shared < all * .6 || all > rect.width * rect.height * .15) && sharedArea(shape, rect) >= all * .7;
+  });
+  if (area.width <= 0 || area.height <= 0 || !cut.length) return [asked];
+  const paper = paperAt(pixels, size, area);
+  const printed = (place: PixelRect) => {
+    let count = 0;
+    for (let row = place.y; row < place.y + place.height; row++) for (let column = place.x; column < place.x + place.width; column++) if (unlikePaper(pixels, (row * size.width + column) * 4, paper) >= PALEST && ++count > 6) return true;
+    return false;
+  };
+  return cut.reduce<PixelRect[]>((places, { x, y, width, height }) => places.flatMap(place => without(place, { x: x - 2, y: y - 2, width: width + 4, height: height + 4 })), [area])
+    .filter(printed).map(place => layoutBox(place, size));
+}
+
+/**
+ * Whether a figure's box, asked for again, takes in nothing but words beside the figure: seen small in the preview, a whole
+ * drawing looks as if a part of it were missing, and a wider box only adds the line of words under it.
+ */
+export function addsOnlyWords(shapes: readonly PixelRect[], size: PageSize, before: ImportBox, after: ImportBox, words: PageWords): boolean {
+  const from = pixelBox(before, size), to = pixelBox(after, size), places = words.places.map(place => pixelBox(place, size));
+  if (sharedArea(from, to) < from.width * from.height * .97) return false;
+  return shapes.every(shape => {
+    const area = shape.width * shape.height;
+    return sharedArea(shape, to) - sharedArea(shape, from) <= area * .1 || isLetter(shape, words.type) && places.some(place => sharedArea(shape, place) >= area * .7);
+  });
+}

@@ -123,6 +123,33 @@ describe("a page laid out by looking at it", () => {
     };
     expect((await run()).rounds).toEqual(["crop_figure fig_2, write_page!", "write_page", "finish"]);
 
+    // Frames of one figure are put together by their numbers, without a box to be worked out.
+    const merged: any[] = [];
+    exercise = async options => {
+      await call(options, "crop_figure", { id: "fig_102", box: [300, 300, 500, 600] });
+      await call(options, "crop_figure", { id: "fig_103", box: [520, 280, 700, 580] });
+      for (const args of [{ id: "fig_102", merge: ["fig_102", "fig_103"] }, { id: "fig_102", merge: ["fig_102", "fig_900"] }, { id: "fig_102" }, { id: "fig_102", erase: [[300, 280, 700, 300]] }]) merged.push(await call(options, "crop_figure", args));
+      await call(options, "write_page", { blocks: [{ question: { number: "1", stem: ["{fig_102}"] } }] });
+      await call(options, "finish", {});
+    };
+    expect((await run()).figures.find(item => item.id === "fig_102")).toMatchObject({ box: [300, 280, 400, 320], erase: [[300, 280, 400, 20]] });
+    expect(merged.map(reply => reply.isError ? reply.content[0].text : "")).toEqual(["", expect.stringContaining("没有 fig_900"), expect.stringContaining("merge"), ""]);
+
+    // The page is not written again for a figure cropped again: it shows the new one. Written the same all the same, it is taken.
+    const shownPage = { blocks: [{ question: { number: "1", stem: ["{fig_2}"] } }] }, said: string[] = [];
+    exercise = async options => {
+      const endRound = () => options.finishTurn!({} as any, signal), say = async (name: string, args: unknown) => { const reply = await call(options, name, args); said.push(`${reply.isError ? "!" : ""}${reply.content.map((part: any) => part.text ?? "").join("")}`); };
+      await say("crop_figure", { id: "fig_2", box: [300, 300, 500, 600] });
+      await say("write_page", shownPage);
+      await endRound();
+      await say("write_page", shownPage);
+      await say("crop_figure", { id: "fig_2", box: [304, 300, 520, 600] });
+      await say("write_page", shownPage);
+      await say("finish", {});
+    };
+    await run();
+    expect(said.map(text => [text.startsWith("!"), text.includes("内容不用重写")])).toEqual([[false, false], [false, false], [true, false], [false, true], [false, false], [false, false]]);
+
     // Ornaments cropped beforehand do not make a page with nothing else on it more than blank.
     exercise = async options => { await call(options, "finish", { note: "整页没有题目。" }); };
     expect(await run()).toMatchObject({ finished: true, blocks: [], figures: [] });
@@ -165,7 +192,7 @@ describe("a page laid out by looking at it", () => {
     const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 420, heightPt: 595 }] };
     const signal = new AbortController().signal, page = { blocks: [{ heading: "一、算一算。", level: 2 }] };
     const call = (options: AgentOptions, name: string, args: unknown) => options.initialState!.tools!.find(tool => tool.name === name)!.execute("call", args as any) as Promise<any>;
-    const run = (reasoningEffort?: "high") => runPageAgent({ unit, credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only", ...(reasoningEffort ? { reasoningEffort } : {}) }, signal });
+    const run = (reasoningEffort?: "high", more: object = {}) => runPageAgent({ unit, credentials: { model: "vision", baseUrl: "https://example.invalid", apiKey: "test-only", ...(reasoningEffort ? { reasoningEffort } : {}), ...more }, signal });
     const effort = (options: AgentOptions) => (options.streamFn as unknown as () => unknown)();
 
     it("take less thinking than those before it, unless the person chose how much", async () => {
@@ -182,6 +209,12 @@ describe("a page laid out by looking at it", () => {
       seen.length = 0;
       await run("high");
       expect(seen).toEqual(["high", "high", "high"]);
+      // Asked for a moderate level they have not, these think at their high one.
+      for (const more of [{ provider: "deepseek" }, { thinking: { reasoning: true, levelMap: { medium: null } } }]) {
+        seen.length = 0;
+        await run(undefined, more);
+        expect(seen).toEqual(["low", "low", "low"]);
+      }
     });
 
     it("end after a while, with at least two looks at it, and the page is pointed out", async () => {
