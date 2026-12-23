@@ -64,6 +64,36 @@ it("keeps fragment and complete validation independent, including errors on nest
   expect(chalkLeeSchemaErrors(slots("triangle"))).not.toEqual([]);
 });
 
+it("applies the document's node restrictions at every depth in a table", () => {
+  const date = "2026-01-01T00:00:00.000Z";
+  const paragraph = (child: unknown) => ({ type: "paragraph", attrs: { id: "p" }, content: [child] });
+  const cell = (child: unknown) => ({
+    type: "table", attrs: { id: "t" }, content: [{
+      type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [child] }]
+    }]
+  });
+  const text = { type: "text", text: "数值" };
+  const paper = (child: unknown) => ({
+    schemaVersion: "chalklee/0.3", id: "test",
+    metadata: { title: "表格", createdAt: date, updatedAt: date },
+    appearance: CHALKLEE_STANDARD_APPEARANCE, content: { type: "doc", content: [child] }
+  });
+  const malformed = [null, false, [], {}, { type: 4 }, { type: "unknown" }, { type: "text", text: 2 }];
+  const valid = paper(cell(paragraph(text)));
+  const invalid = [
+    paper(cell(cell(paragraph(text)))), paper(cell(text)), paper(text), paper(paragraph(paragraph(text))),
+    ...malformed.flatMap(value => [paper(value), paper(cell(value)), paper(cell(paragraph(value)))])
+  ];
+  for (const fragment of [false, true]) {
+    const check = (value: unknown) => chalkLeeSchemaErrors(value, { fragment });
+    expect(check(valid)).toEqual([]);
+    for (const value of invalid) expect(check(value).length).toBeGreaterThan(0);
+    expect(check(paper(cell(paragraph({ type: "text", text: 2 })))).join()).toContain(
+      "/content/content/0/content/0/content/0/content/0/content/0/text");
+    expect(check(valid)).toEqual([]);
+  }
+});
+
 it("names what a question is for in the lesson, and nothing else", () => {
   const date = "2026-01-01T00:00:00.000Z";
   const paragraph = { type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "解方程" }] };

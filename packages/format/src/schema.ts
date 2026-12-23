@@ -8,13 +8,26 @@ let compiler: Ajv2020 | undefined;
 let documentValidator: ValidateFunction | undefined;
 let fragmentValidator: ValidateFunction | undefined;
 
+// All alternatives in these unions require an object with a unique
+// constant type. Dispatch before walking the children: otherwise an
+// unrelated block type can revalidate an entire table, including every
+// row, cell and text run, to produce errors that will be discarded.
+function dispatchNodes(input: typeof schema) {
+  const $defs = { ...input.$defs };
+  for (const name of ["blockNode", "questionContentBlock", "cellContentBlock", "inlineNode"] as const) {
+    const union = { ...input.$defs[name], type: "object", discriminator: { propertyName: "type" } };
+    $defs[name] = union;
+  }
+  return { ...input, $defs };
+}
+
 export function createChalkLeeSchemaCompiler(standalone = false) {
   // Only the bundled schemas enter this registry. The schema tests validate
   // both definitions against the metaschema.
   return addFormats(new Ajv2020({
-    allErrors: true, strict: false, validateSchema: false,
+    allErrors: true, strict: false, validateSchema: false, discriminator: true,
     code: { source: standalone, esm: standalone }
-  })).addSchema(schema);
+  })).addSchema(dispatchNodes(schema));
 }
 
 export function getChalkLeeSchemaCompiler() {
@@ -37,6 +50,7 @@ export function createChalkLeeFragmentSchema() {
 
 const describeError = (error: ErrorObject, prefix = "") => {
   const detail = error.keyword === "additionalProperties" ? `不允许属性 ${error.params.additionalProperty}`
+    : error.keyword === "discriminator" ? typeof error.params.tagValue === "string" ? "不支持的节点类型" : "缺少有效的节点类型"
     : error.keyword === "required" ? `缺少属性 ${error.params.missingProperty}`
       : error.keyword === "enum" ? `只能是 ${(error.params.allowedValues as unknown[]).join("、")}` : error.message;
   return `${prefix}${error.instancePath}: ${detail}`;
@@ -86,7 +100,8 @@ function explainSchemaErrors(ajv: Ajv2020, document: unknown, errors: ErrorObjec
  */
 export function chalkLeeSchemaErrors(document: unknown, { fragment = false }: { fragment?: boolean } = {}): string[] {
   const ajv = getChalkLeeSchemaCompiler();
-  const check = fragment ? (fragmentValidator ??= ajv.compile(createChalkLeeFragmentSchema())) : (documentValidator ??= ajv.compile(schema));
+  const check = fragment ? (fragmentValidator ??= ajv.compile(dispatchNodes(createChalkLeeFragmentSchema())))
+    : (documentValidator ??= ajv.getSchema(schema.$id)!);
   if (check(document)) return [];
   const explained = explainSchemaErrors(ajv, document, check.errors ?? [], fragment ? FRAGMENT_SCHEMA_ID : schema.$id);
   const specific = check.errors?.filter(error => !["anyOf", "oneOf", "const", "additionalProperties", "required", "type"].includes(error.keyword)) ?? [];
