@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { bracesForCounts, DeepSeekPageRecognizer, markdownTable, normalizeDeepSeekOcr, ocrBlockText, plainWideCells } from "./deepseekOcr";
+import { bracesForCounts, DeepSeekPageRecognizer, readBeforeLoop, markdownTable, normalizeDeepSeekOcr, ocrBlockText, plainWideCells } from "./deepseekOcr";
 import { OcrError } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
 
@@ -91,6 +91,16 @@ describe("DeepSeek OCR pages", () => {
     const page = normalizeDeepSeekOcr([block("text", [100, 80, 700, 100], "1. 计算"), block("text", [800, 26, 900, 110], own), block("text", [80, 120, 910, 400], own.slice(0, 1500))].join(""), A4);
     expect(page.layouts.map(layout => [layout.text!.length])).toEqual([[5], [1500]]);
   });
+  it("leaves out what a reading that went round in a loop wrote over and over, and keeps what it read before", () => {
+    const loop = "(3) 据图分析, 根孢囊霉是影响菊种群数量变化的因素。";
+    const page = normalizeDeepSeekOcr([block("text", [69, 12, 498, 116], "(2) 分别栽种 1、3、5、7 株菊苗"), block("image", [525, 12, 937, 251]), block("text", [69, 178, 498, 271], loop),
+      ...Array.from({ length: 200 }, () => block("text", [69, 279, 498, 271], loop))].join(""), A4);
+    expect(page.layouts.map(layout => layout.text ?? layout.type)).toEqual(["(2) 分别栽种 1、3、5、7 株菊苗", "image"]);
+    // The same words in places of their own are printed so.
+    expect(normalizeDeepSeekOcr([1, 2, 3, 4].map(at => block("text", [100, at * 100, 300, at * 100 + 20], "A. 对  B. 错")).join(""), A4).layouts).toHaveLength(4);
+    expect(() => normalizeDeepSeekOcr(Array.from({ length: 9 }, () => block("text", [0, 0, 51, 58], "-")).join(""), A4)).toThrow("没有识别出");
+  });
+
   it("treats a page without recognized blocks as not recognized", () => {
     expect(() => normalizeDeepSeekOcr("", A4)).toThrow("没有识别出这一页的内容");
     expect(() => normalizeDeepSeekOcr("只有文字", A4)).toThrow("没有返回内容位置");
@@ -148,6 +158,15 @@ describe("DeepSeek OCR requests", () => {
     await expect(new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: gone }).recognize(png(), "page.png", new AbortController().signal)).rejects.toThrow("无法连接 DeepSeek");
     expect(gone).toHaveBeenCalledTimes(3);
   }, 10_000);
+
+  it("keeps what was read of a page before the reading looped and was cut off", async () => {
+    const failed = (text: string) => new DeepSeekPageRecognizer({ apiKey: "sk-test", fetch: vi.fn(async () => recognized(text, "length")) }).recognize(png(), "page.png", new AbortController().signal).then(() => undefined, (error: unknown) => error);
+    const first = block("text", [100, 80, 700, 96], "1. 题"), loop = Array.from({ length: 50 }, () => block("text", [100, 120, 700, 110], "18. (11分)")).join("");
+    expect(readBeforeLoop(await failed(first + loop + "<｜ref｜>text<｜/ref｜><｜box｜>[[100,120,700,110]]<｜/box｜> 18. ("), A4)?.layouts.map(layout => layout.text)).toEqual(["1. 题"]);
+    // Cut off with no loop, or never read, it is refused as before.
+    expect(readBeforeLoop(await failed(first), A4)).toBeUndefined();
+    expect(readBeforeLoop(new OcrError("超时"), A4)).toBeUndefined();
+  });
 
   it("stops using OCR for key and balance problems but only skips the page otherwise", async () => {
     // Each request gets a fresh reply, as a page sent again would.

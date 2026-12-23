@@ -181,16 +181,49 @@ function splitOptionFigures(layouts: OcrLayout[], page: { width: number; height:
 }
 
 /** Whether a block's box lies within another's, give or take a few thousandths of the page. */
+class CutOffReading extends OcrError {
+  constructor(readonly text: string) { super("DeepSeek OCR 的识别结果不完整。"); }
+}
+/**
+ * What a reading had of the page before it went round in a loop until it was cut off, for the rest to be read apart: the
+ * same page often loops each time. Undefined for a reading that failed in any other way.
+ */
+export function readBeforeLoop(error: unknown, page: { width: number; height: number }): OcrReference | undefined {
+  if (!(error instanceof CutOffReading)) return undefined;
+  const blocks = blocksOf(error.text);
+  if (withoutLoops(blocks).length === blocks.length) return undefined;
+  try { return normalizeDeepSeekOcr(error.text, page); } catch { return undefined; }
+}
+
 const holds = (outer: OcrBox, inner: OcrBox) => inner[0] >= outer[0] - 3 && inner[1] >= outer[1] - 3
   && inner[0] + inner[2] <= outer[0] + outer[2] + 3 && inner[1] + inner[3] <= outer[1] + outer[3] + 3;
 /** Smaller than any character printed on a page's image, in pixels; type that small could not be read. */
 const LEAST_AREA = 25;
 
+const blocksOf = (text: string) => [...text.matchAll(BLOCK)].map((block, index, all) => ({ kind: block[1].trim(), place: block[2], raw: text.slice(block.index + block[0].length, all[index + 1]?.index ?? text.length) }));
+
+/** The least times the same words are read at the same place for the reading to have been going round in a loop. */
+const LEAST_LOOP = 3;
+/**
+ * A reading can stop getting on and write one block over and over, hundreds of times, until it is cut off. Those blocks say
+ * nothing of the page, nor do the ones before them with the same words elsewhere; what was read before them does.
+ */
+function withoutLoops<T extends { kind: string; place: string; raw: string }>(blocks: readonly T[]): T[] {
+  const key = (block: T) => JSON.stringify([block.kind, block.place, block.raw.trim()]), times = new Map<string, number>();
+  for (const block of blocks) if (block.raw.trim()) times.set(key(block), (times.get(key(block)) ?? 0) + 1);
+  const looped = blocks.map(block => (times.get(key(block)) ?? 0) >= LEAST_LOOP);
+  // The last of them is cut off in the middle.
+  for (let at = 1; at < blocks.length; at++) if (looped[at - 1] && blocks[at].place === blocks[at - 1].place) looped[at] = true;
+  for (let at = blocks.length - 2; at >= 0; at--) if (looped[at + 1] && blocks[at].raw.trim() === blocks[at + 1].raw.trim()) looped[at] = true;
+  return blocks.filter((_, index) => !looped[index]);
+}
+
 /** Turns the raw page text, with its `<｜ref｜>type<｜/ref｜><｜box｜>…<｜/box｜>` markers, into a page reference. */
 export function normalizeDeepSeekOcr(text: string, page: { width: number; height: number }): OcrReference {
-  const blocks = [...text.matchAll(BLOCK)];
+  const blocks = blocksOf(text);
   if (!blocks.length) throw new OcrError(text.trim() ? "OCR 没有返回内容位置。" : "OCR 没有识别出这一页的内容。");
-  const read = blocks.map((block, index) => ({ kind: block[1].trim(), found: boxes(block[2]), raw: text.slice(block.index + block[0].length, blocks[index + 1]?.index ?? text.length) }));
+  const read = withoutLoops(blocks).map(({ kind, place, raw }) => ({ kind, found: boxes(place), raw }));
+  if (!read.length) throw new OcrError("OCR 没有识别出这一页的内容。");
   // A list is only the frame around its items, each of which comes as a block of its own: a question's options, or its
   // parts. Taken for something to look at, the items were cut out once more as a picture beside their own words.
   const frame = (item: typeof read[number]) => item.kind === "list" && !item.raw.trim()
@@ -325,7 +358,7 @@ export class DeepSeekPageRecognizer implements PageRecognizer {
       if (!response.ok || value?.error) throw serviceError(response.status, value?.error?.message);
       const result = Array.isArray(value?.pages) && value.pages.length === 1 ? value.pages[0] : undefined;
       if (typeof result?.text !== "string") throw new OcrError("DeepSeek OCR 返回的页数与原稿不一致。");
-      if (result.finish_reason === "length") throw new OcrError("DeepSeek OCR 的识别结果不完整。");
+      if (result.finish_reason === "length") throw new CutOffReading(result.text);
       // Pages sometimes come back empty at random; asking again often reads them.
       if (!result.text.trim() && !emptyRetried) { emptyRetried = true; continue; }
       return result.text;

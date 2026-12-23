@@ -27,7 +27,7 @@ import { ImportPageFailure, pageFailure, preserveImportPage, serviceFailure } fr
 import { restorePdfTextUnderlines } from "./pdfTextFormatting";
 import { nativeImage } from "electron";
 import { readBook, readingLines, readPageFile, type BookReadings } from "./bookReadings";
-import { DeepSeekPageRecognizer, ocrBlockText } from "./deepseekOcr";
+import { DeepSeekPageRecognizer, ocrBlockText, readBeforeLoop } from "./deepseekOcr";
 import { checkOcrPage, grow, partOfPage, readOcrPageInk, type OcrPageInk } from "./ocrPageCheck";
 import { addMissingPictures, pdfMissingPictures } from "./pdfMissingPictures";
 import { drawnDigitLines, guessedStructures, holdsWords, unshownFormulas } from "./unshownFormulas";
@@ -58,7 +58,7 @@ import { removeSupersededCacheFiles } from "./cacheStorage";
 import { boxOfRef, pageInkRows, placeSourceBlocks, type PlacedText } from "./sourceBoxes";
 import { framedImportBlocks } from "./pdfFrames";
 
-const VERSION = "pdf-references-60";
+const VERSION = "pdf-references-61";
 /** Pages prepared at the same time. */
 const PAGES_AT_ONCE = 10;
 /**
@@ -635,12 +635,15 @@ export async function preparePdfReferences(options: {
                   if (signal.aborted || !original.scanned || error instanceof OcrError && error.account) throw error;
                   ocrProblems.push(hidden(`image: ${error instanceof Error ? error.message : error}`));
                   const other = await readFile();
+                  const begun = readBeforeLoop(error, nativeImage.createFromDataURL(page.dataUrl).getSize());
+                  if (begun) return begun;
                   if (!other) throw error;
                   return other;
                 }
               };
               const readings: OcrReference[] = [];
               for (let reading = 0; reading < 3 && (!recognition || unread > UNREAD_BAND || astray > MOST_ASTRAY); reading++) {
+              let fullest: { recognition: OcrReference; unread: number; astray: number; ink: typeof ink } | undefined;
                 const found = reading === 1 ? await readFile() : (reading ? undefined : ahead) ?? await readImage();
                 signal.throwIfAborted();
                 if (!found || reading === 1 && found === readings[0]) continue;
@@ -656,8 +659,11 @@ export async function preparePdfReferences(options: {
                 }
                 astray = ink && ink.shapes.length >= LEAST_PRINT ? blocksAstray(recognition.layouts, ink.shapes, ink.size, ink.pixels) : 0;
                 if (unread > UNREAD_BAND || astray > MOST_ASTRAY) ocrProblems.push(`${reading === 1 ? "file" : "image"}: ${unread} thousandths unread, ${astray} astray`);
+                if (astray <= MOST_ASTRAY && (!fullest || unread < fullest.unread)) fullest = { recognition, unread, astray, ink };
               }
               // Less than a page is refused for is still lines that would be lost without a word.
+              // Where none is whole, the one with the most of the page is gone on with, and only what it lacks is read.
+              if (fullest && (unread > UNREAD_BAND || astray > MOST_ASTRAY)) ({ recognition, unread, astray, ink } = fullest);
               if (recognition && unread > UNREAD_LINES && astray <= MOST_ASTRAY && original.scanned && recognizer instanceof DeepSeekPageRecognizer) {
                 const whole = await readRest(recognizer, page, recognition, UNREAD_LINES, signal);
                 if (whole !== recognition) {
