@@ -113,6 +113,10 @@ export function startImportPreview() {
       const { archive, current } = await openPaper(base64);
       // The paper as the output shows it, as the switches under it put it, so a student's copy paginates without answers.
       current.showOutput?.(view);
+      // A long paper can settle with only the visible range mounted.
+      // Expand it through the print path before counting content or
+      // checking images, including those on the last page.
+      await current.waitForPrintLayout?.();
       await document.fonts.ready;
       await Promise.all([...document.querySelectorAll<HTMLImageElement>(".chalklee-editor img")].map(image => image.decode().catch(() => undefined)));
       await pause(700);

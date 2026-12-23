@@ -13,6 +13,40 @@ import { chalkLeeLayoutAssetsLoading, keepChalkLeeFrameEdges } from "./paginatio
 import { chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, currentChalkLeeViewportPage, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, tableRowBreakAvailability, type ChalkLeePaginationFlowItem } from "./pagination";
 
 describe("ChalkLee pagination", () => {
+  it("breaks before a stack that would clear past the bottom of the page, but lets pictures fit side by side", () => {
+    const slot = '<div data-picture-side="left"><figure data-chalklee-image data-image-layout="wrap-left"></figure></div>';
+    const { document, window } = parseHTML(`<main><p data-node-id="before"></p>${slot}${slot}<p data-node-id="beside"></p></main>`);
+    const content = document.querySelector("main")!;
+    const paper = createEmptyChalkLeeDocument("讲义");
+    const top = pageContentHeightPx(paper) - 100;
+    const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*" }, text: {} } });
+    const doc = schema.nodes.doc.create(null, [schema.nodes.paragraph.create(), schema.nodes.paragraph.create()]);
+    const editor = { state: EditorState.create({ doc }), view: {
+      dom: content, posAtDOM: (node: Element) => node === content.firstElementChild ? 1 : node.matches("div") ? 2 : 3
+    } } as unknown as Editor;
+    const place = (el: HTMLElement, y: number, height: number) => {
+      el.getBoundingClientRect = () => ({ top: y, bottom: y + height, height, left: 0, width: 400 }) as DOMRect;
+      el.getClientRects = () => [el.getBoundingClientRect()] as unknown as DOMRectList;
+    };
+    place(content, 0, top + 160);
+    place(content.querySelector("p")!, 0, 20);
+    place(content.querySelector("p:last-child")!, top, 20);
+    for (const slot of content.querySelectorAll("div")) {
+      slot.style.setProperty("--chalklee-image-drop", "10px");
+      place(slot, top, 0);
+      place(slot.firstElementChild as HTMLElement, top + 10, 75);
+    }
+    vi.stubGlobal("Element", window.Element);
+    vi.stubGlobal("Text", window.Text);
+    vi.stubGlobal("NodeFilter", { SHOW_TEXT: 4 });
+    try {
+      const breaks = () => measureChalkLeePagination(editor, content, paper, 1).gaps.map(gap => gap.pos);
+      expect(breaks()).toEqual([]);
+      place(content.querySelectorAll("figure")[1], top + 85, 75);
+      expect(breaks()).toEqual([2]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("breaks before styled paragraphs and keeps a subtitle with the next paragraph", () => {
     const { document, window } = parseHTML('<main><p data-node-id="a"></p><p data-node-id="b" data-pstyle="role.subtitle"></p><p data-node-id="c"></p></main>');
     const content = document.querySelector("main")!;

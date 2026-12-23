@@ -3,6 +3,7 @@ import type { Node } from "@tiptap/pm/model";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeePageGapTransaction, setChalkLeePageGaps } from "./extensions/pageGaps";
+import { flushChalkLeeOptionColumns } from "./extensions/optionNodeViews";
 import { pageContentHeightPx, pageSizePx } from "./pageView";
 import { alignChalkLeePageGaps, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, measureWithoutChalkLeePageGaps,
   syncChalkLeeMatchingPaginationLayout, type ChalkLeePaginationBreak } from "./pagination";
@@ -125,7 +126,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
 
   function draw(force = false, scrolling = false) {
     if (!live() || suspended || editor.view.composing || !geometry || geometry.doc !== editor.state.doc) return;
-    const { doc, through } = geometry;
+    const { doc, through, offsets } = geometry;
     const breaks = dragging && dragging.geometry === geometry && dragging.gesture === viewport.draggedPicture && dragging.breaks
       ? dragging.breaks : geometry.breaks;
     const scale = chalkLeeElementScale(paper), pitch = stride();
@@ -200,7 +201,13 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       }
       return gaps;
     }
-    const mount = () => viewport.show(from, to, spansNextPage);
+    const mount = () => {
+      // A newly mounted picture should paint in its measured slot immediately,
+      // before its source block can temporarily push down the surrounding text.
+      const decorations = dense && scrolling && (from < viewport.from || to > viewport.to)
+        ? measuredPictureSlots(editor.view, offsets[from], offsets[to]) : undefined;
+      viewport.show(from, to, spansNextPage, decorations && { decorations, beforeSelection: () => mountPaperPortals(editor) });
+    };
     if (dense && scrolling && viewport.draggedPicture) {
       let decorations;
       if (from >= viewport.to || to <= viewport.from) {
@@ -228,6 +235,9 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       if (!current() || editor.view.composing) return;
       const gaps = gapsInRange(viewport.start, viewport.end, scale);
       setChalkLeePageGaps(editor, gaps);
+      // A pending change from four columns to two can shift the page
+      // below it between aligning the gaps and painting the first frame.
+      flushChalkLeeOptionColumns(content);
       if (!from) contentTop = 0;
       else if (gaps.length) {
         const anchor = content.querySelector<HTMLElement>(`.chalklee-page-gap[data-page="${gaps[0].page}"]`);

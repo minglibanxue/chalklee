@@ -223,7 +223,36 @@ export function anchoredHolder(slot: HTMLElement, anchor: Pick<Anchor, "side" | 
   slot.style.setProperty("--chalklee-picture-inset", anchor.insetPt + "pt");
 }
 
-function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: HTMLElement | null, measure: () => T) {
+// Two pictures anchored to the same line can each displace the other's
+// reference (for example, both can push down a row of options). Measure
+// that line with the whole group out of flow, then let the floats clear.
+function sharedPictureSlots(view: EditorView, visible: ReturnType<typeof projection>["visible"], hosts: Map<string, HTMLElement>) {
+  if (visible.length < 2) return;
+  const groups = new Map<string, HTMLElement[]>();
+  const byPicture = new Map<string, HTMLElement[]>();
+  for (const { node, owner, hidden, pos, remote } of visible) {
+    const { id, pictureAnchor, studentAnchor } = node.attrs;
+    const slot = hosts.get(id);
+    const student = hidden ?? (slot?.dataset.studentPlacement === "true");
+    const anchor: Anchor | undefined = student ? studentAnchor : pictureAnchor;
+    if (!anchor && !student) continue;
+    const target = anchor?.blockId ?? owner.node.attrs.id;
+    if (!target) continue;
+    const key = (anchor?.textOffset ?? "") + ":" + target;
+    let group = groups.get(key);
+    if (!group) groups.set(key, group = []);
+    if (slot) group.push(slot);
+    // Until its portal mounts, the picture still occupies its original block.
+    if (!remote && !slot?.firstElementChild) {
+      const block = view.nodeDOM(pos) as HTMLElement | null;
+      if (block) group.push(block);
+    }
+    byPicture.set(id, group);
+  }
+  return byPicture;
+}
+
+function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: HTMLElement | null, measure: () => T, group?: HTMLElement[]) {
   let result!: T;
   chalkLeeMeasureWithout(view, pos, () => {
     // Removing the figure alone leaves the narrower column count from the last layout. Measure
@@ -241,6 +270,8 @@ function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: 
       }
     }
     const columns = groups.map(group => group.dataset.autoColumns);
+    const others = group && group.length > 1 ? group.filter(other => other !== slot && !other.style.display) : [];
+    for (const other of others) other.style.display = "none";
     if (slot) slot.style.display = "none";
     try {
       if (groups.length) chooseChalkLeeOptionColumns(groups);
@@ -248,6 +279,7 @@ function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: 
     } finally {
       groups.forEach((group, index) => { group.dataset.autoColumns = columns[index]; });
       if (slot) slot.style.display = "";
+      for (const other of others) other.style.display = "";
     }
   });
   return result;
@@ -472,7 +504,6 @@ const pictureLayouts = new WeakMap<EditorView, {
 /** A jump can mount the slot and its picture together. Render straight into
  * that slot so the first hit test never sees the picture back in its stem. */
 export function mountedPictureSlot(view: EditorView, id: string) {
-  if (!paperViewport(view)?.draggedPicture && pendingDrops.get(view)?.id !== id) return null;
   const slot = pictureLayouts.get(view)?.hosts.get(id);
   return slot?.isConnected ? slot : null;
 }
@@ -612,6 +643,7 @@ export function pictureAnchorPlugin() {
         const mode = paper.className;
         let correction: { pos: number; key: string; anchor: Anchor } | undefined;
         const plans: PicturePlan[] = [];
+        const shared = sharedPictureSlots(view, visible, hosts);
         const unchanged = new Set<string>();
         for (const { owner, node, pos, remote, hidden } of visible) {
           const id = String(node.attrs.id);
@@ -676,7 +708,7 @@ export function pictureAnchorPlugin() {
               }
             }
             return { id, at, ownerPos: remote ? -1 : owner.pos, student: desired.hidden, fallback, anchor: desired.anchor, top };
-          });
+          }, shared?.get(id));
           if (plan) plans.push(plan);
         }
         plans.sort((a, b) => a.at - b.at || a.top - b.top);
@@ -796,7 +828,8 @@ export function pictureAnchorPlugin() {
           const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
           if (!paper) return;
           const { visible, outside } = picturesInWindow(view.state.doc, start, end, 0, pictureVisibility(paper));
-          if (outside.length || !visible.length) return;
+          if (outside.length || !visible.length || pendingDrops.has(view) ||
+            visible.every(({ node }) => hosts.get(node.attrs.id)?.isConnected)) return;
           const slots: Decoration[] = [];
           for (const { node, owner, hidden, remote } of visible) {
             const hint = measuredSlots.get(node);

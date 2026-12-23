@@ -1449,6 +1449,18 @@ function collectChalkLeeFlowItems(
       bottom: (bottom - contentTop - gapHeightAbove(bottom)) / scale });
   }
 
+  // Page clamping moves a single picture up if needed. A later float
+  // clearing another picture cannot move into its space. Keep that stack
+  // together from its slot, independent of where the pictures are owned.
+  for (const slot of content.querySelectorAll<HTMLElement>("[data-picture-side] + [data-picture-side]:not([data-picture-fallback])")) {
+    const figure = slot.firstElementChild;
+    if (!figure?.getClientRects().length) continue;
+    const { top } = flowRect(slot), { top: placed, bottom } = flowRect(figure);
+    const drop = parseFloat(slot.style.getPropertyValue("--chalklee-image-drop")) || 0;
+    if (placed <= top + drop + .5 || bottom - top > contentHeight) continue;
+    items.push({ pos: editor.view.posAtDOM(slot, 0), top, bottom, image: true });
+  }
+
   // A picture free to reach past its stem stays on its question's page: nothing breaks from the top of the question down
   // to the bottom of the picture, beside whatever follows it there. Too tall for a page, it is left to the parts.
   for (const figure of content.querySelectorAll<HTMLElement>("[data-chalklee-image][data-image-free]")) {

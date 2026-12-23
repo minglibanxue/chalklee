@@ -115,10 +115,21 @@ function queueChalkLeeOptionColumns(group: HTMLElement) {
   // After every group in this redraw has queued itself, and before the paper is painted.
   queueMicrotask(() => {
     optionColumnsQueued = false;
-    const groups = [...pendingOptionColumns];
-    pendingOptionColumns.clear();
-    chooseChalkLeeOptionColumns(groups);
+    flushChalkLeeOptionColumns();
   });
+}
+
+/** Finish newly mounted groups on this paper before reading its page edges.
+ * Leave any other editor's pending measurements in the normal batch. */
+export function flushChalkLeeOptionColumns(within?: HTMLElement) {
+  if (!pendingOptionColumns.size) return;
+  const groups: HTMLElement[] = [];
+  for (const group of pendingOptionColumns) {
+    if (within && !within.contains(group)) continue;
+    groups.push(group);
+    pendingOptionColumns.delete(group);
+  }
+  if (groups.length) chooseChalkLeeOptionColumns(groups);
 }
 
 /**
