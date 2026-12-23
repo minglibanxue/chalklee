@@ -12,27 +12,27 @@ describe("reference plan parts", () => {
   });
 
   it("cuts a long paper where a section starts, covering every paragraph once", () => {
-    const ranges = referencePlanRanges(paper(330, [95, 210]));
-    expect(ranges).toEqual([{ from: 0, to: 95 }, { from: 95, to: 210 }, { from: 210, to: 330 }]);
+    const ranges = referencePlanRanges(paper(480, [140, 305]));
+    expect(ranges).toEqual([{ from: 0, to: 140 }, { from: 140, to: 305 }, { from: 305, to: 480 }]);
   });
 
   it("cuts at the start of a printed question when no section starts nearby, not inside one", () => {
     const numbers: Record<number, string> = {};
-    for (let index = 0; index < 240; index++) numbers[index] = String(Math.floor(index / 7) + 1);
-    const ranges = referencePlanRanges(paper(240, [], numbers));
+    for (let index = 0; index < 330; index++) numbers[index] = String(Math.floor(index / 7) + 1);
+    const ranges = referencePlanRanges(paper(330, [], numbers));
     expect(ranges).toHaveLength(2);
     expect(ranges[1].from % 7).toBe(0);
     expect(ranges[0].to).toBe(ranges[1].from);
   });
 
   it("does not cut at a title printed inside a question, such as 【拓展运用】 before its (4)", () => {
-    const entries = paper(220, [125]);
-    entries[109] = { ref: "s109", text: "【拓展运用】", role: "heading" };
-    entries[110] = { ref: "s110", text: "(4)如图4，求比值.", role: "body" };
-    expect(referencePlanRanges(entries)[1].from).toBe(125);
+    const entries = paper(320, [175]);
+    entries[159] = { ref: "s159", text: "【拓展运用】", role: "heading" };
+    entries[160] = { ref: "s160", text: "(4)如图4，求比值.", role: "body" };
+    expect(referencePlanRanges(entries)[1].from).toBe(175);
     // The same brackets over a run of questions are a section of the paper.
-    entries[110] = { ref: "s110", text: "1. 计算.", role: "body", questionNumber: "1" };
-    expect(referencePlanRanges(entries)[1].from).toBe(109);
+    entries[160] = { ref: "s160", text: "1. 计算.", role: "body", questionNumber: "1" };
+    expect(referencePlanRanges(entries)[1].from).toBe(159);
   });
 
   it("does not ask again or in halves when the service itself fails", async () => {

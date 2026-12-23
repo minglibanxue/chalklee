@@ -3,6 +3,7 @@ import { importPrintedExampleLabel } from "../../shared/conversion/questionAncho
 import { normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { wordPrefixLength } from "../../shared/conversion/wordSource";
 import { mayOmit } from "./wordPlan";
+import { isQuestionLine } from "./replyParts";
 
 /**
  * What the program puts right in the structure the model wrote for an original, and what it compares with the rules'
@@ -45,7 +46,7 @@ function keptLines<T>(value: T, lineOf: (ref: string) => { type: string; text: s
   if (!value || typeof value !== "object") return value;
   const { omit, ...kept } = value as Record<string, unknown>;
   const line = typeof kept.ref === "string" && omit === true ? lineOf(kept.ref) : undefined;
-  if (line) return (mayOmit(line, value) ? value : kept) as T;
+  if (line) return (mayOmit(line, value) && !isQuestionLine(line.text) ? value : kept) as T;
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, keptLines(item, lineOf)])) as T;
 }
 
@@ -55,6 +56,19 @@ function keptLines<T>(value: T, lineOf: (ref: string) => { type: string; text: s
  */
 export function asCited<T>(value: T, lineOf: (ref: string) => { type: string; text: string } | undefined, originalTables: ReadonlySet<string>): T {
   return unwrapWrittenTables(keptLines(citedBlocks(value), lineOf), originalTables, ref => lineOf(ref)?.text);
+}
+
+/** A question's options set out in its words as well are its options alone. */
+export function optionsOnce<T>(value: T): T {
+  const visit = (node: any): any => {
+    if (Array.isArray(node)) return node.map(visit);
+    if (!node || typeof node !== "object") return node;
+    const out = Object.fromEntries(Object.entries(node).map(([key, child]) => [key, visit(child)]));
+    if (!Array.isArray(out.stem) || !Array.isArray(out.options) || !out.options.length) return out;
+    const own = new Set(collectSourceRefs(out.options)), stem = out.stem.filter((item: any) => !(plainRef(item) && own.has(item.ref)));
+    return stem.length && stem.length < out.stem.length ? { ...out, stem } : out;
+  };
+  return visit(value);
 }
 
 /**
@@ -111,6 +125,207 @@ function divide(list: unknown, parts: number, textOf: (ref: string) => string | 
     divided.push([stripped]);
   }
   return divided.length === parts ? { lead, divided } : undefined;
+}
+
+/** The place left for a choice at the end of a question's words. */
+const CHOICE_PLACE = /[（(]\s*[)）]\s*[。.]?\s*$/;
+/**
+ * A question with the place for its choice whose options stand after it as lines of their own, "A. …" to "D. …" in
+ * order, perhaps with pictures between: the lines are its options and the pictures its own.
+ */
+export function gatherLooseOptions<F extends { blocks: unknown[] }>(fragments: readonly F[], textOf: (ref: string) => string | undefined): F[] {
+  const letterOf = (block: any) => plainRef(block) && !block.as ? textOf(block.ref)?.match(/^\s*([A-H])\s*[.．、]\s*\S/) : undefined;
+  const isPicture = (block: any) => plainRef(block) && isPictureLine(textOf(block.ref));
+  /** The question the lines after a block go on with: the block, or the last part of it, still to be answered. */
+  const openQuestion = (block: any): any => !isQuestion(block) || block.answer?.length || block.analysis?.length ? undefined : block.questions?.length ? openQuestion({ type: "question", ...block.questions.at(-1) }) : block;
+  return fragments.map(fragment => {
+    const blocks: any[] = [];
+    let changed = false;
+    for (let at = 0; at < fragment.blocks.length; at++) {
+      const block = fragment.blocks[at] as any, open = openQuestion(block);
+      blocks.push(block);
+      if (!open || !Array.isArray(open.stem)) continue;
+      const own: any[] = Array.isArray(open.options) ? open.options : [];
+      // Those it has are A, B and so on, with some still to come; one with none has the place for its choice.
+      if (own.length ? own.length > 3 || own.some((option, index) => option?.label !== String.fromCharCode(65 + index)) : !open.stem.some((item: any) => plainRef(item) && CHOICE_PLACE.test(textOf(item.ref) ?? ""))) continue;
+      let next = at + 1;
+      while (next < fragment.blocks.length && isPicture(fragment.blocks[next])) next++;
+      const options: { label: string; content: Item[] }[] = [...own], from = next;
+      for (let match; next < fragment.blocks.length && (match = letterOf(fragment.blocks[next])) && match[1] === String.fromCharCode(65 + options.length); next++)
+        options.push({ label: match[1], content: [{ ...fragment.blocks[next] as Item, stripPrefix: match[0].slice(0, -1).trim() }] });
+      if (options.length < 3 || options.length === own.length) continue;
+      const pictures = fragment.blocks.slice(at + 1, from) as any[];
+      const whole = { ...open, kind: /choice/.test(String(open.kind)) ? open.kind : "choice", stem: [...open.stem, ...pictures], options };
+      const put = (parent: any): any => parent.questions?.length ? { ...parent, questions: [...parent.questions.slice(0, -1), put(parent.questions.at(-1))] } : { ...parent, ...whole };
+      blocks[blocks.length - 1] = put(block);
+      at = next - 1; changed = true;
+    }
+    return changed ? { ...fragment, blocks } : fragment;
+  });
+}
+
+/** A heading of a question's own, "【数学表达】" or "任务二": a short line with no sentence in it. */
+const isSmallHeading = (text: string | undefined) => !!text && text.trim().length <= 14 && !/[。．.！!？?；;，,]|\$|\[图片/.test(text);
+/**
+ * The small headings a question prints over its later parts, gathered with its words before the first of them, go each
+ * to the part it stands right over. `at` is a paragraph's place in the original.
+ */
+export function headingsToParts<F extends { blocks: unknown[] }>(fragments: readonly F[], textOf: (ref: string) => string | undefined, at: (ref: string) => number | undefined): F[] {
+  return fragments.map(fragment => {
+    const blocks = fragment.blocks.map((block: any) => {
+      const region = block?.type === "questionGroup" ? "material" : "stem";
+      if (!isQuestion(block) || !Array.isArray(block[region]) || !(block.questions?.length > 1)) return block;
+      const opens = block.questions.map((part: any) => Array.isArray(part?.stem) && plainRef(part.stem[0]) ? at(part.stem[0].ref) : undefined) as (number | undefined)[];
+      const moved = new Map<number, any[]>();
+      const left = block[region].filter((item: any) => {
+        if (!plainRef(item) || !isSmallHeading(textOf(item.ref))) return true;
+        const part = opens.indexOf((at(item.ref) ?? -2) + 1);
+        if (part < 1) return true;
+        moved.set(part, [...moved.get(part) ?? [], { ...item, as: "paragraph" }]);
+        return false;
+      });
+      return moved.size ? { ...block, [region]: left, questions: block.questions.map((part: any, index: number) => moved.has(index) ? { ...part, stem: [...moved.get(index)!, ...part.stem] } : part) } : block;
+    });
+    return blocks.some((block, index) => block !== fragment.blocks[index]) ? { ...fragment, blocks } : fragment;
+  });
+}
+
+const SPEAKS_OF_FIGURE = /如(?:下)?图|图\s*[\d①-⑳甲乙]|图中|示意图/;
+const isPictureLine = (text: string | undefined) => /^\s*(?:\[图片 [\w-]+\]\s*)+$/.test(text ?? "");
+/** Pictures and at most a label beside them, "[图片 p1] 图1", which goes where they go. */
+const isLabelledPicture = (text: string | undefined) => /\[图片 [\w-]+\]/.test(text ?? "") && /^[\p{Script=Han}\s\d（）()]{0,8}$/u.test(text!.replace(/\s*\[图片 [\w-]+\]\s*/g, ""));
+/** The headings the rules read among lines the model left out, each to be set out as they read it, in the middle where it is printed there. */
+export const headingsLeftOut = (rules: readonly { blocks: readonly unknown[] }[], missing: ReadonlySet<string>, isHeading: (ref: string) => boolean, isCentred: (ref: string) => boolean = () => false): unknown[] =>
+  rules.flatMap(item => item.blocks.filter((block: any) => {
+    if (isQuestion(block)) return false;
+    const refs = collectSourceRefs(block);
+    return refs.length === 1 && missing.has(refs[0]) && isHeading(refs[0]);
+  })).map((block: any) => block.as && !block.align && isCentred(block.ref) ? { ...block, align: "center" } : block);
+
+/**
+ * A picture left between two questions goes back into the one the rules read it in, right after the line it follows
+ * there, where that question speaks of a figure and has none; so does one left out, among `missing`, whatever it says.
+ */
+export function strayPicturesBack<F extends { blocks: unknown[] }>(fragments: readonly F[], rules: readonly { block: unknown }[], textOf: (ref: string) => string | undefined, missing: ReadonlySet<string> = new Set()): F[] {
+  const after = new Map<string, string>();
+  const read = (value: any): void => {
+    if (Array.isArray(value)) value.forEach((item, index) => { if (index && plainRef(item) && plainRef(value[index - 1]) && isLabelledPicture(textOf(item.ref))) after.set(item.ref, value[index - 1].ref); else read(item); });
+    else if (value && typeof value === "object") for (const key of ["stem", "material", "questions"]) read(value[key]);
+  };
+  rules.forEach(({ block }) => read(block));
+  const stray = fragments.flatMap(fragment => fragment.blocks.flatMap((block: any) => plainRef(block) && !block.as && after.has(block.ref) ? [block.ref as string] : []));
+  const lost = [...after.keys()].filter(ref => missing.has(ref));
+  if (!stray.length && !lost.length) return [...fragments];
+  const placed = new Set<string>();
+  /** The list with each stray picture after the line it follows. */
+  const into = (items: any[], from: readonly string[]): any[] => items.flatMap(item => {
+    if (!plainRef(item)) return [item];
+    const found = [item];
+    for (;;) {
+      const next = from.find(ref => !placed.has(ref) && after.get(ref) === found[found.length - 1].ref);
+      if (!next) return found;
+      placed.add(next);
+      found.push({ ref: next });
+    }
+  });
+  const visit = (block: any, from: readonly string[]): any => ({ ...block, ...Object.fromEntries(["stem", "material"].flatMap(key => Array.isArray(block[key]) ? [[key, into(block[key], from)]] : [])),
+    ...(Array.isArray(block.questions) ? { questions: block.questions.map((part: any) => visit(part, from)) } : {}) });
+  const out = fragments.map(fragment => ({ ...fragment, blocks: fragment.blocks.map((block: any) => {
+    if (!isQuestion(block)) return block;
+    const lines = collectSourceRefs([block.stem, block.material, block.options, block.questions]).map(ref => textOf(ref) ?? "");
+    return lines.some(line => SPEAKS_OF_FIGURE.test(line)) && !lines.some(line => line.includes("[图片 ")) ? visit(block, [...stray, ...lost]) : lost.length ? visit(block, lost) : block;
+  }) }));
+  return placed.size ? out.map(fragment => ({ ...fragment, blocks: fragment.blocks.filter((block: any) => !(plainRef(block) && placed.has(block.ref))) })).filter(fragment => fragment.blocks.length) : [...fragments];
+}
+
+/** The last of the parts a question has so far, set out as questions or only printed in its words; 0 where it has none in order. */
+function lastPart(block: any, textOf: (ref: string) => string | undefined): number {
+  const numbers = block.questions?.length ? block.questions.map((part: any) => partMarker(String(part?.number ?? ""))?.number)
+    : (Array.isArray(block.stem) ? block.stem : []).filter(plainRef).map((item: any) => partMarker((textOf(item.ref) ?? "").replace(/^\s*\d{1,3}\s*[.．、]\s*[（(][^（）()]{3,24}[)）]/, ""))?.number).filter((number: number | undefined) => number !== undefined);
+  return numbers.length && numbers.every((number: number | undefined, index: number) => number === index + 1) ? numbers.length : 0;
+}
+
+/**
+ * Lines left between two questions that can only be one's: a figure where just one of the two speaks of one and has
+ * none, and "(2) …" after a question whose parts so far end at (1). In the order printed; `orderOf` is a fragment's place.
+ */
+export function looseLinesBack<F extends { blocks: unknown[] }>(fragments: readonly F[], textOf: (ref: string) => string | undefined, orderOf: (fragment: F) => number): F[] {
+  const flat = [...fragments.keys()].sort((a, b) => orderOf(fragments[a]) - orderOf(fragments[b]) || a - b).flatMap(owner => fragments[owner].blocks.map((block, index) => ({ owner, index, block: block as any })));
+  const wants = (block: any) => {
+    if (!isQuestion(block)) return false;
+    const lines = collectSourceRefs([block.stem ?? [], block.material ?? [], block.options ?? [], block.questions ?? []]).map(ref => textOf(ref) ?? "");
+    return lines.some(line => SPEAKS_OF_FIGURE.test(line)) && !lines.some(line => line.includes("[图片 "));
+  };
+  const solved = (block: any): boolean => !!(block.answer?.length || block.analysis?.length || block.questions?.some(solved));
+  /** The items put at the end of a question's own words, or after the line that speaks of the figure where they are printed before it. */
+  const withItems = (block: any, items: any[], after: boolean): any => {
+    if (after && block.questions?.length) return { ...block, questions: [...block.questions.slice(0, -1), withItems({ stem: [], ...block.questions.at(-1) }, items, true)] };
+    const region = block.type === "questionGroup" && !after ? "material" : "stem", list: any[] = Array.isArray(block[region]) ? block[region] : [];
+    const at = after ? list.length : list.findIndex(item => plainRef(item) && SPEAKS_OF_FIGURE.test(textOf(item.ref) ?? "")) + 1 || list.length;
+    return { ...block, [region]: [...list.slice(0, at), ...items, ...list.slice(at)] };
+  };
+  const taken = new Set<unknown>();
+  let open: (typeof flat)[number] | undefined, held: any[] = [];
+  const take = (into: (typeof flat)[number], items: any[], block: any) => { into.block = block; items.forEach(item => taken.add(item)); };
+  for (const entry of flat) {
+    const { block } = entry, loose = plainRef(block) && (!block.as || block.as === "paragraph"), text = loose ? textOf(block.ref) : undefined;
+    if (loose && isPictureLine(text)) { held.push(block); continue; }
+    const marker = loose ? partMarker(text ?? "") : undefined, part = marker?.number;
+    if (part && part > 1 && open && !open.block.options?.length && !solved(open.block) && lastPart(open.block, textOf) === part - 1) {
+      let whole = held.length ? withItems(open.block, held, true) : open.block;
+      whole = whole.questions?.length ? { ...whole, questions: [...whole.questions, { type: "question", number: `(${part})`, stem: [{ ...block, stripPrefix: marker!.prefix }] }] } : { ...whole, stem: [...whole.stem, block] };
+      take(open, [...held, block], whole);
+      held = [];
+      continue;
+    }
+    if (held.length && held.length <= 2) {
+      const before = !!open && wants(open.block), next = wants(block);
+      if (before !== next) { const into = before ? open! : entry; take(into, held, withItems(into.block, held, before)); }
+    }
+    held = [];
+    open = isQuestion(entry.block) ? entry : undefined;
+  }
+  if (!taken.size) return [...fragments];
+  return fragments.map((fragment, owner) => ({ ...fragment, blocks: flat.filter(entry => entry.owner === owner && !taken.has(entry.block)).sort((a, b) => a.index - b.index).map(entry => entry.block) })).filter(fragment => fragment.blocks.length);
+}
+
+/** What a line of a scan ends with where it is whole, and what opens a line of its own. */
+const WHOLE_LINE = /(?:[。．.！!？?；;：:…）)\]】”"』」,，、_]|[图表])\s*$/, OPENS_LINE = /^\s*(?:[（(]\s*\d{1,2}\s*[）)]|[①-⑳⑴-⒇]|\d{1,3}\s*[.．、]|[A-H]\s*[.．、]|例\s*\d|【|\[|\||步骤|\$\$)/;
+const hanIn = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
+/** Whether a line breaks off in the middle of a sentence the next line goes on with, as at the end of a column. */
+export function brokenOff(line: string, next: string): boolean {
+  // "26.(2026 内蒙古)综合与探究" is a question's title, whole as it is: only what is said after the source counts.
+  const words = line.replace(/^\s*\d{1,3}\s*[.．、]\s*(?:[（(][^（）()]{2,24}[)）])?/, "");
+  return hanIn(words) >= 10 && !WHOLE_LINE.test(line) && !OPENS_LINE.test(next) && /^\s*(?:\p{Script=Han}|\$|[,，])/u.test(next) && hanIn(next) >= 5;
+}
+/**
+ * Sentences a column or a page broke, joined again in what cites the paragraphs one after the other. `follows` tells
+ * whether a paragraph is the next one printed and may go on with the one before: neither a heading, a table nor indented.
+ */
+export function joinBroken<F extends { blocks: unknown[] }>(fragments: readonly F[], textOf: (ref: string) => string | undefined, follows: (ref: string, next: string) => boolean): F[] {
+  const visit = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      let changed = false;
+      const out = value.map((item, index) => {
+        const before = value[index - 1];
+        if (plainRef(item) && plainRef(before) && !item.join && !item.as && !item.omit && !before.omit && !before.as && !item.stripPrefix
+          && follows(before.ref, item.ref) && brokenOff(textOf(before.ref) ?? "", textOf(item.ref) ?? "")) { changed = true; return { ...item, join: true }; }
+        const inner = visit(item);
+        changed ||= inner !== item;
+        return inner;
+      });
+      return changed ? out : value;
+    }
+    if (!value || typeof value !== "object") return value;
+    let changed = false;
+    const out = Object.fromEntries(Object.entries(value).map(([key, child]) => { const inner = visit(child); changed ||= inner !== child; return [key, inner]; }));
+    return changed ? out : value;
+  };
+  return fragments.map(fragment => {
+    // Paragraphs outside questions are left as they are written: lines of a cover or a list are often short and whole.
+    const blocks = fragment.blocks.map(block => plainRef(block) ? block : visit(block));
+    return blocks.some((block, index) => block !== fragment.blocks[index]) ? { ...fragment, blocks } : fragment;
+  });
 }
 
 /** A line opening with a part's number in brackets, "(2)" or "（2）", and that number. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandReview, gatherBareGroups, ruleLabels } from "./ruleReview";
+import { expandReview, gatherBareGroups, ruleLabels, withoutApartLines } from "./ruleReview";
 
 const item = (key: string, block: unknown) => ({ key, order: 0, unitIds: ["part_1"], blocks: [block], continuesPrevious: false, warnings: [] });
 const items = [
@@ -66,6 +66,21 @@ describe("rules first, corrections after", () => {
       { key: "q1", blocks: [{ type: "question", number: "1", kind: "choice", stem: [{ ref: "s2" }], options: [{ label: "A", content: [{ ref: "s3" }] }], answer: [{ ref: "s8" }] }] }], items, order);
     expect(refused.map(item => [item.fragment.key, item.error])).toEqual([["answers", expect.stringContaining("中间跳过了 s2~s5")]]);
     expect(fragments.map(fragment => fragment.key)).toEqual(["q1"]);
+  });
+
+  it("cuts a correction of questions where it skips lines, and takes the lines of a question read apart from it", () => {
+    const lines = ["3. 下列说法正确的是", "A. 甲", "B. 乙", "A. 丙", "B. 丁", "4. 计算", "5. 化简", "考点三", "12. 如图，结论正确的是", "C. 戊", "D. 己"].map((text, index) => [`s${index + 1}`, text] as const);
+    const words = lines.map(([ref]) => ref), texts = new Map<string, string>(lines), question = (number: string, stem: string, options: string[] = []) =>
+      ({ type: "question", number, kind: "choice", stem: [{ ref: stem }], options: options.map((ref, index) => ({ label: "ABCD"[index], content: [{ ref }] })) });
+    const apart = question("12", "s9", ["s4", "s5", "s10", "s11"]);
+    const { fragments, refused } = expandReview([{ key: "section", blocks: [question("3", "s1", ["s2", "s3"]), question("5", "s7")] }, { key: "q12", blocks: [apart] }], [], words, new Map(), texts);
+    expect(refused).toEqual([]);
+    expect(fragments.map(fragment => [fragment.key, fragment.blocks.length])).toEqual([["section", 1], ["section_2", 1], ["q12", 1]]);
+    // Between the lines read apart are other questions and a heading, each where it belongs.
+    const order = "原稿顺序校验未通过：s8（考点三）在原稿中位于第12题之内", inside = "原稿顺序校验未通过：s10（C. 戊）在原稿中位于第12题之内";
+    expect(withoutApartLines([order, inside, "其他问题"], [question("3", "s1", ["s2", "s3"]), question("4", "s6"), question("5", "s7"), apart], words, ref => texts.get(ref))).toEqual([inside, "其他问题"]);
+    // One that takes another question's first line is still sent back.
+    expect(expandReview([{ key: "q12", blocks: [question("12", "s9", ["s6", "s10", "s11"])] }], [], words, new Map(), texts).refused).toHaveLength(1);
   });
 
   it("gathers into a group of parts with neither number nor material its own line and material set out before it", () => {

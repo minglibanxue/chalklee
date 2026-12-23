@@ -25,6 +25,7 @@ vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<
 vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
   async render() { renders++; return { pdf: Buffer.from("%PDF-test"), pageCount: 1, audit: { expected: {}, actual: {}, issues: [...renderIssues] } }; }
+  async check() { renders++; return { pageCount: 1, audit: { expected: {}, actual: {}, issues: [...renderIssues] } }; }
   async pages() { return { count: 1, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }] }; }
   close() {}
 } }));
@@ -464,7 +465,8 @@ describe("shared reference conversion", () => {
     // Words written instead of cited, and a paragraph cited again, add nothing: they are left out.
     const prompts = planned([{ key: "bad", blocks: [{ type: "question", number: "1", stem: ["改写原文"] }] }, section, { key: "duplicate", blocks: [{ ref: "pdf_stem" }] }]);
     const result = await convert();
-    expect(prompts[0]).toContain("page_2_source_1");
+    expect(prompts[0]).toMatch(/\[s\d+ 第2页/);
+    expect(prompts[0]).not.toContain("page_2_source_1");
     expect(prompts[0]).toContain("1. 已知 $a-b$");
     expect(prompts).toHaveLength(1);
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
@@ -564,7 +566,7 @@ describe("shared reference conversion", () => {
         { key: "reading", blocks: [{ type: "questionGroup", number: "", kind: "reading", material: [{ refs: "passage~passage" }], questions: [{ rules: "R1~R2" }] }] }] }; });
       const words = paper(), result = await run(words);
       expect(shown).toContain("[q1 第1题 R1题干] 1. Where does Tom live?");
-      expect(shown).toContain("[q2b 第2题 R2选项B] B. By bus.");
+      expect(shown).toContain("[q2b R2选项B] B. By bus.");
       expect(result.failure).toBe("");
       expect(stages().filter(stage => String(stage).startsWith("reference"))).toEqual(["reference-plan"]);
       const compiled = compiledOf(words, result.draft);
@@ -740,7 +742,7 @@ describe("shared reference conversion", () => {
         { key: "paper", blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "source_1", stripPrefix: "1." }] }] }, solved()] }),
       prompt => { repairs.push(prompt); return { fragments: [solved("source_1")] }; });
       const result = await run(words as any);
-      expect(repairs[0]).toContain("（原题题干从 source_1 起，解析版这道题从 source_5 起）");
+      expect(repairs[0]).toContain("（原题题干从 s2 起，解析版这道题从 s4 起）");
       expect(repairs[0]).toMatch(/其中 [^。]*solved[^。]* 可以用原来的 key 输出改好的完整片段/);
       expect(result.failure).toBe("");
       const questions = compiledOf(words as any, result.draft).filter(block => block.type === "question");
@@ -818,8 +820,8 @@ describe("shared reference conversion", () => {
       let shown = "";
       replies(prompt => { shown = prompt; const last = Math.max(...[...prompt.matchAll(/ R(\d+)/g)].map(match => Number(match[1]))); return { fragments: [{ key: "all", blocks: [{ rules: `R1~R${last}` }] }] }; });
       const book = bookInput(), run = await organize(book);
-      expect(shown).toMatch(/\[page_1_source_3 [^\]]*R\d+题干\] 例1 第一讲/);
-      expect(shown).toMatch(/\[page_1_source_4 [^\]]*R\d+解析\] 分析与解/);
+      expect(shown).toMatch(/\[s3 [^\]]*R\d+题干\] 例1 第一讲/);
+      expect(shown).toMatch(/\[s4 [^\]]*R\d+解析\] 分析与解/);
       expect(run.failure).toBe("");
       // The first lecture's examples are numbered by 例题 as printed; the later ones, counted 例1 again, keep their labels.
       expect(questions(book, run.draft).map(question => [question.attrs.number.label ?? question.attrs.category, importText(question).slice(0, 5)])).toEqual(["一", "二", "三"].flatMap(name =>
@@ -830,7 +832,7 @@ describe("shared reference conversion", () => {
     it("asks once about an exercise of printed parts written as text, and has it laid out as the outline has it", async () => {
       // All but the third chapter's first exercise in shorthand; that one, “1. 计算：” and its parts, as text.
       const exercise3 = ["page_1_source_35", "page_1_source_36", "page_1_source_37"];
-      replies(prompt => { const of = (ref: string) => Number(prompt.match(new RegExp(`\\[${ref} [^\\]]*?R(\\d+)`))![1]), last = Math.max(...[...prompt.matchAll(/ R(\d+)/g)].map(match => Number(match[1])));
+      replies(prompt => { const of = (ref: string) => Number(prompt.match(new RegExp(`\\[${ref.replace("page_1_source_", "s")} [^\\]]*?R(\\d+)`))![1]), last = Math.max(...[...prompt.matchAll(/ R(\d+)/g)].map(match => Number(match[1])));
         return { fragments: [{ key: "before", blocks: [{ rules: `R1~R${of(exercise3[0]) - 1}` }] }, { key: "text", blocks: exercise3.map(ref => ({ ref })) },
           { key: "after", blocks: [{ rules: `R${of(exercise3[0]) + 1}~R${last}` }] }] }; });
       const book = bookInput(), actions: any[] = [];
@@ -846,7 +848,7 @@ describe("shared reference conversion", () => {
 
     it("has what the model leaves laid out as the outline has it", async () => {
       // Only the first chapter's title and examples come back; the rest is left out, and the repair adds nothing.
-      replies(prompt => { const of = (ref: string) => prompt.match(new RegExp(`\\[${ref} [^\\]]*?(R\\d+)`))![1];
+      replies(prompt => { const of = (ref: string) => prompt.match(new RegExp(`\\[${ref.replace("page_1_source_", "s")} [^\\]]*?(R\\d+)`))![1];
         return { fragments: [{ key: "examples", blocks: [{ rules: `${of("page_1_source_1")}~${of("page_1_source_5")}` }] }] }; });
       const book = bookInput(), actions: any[] = [];
       const run = await draftWithReferences({ input: book, template: makeDocument("教程", book, "book.pdf"), draft: newAutonomousDraft(), actions, resumed: false,
@@ -926,7 +928,7 @@ describe("shared reference conversion", () => {
         content: [{ type: "text", text: `材料${index + 1}：${"原稿内容".repeat(1000)}材料${index + 1}末尾` }] }) as any));
     // Each part is answered with the paragraphs it is given, as printed.
     const prompts = planned(prompt => {
-      const [, from, to] = prompt.match(/你负责从 \[(\S+?)\] 到 \[(\S+?)\]/) ?? [], refs = [...prompt.matchAll(/^\[(\S+) /gm)].map(line => line[1]);
+      const [, from, to] = prompt.match(/你负责从 \[(\S+?)\] 到 \[(\S+?)\]/) ?? [], refs = [...prompt.matchAll(/^\[([^\s\]]+)/gm)].map(line => line[1]);
       return from ? [{ key: from, blocks: refs.slice(refs.indexOf(from), refs.indexOf(to) + 1).map(ref => ({ ref })) }] : [];
     });
     const result = await convert();

@@ -1,5 +1,5 @@
 import type { AutonomousFragment } from "./autonomous/state";
-import { importQuestionAnchors, placedByCaption } from "../../shared/conversion/questionAnchors";
+import { importPunctuatedQuestionStart, importQuestionAnchors, placedByCaption } from "../../shared/conversion/questionAnchors";
 import { collectSourceRefs } from "./referenceDraft";
 import type { RuleDoubt } from "./referenceFallback";
 import type { PlannedFragment } from "./referencePlan";
@@ -124,12 +124,80 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
   const written: F[] = [], refused: { fragment: F; error: string }[] = [];
   for (const fragment of fragments) {
     try {
-      const blocks = expand(fragment.blocks) as unknown[], skipped = skippedLines(blocks, order, position, texts);
-      if (skipped.length) throw new Error(`这一段从原稿前面写到后面，中间跳过了 ${skipped.map(run => run.length > 1 ? `${run[0]}~${run[run.length - 1]}` : run[0]).join("、")}：成品按片段第一段的位置排列，跳过的段落会排到整个片段之后，打乱原稿顺序。把它们按原稿顺序写进这一段，或从跳过处分成前后两段`);
-      written.push({ ...fragment, blocks });
+      const blocks = expand(fragment.blocks) as unknown[], runs = skippedLines(blocks, order, position, texts);
+      if (!runs.length) { written.push({ ...fragment, blocks }); continue; }
+      // Cut where the lines are skipped, as the reason asks for, each piece is laid out where it begins.
+      const pieces = blocks.some(isQuestion) && !blocks.some(block => (block as any)?.type === "answerEntry") ? cutAtSkips(blocks, order, position, texts) : [blocks];
+      pieces.forEach((piece, index) => {
+        const key = index ? `${fragment.key}_${index + 1}` : fragment.key, skipped = skippedLines(piece, order, position, texts);
+        const part = pieces.length > 1 ? { ...fragment, key, blocks: piece, ...(index && fragment.continuesPrevious ? { continuesPrevious: false } : {}) } : { ...fragment, blocks: piece };
+        if (!skipped.length || broughtBack(piece, order, position, texts)) { written.push(part); return; }
+        refused.push({ fragment: pieces.length > 1 ? part : fragment, error: `这一段从原稿前面写到后面，中间跳过了 ${skipped.map(run => run.length > 1 ? `${run[0]}~${run[run.length - 1]}` : run[0]).join("、")}：成品按片段第一段的位置排列，跳过的段落会排到整个片段之后，打乱原稿顺序。把它们按原稿顺序写进这一段，或从跳过处分成前后两段` });
+      });
     } catch (error) { refused.push({ fragment, error: error instanceof Error ? error.message : String(error) }); }
   }
   return { fragments: written, refused };
+}
+
+/** The first line of a question's own words, which has its printed number. */
+export const questionOpening = (block: any): string | undefined => collectSourceRefs([...Array.isArray(block?.material) ? block.material : [], ...Array.isArray(block?.stem) ? block.stem : []])[0];
+const isQuestion = (block: any) => block?.type === "question" || block?.type === "questionGroup";
+/** The places of a block's lines as printed: neither its solutions, which may come from a key, nor what goes by a caption. */
+function printedPlaces(blocks: unknown, position: ReadonlyMap<string, number>, loose: (ref: string) => boolean): number[] {
+  const printed: number[] = [], visit = (value: any, solution: boolean) => {
+    if (Array.isArray(value)) { value.forEach(item => visit(item, solution)); return; }
+    if (!value || typeof value !== "object") return;
+    if (typeof value.ref === "string" && !solution && position.has(value.ref) && !loose(value.ref)) printed.push(position.get(value.ref)!);
+    for (const [key, child] of Object.entries(value)) if (key !== "ref") visit(child, solution || value.type === "answerEntry" || key === "answer" || key === "analysis");
+  };
+  visit(blocks, false);
+  return printed;
+}
+
+/** A correction's blocks in runs with no lines skipped between one block and the next. */
+function cutAtSkips(blocks: unknown[], order: readonly string[], position: ReadonlyMap<string, number>, texts?: ReadonlyMap<string, string>): unknown[][] {
+  const pieces: unknown[][] = [];
+  for (const block of blocks) {
+    const last = pieces.at(-1), own = skippedLines([block], order, position, texts).length;
+    if (last && skippedLines([...last, block], order, position, texts).length <= skippedLines(last, order, position, texts).length + own) last.push(block); else pieces.push([block]);
+  }
+  return pieces;
+}
+
+/** The most lines of a question that can be printed apart from it, and the farthest from it, in lines. */
+const APART = 8, FARTHEST = 80;
+/**
+ * Whether a question has all its lines in a row but a few brought back from nearby: the options of question 12 read
+ * after question 3, as the two columns of a scan are read in turn. It is laid out where it begins, so nothing is put
+ * out of order. A line that begins a question of its own is not one of these.
+ */
+function broughtBack(blocks: unknown[], order: readonly string[], position: ReadonlyMap<string, number>, texts?: ReadonlyMap<string, string>): boolean {
+  if (blocks.length !== 1 || !isQuestion(blocks[0]) || !texts) return false;
+  const loose = (ref: string) => placedByCaption(texts.get(ref)), opening = questionOpening(blocks[0]), start = opening === undefined ? undefined : position.get(opening);
+  if (start === undefined || !importPunctuatedQuestionStart(texts.get(opening!) ?? "")) return false;
+  const own = new Set(printedPlaces(blocks, position, loose)), home = new Set([start]);
+  for (const step of [-1, 1]) for (let at = start + step; at >= 0 && at < order.length && (own.has(at) || loose(order[at])); at += step) home.add(at);
+  const apart = [...own].filter(at => !home.has(at));
+  return apart.length <= APART && apart.length < own.size - apart.length + 1
+    && apart.every(at => Math.abs(at - start) <= FARTHEST && !importPunctuatedQuestionStart(texts.get(order[at]) ?? ""));
+}
+
+/**
+ * The checks of a draft's printed order without what they say of questions some of whose lines were read apart from them
+ * (see {@link broughtBack}): between those and the rest are whole other questions and headings, which are where they belong.
+ */
+export function withoutApartLines(issues: string[], blocks: readonly unknown[], order: readonly string[], textOf: (ref: string) => string | undefined): string[] {
+  const named = (issue: string) => issue.match(/^原稿顺序校验未通过：([\w-]+)（/)?.[1];
+  if (!issues.some(named)) return issues;
+  const position = new Map(order.map((ref, index) => [ref, index])), loose = (ref: string) => placedByCaption(textOf(ref));
+  const questions = blocks.filter(isQuestion).map(block => ({ start: position.get(questionOpening(block) ?? "") ?? -1, places: printedPlaces(block, position, loose).sort((a, b) => a - b) })).filter(question => question.start >= 0);
+  const starts = questions.map(question => question.start);
+  const spans = questions.flatMap(({ start, places }) => {
+    // The lines on this side of any other question's beginning.
+    const own = places.filter(place => !starts.some(other => other !== start && other > Math.min(place, start) && other < Math.max(place, start)));
+    return own.length ? [[own[0], own[own.length - 1]]] : [];
+  });
+  return issues.filter(issue => { const at = position.get(named(issue) ?? ""); return at === undefined || spans.some(([from, to]) => from < at && at < to); });
 }
 
 /**
@@ -140,17 +208,7 @@ export function expandReview<F extends PlannedFragment>(fragments: readonly F[],
 function skippedLines(blocks: unknown, order: readonly string[], position: ReadonlyMap<string, number>, texts?: ReadonlyMap<string, string>): string[][] {
   // Pictures and rows of captions go to the questions their captions name: they neither stretch a fragment nor are skipped by it.
   const loose = (ref: string) => !!texts && placedByCaption(texts.get(ref));
-  const own = new Set<string>(), printed: number[] = [];
-  const visit = (value: any, solution: boolean) => {
-    if (Array.isArray(value)) { value.forEach(item => visit(item, solution)); return; }
-    if (!value || typeof value !== "object") return;
-    if (typeof value.ref === "string") {
-      own.add(value.ref);
-      if (!solution && position.has(value.ref) && !loose(value.ref)) printed.push(position.get(value.ref)!);
-    }
-    for (const [key, child] of Object.entries(value)) if (key !== "ref") visit(child, solution || value.type === "answerEntry" || key === "answer" || key === "analysis");
-  };
-  visit(blocks, false);
+  const own = new Set(collectSourceRefs(blocks)), printed = printedPlaces(blocks, position, loose);
   const runs: string[][] = [];
   if (!printed.length) return runs;
   let run: string[] = [];

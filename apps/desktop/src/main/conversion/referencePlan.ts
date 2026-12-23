@@ -2,6 +2,7 @@ import { importSectionLabel, isImportAnswerHeading } from "../../shared/conversi
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { leastThinking } from "./leastThinking";
+import { paragraphNumbers, type ParagraphNumbers } from "./paragraphNumbers";
 import { serviceTurns } from "./serviceTurns";
 import { isOpeningTitle, openingTitle, sectionSeries } from "./sectionTitles";
 
@@ -26,7 +27,7 @@ export interface ReferencePlan {
 }
 
 /** About how many paragraphs one reply organizes; a reply stays well inside the output limit and request timeout. */
-const PART_SIZE = 110;
+const PART_SIZE = 160;
 /** Of a long paper, the most characters one part holds. */
 const PART_CHARACTERS = 30000;
 const MAX_PARTS = 6;
@@ -39,7 +40,7 @@ const MAX_PARTS = 6;
 export const LONG_SOURCE = 160000;
 const isLong = (source: string) => source.length > LONG_SOURCE;
 /** Paragraphs shown before and after those a part organizes: where a question begins before them, or goes on after. */
-const CONTEXT = { before: { paragraphs: 30, characters: 6000 }, after: { paragraphs: 80, characters: 16000 } };
+const CONTEXT = { before: { paragraphs: 20, characters: 4000 }, after: { paragraphs: 60, characters: 12000 } };
 /** Around the places a repair is about: about a question either side. */
 const NEAR = { before: { paragraphs: 10, characters: 2000 }, after: { paragraphs: 30, characters: 6000 } };
 const isDeepSeek = (credentials: ImportCredentials) => credentials.provider === "deepseek" || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(credentials.baseUrl);
@@ -129,29 +130,31 @@ export const REFERENCE_PLAN_OUTPUT = `## 输出
 ${PLAN_JOIN_RULE}
 - 不输出解释、Markdown 或代码块。`;
 
-/** The rules' reading as it is listed, and the shorthand that cites what they have right. */
-export const REFERENCE_RULES_SHORTHAND = `## 程序的整理
+/** The rules' reading as it is listed, and the shorthand that cites what they have right; `name` begins a paragraph's name in the listing. */
+const rulesShorthand = (name: string) => `## 程序的整理
 
 程序已按原稿印的题号、选项、【答案】【解析】和老师设的标记把原稿整理了一遍，标在清单的方括号里：“R5题干”“R5选项A”“R5答案”“R5解析”表示这一段被整理进程序的第 R5 项（一道题），“R3标题”是程序整理出的标题；没有 R 编号的段落，程序留作了题外的正文。“规则存疑”是程序自己拿不准的地方。程序的整理可能有误，以原稿实际内容为准。程序只看编号认题，讲义里编号的知识要点、公式、例句和说明也会被它认成题目：本身和所在大题都没有要学生作答的内容（问题、空、选项或作答要求）的，按正文写出。
 
 整理对的部分用简写原样引用，不必逐段写出：
 
 - {"rules":"R21~R25"}：依次原样使用程序的第 R21 到 R25 项，只用一项写 {"rules":"R7"}。可以放在 blocks 或题组的 questions 里。
-- {"refs":"source_40~source_46"}：依次引用从 source_40 到 source_46 的每一段，两头写清单中完整的 ref，不带任何设置，可以放在任何写 ref 的地方。要设置版式、去前缀或 join 的段落单独写。
+- {"refs":"${name}40~${name}46"}：依次引用从 ${name}40 到 ${name}46 的每一段，两头写清单中完整的 ref，不带任何设置，可以放在任何写 ref 的地方。要设置版式、去前缀或 join 的段落单独写。
 - {"blanks":"41~50"}：在题组的 questions 里依次生成第 41 到 50 题，题干为 []，用于短文中的编号填空。
 
-例如把短文和 R21～R25 做成阅读题组：{"key":"reading_a","blocks":[{"type":"questionGroup","number":"","kind":"reading","material":[{"refs":"source_40~source_46"}],"questions":[{"rules":"R21~R25"}]}]}
+例如把短文和 R21～R25 做成阅读题组：{"key":"reading_a","blocks":[{"type":"questionGroup","number":"","kind":"reading","material":[{"refs":"${name}40~${name}46"}],"questions":[{"rules":"R21~R25"}]}]}
 
 写法要求：
 
 - 程序整理对的题一律用 {"rules":…} 引用，连续几道都对时合成一条，如 {"rules":"R2~R11"}；不要把程序整理对的题逐段重写。
 - 只有程序整理错或没整理的地方（标题版式、题组、没认出的题、放错位置的答案和解析、规则存疑处），才按上面的“结构”逐段写出。
 - 简写展开后，范围内每个 ref 仍须恰好使用一次。`;
+/** For an external AI application, which reads the listing with the paper's own names. */
+export const REFERENCE_RULES_SHORTHAND = rulesShorthand("source_");
 
 /** The output of a plan written over the rules' reading: the whole structure as in the plan, the rules' items available as shorthand. */
 export const REFERENCE_PLAN_RULES_OUTPUT = `${REFERENCE_PLAN_OUTPUT}
 
-${REFERENCE_RULES_SHORTHAND}`;
+${rulesShorthand("s")}`;
 
 const sourcePrompt = (sourceName: string, count: number, source: string) => `原稿《${sourceName}》共 ${count} 段：\n\n<source>\n${source}\n</source>`;
 
@@ -210,12 +213,12 @@ const SOURCE_READ_MS = 20000;
  * a 20-page scan's twelve parts sent half a million tokens. After one short request DeepSeek reads it again from its
  * cache, at a fiftieth of the price. Only DeepSeek's cache was measured. Not read, the parts go out all the same.
  */
-async function readSourceFirst(options: { source: string; sourceName: string; entries: PlanEntry[]; systemPrompt: string; credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver }, requests: number) {
+async function readSourceFirst(options: { source: string; sourceName: string; entries: PlanEntry[]; systemPrompt: string; credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver }, requests: number, numbers: ParagraphNumbers) {
   const { credentials, signal } = options;
   // A long source is given in pieces, and no two requests begin alike.
   if (requests < 2 || isLong(options.source) || !isDeepSeek(credentials)) return;
   try {
-    await runImportAgent({ ...credentials, maxOutputTokens: 16 }, `${sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n先读完原稿，只回复“好”。`, [],
+    await runImportAgent({ ...credentials, maxOutputTokens: 16 }, numbers.shown(`${sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n先读完原稿，只回复“好”。`), [],
       AbortSignal.any([signal, AbortSignal.timeout(SOURCE_READ_MS)]), options.systemPrompt, options.observe, "reference-source", "text");
   } catch {
     signal.throwIfAborted();
@@ -262,7 +265,7 @@ const placesOf = (fragment: PlannedFragment, at: ReadonlyMap<string, number>, re
  * asked again as it was: the caller gives half the paragraphs to each of two replies instead (`smaller`).
  * When the service itself fails (balance, key, connection), asking again or in halves would fail the same way.
  */
-async function reply(options: { prompt: string; systemPrompt: string; credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver; stage: string; paragraphs: number; turn?: Turn },
+async function reply(options: { prompt: string; systemPrompt: string; credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver; stage: string; paragraphs: number; turn?: Turn; numbers: ParagraphNumbers },
   outputs: PlanReply[], part: number): Promise<{ fragments: PlannedFragment[] } | { error: string; smaller?: boolean }> {
   let error = "";
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -270,10 +273,11 @@ async function reply(options: { prompt: string; systemPrompt: string; credential
     let raw: string;
     try {
       // Plain text: a JSON-only response format sometimes ran on with blank output until the limit.
-      const prompt = attempt ? `${options.prompt}\n\n上次的回复无法使用：${error}。请修正后重新返回完整 JSON。` : options.prompt;
+      const asked = options.numbers.shown(options.prompt);
+      const prompt = attempt ? `${asked}\n\n上次的回复无法使用：${error}。请修正后重新返回完整 JSON。` : asked;
       const ask = () => runImportAgent({ ...options.credentials, ...(leastThinking(options.credentials) ? {} : { maxOutputTokens: replyTokens(options.paragraphs) }) }, prompt, [], options.signal,
         options.systemPrompt, options.observe, options.stage, "text");
-      raw = await (options.turn ? options.turn(ask) : ask());
+      raw = options.numbers.named(await (options.turn ? options.turn(ask) : ask()));
     } catch (failure) {
       options.signal.throwIfAborted();
       const message = (failure instanceof Error ? failure.message : String(failure)).slice(0, 300);
@@ -288,16 +292,31 @@ async function reply(options: { prompt: string; systemPrompt: string; credential
   return { error, smaller: true };
 }
 
+/**
+ * The rules' items of a part, and that those they have right are cited. Said only in the instructions, a third of the
+ * parts of a book wrote every question out again, just as the rules had them.
+ */
+function rulesIn(source: string, entries: PlanEntry[], range: Range): string {
+  const lines = source.split("\n");
+  if (lines.length !== entries.length) return "";
+  const items = lines.slice(range.from, range.to).flatMap(line => /^\[[^\]]*? R(\d+)/.exec(line)?.[1] ?? []).map(Number);
+  if (!items.length) return "";
+  const first = Math.min(...items), last = Math.max(...items);
+  return `这部分程序整理的是 ${first === last ? `R${first}` : `R${first} 到 R${last}`}：整理对的用 {"rules":"…"} 引用，连续几项合成一条，不逐段重写；只逐段写出程序整理错的和没整理的。`;
+}
+
 export async function planReferenceFragments(options: {
   entries: PlanEntry[]; source: string; sourceName: string; systemPrompt: string;
   credentials: ImportCredentials; signal: AbortSignal; observe?: ImportCallObserver;
+  /** Whether the listing names the rules' items, for a reply to cite. */
+  items?: boolean;
   /** The paragraphs a fragment uses, where it may name them in shorthand. */
   refsOf?: (fragment: PlannedFragment) => string[];
   /** Whether a paragraph is inside a group or a question of parts, where the paper is not divided between replies. */
   within?: (index: number) => boolean;
 }): Promise<ReferencePlan> {
   const { entries, refsOf, within } = options;
-  const plan: ReferencePlan = { fragments: [], failures: [], ranges: [], outputs: [] };
+  const plan: ReferencePlan = { fragments: [], failures: [], ranges: [], outputs: [] }, numbers = paragraphNumbers(entries);
   const ranges = referencePlanRanges(entries, within, isLong(options.source)), turn = turns(options);
   const whole = ranges.length === 1;
   type Result = { range: { from: number; to: number }; fragments: PlannedFragment[]; error?: string };
@@ -311,8 +330,9 @@ export async function planReferenceFragments(options: {
     const from = entries[range.from].ref, to = entries[range.to - 1].ref;
     const scope = whole && range.from === 0 && range.to === entries.length ? `整理全部 ${entries.length} 段。`
       : `全卷分成几部分同时整理，你负责从 [${from}] 到 [${to}] 的 ${range.to - range.from} 段。其余部分由别人整理，只用来理解上下文。`;
+    const ruled = options.items ? rulesIn(options.source, entries, range) : "";
     // The source comes first and is the same in every part, so the parts share the service's prompt cache.
-    const result = await reply({ ...options, prompt: `${sourceFor(options, [range])}\n\n${scope}`, stage: "reference-plan", paragraphs: range.to - range.from, turn }, plan.outputs, -1);
+    const result = await reply({ ...options, prompt: `${sourceFor(options, [range])}\n\n${scope}${ruled}`, stage: "reference-plan", paragraphs: range.to - range.from, turn, numbers }, plan.outputs, -1);
     if ("fragments" in result) {
       const from = splits ? stoppedAt(entries, range, result.fragments, refsOf) : undefined;
       if (from === undefined) return [{ range, fragments: result.fragments }];
@@ -324,7 +344,7 @@ export async function planReferenceFragments(options: {
     if (result.smaller && splits && range.to - range.from >= 20) return halves(range, splits - 1);
     return [{ range, fragments: [], error: result.error }];
   };
-  await readSourceFirst(options, ranges.length);
+  await readSourceFirst(options, ranges.length, numbers);
   const results = (await Promise.all(ranges.map(range => organize(range, 2)))).flat();
   // Keys stay unique across parts, so a later write can replace exactly one fragment.
   const keys = new Set<string>();
@@ -421,7 +441,7 @@ export async function repairReferenceFragments(options: {
   for (const part of batches) for (const key of named(part)) if (!given.has(key)) { given.add(key); part.keys.add(key); }
   const others = batches.length > 1 ? ["其余没通过或没整理的段落由别人同时处理，只用来理解上下文，不要输出。"] : [];
   // The plan's requests began with the same source, so the service has it cached: it is not read again first.
-  const work = batches.filter(part => part.paragraphs), turn = turns(options);
+  const work = batches.filter(part => part.paragraphs), turn = turns(options), numbers = paragraphNumbers(options.entries);
   const results = await Promise.all(work.map(async part => {
     const rewritable = [...part.keys];
     const written = rewritable.flatMap(key => { const blocks = options.current?.(key); return blocks ? [JSON.stringify({ key, blocks })] : []; });
@@ -443,7 +463,7 @@ export async function repairReferenceFragments(options: {
       ...others,
       `只输出修正、补写和需要整段改写的片段。这次不限范围：上面列出的段落都由你整理。`
     ].join("\n\n");
-    return reply({ ...options, prompt: `${long ? sourceFor(options, focus, NEAR) : sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n${task}`, stage: "reference-plan-repair", paragraphs: part.paragraphs + rewritten, turn }, options.outputs, -1);
+    return reply({ ...options, prompt: `${long ? sourceFor(options, focus, NEAR) : sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n${task}`, stage: "reference-plan-repair", paragraphs: part.paragraphs + rewritten, turn, numbers }, options.outputs, -1);
   }));
   // A saved fragment written again by a batch it was not given to is left as it was.
   return results.flatMap((result, index) => "fragments" in result ? result.fragments.filter(fragment => !saved.has(fragment.key) || work[index].keys.has(fragment.key)) : []);

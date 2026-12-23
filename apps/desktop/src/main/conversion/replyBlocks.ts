@@ -8,6 +8,7 @@ import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, Ch
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { expandPdfImportBlocks } from "./pdfReply";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
+import { withoutEmptyParts, withPartsBeside } from "./replyParts";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { importAnswerBracket, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { answerEntryPlan } from "./answers";
@@ -39,7 +40,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
     // A source heading/new printed question is stronger evidence than a model's
     // continuation flag, particularly after question-aware Word chunking.
     if (first?.role === "heading" || (printed && first?.questionNumber === printed && continuation?.type === "question" && continuation.attrs.number.mode === "fixed" && continuation.attrs.number.label !== printed)) reply.continuesPrevious = false;
-    reply.blocks = plainTitlesInQuestions(normalizeWordImportPlan(reply.blocks, unit, misprinted), unit);
+    reply.blocks = plainTitlesInQuestions(withPartsBeside(normalizeWordImportPlan(withoutEmptyParts(reply.blocks), unit, misprinted)), unit);
     const opening = reply.blocks[0] as any;
     // A native-text page can continue a group whose previous page needed OCR.
     // An empty material wrapper is a continuation only with matching source
