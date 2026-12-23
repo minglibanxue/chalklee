@@ -24,6 +24,7 @@ vi.mock("../pageAgentImport", () => ({ illustratedScan: async () => false, impor
 // Knowledge-point tagging has its own tests; these count the conversion's own model calls.
 vi.mock("../tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
 vi.mock("../previewHost", () => ({ ImportPreviewHost: class {
+  async check() { previewRenders++; return { pageCount: previewPageCount, audit: { expected: {}, actual: {}, issues: [...previewAuditIssues] } }; }
   async render() { previewRenders++; return { pdf: Buffer.from("%PDF-test"), pageCount: previewPageCount, audit: { expected: {}, actual: {}, issues: [...previewAuditIssues] } }; }
   async pages(_pdf: Buffer, pages: number[]) { return { count: previewPageCount, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }; }
   close() {}

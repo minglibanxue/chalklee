@@ -84,12 +84,28 @@ export class ImportPreviewHost {
       this.close();
     }
   }
+  private load(window: BrowserWindow, bytes: Uint8Array, signal: AbortSignal, view: PreviewView) {
+    return evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; audit?: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }>(
+      window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
+  }
+  /**
+   * What is wrong with a paper as it shows, and on how many pages it is, without printing it: a book's hundred and more
+   * pages show in some ten seconds and were not printed in two minutes.
+   */
+  async check(bytes: Uint8Array, signal: AbortSignal): Promise<Pick<AutonomousPreview, "audit" | "pageCount">> {
+    const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
+    try {
+      const loaded = await this.load(await this.open(signal), bytes, signal, {});
+      if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
+      return { audit: loaded.audit, pageCount: loaded.layout?.used.length ?? 0 };
+    } catch (error) { this.close(); throw error; }
+    finally { signal.removeEventListener("abort", abort); }
+  }
   async render(bytes: Uint8Array, signal: AbortSignal, view: PreviewView = {}): Promise<AutonomousPreview> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = await this.open(signal);
-      const loaded = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; audit?: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }>(
-        window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
+      const loaded = await this.load(window, bytes, signal, view);
       const pdf = await printPdf(window, loaded.page, signal, undefined, false);
       const rendered = await this.pages(pdf, [], signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");

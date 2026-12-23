@@ -435,7 +435,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     const relativePath = path.relative(session.root, input.sourcePath).split(path.sep).join("/");
     const tagsEarly = !!session.credentials.apiKey;
     let earlyTags: EarlyTagging | undefined;
-    let preview: (AutonomousPreview & { revision: number }) | undefined;
+    let preview: (Awaited<ReturnType<ImportPreviewHost["check"]>> & { revision: number }) | undefined;
     const assembling = Date.now();
     const placedBefore = collectSourceRefs(draft.fragments).length;
     const run = await draftWithReferences({
@@ -450,17 +450,12 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       // What the first pass leaves is organized by the markers the teacher set for converting by rules.
       rules: compileMarkerRules(await readMarkerRules(session.root)),
       progress: (message, completed) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message }),
-      preview: async (compiled, pages) => {
+      preview: async compiled => {
         const renderSignal = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
         if (!preview || preview.revision !== draft.revision) {
-          preview = { ...await host.render(await runConversionWork("archive", [compiled.document, compiled.assets], renderSignal), renderSignal), revision: draft.revision };
+          preview = { ...await host.check(await runConversionWork("archive", [compiled.document, compiled.assets], renderSignal), renderSignal), revision: draft.revision };
         }
-        const content: any[] = [{ type: "text", text: JSON.stringify({ totalPages: preview.pageCount, renderAudit: preview.audit }) }];
-        if (pages) {
-          if (pages.some(page => page > preview!.pageCount)) throw new Error(`当前预览共${preview.pageCount}页。`);
-          for (const image of (await host.pages(preview.pdf, pages, renderSignal)).images) content.push({ type: "text", text: `成品预览第${image.page}页` }, picture(image.dataUrl));
-        }
-        return { content, issues: preview.audit.issues };
+        return { issues: preview.audit.issues };
       },
       // One record per run, enough for a task's automatic continuations.
       transcript: value => writeConversionRunRecord(cacheDirectory, "reference-agent-messages", conversionTranscriptText(value).split(credentials.apiKey).join("[已隐藏]"), AUTO_CONTINUE_LIMIT + 1),
