@@ -7,12 +7,16 @@ import { ToggleRow } from "./ChalkLeeWordRows";
 import { chalkLeeRememberKind } from "./kindMemory";
 import { chalkLeeCategoryNameIn, chalkLeeDocumentCategories, chalkLeeQuestionKindName } from "./questionCategories";
 import { chalkLeeApplyStyle } from "./styleSteps";
-import { chalkLeeTidyTransaction, chalkLeeTidyWritingCategory, chalkLeeWritingKinds, chalkLeeWritingWords } from "./tidyFindings";
+import { chalkLeeTidyWritingCategory, chalkLeeWritingKinds, chalkLeeWritingWordLines, chalkLeeWritingWords } from "./tidyFindings";
 import { chalkLeeRememberWritings } from "./tidyMarkers";
+import { chalkLeeSetWritingKind } from "./wordsToQuestions";
+
+/** A writing followed by its number: 巧练1. */
+const WRITTEN_NUMBER = /^[^\d]{0,12}\d/;
 
 /**
  * On 整理's page, under 题目: the questions opening with what the teacher types here (真题再现) set to a kind, for a
- * writing 待整理 does not find by itself.
+ * writing 待整理 does not find by itself. Lines opening with it that are still words are made questions.
  */
 export function ChalkLeeKindByWriting({ editor, onNotice }: { editor: Editor; onNotice?(text: string): void }) {
   const [open, setOpen] = useState(false);
@@ -28,6 +32,8 @@ export function ChalkLeeKindByWriting({ editor, onNotice }: { editor: Editor; on
   const guessed = useMemo(() => typed ? chalkLeeTidyWritingCategory(typed, doc) : null, [doc, typed]);
   const category = picked ?? guessed;
   const found = useMemo(() => open && typed ? chalkLeeWritingKinds(doc, typed, category) : [], [doc, open, typed, category]);
+  const lines = useMemo(() => open && typed ? chalkLeeWritingWordLines(doc, typed).places : [], [doc, open, typed]);
+  const count = found.length + lines.length;
   const reset = () => { setOpen(false); setWriting(""); setPicked(null); setRemoving(null); };
   if (!open) return <button type="button" className="chalklee-property-row chalklee-property-link chalklee-option-add" onClick={() => setOpen(true)}>
     <TextSearch size={15} strokeWidth={2} aria-hidden="true" /><span>按题前的字设种类</span>
@@ -40,29 +46,29 @@ export function ChalkLeeKindByWriting({ editor, onNotice }: { editor: Editor; on
   ];
   // A number goes with the one the kind prints in its place. Words alone go when they say the kind, which the number
   // then prints, and stay when they are part of the question: 解方程 set to 练习.
-  const wordy = found.some(item => !item.autoNumber);
+  const wordy = found.some(item => !item.autoNumber) || !found.length && lines.some(item => !WRITTEN_NUMBER.test(item.words));
   const says = Boolean(category && words && (category.includes(words) || words.includes(category.replace(/题$/, ""))));
   const remove = removing ?? says;
   const apply = () => {
-    if (!category || !found.length) return;
-    const items = found.map(item => item.autoNumber || remove ? item : { ...item, remove: null, keepWords: true as const });
-    const transaction = chalkLeeTidyTransaction(editor.state, items);
-    if (!transaction) return;
-    chalkLeeApplyStyle(editor, transaction);
+    if (!category || !count) return;
+    const made = chalkLeeSetWritingKind(editor.state, typed, category, remove);
+    if (!made) return;
+    const { items } = made;
+    chalkLeeApplyStyle(editor, made.transaction);
     if (!listed.includes(category)) chalkLeeRememberKind("question", category);
     chalkLeeRememberWritings(items);
     onNotice?.(`已把 ${items.length} 道题设为${category}，可撤销`);
     reset();
   };
-  const first = found[0];
+  const first = found[0]?.words ?? lines[0]?.words;
   return <form className="chalklee-template-box-creator chalklee-kind-by-writing" onSubmit={event => { event.preventDefault(); apply(); }}
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); reset(); } }}>
     <input ref={input} value={writing} maxLength={20} aria-label="题前的字" placeholder="题前的字，如“真题再现”"
       onChange={event => { setWriting(event.target.value); setPicked(null); setRemoving(null); }} />
     {typed ? <p className="chalklee-kind-by-writing-found" role="status">
-      {first ? <>找到 {found.length} 道{first.words.length > 3 ? <span title={first.words}>{first.words}</span> : null}</> : `没有以“${typed}”开头的题`}
+      {count ? <>找到 {count} 道{first.length > 3 ? <span title={first}>{first}</span> : null}</> : `没有以“${typed}”开头的题`}
     </p> : null}
-    {first ? <>
+    {count ? <>
       <div className="chalklee-property-row">
         <span>设为</span>
         <AppSelect className="chalklee-property-select" label="设为哪种题" placeholder="选择种类" menuWidth="fit" menuAlign="end"
@@ -72,7 +78,7 @@ export function ChalkLeeKindByWriting({ editor, onNotice }: { editor: Editor; on
     </> : null}
     <div className="chalklee-template-box-creator-actions">
       <button type="button" className="is-quiet" onClick={reset}>取消</button>
-      <button type="submit" className="primary" disabled={!category || !first}>设置</button>
+      <button type="submit" className="primary" disabled={!category || !count}>设置</button>
     </div>
   </form>;
 }

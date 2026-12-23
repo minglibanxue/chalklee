@@ -303,6 +303,11 @@ export interface PreviewController {
   printedBoxes?(page: number, sourceId: string): SourceBox[];
   /** ChalkLee editors only: whether the document has a place to check, as a question that was converted. */
   conversionPlaceFound?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
+  /**
+   * ChalkLee editors only: what one press makes of a place left as words, 设为题目 or 并入第 3 题, as one undoable step;
+   * null where the document has no such words there.
+   */
+  conversionPlaceFix?(place: { nodeId?: string; reason: string }): { label: string; apply(): boolean } | null;
   conversionPlaceRect?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): SourceCaptureRect | null;
   /** ChalkLee editors only: original page or printed passage for the current selection, and where on the page when known. */
   sourcePlace?(): { page?: number; sourceText?: string; box?: SourceBox; sourceId?: string } | null;

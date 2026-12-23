@@ -48,7 +48,7 @@ export function unfinishedConversionFor(tasks: readonly ConversionTask[], docume
  * Under the toolbar of a document whose conversion stopped short or left places to check. It stays out of the paper itself:
  * a teacher steps through those places, compares them with the original, and each one checked leaves the list.
  */
-export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handOff, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing }: {
+export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handOff, onContinue, onConvertPart, onStop, onAcknowledge, onChooseModel, onReview, onReveal, onOpenSource, onCurrentPlace, sourceShown = false, onAsk, onFrame, fixing: framedFixing = [], missing, wordsFix }: {
   task: ConversionTask;
   /** The model conversions run on now, to tell whether continuing would use another one. */
   model?: string;
@@ -88,6 +88,8 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   fixing?: readonly string[];
   /** Whether the document has nothing of a place, as a question that was not converted, whatever the check first said. */
   missing?(place: ImportFollowUpItem): boolean;
+  /** What one press makes of a place left as words, without ChalkLee AI: 设为题目, 并入第 3 题. */
+  wordsFix?(place: ImportFollowUpItem): { label: string; apply(): boolean } | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -124,6 +126,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   // A question the document does not have was not converted, whatever the check said when it was written, as that its
   // answer found no question: said so, it is what is put right.
   const absent = useMemo(() => !!current?.question && !!missing?.(current), [current, missing]);
+  // Read again as places leave the list, as making one a question can change what another is.
+  const words = useMemo(() => current && !absent ? wordsFix?.(current) ?? null : null, [current, absent, wordsFix, items.length]);
+  const makeOfWords = () => run(async () => { if (words!.apply()) await onReview(task.id, currentKey!); });
   const told = current && absent ? { ...current, reason: "文档里没有这道题，原稿上的题目可能没有转换出来" } : current;
   useEffect(() => {
     onCurrentPlace?.(current);
@@ -186,7 +191,8 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
         </span> : null}
         {sourceShown ? null : <button type="button" title="在旁边打开原稿，翻到这一处" onClick={() => onOpenSource(current)}>对比原稿</button>}
         <button type="button" disabled={busy || fixing === currentKey} onClick={() => void review()}>没问题</button>
-        {canFix ? <button type="button" className="primary" disabled={!!fixing || framedFixing.includes(currentKey!)}
+        {words ? <button type="button" className="primary" disabled={busy || fixing === currentKey} onClick={() => void makeOfWords()}>{words.label}</button> : null}
+        {canFix ? <button type="button" className={words ? undefined : "primary"} disabled={!!fixing || framedFixing.includes(currentKey!)}
           title={onFrame ? "在文档上框出这一处，核对原因写进它的说明，和其他框出的地方一起交给 ChalkLee AI 修改" : undefined}
           onClick={() => {
             // Framed, it stays in sight with the check in its note for the teacher to say what is wrong; it is sent with
@@ -194,7 +200,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
             if (!onFrame?.(told!, currentKey!)) fix(told!);
           }}>
           {fixing === currentKey || framedFixing.includes(currentKey!) ? <><LoaderCircle size={14} className="ai-import-spinner" aria-hidden="true" />正在修改</> : onFrame ? "框出给 AI 改" : "ChalkLee AI 修改"}
-        </button> : <button type="button" className="primary" disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
+        </button> : <button type="button" className={words ? undefined : "primary"} disabled={busy || !!fixing} onClick={() => void run(() => onContinue(task.id))}>{continueLabel}</button>}
         {more}
         <button type="button" className="is-icon" aria-label="收起" title="收起" disabled={busy} onClick={() => void run(() => onAcknowledge(task.id))}><X size={16} aria-hidden="true" /></button>
       </> : pages && !followUp?.service ? <>

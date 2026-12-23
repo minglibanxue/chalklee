@@ -5,8 +5,8 @@ import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { chalkLeeExtensions } from "./editorSchema";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
-import { chalkLeeJoinQuestionTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
-import { chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
+import { chalkLeeJoinQuestionTransaction, chalkLeeMissedQuestions, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
+import { chalkLeeMissedToQuestions, chalkLeePlaceToQuestion, chalkLeeSetWritingKind, chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 
 const schema = getSchema(chalkLeeExtensions);
 type Inline = string | JSONContent;
@@ -79,7 +79,7 @@ describe("设为题目", () => {
     const current = select(unread(), "一、选择题", "答案：B");
     expect(chalkLeeQuestionMarkOffer(current)?.kind).toBe("make");
     const { state: next, notice } = mark(current);
-    expect(notice).toBe("已设为 2 道题；可撤销");
+    expect(notice).toBe("已设为 2 道题，可撤销");
     const blocks = next.doc.content.content;
     expect(blocks.map(block => block.type.name)).toEqual(["paragraph", "question", "question", "paragraph"]);
     // The section title stays a line of its own.
@@ -114,13 +114,13 @@ describe("设为题目", () => {
     expect(chalkLeeQuestionMarkOffer(current)).toBeNull();
     const whole = current.apply(current.tr.setSelection(TextSelection.create(current.doc, at(current.doc, "2．"), at(current.doc, "______", true))));
     const { state: next, notice } = mark(whole);
-    expect(notice).toBe("已设为第 2 题；可撤销");
+    expect(notice).toBe("已设为第 2 题，可撤销");
     expect(next.doc.child(1).attrs.number).toEqual({ mode: "auto" });
     expect(parts(next.doc.child(1))).toEqual({ stem: "计算：$1+1$＝______" });
     const lone = select(next, "下面这段", "没有题号");
     const plain = lone.apply(lone.tr.setSelection(TextSelection.create(lone.doc, at(lone.doc, "下面"), at(lone.doc, "题号", true))));
     const { state: last, notice: said } = mark(plain);
-    expect(said).toBe("已设为一道题；可撤销");
+    expect(said).toBe("已设为一道题，可撤销");
     expect(last.doc.lastChild!.attrs.number).toEqual({ mode: "none" });
   });
 
@@ -140,7 +140,7 @@ describe("设为题目", () => {
   it("reads 例1 as the question's number and takes a printed source as its citation", () => {
     const current = select(state([p("e", "【例1】（2018 蛟川二模）若 a+b=3，求 a 的值。"), p("sol", "【解析】由题意得 a=1")]), "【例1】", "a=1");
     const { state: next, notice } = mark(current);
-    expect(notice).toBe("已设为【例1】；可撤销");
+    expect(notice).toBe("已设为【例1】，可撤销");
     const made = next.doc.firstChild!;
     expect(made.attrs.number).toEqual({ mode: "fixed", label: "【例1】" });
     expect(made.attrs.citation).toBe("2018 蛟川二模");
@@ -170,7 +170,7 @@ describe("一段讲义里没认出的题", () => {
 
   it("reads every one of them at once, each number as printed", () => {
     const { state: next, notice } = mark(select(handout(), "【变式▪17】", "（1）略"));
-    expect(notice).toBe("已设为 3 道题；可撤销");
+    expect(notice).toBe("已设为 3 道题，可撤销");
     expect(kinds(next)).toEqual(["【变式▪17】", "【变式▪18】", "【练习▪19】", "", "下面讲一讲均"]);
     expect(parts(next.doc.child(0))).toEqual({ stem: "已知 $abc=1$，求证：/$x$。", answer: "证明见解析", analysis: "因为 $a>0$/1．先通分/三式相加得证" });
     expect(next.doc.child(0).attrs.citation).toBe("2022•江苏苏州高一校考");
@@ -180,7 +180,7 @@ describe("一段讲义里没认出的题", () => {
   it("with only the caret there, takes the whole question it is in and nothing else", () => {
     for (const text of ["已知 a+b", "略"]) {
       const { state: next, notice } = mark(caret(handout(), text));
-      expect(notice).toBe("已设为【变式▪18】；可撤销");
+      expect(notice).toBe("已设为【变式▪18】，可撤销");
       expect(parts(next.doc.child(6))).toEqual({ stem: "已知 a+b=1，求证：a>b", answer: "略" });
       expect(next.doc.content.content.filter(block => block.type.name === "question")).toHaveLength(1);
       expect(undo(next, tr => { expect(next.apply(tr).doc.eq(handout().doc)).toBe(true); })).toBe(true);
@@ -204,7 +204,7 @@ describe("一段讲义里没认出的题", () => {
 
   it("makes them the kind chosen, or, among questions that have kinds, the one each is printed as", () => {
     const chosen = chalkLeeWordsToQuestionsTransaction(select(handout(), "【变式▪17】", "【答案】略"), "kind:question:变式")!;
-    expect(chosen.notice).toBe("已设为 2 道变式；可撤销");
+    expect(chosen.notice).toBe("已设为 2 道变式，可撤销");
     expect(chosen.transaction.doc.content.content.slice(0, 2).map(block => [block.attrs.category, block.attrs.number.mode])).toEqual([[4, "auto"], [4, "auto"]]);
     const example = { ...question("q1", { mode: "auto" }, stem("q1s", p("q1p", "第一题"))) };
     example.attrs = { ...example.attrs, category: 2 };
@@ -234,7 +234,7 @@ describe("并入第 N 题", () => {
     const current = select(strayed(), "下列", "【答案】D");
     expect(chalkLeeQuestionMarkOffer(current)).toEqual(expect.objectContaining({ kind: "join", name: "第 3 题" }));
     const { state: next, notice } = mark(current);
-    expect(notice).toBe("已并入第 3 题；可撤销");
+    expect(notice).toBe("已并入第 3 题，可撤销");
     const joined = next.doc.firstChild!;
     expect(joined.attrs).toEqual(expect.objectContaining({ id: "q3", number: { mode: "fixed", label: "3" } }));
     expect(parts(joined)).toEqual({ stem: "下列运算正确的是", A: "a", B: "b", C: "c", D: "d", answer: "D" });
@@ -319,5 +319,78 @@ describe("不是题目", () => {
     const selected = original.apply(original.tr.setSelection(NodeSelection.create(original.doc, 0)));
     expect(chalkLeeUnmarkQuestionTransaction(selected, 0)).not.toBeNull();
     expect(chalkLeeUnmarkQuestionTransaction(original, 2)).toBeNull();
+  });
+});
+
+describe("还是正文的题", () => {
+  const missed = (...content: JSONContent[]) => chalkLeeMissedQuestions(state(content).doc).map(item => item.label);
+  const shown = (doc: ProseMirrorNode) => doc.content.content.map(node => node.type.name === "question" ? `${node.attrs.number.label ?? node.attrs.number.mode}｜${Object.keys(parts(node)).join(" ")}` : words(node));
+
+  it("finds the questions printed on the paper, by a label only a question has or by what their lines ask", () => {
+    expect(missed(p("a", "【变式▪17】已知 a>b，求证 a+c>b+c。"), p("b", "【答案】略"), p("c", "例2 化简下列各式"))).toEqual(["【变式▪17】", "例2"]);
+    expect(missed(p("a", "1．下列各数最大的是（　）"), p("b", "A．1 B．2 C．3 D．4"), p("c", "2．计算 1+1=____"), p("d", "3．(6分) 解方程"), p("e", "4．你最喜欢哪一个？"))).toEqual(["1", "2", "3", "4"]);
+    // After a question, the paper's next number.
+    expect(missed(question("q", { mode: "fixed", label: "7" }, stem("s", p("sp", "计算"))), p("a", "8．计算 2+2=____"))).toEqual(["8"]);
+  });
+
+  it("leaves points of knowledge, instructions, keys and a passage's blanks as they are", () => {
+    expect(missed(p("a", "1．三角形的内角和为 180°。"), p("b", "2．外角等于不相邻的两个内角的和。"))).toEqual([]);
+    expect(missed(p("h", "一、知识梳理"), p("a", "1．两点之间____最短。"), p("b", "2．两点确定一条____。"))).toEqual([]);
+    expect(missed(p("a", "1．some 用于肯定句____"), p("b", "例：I have some milk."))).toEqual([]);
+    expect(missed(p("h", "注意事项："), p("a", "1．答题前请填写姓名____。"), p("b", "2．本卷共 4 页，请检查（　）。"))).toEqual([]);
+    expect(missed(p("h", "参考答案"), p("a", "1．D"), p("b", "2．____ 见解析"))).toEqual([]);
+    expect(missed(p("a", "1．D"), p("b", "2．C"), p("c", "第 3 题答案"), p("d", "【答案】A"))).toEqual([]);
+    expect(missed(p("a", "28．____We go out more on holiday."), p("b", "People are active."), p("c", "30．____We look forward to it!"))).toEqual([]);
+  });
+
+  it("ends a question where the passage of the next ones follows its options", () => {
+    const current = state([p("a", "1．甲题（　）"), p("b", "A．一"), p("c", "B．二"), p("d", "C．三"), p("e", "阅读短文，回答第 2 题。"), p("f", "2．乙题（　）"), p("g", "A．甲 B．乙 C．丙")]);
+    const made = chalkLeeMissedToQuestions(current)!;
+    expect(shown(made.transaction.doc)).toEqual(["auto｜stem A B C", "阅读短文，回答第 2 题。", "auto｜stem A B C"]);
+    expect(made.notice).toBe("已设为 2 道题，可撤销");
+  });
+
+  it("makes them all questions in one step a single undo takes back", () => {
+    let current = state([p("a", "【变式17】已知"), p("b", "解析：因为"), p("c", "【变式18】求证"), p("d", "二、作业"), p("e", "正文")]);
+    const before = current.doc;
+    current = current.applyTransaction(closeHistory(chalkLeeMissedToQuestions(current)!.transaction)).state;
+    expect(shown(current.doc)).toEqual(["【变式17】｜stem analysis", "【变式18】｜stem", "二、作业", "正文"]);
+    expect(chalkLeeMissedToQuestions(current)).toBeNull();
+    undo(current, transaction => { current = current.apply(transaction); });
+    expect(current.doc.eq(before)).toBe(true);
+  });
+
+  const placeOf = (current: EditorState, id: string) => {
+    let found = -1;
+    current.doc.descendants((node, position) => { if (node.attrs.id === id) found = position; });
+    return found;
+  };
+
+  it("makes a place a conversion left as words a question, the run of them, or more of the question before it", () => {
+    const current = state([
+      question("q1", { mode: "fixed", label: "1" }, stem("s1", p("sp", "甲题（　）"))), p("more", "先算乘法，再算加法。"),
+      p("h", "二、计算题"), p("six", "6．计算 4+4 的结果。"), p("seven", "7．计算 5+5 的结果。"), p("eight", "8．计算 6+6 的结果。"),
+      p("lead", "阅读短文，选出最佳选项。"), p("a", "A．甲"), p("b", "B．乙")
+    ]);
+    const join = chalkLeePlaceToQuestion(current, placeOf(current, "more"))!;
+    expect(join.label).toBe("并入第 1 题");
+    expect(parts(join.transaction.doc.firstChild!)).toEqual({ stem: "甲题（　）/先算乘法，再算加法。" });
+    expect(chalkLeePlaceToQuestion(current, placeOf(current, "six"))).toMatchObject({ label: "设为题目", notice: "已设为第 6 题，可撤销" });
+    const run = chalkLeePlaceToQuestion(current, placeOf(current, "six"), 7)!;
+    expect(shown(run.transaction.doc).slice(3)).toEqual(["6｜stem", "7｜stem", "8．计算 6+6 的结果。", "阅读短文，选出最佳选项。", "A．甲", "B．乙"]);
+    const unnumbered = chalkLeePlaceToQuestion(current, placeOf(current, "lead"))!;
+    expect(shown(unnumbered.transaction.doc).at(-1)).toBe("none｜stem A B");
+    // A paragraph of a question already is no such place, nor is a title.
+    expect(chalkLeePlaceToQuestion(current, placeOf(current, "sp"))).toBeNull();
+  });
+
+  it("makes lines opening with words the teacher typed questions of the kind, but not a title of those words alone", () => {
+    const current = state([p("t", "巧练"), p("a", "巧练1 求函数的值域"), p("b", "【答案】略"), p("c", "巧练2 求函数的单调区间"), question("q", { mode: "none" }, stem("s", p("sp", "巧练3 求最小值")))]);
+    const made = chalkLeeSetWritingKind(current, "巧练", "练习", true)!;
+    const questions = made.transaction.doc.content.content.slice(1);
+    expect(words(made.transaction.doc.firstChild!)).toBe("巧练");
+    expect(questions.map(node => [node.type.name, parts(node).stem])).toEqual([["question", "求函数的值域"], ["question", "求函数的单调区间"], ["question", "求最小值"]]);
+    expect(new Set(questions.map(node => node.attrs.category)).size).toBe(1);
+    expect(parts(questions[0]).answer).toBe("略");
   });
 });

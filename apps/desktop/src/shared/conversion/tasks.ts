@@ -259,6 +259,11 @@ export function followUpItemLocation(item: ImportFollowUpItem) {
   const near = words ? `“${words.length > NEARBY_WORDS ? `${words.slice(0, NEARBY_WORDS)}…` : words}”附近` : "";
   return `${pageText(item)}${near}`;
 }
+/** Said of words left out of any question, which one press on the document can make a question. */
+const LEFT_AS_WORDS = /留作了普通段落|留在了题外/, LEFT_THROUGH = /^从这里到第 (\d+) 题/;
+export const followUpItemLeftAsWords = (item: Pick<ImportFollowUpItem, "reason">) => LEFT_AS_WORDS.test(item.reason);
+/** The last question of a run of them left as words together. */
+export const followUpItemThrough = (item: Pick<ImportFollowUpItem, "reason">) => Number(LEFT_THROUGH.exec(item.reason)?.[1]) || undefined;
 export const followUpItemText = (item: ImportFollowUpItem) => `${followUpItemLocation(item)}：${item.reason}`;
 /** What ChalkLee AI is asked for one place: only that place, in this document, without side files. */
 export const followUpItemRequest = (item: ImportFollowUpItem) => {

@@ -124,6 +124,9 @@ import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } f
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
+import { followUpItemLeftAsWords, followUpItemThrough } from "../../../shared/conversion/tasks";
+import { chalkLeeMissedQuestions } from "./questionMarking";
+import { chalkLeeMakeMissedWords, chalkLeeMakePlaceQuestion, chalkLeePlaceToQuestion } from "./wordsToQuestions";
 import { chalkLeeHighlightShown, chalkLeeNodeHighlightTransaction, chalkLeeNodesHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
 import { inSourceSight, missingQuestionArea, questionPartOf, questionParts, sourceInsertionAfter, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, withFigurePlaces, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
 import { documentTextBlocks } from "./wordSourceLinks";
@@ -308,6 +311,8 @@ const CHALKLEE_WHEEL_IDLE_MS = 180;
 const LONG_COLUMN_PAGES = 32;
 /** How a notice ends when the step it tells of can be undone; the button beside it then says so. */
 const NOTICE_UNDO = /，可撤销(?:恢复)?$/;
+/** Said by 设为题目 of the words made questions. */
+const NOTICE_WORDS_MADE = /^已设为/;
 /** What 排版's first page asks ChalkLee AI about: the whole paper. */
 const TYPESET_ASK_PLACEHOLDERS = ["描述整份文档想要的样子，如简洁的讲义风格", "描述想要的样子"];
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
@@ -2072,9 +2077,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   // A notice of a step that can be undone undoes it right there, as long as it is the last one taken.
   const [noticeUndo, setNoticeUndo] = useState(false);
+  /** After words were made a question: how many others printed as questions are still words, to make at once. */
+  const [noticeMissed, setNoticeMissed] = useState(0);
   useEffect(() => {
+    setNoticeMissed(0);
     if (!editor || editor.isDestroyed || !editorNotice || !NOTICE_UNDO.test(editorNotice) || !editor.can().undo()) { setNoticeUndo(false); return; }
     setNoticeUndo(true);
+    if (NOTICE_WORDS_MADE.test(editorNotice)) setNoticeMissed(chalkLeeMissedQuestions(editor.state.doc).length);
     // Told by the history, which numbering and pagination settling after the step do not touch.
     const depth = undoDepth(editor.state);
     const follow = () => { if (undoDepth(editor.state) !== depth) setNoticeUndo(false); };
@@ -4613,6 +4622,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
     },
     conversionPlaceFound: place => conversionPlacePosition(place) !== null,
+    conversionPlaceFix: place => {
+      if (!editor || editor.isDestroyed || !editor.isEditable || !place.nodeId || !followUpItemLeftAsWords(place)) return null;
+      const through = followUpItemThrough(place), at = () => findChalkLeeConversionPlace(editor.state.doc, { nodeId: place.nodeId });
+      const position = at(), fix = position === null ? null : chalkLeePlaceToQuestion(editor.state, position, through);
+      return fix && { label: fix.label, apply: () => { const now = at(); return now !== null && chalkLeeMakePlaceQuestion(editor.view, now, through); } };
+    },
     missingQuestionArea: (number, sourceId) => {
       if (!editor || editor.isDestroyed) return null;
       const { doc } = editor.state, nodes = new Map<string, ProseMirrorNode>();
@@ -5699,6 +5714,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onClick={() => setShownOriginal(noticeOriginal.original)}>对照原图</button> : null}
         {!saveFailed && noticeUndo ? <button type="button" className="chalklee-status-retry"
           onClick={() => { setEditorNotice(null); if (editorNotice === noticeOriginal?.notice) setShownOriginal(null); editor?.commands.undo(); }}>撤销</button> : null}
+        {!saveFailed && noticeUndo && noticeMissed && editor ? <button type="button" className="chalklee-status-retry" title={`文档里还有 ${noticeMissed} 道题是正文`}
+          onClick={() => chalkLeeMakeMissedWords(editor.view)}>其余 {noticeMissed} 道也设为题目</button> : null}
         {!saveFailed && onOpenAiSettings && editorNotice?.includes("设置的“ChalkLee AI”") ? <button type="button" className="chalklee-status-retry"
           onClick={() => { setEditorNotice(null); onOpenAiSettings(); }}>打开设置</button> : null}
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>

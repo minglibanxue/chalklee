@@ -57,6 +57,19 @@ describe("整理的发现", () => {
     expect(state.doc.eq(before)).toBe(true);
   });
 
+  it("makes questions of those still in plain words, along with the spaces and blank lines in them", () => {
+    let state = stateOf([text("p", "先复习。"), text("q1", "1．下列各数最大的是（　）"), text("o", "A．一 B．二"), text("e1", ""), text("e2", ""), text("q2", "2．计算 1+1=____")]);
+    const before = state.doc, found = chalkLeeTidyFindings(state.doc);
+    expect(found.filter(item => item.group === "question").map(item => item.group === "question" && item.label)).toEqual(["1", "2"]);
+    state = state.apply(chalkLeeTidyTransaction(state, found)!);
+    // One blank line between two questions stays.
+    expect(state.doc.content.content.map(node => node.type.name)).toEqual(["paragraph", "question", "paragraph", "question"]);
+    expect(state.doc.child(1).childCount).toBe(2);
+    expect(chalkLeeTidyFindings(state.doc)).toEqual([]);
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.eq(before)).toBe(true);
+  });
+
   it("keeps every word when spaces sit inside the writing it takes out", () => {
     let state = stateOf([question("a", "例1．  计算  下列各式的值")]);
     state = state.apply(chalkLeeTidyTransaction(state, chalkLeeTidyFindings(state.doc))!);

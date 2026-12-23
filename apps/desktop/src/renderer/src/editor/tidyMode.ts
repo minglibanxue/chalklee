@@ -17,6 +17,11 @@ function decorationsOf(doc: ProseMirrorNode, items: readonly ChalkLeeTidyItem[],
   items.forEach((item, index) => {
     const now = index === current ? " current" : "";
     if (item.group === "space") decorations.push(Decoration.inline(item.from, item.to, { class: `chalklee-tidy-hit is-space${now}` }));
+    // Each paragraph of the question, which is no one block yet.
+    else if (item.group === "question") doc.nodesBetween(item.from, item.to, (node, position) => {
+      decorations.push(Decoration.node(position, position + node.nodeSize, { class: `chalklee-tidy-hit is-question${position === item.from ? " is-first" : ""}${now}` }));
+      return false;
+    });
     else if (item.group === "blank" || item.group === "heading") {
       decorations.push(Decoration.node(item.from, item.to, { class: `chalklee-tidy-hit is-${item.group}${now}` }));
     } else if (item.remove && item.remove.to > item.remove.from) {

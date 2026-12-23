@@ -145,6 +145,22 @@ describe("unfinished conversion banner on a document", () => {
     await act(async () => follow.onUndone());
     expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "q37@7", false);
   });
+  it("makes words left out of any question one on the spot, and checks the place off only when it did", async () => {
+    const followUp = { questions: ["6"], pages: [], items: [{ question: "6", nodeId: "p6", reason: "像是一道题，没有认出来，留作了普通段落，请核对" }, { question: "9", nodeId: "p9", reason: "结构可能不对" }] };
+    const value = task({ status: "completed", result: { file: { ...source, path, extension: "chalklee" }, record: { questionCount: 45, model: "flash", conversion: { followUp } } } as unknown as ConversionTask["result"] });
+    const apply = vi.fn(() => false), handlers = { ...callbacks(), wordsFix: (place: { nodeId?: string }) => place.nodeId === "p6" ? { label: "设为题目", apply } : null };
+    render(value, handlers);
+    expect(container.querySelector("button.primary")!.textContent).toBe("设为题目");
+    await click("设为题目");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(handlers.onReview).not.toHaveBeenCalled();
+    apply.mockReturnValue(true);
+    await click("设为题目");
+    expect(handlers.onReview).toHaveBeenLastCalledWith("t1", "np6");
+    expect(handlers.onReveal).not.toHaveBeenCalled();
+    render({ ...value, reviewed: ["np6"] }, handlers);
+    expect(labels()).not.toContain("设为题目");
+  });
   it("says a question the document does not have was not converted, whatever its check first said", async () => {
     const followUp = { questions: ["26"], pages: [], items: [{ question: "26", page: 6, reason: "答案没有归到题目里" }] };
     const handlers = { ...callbacks(), onFrame: vi.fn(() => true), missing: (place: { question?: string }) => place.question === "26" };

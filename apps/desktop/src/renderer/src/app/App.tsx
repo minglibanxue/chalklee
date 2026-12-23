@@ -326,6 +326,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const viewerController = activePreview?.controller ?? null;
   const viewerOwnerId = activePreview?.fileId ?? null;
   const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
+  const conversionPlaceFix = useCallback((place: ImportFollowUpItem) => viewerController?.conversionPlaceFix?.(place) ?? null, [viewerController]);
   const [toast, setToast] = useState<{ message: string; icon: "check" | "alert" | "download" } | null>(null);
   useEffect(() => {
     if (!toast) return;
@@ -4686,6 +4687,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                             onAsk={documentOnly || !workspace ? undefined : (text, follow) => askAssistant(text, { follow: { ...follow, document: workspaceRelativePath(workspace.root.path, tab.file.path) } })}
                             fixing={fixingPlaces}
                             missing={current ? conversionPlaceMissing : undefined}
+                            wordsFix={current ? conversionPlaceFix : undefined}
                             onFrame={documentOnly || !workspace ? undefined : (place, key) => {
                               // Framed on the document beside its original, PDF, Word or Markdown, the teacher sees what goes to ChalkLee AI and can put it right.
                               const joined = place.sourceId?.startsWith("joined_") ? unfinished.joined?.[Number(place.sourceId.slice(7)) - 1]?.source : undefined;

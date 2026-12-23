@@ -162,6 +162,10 @@ span.chalklee-find-toggle { flex: none; }
 }
 /* 整理's marks: where a place still to tidy is, and the one being looked at. Never printed. */
 .chalklee-tidy-hit.is-space, .chalklee-tidy-hit.is-kind { border-radius: 2px; background: rgb(var(--cm-theme-accent-rgb) / .16); }
+.chalklee-tidy-hit.is-question { background-color: rgb(var(--cm-theme-accent-rgb) / .07); }
+/* Where one question ends and the next begins. */
+.chalklee-tidy-hit.is-question.is-first { box-shadow: 0 -.5px 0 rgb(var(--cm-theme-accent-rgb) / .55); }
+.chalklee-tidy-hit.is-question.current { background-color: rgb(var(--cm-theme-accent-rgb) / .16); }
 .chalklee-tidy-hit.is-space { box-shadow: inset 0 -1.5px 0 rgb(var(--cm-theme-accent-rgb) / .55); }
 .chalklee-tidy-hit:is(.is-blank, .is-heading), .chalklee-tidy-question { border-radius: 3px; outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .55); outline-offset: 2px; }
 .chalklee-tidy-hit.is-blank { min-height: 1em; }

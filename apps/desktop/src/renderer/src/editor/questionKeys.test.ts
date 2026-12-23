@@ -109,7 +109,7 @@ describe("设题目种类的快捷键", () => {
     const page = paper(paragraph("a_text", "1．计算"), paragraph("b_text", "【答案】2"), paragraph("c_text", "例2 证明"), question("q1", auto, { category: 3 }));
     page.select("b");
     expect(page.press("Digit0")).toBe(true);
-    expect(page.said).toEqual([{ state: "words-to-questions", part: "已设为第 1 题；可撤销" }]);
+    expect(page.said).toEqual([{ state: "words-to-questions", part: "已设为第 1 题，可撤销" }]);
     expect(page.state.doc.firstChild!.childCount).toBe(2);
     page.undo();
     expect(page.state.doc.firstChild!.type.name).toBe("paragraph");

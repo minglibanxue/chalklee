@@ -28,8 +28,8 @@ const showSpaces = (text: string) => text.replace(/\t/g, "⇥").replace(/　/g, 
 type Snapshot = { items: readonly ChalkLeeTidyItem[]; current: number };
 
 /**
- * 待整理, first on 整理's page of 排版: what a paper typed by hand or pasted in leaves behind — extra spaces and blank
- * lines, paragraphs that read as headings but are still body text, and questions printed with 例1． that do not yet say
+ * 待整理, first on 整理's page of 排版: what a paper typed by hand, pasted in or converted leaves behind — questions still
+ * in plain words, extra spaces and blank lines, paragraphs that read as headings but are still body text, and questions printed with 例1． that do not yet say
  * their kind. Each kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks
  * them on the paper to go through one at a time, any one kept as it is.
  */
@@ -252,7 +252,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
             <button type="button" className="is-primary" disabled={!item.category} onClick={() => tidy([item])}>
               {item.category ? `设为${item.category}` : "设为…"}
             </button>
-          </> : <button type="button" className="is-primary" onClick={() => tidy([item])}>{item.group === "blank" ? "删掉" : "清掉"}</button>}
+          </> : <button type="button" className="is-primary" onClick={() => tidy([item])}>{item.group === "question" ? "设为题目" : item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>
           {item.group === "heading" ? <button type="button" className="chalklee-tidy-ai" disabled={asking} onClick={() => void askAi()}>
             {asking ? "正在核对…" : "ChalkLee AI 核对"}
@@ -296,6 +296,7 @@ export function ChalkLeeTypesetHint({ editor, kind }: { editor: Editor; kind: st
 }
 
 function itemName(item: ChalkLeeTidyItem) {
+  if (item.group === "question") return "像题目的段落";
   if (item.group === "space") return chalkLeeCleanupKindName(item.kind);
   if (item.group === "blank") return "多余空行";
   if (item.group === "heading") return "像标题的段落";
@@ -305,6 +306,7 @@ function itemName(item: ChalkLeeTidyItem) {
 function itemWords(item: ChalkLeeTidyItem, sameWriting: number) {
   if (item.group === "space") return `${showSpaces(item.before)} → ${showSpaces(item.after)}`;
   if (item.group === "blank") return "";
+  if (item.group === "question") return [item.label, item.words].filter(Boolean).join("　");
   if (item.group === "heading") return item.words;
   return sameWriting > 1 ? `题前写着“${item.writing}”，共 ${sameWriting} 道` : `题前写着“${item.writing}”`;
 }

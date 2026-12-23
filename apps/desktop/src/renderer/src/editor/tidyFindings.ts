@@ -15,18 +15,21 @@ import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
 import { chalkLeeBasisCandidates, chalkLeeBasisMatches } from "./formatBases";
 import { chalkLeeCategoryFromHeading, chalkLeePrintedCategories } from "./questionCategoryCursor";
 import { chalkLeeTypeCoverage } from "./typeCoverage";
+import { chalkLeeMakeMissedQuestions, chalkLeeMissedQuestions, type ChalkLeeMissedQuestion, type ChalkLeeOpensQuestion } from "./questionMarking";
 
 /**
- * 整理：手打或粘贴来的文档留下的几类毛病，各自落在纸上的一处——多余的空格、多余的空行、像标题却还是正文的段落、
- * 题前印着“例1．”却还没定题类的题。整理模式把它们标在卷面上，可以一处一处改，也可以一次全改。
+ * 整理：手打、粘贴或转换来的文档留下的几类毛病，各自落在纸上的一处——印着题号却还是正文的题、像标题却还是正文的
+ * 段落、题前印着“例1．”却还没定题类的题、多余的空格、多余的空行。整理模式把它们标在卷面上，可以一处一处改，也可以一次全改。
  */
-export type ChalkLeeTidyGroup = "space" | "blank" | "heading" | "kind";
+export type ChalkLeeTidyGroup = "question" | "space" | "blank" | "heading" | "kind";
 
-export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["space", "blank", "heading", "kind"];
+export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["question", "space", "blank", "heading", "kind"];
 
-const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { space: "空格", blank: "空行", heading: "标题", kind: "分类" };
+const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { question: "题目", space: "空格", blank: "空行", heading: "标题", kind: "分类" };
 export const chalkLeeTidyGroupName = (group: ChalkLeeTidyGroup) => GROUP_NAMES[group];
 
+/** A question printed on the paper that is still words: `from`/`to` are its blocks'. */
+export type ChalkLeeTidyQuestion = { group: "question" } & ChalkLeeMissedQuestion;
 /** A run of spaces to clear, or to fold into one. */
 export type ChalkLeeTidySpace = {
   group: "space"; kind: Exclude<ChalkLeeCleanupKind, "blank">;
@@ -62,7 +65,7 @@ export type ChalkLeeTidyKind = {
    */
   printed?: ImportPrintedLabel;
 };
-export type ChalkLeeTidyItem = ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
+export type ChalkLeeTidyItem = ChalkLeeTidyQuestion | ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
 
 /** What the paper is tidied by: each writing's kind, as the teacher or the workspace says it, before any guess. */
 export type ChalkLeeTidyChoices = { categories?: ReadonlyMap<string, string | null> };
@@ -81,7 +84,8 @@ export function chalkLeeTidyRule(writing: string, category: string): MarkerRule 
 
 /** Everything there is to tidy on the paper, in reading order. Reads only; nothing is changed. */
 export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidyChoices = {}): ChalkLeeTidyItem[] {
-  const items: ChalkLeeTidyItem[] = [];
+  const questions = chalkLeeMissedQuestions(doc);
+  const items: ChalkLeeTidyItem[] = questions.map(item => ({ group: "question", ...item }));
   for (const item of chalkLeeCleanupScan(doc).items) {
     if (item.kind === "blank") items.push({ group: "blank", from: item.from, to: item.to });
     else items.push({ group: "space", kind: item.kind, from: item.from, to: item.to, keep: item.keep, before: item.before, after: item.after });
@@ -89,7 +93,8 @@ export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidy
   for (const suggestion of chalkLeeTypeCoverage(doc).suggestions) {
     const node = doc.nodeAt(suggestion.position);
     const level = Number(/^heading-([1-6])$/.exec(suggestion.value)?.[1]);
-    if (!node || !level) continue;
+    // A line that opens a question is no heading.
+    if (!node || !level || questions.some(({ from, to }) => suggestion.position >= from && suggestion.position < to)) continue;
     items.push({
       group: "heading", from: suggestion.position, to: suggestion.position + node.nodeSize,
       id: suggestion.id, words: suggestion.words, level, reason: suggestion.reason
@@ -251,6 +256,16 @@ export function chalkLeeWritingKinds(doc: ProseMirrorNode, writing: string, cate
   return kinds;
 }
 
+/**
+ * The lines opening with a writing the teacher typed that are still words: 巧练1 where conversion knows no such label. A
+ * line of the writing alone is a title over questions, not one.
+ */
+export function chalkLeeWritingWordLines(doc: ProseMirrorNode, writing: string): { opens: ChalkLeeOpensQuestion; places: readonly ChalkLeeMissedQuestion[] } {
+  const rule = markerRuleFromExample("question", writing);
+  const opens = (text: string) => { const found = rule && writingEnd(rule, text); return Boolean(found && text.slice(found.end).trim()); };
+  return { opens, places: rule ? chalkLeeMissedQuestions(doc, opens) : [] };
+}
+
 /** The words of a writing without the brackets, number and marks round them: 真题 of 【真题1】, 真题再现 of 真题再现：. */
 export function chalkLeeWritingWords(writing: string): string {
   const rule = markerRuleFromExample("question", writing);
@@ -280,7 +295,7 @@ function numbersItself(doc: ProseMirrorNode, styles: ChalkLeeStyleTable | undefi
 export function chalkLeeTidyTransaction(state: EditorState, items: readonly ChalkLeeTidyItem[]): Transaction | null {
   const transaction = state.tr;
   const { schema } = state;
-  const ordered = [...items].sort((left, right) => right.from - left.from || right.to - left.to);
+  const ordered = [...items].sort((left, right) => right.from - left.from || right.to - left.to).filter(item => item.group !== "question");
   // Each 题类 a writing is set to, with the prefix and brackets the original prints it with: 练1． makes 练习 print 练1.
   const printedAs = new Map<ChalkLeeQuestionCategory, Map<string, { count: number; brackets: number; sub: boolean }>>();
   // The questions printed with a label of their own, which stays theirs unless the class prints the same.
@@ -389,6 +404,8 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     });
     for (const { position, node } of places) transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } });
   }
+  // What is still words becomes questions last, with the spaces in them tidied.
+  chalkLeeMakeMissedQuestions(transaction, items.filter(item => item.group === "question"));
   if (!transaction.docChanged) return null;
   if (state.selection.from <= transaction.doc.content.size) transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));
   // Its own step: undo takes back this tidying alone, never the typing just before it.
