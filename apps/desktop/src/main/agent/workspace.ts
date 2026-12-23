@@ -509,7 +509,21 @@ export class AgentWorkspaceService {
    */
   private async withImages<T>(value: T, pictures: ImagePictures = {}) {
     if (!hasAgentImages(value)) return { value, assets: [] as ChalkLeeArchiveAssetInput[] };
-    return resolveAgentImages(value, { attachment: pictures.attachment, page: async (candidate, page) => {
+    return resolveAgentImages(value, this.imageSources(pictures));
+  }
+  /** A page or picture to lay a preview beside, named as a picture is: a page of a PDF, an image file, or a picture sent in the conversation. */
+  async referencePicture(reference: { path?: string; page?: number; attachment?: number }, pictures: ImagePictures = {}): Promise<string> {
+    if (reference.attachment !== undefined) {
+      const image = pictures.attachment?.(reference.attachment);
+      if (!image) throw new Error(`找不到图片 ${reference.attachment}：请用消息“附带图片”中的编号。`);
+      return `data:${image.mimeType};base64,${image.data}`;
+    }
+    if (!reference.path) throw new Error("参考需要 path（工作区中的 PDF 或图片）或 attachment（对话中附带的图片）。");
+    const sources = this.imageSources(pictures);
+    return AGENT_IMAGE_FILE.test(reference.path) && reference.page === undefined ? sources.file(reference.path) : sources.page(reference.path, reference.page ?? 1);
+  }
+  private imageSources(pictures: ImagePictures): AgentImageSources {
+    return { attachment: pictures.attachment, page: async (candidate, page) => {
       const source = await this.previewSource(candidate, [page]);
       const image = "images" in source ? source.images?.[0] : undefined;
       if (!image) throw new Error("只能从 PDF 原稿的页面中取图。");
@@ -526,7 +540,7 @@ export class AgentWorkspaceService {
       if (!stats.isFile()) throw new Error(`不是图片文件：${candidate}`);
       if (stats.size > MAX_PICTURE_FILE_BYTES) throw new Error("图片文件超过 20 MB。");
       return `data:image/${/\.png$/i.test(file) ? "png" : "jpeg"};base64,${(await readFile(file)).toString("base64")}`;
-    } });
+    } };
   }
   /** Content whose pictures are parts of one picture, each cut out as an image of its own. */
   withPictures(blocks: unknown[], source: { data: string; mimeType: string }): Promise<{ value: unknown; assets: ChalkLeeArchiveAssetInput[] }> {

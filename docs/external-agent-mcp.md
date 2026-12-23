@@ -194,7 +194,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 预览检查
 
-用 `document_preview` 检查修改后的实际页面，需要检查卷面结构时可以请求 `html: true`；返回的 HTML 只用于检查，不能代替 `.chalklee` 中的文档树。除所选页面的截图外，结果中的 `layout` 覆盖全部页面：
+用 `document_preview` 检查修改后的实际页面，需要检查卷面结构时可以请求 `html: true`；返回的 HTML 只用于检查，不能代替 `.chalklee` 中的文档树。照着参考排版时传 `compareWith`（PDF 原稿的一页 `{path, page}`，或工作区中的 PNG、JPG 图片 `{path}`），每张截图左边是参考、右边是文档的页面，两者同样高度，便于逐处对照。除所选页面的截图外，结果中的 `layout` 覆盖全部页面：
 
 | 字段 | 内容 |
 | --- | --- |

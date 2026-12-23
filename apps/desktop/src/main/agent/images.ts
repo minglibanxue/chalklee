@@ -88,6 +88,31 @@ export function agentPictureBackground(data: Uint8Array, to: "clear" | "white"):
   return new Uint8Array(nativeImage.createFromBitmap(bitmap, { width, height }).toPNG());
 }
 
+/** Tallest a pair of pages side by side is made; the model is sent pictures at most 2000 pixels on a side. */
+const MAX_PAIR_HEIGHT = 1600;
+/** White between the two pages, with a grey rule down its middle. */
+const PAIR_GAP = 32, PAIR_RULE = 2;
+
+/** The reference on the left and the page on the right, at one height on white, as a JPEG data URL a model compares at a glance. */
+export function picturesSideBySide(reference: string, page: string): string {
+  const pictures = [reference, page].map(dataUrl => nativeImage.createFromDataURL(dataUrl));
+  if (pictures.some(picture => picture.isEmpty())) throw new Error("参考图片无法读取。");
+  const height = Math.min(MAX_PAIR_HEIGHT, pictures[1].getSize().height);
+  const scaled = pictures.map(picture => picture.getSize().height === height ? picture : picture.resize({ height, quality: "best" }));
+  const [leftWidth, rightWidth] = scaled.map(picture => picture.getSize().width), width = leftWidth + PAIR_GAP + rightWidth;
+  const out = Buffer.alloc(width * height * 4, 255);
+  for (let y = 0; y < height; y++) out.fill(200, (y * width + leftWidth + (PAIR_GAP - PAIR_RULE) / 2) * 4, (y * width + leftWidth + (PAIR_GAP + PAIR_RULE) / 2) * 4);
+  scaled.forEach((picture, index) => {
+    const bitmap = picture.toBitmap(), size = picture.getSize(), left = index ? leftWidth + PAIR_GAP : 0;
+    for (let y = 0; y < Math.min(size.height, height); y++) for (let x = 0; x < size.width; x++) {
+      // Colours come with their alpha multiplied in: what shows through is white.
+      const from = (y * size.width + x) * 4, to = (y * width + left + x) * 4, white = 255 - bitmap[from + 3];
+      out[to] = bitmap[from] + white; out[to + 1] = bitmap[from + 1] + white; out[to + 2] = bitmap[from + 2] + white; out[to + 3] = 255;
+    }
+  });
+  return `data:image/jpeg;base64,${nativeImage.createFromBitmap(out, { width, height }).toJPEG(90).toString("base64")}`;
+}
+
 /** Whether the content names any picture to resolve, so plain edits skip the work. */
 export function hasAgentImages(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(hasAgentImages);
