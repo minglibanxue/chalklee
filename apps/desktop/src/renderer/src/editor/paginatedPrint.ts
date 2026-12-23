@@ -157,7 +157,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     }
     // The sheet's offset is outside the inverse transform but participates in zoom. A book's left-hand page stands aside.
     sheetPaper.style.top = density === 1 ? `-${sheet.style.top}` : `calc(-${sheet.style.top} / ${density})`;
-    if (sheet.style.left) sheetPaper.style.left = density === 1 ? `-${sheet.style.left}` : `calc(-${sheet.style.left} / ${density})`;
+    // It stands to the left, by a negative offset that the copy takes back.
+    if (sheet.style.left) sheetPaper.style.left = density === 1 ? `calc(-1 * ${sheet.style.left})` : `calc(-1 * ${sheet.style.left} / ${density})`;
     const surface = sheetRange[index];
     for (const node of sheetPaper.querySelectorAll<HTMLElement>(`[${PRINT_ITEM}]`)) {
       const rects = semanticRects[Number(node.getAttribute(PRINT_ITEM))];
