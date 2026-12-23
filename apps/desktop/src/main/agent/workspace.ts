@@ -35,6 +35,7 @@ import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspaceP
 import type { HtmlPageShots } from "../workspace/htmlPageShots";
 import type { HtmlPageStep } from "../workspace/htmlPages";
 import { EXPORT_SUFFIX } from "../workspace/pdfExport";
+import { saveWsdExport } from "../workspace/wsdExport";
 import { agentBackgroundPictures, agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
 import { agentContentBlocks } from "./content";
 import { AGENT_IMAGE_FILE, agentPictureBackground, hasAgentImages, resolveAgentImages, type AgentImageSources } from "./images";
@@ -63,7 +64,7 @@ export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string
   | { pictures: "all" | string[]; align?: "left" | "center" | "right"; background?: "clear" | "white" }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
-export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
+export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" | "wsd" }
 
 export interface AgentWorkspaceOptions {
   workspace(): Promise<string>;
@@ -73,6 +74,7 @@ export interface AgentWorkspaceOptions {
   renderPreview?(bytes: Uint8Array, pages?: number[], signal?: AbortSignal): Promise<unknown>;
   /** The real print path, as the toolbar's 导出 with answers or analysis shown or hidden. */
   renderPdf?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
+  renderWsd?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   renderDocx?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   /** Page images and text of an original PDF. */
   renderSource?(pdf: Uint8Array, pages: number[], signal?: AbortSignal): Promise<SourcePages>;
@@ -1263,19 +1265,27 @@ export class AgentWorkspaceService {
     return this.run(async () => {
       const current = await this.currentDocument(candidate, undefined, true);
       const format = options.format ?? "pdf";
-      if (options.pages?.length && format === "docx") throw new Error("Word 由打开它的软件自行分页，不能按页导出；按页导出请选 PDF。");
-      const render = format === "docx" ? this.options.renderDocx : this.options.renderPdf;
-      if (!render) throw new Error(`当前应用未启用 ${format === "docx" ? "Word" : "PDF"} 导出。`);
+      const label = format === "wsd" ? "EE" : format === "docx" ? "Word" : "PDF";
+      if (options.pages?.length && format !== "pdf") throw new Error(`${label} 由打开它的软件自行分页，不能按页导出。按页导出请选 PDF。`);
+      const render = format === "wsd" ? this.options.renderWsd : format === "docx" ? this.options.renderDocx : this.options.renderPdf;
+      if (!render) throw new Error(`当前应用未启用 ${label} 导出。`);
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
+      const studentWsd = format === "wsd" && !options.answers && !options.analysis;
       const bytes = await render(await createChalkLeeArchive(current.document, assets), { answers: options.answers, analysis: options.analysis,
+        ...(studentWsd ? { version: "student" as const } : {}),
         ...(options.solutionPlacement ? { solutionPlacement: options.solutionPlacement } : {}),
         ...(options.pages?.length ? { pages: options.pages } : {}),
-        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: options.notes === true,
+        answerSpace: options.answerSpace ?? outputAnswerSpaceByDefault(outputSolutionsPresent(current.document.content), options), notes: !studentWsd && options.notes === true,
         ...(options.aiMarks === false ? { aiMarks: false } : {}) });
       const base = path.basename(current.info.path, path.extname(current.info.path));
       const suffix = options.answers && options.analysis ? EXPORT_SUFFIX : !options.answers && !options.analysis ? "（学生版）" : options.answers ? "（无解析）" : "（无答案）";
-      const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx)$/i, ""), "directory");
+      const name = workspaceEntryName((options.name ?? `${base}${suffix}`).replace(/\.(pdf|docx|wsd)$/i, ""), "directory");
+      if (format === "wsd") {
+        const { filePath } = await saveWsdExport(path.join(path.dirname(current.info.path), name + ".wsd"), bytes);
+        this.options.changed(filePath, "added");
+        return { path: filePath, source: current.info.path, bytes: bytes.byteLength };
+      }
       for (let index = 1; index < 1000; index++) {
         // Never overwrite originals or earlier exports.
         const destination = path.join(path.dirname(current.info.path), `${name}${index > 1 ? `（${index}）` : ""}.${format}`);

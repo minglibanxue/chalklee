@@ -6,3 +6,4 @@ export { layoutWord, type ChalkWordLayout, type ChalkWordPage, type WordLayoutOp
 export * from "./viewport";
 export { parseWsd } from "./wsd/document";
 export { drawMathLabel } from "./wsd/mathLabel";
+export { writeWsd, type WsdInline, type WsdParagraph, type WsdPaper, type WsdTable, type WsdText } from "./wsd/write";

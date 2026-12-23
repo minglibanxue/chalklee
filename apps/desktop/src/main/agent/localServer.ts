@@ -61,7 +61,7 @@ const browserChannels = new Set([
   "ai:settings", "ai:test", "ai:cancel-import", "ai:import-history",
   "workspace:restore", "workspace:refresh", "workspace:reveal-entry", "workspace:set-conversion-needed", "workspace:set-answer-links", "workspace:copy-path", "workspace:favorites", "workspace:set-favorites",
   "workspace:file-clipboard", "workspace:set-file-clipboard", "workspace:clear-file-clipboard", "workspace:paste-entry", "workspace:duplicate-entry", "workspace:rename-entry", "workspace:trash-entry",
-  "document:read", "document:read-image", "document:html-page-url", "document:write", "document:open-in-app", "document:create-chalklee", "workspace:create-directory", "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md",
+  "document:read", "document:read-image", "document:html-page-url", "document:write", "document:open-in-app", "document:create-chalklee", "workspace:create-directory", "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md",
   "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-basket:read", "question-basket:write",
   "question-tags:read", "question-tags:write", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:set-questions-category", "question-bank:tag-questions", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
@@ -81,7 +81,7 @@ const browserChannels = new Set([
  */
 const remoteBrowserChannels = new Set([...browserChannels].filter(channel => ![
   "document:open-in-app", "workspace:reveal-entry", "workspace:copy-path", "conversion:copy-instruction",
-  "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md"
+  "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md"
 ].includes(channel)));
 /** Types a workspace page's own files are served with; a page's declared charset still applies to its HTML. */
 const pageContentTypes: Record<string, string> = { ...rendererTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",

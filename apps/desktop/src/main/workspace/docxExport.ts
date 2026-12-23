@@ -1,6 +1,7 @@
 import { BrowserWindow, nativeImage } from "electron";
 import type { ChalkLeeArchive } from "@chalklee/format";
 import { createChalkLeeDocx, type DocxExportOptions } from "../../shared/document/docxExport";
+import { createChalkLeeWsd } from "../../shared/document/wsdExport";
 import { chalkLeeWordDefaultsDocument } from "../../shared/document/bodyFonts";
 
 let defaultFonts: { latin?: string; chinese?: string } = {};
@@ -20,12 +21,20 @@ export function setDocxDefaultFonts(value: unknown) {
  * is no larger than it has to be; other pictures and drawings become PNG, which every Word version opens.
  */
 export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
+  return renderEditable(archive, options, createChalkLeeDocx);
+}
+
+export async function renderChalkLeeWsd(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
+  return renderEditable(archive, options, createChalkLeeWsd);
+}
+
+async function renderEditable(archive: ChalkLeeArchive, options: DocxExportOptions, create: typeof createChalkLeeWsd) {
   let host: BrowserWindow | undefined;
   let blank: Promise<void> | undefined;
   // The parts the document did not choose itself take this computer's defaults; already applied, they stay as they are.
   const withDefaults = { ...archive, document: chalkLeeWordDefaultsDocument(archive.document, defaultFonts.latin, defaultFonts.chinese) };
   try {
-    return await createChalkLeeDocx(withDefaults, options, async (data, mediaType) => {
+    return await create(withDefaults, options, async (data, mediaType) => {
       if (mediaType === "image/svg+xml") {
         // One blank page draws every picture. Pictures side by side are drawn together, and loading the page again for
         // each would abort the load before it.

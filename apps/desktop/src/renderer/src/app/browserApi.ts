@@ -278,6 +278,10 @@ export function installBrowserApi(): BrowserAccess | undefined {
       const [teacher, student] = await download({ format: "docx", request });
       return { canceled: false, filePath: teacher.name, byteLength: teacher.data.byteLength, ...(student ? { studentPath: student.name } : {}) };
     },
+    exportChalkLeeWsd: async request => {
+      const [teacher, student] = await download({ format: "wsd", request });
+      return { canceled: false, filePath: teacher.name, byteLength: teacher.data.byteLength, ...(student ? { studentPath: student.name } : {}) };
+    },
     exportChalkLeeMd: async request => {
       const [file] = await download({ format: "md", request });
       return { canceled: false, filePath: file.name, byteLength: file.data.byteLength, imageCount: 0 };

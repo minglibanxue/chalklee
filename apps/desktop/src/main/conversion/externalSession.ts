@@ -9,7 +9,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chalkLeeReferencedAssetIds, readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
-import { renderChalkLeeDocx } from "../workspace/docxExport";
+import { renderChalkLeeWsd, renderChalkLeeDocx } from "../workspace/docxExport";
 import type { PreparedImport, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportRecord, ImportResult } from "../../shared/conversion/types";
 import { AgentWorkspaceService, type AgentWorkspaceOptions } from "../agent/workspace";
 import type { AgentEditorBridge } from "../agent/editorBridge";
@@ -331,6 +331,7 @@ export class ExternalImportService {
       ...options, renderPreview: (bytes, pages, signal) => renderChalkLeePreview(bytes, pages, this.controller.signal, signal),
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
+      renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),
       renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
       recognizeSource: async (pdf, pages, root, signal) => {
         const chosen = await externalOcr(), going = this.goingOn(chosen);

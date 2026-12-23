@@ -223,7 +223,7 @@ export type BrowserConnection = "connected" | "reconnecting" | "expired" | "work
 
 export type BrowserDownloadRequest =
   | { format: "pdf"; request: ExportChalkLeePdfRequest }
-  | { format: "docx"; request: ExportChalkLeeDocxRequest }
+  | { format: "docx" | "wsd"; request: ExportChalkLeeEditableRequest }
   | { format: "md"; request: ExportChalkLeeMdRequest }
   | { format: "whiteboard-pdf"; request: WhiteboardExportPdfRequest };
 
@@ -233,7 +233,7 @@ export interface BrowserDownloadFile {
   data: ArrayBuffer;
 }
 
-export interface ExportChalkLeeDocxRequest extends DocumentOutputOptions {
+export interface ExportChalkLeeEditableRequest extends DocumentOutputOptions {
   sourcePath: string;
   suggestedName: string;
   /** Current editor content and resources, including changes not yet saved. */
@@ -521,7 +521,8 @@ export interface ChalkLeeDesktopApi {
   createDirectory(directoryPath: string, name: string): Promise<WorkspaceDirectoryNode>;
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
   exportChalkLeePdf(request: ExportChalkLeePdfRequest, onProgress?: (message: string) => void): Promise<ExportChalkLeePdfResult>;
-  exportChalkLeeDocx(request: ExportChalkLeeDocxRequest): Promise<ExportChalkLeePdfResult>;
+  exportChalkLeeDocx(request: ExportChalkLeeEditableRequest): Promise<ExportChalkLeePdfResult>;
+  exportChalkLeeWsd(request: ExportChalkLeeEditableRequest): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeMd(request: ExportChalkLeeMdRequest): Promise<ExportChalkLeeMdResult>;
   /** Reads persisted whiteboard strokes and layout for one question in one workspace document. */
   readWhiteboard(filePath: string, documentId: string, questionId: string): Promise<WhiteboardData | null>;

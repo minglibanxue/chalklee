@@ -431,6 +431,21 @@ describe("AgentWorkspaceService content edits", () => {
     expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end", answerSpace: true, notes: false });
   });
 
+  it("routes EE exports to the WSD writer, preserving originals and refusing page selections", async () => {
+    await writeFile(path.join(root, "试卷.chalklee"), await createChalkLeeArchive(sample()));
+    await writeFile(path.join(root, "原稿.wsd"), "original");
+    const renderWsd = vi.fn(async () => new TextEncoder().encode("generated"));
+    const exporting = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, renderWsd });
+    const options = { format: "wsd" as const, answers: false, analysis: false, notes: true, name: "原稿.wsd" };
+    await expect(exporting.exportDocument("试卷.chalklee", { ...options, pages: [1] })).rejects.toThrow("不能按页导出");
+    const result = await exporting.exportDocument("试卷.chalklee", options);
+    expect(renderWsd).toHaveBeenCalledTimes(1);
+    expect(renderWsd).toHaveBeenCalledWith(expect.any(Uint8Array), expect.objectContaining({ version: "student", notes: false }));
+    expect(result.path).toBe(path.join(root, "原稿（2）.wsd"));
+    expect(await readFile(result.path, "utf8")).toBe("generated");
+    expect(await readFile(path.join(root, "原稿.wsd"), "utf8")).toBe("original");
+  });
+
   it("reads originals: PDF pages through the renderer and a DOCX's paragraphs", async () => {
     await writeFile(path.join(root, "原稿.pdf"), "%PDF-test");
     const renderSource = vi.fn(async () => ({ count: 2, images: [{ page: 1, dataUrl: "data:image/png;base64,AA==", text: "2025 学年八年级数学期中" }, { page: 2, dataUrl: "data:image/png;base64,AA==", text: "" }] }));

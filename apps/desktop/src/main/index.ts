@@ -1,6 +1,7 @@
 import { workspaceListing } from "../shared/workspaceListing";
 import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage, validatedPrintScale } from "./workspace/pdfExport";
-import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
+import { saveWsdExport } from "./workspace/wsdExport";
+import { renderChalkLeeWsd, renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile, whiteboardPdf } from "./workspace/whiteboardExport";
@@ -11,7 +12,7 @@ import { randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { BrowserDownloadFile, BrowserDownloadRequest, ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
+import type { BrowserDownloadFile, BrowserDownloadRequest, ExportChalkLeeEditableRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation, WorkspaceSplitPart } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -430,6 +431,7 @@ const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string)
     renderPreview: (bytes, pages, signal) => renderChalkLeePreview(bytes, pages, assistantPreviews.signal, signal),
     renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, assistantPreviews.signal),
     renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
+    renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),
     renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, assistantPreviews.signal, signal),
     renderPage: (file, screens, steps) => renderHtmlPage(file, screens, steps, toolWorkspace(root, client)),
     history: file => readImportHistory(root, file),
@@ -743,7 +745,7 @@ setInterval(() => {
 }, 30_000).unref();
 
 /** Browser editor requests that open a dialog over the desktop window. */
-const WINDOW_DIALOG_CHANNELS = new Set(["chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md", "chalklee:choose-image"]);
+const WINDOW_DIALOG_CHANNELS = new Set(["chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md", "chalklee:choose-image"]);
 
 async function openDocumentInApp(input: unknown) {
   if (serverMode) throw new Error("这台 ChalkLee 没有窗口，请在浏览器中打开文档。");
@@ -1008,7 +1010,7 @@ async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDo
     const name = safeExportName(request.suggestedName, "pdf", "");
     return [{ name, mediaType: "application/pdf", data: pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer }];
   }
-  if (format !== "pdf" && format !== "docx" && format !== "md") throw new Error("不支持的导出格式。");
+  if (format !== "pdf" && format !== "docx" && format !== "wsd" && format !== "md") throw new Error("不支持的导出格式。");
   const markdown = typeof request?.sourcePath === "string" && isMarkdownKind(path.extname(request.sourcePath).slice(1).toLocaleLowerCase());
   if (markdown) throw new Error("浏览器中请点“打印”，在打印窗口中选择“存储为 PDF”。");
   const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);
@@ -1039,13 +1041,14 @@ async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDo
     }
   }
   const archive = await readChalkLeeArchive(request.data);
-  if (format === "docx") {
-    const docx = request as ExportChalkLeeDocxRequest;
-    const name = safeExportName(docx.suggestedName, "docx", exportSuffix({ version: docx.version, studentCopy: docx.studentCopy }));
-    const mediaType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    const files: BrowserDownloadFile[] = [{ name, mediaType, data: checked(await renderChalkLeeDocx(archive, docx)) }];
-    if (docx.studentCopy && (docx.answers || docx.analysis || docx.notes)) {
-      const student = await renderChalkLeeDocx(archive, { ...docx, version: "student", answers: false, analysis: false, answerSpace: docx.studentAnswerSpace !== false, notes: false, studentCopy: false });
+  if (format === "docx" || format === "wsd") {
+    const render = format === "wsd" ? renderChalkLeeWsd : renderChalkLeeDocx;
+    const editable = request as ExportChalkLeeEditableRequest;
+    const name = safeExportName(editable.suggestedName, format, exportSuffix({ version: editable.version, studentCopy: editable.studentCopy }));
+    const mediaType = format === "wsd" ? "application/octet-stream" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const files: BrowserDownloadFile[] = [{ name, mediaType, data: checked(await render(archive, editable)) }];
+    if (editable.studentCopy && (editable.answers || editable.analysis || editable.notes)) {
+      const student = await render(archive, { ...editable, version: "student", answers: false, analysis: false, answerSpace: editable.studentAnswerSpace !== false, notes: false, studentCopy: false });
       files.push({ name: studentExportName(name), mediaType, data: checked(student) });
     }
     return files;
@@ -2365,7 +2368,7 @@ function registerIpc(): void {
     }
   });
 
-  handleDesktop("chalklee:export-docx", async (event, request: ExportChalkLeeDocxRequest) => {
+  for (const format of ["docx", "wsd"] as const) handleDesktop(`chalklee:export-${format}`, async (event, request: ExportChalkLeeEditableRequest) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const root = workspaceRoot;
     const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);
@@ -2373,24 +2376,32 @@ function registerIpc(): void {
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
     const studentCopy = Boolean(request.studentCopy && (request.answers || request.analysis || request.notes));
-    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "docx", exportSuffix({ version: request.version, studentCopy })), "docx");
-    const qaDestination = !app.isPackaged ? process.env.CHALKLEE_QA_DOCX_PATH : undefined;
+    const label = format === "wsd" ? "EE" : "Word";
+    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, format, exportSuffix({ version: request.version, studentCopy })), format);
+    const qaDestination = !app.isPackaged ? process.env[`CHALKLEE_QA_${format.toUpperCase()}_PATH`] : undefined;
     const result = qaDestination ? { canceled: false, filePath: path.resolve(qaDestination) } : await dialog.showSaveDialog(parentWindow, {
-      title: "导出 ChalkLee 为 Word", buttonLabel: "导出 Word", defaultPath: suggestedPath,
-      filters: [{ name: "Word 文档", extensions: ["docx"] }], properties: ["createDirectory", "showOverwriteConfirmation"]
+      title: `导出 ChalkLee 为 ${label}`, buttonLabel: `导出 ${label}`, defaultPath: suggestedPath,
+      filters: [{ name: `${label} 文档`, extensions: [format] }], properties: ["createDirectory", "showOverwriteConfirmation"]
     });
     if (result.canceled || !result.filePath) return { canceled: true } as const;
-    const destination = /\.docx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.docx`;
+    const destination = result.filePath.toLowerCase().endsWith(`.${format}`) ? result.filePath : `${result.filePath}.${format}`;
     if (path.resolve(destination).split(path.sep).includes(".chalklee")) throw new Error("不能导出到应用内部文件夹，请选择其他位置。");
-    await assertNotChalkLeeOriginal(sourcePath, destination);
     const archive = await readChalkLeeArchive(request.data);
+    const studentOptions = { ...request, version: "student", answers: false, analysis: false, answerSpace: request.studentAnswerSpace !== false, notes: false, studentCopy: false } as const;
+    if (format === "wsd") {
+      const bytes = await renderChalkLeeWsd(archive, request);
+      const student = studentCopy ? await renderChalkLeeWsd(archive, studentOptions) : undefined;
+      if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+      return saveWsdExport(destination, bytes, student);
+    }
+    await assertNotChalkLeeOriginal(sourcePath, destination);
     const bytes = await renderChalkLeeDocx(archive, request);
     if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
     await assertNotChalkLeeOriginal(sourcePath, destination);
     await writeFileAtomically(destination, bytes);
     if (!studentCopy) return { canceled: false, filePath: destination, byteLength: bytes.byteLength } as const;
     // The student version goes beside it under a free name, never over an existing file.
-    const student = await renderChalkLeeDocx(archive, { ...request, version: "student", answers: false, analysis: false, answerSpace: request.studentAnswerSpace !== false, notes: false, studentCopy: false });
+    const student = await renderChalkLeeDocx(archive, studentOptions);
     if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
     const studentPath = await availableExportPath(path.dirname(destination), studentExportName(destination), "docx");
     await assertNotChalkLeeOriginal(sourcePath, studentPath);

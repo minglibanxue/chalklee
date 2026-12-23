@@ -228,6 +228,7 @@ const api: ChalkLeeDesktopApi = {
     }
   },
   exportChalkLeeDocx: (request) => ipcRenderer.invoke("chalklee:export-docx", request),
+  exportChalkLeeWsd: (request) => ipcRenderer.invoke("chalklee:export-wsd", request),
   exportChalkLeeMd: (request) => ipcRenderer.invoke("chalklee:export-md", request),
   readWhiteboard: (filePath, documentId, questionId) => ipcRenderer.invoke("whiteboard:read", filePath, documentId, questionId),
   writeWhiteboard: (filePath, data) => ipcRenderer.invoke("whiteboard:write", filePath, data),

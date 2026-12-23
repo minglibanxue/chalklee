@@ -655,9 +655,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [insertingImage, setInsertingImage] = useState(false);
   const [pdfStatus, setPdfStatus] = useState<string | null>(null);
   const exportingPdf = pdfStatus !== null;
-  const [exportingDocx, setExportingDocx] = useState(false);
+  const [editableFormat, setEditableFormat] = useState<"wsd" | "docx" | null>(null);
+  const exportingEditable = editableFormat !== null;
   const [exportingMd, setExportingMd] = useState(false);
-  const exportStatus = pdfStatus ?? (exportingDocx ? "正在导出 Word 文档…" : exportingMd ? "正在导出 Markdown…" : null);
+  const exportStatus = pdfStatus ?? (editableFormat ? `正在导出 ${editableFormat === "wsd" ? "EE" : "Word"} 文档…` : exportingMd ? "正在导出 Markdown…" : null);
   const [printing, setPrinting] = useState(false);
   const [outputAction, setOutputAction] = useState<DocumentOutputAction | null>(null);
   // The paper before the output dialog opened, shown again when it is cancelled; and whether the last file put out
@@ -3099,23 +3100,25 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
   }, [addImageAsset, cropImage, editor, replaceImageData]);
 
-  const exportDocx = useCallback(async (options: DocumentOutputOptions) => {
-    if (!editor || exportingDocx || exportingPdf || printing) return;
-    setExportingDocx(true);
+  const exportEditable = useCallback(async (format: "docx" | "wsd", options: DocumentOutputOptions) => {
+    if (!editor || exportingEditable || exportingPdf || printing) return;
+    const label = format === "wsd" ? "EE" : "Word";
+    setEditableFormat(format);
     setEditorNotice(null);
     try {
       await saveCompletionRef.current?.promise;
       flushChalkLeePendingEditorDrafts(editor);
       const { title, data } = await chalkLeeOutputArchive(editor, { ...archiveRef.current, document: chalkLeeWordDocument(archiveRef.current.document) }, filePath);
-      const result = await window.chalkLee.exportChalkLeeDocx({ sourcePath: filePath, suggestedName: `${title}.docx`,
+      const save = format === "wsd" ? window.chalkLee.exportChalkLeeWsd : window.chalkLee.exportChalkLeeDocx;
+      const result = await save({ sourcePath: filePath, suggestedName: `${title}.${format}`,
         data, ...options, answers: options.answers !== false, analysis: options.analysis !== false });
-      setEditorNotice(result.canceled ? "已取消 Word 导出" : `Word 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
-    } catch (error) { setEditorNotice(`Word 导出失败：${errorMessage(error)}`); }
-    finally { setExportingDocx(false); }
-  }, [editor, exportingDocx, exportingPdf, printing, filePath]);
+      setEditorNotice(result.canceled ? `已取消 ${label} 导出` : `${label} 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
+    } catch (error) { setEditorNotice(`${label} 导出失败：${errorMessage(error)}`); }
+    finally { setEditableFormat(null); }
+  }, [editor, exportingEditable, exportingPdf, printing, filePath]);
 
   const exportMarkdown = useCallback(async (options: DocumentOutputOptions) => {
-    if (!editor || exportingMd || exportingDocx || exportingPdf || printing) return;
+    if (!editor || exportingMd || exportingEditable || exportingPdf || printing) return;
     setExportingMd(true);
     setEditorNotice(null);
     try {
@@ -3126,7 +3129,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setEditorNotice(result.canceled ? "已取消 Markdown 导出" : `Markdown 已导出：${fileNameFromPath(result.filePath)}`);
     } catch (error) { setEditorNotice(`Markdown 导出失败：${errorMessage(error)}`); }
     finally { setExportingMd(false); }
-  }, [editor, exportingMd, exportingDocx, exportingPdf, printing, filePath]);
+  }, [editor, exportingMd, exportingEditable, exportingPdf, printing, filePath]);
 
   const waitForPrintLayout = useCallback(async () => {
     if (editor && paperViewport(editor)) {
@@ -3170,7 +3173,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, waitForPageBackground, zoomScheduler]);
 
   const outputPaper = useCallback(async (action: "print" | "pdf", options: DocumentOutputOptions) => {
-    if (!editor || printing || exportingPdf || exportingDocx) return;
+    if (!editor || printing || exportingPdf || exportingEditable) return;
     const pdf = action === "pdf";
     if (pdf) {
       setEditorNotice(null);
@@ -3232,18 +3235,18 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (pdf) setPdfStatus(null);
       else setPrinting(false);
     }
-  }, [editor, filePath, printing, exportingPdf, exportingDocx, waitForPrintLayout]);
+  }, [editor, filePath, printing, exportingPdf, exportingEditable, waitForPrintLayout]);
 
   useEffect(() => {
     if (!active) return;
     const handleExportShortcut = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "p") return;
       event.preventDefault();
-      if (!exportingPdf && !exportingDocx && !exportingMd && !printing) openOutputDialog(event.shiftKey ? "pdf" : "print");
+      if (!exportingPdf && !exportingEditable && !exportingMd && !printing) openOutputDialog(event.shiftKey ? "pdf" : "print");
     };
     window.addEventListener("keydown", handleExportShortcut);
     return () => window.removeEventListener("keydown", handleExportShortcut);
-  }, [active, exportingPdf, exportingDocx, exportingMd, printing, openOutputDialog]);
+  }, [active, exportingPdf, exportingEditable, exportingMd, printing, openOutputDialog]);
 
   const applyRecognition = useCallback(() => {
     if (!editor || !recognitionSuggestion || recognitionSuggestion.revision !== revisionRef.current) {
@@ -3598,8 +3601,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useLayoutEffect(() => {
     if (editor) suspendPaperPagination(editor, !visible, () =>
       !pendingEditorDraftsRef.current.size && !fileOperationPausedRef.current && !savingRef.current &&
-      !insertingImage && !printing && !exportingPdf && !exportingDocx && !exportingMd);
-  }, [visible, editor, insertingImage, printing, exportingPdf, exportingDocx, exportingMd]);
+      !insertingImage && !printing && !exportingPdf && !exportingEditable && !exportingMd);
+  }, [visible, editor, insertingImage, printing, exportingPdf, exportingEditable, exportingMd]);
 
   useLayoutEffect(() => {
     if (contentRevision <= paginationReadyRevisionRef.current) return;
@@ -4071,7 +4074,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   captureDormantView.current = () => {
     if (!editor || editor.isDestroyed || !paginationReadyRef.current || editRevisionRef.current !== 0 || dirtyRef.current || savingRef.current
       || fileOperationPausedRef.current || pendingEditorDraftsRef.current.size || editor.view.composing
-      || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingDocx || exportingMd || printing || outputAction
+      || editor.can().undo() || editor.can().redo() || insertingImage || exportingPdf || exportingEditable || exportingMd || printing || outputAction
       // Sleeping closes the editor: the pictures being redrawn would go on out of sight of the tab.
       || figureRedraws?.busy()
       || recognitionSuggestion || findRequest || selectedPaperElement || paperStylePreview || boxStylePreview
@@ -5097,7 +5100,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         withAnswerSpace={hasOwnAnswerSpace}
         pageCount={paginationReady ? pageMetrics.pageCount : undefined}
         currentPage={paginationReady ? pageMetrics.currentPage : undefined}
-        note={outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 保留字体和颜色，斜角、密封线、水印等装饰只在 PDF 中有。" : null}
+        note={outputAction === "wsd" ? "EE 版会重新分页，复杂图形保留为图片，暂不支持的公式保留为 LaTeX 文本。"
+          : outputAction === "docx" && editor && chalkLeeWordLeavesOutLook(editor.state.doc.attrs) ? "Word 保留字体和颜色，斜角、密封线、水印等装饰只在 PDF 中有。" : null}
         onView={view => updatePaperView(() => view)}
         onClose={() => {
           // Cancelled: the paper shows as it did before.
@@ -5107,10 +5111,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           setOutputAction(null);
         }} onConfirm={(options, choice) => {
           outputDialogOpenedRef.current = null;
-          if (outputAction === "pdf" || outputAction === "docx") outputPairedRef.current = choice.pair;
+          if (outputAction === "pdf" || outputAction === "docx" || outputAction === "wsd") outputPairedRef.current = choice.pair;
           setOutputAction(null);
           if (outputAction === "print") void outputPaper("print", options);
-          else if (outputAction === "docx") void exportDocx(options);
+          else if (outputAction === "docx" || outputAction === "wsd") void exportEditable(outputAction, options);
           else if (outputAction === "md") void exportMarkdown(options);
           else void outputPaper("pdf", options);
         }} /> : null}
@@ -5258,12 +5262,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               }
             }} />
           <AppSelect className="chalklee-export-select" value="" label="导出" placeholder="导出" menuWidth="fit"
-            disabled={!editor || exportingPdf || exportingDocx || exportingMd || printing}
+            disabled={!editor || exportingPdf || exportingEditable || exportingMd || printing}
             title={exportStatus ?? "导出"}
             triggerIcon={<FileDown size={15} />}
-            options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }, { value: "md", label: "Markdown（.md）" }]}
-            onChange={format => openOutputDialog(format === "docx" || format === "md" ? format : "pdf")} />
-          <button type="button" className="chalklee-print-button" disabled={!editor || exportingPdf || exportingDocx || exportingMd || printing} title="打印（⌘/Ctrl + P）" onClick={() => openOutputDialog("print")}><Printer size={15} /><span>打印</span></button>
+            options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }, { value: "wsd", label: "EE 文档（.wsd）" }, { value: "md", label: "Markdown（.md）" }]}
+            onChange={format => openOutputDialog(format === "docx" || format === "wsd" || format === "md" ? format : "pdf")} />
+          <button type="button" className="chalklee-print-button" disabled={!editor || exportingPdf || exportingEditable || exportingMd || printing} title="打印（⌘/Ctrl + P）" onClick={() => openOutputDialog("print")}><Printer size={15} /><span>打印</span></button>
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-history-group">
           <i className="chalklee-toolbar-separator" aria-hidden="true" />

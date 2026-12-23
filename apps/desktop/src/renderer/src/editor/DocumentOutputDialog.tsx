@@ -5,7 +5,7 @@ import { ImportDialog } from "../conversion/SingleImport";
 import { AppSelect } from "../ui/AppSelect";
 import { changePaperView, chooseOutputVersion, initialOutputChoice, outputChoiceOptions, outputChoiceVersion, outputSolutionsShown, paperViewOffersAnswerSpace, type OutputChoice, type OutputVersion, type PaperView } from "./outputChoice";
 
-export type DocumentOutputAction = "pdf" | "docx" | "md" | "print";
+export type DocumentOutputAction = "pdf" | "docx" | "wsd" | "md" | "print";
 type OutputPageMode = "all" | "current" | "custom";
 
 const VERSIONS: { value: OutputVersion; label: string }[] = [
@@ -46,8 +46,8 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   const present = { ...(solutionsPresent ?? { answers: true, analysis: true }), notes: withNotes, aiMarks: withAiMarks };
   const hasSolutions = outputSolutionsShown(present);
   const printing = action === "print";
-  // A PDF or Word file can bring the student's version with it; printing and Markdown put out one paper.
-  const pairs = action === "pdf" || action === "docx";
+  // An exported PDF, Word or EE document can bring the student's version with it; printing and Markdown put out one paper.
+  const pairs = action === "pdf" || action === "docx" || action === "wsd";
   const [choice, setChoice] = useState(() => initialOutputChoice(view, paired, pairs));
   const [pageMode, setPageMode] = useState<OutputPageMode>("all");
   const [pageRangeText, setPageRangeText] = useState("");
@@ -121,12 +121,12 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
     {displayedPageError ? <p className="chalklee-output-pages-error" role="alert">{displayedPageError}</p> : null}
   </div> : null;
   const pairNote = version === "both" ? "学生版将自动保存在同目录旁。" : null;
-  const pagesLabel = pageCount && action !== "md" && action !== "docx"
+  const pagesLabel = pageCount && (printing || action === "pdf")
     ? version === "both" ? `教师版共 ${pageCount} 页`
       : selectedPages && selectedPages.length < pageCount ? `已选 ${selectedPages.length} 页，共 ${pageCount} 页`
       : `共 ${pageCount} 页`
     : null;
-  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : action === "md" ? "导出 Markdown" : "导出 PDF"}
+  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : action === "wsd" ? "导出 EE 文档" : action === "md" ? "导出 Markdown" : "导出 PDF"}
     className="chalklee-output-dialog" initialFocus='.chalklee-output-options [aria-checked="true"], .chalklee-output-options input, .chalklee-output-options button.primary' onClose={onClose}>
     <form className="chalklee-output-options" onSubmit={event => {
       event.preventDefault();

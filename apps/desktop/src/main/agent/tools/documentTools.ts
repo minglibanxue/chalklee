@@ -833,10 +833,10 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
-    description: "把 ChalkLee 导出为 PDF 或可编辑的 Word（format:docx），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。",
+    description: "把 ChalkLee 导出为 PDF、Word（format:docx）或 EE（format:wsd），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。",
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
-      format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx")], { default: "pdf" })),
+      format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx"), Type.Literal("wsd")], { default: "pdf" })),
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
       answerSpace: Type.Optional(Type.Boolean({ description: "留出作答区；不填时题后有答案或解析就不留" })),
       notes: Type.Optional(Type.Boolean({ default: false, description: "带上题目备注" })),
@@ -847,14 +847,14 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     execute: async ({ path: candidate, answers, analysis, answerSpace, notes, aiMarks, pages, name, format, solutionPlacement }, host) => {
       let selectedPages: number[] | undefined;
       if (pages !== undefined) {
-        if (format === "docx") throw new Error("Word 由打开它的软件自行分页，不能按页导出；按页导出请选 PDF。");
+        if (format === "wsd" || format === "docx") throw new Error(`${format === "wsd" ? "EE" : "Word"} 由打开它的软件自行分页，不能按页导出。按页导出请选 PDF。`);
         const parsed = parseOutputPageSelection(pages);
         if (!parsed.ok) throw new Error(parsed.error);
         selectedPages = parsed.pages;
       }
       const exported = await host.documents.exportDocument(candidate, { answers: answers ?? true, analysis: analysis ?? true, answerSpace, notes: notes ?? false, aiMarks, pages: selectedPages, name, format, solutionPlacement });
       return output({ exported: relative(host.root, exported.path), from: relative(host.root, exported.source), kb: Math.max(1, Math.round(exported.bytes / 1024)) },
-        { documents: [documentRef(exported.path)], summary: `已导出 ${format === "docx" ? "Word" : "PDF"}` });
+        { documents: [documentRef(exported.path)], summary: `已导出 ${format === "wsd" ? "EE" : format === "docx" ? "Word" : "PDF"}` });
     }
   }),
   defineTool({
