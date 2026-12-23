@@ -161,7 +161,9 @@ export function copiedSum(text: string, { start, end }: { start: number; end: nu
 
 /** The text with a sign as it is printed, written the way its place needs; undefined where that breaks a formula. */
 export function withSign(text: string, { start, end }: { start: number; end: number }, sign: string): string | undefined {
-  const changed = `${text.slice(0, start)}${inFormula(text, start) ? FORMULA_SIGNS[sign]?.trimEnd() ?? sign : sign}${text.slice(end)}`;
+  const written = inFormula(text, start) ? FORMULA_SIGNS[sign] ?? sign : sign;
+  // A command and a letter right after it, "\\times" and "b", would be another command.
+  const changed = `${text.slice(0, start)}${/^[a-zA-Z]/.test(text.slice(end)) ? written : written.trimEnd()}${text.slice(end)}`;
   return wholeFormulas(changed) || !wholeFormulas(text) ? changed : undefined;
 }
 

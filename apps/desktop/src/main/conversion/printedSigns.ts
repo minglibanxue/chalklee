@@ -12,11 +12,13 @@ function crossOf(shape: InkShape, type: number, pixels: Uint8Array, size: PageSi
   const { x, y, width, height } = shape;
   if (Math.min(width, height) < type * .3 || Math.max(width, height) > type * 1.15 || width / height < .65 || width / height > 1.5) return undefined;
   const rows = new Array<number>(height).fill(0), columns = new Array<number>(width).fill(0);
-  let corners = 0, inCorners = 0, ink = 0;
+  let corners = 0, inCorners = 0, ink = 0, slanted = 0;
   for (let row = 0; row < height; row++) for (let column = 0; column < width; column++) {
     const at = ((y + row) * size.width + x + column) * 4;
     if (pixels[at + 3] <= 32 || Math.min(pixels[at], pixels[at + 1], pixels[at + 2]) >= 140) continue;
     rows[row]++; columns[column]++; ink++;
+    const across = (column + .5) / width, down = (row + .5) / height;
+    if (Math.min(Math.abs(across - down), Math.abs(across + down - 1)) <= .2) slanted++;
   }
   if (!ink || ink > width * height * .55) return undefined;
   for (const [left, top] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -31,7 +33,9 @@ function crossOf(shape: InkShape, type: number, pixels: Uint8Array, size: PageSi
   const row = rows.indexOf(Math.max(...rows)), column = columns.indexOf(Math.max(...columns));
   const centred = (at: number, length: number) => at >= length * .3 && at <= length * .7;
   if (rows[row] >= width * .8 && columns[column] >= height * .8 && centred(row, height) && centred(column, width) && inCorners <= ink * .1) return "+";
-  return corners === 4 && rows[row] < width * .7 && columns[column] < height * .7 && inCorners >= ink * .25 ? "×" : undefined;
+  // The letters s, x and A and many characters have ink in all four corners too, but not only from corner to corner.
+  const square = Math.min(width, height) >= type * .55 && width / height >= .8 && width / height <= 1.25;
+  return square && corners === 4 && rows[row] < width * .7 && columns[column] < height * .7 && inCorners >= ink * .25 && slanted >= ink * .95 ? "×" : undefined;
 }
 
 /**
@@ -146,6 +150,8 @@ export function checkSigns(text: string, printed: readonly PrintedSign[]): Check
     places: new Map([...same].filter(([i, j]) => same.get(i - 1) === j - 1 || same.get(i + 1) === j + 1).map(([i, j]) => [read[i].start, printed[j].rect])),
     otherwise: sure.filter(([i, j]) => {
       if (read[i].sign === printed[j].sign || read[i].sign === "=") return false;
+    // The letter x has the strokes of a times: beside one, "ax^{2}+bx", that is what was seen.
+    if (printed[j].sign === "×" && /[xX]/.test(text.slice(Math.max(0, read[i].start - 8), read[i].end + 4).replace(/\\[a-zA-Z]+/g, ""))) return false;
       const { before, after } = beside(i, j);
       return before + after >= 3 || before === 2 && i === read.length - 1 && j === printed.length - 1 || after === 2 && i === 0 && j === 0;
     }).map(([i, j]) => ({ start: read[i].start, end: read[i].end, sign: read[i].sign, printed: printed[j].sign })),

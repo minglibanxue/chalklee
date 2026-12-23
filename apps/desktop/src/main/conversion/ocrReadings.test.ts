@@ -158,6 +158,7 @@ describe("equations that do not come out", () => {
     expect(withSign("$12 \\div 3$", { start: 4, end: 8 }, "+")).toBe("$12 + 3$");
     expect(withSign("$12 + 3$", { start: 4, end: 5 }, "÷")).toBe("$12 \\div 3$");
     expect(withSign("12 + 3", { start: 3, end: 4 }, "÷")).toBe("12 ÷ 3");
+    expect(withSign("$a+b$", { start: 2, end: 3 }, "×")).toBe("$a\\times b$");
   });
 
   it("is quick with a long row of numbers", () => {
