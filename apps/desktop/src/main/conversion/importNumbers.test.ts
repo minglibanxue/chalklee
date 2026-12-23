@@ -31,7 +31,18 @@ describe("printed labels as question numbers", () => {
     expect(importPrintedExampleLabel("跟踪训练3")).toEqual({ name: "跟踪训练", number: 3, brackets: false });
     expect(importPrintedExampleLabel("辨1")).toEqual({ name: "辨", number: 1, brackets: false });
     expect(importPrintedExampleLabel("【拓展2】")).toEqual({ name: "拓展", number: 2, brackets: true });
-    for (const label of ["1", "练习4", "习题5", "第6题", "例", "【例1", "例1的方法"]) expect(importPrintedExampleLabel(label)).toBeUndefined();
+    expect(importPrintedExampleLabel("【变式▪17】")).toEqual({ name: "变式", joiner: "▪", number: 17, brackets: true });
+    expect(importPrintedExampleLabel("【变式 - 3】")).toEqual({ name: "变式", joiner: "-", number: 3, brackets: true });
+    expect(importPrintedExampleLabel("例·2-1")).toEqual({ name: "例", joiner: "·", number: 2, sub: 1, brackets: false });
+    for (const label of ["例-3", "1", "练习4", "习题5", "第6题", "例", "【例1", "例1的方法"]) expect(importPrintedExampleLabel(label)).toBeUndefined();
+  });
+
+  it("keeps the dot a handout prints between a label's name and its number", () => {
+    const document = paper(...[1, 2, 5].map(value => unnumbered(text(`【变式▪${value}】求证 ${value}。`))));
+    numberImportPrintedLabels(document);
+    expect(numbered(document)).toEqual([["变式▪", "auto", "求证 1。"], ["变式▪", "auto", "求证 2。"], ["变式▪", "【变式▪5】", "求证 5。"]]);
+    expect(document.appearance.styles?.categories).toEqual({ 4: { label: "变式▪", kind: "变式", brackets: true } });
+    expect(() => assertImportDocument(document)).not.toThrow();
   });
 
   it("makes a handout's 例, 练, 辨 and 拓 at the start of the words 题类 that number their questions as printed", () => {

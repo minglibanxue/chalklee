@@ -108,7 +108,7 @@ export function chalkLeeTidyWritingCategory(writing: string, doc?: ProseMirrorNo
   const styles = doc ? (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles : undefined;
   const printed = importPrintedExampleLabel(writing);
   if (printed) {
-    const word = importPrintedCategory(printed.name).category;
+    const word = importPrintedCategory(printed).category;
     const found = chalkLeeCategoryNamed(styles, word, doc ? chalkLeeDocumentCategories(doc) : []);
     return found === null ? word : chalkLeeCategoryName(styles, found);
   }
@@ -320,7 +320,7 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     const category = item.category ? kindOf(item.category) : null;
     if (!item.category || category === null) continue;
     const rule = item.printed ? undefined : markerRuleFromExample("question", item.writing);
-    const prefix = item.printed ? importPrintedCategory(item.printed.name).label : rule && bareWords(rule.prefix);
+    const prefix = item.printed ? importPrintedCategory(item.printed).label : rule && bareWords(rule.prefix);
     if (prefix !== undefined && !item.keepWords) {
       const ways = printedAs.get(category) ?? new Map<string, { count: number; brackets: number; sub: boolean }>();
       const way = ways.get(prefix) ?? { count: 0, brackets: 0, sub: false };

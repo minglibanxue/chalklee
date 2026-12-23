@@ -121,7 +121,7 @@ export function numberImportPrintedLabels(document: ChalkLeeDocument) {
     if (!(paragraph.content ?? []).length && (region.content ?? []).length > 1) region.content!.shift();
     node.attrs = { ...node.attrs, number: { mode: "fixed", label } };
     if (!example) continue;
-    const { category: name, label: prefix } = importPrintedCategory(example.name);
+    const { category: name, label: prefix } = importPrintedCategory(example);
     // The printed name is the document's kind of that name, or takes one of its own (变式 the fourth).
     const category = kinds.get(name) ?? (() => {
       const ensured = chalkLeeCategoryEnsured(styles, name, kinds.values());

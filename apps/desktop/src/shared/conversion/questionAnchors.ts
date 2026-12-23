@@ -58,10 +58,17 @@ export function importInstructionPoints(entries: readonly { ref: string; role: s
   return points;
 }
 
-/** "例 6", "【典例6】", "变式 6": examples and their variations are numbered apart from the questions. */
-export const importExampleNumber = (text: string): string | undefined =>
-  text.normalize("NFKC").match(/^\s*[【[(]?\s*(?:典型例题|典例|例题?|变式(?:训练|练习|题)?)\s*(\d{1,3})(?!\d)/)?.[1];
+/** The dot some handouts print between a label's name and its number, "【变式▪17】", "例·3"; never a decimal's point. */
+const LABEL_DOT = "·•‧∙⋅・･▪▫■●◆";
+/** That dot, or in brackets a dash, "【变式-17】", with the space around it. */
+const labelJoiner = (space: string) => `(?:${space}([${LABEL_DOT}]|[-－–—]))?`;
 
+/** "例 6", "【典例6】", "变式 6": examples and their variations are numbered apart from the questions. */
+const EXAMPLE_NUMBER = new RegExp(`^\\s*[【[(]?\\s*(?:典型例题|典例|例题?|变式(?:训练|练习|题)?)\\s*(?:[${LABEL_DOT}]\\s*)?(\\d{1,3})(?!\\d)`);
+export const importExampleNumber = (text: string): string | undefined =>
+  text.normalize("NFKC").match(EXAMPLE_NUMBER)?.[1];
+
+const EXAMPLE_LABEL = new RegExp(`^\\s*([【[(]?)\\s*(典型例题|典例|例题?|变式(?:训练|练习|题)?|(?:跟踪|对点|针对|即时|巩固)(?:训练|练习)|举一反三|练|辨析?|拓展?)${labelJoiner("\\s*")}\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?(?!\\d)`);
 export interface ImportExampleLabel { kind: "example" | "practice"; number: number; sub?: number }
 /**
  * What a worked example, or the practice printed after one, is called: "例1", "【例1-2】", and "变式1", "【练2】",
@@ -70,9 +77,10 @@ export interface ImportExampleLabel { kind: "example" | "practice"; number: numb
  */
 export function importExampleLabel(text: string): ImportExampleLabel | undefined {
   const plain = text.normalize("NFKC");
-  const found = plain.match(/^\s*([【[(]?)\s*(典型例题|典例|例题?|变式(?:训练|练习|题)?|(?:跟踪|对点|针对|即时|巩固)(?:训练|练习)|举一反三|练|辨析?|拓展?)\s*(\d{1,3})(?:\s*[-–—]\s*(\d{1,2}))?(?!\d)/);
+  const found = plain.match(EXAMPLE_LABEL);
   if (!found) return undefined;
-  const [label, bracket, name, number, sub] = found, rest = plain.slice(label.length), next = rest.slice(0, 1), kind = /例/.test(name) ? "example" : "practice";
+  const [label, bracket, name, joiner, number, sub] = found, rest = plain.slice(label.length), next = rest.slice(0, 1), kind = /例/.test(name) ? "example" : "practice";
+  if (joiner && !bracket && !LABEL_DOT.includes(joiner)) return undefined;
   if (kind === "practice" && (bracket ? !/[】\])]/.test(next) : /^[练辨拓]$/.test(name) || next && !/[\s.、:,(【]/.test(next))) return undefined;
   if (kind === "example" && !bracket && /^\s*(?:的|中的|[和与、]\s*例)/.test(rest)) return undefined;
   return { kind, number: Number(number), ...(sub ? { sub: Number(sub) } : {}) };
@@ -80,17 +88,17 @@ export function importExampleLabel(text: string): ImportExampleLabel | undefined
 
 /**
  * What worked examples and the practice after them are commonly printed with: "例1", "【典例2】", "【变式1-2】",
- * "跟踪训练3", "【对点训练1】", "练习4", "习题5", "第6题", and a handout's "辨1" (辨析) and "拓2" (拓展). A bracket closes
+ * "跟踪训练3", "【对点训练1】", "【变式▪17】", "练习4", "习题5", "第6题", and a handout's "辨1" (辨析) and "拓2" (拓展). A bracket closes
  * right after the number; "例1的方法", "例1中", "例1和例2" and "习题1.2" speak of questions or a set of them.
  */
-const QUESTION_LABEL = /^[ \t]*([【[［〔]?)[ \t]*(典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|辨析?|拓展?|习题|第(?=[ \t]*[0-9０-９]{1,3}[ \t]*题))[ \t]*([0-9０-９]{1,3})(?:[ \t]*[-－–—][ \t]*[0-9０-９]{1,2})?(?![0-9０-９])[ \t]*(题?)[ \t]*/;
+const QUESTION_LABEL = new RegExp(`^[ \\t]*([【[［〔]?)[ \\t]*(典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练习?|辨析?|拓展?|习题|第(?=[ \\t]*[0-9０-９]{1,3}[ \\t]*题))${labelJoiner("[ \\t]*")}[ \\t]*([0-9０-９]{1,3})(?:[ \\t]*[-－–—][ \\t]*[0-9０-９]{1,2})?(?![0-9０-９])[ \\t]*(题?)[ \\t]*`);
 
 /** The label a question is printed with, as printed, and its number, for reading worked examples and practice as questions. */
 export function importQuestionLabel(text: string): { label: string; number: string } | undefined {
   const found = text.match(QUESTION_LABEL);
   if (!found) return undefined;
-  const [, bracket, name, number, title] = found;
-  if ((name === "第") !== !!title) return undefined;
+  const [, bracket, name, joiner, number, title] = found;
+  if ((name === "第") !== !!title || joiner && !bracket && !LABEL_DOT.includes(joiner)) return undefined;
   const rest = text.slice(found[0].length);
   // "第6题图" is the caption of a question's picture, under it or beside its neighbour's; "例3 图中…" opens a question.
   if (name === "第" && /^图/.test(rest)) return undefined;
@@ -113,30 +121,33 @@ export function importQuestionLabel(text: string): { label: string; number: stri
  * of question of their own.
  */
 const NAMES = "典型例题|典例|例题?|变式(?:训练|练习|演练|题)?|(?:跟踪|对点|针对|即时|巩固|课堂|随堂|当堂|拓展|迁移)(?:训练|练习|检测|演练|应用)|举一反三|练|辨析?|拓展?";
-const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
+const PRINTED = new RegExp(`^([【\\[〔]?)\\s*(${NAMES})${labelJoiner("\\s*")}\\s*(\\d{1,3})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*([】\\]〕]?)\\s*[.．、:：]?$`);
 
-export interface ImportPrintedLabel { name: string; number: number; sub?: number; brackets: boolean }
+export interface ImportPrintedLabel { name: string; /** The dot or dash between them, as 【变式▪17】 prints. */ joiner?: string; number: number; sub?: number; brackets: boolean }
 
 /** 例1, 【例1】, 例 1．, 变式1-2: the kind of question a label names and its number as printed. */
 export function importPrintedExampleLabel(text: string): ImportPrintedLabel | undefined {
   const found = PRINTED.exec(text.normalize("NFKC").trim());
-  if (!found || !found[1] !== !found[5]) return undefined;
-  return { name: found[2], number: Number(found[3]), ...(found[4] ? { sub: Number(found[4]) } : {}), brackets: Boolean(found[1]) };
+  if (!found || !found[1] !== !found[6]) return undefined;
+  const [, bracket, name, joiner, number, sub] = found;
+  if (joiner && !bracket && !LABEL_DOT.includes(joiner)) return undefined;
+  return { name, ...(joiner ? { joiner } : {}), number: Number(number), ...(sub ? { sub: Number(sub) } : {}), brackets: Boolean(bracket) };
 }
 
 /**
  * The 题类 a printed name stands for, and the prefix it prints: 例 and 例题 are 例题, 练 is 练习 printed 练, 辨 is 辨析,
- * 拓 is 拓展, every 变式 is 变式; another name (跟踪训练, 举一反三) is a 题类 of its own name.
+ * 拓 is 拓展, every 变式 is 变式; another name (跟踪训练, 举一反三) is a 题类 of its own name. A dot before the number is
+ * part of the prefix: 【变式▪17】 prints 变式▪.
  */
-export function importPrintedCategory(name: string): { category: string; label: string } {
+export function importPrintedCategory({ name, joiner = "" }: Pick<ImportPrintedLabel, "name" | "joiner">): { category: string; label: string } {
   const category = /^(?:例题?|典例|典型例题)$/.test(name) ? "例题" : name === "练" ? "练习" : /^辨析?$/.test(name) ? "辨析"
     : /^拓展?$/.test(name) ? "拓展" : name.startsWith("变式") ? "变式" : name;
-  return { category, label: name };
+  return { category, label: `${name}${joiner}` };
 }
 
 /** A label as a question's number prints it: 例1, 【例1】, 变式1-1, without the stop after it. */
 export const importWrittenExampleLabel = (label: ImportPrintedLabel) => {
-  const name = `${label.name}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;
+  const name = `${label.name}${label.joiner ?? ""}${label.number}${label.sub !== undefined ? `-${label.sub}` : ""}`;
   return label.brackets ? `【${name}】` : name;
 };
 
