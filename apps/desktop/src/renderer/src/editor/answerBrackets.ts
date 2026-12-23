@@ -32,7 +32,7 @@ interface Drawn {
   /** Printed elsewhere than its words have it. */
   moves: boolean;
   /** The bracket in the stem's words with the spaces before it; null for one that is only drawn. */
-  words: { gap: number; from: number; to: number; lineEnd: number; paragraph: [number, number]; split: boolean } | null;
+  words: { gap: number; from: number; to: number; lineEnd: number; paragraph: [number, number]; split: boolean; afterPicture: boolean } | null;
   /** The stem opens with a line of text, which the bracket before the number is drawn from; else it stands by the number itself. */
   onLine: boolean;
 }
@@ -61,7 +61,8 @@ function read(question: ProseMirrorNode, place: ChalkLeeAnswerBracketChoice, add
   let parts = 0;
   node.nodesBetween(spot.from, spot.to, () => { parts++; });
   return { answer: spot.answer, moves, onLine,
-    words: { gap: start + spot.gap, from: start + spot.from, to: start + spot.to, lineEnd: start + (lineBreak < 0 ? text.length : lineBreak), paragraph: [start - 1, start - 1 + node.nodeSize], split: parts > 1 } };
+    words: { gap: start + spot.gap, from: start + spot.from, to: start + spot.to, lineEnd: start + (lineBreak < 0 ? text.length : lineBreak),
+      paragraph: [start - 1, start - 1 + node.nodeSize], split: parts > 1, afterPicture: text[spot.from - 1] === ANSWER_BRACKET_PICTURE } };
 }
 
 // A question is read once for each way it can print: typing in one leaves the rest of a book as they were.
@@ -95,14 +96,29 @@ const span = (className: string, text?: string, style?: string) => {
   return element;
 };
 
+// An inline picture or formula can extend below the bracket. Only the distance
+// below its text needs tracking, independent of scrolling, zoom and horizontal moves.
+let bracketDepths: ResizeObserver | undefined;
+function watchBracketDepth(depth: HTMLElement) {
+  if (typeof ResizeObserver === "undefined") return;
+  bracketDepths ??= new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      target.parentElement?.style.setProperty("--chalklee-bracket-depth", contentRect.height ? `${contentRect.height}px` : "");
+    }
+  });
+  bracketDepths.observe(depth);
+}
+
 /** Keeps a bracket's room at the end of its line and marks the line's right end; `drawn` shows it there too, with `letters` in it. */
 const roomWidget = (text: string, style: string, drawn: boolean, letters: string | null) => () => {
   const holder = span("chalklee-answer-bracket-end");
-  holder.append(span("chalklee-answer-bracket-edge"), ...["room", ...(drawn ? ["right"] : [])].map(name => {
+  const depth = span("chalklee-answer-bracket-depth");
+  holder.append(...["room", ...(drawn ? ["right"] : [])].map(name => {
     const element = span(`chalklee-answer-bracket-${name}`, text, style);
     if (name === "right" && letters) element.dataset.answerInBracket = letters;
     return element;
-  }));
+  }), span("chalklee-answer-bracket-edge"), depth);
+  watchBracketDepth(depth);
   return holder;
 };
 
@@ -197,12 +213,19 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
     if (!words) return;
     const written = doc.textBetween(position + words.from, position + words.to), style = drawnStyle(written, width, true);
     if (!words.split) {
+      // Give the native caret a boundary in the text flow after an inline image.
+      // Otherwise Chromium draws it at the absolutely positioned opening bracket.
+      if (words.afterPicture) decorations.push(Decoration.widget(position + words.from, () => span("chalklee-answer-bracket-caret"),
+        { side: 1, ignoreSelection: true, marks: [], key: `bracket-caret:${id}` }));
       // Spaces typed to push the bracket to the right have nothing left to push; one between words and bracket stays.
       if (words.from > words.gap + 1) decorations.push(Decoration.inline(position + words.gap, position + words.from, { class: "chalklee-answer-bracket-away" }, { answerBracket: "spaces" }));
       decorations.push(Decoration.inline(position + words.from, position + words.to, { class: "chalklee-answer-bracket-right", style, ...inBracket(true) }, { answerBracket: "right" }));
     }
     decorations.push(Decoration.node(position + words.paragraph[0], position + words.paragraph[1], { class: "chalklee-answer-bracket-line" }, { answerBracket: "line" }));
-    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split, letters), { side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${width ?? ""}:${words.split}:${letters ?? ""}` }));
+    decorations.push(Decoration.widget(position + words.lineEnd, roomWidget(written, style, words.split, letters), {
+      side: 1, ignoreSelection: true, marks: [], key: `bracket-end:${id}:${written}:${width ?? ""}:${words.split}:${letters ?? ""}`,
+      destroy: holder => { if (holder.lastChild) bracketDepths?.unobserve(holder.lastChild as Element); }
+    }));
   };
   const top = (node: ProseMirrorNode, position: number) => {
     if (node.type.name === "box") node.forEach((child, offset) => top(child, position + 1 + offset));
@@ -219,6 +242,21 @@ export const chalkLeeAnswerBracketDecorations = (doc: ProseMirrorNode, state: Ed
 
 interface BracketState { printing: Printing | null; decorations: DecorationSet }
 const bracketsKey = new PluginKey<BracketState>("chalkLeeAnswerBrackets");
+
+/** A right-aligned answer is still editable text. An inline picture dropped
+ * on it belongs with the preceding words, never between the parentheses. */
+export function pictureBeforeAnswer(state: EditorState, pos: number) {
+  const brackets = bracketsKey.getState(state);
+  if (brackets?.printing?.place !== "right") return null;
+  const [mark] = brackets.decorations.find(pos, pos, spec =>
+    spec.answerBracket === "right" || spec.answerBracket === "away" || spec.answerBracket === "spaces");
+  if (!mark) return null;
+  // Keep the spaces previously used for manual alignment hidden with the bracket.
+  const gap = mark.spec.answerBracket === "right" &&
+    brackets.decorations.find(mark.from, mark.from, spec => spec.answerBracket === "spaces")[0];
+  return (gap || mark).from;
+}
+
 const DRAWN = (spec: { answerBracket?: string; key?: string }) => Boolean(spec.answerBracket) || Boolean(spec.key?.startsWith("bracket"));
 
 /** Reads again the one block typed in. */

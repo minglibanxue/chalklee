@@ -210,9 +210,34 @@
    不支持锚点定位的浏览器照题干原样显示。 */
 .chalklee-answer-bracket-end > * { display: none; }
 @supports (right: anchor(right)) {
-  .chalklee-answer-bracket-line { anchor-scope: --chalklee-answer-bracket-room, --chalklee-answer-bracket-edge; }
+  .chalklee-answer-bracket-line { anchor-scope: --chalklee-answer-bracket-room, --chalklee-answer-bracket-edge, --chalklee-bracket-line; }
   .chalklee-answer-bracket-end > .chalklee-answer-bracket-room { display: inline-block; visibility: hidden; white-space: pre; anchor-name: --chalklee-answer-bracket-room; }
-  .chalklee-answer-bracket-end > .chalklee-answer-bracket-edge { display: block; float: right; width: 0; height: 1px; anchor-name: --chalklee-answer-bracket-edge; }
+  /* 浮动标记可能落到下一行，也不随图片的 shape-outside 让开。用一行不占高度的右对齐文字，
+     覆在 room 所在的行上，按同样的绕排规则找到行尾。行内大图和公式撑高的部分由 depth 量出。 */
+  .chalklee-answer-bracket-end > .chalklee-answer-bracket-edge {
+    --line-size: calc(1lh + var(--chalklee-bracket-depth, 0px));
+    display: block;
+    height: var(--line-size);
+    margin-top: calc(-1 * var(--line-size));
+    text-align: right;
+    text-align-last: right;
+    text-indent: 0;
+    visibility: hidden;
+    pointer-events: none;
+    anchor-name: --chalklee-bracket-line;
+  }
+  .chalklee-answer-bracket-edge::before { content: ""; display: inline-block; width: 0; height: 1px; anchor-name: --chalklee-answer-bracket-edge; }
+  .chalklee-answer-bracket-end > .chalklee-answer-bracket-depth {
+    display: block;
+    position: absolute;
+    width: 0;
+    top: anchor(--chalklee-answer-bracket-room bottom);
+    bottom: anchor(--chalklee-bracket-line bottom);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  /* 让手动换行符或编辑器的行尾占位符留在原来那一行。 */
+  .chalklee-answer-bracket-end:has(+ br, + .ProseMirror-separator + br) > .chalklee-answer-bracket-edge { margin-bottom: -1lh; }
   .chalklee-answer-bracket-right {
     position: absolute;
     right: anchor(--chalklee-answer-bracket-edge right, 0px);
