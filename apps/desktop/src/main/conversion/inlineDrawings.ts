@@ -49,6 +49,23 @@ export function blocksAstray(layouts: readonly OcrLayout[], shapes: readonly Ink
   }).length;
 }
 
+/**
+ * How well the blocks of words lie on their print, from 0 to 1: how much of a block's box and of the print centred in it
+ * is in both, over all of them. A reader sometimes gives a whole column's blocks the same edges and spreads them down the
+ * page, about where they are: hardly one is where nothing is printed, but its pictures are framed as far off.
+ */
+export function placedOnPrint(layouts: readonly OcrLayout[], shapes: readonly InkShape[], size: PageSize): number {
+  const printed = shapes.filter(shape => shape.ink >= 6), words = layouts.filter(isWords);
+  if (!words.length || !printed.length) return 1;
+  return words.reduce((sum, layout) => {
+    const rect = pixelBox(layout.box, size), own = printed.filter(shape => centredIn(shape, rect));
+    if (!own.length) return sum;
+    const print = unionRect(own);
+    const both = Math.max(0, Math.min(print.x + print.width, rect.x + rect.width) - Math.max(print.x, rect.x)) * Math.max(0, Math.min(print.y + print.height, rect.y + rect.height) - Math.max(print.y, rect.y));
+    return sum + both / (print.width * print.height + rect.width * rect.height - both);
+  }, 0) / words.length;
+}
+
 /** An empty pair of brackets, as OCR writes "15-冠-5( )" for "15-冠-5(" with the structure printed there. */
 const EMPTY = /[（(]\s*[)）]/g;
 /** The space for an answer at the end of a question is an empty pair as well. */

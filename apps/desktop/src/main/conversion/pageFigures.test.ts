@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** A white page whose pixels a test can look at after it is painted. */
 const size = { width: 1000, height: 1400 };
 let painted: Buffer | undefined;
-const picture: any = { getSize: () => size, toBitmap: () => Buffer.alloc(size.width * size.height * 4, 255), toDataURL: () => "data:image/png;base64,cGFnZQ==" };
+/** What is printed on it, as [x, y, width, height] in pixels. */
+let printed: number[][] = [];
+const bitmap = () => {
+  const pixels = Buffer.alloc(size.width * size.height * 4, 255);
+  for (const [x, y, width, height] of printed) for (let row = y; row < y + height; row++) pixels.fill(Buffer.from([0, 0, 0, 255]), (row * size.width + x) * 4, (row * size.width + x + width) * 4);
+  return pixels;
+};
+const picture: any = { getSize: () => size, toBitmap: () => bitmap(), toDataURL: () => "data:image/png;base64,cGFnZQ==" };
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => picture, createFromBitmap: (bitmap: Buffer) => { painted = bitmap; return picture; } } }));
 vi.mock("./crop", async original => ({ ...await original<typeof import("./crop")>(),
   importCropRect: (_url: string, box: number[]) => ({ image: picture, size, rect: { x: box[0], y: box[1] * 1.4, width: box[2], height: box[3] * 1.4 } }) }));
@@ -12,6 +19,7 @@ vi.mock("./bookReadings", () => ({ readPageFile: file }));
 const { DeepSeekPageRecognizer } = await import("./deepseekOcr");
 const { OcrError } = await import("./ocrReference");
 const { numberedPage, preparePage } = await import("./pageFigures");
+const { placedOnPrint } = await import("./inlineDrawings");
 import type { OcrReference, PageRecognizer } from "./ocrReference";
 
 const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 420, heightPt: 588 }] };
@@ -22,7 +30,7 @@ const signal = new AbortController().signal;
 const prepare = (recognizer: PageRecognizer) => preparePage(recognizer, unit, signal);
 
 describe("a page prepared for the model that lays it out", () => {
-  beforeEach(() => { file.mockReset(); painted = undefined; });
+  beforeEach(() => { file.mockReset(); painted = undefined; printed = []; });
 
   it("has its pictures cropped and numbered, where they are in its words", async () => {
     const found = (await prepare({ recognize: async () => reading(text("1. 数一数。", [100, 100, 300, 20]), image([100, 200, 200, 100]), text("2. 比一比。", [100, 400, 300, 20]), image([500, 500, 100, 100])) }))!;
@@ -50,6 +58,22 @@ describe("a page prepared for the model that lays it out", () => {
     await expect(prepare({ recognize: async () => { throw new OcrError("余额不足", true); } })).rejects.toThrow("余额不足");
     expect(file).not.toHaveBeenCalled();
     expect(await prepare({ recognize: async () => reading() })).toBeUndefined();
+  });
+
+  it("is read once more where the words were not put on their print, and the better of the two is used", async () => {
+    // Six lines of words, each a row of characters, and a drawing.
+    printed = [0, 1, 2, 3, 4, 5].flatMap(line => Array.from({ length: 10 }, (_, at) => [100 + at * 24, 140 + line * 140, 18, 20])).concat([[510, 710, 80, 120]]);
+    const lines = (left: number, width: number, height: number) => [0, 1, 2, 3, 4, 5].map(line => text(`第${line}行的文字内容`, [left, 100 + line * 100 - (height - 14) / 2, width, height]));
+    const guessed = reading(...lines(60, 440, 60)), placed = reading(...lines(98, 240, 16), image([500, 500, 100, 100]));
+    const recognizer = (first: OcrReference) => Object.assign(Object.create(DeepSeekPageRecognizer.prototype), { recognize: vi.fn().mockResolvedValue(first) }) as PageRecognizer;
+    file.mockResolvedValue(placed);
+    expect((await prepare(recognizer(guessed)))!.figures).toHaveLength(1);
+    expect(file).toHaveBeenCalledTimes(1);
+    expect((await prepare(recognizer(placed)))!.figures).toHaveLength(1);
+    expect(file).toHaveBeenCalledTimes(1);
+    file.mockResolvedValue(undefined);
+    expect((await prepare(recognizer(guessed)))!.text).toContain("第0行");
+    expect(placedOnPrint([], [], size)).toBe(1);
   });
 
   it("frames each picture in red, with its number over the frame, or in it at the top of the page", () => {
