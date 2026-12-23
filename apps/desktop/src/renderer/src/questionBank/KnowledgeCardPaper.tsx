@@ -1,5 +1,5 @@
 import { Extension, type JSONContent } from "@tiptap/core";
-import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -8,15 +8,14 @@ import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import type { KnowledgeForEdit } from "../../../shared/questionBank/knowledgeEdit";
 import type { QuestionCardPicture, QuestionContentNode, QuestionContentSaveResult } from "../../../shared/questionBank/contentEdit";
 import { chalkLeeQuestionNumberPaperAttributes } from "../editor/autoNumbers";
-import { blockInsertionLocationLabel, captureEditorBlockInsertionBookmark, insertContentsAt, resolveEditorBlockInsertionBookmark } from "../editor/blockInsertion";
 import type { ChalkLeeCropRect } from "../editor/ChalkLeeImageCrop";
 import { ChalkLeeMathEditingHost } from "../editor/ChalkLeeMathEditor";
 import { sanitizeChalkLeeEditorJson } from "../editor/editing";
 import { prepareEditorContent } from "../editor/editorContent";
 import { chalkLeeExtensions } from "../editor/editorSchema";
-import { caretInOption, croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "../editor/figureEditing";
+import { captureFigureInsertion, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "../editor/figureEditing";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT } from "../editor/imagePairs";
-import { chalkLeeImageFiles, readChalkLeeImageFile, type ChalkLeeImageData } from "../editor/imageFiles";
+import { chalkLeeImageFiles, type ChalkLeeImageData } from "../editor/imageFiles";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
 import { flushChalkLeePendingEditorDrafts } from "../editor/mathEditing";
@@ -227,31 +226,17 @@ function CardPaper({ snapshot, highlight, editing, active, foldLong = true, care
     return () => { editor.off("update", count); };
   }, [editor]);
   const [readingPicture, setReadingPicture] = useState(false);
-  const insertPictures = useCallback((images: ChalkLeeImageData[], bookmark: ReturnType<typeof captureEditorBlockInsertionBookmark>) => {
+  const insertPictures = useCallback((images: ChalkLeeImageData[], bookmark: ReturnType<typeof captureFigureInsertion>) => {
     if (!editor || editor.isDestroyed || !editor.isEditable) return;
-    for (const image of images) {
-      const resolution = resolveEditorBlockInsertionBookmark(editor, bookmark, revisionRef.current);
-      if (!resolution.ok) { setNotice("图片未插入：原光标位置已失效，请重新选择位置后再试"); return; }
-      insertContentsAt(editor, resolution.destination.position, [newFigure(addPicture(image), image)], 0, "node");
-      setNotice(`已在${blockInsertionLocationLabel(resolution.destination)}插入图片，并已选中`);
-      bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current);
-    }
+    const notice = insertFigures(editor, images, addPicture, bookmark, revisionRef.current);
+    setNotice(notice || "图片未插入，原光标位置已失效，请重新选择位置后再试");
   }, [editor, addPicture]);
   pasteFilesRef.current = files => {
-    if (!editor) return;
-    const { selection } = editor.state;
-    const replacing = selection instanceof NodeSelection && ["image", "imageInline"].includes(selection.node.type.name) ? String(selection.node.attrs.id) : null;
-    const bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current), small = caretInOption(editor);
-    void Promise.all(files.map(file => readChalkLeeImageFile(file, small ? 100 : 300))).then(images => {
-      if (editor.isDestroyed || !editor.isEditable) return;
-      if (replacing) {
-        if (replaceFigureAsset(editor, replacing, addPicture(images[0]), images[0].widthPt)) setNotice("已替换图片，大小和排版保持不变，可撤销");
-      } else insertPictures(images, bookmark);
-    }).catch(reason => setNotice(`图片插入失败：${errorText(reason)}`));
+    if (editor) void pasteFigureFiles(editor, files, addPicture, revisionRef, setNotice);
   };
   const chooseInsertedPicture = useCallback(() => {
     if (!editor || readingPicture) return;
-    const bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current);
+    const bookmark = captureFigureInsertion(editor, revisionRef.current);
     setReadingPicture(true);
     window.chalkLee.chooseChalkLeeImage().then(result => {
       if (!result.canceled) insertPictures([{ fileName: result.fileName, mediaType: result.mediaType, data: new Uint8Array(result.data) }], bookmark);

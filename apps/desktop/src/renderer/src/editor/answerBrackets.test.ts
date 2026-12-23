@@ -1,17 +1,19 @@
 import { getSchema } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode, Slice } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Plugin } from "@tiptap/pm/state";
 import type { DecorationSet } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeAnswerBracketExtension } from "./answerBrackets";
-import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeDropImageTransaction, chalkLeeImageLayoutTransaction, chalkLeeNudgeImageTransaction } from "./imageLayout";
+import { pastePictures } from "./imagePaste";
 import { chalkLeeQuestionTypePlugin } from "./questionTypeMarks";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
-  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ...chalkLeeStructuralExtensions
+  ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ...chalkLeeStructuralExtensions
 ]);
 const paragraph = (text = "") => schema.nodes.paragraph.create(null, text ? schema.text(text) : undefined);
 const options = (...texts: string[]) => schema.nodes.optionGroup.create(null, texts.map((text, i) => schema.nodes.option.create({ label: "ABCD"[i] }, paragraph(text))));
@@ -46,6 +48,43 @@ describe("the bracket to answer in, on the paper", () => {
   it("hides the spaces typed to push the bracket to the right, but not a single one", () => {
     expect(drawn(paper("right", question("q1", "正确的是     （）", "甲", "乙")))).toEqual(["spaces:     ", "right:（）", "bracket-end:q1:（）"]);
     expect(drawn(paper("right", question("q1", "正确的是 （）", "甲", "乙")))).toEqual(["right:（）", "bracket-end:q1:（）"]);
+  });
+
+  it("keeps a picture dropped on a right-aligned answer before the whole bracket and its padding", () => {
+    const picture = schema.nodes.imageInline.create({ id: "pic", assetId: "a" });
+    let state = paper("right", question("q", "正确的是    （　　）。", "甲", "乙"));
+    state = state.apply(state.tr.insert(at(state, "正确"), picture));
+    const move = chalkLeeDropImageTransaction(state, "pic", { kind: "inline", pos: at(state, "（") + 2 });
+    state = state.apply(move!);
+    const line = state.doc.firstChild!.firstChild!.firstChild!;
+    expect(line.children.map(n => n.text ?? n.type.name)).toEqual(["正确的是", "imageInline", "    （　　）。"]);
+    expect(drawn(state)).toEqual(["spaces:    ", "right:（　　）", "bracket-end:q:（　　）"]);
+    expect(chalkLeeNudgeImageTransaction(state, "pic", "right")).toBeNull();
+  });
+
+  it("keeps the answer intact when a float anchored inside it becomes inline", () => {
+    const picture = schema.nodes.image.create({ id: "pic", assetId: "a", layout: "wrap-right", freeFloat: true,
+      pictureAnchor: { blockId: "s", textOffset: 5, side: "right", insetPt: 0, offsetPt: 0 } });
+    const line = schema.nodes.paragraph.create({ id: "s" }, schema.text("正确的是（B）"));
+    const stem = schema.nodes.questionStem.create(null, [picture, line]);
+    const state = paper("right", schema.nodes.question.create({ id: "q" }, [stem, options("甲", "乙")]));
+    const next = state.apply(chalkLeeImageLayoutTransaction(state, "pic", "inline")!);
+    expect(next.doc.firstChild!.firstChild!.firstChild!.children.map(n => n.text ?? n.type.name)).toEqual(["正确的是", "imageInline", "（B）"]);
+    expect(drawn(next)).toContain("right:（B）");
+  });
+
+  it("pastes a row at a bracket caret without consuming the opening parenthesis, leaving ordinary text alone", () => {
+    const images = ["a", "b"].map(id => schema.nodes.imageInline.create({ id, assetId: id }));
+    const paste = (words: string) => {
+      let state = paper("right", question("q", words, "甲", "乙"));
+      state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at(state, "（") + 2)));
+      return state.apply(pastePictures(state, new Slice(Fragment.from(images), 0, 0), new Map())!);
+    };
+    const result = paste("正确的是（　　）");
+    expect(result.doc.firstChild!.firstChild!.firstChild!.children.map(n => n.text ?? n.attrs.id)).toEqual(["正确的是", "a", "b", "（　　）"]);
+    expect(drawn(result)).toContain("right:（　　）");
+    const middle = paste("与（　　）相等的是");
+    expect(middle.doc.firstChild!.firstChild!.firstChild!.children.map(n => n.text ?? n.attrs.id)).toEqual(["与（　", "a", "b", "　）相等的是"]);
   });
 
   it("is as wide as the spaces typed in it, until the paper makes them all alike", () => {

@@ -1,11 +1,14 @@
 import type { Editor } from "@tiptap/core";
-import { DOMParser, DOMSerializer, type Mark, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
+import { DOMParser, DOMSerializer, Fragment, Slice, type Mark, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
 import type { EditorProps } from "@tiptap/pm/view";
 import { chalkLeeNumberStart, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeNumberWithStart } from "../../../shared/document/numbering";
+import { remapPictureAnchors } from "../../../shared/document/pictureAnchor";
 import { QUESTION_STYLE_TABLES } from "../../../shared/questionBank/questionCopy";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { imageFromDataUrl } from "./imageFiles";
+import { pastePictures } from "./imagePaste";
 import { UNKNOWN_ATTRS } from "./unknownAttrs";
 
 type Attrs = Record<string, unknown>;
@@ -39,6 +42,23 @@ const LEFT_OUT = new Set(["id", "knowledge", UNKNOWN_ATTRS]);
 const OBJECT = "[data-chalklee-image], [data-chalklee-blank], [data-chalklee-inline-math]";
 const QUESTIONS = new Set(["question", "questionGroup"]);
 const PICTURES = new Set(["image", "imageInline"]);
+
+/** An anchor can refer to a paragraph later in the slice. Resolve it once
+ * the copied blocks have their own ids, before they enter the destination. */
+function placePictureReferences(slice: Slice, ids: ReadonlyMap<string, string>) {
+  const place = (node: ProseMirrorNode): ProseMirrorNode => {
+    if (node.childCount) return node.copy(Fragment.fromArray(node.children.map(place)));
+    if (!PICTURES.has(node.type.name)) return node;
+    const attrs = { ...node.attrs };
+    remapPictureAnchors(attrs, ids);
+    if (attrs.besideQuestionId) {
+      attrs.besideQuestionId = ids.get(attrs.besideQuestionId) ?? null;
+      if (!attrs.besideQuestionId) attrs.offsetYPt = null;
+    }
+    return node.type.create(attrs, null, node.marks);
+  };
+  return new Slice(Fragment.fromArray(slice.content.content.map(place)), slice.openStart, slice.openEnd);
+}
 
 /**
  * A pasted picture brings its bytes, and they decide which of the document's pictures it is: converted papers name
@@ -149,7 +169,7 @@ function pastedStart(number: QuestionNumber, element: Element) {
  * question, its number 例1 too. Copied, or pasted once more, it is a new one and counts on from the questions around it.
  * A style the document pasted into does not have is left to that document's default, and a picture it lacks is added.
  */
-export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into: ChalkLeePasteDocument): Required<Pick<EditorProps, "clipboardParser" | "handleDOMEvents">> & { serializer: DOMSerializer } {
+export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into: ChalkLeePasteDocument): Required<Pick<EditorProps, "clipboardParser" | "handleDOMEvents" | "handlePaste">> & { serializer: DOMSerializer } {
   const source = {};
   let cut = false;
   const serializer = copySerializer(schema, () => {
@@ -160,6 +180,8 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
   });
 
   let present = new Set<unknown>(), renamed = new Map<unknown, string>();
+  const targets = new Map<string, string>();
+  let hasReferences = false;
   const read = (element: HTMLElement, type: string): Attrs | null => {
     const found = carriedBy(element);
     if (!found) return null;
@@ -196,8 +218,19 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
     return { ...rule, getAttrs(element: HTMLElement) {
       const attrs = getAttrs ? getAttrs(element) : rule.attrs;
       if (attrs === false) return false;
-      const kept = read(element, node), pasted = kept ? { ...attrs, ...kept } : attrs ?? null;
-      return pasted && PICTURES.has(node) ? placedPicture(pasted, into) : pasted;
+      const kept = read(element, node);
+      let pasted = kept ? { ...attrs, ...kept } : attrs ?? null;
+      // A copy inserted before its source must not take the source's identity.
+      // A cut can keep its id once the original has left this document.
+      const sourceId = element.getAttribute("data-node-id");
+      if (sourceId && schema.nodes[node].spec.attrs?.id) {
+        const id = typeof kept?.id === "string" ? kept.id : present.has(sourceId) ? `node_${crypto.randomUUID()}` : sourceId;
+        targets.set(sourceId, id);
+        pasted = { ...pasted, id };
+      }
+      if (!pasted || !PICTURES.has(node)) return pasted;
+      if (pasted.pictureAnchor || pasted.studentAnchor || pasted.besideQuestionId) hasReferences = true;
+      return placedPicture(pasted, into);
     } } as TagParseRule;
   });
   const parser = new class extends DOMParser {
@@ -205,11 +238,24 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
       present = new Set();
       placedHere = new Set();
       renamed = new Map();
-      editor.state.doc.descendants(node => { if (QUESTIONS.has(node.type.name) || node.type.name === "blank") present.add(node.attrs.id); });
-      return super.parseSlice(dom, options);
+      targets.clear();
+      hasReferences = false;
+      editor.state.doc.descendants(node => { if (node.attrs.id) present.add(node.attrs.id); });
+      const slice = super.parseSlice(dom, options);
+      return hasReferences ? placePictureReferences(slice, targets) : slice;
     }
   }(schema, rules);
 
   const starts = (value: boolean) => () => { cut = value; return false; };
-  return { serializer, clipboardParser: parser, handleDOMEvents: { cut: starts(true), copy: starts(false), dragstart: starts(false) } };
+  return {
+    serializer, clipboardParser: parser,
+    handleDOMEvents: { cut: starts(true), copy: starts(false), dragstart: starts(false) },
+    handlePaste(view, _event, slice) {
+      const tr = pastePictures(view.state, slice, targets);
+      if (!tr) return false;
+      view.dispatch(tr.scrollIntoView());
+      view.dispatch(closeHistory(view.state.tr));
+      return true;
+    }
+  };
 }

@@ -217,12 +217,12 @@
 .chalklee-image-tools > button.active > svg, .chalklee-image-tools-group > button.active > svg { color: currentColor; }
 /* Buttons that belong together, such as the alignments, stay on one row when the toolbar needs two. */
 .chalklee-image-tools-group { display: flex; flex: none; align-items: center; gap: inherit; }
-.chalklee-image-tools-group > button.chalklee-image-owner {
+.chalklee-image-tools > button.chalklee-image-owner {
   padding: 0 6px;
   color: var(--cm-theme-accent-ink);
   font-weight: 500;
 }
-.chalklee-image-tools-group > button.chalklee-image-owner > span {
+.chalklee-image-tools > button.chalklee-image-owner > span {
   max-width: 8em;
   white-space: nowrap;
   overflow: hidden;

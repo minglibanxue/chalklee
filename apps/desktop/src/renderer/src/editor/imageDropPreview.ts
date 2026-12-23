@@ -24,7 +24,7 @@ export const imageDropPreviewPlugin = new Plugin<DecorationSet>({
 
 type Place = Extract<ChalkLeeImageDrop, { kind: "place" }>;
 
-export function createImageDropPreview(editor: Editor, source: HTMLElement, picture: HTMLImageElement, singleLine: boolean) {
+export function createImageDropPreview(editor: Editor, source: HTMLElement, picture: HTMLImageElement) {
   const doc = source.ownerDocument;
   const wrapper = doc.createElement("div");
   wrapper.className = "react-renderer node-image chalklee-image-preview";
@@ -84,7 +84,7 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
   const hide = (restore = false) => {
     wrapper.style.display = "none";
     if (restore || !source.parentElement?.hasAttribute("data-picture-side")) {
-      source.classList.remove("is-drag-previewing", "is-drag-single-line");
+      source.classList.remove("is-drag-previewing");
     }
   };
   // Returning to the original page can replace the source element and
@@ -93,7 +93,6 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
     source = next;
     if (position == null || wrapper.style.display) return;
     source.classList.add("is-drag-previewing");
-    if (singleLine) source.classList.add("is-drag-single-line");
   };
   const finish = (select?: number) => {
     // A document change already clears the preview. Keep it in place until
@@ -103,7 +102,7 @@ export function createImageDropPreview(editor: Editor, source: HTMLElement, pict
       if (!(state.selection instanceof NodeSelection && state.selection.from === select)) {
         editor.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, select)).setMeta("addToHistory", false));
       }
-      source.classList.remove("is-drag-previewing", "is-drag-single-line");
+      source.classList.remove("is-drag-previewing");
       return parseFloat(wrapper.style.getPropertyValue("--chalklee-image-drop"));
     }
     hide(true);

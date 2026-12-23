@@ -15,7 +15,7 @@ const PLACES = [{ value: "left", label: "居左", again: true }, { value: "cente
  * an option or a cell keep theirs, as with 全部居中 on a picture.
  */
 export function ChalkLeePictureAlignRow({ editor, align }: { editor: Editor; align: ChalkLeeBlockAlign | undefined }) {
-  return <div className="chalklee-property-row" title="单独成行的图片放在哪，以后插入的图片也这样；文字绕排、并排和拖动过位置的图片不变">
+  return <div className="chalklee-property-row" title="单独成行的图片放在哪，以后插入的图片也这样。文字环绕、并排和拖动过位置的图片不变">
     <span>图片</span>
     <AppSelect className="chalklee-property-select" label="图片" menuWidth="fit" menuAlign="end" value={align ?? ""} placeholder="自动" options={PLACES}
       onChange={value => { if (isChalkLeeBlockAlign(value)) chalkLeeApplyStyle(editor, chalkLeeAlignPicturesTransaction(editor.state, value)?.transaction ?? null); }} />

@@ -5,7 +5,8 @@ import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/st
 import type { EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransaction, chalkLeeImageRole, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
+import { pictureBeforeAnswer } from "./answerBrackets";
+import { chalkLeeDropImageTransaction, chalkLeeImageMode, chalkLeeImageRole, chalkLeePictureParagraph, findChalkLeeImage, type ChalkLeeImageDrop } from "./imageLayout";
 import { createImageDropPreview } from "./imageDropPreview";
 import { IMAGE_EDGE_SNAP, placeImageAt, type DragPicture } from "./imagePlacement";
 import { paperPictureDrop, rememberPictureDrop, settleMeasuredPictures } from "./imageAnchors";
@@ -19,16 +20,10 @@ import { attachDroppedPicture, chalkLeeImageRowRange } from "./imagePairs";
 type Box = { left: number; top: number; width: number; height: number };
 export type ChalkLeeImageDropPreview = {
   drop: ChalkLeeImageDrop;
-  hint: { kind: "line" | "caret" | "box"; box: Box; label?: string };
+  hint: { kind: "line" | "caret" | "box"; box: Box };
   moveWithinRegion?: NonNullable<ReturnType<typeof paperPictureDrop>>["moveWithinRegion"];
 };
 
-/** The innermost question (or subquestion) a position belongs to, or -1 outside questions. */
-function questionOf(doc: PMNode, pos: number) {
-  const $pos = doc.resolve(pos);
-  for (let depth = $pos.depth; depth > 0; depth--) if ($pos.node(depth).type.name === "question") return $pos.before(depth);
-  return -1;
-}
 
 /** Whether two pictures sit in the same stem, material, cell or other region; a picture line counts as its paragraph. */
 function sameRegion(doc: PMNode, a: number, b: number) {
@@ -66,12 +61,6 @@ function fragments(view: EditorView, line: { pos: number; node: PMNode }, whole:
   return { first: at(line.pos + 1) ?? rects[0], last: at(line.pos + line.node.nodeSize - 1) ?? rects[rects.length - 1], split: true };
 }
 
-/** The picture as shown, which a row of pictures may hold apart from its place in the text. */
-function shownImage(view: EditorView, id: string) {
-  const element = view.dom.querySelector<HTMLElement>(`[data-chalklee-image][data-node-id="${CSS.escape(id)}"]`);
-  const rect = element?.getBoundingClientRect();
-  return rect && rect.width > 0 ? rect : null;
-}
 
 /** The innermost line under the pointer: a text block, a picture, formula or other block atom. */
 function lineAt(view: EditorView, doc: PMNode, x: number, y: number) {
@@ -160,73 +149,45 @@ function dropHome(doc: PMNode, drop: ChalkLeeImageDrop) {
   return drop.kind === "inline" ? $pos.start($pos.depth - 1) : $pos.start();
 }
 
-/** Hit the paper as it looked at pickup. Character, row and pair targets take priority
- * over a free position in the column. */
-export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id: string, x: number, y: number, size: DragPicture, within = false): ChalkLeeImageDropPreview | null {
+/** Dragging follows the picture's current mode. Only an explicit layout
+ * command can make a picture float, return to the text or join a pair. */
+export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id: string, x: number, y: number, size: DragPicture): ChalkLeeImageDropPreview | null {
   const source = findChalkLeeImage(state.doc, id);
-  const bounds = view.dom.getBoundingClientRect();
   if (!source) return null;
-  const role = chalkLeeImageRole(state.doc, source.pos);
-  const home = homeOf(state.doc, source.pos, role);
-  const atHome = (drop: ChalkLeeImageDrop) => { const at = dropHome(state.doc, drop); return at === null || at === home; };
-  const valid = (drop: ChalkLeeImageDrop) => atHome(drop) && chalkLeeDropImageTransaction(state, id, drop) ? drop : null;
-  // Columns are measured one at a time; pairs across questions are not shown in columns.
+  const wrapped = chalkLeeImageMode(source.node) === "wrap";
   const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
   const columns = Math.max(1, Number(paper?.dataset.columnCount) || 1);
-  const scale = chalkLeeElementScale(view.dom);
-  // The editable content can end well before the last sheet's bottom margin.
-  const tail = y > bounds.bottom;
-
-  // A picture that lands next to unformatted pictures is shown in their row: point at its place there.
+  if (wrapped && paper && columns === 1) {
+    const placed = paperPictureDrop(view, paper, source, source.pos, x, y, size, true);
+    if (placed) return placed;
+  }
+  const bounds = view.dom.getBoundingClientRect();
+  if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  const role = chalkLeeImageRole(state.doc, source.pos);
+  const home = homeOf(state.doc, source.pos, role);
+  const valid = (drop: ChalkLeeImageDrop) => dropHome(state.doc, drop) === home && chalkLeeDropImageTransaction(state, id, drop) ? drop : null;
   const atLine = (pos: number, lineBox: () => Box): ChalkLeeImageDropPreview | null => {
-    const drop: ChalkLeeImageDrop = { kind: "line", pos };
-    const tr = atHome(drop) ? chalkLeeDropImageTransaction(state, id, drop) : null;
-    if (!tr) return null;
-    const row = chalkLeeAutomaticRowOf(tr.doc, id);
-    const index = row ? row.images.findIndex(item => item.node.attrs.id === id) : -1;
-    const beside = row ? row.images[index - 1] ?? row.images[index + 1] : null;
-    const r = beside && shownImage(view, String(beside.node.attrs.id));
-    if (!r) return { drop, hint: { kind: "line", box: lineBox() } };
-    return { drop, hint: { kind: "caret", box: { left: index > 0 ? r.right + 4 : r.left - 6, top: r.top, width: 2, height: r.height } } };
+    const drop = valid({ kind: "line", pos });
+    if (!drop) return null;
+    return { drop, hint: { kind: "line", box: lineBox() } };
   };
   const target = view.dom.ownerDocument.elementFromPoint(x, y);
   const over = target?.closest<HTMLElement>("[data-chalklee-image]");
   const onSource = over?.dataset.nodeId === id;
-  if (onSource && (role === "text" || role === "row" || over.closest("[data-image-pair], [data-automatic-image-row]"))) return null;
-  const otherId = over?.dataset.nodeId;
-  const other = otherId ? findChalkLeeImage(state.doc, otherId) : null;
-  if (!onSource && over && other && role !== "text") {
-    const r = over.getBoundingClientRect();
-    // The sides of another picture join it; its centre remains an ordinary line target.
-    if (Math.abs(x - (r.left + r.width / 2)) > r.width * .2) {
-      if (columns === 1 && chalkLeeCanPairImages(state.doc, id, otherId!)) return { drop: { kind: "pair", with: otherId! }, hint: { kind: "box", box: r, label: "并排放置" } };
-      if (target?.closest("[data-automatic-image-row]")) {
-        const preview = atLine(x > r.left + r.width / 2 ? other.pos + other.node.nodeSize : other.pos, () => r);
-        if (preview?.hint.kind === "caret") return preview;
-      }
-      // A row stays within one question; side by side across questions is a pair, which keeps each picture in its own question.
-      const otherRole = chalkLeeImageRole(state.doc, other.pos);
-      const after = x > r.left + r.width / 2;
-      const sameQuestion = questionOf(state.doc, other.pos) === questionOf(state.doc, source.pos);
-      const drop = !sameQuestion ? null
-        : otherRole === "figure" || otherRole === "row" ? valid({ kind: "inline", pos: after ? other.pos + other.node.nodeSize : other.pos })
-        // A picture on its own line, as inserted or set to stand alone, starts a row with the dropped one.
-        : otherRole === "block" && sameRegion(state.doc, source.pos, other.pos) && !target?.closest("[data-automatic-image-row]") ? valid({ kind: "beside", with: otherId!, after }) : null;
-      if (drop) return { drop, hint: { kind: "caret", box: { left: after ? r.right + 1 : r.left - 3, top: r.top, width: 2, height: r.height } } };
-    }
-  }
-  if (paper && columns === 1 && !source.node.attrs.imagePairId && (role === "block" || role === "figure")) {
-    const from = role === "figure" ? state.doc.resolve(source.pos).before() : source.pos;
-    const placed = paperPictureDrop(view, paper, source, from, x, y, size, true);
-    if (placed) return placed;
-  }
-  if (x < bounds.left || x > bounds.right || y < bounds.top || tail) return null;
-  if (role === "text") {
+  if (onSource && (source.node.isInline || over.closest("[data-image-pair], [data-automatic-image-row]"))) return null;
+  if (!wrapped && !target?.closest("[data-image-pair], [data-automatic-image-row]")) {
     const found = view.posAtCoords({ left: x, top: y });
-    const drop = found && valid({ kind: "inline", pos: found.pos });
-    if (!found || !drop) return null;
-    const caret = view.coordsAtPos(found.pos);
-    return { drop, hint: { kind: "caret", box: { left: caret.left - 1, top: caret.top, width: 2, height: Math.max(16, caret.bottom - caret.top) } } };
+    const $at = found && state.doc.resolve(found.pos);
+    if ($at?.parent.inlineContent) {
+      // A single picture may be the entire source paragraph. Moving to
+      // either side of itself must not remove that paragraph.
+      if (role === "figure" && $at.parent === state.doc.resolve(source.pos).parent) return null;
+      const beforeAnswer = pictureBeforeAnswer(state, $at.pos);
+      const drop = valid({ kind: "inline", pos: beforeAnswer ?? $at.pos });
+      if (!drop) return null;
+      const caret = beforeAnswer == null ? view.coordsAtPos($at.pos) : view.coordsAtPos(beforeAnswer, -1);
+      return { drop, hint: { kind: "caret", box: { left: caret.left - 1, top: caret.top, width: 2, height: Math.max(16, caret.bottom - caret.top) } } };
+    }
   }
   // A row of pictures shown apart from the text: before or after the whole row. Rows across questions take no drops.
   if (target?.closest("[data-image-pair]")) return null;
@@ -241,15 +202,15 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   }
   const $source = state.doc.resolve(source.pos);
   const own = role === "figure" ? [$source.before(), $source.after()] : role === "block" ? [source.pos, source.pos + source.node.nodeSize] : [];
-  // Wrapped where it is dragged to, a picture in a top-level stem or the body is free to reach past its region.
+  const scale = chalkLeeElementScale(view.dom);
   const freeHome = columns === 1 && home === 0;
   const pageHeight = paper && parseFloat(getComputedStyle(paper).getPropertyValue("--chalklee-page-content-height")) || Infinity;
-  const place = (pos: number, anchor: HTMLElement, column: { left: number; right: number }, top: number, wrap: boolean): ChalkLeeImageDropPreview | null => {
+  const place = (pos: number, anchor: HTMLElement, column: { left: number; right: number }, top: number): ChalkLeeImageDropPreview | null => {
     if (column.right <= column.left || size.width <= 0) return null;
-    const { placement, box } = placeImageAt(x, y, size, column, top, wrap, scale, pageHeight, nearbyPictures(anchor, id));
+    const { placement, box } = placeImageAt(x, y, size, column, top, true, scale, pageHeight, nearbyPictures(anchor, id));
     // A snapped position can equal the original. Keep showing the full-size
     // preview there, even though releasing it needs no document transaction.
-    const drop = { kind: "place", pos, placement: wrap && freeHome ? { ...placement, free: true } : placement } as const;
+    const drop = { kind: "place", pos, placement: freeHome ? { ...placement, free: true } : placement } as const;
     if (!(role === "block" && pos === source.pos) && !valid(drop)) return null;
     return { drop, hint: { kind: "box", box } };
   };
@@ -257,14 +218,13 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
   const lastPos = state.doc.content.size - (last?.type.name === "paragraph" && !last.content.size ? last.nodeSize : 0);
   // Only closing tokens between this picture and the final blank line means
   // it ends its question too. Extending that space keeps the same owner.
-  const wrapped = String(source.node.attrs.layout).startsWith("wrap-");
   const next = wrapped ? state.doc.resolve(source.pos + source.node.nodeSize).nodeAfter : null;
   const endOfFigure = own[1] + (next?.type.name === "paragraph" ? next.nodeSize : 0);
   const atEnd = own.length && lastPos - endOfFigure === $source.depth - (role === "figure" ? 1 : 0);
   const blank = columns === 1 && lastPos < state.doc.content.size && view.nodeDOM(lastPos)?.nodeName === "P"
     ? shownRect(view, lastPos) : null;
   const lineEnd = blank && y >= blank.top;
-  if (lineEnd && !atEnd) return place(lastPos, view.dom, bounds, blank?.top ?? bounds.bottom, false);
+  if (lineEnd && !atEnd && wrapped) return place(lastPos, view.dom, bounds, blank.top);
   let line = lineAt(view, state.doc, x, y);
   // Within a picture's own column, follow its top edge rather than the cursor.
   if (own.length && !source.node.attrs.imagePairId) {
@@ -280,7 +240,7 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
       const overOwn = lineEnd || onSource || line?.pos === own[0] || (y >= picture.top && y <= picture.bottom);
       const text = line?.node.type.name === "paragraph" && sameRegion(state.doc, source.pos, line.pos) ? line : null;
       if (inColumn && (overOwn || text) && !anchor.closest("td, th") && rect.width >= bounds.width / columns * .5) {
-        if (desiredTop < top - 5 && size.width <= (column.right - column.left) * .55) {
+        if (wrapped && desiredTop < top - 5 && size.width <= (column.right - column.left) * .55) {
           let pos = own[0], edge = top;
           while (desiredTop < edge - 5) {
             const previous = paragraphBeside(view, state.doc, pos, true, x);
@@ -288,9 +248,9 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
             pos = previous.start;
             edge = previous.rect.top;
           }
-          if (pos !== own[0] && (overOwn || text && pos <= text.pos)) return place(pos, anchor, column, edge, true);
+          if (pos !== own[0] && (overOwn || text && pos <= text.pos)) return place(pos, anchor, column, edge);
         }
-        if (!wrapped && desiredTop > picture.top + 5) {
+        if (!wrapped && role === "block" && desiredTop > picture.top + 5) {
           // A standalone picture pushes the following paragraphs down. Compare
           // with their positions once its own line and offset have been removed.
           let pos = own[1], edge = top, previousBottom = rect.bottom;
@@ -304,29 +264,29 @@ export function locateChalkLeeImageDrop(view: EditorView, state: EditorState, id
             edge = bottom;
             previousBottom = following.rect.bottom;
           }
-          if (pos !== own[1] && (overOwn || text && pos > text.pos)) return place(pos, anchor, column, edge, false);
+          if (pos !== own[1] && (overOwn || text && pos > text.pos)) return atLine(pos, () => ({ left: column.left, top: edge, width: column.right - column.left, height: 2 }));
         }
       }
-      if (inColumn && overOwn) return place(own[0], anchor, column, top, wrapped);
+      if (inColumn && overOwn && wrapped) return place(own[0], anchor, column, top);
     }
   }
   while (line) {
     const rect = shownRect(view, line.pos);
     if (rect) {
       const anchor = view.nodeDOM(line.pos) as HTMLElement | null;
-      if (anchor && line.node.type.name === "paragraph" && !chalkLeePictureParagraph(line.node)
+      if (wrapped && anchor && line.node.type.name === "paragraph" && !chalkLeePictureParagraph(line.node)
         && rect.width >= bounds.width / columns * .5 && !anchor.closest("td, th")
         && anchor.getClientRects().length === 1) {
         const column = textColumn(view, line, rect);
         const beside = x < column.left + (column.right - column.left) / 3 || x > column.right - (column.right - column.left) / 3;
         const inText = y > rect.top + 5 && y < rect.bottom - 5;
         if (line.node.textContent.trim() && (inText || beside && y >= rect.top && y <= rect.bottom)) {
-          const result = place(line.pos, anchor, column, rect.top, true);
+          const result = place(line.pos, anchor, column, rect.top);
           if (result) return result;
         } else if (y >= rect.top - 8 && y <= rect.bottom + 8) {
           const before = y < rect.top + rect.height / 2;
           const pos = before ? line.pos : line.pos + line.node.nodeSize;
-          const result = place(pos, anchor, column, before ? rect.top : rect.bottom, false);
+          const result = place(pos, anchor, column, before ? rect.top : rect.bottom);
           if (result) return result;
         }
       }
@@ -354,12 +314,9 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
   const { state, view } = editor;
   const selection = state.selection;
   if (!editor.isEditable || !(selection instanceof NodeSelection)) return false;
-  const singleLine = selection.node.type.name === "imageInline" && chalkLeeImageRole(state.doc, selection.from) === "figure";
-  if (selection.node.type.name !== "image" && !singleLine) return false;
   const node = selection.node, pos = selection.from;
-  if (node.attrs.imagePairId || chalkLeeAutomaticRowOf(state.doc, String(node.attrs.id))) return false;
-  const from = singleLine ? state.doc.resolve(pos).before() : pos;
-  const home = view.nodeDOM(from) as HTMLElement | null;
+  if (node.type.name !== "image" || chalkLeeImageMode(node) !== "wrap" || node.attrs.imagePairId) return false;
+  const home = view.nodeDOM(pos) as HTMLElement | null;
   // A placed picture can be displayed away from the node that owns it.
   const lifted = node.attrs.freeFloat ? view.dom.querySelector<HTMLElement>(`.chalklee-image-lift[data-chalklee-image-slot="${CSS.escape(String(node.attrs.id))}"]`) : null;
   const holder = lifted ?? home;
@@ -370,11 +327,10 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
   const style = getComputedStyle(holder), box = holder.getBoundingClientRect();
   const columnLeft = box.left + (parseFloat(style.paddingLeft) || 0) * scale, columnRight = box.right - (parseFloat(style.paddingRight) || 0) * scale;
   const available = points(columnRight - columnLeft), width = points(picture.width);
-  const wrap = String(node.attrs.layout ?? "").startsWith("wrap-");
   const attrs: Record<string, unknown> = { ...node.attrs };
   const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
   const placed = paper && !(Number(paper.dataset.columnCount) > 1)
-    ? paperPictureDrop(view, paper, { node, pos }, from, picture.left + dx * scale / .75, picture.top + dy * scale / .75,
+    ? paperPictureDrop(view, paper, { node, pos }, pos, picture.left + dx * scale / .75, picture.top + dy * scale / .75,
       { width: picture.width, height: picture.height, grabX: 0, grabY: 0 }, false) : null;
   if (placed) {
     // A step against the margin must not replace the anchor or add an undo event.
@@ -383,17 +339,11 @@ export function chalkLeeNudgeSelectedImage(editor: Editor, dx: number, dy: numbe
     if (tr) dispatchNudge(tr);
     return true;
   }
-  if (singleLine) return false;
-  if (wrap && dx) {
+  if (dx) {
     // Measured from its own side, as the paper does, which leaves the words beside it at least their part of the line.
     const room = Math.max(0, available * .78 - width), toward = node.attrs.layout === "wrap-left" ? dx : -dx;
     const inset = Math.min(room, Math.max(0, Math.min(room, Number(node.attrs.insetPt) || 0) + toward));
     attrs.insetPt = Math.round(inset * 100) / 100 || null;
-  } else if (!wrap && dx) {
-    const room = Math.max(0, available - width), left = Math.min(room, Math.max(0, points(picture.left - columnLeft) + dx));
-    const middle = room / 2, align = Math.abs(left - middle) < .5 ? "center" : left < middle ? "left" : "right";
-    attrs.textAlign = align;
-    attrs.insetPt = align === "center" ? null : Math.round((align === "left" ? left : available - width - left) * 100) / 100 || null;
   }
   if (dy) {
     const region = holder.closest("[data-chalklee-region], [data-chalklee-option], td, th");
@@ -449,12 +399,10 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     Object.assign(ghost.style, { width: `${size.width * scale}px`, height: `${size.height * scale}px` });
     const page = editor.view.dom.closest<HTMLElement>(".chalklee-paper");
     const viewport = paperViewport(editor);
-    const role = chalkLeeImageRole(editor.state.doc, source.pos);
-    const from = role === "figure" ? editor.state.doc.resolve(source.pos).before() : source.pos;
-    // On a long paper the original React node can unmount mid-gesture. Capture on
-    // the persistent editor surface and keep just the original picture for the preview.
-    const scrolling = viewport && Number(page?.dataset.columnCount || 1) === 1 && !source.node.attrs.imagePairId
-      && (role === "block" || role === "figure") && ownerOf(editor.state.doc, from) ? viewport : undefined;
+    const from = source.pos;
+    // Only floating pictures can travel to a different page independently of their text.
+    const scrolling = viewport && Number(page?.dataset.columnCount || 1) === 1 && chalkLeeImageMode(source.node) === "wrap"
+      && ownerOf(editor.state.doc, from) ? viewport : undefined;
     const capture = scrolling ? editor.view.dom : handle;
     const pageColour = page ? getComputedStyle(page).getPropertyValue("--chalklee-page-background").trim() : "";
     if (pageColour) ghost.style.setProperty("--chalklee-page-background", pageColour);
@@ -490,7 +438,6 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     };
     let moveWithinRegion: ChalkLeeImageDropPreview["moveWithinRegion"];
     let movedWithinRegion = false;
-    let neighbours: HTMLElement[] = [];
     const mount = (image: HTMLImageElement) => {
       const next = image.closest<HTMLElement>("[data-chalklee-image]");
       if (!next) return;
@@ -502,12 +449,7 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
     const update = (release = false): ChalkLeeImageDrop | null => {
       if (!release && moveWithinRegion && previewed?.doc === editor.state.doc && flow?.visible) {
         const point = moveWithinRegion(last.x, last.y);
-        // Only a picture under the pointer can offer a shared row. Avoid a
-        // full hit test (which forces pre-paint) on every small move over text.
-        if (point && !neighbours.some(other => {
-          const r = other.getBoundingClientRect();
-          return last.x >= r.left && last.x < r.right && last.y >= r.top && last.y < r.bottom;
-        })) {
+        if (point) {
           flow.move(point, point.top);
           movedWithinRegion = true;
           return null;
@@ -519,17 +461,10 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       frame(preview);
       if (preview?.drop.kind === "place" && picture && figure) {
         const source = findChalkLeeImage(editor.state.doc, id)!;
-        const singleLine = chalkLeeImageRole(editor.state.doc, source.pos) === "figure";
-        flow ??= createImageDropPreview(editor, figure, picture, singleLine);
-        const line = singleLine ? editor.state.doc.resolve(source.pos).parent.attrs : null;
-        const attrs = source.node.attrs;
-        const placed = flow.show(preview.drop, {
-          ...attrs, spaceBeforePt: line?.spaceBeforePt ?? attrs.spaceBeforePt, spaceAfterPt: line?.spaceAfterPt ?? attrs.spaceAfterPt
-        }, preview.hint.box.top, scrolling ? source.pos : undefined);
+        flow ??= createImageDropPreview(editor, figure, picture);
+        const placed = flow.show(preview.drop, source.node.attrs, preview.hint.box.top, scrolling ? source.pos : undefined);
         if (placed) {
           moveWithinRegion = preview.moveWithinRegion;
-          if (moveWithinRegion) neighbours = Array.from(editor.view.dom.querySelectorAll<HTMLElement>("[data-chalklee-image][data-node-id]"))
-            .filter(other => other.dataset.nodeId !== id);
           ghost.style.display = hint.style.display = "none";
           return placed;
         }
@@ -539,9 +474,8 @@ export function useChalkLeeImageDrag(editor: Editor, id: string) {
       moveGhost();
       ghost.style.display = "";
       if (!preview) { hint.style.display = "none"; return null; }
-      const { kind, box, label } = preview.hint;
+      const { kind, box } = preview.hint;
       hint.dataset.kind = kind;
-      hint.textContent = label ?? "";
       Object.assign(hint.style, { display: "block", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
       return preview.drop;
     };

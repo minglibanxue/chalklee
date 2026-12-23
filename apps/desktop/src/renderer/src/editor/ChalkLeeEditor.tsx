@@ -2,7 +2,7 @@ import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "./blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
-import { croppedFigure, figurePosition, newFigure, replaceFigureAsset } from "./figureEditing";
+import { captureFigureInsertion, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "./figureEditing";
 import { insertTableAtCaret } from "./caretInsertions";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { rememberProjectedSolutions } from "./groupSolutions";
@@ -101,7 +101,7 @@ import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeToolbarOverflowSlot, focusChalkLeeOverflowControl, useChalkLeeToolbarOverflow } from "./ChalkLeeToolbarOverflow";
 import { useChalkLeeToolbarPopovers } from "./useChalkLeeToolbarPopovers";
 import { ChalkLeeLineInsertMenu } from "./ChalkLeeLineInsertMenu";
-import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
+import type { ChalkLeeLineInsertTarget } from "./lineInsert";
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding, usePaperQuestionBasket } from "./questionBasket";
 import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
@@ -192,9 +192,9 @@ import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPape
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
 import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
-import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark, blockInsertionLocationLabel } from "./blockInsertion";
+import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination } from "./blockInsertion";
 import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, chalkLeeEmphasisActive, chalkLeeUnderlineActive, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
-import { type ChalkLeeImageData, chalkLeeImageFiles, readChalkLeeImageFile } from "./imageFiles";
+import { type ChalkLeeImageData, chalkLeeImageFiles } from "./imageFiles";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
 /**
@@ -3005,18 +3005,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return assetId;
   }, []);
 
-  const insertImageData = useCallback((image: ChalkLeeImageData, bookmark: ReturnType<typeof captureEditorBlockInsertionBookmark>, lineTarget?: ChalkLeeLineInsertTarget) => {
+  const insertImageData = useCallback((images: ChalkLeeImageData[], bookmark: ReturnType<typeof captureFigureInsertion> | "end", lineTarget?: ChalkLeeLineInsertTarget) => {
     if (!editor) return false;
-    const resolution = resolveEditorBlockInsertionBookmark(editor, bookmark, revisionRef.current);
-    const resolvedLine = lineTarget ? resolveChalkLeeLineInsertTarget(editor.state.doc, lineTarget) : null;
-    if (!resolution.ok || (lineTarget && !resolvedLine)) {
-      setEditorNotice("图片未插入：原光标位置已失效，请重新选择位置后再试");
-      return false;
-    }
-    const assetId = addImageAsset(image);
-    insertContentsAt(editor, resolvedLine?.paragraphFrom ?? resolution.destination.position, [newFigure(assetId, image)], 0, "node", resolvedLine?.paragraphTo);
-    setEditorNotice(resolvedLine ? "已在当前行插入图片，并已选中" : `已在${blockInsertionLocationLabel(resolution.destination)}插入图片，并已选中`);
-    return true;
+    const notice = insertFigures(editor, images, addImageAsset, bookmark, revisionRef.current, { lineTarget });
+    setEditorNotice(notice || "图片未插入，原光标位置已失效，请重新选择位置后再试");
+    return !!notice;
   }, [addImageAsset, editor]);
 
   /** A new picture in an existing figure keeps its size (unless `image.widthPt` says otherwise), layout and caption. */
@@ -3048,13 +3041,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   const insertImage = useCallback(async (lineTarget?: ChalkLeeLineInsertTarget) => {
     if (!editor || insertingImage) return;
-    const bookmark = captureEditorBlockInsertionBookmark(editor, revisionRef.current);
+    const bookmark = captureFigureInsertion(editor, revisionRef.current);
     setInsertMenuOpen(false);
     setInsertingImage(true);
     try {
       const result = await window.chalkLee.chooseChalkLeeImage();
       if (result.canceled) return;
-      insertImageData({ fileName: result.fileName, mediaType: result.mediaType, data: new Uint8Array(result.data) }, bookmark, lineTarget);
+      insertImageData([{ fileName: result.fileName, mediaType: result.mediaType, data: new Uint8Array(result.data) }], bookmark, lineTarget);
       setInsertMenuOpen(false);
     } catch (error) {
       setEditorNotice(`图片插入失败：${errorMessage(error)}`);
@@ -3063,22 +3056,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
   }, [editor, insertImageData, insertingImage]);
 
-  /** Pasted or dropped pictures: a selected figure takes the first one; otherwise they go in at the caret, small inside options. */
-  const insertImageFiles = useCallback(async (files: File[]) => {
-    if (!editor) return;
-    const { selection } = editor.state;
-    const replacing = selection instanceof NodeSelection && ["image", "imageInline"].includes(selection.node.type.name) ? String(selection.node.attrs.id) : null;
-    const inOption = Array.from({ length: selection.$from.depth + 1 }, (_, depth) => selection.$from.node(depth).type.name).includes("option");
-    try {
-      const images = await Promise.all(files.map(file => readChalkLeeImageFile(file, inOption ? 100 : 300)));
-      if (replacing) { replaceImageData(replacing, images[0]); return; }
-      // Each picture goes after the one before it, which is left selected.
-      for (const image of images) if (!insertImageData(image, captureEditorBlockInsertionBookmark(editor, revisionRef.current))) return;
-    } catch (error) {
-      setEditorNotice(`图片插入失败：${errorMessage(error)}`);
-    }
-  }, [addImageAsset, editor, insertImageData, replaceImageData]);
-  imageFilesRef.current = files => { void insertImageFiles(files); };
+  imageFilesRef.current = files => {
+    if (editor) void pasteFigureFiles(editor, files, addImageAsset, revisionRef, setEditorNotice);
+  };
 
   useEffect(() => {
     if (!editor) return;
@@ -4118,13 +4098,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const maxWidthPt = inOption ? 100 : 300;
     const widthPt = Math.round(Math.min(maxWidthPt, Math.max(24, image.widthPt || maxWidthPt)) * 10) / 10;
     const picture = { fileName: image.fileName, mediaType: image.mediaType, data: image.data, widthPt };
-    let inserted: boolean;
-    if (!editorFocusedRef.current) {
-      // Before an empty last line, which stays for typing under the picture.
-      const { doc } = editor.state, last = doc.lastChild, emptyLine = last?.type.name === "paragraph" && last.content.size === 0;
-      inserted = insertContentsAt(editor, emptyLine ? doc.content.size - last.nodeSize : doc.content.size, [newFigure(addImageAsset(picture), picture)], 0);
-      if (inserted) setEditorNotice("已在文档末尾插入图片，并已选中");
-    } else inserted = insertImageData(picture, captureEditorBlockInsertionBookmark(editor, revisionRef.current));
+    const inserted = insertImageData([picture], editorFocusedRef.current ? captureFigureInsertion(editor, revisionRef.current) : "end");
     const placed = editor.state.selection;
     if (!inserted || !(placed instanceof NodeSelection)) return inserted;
     const id = lastCaptureRef.current = String(placed.node.attrs.id ?? "") || null;

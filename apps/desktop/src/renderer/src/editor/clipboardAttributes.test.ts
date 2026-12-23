@@ -68,6 +68,13 @@ describe("questions on the clipboard", () => {
     editor.state.doc.descendants(node => { if (node.type.name === "question" || node.type.name === "questionGroup") found.push(node); });
     return found;
   };
+  const pastePicture = ({ editor, clipboardParser, handlePaste }: Paper, html: string, at?: number) => {
+    if (at != null) editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at)));
+    const wrap = document.createElement("div");
+    wrap.innerHTML = html;
+    const slice = clipboardParser.parseSlice(wrap as unknown as HTMLElement, { preserveWhitespace: true, context: editor.state.selection.$from });
+    expect(handlePaste.call(undefined as never, editor as unknown as EditorView, undefined as never, slice)).toBe(true);
+  };
   const numbers = (paper: Paper) => questions(paper).map(node => `${node.firstChild!.textContent}:${node.attrs.number.label ?? node.attrs.number.mode}`);
 
   const all = { score: 3, difficulty: "easy", typeName: "选择题", tags: ["轴对称"], citation: "2026 期中", note: "讲评", answerSpace: "none", category: 2 };
@@ -180,6 +187,73 @@ describe("questions on the clipboard", () => {
     const before = line();
     paste(page, write(page, "q", true));
     expect(line()).toEqual(before);
+  });
+
+  it("pastes a standalone picture inline before its source and duplicates it at the next caret", () => {
+    const page = paper({ type: "paragraph", attrs: { id: "line" }, content: [
+      { type: "imageInline", attrs: { id: "a", assetId: "A" } }
+    ] }, { type: "image", attrs: { id: "b", assetId: "B", widthPt: 70, layout: "block" } });
+    const html = write(page, "b", false);
+    pastePicture(page, html, place(page, "a") + 1);
+    const { editor } = page;
+    const line = () => editor.state.doc.firstChild!.children;
+    expect(line().map(node => node.attrs.assetId)).toEqual(["A", "B"]);
+    expect(line()[1].type.name).toBe("imageInline");
+    expect(line()[1].attrs.widthPt).toBe(70);
+    expect(editor.state.doc.child(1).attrs.id).toBe("b");
+    pastePicture(page, html);
+    expect(line().map(node => node.attrs.assetId)).toEqual(["A", "B", "B"]);
+    expect(new Set([...line().map(node => node.attrs.id), "b"]).size).toBe(4);
+    expect(undo(editor.state, editor.dispatch)).toBe(true);
+    expect(line().map(node => node.attrs.assetId)).toEqual(["A", "B"]);
+  });
+
+  it("duplicates a copied selection, but pasting over a different picture keeps that picture's size and caption", () => {
+    const page = paper({ type: "paragraph", content: [
+      { type: "imageInline", attrs: { id: "a", assetId: "A" } },
+      { type: "imageInline", attrs: { id: "b", assetId: "B", widthPt: 84, caption: "图二" } }
+    ] });
+    const html = write(page, "a", false);
+    pastePicture(page, html);
+    const { editor } = page;
+    expect(editor.state.doc.firstChild!.children.map(node => node.attrs.assetId)).toEqual(["A", "A", "B"]);
+    // The two pictures now share an asset, but only the source itself is duplicated.
+    for (let i = 0; i < 2; i++) {
+      editor.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, place(page, "b"))));
+      pastePicture(page, html);
+      expect(editor.state.doc.firstChild!.childCount).toBe(3);
+      expect(editor.state.doc.firstChild!.lastChild!.attrs).toMatchObject({ id: "b", assetId: "A", widthPt: 84, caption: "图二" });
+    }
+  });
+
+  const illustrated = () => ({ type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [
+    { type: "image", attrs: { id: "figure", assetId: "A", freeFloat: true, layout: "wrap-right",
+      pictureAnchor: { blockId: "sentence", textOffset: 2, side: "right", insetPt: 0, offsetPt: 0 } } },
+    { ...text("原来的题干"), attrs: { id: "sentence" } }
+  ] }] });
+
+  it("moves a cut wrap to a character in another question without splitting its text", () => {
+    const page = paper(illustrated(), { type: "question", attrs: { id: "other" }, content: [
+      { type: "questionStem", content: [{ ...text("新的题干"), attrs: { id: "target" } }] }
+    ] });
+    const html = write(page, "figure", true);
+    pastePicture(page, html, place(page, "target") + 3);
+    const [source, target] = questions(page);
+    expect(source.firstChild!.childCount).toBe(1);
+    expect(target.firstChild!.childCount).toBe(2);
+    expect(target.firstChild!.lastChild!.textContent).toBe("新的题干");
+    expect(target.firstChild!.firstChild!.attrs).toMatchObject({
+      id: "figure", assetId: "A", layout: "wrap-right", pictureAnchor: { blockId: "target", textOffset: 2 }
+    });
+  });
+
+  it("keeps the original and copied question anchored to their own paragraphs", () => {
+    const page = paper(illustrated());
+    paste(page, write(page, "q", false));
+    const [original, copy] = questions(page).map(q => q.firstChild!);
+    expect(original.firstChild!.attrs.pictureAnchor.blockId).toBe("sentence");
+    expect(copy.lastChild!.attrs.id).not.toBe("sentence");
+    expect(copy.firstChild!.attrs.pictureAnchor.blockId).toBe(copy.lastChild!.attrs.id);
   });
 
   it("leaves a style the paper pasted into does not have to that paper's default", () => {

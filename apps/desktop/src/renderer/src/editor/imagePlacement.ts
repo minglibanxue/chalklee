@@ -21,7 +21,7 @@ export type ImagePlacement = {
   besideQuestionId?: string;
 };
 
-type Dimensions = { id?: unknown; widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; layout?: string | null };
+type Dimensions = { id?: unknown; widthPt?: number; heightPt?: number; spaceBeforePt?: number; spaceAfterPt?: number; insetPt?: number; offsetYPt?: number; freeFloat?: boolean | null; pictureAnchor?: ChalkLeePictureAnchor | null; layout?: string | null };
 
 /** How far down a picture stands, kept within one page. */
 const imageDrop = (attrs: Dimensions) => `min(${attrs.offsetYPt}pt, max(0pt, var(--chalklee-page-content-height, 10000pt) - ${(attrs.heightPt || 0) + 12}pt))`;
@@ -62,7 +62,8 @@ export function imageBoxStyle(attrs: Dimensions, layout: ChalkLeeImageLayout, al
     marginRight: right ? gap : wrap ? "12pt" : "auto",
     marginTop: wrap ? top : attrs.offsetYPt ? `calc(${top} + ${attrs.spaceBeforePt || 0}pt)`
       : attrs.spaceBeforePt == null ? undefined : `${attrs.spaceBeforePt}pt`,
-    marginBottom: wrap ? "6pt" : attrs.spaceAfterPt == null ? undefined : `${attrs.spaceAfterPt}pt`,
+    // Match the anchored slot while a pasted picture is still in its source block.
+    marginBottom: free && attrs.pictureAnchor ? "0pt" : wrap ? "6pt" : attrs.spaceAfterPt == null ? undefined : `${attrs.spaceAfterPt}pt`,
     // Only the part beside the picture excludes text. Full lines fit above it.
     shapeOutside: wrap && attrs.offsetYPt && !free ? `inset(${top} 0 0 0) margin-box` : undefined
   };

@@ -20,6 +20,8 @@ const CHALKLEE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "i
 /** Picture files carried by a paste or drop; ignored when text comes along, as when copying from Word. */
 export function chalkLeeImageFiles(transfer: DataTransfer | null | undefined): File[] {
   if (!transfer || transfer.getData("text/plain").trim()) return [];
+  // Some clipboards also supply a bitmap preview of the formatted selection.
+  if (transfer.files.length && transfer.getData("text/html").includes("data-chalklee-image")) return [];
   return Array.from(transfer.files).filter(file => CHALKLEE_IMAGE_TYPES.has(file.type));
 }
 

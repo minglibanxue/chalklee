@@ -2,18 +2,24 @@ import { blockContentKinds, PAIRED, PICTURE } from "./blockContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeCssPlacesPictures } from "@chalklee/format";
 import { closeHistory } from "@tiptap/pm/history";
-import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Attrs, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { dropPoint } from "@tiptap/pm/transform";
+import { pictureBeforeAnswer } from "./answerBrackets";
 import type { ImagePlacement } from "./imagePlacement";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { chalkLeeLiftedPictures } from "./imageFlow";
+import { ownerOf } from "./imageTargets";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const resetPosition = { insetPt: null, offsetYPt: null, freeFloat: null, besideQuestionId: null, pictureAnchor: null, studentAnchor: null };
 
 export type ChalkLeeImageLayout = "auto" | "block" | "inline" | "wrap-left" | "wrap-right";
 export const isChalkLeeImage = (node: PMNode | null | undefined): node is PMNode => Boolean(node && ["image", "imageInline"].includes(node.type.name));
+/** A picture on a line of its own still follows the text. Older documents
+ * can store that line as a block instead of a one-picture paragraph. */
+export const chalkLeeImageMode = (node: PMNode) =>
+  !node.isInline && (node.attrs.layout === "wrap-left" || node.attrs.layout === "wrap-right") ? "wrap" : "inline";
 // Pointer moves repeatedly resolve the same picture against the same immutable
 // document. A transaction or undo automatically selects the right positions.
 const lastImage = new WeakMap<PMNode, { node: PMNode; pos: number }>();
@@ -33,38 +39,99 @@ function selectImage(tr: Transaction, id: string, knownPosition?: number) {
   return image ? tr.setSelection(NodeSelection.create(tr.doc, image.pos)).scrollIntoView() : tr;
 }
 
-/** Convert at the existing anchor. Splitting preserves paragraph formatting and all image metadata. */
+function splitAroundImage(tr: Transaction, pos: number, block: PMNode) {
+  const $pos = tr.doc.resolve(pos), paragraph = $pos.parent;
+  const left = paragraph.content.cut(0, $pos.parentOffset);
+  const right = paragraph.content.cut($pos.parentOffset + $pos.nodeAfter!.nodeSize);
+  const blocks = [];
+  if (left.size) blocks.push(paragraph.copy(left));
+  blocks.push(block);
+  if (right.size) blocks.push(paragraph.type.create({ ...paragraph.attrs, id: left.size ? newNodeId() : paragraph.attrs.id }, right, paragraph.marks));
+  const parent = $pos.node($pos.depth - 1), index = $pos.index($pos.depth - 1);
+  if (!parent.canReplace(index, index + 1, Fragment.from(blocks))) return false;
+  tr.replaceWith($pos.before(), $pos.after(), blocks);
+  return true;
+}
+
+/** A single picture copied from an older standalone block can also join a line of text. */
+export function embeddedPicture(node: PMNode) {
+  return node.type.schema.nodes.imageInline.create({
+    ...node.attrs, ...resetPosition, imagePairId: null, layout: "block"
+  }, null, node.marks);
+}
+
+/** A separate line is a paragraph containing one inline picture. */
+export function chalkLeeImageOnOwnLine(state: EditorState, id: string) {
+  const found = findChalkLeeImage(state.doc, id);
+  if (!found || !state.schema.nodes.imageInline || chalkLeeImageRole(state.doc, found.pos) === "figure") return null;
+  const { node, pos } = found;
+  const image = embeddedPicture(node);
+  const line = state.schema.nodes.paragraph.create({ id: newNodeId(), textAlign: "center",
+    spaceBeforePt: node.attrs.spaceBeforePt, spaceAfterPt: node.attrs.spaceAfterPt }, image);
+  const tr = closeHistory(state.tr);
+  if (node.isInline) {
+    if (!splitAroundImage(tr, pos, line)) return null;
+  } else {
+    const $pos = state.doc.resolve(pos);
+    if (!$pos.parent.canReplaceWith($pos.index(), $pos.index() + 1, line.type)) return null;
+    tr.replaceWith(pos, pos + node.nodeSize, line);
+  }
+  return selectImage(tr, id);
+}
+
+/** Keep a floating picture beside the chosen character without splitting its sentence.
+ * A picture cut from another region must not keep pointing back to the old paper. */
+export function wrappedPictureAt($at: ResolvedPos, attrs: Attrs) {
+  if (!$at.parent.isTextblock) return null;
+  const type = $at.doc.type.schema.nodes.image, index = $at.index($at.depth - 1);
+  if (!$at.node($at.depth - 1).canReplaceWith(index, index, type)) return null;
+  const blockId = $at.parent.attrs.id;
+  const placement = blockId && ownerOf($at.doc, $at.before()) && !chalkLeePictureParagraph($at.parent) ? {
+    freeFloat: true,
+    pictureAnchor: { blockId, textOffset: $at.parentOffset, side: attrs.layout === "wrap-left" ? "left" : "right", insetPt: 0, offsetPt: 0 }
+  } : {};
+  return type.create({ ...attrs, ...resetPosition, imagePairId: null, ...placement });
+}
+
+/** Convert at the existing anchor, within the picture's own region. */
 export function chalkLeeImageLayoutTransaction(state: EditorState, id: string, layout: ChalkLeeImageLayout) {
   const found = findChalkLeeImage(state.doc, id);
   if (!found || (layout === "inline" && !state.schema.nodes.imageInline)) return null;
   const { node, pos } = found;
-  if (layout === "inline" && chalkLeeImageRole(state.doc, pos) === "figure") return embedFigureTransaction(state, id);
+  if (layout === "inline" && node.isInline) return null;
   const attrs = { ...node.attrs, ...resetPosition, imagePairId: null, layout: layout === "auto" ? null : layout === "inline" ? "block" : layout };
   const tr = closeHistory(state.tr);
   const $pos = state.doc.resolve(pos);
   if (layout === "inline" && node.type.name === "image") {
     const image = state.schema.nodes.imageInline.create(attrs);
     const before = $pos.nodeBefore, after = state.doc.resolve(pos + node.nodeSize).nodeAfter;
-    if (before?.isTextblock && before.canReplaceWith(before.childCount, before.childCount, image.type)) {
-      tr.delete(pos, pos + node.nodeSize).insert(pos - 1, image);
-    } else if (after?.isTextblock && after.canReplaceWith(0, 0, image.type)) {
-      tr.delete(pos, pos + node.nodeSize).insert(pos + 1, image);
+    // A visual anchor may be in another question. Only restore a character
+    // position when the referenced paragraph shares this picture's parent.
+    const anchor = node.attrs.pictureAnchor;
+    let target: number | undefined;
+    if (anchor?.blockId && anchor.textOffset != null) $pos.parent.forEach((child, offset) => {
+      if (child.attrs.id === anchor.blockId && child.isTextblock && child.canReplaceWith(0, 0, image.type)) {
+        target = $pos.start() + offset + 1 + Math.min(child.content.size, Math.max(0, anchor.textOffset));
+      }
+    });
+    const beside = after?.isTextblock && after.canReplaceWith(0, 0, image.type) ? pos + node.nodeSize + 1 : undefined;
+    const preceding = before?.isTextblock && before.canReplaceWith(before.childCount, before.childCount, image.type) ? pos - 1 : undefined;
+    target ??= chalkLeeImageMode(node) === "wrap" ? beside ?? preceding : preceding ?? beside;
+    if (target != null) {
+      tr.delete(pos, pos + node.nodeSize);
+      tr.insert(tr.mapping.map(pictureBeforeAnswer(state, target) ?? target), image);
     } else {
-      tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` }, image));
+      tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.paragraph.create({ id: newNodeId(), textAlign: node.attrs.textAlign }, image));
     }
+  } else if (layout.startsWith("wrap-") && node.isInline && $pos.parent.childCount > 1) {
+    // Lift only the image. Splitting the sentence here would leave a hard
+    // paragraph break in the middle of the text beside the picture.
+    const wrapped = wrappedPictureAt($pos, attrs);
+    if (!wrapped) return null;
+    tr.delete(pos, pos + node.nodeSize).insert($pos.before(), wrapped);
+    return selectImage(tr, id, $pos.before());
   } else if (layout !== "inline" && node.isInline) {
-    const paragraph = $pos.parent;
-    const left = paragraph.content.cut(0, $pos.parentOffset);
-    const right = paragraph.content.cut($pos.parentOffset + node.nodeSize);
-    const blocks: PMNode[] = [];
-    if (left.size) blocks.push(paragraph.copy(left));
-    blocks.push(state.schema.nodes.image.create(attrs));
-    if (right.size) blocks.push(paragraph.type.create({ ...paragraph.attrs, id: left.size ? `node_${crypto.randomUUID()}` : paragraph.attrs.id }, right, paragraph.marks));
-    const start = $pos.before();
-    const parent = $pos.node($pos.depth - 1);
-    const index = $pos.index($pos.depth - 1);
-    if (!parent.canReplace(index, index + 1, Fragment.from(blocks))) return null;
-    tr.replaceWith(start, $pos.after(), blocks);
+    if (!splitAroundImage(tr, pos, state.schema.nodes.image.create(attrs))) return null;
   } else {
     if (node.attrs.layout === attrs.layout && !node.attrs.imagePairId && !node.attrs.pictureAnchor) return null;
     tr.setNodeMarkup(pos, undefined, attrs, node.marks);
@@ -84,6 +151,7 @@ export function chalkLeeImageLayoutTransaction(state: EditorState, id: string, l
 export function chalkLeeMoveImageTransaction(state: EditorState, id: string, destination: number) {
   const found = findChalkLeeImage(state.doc, id);
   if (!found || destination < 0 || destination > state.doc.content.size) return null;
+  if (found.node.isInline) destination = pictureBeforeAnswer(state, destination) ?? destination;
   if (destination >= found.pos && destination <= found.pos + found.node.nodeSize) return null;
   const image = found.node.type.create({ ...found.node.attrs, imagePairId: null }, null, found.node.marks);
   const tr = closeHistory(state.tr).delete(found.pos, found.pos + found.node.nodeSize);
@@ -398,7 +466,7 @@ function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
 }
 
 /** One undoable move. `place` keeps a position relative to a block in the flow.
- * `line` puts the picture on its own line at a block boundary; `wrap`
+ * `line` moves to a block boundary without changing the layout; `wrap`
  * floats it beside the text block that starts at `pos`; `inline` places it in text or a
  * picture row. Positions refer to `state.doc`. A figure line moves with its paragraph. */
 export function chalkLeeDropImageTransaction(state: EditorState, id: string, drop: ChalkLeeImageDrop, nudge = false) {
@@ -411,8 +479,9 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   const role = chalkLeeImageRole(state.doc, pos);
   const $pos = state.doc.resolve(pos);
   const attrs = { ...node.attrs, ...resetPosition, imagePairId: null };
-  const from = role === "figure" ? $pos.before() : pos;
-  const removed = role === "figure" ? $pos.parent : node;
+  const wholeLine = role === "figure" && (drop.kind !== "inline" || $pos.parent.childCount === 1);
+  const from = wholeLine ? $pos.before() : pos;
+  const removed = wholeLine ? $pos.parent : node;
   let insert: PMNode;
   if (drop.kind === "place") {
     const { layout, textAlign, insetPt, offsetYPt, free, besideQuestionId, anchor, student } = drop.placement;
@@ -430,7 +499,7 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   } else if (drop.kind === "line") {
     insert = role === "figure" ? removed
       : node.isInline ? schema.nodes.paragraph.create(role === "row" ? { ...$pos.parent.attrs, id: newNodeId() } : { id: newNodeId() }, node.type.create(attrs, null, node.marks))
-      : node.type.create(String(node.attrs.layout ?? "").startsWith("wrap-") ? { ...attrs, layout: "block" } : attrs, null, node.marks);
+      : node.type.create(attrs, null, node.marks);
   } else if (drop.kind === "wrap") {
     insert = schema.nodes.image.create({ ...attrs, layout: `wrap-${drop.side}` });
   } else {
@@ -439,7 +508,7 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
   const tr = nudge ? state.tr : closeHistory(state.tr);
   const select = (pos: number) => drop.kind === "place" && drop.placement.anchor
     ? tr.setSelection(NodeSelection.create(tr.doc, pos))
-    : selectImage(tr, id, drop.kind === "place" ? pos : undefined);
+    : selectImage(tr, id, drop.kind === "place" || drop.kind === "inline" ? pos : undefined);
   // Repositioning the only picture in a required region must not leave a filler paragraph.
   if (drop.kind !== "inline" && (drop.pos === from || drop.pos === from + removed.nodeSize)) {
     const at = state.doc.resolve(from);
@@ -448,7 +517,8 @@ export function chalkLeeDropImageTransaction(state: EditorState, id: string, dro
     return select(from);
   }
   removeFromFlow(tr, from, removed);
-  const target = tr.mapping.map(drop.pos);
+  const beforeAnswer = drop.kind === "inline" ? pictureBeforeAnswer(state, drop.pos) : null;
+  const target = tr.mapping.map(beforeAnswer ?? drop.pos);
   const $target = tr.doc.resolve(target);
   if ($target.parent.inlineContent !== (drop.kind === "inline")) return null;
   if (!$target.parent.canReplaceWith($target.index(), $target.index(), insert.type)) return null;
@@ -478,20 +548,6 @@ function besideBlockImageTransaction(state: EditorState, id: string, otherId: st
   if (!$target.parent.canReplace($target.index(), $target.index() + 1, Fragment.from(line))) return null;
   tr.replaceWith(target.pos, target.pos + target.node.nodeSize, line);
   return selectImage(tr, id);
-}
-
-/** Embedding a figure line places the picture at the end of the text before it,
- * otherwise at the start of the text after it. */
-function embedFigureTransaction(state: EditorState, id: string) {
-  const found = findChalkLeeImage(state.doc, id)!;
-  const $pos = state.doc.resolve(found.pos);
-  const start = $pos.before(), end = $pos.after();
-  const before = $pos.node($pos.depth - 1).maybeChild($pos.index($pos.depth - 1) - 1);
-  const after = $pos.node($pos.depth - 1).maybeChild($pos.index($pos.depth - 1) + 1);
-  const text = (block: PMNode | null) => Boolean(block?.isTextblock && block.textContent.trim() && !chalkLeePictureParagraph(block));
-  if (text(before)) return chalkLeeDropImageTransaction(state, id, { kind: "inline", pos: start - 1 });
-  if (text(after)) return chalkLeeDropImageTransaction(state, id, { kind: "inline", pos: end + 1 });
-  return null;
 }
 
 /** Arrow keys on the move handle: up and down move a picture line past its neighbour;

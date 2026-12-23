@@ -73,7 +73,7 @@ describe("image pointer dragging", () => {
     try {
       const editor = { get state() { return view.state; }, view } as Editor;
       const source = view.nodeDOM(0) as HTMLElement;
-      const preview = createImageDropPreview(editor, source, source.querySelector("img")!, false);
+      const preview = createImageDropPreview(editor, source, source.querySelector("img")!);
       preview.show({ kind: "place", pos: 0, placement: {
         layout: "wrap-left", textAlign: "left", free: true, insetPt: 0, offsetYPt: 0,
         anchor: { side: "left", insetPt: 0, offsetPt: 0 }
@@ -98,7 +98,7 @@ describe("image pointer dragging", () => {
       const image = document.createElement("img");
       source.append(image);
       document.body.append(source);
-      const preview = createImageDropPreview(editor, source, image, false);
+      const preview = createImageDropPreview(editor, source, image);
       preview.show({ kind: "place", pos: 0, placement: {
         layout: "wrap-left", textAlign: "left", free: true, insetPt: 0, offsetYPt: 0,
         anchor: { side: "left", insetPt: 0, offsetPt: 0 }

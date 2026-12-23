@@ -186,8 +186,7 @@
 .chalklee-image-preview > figure { outline: .5px dashed rgb(var(--cm-theme-accent-rgb) / .8); outline-offset: 2px; opacity: .85; }
 .chalklee-image-outside,
 .chalklee-image-node.is-drag-previewing,
-.node-image:has(> .is-drag-previewing),
-p:has(.is-drag-single-line) { display: none !important; }
+.node-image:has(> .is-drag-previewing) { display: none !important; }
 /* While a picture is carried, its controls step aside so every drop place stays visible. */
 .chalklee-image-node.is-drag-source img { opacity: .35; cursor: grabbing; }
 .chalklee-image-node.is-drag-source .chalklee-image-tools button[aria-label="拖动图片"] { cursor: grabbing; }
