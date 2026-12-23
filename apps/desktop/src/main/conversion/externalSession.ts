@@ -695,7 +695,8 @@ export class ExternalImportService {
       const found = readings.get(unit.page!);
       if (!found) continue;
       try {
-        const transcript = ocrPageTranscript(unit.sourceRegion ? inRegion(found, unit.sourceRegion) : found, { firstPage: unit.page === 1, figureNames: true });
+        const onUnit = unit.sourceRegion ? inRegion(found, unit.sourceRegion) : found;
+        const transcript = ocrPageTranscript(await this.scanFigures(unit, onUnit, signal), { firstPage: unit.page === 1, figureNames: true });
         const read = { ...transcript, markdown: delimitBareFormulas(transcript.markdown) };
         units.set(unit.id, pdfTranscriptReferences(unit, read)); transcripts.set(unit.id, read);
         done.add(unit.page!);
@@ -705,6 +706,17 @@ export class ExternalImportService {
     for (const page of readBy.keys()) if (!done.has(page)) readBy.delete(page);
     return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, readBy, transcripts,
       ...(service ? { service } : {}), ...(error ? { error } : {}), ...(switched ? { switched } : {}) };
+  }
+  /** A scanned page's pictures placed by its print, so the agent has fewer of them to look at and to cut again; as they were read where that fails. */
+  private async scanFigures(unit: ImportUnit, reading: OcrReference, signal: AbortSignal): Promise<OcrReference> {
+    const page = unit.scanned ? unit.images.find(image => image.id === unit.id) : undefined;
+    if (!page || !reading.layouts.some(layout => ["image", "chart", "table"].includes(layout.type))) return reading;
+    try { return await runConversionWork("scanFigures", [reading, page.dataUrl], signal); }
+    catch (problem) {
+      signal.throwIfAborted();
+      console.warn("[conversion:external-figures]", unit.label, problem instanceof Error ? problem.message : problem);
+      return reading;
+    }
   }
   /**
    * Cuts the pictures a delivered folder names by their place in the original, as ChalkLee's own conversion cuts one: the

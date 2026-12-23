@@ -8,6 +8,7 @@ import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { readImportHistory, saveImportDocument } from "./documentImport";
 import { makeDocument } from "./replyBlocks";
+import { conversionStorageDirectory } from "./cacheStorage";
 import { preserveImportPage } from "./draft";
 import { builtInProgress } from "../../shared/conversion/tasks";
 import { scanWorkspace } from "../workspace/files";
@@ -399,6 +400,32 @@ describe("external-agent conversion sessions", () => {
     const late: any = await service.openDocument(input.sourcePath);
     expect(late.start).toBeUndefined();
     expect(late.startNote).toContain("没来得及识别");
+  });
+
+  it("makes whole the drawings OCR's boxes cut through on a scan before its starting document is written", async () => {
+    // Two lines of words and a drawing under them, its box without the drawing's top.
+    const pixels = new Uint8Array(4000000).fill(255);
+    const print = (x: number, y: number, width: number, height: number) => { for (let row = y; row < y + height; row++) for (let column = x; column < x + width; column++) {
+      if (row < y + 3 || row >= y + height - 3 || column < x + 3 || column >= x + width - 3) pixels.fill(0, (row * 1000 + column) * 4, (row * 1000 + column) * 4 + 3);
+    } };
+    for (let at = 0; at < 25; at++) for (const y of [100, 130]) print(64 + at * 16, y, 12, 14);
+    print(200, 200, 300, 200);
+    const drawnPage = vi.spyOn(image, "toBitmap").mockImplementation(() => pixels);
+    try {
+      const reading = { unitId: "page_1", provider: "test", status: "unverified-reference", coordinateSystem: "whole-page-0..1000-[x,y,width,height]", tables: [], imageCandidates: [], layouts: [
+        { id: "l1", type: "text", box: [60, 98, 420, 48], text: "1．如图，把长方形纸片沿虚线折叠，使两条边互相重合，求折痕的长" }, { id: "l2", type: "image", box: [195, 260, 310, 145] }] };
+      input.units[0] = { ...input.units[0], text: "", scanned: true };
+      await service.close();
+      service = new ExternalImportService(options({ ocr: async () => ({ provider: "paddleocr-vl" }), recognizer: { recognize: async () => reading },
+        render: async (_pdf: Uint8Array, pages: number[]) => ({ count: 1, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }) }));
+      const opened: any = await service.openDocument(input.sourcePath);
+      expect(opened.start).toMatchObject({ ocrPages: [1], plan: expect.any(String) });
+      // The plan is organized from the same places.
+      const [[, transcript]] = JSON.parse(await readFile(path.join(await conversionStorageDirectory(root, "external-imports", opened.sessionId), "scans.json"), "utf8"));
+      const [x, y, width, height] = transcript.figures[0].crop;
+      expect(y).toBeLessThanOrEqual(200); expect(y).toBeGreaterThan(146);
+      expect(x).toBeLessThanOrEqual(200); expect(x + width).toBeGreaterThanOrEqual(500); expect(y + height).toBeGreaterThanOrEqual(400);
+    } finally { drawnPage.mockRestore(); }
   });
 
   it.each(["doc", "DOCX", "md", "markdown"])("opens %s originals, preserves the source without overwriting collisions, and links only usable results", async extension => {

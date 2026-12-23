@@ -9,6 +9,7 @@ import { compileUnfinishedReferenceDraft } from "./referenceDraft";
 import { organizeRemainingReferences } from "./referenceFallback";
 import { organizeByRules, previewRuleConversion, type RecognizedPages } from "./ruleReading";
 import { rulesReading } from "./rulesReading";
+import { placeScanFigures } from "./scanFigures";
 import { pdfTableGrids } from "./tableGrid";
 import type { ImportBox } from "./transcript";
 import { importVisionImage } from "./visionImage";
@@ -34,6 +35,7 @@ export const conversionWork = {
   /** Places on a page as pictures of their own. */
   cropImages: (dataUrl: string, boxes: ImportBox[]) => boxes.map(box => cropImportImage(dataUrl, box)),
   tableGrids: pdfTableGrids,
+  scanFigures: placeScanFigures,
   visionImages: (dataUrls: string[]) => dataUrls.map(importVisionImage),
   compactPictures: (assets: Parameters<typeof compactConvertedPictures>[0]) => compactConvertedPictures(assets),
   paperByRules,
