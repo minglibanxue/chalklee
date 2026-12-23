@@ -25,15 +25,24 @@ interface Candidate {
   inlineOptions?: boolean;
   /** Pictures on lines of their own after its options, the question's own unless another option follows. */
   pictures?: Entry[];
+  /** What is printed after its last option and is none of it, as the passage of the next questions, unless another option follows. */
+  after?: Entry[];
   /** Where separately solved parts start within the original reading order. */
   partStarts?: Map<string, string>;
 }
 
 /** A line that is only pictures: as read from the original, or kept as its address where a web picture did not download. */
 const PICTURE_LINE = /^(?:\s*(?:\[图片 [^\]]+\]|\[图片：[^\]]*\]\s*\(\S+\)))+\s*$/;
+/** The answer brackets of a choice question on a line of their own, printed after its options. */
+const BRACKETS_LINE = /^\s*[（(]\s*[)）]\s*$/;
 /** A picture's name under it: "图2", "第5题图"; under pictures side by side, a row of them: "图1　图2". */
 const ONE_CAPTION = `(?:[（(]?图\\s*\\d{1,2}[）)]?|${QUESTION_CAPTION.source.slice(1, -1)})`;
 const FIGURE_CAPTION = new RegExp(`^${ONE_CAPTION}(?:\\s*${ONE_CAPTION})*$`);
+
+/** An option's letter with nothing after it. */
+const BARE_OPTION = /^\s*[A-H]\s*[.．、]\s*$/;
+/** A caption naming its question, with the figure's own number after it at times: "第7题图", "第17题图4". */
+const OWN_CAPTION = /^[（(]?第\s*\d{1,3}\s*题图\s*\d{0,2}[)）]?$/;
 
 /** An answer label alone on its line carries nothing of its own; the label prefix is left for the compiler otherwise. */
 const solutionRef = (entry: Entry) => {
@@ -64,6 +73,23 @@ function titleInQuestion(entries: Entry[], at: number, placed: Set<string>): boo
   }
   return false;
 }
+
+/** A part ("(2)") or a point ("②若只有一只弹簧秤…") printed after the options: still the question's. */
+const CARRIES_ON = new RegExp(`${PART_LINE.source}|^\\s*[①-⑳]`);
+/** Whether a line only carries on the one before it, cut in two as it was read: "A. 90≤x≤100," then "B 组的…". */
+const runsOn = (before: string, after: string) => /[，,、；;：:（(]\s*$/.test(before) || /^\s*[a-z，,、；;：:。）)]/.test(after);
+/**
+ * A number the paper prints without its point, "80，It is said…", "95 。The school…": the next after the question
+ * before it, with the one after that printed further on, so "3，4 班" in the middle of a question is not taken for one.
+ */
+function oddNumber(entries: readonly Entry[], at: number, before: string | undefined) {
+  const match = entries[at].text.match(/^\s*(\d{1,3})\s*[,，。]\s*(?=\D)/);
+  if (!match || !before || Number(match[1]) !== Number(before) + 1) return undefined;
+  const next = new RegExp(`^\\s*${Number(match[1]) + 1}\\s*[.．、,，。]\\s*(?=\\D)`);
+  return entries.slice(at + 1, at + 16).some(entry => next.test(entry.text)) ? { number: match[1], prefix: match[0].trim() } : undefined;
+}
+/** How many options the last question with a set of its own had, before the one being read: one with fewer may have lost one. */
+const optionsBefore = (found: readonly Candidate[]) => found.slice(0, -1).findLast(candidate => candidate.options.length >= 2)?.options.length ?? 0;
 
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules,
   solutionOwners = new Map<string, string>(), exerciseParts = new Map<string, { prompt: string; label?: string }>(),
@@ -124,11 +150,13 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
     listNext = listed ? String(Number(printed) + 1) : undefined;
     if ((listed || spoken) && !promptRefs.has(entry.ref)) printed = undefined;
+    const odd = !printed && entry.role === "body" ? oddNumber(entries, at, found.at(-1)?.number) : undefined;
+    printed ??= odd?.number;
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.
       const custom = compiled && matchQuestionPrefix(entry.text, compiled)?.label;
-      const prefix = custom ? (/^\d+$/.test(printed) ? custom : undefined) : importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
+      const prefix = odd?.prefix ?? (custom ? (/^\d+$/.test(printed) ? custom : undefined) : importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim());
       // "41. A. fantasy": a cloze question prints its number on the first option and has no stem of its own.
       const first = importNumberedFirstOption(entry.text)?.replace(/\s/g, "");
       open = { number: printed, at, entries: [entry], stem: first ? [] : [{ ref: entry.ref, ...(prefix ? { stripPrefix: prefix } : {}) }], options: first ? [{ label: "A", content: [{ ref: entry.ref, stripPrefix: first }] }] : [], answer: [], analysis: [] };
@@ -156,6 +184,19 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       if (open) found.push(open);
       return;
     }
+    // Past its options, words are the paper's own until the next question. A letter carrying the options on, or a solution,
+    // says they were the question's, and its parts cannot be told apart; letters from A again are another question's.
+    if (open.after && !open.unclear) {
+      const option = entry.role === "body" ? entry.text.match(/^\s*([A-H])\s*[.．、]\s*/) : null, [head] = open.after;
+      if (option?.[1] === "A") {
+        open = open.after.length > 1 || !opensUnclaimedQuestion(head.text) ? undefined
+          : { number: "", at: at - 1, entries: [head, entry], stem: [{ ref: head.ref }], options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };
+        if (open) found.push(open);
+        return;
+      }
+      if (entry.role === "body" && option?.[1] !== String.fromCharCode(65 + open.options.length)) { open.after.push(entry); return; }
+      open.unclear = true;
+    }
     open.entries.push(entry);
     if (entry.role === "answer") open.answer.push(solutionRef(entry));
     else if (entry.role === "analysis") open.analysis.push(solutionRef(entry));
@@ -164,9 +205,12 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       // Its point can be lost in recognition ("D  [图片]"): the letter that comes next, after two options, still opens one.
       const option = entry.text.match(/^\s*([A-H])\s*[.．、]\s*/)
         ?? (open.options.length >= 2 && open.options.length < 8 ? entry.text.match(new RegExp(`^\\s*(${String.fromCharCode(65 + open.options.length)})[^\\S\\r\\n]+(?=\\S)`)) : null);
+      // "A." alone on its line, its picture on the next: that is the option.
+      const last = open.options.at(-1);
+      if (last && !open.unclear && !open.pictures?.length && PICTURE_LINE.test(entry.text) && last.content.length === 1 && BARE_OPTION.test(open.entries.at(-2)!.text)) { last.content.push({ ref: entry.ref }); return; }
       // A picture printed beside the options is read after them: it goes above them, as a figure below the choices does
       // in a conversion's reading. Followed by another option, it is one of them, and the question stays unclear.
-      if (open.options.length && !open.unclear && (PICTURE_LINE.test(entry.text) || open.pictures?.length && FIGURE_CAPTION.test(entry.text.trim()))) { (open.pictures ??= []).push(entry); return; }
+      if (open.options.length && !open.unclear && (PICTURE_LINE.test(entry.text) || OWN_CAPTION.test(entry.text.trim()) || open.pictures?.length && FIGURE_CAPTION.test(entry.text.trim()))) { (open.pictures ??= []).push(entry); return; }
       if (open.pictures?.length) { open.unclear = true; return; }
       // Several options printed on one line stay with the stem rather than being cut by guesswork.
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
@@ -194,6 +238,14 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
         open.stem.push(...open.options.map(choice => ({ ref: choice.content[0].ref })), { ref: entry.ref });
         open.options = [];
       }
+      else if (open.options.length && BRACKETS_LINE.test(entry.text)) open.stem.push({ ref: entry.ref });
+      // A whole set of options, then words that carry none of them on: the question ends with its options, and the words
+      // are what is printed next, as "阅读下列短文…" and its passage before the next question.
+      // EE says itself what each question holds.
+      else if (!promptRefs.size && open.options.length >= Math.max(3, Math.min(4, optionsBefore(found))) && !CARRIES_ON.test(entry.text) && !runsOn(open.entries.at(-2)!.text, entry.text)) {
+        open.entries.pop();
+        open.after = [entry];
+      }
       else if (open.options.length) open.unclear = true;
       else {
         open.stem.push({ ref: entry.ref });
@@ -205,7 +257,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
   return found;
 }
 
-// A numbered EE exercise can have choices inside a subpart, several runs of
+// A numbered exercise can have choices inside a subpart, several runs of
 // choices, or even start with "A、B 表示…". When no single set can be
 // separated, keep all the printed labels in the stem and the solution in
 // its own fields. The question number is the only prefix to remove.
@@ -227,6 +279,23 @@ function keepEmbeddedChoices(candidate: Candidate) {
   candidate.unclear = false;
   candidate.inlineOptions = true;
 }
+
+/** What a question asks with: a blank, answer brackets, a question mark, or its marks. */
+const ASKS = /_{2,}|[（(]\s*[)）]|[?？]\s*$|^\s*\d{1,3}\s*[.．、]\s*[（(]\s*\d{1,2}\s*分\s*[)）]|(?:完成|回答)下列(?:要求|各题|问题)/m;
+
+/**
+ * Whether a number the questions so far do not lead up to opens a run of its own: the next question printed is numbered
+ * one more, both ask something, and the number goes on past those before it. A number misprinted ("80，"), or a paper that
+ * starts at 26, breaks the count, and every question after it with no options or solution would stay as text.
+ */
+function followsOn(found: readonly Candidate[], candidate: Candidate, known: ReadonlySet<string>) {
+  const next = found[found.indexOf(candidate) + 1], number = Number(candidate.number);
+  const asks = (one: Candidate) => ASKS.test(one.entries.filter(entry => entry.role === "body").map(entry => entry.text).join("\n"));
+  return /^\d+$/.test(candidate.number) && number > 1 && !known.has(plainNumber(candidate.number)) && Number(next?.number) === number + 1 && asks(candidate) && asks(next);
+}
+
+/** "02" is number 2. */
+const plainNumber = (number: string) => /^\d+$/.test(number) ? String(Number(number)) : number;
 
 const questionBlock = (candidate: Candidate) => {
   if (candidate.partStarts && candidate.partStarts.size >= 2) {
@@ -545,6 +614,8 @@ export type RulePart = { part: "question"; label: string } | { part: "stem" | "o
 /** `whole`: about the question `ref` opens, such as its options left in its stem, not that one line. */
 export interface RuleDoubt { number?: string; ref: string; reason: string; whole?: boolean }
 
+/** Words that open what comes next: a section, a passage, a recording. */
+const LEADS_IN = /^\s*(?:[（(]?[一二三四五六七八九十]+[)）、.．]|第[一二三四五六七八九十\d]+[节部卷页章]|听第|Section|Part\b|Passage|[A-H]\s*$)|阅读|材料|短文|小题|下图|下列|选项/i;
 const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
 
 /**
@@ -556,7 +627,12 @@ const OPTION_A = /^\s*A\s*[.．、]/, OPTION_B = /^\s*B\s*[.．、]/;
 function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[], rest: Candidate[], covered: Set<string>, placed: Set<string>, inlineOptions = false): RuleDoubt[] {
   const doubts: RuleDoubt[] = [];
   const add = (number: string | undefined, ref: string, reason: string, whole = false) => doubts.push({ ...(number ? { number } : {}), ref, reason, ...(whole ? { whole } : {}) });
-  const last = new Map<string, number>();
+  const last = new Map<string, number>(), words = new Map<string, string>();
+  /** Whether each number from one to another is printed within a question's lines, as two to a line are. */
+  const within = (text: string, from: number, to: number) => {
+    for (let number = from; number <= to; number++) if (!new RegExp(`(?:^|[\\s_])${number}\\s*[.．、]`).test(text)) return false;
+    return true;
+  };
   // Questions left unread one after another, as after a number misprinted ("80,") breaks the run, are one place.
   let unread: { doubt: RuleDoubt; to: number } | undefined;
   let from = 0;
@@ -568,7 +644,7 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
     const dropped = !taken && (candidate.unclear || candidate.options.length === 1), left = rest.includes(candidate);
     // A numbered line with nothing of a question, such as "1. 本卷满分 100 分", is none of the paper's numbering; one that
     // carries on no number, as "2." after a "1." taken into a solution, is a question that was not read.
-    if (!taken && !dropped && !left && (!candidate.number || candidate.number === "1")) continue;
+    if (!taken && !dropped && !left && (!candidate.number || Number(candidate.number) === 1)) continue;
     if (!candidate.number) { add(undefined, ref, taken ? "没有读到题号，单独整理成了一道题，请核对" : "没能整理成题目，留作了普通段落，请核对"); last.clear(); continue; }
     const doubted = !taken;
     const digits = candidate.number.match(/\d+/)?.[0];
@@ -583,8 +659,10 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
     }
     if (taken || dropped || left) unread = undefined;
     if (!digits) continue;
-    const kind = candidate.number.replace(/\d+/, "#"), number = Number(digits), before = last.get(kind);
-    last.set(kind, number);
+    const kind = candidate.number.replace(/\d+/, "#"), number = Number(digits), before = last.get(kind), above = words.get(kind) ?? "";
+    last.set(kind, number); words.set(kind, candidate.entries.map(entry => entry.text).join("\n"));
+    // Printed two to a line, "9. stop…    10. in the past", nothing is missing between them.
+    if (before !== undefined && number > before + 1 && within(above, before + 1, number - 1)) continue;
     if (doubted || before === undefined || number === 1 || number === before + 1) continue;
     const previous = kind === "#" ? `第 ${before} 题` : kind.replace("#", String(before));
     add(candidate.number, ref, number > before + 1 ? `前一题是${previous}，中间的题可能没有认出来，请核对`
@@ -600,6 +678,10 @@ function ruleDoubts(entries: Entry[], found: Candidate[], accepted: Candidate[],
     const stem = answer[at - 1];
     if (stem && !wordAnswerLabel.test(stem.text) && !/[:：]\s*$/.test(stem.text)) add(undefined, stem.ref, "像是另一道题，并进了上一题的答案，请核对");
   }
+  // A few words after the options and before the next question, neither a title nor the material of the next: likely this
+  // question's own, as an analysis printed without its label.
+  for (const { number, after = [] } of accepted) if (after.length && after.length <= 2 && after.map(entry => entry.text.trim()).join("").length < 40 && !after.some(entry => LEADS_IN.test(entry.text)))
+    add(number || undefined, after[0].ref, "这几行印在选项后面，留在了题外，请核对");
   // Options in no question: the question they belong to was not read, and they are there as text.
   const inQuestions = new Set(found.flatMap(candidate => candidate.entries.map(entry => entry.ref)));
   let run: Entry[] = [];
@@ -659,13 +741,15 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     // with its options printed on a line.
     const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
     // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
-    const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
-    const marked = custom || promptRefs.has(candidate.entries[0].ref) || opensRun || !!candidate.partStarts?.size || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+    const opensRun = !!compiled && Number(candidate.number) === 1 && (numbers.has(candidate.number.replace("1", "2")) || (known.has("2") && !known.has("1")));
+    const marked = custom || followsOn(found, candidate, known) || promptRefs.has(candidate.entries[0].ref) || opensRun || !!candidate.partStarts?.size || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked) continue;
-    if (/\.wsd$/i.test(input.sourcePath)) keepEmbeddedChoices(candidate);
+    // Converting by rules, a question whose options cannot be told apart is still a question, its words as printed: easier
+    // to put right than a page of loose lines, and listed for checking.
+    if (/\.wsd$/i.test(input.sourcePath) || options.inlineOptions && (candidate.unclear || candidate.options.length === 1)) keepEmbeddedChoices(candidate);
     // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
     // questions after it, with no options or solution of their own, are known by.
-    if (candidate.unclear || candidate.options.length === 1) { known.add(candidate.number); continue; }
+    if (candidate.unclear || candidate.options.length === 1) { known.add(plainNumber(candidate.number)); continue; }
     const bare = !candidate.options.length && !candidate.inlineOptions && candidate.stem.every(part => {
       const text = candidate.entries.find(entry => entry.ref === part.ref)?.text.replace(/\s/g, "") ?? "";
       return !text || text === String(part.stripPrefix ?? "").replace(/\s/g, "");
@@ -673,7 +757,7 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     if (bare && promptRefs.has(candidate.entries[0].ref) && !candidate.answer.length && !candidate.analysis.length) continue;
     if (bare && (candidate.answer.length || candidate.analysis.length) && /^\d+$/.test(candidate.number) && asked.has(candidate.number)) keyed.add(candidate);
     else if (!bare) asked.add(candidate.number);
-    known.add(candidate.number);
+    known.add(plainNumber(candidate.number));
     candidates.push(candidate);
   }
   const fragment = (candidate: Candidate): AutonomousFragment => ({

@@ -526,8 +526,9 @@ describe("a question whose choices begin again", () => {
     const result = await importDocumentByRules(root, input as any, signal, () => {});
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
     const questions = (document.content.content as any[]).filter(block => block.type === "question");
-    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "3" }]);
-    expect(importText(document.content as any)).toContain("（1）据实验一分析，等位基因");
+    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "1" }, { mode: "fixed", label: "3" }]);
+    expect(questions[0].content.map((region: any) => region.type)).toEqual(["questionStem"]);
+    expect(importText(questions[0])).toContain("（1）据实验一分析，等位基因");
   });
 });
 
@@ -664,10 +665,25 @@ describe("converting by rules", () => {
       .toEqual(["“2：乙题”附近：像是另一道题，并进了上一题的答案，请核对"]);
     expect(await places(["1. 甲题（  ）", "A．一", "B．二", "【答案】B", "逐项分析如下：", "A．不对", "B．对", "2. 乙题（  ）", "A．甲", "B．乙"])).toEqual([]);
     expect(await places(["1. 甲题（  ）", "A．一", "B．二", "乙题", "A．甲", "B．乙", "2. 丙题（  ）", "A．甲", "B．乙"]))
-      .toEqual(["第 1 题：没能分清这道题的选项，留作了普通段落，请核对"]);
-    // A number misprinted with a comma breaks the run, and the questions after it are one place.
-    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3, 计算 3+3。", "4. 计算 4+4。", "5. 计算 5+5。", "6. 计算 6+6。"]))
+      .toEqual(["第 1 题：选项写在了题干里，没有分开，请核对"]);
+    // A number misprinted with a comma is still the next question.
+    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3, 计算 3+3。", "4. 计算 4+4。", "5. 计算 5+5。", "6. 计算 6+6。"])).toEqual([]);
+    // One misread altogether breaks the run: the questions after it are one place, unless they plainly ask something.
+    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3】计算 3+3。", "4. 计算 4+4。", "5. 计算 5+5。", "6. 计算 6+6。"]))
       .toEqual(["第 4 题：从这里到第 6 题都像是题目，没有认出来，留作了普通段落，请核对"]);
+    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3】计算 3+3。", "4. 4+4=____。", "5. 5+5=____。", "6. 6+6=____。"]))
+      .toEqual(["第 4 题：前一题是第 2 题，中间的题可能没有认出来，请核对"]);
+    // A question ends with its options where the passage of the next ones follows; a few words there are pointed out.
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "C．三", "阅读下面短文，完成第 2 题。", "一只小猫走在路上。", "2. 乙题（  ）", "A．甲", "B．乙", "C．丙"])).toEqual([]);
+    expect(await places(["1. 甲题（  ）", "A．一", "B．二", "C．三", "先算乘法，再算加法。", "2. 乙题（  ）", "A．甲", "B．乙", "C．丙"]))
+      .toEqual(["第 1 题：这几行印在选项后面，留在了题外，请核对"]);
+    // Options that are pictures, each on the line under its letter, are options.
+    const pictured = ["1. 哪个是正方体的展开图（  ）", ...["A", "B", "C"].flatMap(letter => [`${letter}.`, `![图](https://example.com/${letter}.png)`]), "2. 乙题（  ）", "A．甲", "B．乙", "C．丙"];
+    expect(await places(pictured)).toEqual([]);
+    // Numbers printed without their point, from 01, or two to a line leave nothing to check.
+    expect(await places(["1. 计算 1+1。", "2. 计算 2+2。", "3 。计算 3+3。", "4，计算 4+4。", "5. 计算 5+5。"])).toEqual([]);
+    expect(await places(["01.已知 a=1，求 a+1 的值。", "02.已知 b=2，求 b+1 的值。", "03.已知 c=3，求 c+1 的值。"])).toEqual([]);
+    expect(await places(["1. stop 阻止          2. in the past 在过去", "3. save 节约          4. lead to 导致", "5. die of 死于"])).toEqual([]);
     // Options in no question, unlike points under a line that introduces them.
     expect(await places(["# 二、阅读", "阅读下面短文，从短文后的选项中选出可以填入空白处的最佳选项。", "A．甲句", "B．乙句", "# 参考答案", "（2）原因：", "A．肯定原因", "B．否定原因"]))
       .toEqual(["“阅读下面短文，从短文后的选项中选…”附近：像是一道题，没有认出来，留作了普通段落，请核对"]);
