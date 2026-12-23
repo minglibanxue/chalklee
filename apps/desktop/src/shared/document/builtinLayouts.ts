@@ -1,4 +1,6 @@
-import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeCategoryNumbering, ChalkLeeHeaderFooter, ChalkLeeQuestionNumbering, ChalkLeeRunningLineStyle, ChalkLeeStyleTable } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryNumbering, type ChalkLeeHeaderFooter, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRunningLineStyle, type ChalkLeeSpacing, type ChalkLeeStyleTable } from "@chalklee/format";
+import { chalkLeeDecorationPresetDrawn } from "./decorationPresets";
+import type { ChalkLeeColorRole } from "./palettes";
 import { CHALKLEE_HEADING_PRESETS } from "./headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 import type { ChalkLeeLayout } from "./layouts";
@@ -47,7 +49,7 @@ const headings = (id: string) => {
 };
 /** Colours headings and boxes share, the heading look, and the touches every handout layout has. */
 const solutions = (id: string) => chalkLeeDesignWithSolutionPreset("", CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === id)!);
-const design = (palette: { primary: string; secondary: string; soft: string }, headingId: string, { lineHeight, extra = "", solutions: solutionId }: { lineHeight?: number; extra?: string; solutions?: string } = {}) => [
+const design = (palette: { primary: string; secondary: string; soft: string }, headingId: string, { lineHeight, extra = "", after = "", solutions: solutionId }: { lineHeight?: number; extra?: string; after?: string; solutions?: string } = {}) => [
   `:root { --design-primary: ${palette.primary}; --design-secondary: ${palette.secondary}; --design-soft: ${palette.soft};${lineHeight ? ` line-height: ${lineHeight} !important;` : ""} }`,
   `[data-role="subtitle"] { text-align: center; color: #4b5563; letter-spacing: .08em; margin-bottom: 4pt; }`,
   `[data-role="byline"] { text-align: center; color: #6b7280; font-size: 9.5pt; margin-bottom: 8pt; }`,
@@ -55,7 +57,9 @@ const design = (palette: { primary: string; secondary: string; soft: string }, h
   `${BOX} strong { color: var(--chalklee-frame-accent, ${palette.primary}); }`,
   extra,
   headings(headingId),
-  solutionId ? solutions(solutionId) : ""
+  solutionId ? solutions(solutionId) : "",
+  // Over the headings' look: what one template changes in a look it shares with others.
+  after
 ].filter(Boolean).join("\n");
 
 const running = (style: ChalkLeeRunningLineStyle, footer: "page" | "dash" = "page"): ChalkLeeHeaderFooter => ({
@@ -177,6 +181,64 @@ const numbers = (color: string, extra: ChalkLeeQuestionNumbering = {}): ChalkLee
 /** How a template draws the numbers of 例 (二类) and 练习 (三类). */
 const classNumbers = (example: ChalkLeeCategoryNumbering, practice: ChalkLeeCategoryNumbering): ChalkLeeStyleTable =>
   ({ version: 1, paragraphs: {}, categories: { 2: example, 3: practice } });
+
+// 方格, 笔记, 斜条: a workbook's pages, a book printed on both sides. Each lesson's title on 环扣's capsule, its sections
+// as tabs and its parts (例题精讲) as dashed tags on a heavy rule; 例 and 练 numbered in two parts, answers in the stem's
+// brackets, 【解析】 in red before solutions in a script hand. What the page carries round the body — a band or a tab
+// under the header, squares or lines down the outer margin, the page number in that margin — is built-in decorations
+// and the header and footer, so it is drawn again for any paper and margins and faces the other way on even pages.
+const tone = (strong: string, line: string, soft: string, faint: string): ChalkLeeColorRole => ({ strong, line, soft, faint });
+const WENKAI = `"LXGW WenKai Lite", "Kaiti SC", "KaiTi", "STKaiti", serif`;
+const YAHEI = `"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif`;
+/** Decorations drawn for a book of A4 in these margins; a document takes them redrawn for its own paper. */
+const bookDecorations = (marginsPt: ChalkLeeSpacing, ids: readonly string[], primary: ChalkLeeColorRole, secondary: ChalkLeeColorRole): ChalkLeePageDecoration[] =>
+  ids.map(id => chalkLeeDecorationPresetDrawn({ ...CHALKLEE_STANDARD_APPEARANCE.page, marginsPt, differentOddEven: true }, id, { primary, secondary })!);
+/** 【解析】 in red and in brackets, before words in a script hand; each class's solutions in their own colour and ground. */
+const solutionOf = (question: string) => `${question} > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])`;
+const SOLUTION = solutionOf(".chalklee-question-object");
+const workbookSolutions = (example: { text: string; ground?: string }, practice: { text: string; ground?: string }, fontSize = "1em") => [
+  `:root { --design-solution-color: #ff0000; --design-solution-divider: transparent; --design-solution-label-padding: 0; --design-solution-border: transparent; }`,
+  `:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) { padding-left: 3.9em; font-family: ${WENKAI}; font-size: ${fontSize}; }`,
+  // Under the question, not under its words: the label starts where the number does.
+  `${SOLUTION} { margin-left: 0; }`,
+  `${SOLUTION}::before { left: 0; }`,
+  `:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])::before { content: "【" attr(data-label) "】"; font-size: 1em; letter-spacing: 0; font-weight: 700; }`,
+  `:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-origin="ai"]:not(.hide-ai-marks *)::before { content: "【" attr(data-label) "（AI）】"; }`,
+  `:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-origin="ai"]:not(.hide-ai-marks *) { padding-left: 6.5em; }`,
+  ...[[1, example], [2, example], [3, practice]].flatMap(([category, look]) => {
+    const { text, ground } = look as { text: string; ground?: string };
+    // A ground is the solution's own, across the column with the words set in from it.
+    return [`[data-chalklee-category="${category}"] { --design-solution-text: ${text}; }`,
+      ...ground ? [`${solutionOf(`.chalklee-question-object[data-chalklee-category="${category}"]`)} { background: ${ground}; border-radius: 0; padding: 4pt 6pt 4pt calc(3.9em + 6pt); }`,
+        `${solutionOf(`.chalklee-question-object[data-chalklee-category="${category}"]`)}::before { left: 6pt; }`,
+        `${solutionOf(`.chalklee-question-object[data-chalklee-category="${category}"]`)}[data-origin="ai"]:not(.hide-ai-marks *) { padding-left: calc(6.5em + 6pt); }`] : []];
+  })
+].join("\n");
+/** A dashed tag's mark before it: a magnifier over the examples, a pen over the practice after it. */
+const mask = (svg: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'>${svg}</svg>`)}")`;
+const MAGNIFIER = mask("<circle cx='14' cy='9.5' r='6.5'/><path d='M9.4 14.1 3.5 20'/>");
+const PEN = mask("<path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'/><path d='M14 6l3 3'/>");
+const tagMarks = (color: string) => [
+  `h3 { padding-left: 30pt; }`,
+  `h3 > .chalklee-heading-text::before { content: ""; position: absolute; left: 0; bottom: 5pt; width: 24pt; height: 24pt; background: ${color}; -webkit-mask: ${MAGNIFIER} center / contain no-repeat; mask: ${MAGNIFIER} center / contain no-repeat; }`,
+  `h3:has(+ [data-chalklee-category="3"]) > .chalklee-heading-text::before { -webkit-mask-image: ${PEN}; mask-image: ${PEN}; }`
+].join("\n");
+const workbookBoxes = (accent: string, border: string, tint: string, warn: string) => ({
+  "box.workbook": box({ border: solid(accent, 1), borderRadiusPt: 8, backgroundColor: tint, paddingPt: pad(10, 14, 9, 14), frame: frame(accent, "", { labelStyle: "filled" }), css: tagLabel }),
+  "box.goal": cardBox(accent, border, tint, "学习目标"),
+  "box.knowledge": box({ border: solid(accent, 1), borderRadiusPt: 8, backgroundColor: tint, paddingPt: pad(16, 14, 10, 14), frame: frame(accent, "知识要点", { labelStyle: "filled" }), css: tagLabel }),
+  "box.note": cardBox(warn, "#f4a9aa", "#fff7f7", "注意"),
+  "box.method": cardBox(accent, border, tint, "方法总结")
+});
+const workbookClasses = (color: string) => classNumbers({ numberLook: "duo", color }, { numberLook: "duo", color, label: "练" });
+
+const squaredOrange = tone("#ed9043", "#f6b98a", "#fde3cc", "#fff5ec"), squaredViolet = tone("#7030a0", "#c4a5dd", "#f1e8f8", "#faf6fc");
+const squaredMargins = { top: 48, right: 116, bottom: 54, left: 65 };
+const ruledTeal = tone("#22a2c3", "#90d1e1", "#dbeef3", "#f1f9fb"), ruledOrange = tone("#e8803a", "#f5bf98", "#fdeada", "#fff6ee");
+const ruledMargins = { top: 56, right: 141, bottom: 57, left: 70 };
+const slantedRose = tone("#ff0080", "#ff80bf", "#ffe3f1", "#fff3f9"), slantedBrown = tone("#b97034", "#e2bd9c", "#f8ebdf", "#fcf6f0");
+const slantedLight = slantedRose.line;
+const slantedMargins = { top: 72, right: 71, bottom: 60, left: 80 };
 
 /**
  * Shipped with the app and named by how they look, so any paper can take any of them. Boxes and framed questions
@@ -512,6 +574,72 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
     headerFooter: running({ color: lagoon, fontWeight: "bold", rule: { style: "dotted", widthPt: 1.5, color: lagoon } }, "dash"),
     questionNumbering: numbers(lagoon),
     tableStyle: { look: "stripes" }
+  },
+  {
+    // A band across the top with the header in white at the outer side, squared paper down the outer margin to the
+    // edge, the page number on a disc there. The headings' words dark on the light colour.
+    name: "方格",
+    design: { css: design({ primary: squaredOrange.strong, secondary: squaredViolet.strong, soft: squaredOrange.soft }, "buckle", { lineHeight: 1.6, extra: [
+      tagMarks(squaredOrange.strong),
+      workbookSolutions({ text: "#b97034" }, { text: squaredViolet.strong }, ".9em")
+    ].join("\n"), after: `h1, h2, h1::before, h1 .chalklee-heading-number { color: #1c2024; font-weight: 400; }` }) },
+    page: { printBackground: true, marginsPt: squaredMargins, differentOddEven: true },
+    boxStyles: workbookBoxes(squaredOrange.strong, squaredOrange.line, squaredOrange.faint, skyRed),
+    styles: workbookClasses(squaredOrange.strong),
+    boxStyleRef: "box.workbook",
+    headerFooter: {
+      header: { outer: "{title}", style: { fontSizePt: 12, color: "#ffffff", fontWeight: "bold" } },
+      footer: { outer: "{page}", style: { fontSizePt: 12, color: "#1c2024", pageNumber: { look: "circle", color: squaredOrange.strong } } }
+    },
+    pageDecorations: bookDecorations(squaredMargins, ["header-band", "note-squares"], squaredOrange, squaredViolet),
+    questionNumbering: numbers(squaredOrange.strong),
+    answersInStem: { color: "#1c2024" },
+    tableStyle: { look: "header" },
+    tableOfContentsStyle: { titleLook: "blocks", leader: "dots" }
+  },
+  {
+    // Lines to write on down a wide outer margin, the page number on a capsule under them; solutions on a ground of
+    // their own, warm under 例题 and cool under 练习. Questions in the sans-serif.
+    name: "笔记",
+    design: { css: design({ primary: ruledTeal.strong, secondary: ruledOrange.strong, soft: ruledTeal.soft }, "buckle", { lineHeight: 1.6, extra: [
+      `:is([data-chalklee-region="stem"], [data-chalklee-option]) p { font-family: ${YAHEI}; }`,
+      workbookSolutions({ text: "#388194", ground: ruledOrange.soft }, { text: "#388194", ground: ruledTeal.soft })
+    ].join("\n") }) },
+    page: { printBackground: true, marginsPt: ruledMargins, differentOddEven: true },
+    boxStyles: workbookBoxes(ruledTeal.strong, ruledTeal.line, ruledTeal.faint, skyRed),
+    styles: workbookClasses(ruledTeal.strong),
+    boxStyleRef: "box.workbook",
+    headerFooter: {
+      footer: { outer: "{page}", style: { fontSizePt: 11, color: ruledTeal.strong, pageNumber: { look: "pill", color: ruledTeal.strong } } }
+    },
+    pageDecorations: bookDecorations(ruledMargins, ["note-lines"], ruledTeal, ruledOrange),
+    questionNumbering: numbers(ruledTeal.strong),
+    answersInStem: { color: "#1c2024" },
+    tableStyle: { look: "header" },
+    tableOfContentsStyle: { titleLook: "blocks", firstLevelLook: "box", leader: "none" }
+  },
+  {
+    // A tab across the outer half of the header, cut by pale stripes, over a heavy and a fine rule from edge to edge;
+    // the page number ringed in the outer margin. Questions in the sans-serif.
+    name: "斜条",
+    design: { css: design({ primary: slantedRose.strong, secondary: slantedBrown.strong, soft: slantedRose.soft }, "buckle", { lineHeight: 1.6, extra: [
+      `:is([data-chalklee-region="stem"], [data-chalklee-option]) p { font-family: ${YAHEI}; }`,
+      workbookSolutions({ text: slantedBrown.strong }, { text: squaredViolet.strong })
+    ].join("\n"), after: `h2::before, h2 .chalklee-heading-number { background: ${slantedLight}; }` }) },
+    page: { printBackground: true, marginsPt: slantedMargins, differentOddEven: true },
+    boxStyles: workbookBoxes(slantedRose.strong, slantedRose.line, slantedRose.soft, skyRed),
+    styles: classNumbers({ numberLook: "duo", color: slantedRose.strong }, { numberLook: "duo", color: slantedLight, label: "练" }),
+    boxStyleRef: "box.workbook",
+    headerFooter: {
+      // The tab's outer part is left for a lesson's short name, which the teacher writes there.
+      header: { center: "{title}", style: { fontSizePt: 11, color: "#ffffff" } },
+      footer: { outer: "{page}", style: { fontSizePt: 11, color: slantedRose.strong, pageNumber: { look: "halo", color: slantedRose.strong } } }
+    },
+    pageDecorations: bookDecorations(slantedMargins, ["header-tab"], slantedRose, slantedBrown),
+    questionNumbering: numbers(slantedRose.strong),
+    answersInStem: { color: "#1c2024" },
+    tableStyle: { look: "header" },
+    tableOfContentsStyle: { titleLook: "blocks", leader: "dots", firstLevelBold: false }
   }
 ];
 

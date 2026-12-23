@@ -1241,7 +1241,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // The contents is a section of its own after the cover: a Word contents field over the headings, which Word
   // updates with its own page numbers when the document opens; until then each entry is listed without one.
   const toc = document.appearance.tableOfContents;
-  const tocLook = toc ? chalkLeeTocLook(toc.style) : null;
+  const tocLook = toc ? chalkLeeTocLook(toc.style, chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")?.trim()) : null;
   // Contents, header and footer in faces of their own, where they have them, as on the paper.
   const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, docxRunFonts(body.fontFamilies))) : "";
   const tocFonts = ownFonts(tocLook?.fontFamilies);
@@ -1261,7 +1261,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // The paper's header and footer, with Word's own page and page-count fields.
   const headerFooter = chalkLeeHeaderFooter(document.appearance);
   const pageContentWidth = pageWidth - page.marginsPt.left - page.marginsPt.right;
-  const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom") => {
+  const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom", even = false) => {
     const look = chalkLeeRunningLook(headerFooter, line);
     const runStyle = runProperties([ownFonts(headerFooter.fontFamilies), look.fontWeight === "bold" ? "<w:b/>" : "", look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : "", `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/>`, `<w:color w:val="${color(look.color, "1F2937")}"/>`]);
     // The chapter and section are Word's own: it writes on each page the last 大标题 or 标题 1 before or on it.
@@ -1276,9 +1276,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       ? `<w:${side} w:val="${look.rule.style === "solid" ? "single" : look.rule.style}" w:sz="${Math.max(2, Math.min(96, Math.round(look.rule.widthPt * 8)))}" w:space="3" w:color="${color(look.rule.color, "374151")}"/>` : "";
     const near = edge === "top" ? "bottom" : "top";
     const rule = look.rule ? `<w:pBdr>${look.rule.bothSides ? border("top") + border("bottom") : border(near)}</w:pBdr>` : "";
-    const tabs = `<w:tabs><w:tab w:val="center" w:pos="${twips(pageContentWidth / 2)}"/><w:tab w:val="right" w:pos="${twips(pageContentWidth)}"/></w:tabs>`;
     const parts = CHALKLEE_RUNNING_SLOTS.map(slot => text(line[slot]));
-    return `<w:p><w:pPr>${rule}${tabs}<w:spacing w:before="0" w:after="0"/>${runStyle}</w:pPr>${parts[0]}<w:r><w:tab/></w:r>${parts[1]}<w:r><w:tab/></w:r>${parts[2]}</w:p>`
+    // The outer margin's words on a centred tab in that margin: after the right one, or on an even page before the
+    // left one, the paragraph reaching out into the margin.
+    const outerPt = page.marginsPt.right, outer = line.outer?.trim() ? parts[3] : "";
+    const tabs = `<w:tabs>${outer && even ? `<w:tab w:val="center" w:pos="${twips(-outerPt / 2)}"/><w:tab w:val="left" w:pos="0"/>` : ""}<w:tab w:val="center" w:pos="${twips(pageContentWidth / 2)}"/><w:tab w:val="right" w:pos="${twips(pageContentWidth)}"/>${outer && !even ? `<w:tab w:val="center" w:pos="${twips(pageContentWidth + outerPt / 2)}"/>` : ""}</w:tabs>`;
+    const tab = "<w:r><w:tab/></w:r>";
+    const across = `${parts[0]}${tab}${parts[1]}${tab}${parts[2]}`;
+    return `<w:p><w:pPr>${rule}${tabs}<w:spacing w:before="0" w:after="0"/>${outer && even ? `<w:ind w:left="${twips(-outerPt)}"/>` : ""}${runStyle}</w:pPr>${!outer ? across : even ? `${tab}${outer}${tab}${across}` : `${across}${tab}${outer}`}</w:p>`
       .replace(/<w:r>(?:<w:rPr>)?/g, match => match === "<w:r>" ? `<w:r>${runStyle}` : match);
   };
   const references: string[] = [];
@@ -1290,7 +1295,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       if (!chalkLeeRunningLineVisible(line)) continue;
       const part = `${place}${sample}.xml`;
       const id = relate(place, part);
-      zip.file(`word/${part}`, header + `<w:${tag} xmlns:w="${W}" xmlns:r="${R}">${runningLine(line, edge)}</w:${tag}>`);
+      zip.file(`word/${part}`, header + `<w:${tag} xmlns:w="${W}" xmlns:r="${R}">${runningLine(line, edge, sample === 2)}</w:${tag}>`);
       contentTypes.set(`/word/${part}`, `application/vnd.openxmlformats-officedocument.wordprocessingml.${place}+xml`);
       references.push(`<w:${place}Reference w:type="${type}" r:id="${id}"/>`);
     }

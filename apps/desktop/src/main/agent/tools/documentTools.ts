@@ -139,15 +139,17 @@ const RunningLineStyle = Type.Object({
     bothSides: Type.Optional(Type.Boolean({ description: "文字上下各一条线" }))
   }, strict)),
   pageNumber: Type.Optional(Type.Object({
-    look: Type.Union(["circle", "ring", "square"].map(value => Type.Literal(value)), { description: "circle 实心圆、ring 圆圈、square 实心方块，数字居中，实心的数字为白色" }),
+    look: Type.Union(["circle", "ring", "square", "pill", "halo"].map(value => Type.Literal(value)), { description: "circle 实心圆、ring 圆圈、square 实心方块、pill 横向胶囊、halo 实心圆外套一圈断开的细环，数字居中，实心的数字为白色" }),
     color: Type.Optional(Color)
   }, { ...strict, description: "{page} 印成页码章；不写为普通数字" }))
 }, strict);
 const RunningText = Type.Object({
-  left: Type.Optional(Type.String({ maxLength: 200 })), center: Type.Optional(Type.String({ maxLength: 200 })), right: Type.Optional(Type.String({ maxLength: 200 }))
+  left: Type.Optional(Type.String({ maxLength: 200 })), center: Type.Optional(Type.String({ maxLength: 200 })), right: Type.Optional(Type.String({ maxLength: 200 })),
+  outer: Type.Optional(Type.String({ maxLength: 200, description: "写在外侧页边里（右页边；奇偶页不同时双数页在左页边），居中，离纸边至少 10 毫米，如书的页码" }))
 }, strict);
 const RunningLine = Type.Object({
   left: Type.Optional(Type.String({ maxLength: 200 })), center: Type.Optional(Type.String({ maxLength: 200 })), right: Type.Optional(Type.String({ maxLength: 200 })),
+  outer: Type.Optional(Type.String({ maxLength: 200, description: "写在外侧页边里（右页边；奇偶页不同时双数页在左页边），居中，离纸边至少 10 毫米，如书的页码" })),
   rule: Type.Optional(Type.Boolean({ description: "页眉下方或页脚上方的细线；写了 style 时以 style.rule 为准" })),
   style: Type.Optional(Type.Union([RunningLineStyle, Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“双线”“上下线”，见 guide.paperElements" })],
     { description: "这一行的外观：字号、颜色、字重、字距和横线，不改文字；没写的项沿用 headerFooter 的共用设置" }))
@@ -281,6 +283,8 @@ const StyleUpdate = Type.Object({
       leader: Type.Optional(Type.Union([Type.Literal("dots"), Type.Literal("line"), Type.Literal("none")], { description: "条目到页码之间：dots 点线（默认）、line 细线、none 无" })),
       titleAlign: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
       firstLevelBold: Type.Optional(Type.Boolean()),
+      titleLook: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("blocks")], { description: "blocks：标题每个字一个 accentColor 方块（第二个小而浅），后接 CONTENTS" })),
+      firstLevelLook: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("box")], { description: "一级条目：box 虚线浅底框" })),
       color: Type.Optional(Color), accentColor: Type.Optional(Color),
       fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 }))
     }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))

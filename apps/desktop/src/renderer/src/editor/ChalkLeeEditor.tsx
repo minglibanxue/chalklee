@@ -18,7 +18,7 @@ import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDec
 import { DatabaseSearch, EmphasisDot, FirstLineIndent } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningHeadings, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, chalkLeeCssDeclarations, type ChalkLeeTableOfContents, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningHeadings, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -1204,8 +1204,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return { ...chalkLeePaperElements(layout), ...none.length ? { none } : {} };
   }, [layout, hasCitations, hasDifficulty]);
   // An empty cover, contents, header or footer position adds one in its standard look and selects it.
+  // A contents page added later takes the template's look of one, as one there when the template was taken did.
+  const templateContentsRef = useRef<ChalkLeeTableOfContents>({});
   const addPaperElement = useCallback((element: ChalkLeePaperElement) => {
-    changePaperElements(element === "cover" ? { cover: {} } : element === "toc" ? { tableOfContents: {} } : { [element]: true });
+    changePaperElements(element === "cover" ? { cover: {} } : element === "toc" ? { tableOfContents: templateContentsRef.current } : { [element]: true });
     setPaperElement(element);
   }, [changePaperElements]);
   // Gone from the paper (turned off, undone, emptied), it is no longer selected.
@@ -1527,6 +1529,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // archiveRef follows design and layout, so this is the template taken last, not the one the document was opened in.
   const templateName = useMemo(() => chalkLeeCurrentLayoutName(archiveRef.current.document), [archive.document, design, layout]);
   const documentTemplate = useMemo(() => isSample ? undefined : chalkLeeTakenTemplate(templateName, savedLayouts, palette), [isSample, templateName, savedLayouts, palette]);
+  templateContentsRef.current = documentTemplate?.tableOfContentsStyle ? { style: documentTemplate.tableOfContentsStyle } : {};
   const inPalette = useCallback((chosen: ChalkLeeLayout) => chalkLeeTemplateInPalette(chosen, palette), [palette]);
   const previewPalette = useCallback((chosen: ChalkLeePalette | null | undefined, template?: ChalkLeeLayout) => {
     if (!editor || chosen === undefined) { setLookPreview(null); return; }
@@ -5125,7 +5128,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             differentOddEven={Boolean(pageAppearance.differentOddEven)} onDifferentOddEven={apart => changePage({ differentOddEven: apart || undefined })}
             picture={paperPicture} onPicture={setPaperPicture}
             on={paperElementOn(subjectPaperElement)} onSwitch={subjectPaperElement === "decoration" ? undefined : on => changePaperElements(
-              subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? {} : null }
+              subjectPaperElement === "cover" ? { cover: on ? {} : null } : subjectPaperElement === "toc" ? { tableOfContents: on ? templateContentsRef.current : null }
                 : subjectPaperElement === "watermark" ? { watermark: on ? "内部资料" : "" } : { [subjectPaperElement]: on })} />
         </InspectorSubpage>
       ) : null}
@@ -5946,6 +5949,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "cover"} onSelect={selectCover} />
               <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} entries={tocEntries} page={layoutDocument.appearance.page}
+                primary={chalkLeeCssDeclarations(layoutDocument.appearance.design?.css, [":root"]).get("--design-primary")?.trim()}
                 firstPage={layout.cover ? 1 : 0} bodyStart={frontPages} headingPages={headingPages} fontFamilies={runningBody.fontFamilies}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "toc"} onSelect={selectToc} onGoTo={goToHeading} />

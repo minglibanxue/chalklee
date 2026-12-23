@@ -13,15 +13,21 @@ export type ChalkLeeTocHeading = { id: string; level: number; text: string };
 /** A heading as listed: `depth` 0 is the highest level listed. */
 export type ChalkLeeTocEntry = ChalkLeeTocHeading & { depth: number; number?: string };
 
-/** A contents list's look with every choice made. */
-export function chalkLeeTocLook(style: ChalkLeeTableOfContentsStyle | undefined) {
+/**
+ * A contents list's look with every choice made. A title on blocks or framed or ruled entries are drawn in the
+ * template's main colour, `primary`, unless the look names one of its own.
+ */
+export function chalkLeeTocLook(style: ChalkLeeTableOfContentsStyle | undefined, primary?: string) {
   const color = style?.color ?? "#1c2024";
+  const drawn = (style?.titleLook ?? "plain") !== "plain" || (style?.firstLevelLook ?? "plain") !== "plain";
   return {
     leader: style?.leader ?? "dots",
     titleAlign: style?.titleAlign ?? "center",
     firstLevelBold: style?.firstLevelBold ?? true,
+    titleLook: style?.titleLook ?? "plain",
+    firstLevelLook: style?.firstLevelLook ?? "plain",
     color,
-    accentColor: style?.accentColor ?? color,
+    accentColor: style?.accentColor ?? (drawn && primary ? primary : color),
     fontFamilies: style?.fontFamilies
   };
 }

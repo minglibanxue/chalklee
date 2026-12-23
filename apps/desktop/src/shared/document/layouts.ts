@@ -1,7 +1,7 @@
 export { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BOX_ROLE_KEYWORDS, chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableOfContentsStyle, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeClassesForTemplate, chalkLeeStyleNames, chalkLeeTakeClasses } from "./classLooks";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleRows, chalkLeeBoxStyleShows, chalkLeeBoxStyleWords, chalkLeeBoxTitleWord, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
@@ -44,7 +44,7 @@ export type ChalkLeeLayout = {
    */
   content?: ChalkLeeRootNode;
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
-  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeeSpacing> };
+  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   /**
    * The body text's fonts, size, line height and space after paragraphs, all together: no space after when absent,
    * and the computer's default fonts when it has none of its own. A layout without it leaves the document's, as the
@@ -73,6 +73,8 @@ export type ChalkLeeLayout = {
   answerBracketWidth?: number;
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
+  /** How the template's contents page looks, taken by a contents page the document has or is given later. */
+  tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
 };
 
 export type ChalkLeeLayoutBody = { fontFamilies?: string[]; fontSizePt: number; lineHeight: number; paragraphSpaceAfterPt?: number; color?: string };
@@ -186,7 +188,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {}),
     ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {}),
     ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
-    ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {})
+    ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {}),
+    ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {})
   });
 }
 
@@ -410,6 +413,14 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   // 无 leaves no name: the document is in no template, as one that never took any.
   else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
+  // A book's margins and facing pages are its template's: what the last one set and is still so goes back to the
+  // standard, as its body text does, so a workbook's wide outer margin does not stay on in the next look.
+  if (previous?.page?.marginsPt || previous?.page?.differentOddEven) {
+    const was = previous.page, standard = CHALKLEE_STANDARD_APPEARANCE.page.marginsPt, marginsPt = { ...appearance.page.marginsPt };
+    for (const side of ["top", "right", "bottom", "left"] as const) if (was.marginsPt?.[side] !== undefined && marginsPt[side] === was.marginsPt[side]) marginsPt[side] = standard[side];
+    appearance.page = { ...appearance.page, marginsPt };
+    if (was.differentOddEven && appearance.page.differentOddEven) delete appearance.page.differentOddEven;
+  }
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
   appearance.body = chalkLeeLayoutAppliedBody(appearance.body, layout, previous);
   if (Object.keys(styles).length) appearance.boxStyles = styles;
@@ -434,6 +445,12 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
   const decorations = chalkLeePaperMarksRedrawn(keptDecorations, appearance.page);
   if (decorations.length) appearance.pageDecorations = structuredClone(decorations);
   else delete appearance.pageDecorations;
+  // A contents page takes the template's look, as a table does; whether there is one is the document's.
+  if (appearance.tableOfContents) {
+    const contents = appearance.tableOfContents;
+    if (layout.tableOfContentsStyle) contents.style = structuredClone(layout.tableOfContentsStyle);
+    else if (restore || previous?.tableOfContentsStyle && sameChalkLeeValue(contents.style, previous.tableOfContentsStyle)) delete contents.style;
+  }
   // How difficulties and citations are drawn comes along as the tables' look does; whether they print is the paper's.
   if (layout.difficultyStyle) appearance.difficultyStyle = { ...layout.difficultyStyle };
   else if (restore) delete appearance.difficultyStyle;

@@ -353,9 +353,12 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
   const rules: string[] = [];
   const differentOddEven = document.appearance.page.differentOddEven;
   const overriding = page % 2 === 0 && Boolean(differentOddEven);
-  const cleared = (edge: string, slot: string) => ` @${edge}-${slot} { content: none; border: 0; }`;
+  // The outer margin's words go in the corner box beside the body: the right one, a book's even pages' left.
+  const boxOf = (edge: string, slot: string) => slot === "outer" ? `${edge}-${overriding ? "left" : "right"}-corner` : `${edge}-${slot}`;
+  const cleared = (edge: string, slot: string) => ` @${boxOf(edge, slot)} { content: none; border: 0; }`;
   for (const [place, edge] of [["header", "top"], ["footer", "bottom"]] as const) {
     const line = chalkLeeRunningLineFor(headerFooter, place, page, differentOddEven);
+    if (overriding) rules.push(` @${edge}-right-corner { content: none; border: 0; }`);
     if (!chalkLeeRunningLineVisible(line)) {
       if (overriding) rules.push(...CHALKLEE_RUNNING_SLOTS.map(slot => cleared(edge, slot)));
       continue;
@@ -371,7 +374,7 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
     const farMargin = look.rule?.bothSides ? Math.max(0, marginPt - gap - lineHeight - 2 * (CHALKLEE_RUNNING_RULE_PADDING_PT + ruleWidth)) : null;
     for (const slot of CHALKLEE_RUNNING_SLOTS) {
       const text = line[slot]?.trim() ?? "";
-      if (!text && !look.rule) {
+      if (!text && (!look.rule || slot === "outer")) {
         if (overriding) rules.push(cleared(edge, slot));
         continue;
       }
@@ -388,13 +391,13 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
         `line-height: 1.4`,
         `color: ${look.color}`,
         `white-space: pre`,
-        `text-align: ${slot === "center" ? "center" : slot}`,
+        `text-align: ${slot === "center" || slot === "outer" ? "center" : slot}`,
         `vertical-align: ${edge === "top" ? "bottom" : "top"}`,
         `margin-${near}: ${gap}pt`,
-        ...(look.rule ? [`border-${near}: ${border}`, `padding-${near}: ${CHALKLEE_RUNNING_RULE_PADDING_PT}pt`] : []),
-        ...(farMargin !== null ? [`margin-${far}: ${Math.round(farMargin * 100) / 100}pt`, `border-${far}: ${border}`, `padding-${far}: ${CHALKLEE_RUNNING_RULE_PADDING_PT}pt`] : [])
+        ...(look.rule && slot !== "outer" ? [`border-${near}: ${border}`, `padding-${near}: ${CHALKLEE_RUNNING_RULE_PADDING_PT}pt`] : []),
+        ...(farMargin !== null && slot !== "outer" ? [`margin-${far}: ${Math.round(farMargin * 100) / 100}pt`, `border-${far}: ${border}`, `padding-${far}: ${CHALKLEE_RUNNING_RULE_PADDING_PT}pt`] : [])
       ];
-      rules.push(` @${edge}-${slot} { ${declarations.join("; ")}; }`);
+      rules.push(` @${boxOf(edge, slot)} { ${declarations.join("; ")}; }`);
     }
   }
   return rules.join("");
@@ -402,7 +405,7 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
 
 export function chalkLeeRunningFirstPageCss(document: ChalkLeeDocument): string {
   if (!chalkLeeHeaderFooter(document.appearance).differentFirstPage) return "";
-  const boxes = ["top", "bottom"].flatMap(edge => CHALKLEE_RUNNING_SLOTS.map(slot => `@${edge}-${slot} { content: none; border: 0; }`));
+  const boxes = ["top", "bottom"].flatMap(edge => [...CHALKLEE_RUNNING_SLOTS.filter(slot => slot !== "outer"), "left-corner", "right-corner"].map(slot => `@${edge}-${slot} { content: none; border: 0; }`));
   return `@page :first { ${boxes.join(" ")} }`;
 }
 

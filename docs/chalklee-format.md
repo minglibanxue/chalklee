@@ -438,7 +438,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 }
 ```
 
-每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）或 `square`（实心方块），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。纸张设为奇偶页不同（`appearance.page.differentOddEven`）时，双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
+每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`outer` 是写在外侧页边里的文字，居中于页边、离纸边至少 10 毫米：单数页在右，纸张设为奇偶页不同时双数页在左，常用来把页码放在笔记栏下。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）、`square`（实心方块）、`pill`（实心胶囊）或 `halo`（实心圆外隔一圈白、再套一圈两侧断开的细环），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。纸张设为奇偶页不同（`appearance.page.differentOddEven`）时，双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
 
 没有 `headerFooter` 的文档在页脚居中显示 `第 {page} 页／共 {pages} 页`，`{}` 表示页眉页脚都不显示。编辑器、打印、PDF 和 Word 使用同一设置，打印时的页眉页脚由页边距区域生成。
 
@@ -475,7 +475,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 { "levels": 2, "title": "目录", "style": { "leader": "dots", "titleAlign": "center", "firstLevelBold": true, "color": "#1c2024", "accentColor": "#1c2024", "fontFamilies": ["Songti SC"] } }
 ```
 
-所有属性都可选。正文以一级标题开头、且全文只有这一个一级标题时，它是文档标题，不列入目录。`levels`（1–3，默认 2）从列出的最高一级标题往下数；开启 `headingNumbering` 时条目带自动编号。`title` 最多 20 个字符，`""` 不显示标题。`leader` 是条目通向页码的引导线：`dots`、`line` 或 `none`。`accentColor` 是目录标题和顶层条目的颜色。
+所有属性都可选。正文以一级标题开头、且全文只有这一个一级标题时，它是文档标题，不列入目录。`levels`（1–3，默认 2）从列出的最高一级标题往下数；开启 `headingNumbering` 时条目带自动编号。`title` 最多 20 个字符，`""` 不显示标题。`leader` 是条目通向页码的引导线：`dots`、`line` 或 `none`。`accentColor` 是目录标题和顶层条目的颜色。`titleLook` 为 `blocks` 时目录标题的每个字写在一块主色方块上（大小相间），后面跟英文 CONTENTS；默认 `plain`。`firstLevelLook` 为 `box` 时每个顶层条目套一个浅色虚线圆角框；默认 `plain`。目录标题画成方块或条目套框时，`accentColor` 默认用模板的主色。
 
 每个条目占一行，条目多时接到下一页，页码从正文第一页开始计算。在 Word 中目录是单独的一节，包含一个目录域，Word 打开文档时按自己的分页更新页码。
 

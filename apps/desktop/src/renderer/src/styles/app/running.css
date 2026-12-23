@@ -17,11 +17,14 @@
 .chalklee-running-line[data-place="footer"] { justify-content: flex-start; }
 
 .chalklee-running-row {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: baseline;
   gap: 12pt;
   line-height: 1.4;
+  /* A line holding words only in the outer margin keeps a line's height, which they stand in. */
+  min-height: 1.4em;
 }
 
 /* 点页眉页脚的空白处选中整行，右侧显示它的样式；点文字仍原位编辑。 */
@@ -50,6 +53,18 @@
 .chalklee-running-slot[data-slot="left"] { justify-self: start; }
 .chalklee-running-slot[data-slot="center"] { justify-self: center; }
 .chalklee-running-slot[data-slot="right"] { justify-self: end; }
+/* 页边的字在外侧页边里居中，离纸边至少 10 毫米；放不下时从纸边一侧往正文方向伸。 */
+.chalklee-running-outer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  direction: rtl;
+}
+.chalklee-running-outer[data-edge="left"] { direction: ltr; }
+.chalklee-running-outer > .chalklee-running-slot { flex: none; direction: ltr; overflow: visible; }
 
 .chalklee-running-slot[data-editable="true"] { pointer-events: auto; cursor: text; border-radius: 2pt; }
 .chalklee-running-slot[data-editable="true"]:hover { background: var(--cm-theme-hover-bg); }
@@ -83,6 +98,18 @@
 .chalklee-page-number[data-look="circle"] { background: var(--chalklee-page-number-color); color: #fff; }
 .chalklee-page-number[data-look="ring"] { border: 1.25pt solid var(--chalklee-page-number-color); color: var(--chalklee-page-number-color); }
 .chalklee-page-number[data-look="square"] { border-radius: 2pt; background: var(--chalklee-page-number-color); color: #fff; }
+/* 胶囊：横向的实心圆角条；双圈：实心圆外隔一圈白，再套一圈在两侧断开的细环。 */
+.chalklee-page-number[data-look="pill"] { min-width: 3.2em; height: 1.8em; border-radius: .9em; background: var(--chalklee-page-number-color); color: #fff; }
+.chalklee-page-number[data-look="halo"] { position: relative; margin: 0 .3em; background: var(--chalklee-page-number-color); color: #fff; }
+.chalklee-page-number[data-look="halo"]::after {
+  content: "";
+  position: absolute;
+  inset: -.42em;
+  border: .09em solid var(--chalklee-page-number-color);
+  border-color: var(--chalklee-page-number-color) transparent var(--chalklee-page-number-color) transparent;
+  border-radius: 50%;
+  transform: rotate(-35deg);
+}
 
 /* 页面装饰：页边的卷头、密封线，正文区域或整页的水印和边框。只是图画，不挡住编辑。页边的画在纸上；正文区域和整页的
    在文字和分页留白之上、页眉页脚之下，与下面的一切相乘，看起来像印在纸上、在文字下面。 */
@@ -178,6 +205,58 @@
 .chalklee-toc-title[data-empty="true"] { color: var(--chalklee-placeholder-color); letter-spacing: 0; text-indent: 0; }
 .chalklee-toc-title[data-editing="true"] { outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .6); outline-offset: 2px; }
 .chalklee-toc-title[data-editing="true"]:empty::before { content: attr(aria-placeholder); color: var(--chalklee-placeholder-color); }
+/* 方块标题：每个字各占一个主色方块，第二个小一些、浅一些、偏下，后面是粗体 CONTENTS；高度与普通标题相同，不改变目录分页。 */
+.chalklee-toc-title[data-look="blocks"] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 0;
+  letter-spacing: 0;
+  text-indent: 0;
+  line-height: 1;
+}
+.chalklee-toc-page[data-title-align="left"] .chalklee-toc-title[data-look="blocks"] { justify-content: flex-start; }
+.chalklee-toc-title-block {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 42pt;
+  height: 42pt;
+  margin-bottom: 12pt;
+  background: var(--chalklee-toc-accent);
+  color: #fff;
+  font-size: 30pt;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.chalklee-toc-title-block:nth-child(even) {
+  width: 30pt;
+  height: 30pt;
+  margin-bottom: 0;
+  font-size: 21pt;
+  background: color-mix(in srgb, var(--chalklee-toc-accent) 55%, #fff);
+}
+.chalklee-toc-title-latin {
+  margin: 0 0 1pt 9pt;
+  font-family: "Noto Sans SC Black", "Arial Black", "PingFang SC", sans-serif;
+  font-size: 25pt;
+  font-weight: 900;
+  letter-spacing: .03em;
+}
+/* 一级条目：虚线浅底框（行高不变，框在行内），或除第一条外上方一条主色细线。 */
+.chalklee-toc-page[data-first-look="box"] .chalklee-toc-entry[data-depth="0"] {
+  box-sizing: border-box;
+  height: 20pt;
+  margin: 2pt 0;
+  padding: 0 8pt;
+  line-height: 18.5pt;
+  border: .75pt dashed var(--chalklee-toc-accent);
+  border-radius: 6pt;
+  background: color-mix(in srgb, var(--chalklee-toc-accent) 9%, #fff);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
 .chalklee-toc-empty { margin: 0; color: var(--chalklee-placeholder-color); font-size: 11pt; line-height: 24pt; }
 .chalklee-toc-entries { margin: 0; padding: 0; list-style: none; }
 .chalklee-toc-entry {

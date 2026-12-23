@@ -210,8 +210,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
           {CHALKLEE_RUNNING_SLOTS.map(slot => {
             const text = line?.[slot] ?? "";
             const active = editingHere?.slot === slot;
-            if (!slots.includes(slot)) return <span key={slot} className="chalklee-running-slot" data-slot={slot} />;
-            return active && editor
+            if (!slots.includes(slot)) return slot === "outer" ? null : <span key={slot} className="chalklee-running-slot" data-slot={slot} />;
+            const shown = active && editor
               ? <RunningSlotEditor key={slot} slot={slot} text={text} onDone={value => {
                   setEditing(null);
                   const transaction = chalkLeeRunningSlotTransaction(editor.state, place, slot, value, even);
@@ -224,6 +224,12 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
                   onClick={() => { if (!editable) return; onSelect?.(place); setEditing({ place, slot, page }); }}>
                   {runningSlotContent(text, values, line?.style?.pageNumber, look.color)}
                 </span>;
+            if (slot !== "outer") return shown;
+            // The outer margin: the right one, a book's even pages' left. Centred in it, 10 mm or a quarter of it
+            // from the paper's edge at most; longer words reach in towards the body, from the edge's side.
+            const outerPt = margins.right, inset = Math.min(28.35, outerPt / 4), left = even ? -outerPt + inset : box.width * 3 / 4 + inset;
+            return <span key={slot} className="chalklee-running-outer" data-edge={even ? "left" : "right"}
+              style={{ left: `${left}pt`, width: `${Math.max(0, outerPt - inset * 2)}pt` }}>{shown}</span>;
           })}
         </div>
       </div>

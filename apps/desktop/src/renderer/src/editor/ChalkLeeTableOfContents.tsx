@@ -12,9 +12,11 @@ import { chalkLeeTocTransaction } from "./paperElements";
  * heading with the page it is on. Click selects it; click an entry to go to its heading, or the title to change it.
  * Printing moves these same blocks onto pages of their own.
  */
-export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, firstPage, bodyStart, headingPages, fontFamilies, pageWidthPx, pageHeightPx, selected, onSelect, onGoTo }: {
+export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, page, firstPage, bodyStart, headingPages, fontFamilies, pageWidthPx, pageHeightPx, selected, onSelect, onGoTo }: {
   editor: Editor | null;
   toc: ChalkLeeTableOfContents | undefined;
+  /** The template's main colour, which a decorated contents page is drawn in. */
+  primary?: string;
   entries: ChalkLeeTocEntry[];
   page: ChalkLeePageAppearance;
   /** The sheet the contents starts on: after the cover when there is one. */
@@ -34,7 +36,7 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, first
   const [editingTitle, setEditingTitle] = useState(false);
   useEffect(() => { if (!selected) setEditingTitle(false); }, [selected]);
   if (!toc) return null;
-  const look = chalkLeeTocLook(toc.style);
+  const look = chalkLeeTocLook(toc.style, primary);
   const title = chalkLeeTocTitle(toc);
   const pages = chalkLeeTocPages(entries, { page, tableOfContents: toc });
   const margins = page.marginsPt;
@@ -49,7 +51,9 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, first
     }
     // Without a title its place shows only while selected, as a place to type one.
     if (!title && !(selected && editable)) return null;
-    return <div className="chalklee-toc-title" data-empty={title ? undefined : "true"} data-editable={editable ? "true" : undefined}
+    // In blocks each character stands in a square of its own, CONTENTS after them.
+    const blocks = look.titleLook === "blocks" && title;
+    return <div className="chalklee-toc-title" data-look={blocks ? "blocks" : undefined} data-empty={title ? undefined : "true"} data-editable={editable ? "true" : undefined}
       title={editable ? "点击修改目录标题" : undefined}
       onMouseDown={event => { if (editable) event.preventDefault(); }}
       onClick={event => {
@@ -57,13 +61,14 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, entries, page, first
         event.stopPropagation();
         onSelect();
         setEditingTitle(true);
-      }}>{title || "目录标题"}</div>;
+      }}>{blocks ? <>{[...title.replace(/\s+/g, "")].map((character, at) => <span key={at} className="chalklee-toc-title-block">{character}</span>)}<span className="chalklee-toc-title-latin">CONTENTS</span></> : title || "目录标题"}</div>;
   };
   return (
     <div className="chalklee-paper-running chalklee-toc-layer">
       {pages.map((items, index) => (
         <section key={index} className="chalklee-toc-page" aria-label={index ? undefined : "目录"} data-selected={selected ? "true" : undefined}
           data-leader={look.leader} data-title-align={look.titleAlign} data-first-bold={look.firstLevelBold ? "true" : undefined}
+          data-first-look={look.firstLevelLook === "plain" ? undefined : look.firstLevelLook}
           style={{
             top: (firstPage + index) * (pageHeightPx + DOCUMENT_PAGE_GAP_PX), width: pageWidthPx, height: pageHeightPx,
             padding: `${margins.top}pt ${margins.right}pt ${margins.bottom}pt ${margins.left}pt`,

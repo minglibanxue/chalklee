@@ -27,6 +27,8 @@ const SHADE = `color-mix(in srgb, ${PRIMARY} 26%, #ffffff)`;
 const PAPER = "var(--chalklee-page-background, #ffffff)";
 /** A ring in the layout's colour, drawn as a background. */
 const RING = `radial-gradient(circle, rgba(255, 255, 255, 0) 3.4pt, ${PRIMARY} 3.6pt, ${PRIMARY} 5pt, rgba(255, 255, 255, 0) 5.2pt)`;
+/** A larger ring, its line as heavy, for a title of more weight. */
+const RING_WIDE = `radial-gradient(circle, rgba(255, 255, 255, 0) 5.4pt, ${PRIMARY} 5.6pt, ${PRIMARY} 7pt, rgba(255, 255, 255, 0) 7.2pt)`;
 
 /** The title of the document, centred and set apart. Numbering, when on, writes into ::before, so looks use borders, backgrounds and ::after. */
 const title = (color = "inherit", size = 20) =>
@@ -145,6 +147,25 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
       `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 35%, rgba(255, 255, 255, 0)); padding: 1.5pt 10pt 1.5pt 8pt; border-left: 3.5pt solid ${PRIMARY}; margin: 12pt 0 6pt; }`, minor(PRIMARY)].join("\n")
   },
   {
+    // A workbook's headings. The lesson's title on a capsule between two rings, its number (第1讲, 专题1) in a white
+    // capsule at the start and a white dot at the end; a section as a tab, its number in a block of its own pointing
+    // at words on a bar that fades out; the parts (例题精讲) as a dashed tag on a heavy rounded rule across the column.
+    id: "buckle", name: "环扣", needsBackground: true, numbered: true,
+    css: [`h1 { position: relative; display: table; ${SANS} font-size: 16pt; line-height: 1.55; letter-spacing: .04em; color: #ffffff; background: radial-gradient(circle at calc(100% - 15pt) 50%, #ffffff 0 7pt, rgba(255, 255, 255, 0) 7.4pt), ${PRIMARY}; padding: 3pt 34pt 3pt 22pt; border-radius: 999pt; margin: 4pt auto 16pt; }`,
+      `h1::after { content: ""; position: absolute; top: 50%; left: -28pt; right: -28pt; height: 15pt; margin-top: -7.5pt; background: ${RING_WIDE} left center / 15pt 15pt no-repeat, ${RING_WIDE} right center / 15pt 15pt no-repeat; pointer-events: none; }`,
+      `h1::before { display: inline-block; margin: 0 12pt 0 -17pt !important; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
+      `h1 .chalklee-heading-number { display: inline-block; margin: 0 12pt 0 -17pt; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
+      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.65; color: #ffffff; padding: 0 46pt 0 10pt; border-radius: 3pt 0 0 3pt; background: linear-gradient(90deg, ${PRIMARY} 0, ${PRIMARY} calc(100% - 56pt), rgba(255, 255, 255, 0)); margin: 16pt 0 8pt; }`,
+      `h2::before { position: relative; display: inline-block; margin: 0 15pt 0 -10pt !important; padding: 0 8pt 0 10pt; border-radius: 3pt 0 0 3pt; background: ${PRIMARY}; }`,
+      `h2 .chalklee-heading-number { position: relative; display: inline-block; margin: 0 15pt 0 -10pt; padding: 0 8pt 0 10pt; border-radius: 3pt 0 0 3pt; background: ${PRIMARY}; }`,
+      // The arrow from the number to the words: white, cut into the start of the bar.
+      `h2 .chalklee-heading-number::after { content: ""; position: absolute; top: 0; bottom: 0; right: -11pt; width: 9pt; background: #ffffff; clip-path: polygon(0 0, 38% 0, 100% 50%, 38% 100%, 0 100%); }`,
+      `h3 { position: relative; ${SANS} font-size: 11pt; font-weight: 500; line-height: 1.6; color: ${PRIMARY}; padding-bottom: 6pt; margin: 12pt 0 8pt; }`,
+      `h3::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3pt; border-radius: 1.5pt; background: ${PRIMARY}; }`,
+      `h3 > .chalklee-heading-text { display: inline-block; color: #ffffff; background: ${PRIMARY}; padding: 0 14pt; border-radius: 4pt; outline: .75pt dashed rgba(255, 255, 255, .9); outline-offset: -2.5pt; }`,
+      minor(PRIMARY)].join("\n")
+  },
+  {
     // A lesson's headings: the title over a two-coloured rule, sections as a slanted block at the head of a line that
     // ends in the other colour, their parts marked by two strokes. An automatic number is a slanted tag of its own.
     id: "slash", name: "斜标", needsBackground: true,
@@ -253,12 +274,12 @@ export interface ChalkLeeHeadingLevelPreset {
  */
 const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: string, alike?: readonly string[]]>> = {
   1: [["standard", "标准"], ["centered", "居中"], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "彩色", ["accent"]], ["weights", "粗细线"], ["bar", "竖条"], ["flank", "双线"],
-    ["left", "左齐"], ["soft", "浅底"], ["band", "上下线"], ["tag", "侧线"], ["capsule", "胶囊"], ["slash", "斜标"], ["round", "圆框"], ["duo", "双块"], ["outline", "描边"], ["playful", "波浪"]],
+    ["left", "左齐"], ["soft", "浅底"], ["band", "上下线"], ["tag", "侧线"], ["capsule", "胶囊"], ["buckle", "环扣"], ["slash", "斜标"], ["round", "圆框"], ["duo", "双块"], ["outline", "描边"], ["playful", "波浪"]],
   2: [["standard", "标准", ["centered"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "下划线"], ["accent", "短线"], ["double", "双线"], ["weights", "粗细线"], ["bar", "竖条"],
-    ["flank", "侧线"], ["left", "方块"], ["soft", "浅底"], ["band", "色带"], ["tag", "标签"], ["capsule", "胶囊"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"],
+    ["flank", "侧线"], ["left", "方块"], ["soft", "浅底"], ["band", "色带"], ["tag", "标签"], ["capsule", "胶囊"], ["buckle", "渐变条"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"],
     ["duo", "居中标签"], ["outline", "描边"], ["playful", "圆标签"]],
   3: [["standard", "标准", ["centered", "double"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["left", "左齐"],
-    ["soft", "彩色", ["underline", "bar", "accent", "round", "duo", "flank", "weights"]], ["band", "虚线"], ["capsule", "浅底"], ["slash", "斜标"], ["outline", "点线"], ["playful", "圆润"]],
+    ["soft", "彩色", ["underline", "bar", "accent", "round", "duo", "flank", "weights"]], ["band", "虚线"], ["capsule", "浅底"], ["buckle", "标签横线"], ["slash", "斜标"], ["outline", "点线"], ["playful", "圆润"]],
   4: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["kaiti", "楷书"], ["underline", "主色"], ["left", "黑体"], ["playful", "圆润"]],
   5: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]],
   6: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]]

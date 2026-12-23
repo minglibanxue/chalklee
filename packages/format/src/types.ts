@@ -755,6 +755,10 @@ export type ChalkLeeTableOfContentsStyle = {
   titleAlign?: "center" | "left";
   /** Top-level entries in bold; default true. */
   firstLevelBold?: boolean;
+  /** `blocks`: each character of the title in a square of the accent colour, the second smaller and paler, then CONTENTS. */
+  titleLook?: "plain" | "blocks";
+  /** `box`: each top-level entry in a dashed, lightly filled frame; `rule`: a line of the accent colour over each but the first. */
+  firstLevelLook?: "plain" | "box";
   /** Entries and page numbers; default #1c2024. */
   color?: string;
   /** The title and top-level entries; default the color. */
@@ -786,6 +790,11 @@ export type ChalkLeeRunningText = {
   left?: string;
   center?: string;
   right?: string;
+  /**
+   * Written in the outer margin, beside the body: the right one, or on a book's even pages (`differentOddEven`) the
+   * left. Centred there, but kept 10 mm from the paper's edge, so a longer text reaches in towards the body.
+   */
+  outer?: string;
 };
 
 export type ChalkLeeRunningLine = ChalkLeeRunningText & {
@@ -809,7 +818,8 @@ export type ChalkLeeRunningLineStyle = {
 };
 
 export type ChalkLeePageNumberStyle = {
-  look: "circle" | "ring" | "square";
+  /** `pill`: a filled capsule; `halo`: a filled circle inside a ring, broken at two corners. */
+  look: "circle" | "ring" | "square" | "pill" | "halo";
   /** The badge's colour; default the line's. A filled badge writes the number in white. */
   color?: string;
 };

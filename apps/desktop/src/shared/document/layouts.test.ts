@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
+import { chalkLeeDecorationPresetOf } from "./decorationPresets";
 import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeDocumentBoxStyle, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
@@ -295,6 +296,25 @@ describe("ChalkLee layouts", () => {
     expect([align(taken), taken.appearance.tableStyle]).toEqual([undefined, { look: "threeLine" }]);
     const next = applyChalkLeeLayout(taken, lines, left), off = applyChalkLeeLayout(next, plain, lines);
     expect([align(next), next.appearance.tableStyle, off.appearance.tableStyle]).toEqual(["center", { look: "header" }, undefined]);
+  });
+
+  it("prints a workbook on both sides, and gives the margins back to the next template unless the teacher changed them", () => {
+    const [squared, ruled, exam] = ["方格", "笔记", "端正"].map(name => CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === name)!);
+    const document = createEmptyChalkLeeDocument("讲义");
+    const standard = structuredClone(document.appearance.page.marginsPt);
+    document.appearance.tableOfContents = {};
+    const taken = applyChalkLeeLayout(document, squared);
+    expect([taken.appearance.page.differentOddEven, taken.appearance.page.marginsPt]).toEqual([true, { top: 48, right: 116, bottom: 54, left: 65 }]);
+    expect(taken.appearance.pageDecorations?.map(chalkLeeDecorationPresetOf)).toEqual(["header-band", "note-squares"]);
+    expect(taken.appearance.tableOfContents?.style).toEqual({ titleLook: "blocks", leader: "dots" });
+    const back = applyChalkLeeLayout(taken, exam, squared);
+    expect([back.appearance.page.differentOddEven, back.appearance.page.marginsPt, back.appearance.tableOfContents]).toEqual([undefined, standard, {}]);
+    // A margin the teacher set after taking the template is the document's own; the next workbook sets its own.
+    taken.appearance.page.marginsPt.top = 60;
+    expect(applyChalkLeeLayout(taken, exam, squared).appearance.page.marginsPt).toEqual({ ...standard, top: 60 });
+    const next = applyChalkLeeLayout(taken, ruled, squared);
+    expect([next.appearance.page.marginsPt, next.appearance.tableOfContents?.style?.firstLevelLook]).toEqual([{ top: 56, right: 141, bottom: 57, left: 70 }, "box"]);
+    expect(valid(next)).toEqual([]);
   });
 
   it("takes off only the numbers automatic numbering replaces", () => {

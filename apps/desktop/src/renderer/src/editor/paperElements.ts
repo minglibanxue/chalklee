@@ -1,6 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import {
-  CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
+  CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_SLOTS, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
+  type ChalkLeeRunningSlot, type ChalkLeeRunningText,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
@@ -10,6 +11,7 @@ import {
 } from "../../../shared/document/paperMarks";
 import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
+import { chalkLeeDecorationPresetOf } from "../../../shared/document/decorationPresets";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
 import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
@@ -223,8 +225,18 @@ export function chalkLeeDecorationPresetTransaction(state: EditorState, id: stri
   if (!next) return null;
   const transaction = state.tr;
   if (next.page !== state.doc.attrs.runtimePage) transaction.setDocAttribute("runtimePage", next.page);
-  return withPageDecorations(state, () => next.decorations, transaction);
+  const done = withPageDecorations(state, () => next.decorations, transaction);
+  // The header's words go white and bold on a band drawn under them, and back to the usual colour when it goes.
+  const layout = done && transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  const line = layout?.headerFooter?.header;
+  const grounded = (decorations: readonly ChalkLeePageDecoration[] | undefined) => (decorations ?? []).some(item => HEADER_GROUNDS.has(chalkLeeDecorationPresetOf(item) ?? ""));
+  const was = grounded((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations), now = grounded(layout?.pageDecorations);
+  if (!layout || !line || !chalkLeeRunningLineVisible(line) || was === now) return done;
+  const style: ChalkLeeRunningLineStyle = now ? { ...line.style, color: "#ffffff", fontWeight: "bold" } : { ...line.style };
+  if (!now && style.color?.toLowerCase() === "#ffffff") delete style.color;
+  return transaction.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...layout.headerFooter, header: { ...line, style } } });
 }
+const HEADER_GROUNDS: ReadonlySet<string> = new Set(["header-band", "header-tab"]);
 
 function withPageDecorations(state: EditorState, change: (decorations: readonly ChalkLeePageDecoration[] | undefined) => ChalkLeePageDecoration[], transaction = state.tr) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
@@ -298,6 +310,37 @@ export function chalkLeePageNumberTransaction(state: EditorState, place: "header
   if (!Object.keys(style).length) delete next.style;
   if (JSON.stringify(next) === JSON.stringify(line)) return null;
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...headerFooter, [place]: next } });
+}
+
+/** The slot of a header's or footer's text that writes the page number; none where it writes none. */
+export function chalkLeePageNumberSlot(line: ChalkLeeRunningText | undefined): ChalkLeeRunningSlot | null {
+  return CHALKLEE_RUNNING_SLOTS.find(slot => /\{page\}/.test(line?.[slot] ?? "")) ?? null;
+}
+
+/**
+ * One undoable step that moves the page number of a header or footer: the text writing it goes to `slot`, trading
+ * places with what is there. A book's own even-page text moves the facing way, so the number stays at the same edge.
+ */
+export function chalkLeePageNumberPlaceTransaction(state: EditorState, place: "header" | "footer", slot: ChalkLeeRunningSlot) {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return null;
+  const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
+  const line = headerFooter[place];
+  if (!chalkLeeRunningLineVisible(line)) return null;
+  const moved = <T extends ChalkLeeRunningText>(text: T, to: ChalkLeeRunningSlot): T => {
+    const from = chalkLeePageNumberSlot(text);
+    if (!from || from === to) return text;
+    const next = { ...text }, there = text[to];
+    next[to] = text[from];
+    if (there) next[from] = there;
+    else delete next[from];
+    return next;
+  };
+  const evenPlace = place === "header" ? "evenHeader" : "evenFooter", even = headerFooter[evenPlace];
+  const facing: ChalkLeeRunningSlot = slot === "left" ? "right" : slot === "right" ? "left" : slot;
+  const next: ChalkLeeHeaderFooter = { ...headerFooter, [place]: moved(line, slot), ...even ? { [evenPlace]: moved(even, facing) } : {} };
+  if (JSON.stringify(next) === JSON.stringify(headerFooter)) return null;
+  return state.tr.setDocAttribute("runtimeLayout", { ...layout, headerFooter: next });
 }
 
 /** One undoable step that gives the cover a new look; its words stay. */

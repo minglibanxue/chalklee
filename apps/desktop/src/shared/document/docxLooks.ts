@@ -68,6 +68,15 @@ function backgroundFill(value: string | undefined): string | null {
   if (!value) return null;
   const plain = docxColor(value) ?? docxColor(value.split(/\s+/)[0]);
   if (plain) return plain;
+  // Pictures over a colour: the colour is what the words stand on.
+  let depth = 0, last = 0;
+  for (let index = 0; index < value.length; index++) {
+    if (value[index] === "(") depth++;
+    else if (value[index] === ")") depth--;
+    else if (value[index] === "," && depth === 0) last = index + 1;
+  }
+  const under = last ? docxColor(value.slice(last).trim()) : null;
+  if (under) return under;
   if (!/^linear-gradient\(/i.test(value.trim()) || /no-repeat|url\(|\)\s*,\s*\w+-gradient/i.test(value)) return null;
   return (value.match(/#[\da-f]{3,8}\b|rgba?\([^)]*\)/gi) ?? []).map(color => docxColor(color)).find(Boolean) ?? null;
 }

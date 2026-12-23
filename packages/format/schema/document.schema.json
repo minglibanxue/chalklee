@@ -1179,6 +1179,7 @@
         "left": { "type": "string", "maxLength": 200 },
         "center": { "type": "string", "maxLength": 200 },
         "right": { "type": "string", "maxLength": 200 },
+        "outer": { "type": "string", "maxLength": 200 },
         "rule": { "type": "boolean" },
         "style": {
           "type": "object",
@@ -1203,7 +1204,7 @@
               "additionalProperties": false,
               "required": ["look"],
               "properties": {
-                "look": { "enum": ["circle", "ring", "square"] },
+                "look": { "enum": ["circle", "ring", "square", "pill", "halo"] },
                 "color": { "$ref": "#/$defs/color" }
               }
             }
@@ -1217,7 +1218,8 @@
       "properties": {
         "left": { "type": "string", "maxLength": 200 },
         "center": { "type": "string", "maxLength": 200 },
-        "right": { "type": "string", "maxLength": 200 }
+        "right": { "type": "string", "maxLength": 200 },
+        "outer": { "type": "string", "maxLength": 200 }
       }
     },
     "headerFooter": {
@@ -1370,6 +1372,8 @@
                 "leader": { "enum": ["dots", "line", "none"] },
                 "titleAlign": { "enum": ["center", "left"] },
                 "firstLevelBold": { "type": "boolean" },
+                "titleLook": { "enum": ["plain", "blocks"] },
+                "firstLevelLook": { "enum": ["plain", "box"] },
                 "color": { "$ref": "#/$defs/color" },
                 "accentColor": { "$ref": "#/$defs/color" },
                 "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1 } }

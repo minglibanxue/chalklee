@@ -76,6 +76,8 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("appearance", "cover", "style", "titleWeight"), every<Defined<Format.ChalkLeeCoverStyle["titleWeight"]>>()(["normal", "bold"])],
     [allowed("appearance", "tableOfContents", "style", "leader"), every<Defined<Format.ChalkLeeTableOfContentsStyle["leader"]>>()(["dots", "line", "none"])],
     [allowed("appearance", "tableOfContents", "style", "titleAlign"), every<Defined<Format.ChalkLeeTableOfContentsStyle["titleAlign"]>>()(["center", "left"])],
+    [allowed("appearance", "tableOfContents", "style", "titleLook"), every<Defined<Format.ChalkLeeTableOfContentsStyle["titleLook"]>>()(["plain", "blocks"])],
+    [allowed("appearance", "tableOfContents", "style", "firstLevelLook"), every<Defined<Format.ChalkLeeTableOfContentsStyle["firstLevelLook"]>>()(["plain", "box"])],
     [allowed("provenance", "method"), every<Format.ChalkLeeProvenance["method"]>()(["manual", "import", "ai"])],
     [allowed("source", "type"), every<Format.ChalkLeeSource["type"]>()(["doc", "docx", "pdf", "markdown", "latex", "wsd", "chalklee", "other"])],
     [allowed("source", "coverage"), every<Defined<Format.ChalkLeeSource["coverage"]>>()(["whole", "partial"])],

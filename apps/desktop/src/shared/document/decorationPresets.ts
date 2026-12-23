@@ -1,4 +1,4 @@
-import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeSpacing } from "@chalklee/format";
+import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, chalkLeeRunningGapPt, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeSpacing } from "@chalklee/format";
 import { CHALKLEE_MIN_COLUMN_WIDTH_PT, chalkLeeColumnLayout } from "./columnLayout";
 import type { ChalkLeeColorRole, ChalkLeePalette } from "./palettes";
 
@@ -142,10 +142,36 @@ const stripes: Draw = (W, H, { p, s }) => {
   return run(0) + run(r(H - 8));
 };
 
+/** Where a header's words end, as the paper sets them: at the foot of the top margin, a little above the body. */
+const headerFoot = (m: ChalkLeeSpacing) => m.top - chalkLeeRunningGapPt(m.top);
+/** The foot of a ground under the header's words: a little below them, clear of the body. */
+const groundFoot = (m: ChalkLeeSpacing) => Math.min(headerFoot(m) + 9, m.top - 2);
+
+/** A band of the main colour across the top of the page, from the paper's edge to just under the header's words, written in white on it. */
+const headerBand: Draw = (W, _H, { p }, m) => {
+  const foot = groundFoot(m);
+  return foot > 6 ? `<rect x="0" y="0" width="${r(W)}" height="${r(foot)}" fill="${p.strong}"/>` : "";
+};
+
+/**
+ * Two rules, a heavy one and a fine one, from edge to edge under the header's words, and on them a tab of the main colour
+ * from a slanted start a third of the way across to the outer edge, cut twice by pale stripes: the header's middle words
+ * on its first part, its outer ones on the second.
+ */
+const headerTab: Draw = (W, _H, { p }, m) => {
+  const foot = headerFoot(m);
+  if (foot < 20) return "";
+  const top = foot - 17, base = foot - 1, right = W - m.right;
+  const second = right - W * .12, end = Math.min(W - 8, right + W * .06);
+  const stripes = (from: number) => [0, 10].map(at => `<path d="M${r(from + at + 4)} ${r(top)}H${r(from + at + 9)}L${r(from + at + 5)} ${r(base)}H${r(from + at)}Z" fill="#ffffff" fill-opacity=".9"/>`).join("");
+  return `<path d="M${r(W * .37)} ${r(base)}L${r(W * .37 + 12)} ${r(top)}H${r(W)}V${r(base)}Z" fill="${p.strong}"/>${stripes(second - 22)}${stripes(end)}`
+    + `<rect x="0" y="${r(base)}" width="${r(W)}" height="2.5" fill="${p.strong}"/><rect x="0" y="${r(base + 5)}" width="${r(W)}" height="1" fill="${p.strong}"/>`;
+};
+
 /*
  * The note columns fill the outer margin, the right one, which a book's even pages have on their left: room for a
- * student's notes beside what they read. Each keeps to the body's height, clear of the words beside it and of the
- * paper's edge.
+ * student's notes beside what they read. The lines keep to the body's height, clear of the words beside it and of the
+ * paper's edge; the squares run from under the header to the paper's foot and edge, as squared paper does.
  */
 const noteArea = (W: number, H: number, m: ChalkLeeSpacing) => {
   const width = m.right * .74, height = H - m.top - m.bottom;
@@ -162,16 +188,20 @@ const noteLines: Draw = (W, H, { p, s }, m) => {
     + `<path d="${lines}" stroke="${p.line}" stroke-width=".5"/>`;
 };
 
-/** Squares of 5 mm on a faint ground under a stronger line, for working a sum or drawing a figure. */
+/**
+ * Squares of 2.5 mm, every other line a little heavier so the 5 mm ones show, from under the header's words to the
+ * paper's foot and out to its edge: for working a sum or drawing a figure.
+ */
 const noteSquares: Draw = (W, H, { p }, m) => {
-  const area = noteArea(W, H, m), cell = 72 / 25.4 * 5;
-  const across = area ? Math.floor(area.width / cell) : 0, down = area ? Math.floor(area.height / cell) : 0;
-  if (!area || !across || !down) return "";
-  const left = area.x + (area.width - across * cell) / 2, top = area.y, right = left + across * cell, bottom = top + down * cell;
-  const lines = [...Array.from({ length: across - 1 }, (_, index) => `M${r(left + (index + 1) * cell)} ${r(top)}V${r(bottom)}`),
-    ...Array.from({ length: down - 1 }, (_, index) => `M${r(left)} ${r(top + (index + 1) * cell)}H${r(right)}`)].join("");
-  return `<rect x="${r(left)}" y="${r(top)}" width="${r(right - left)}" height="${r(bottom - top)}" fill="${p.faint}" stroke="${p.line}" stroke-width=".8"/>`
-    + `<path d="${lines}" stroke="${p.line}" stroke-width=".4"/><path d="M${r(left)} ${r(top)}H${r(right)}" stroke="${p.strong}" stroke-width="1.2"/>`;
+  const cell = 72 / 25.4 * 2.5, width = m.right * .84, top = groundFoot(m);
+  const across = Math.floor(width / cell), down = Math.ceil((H - top) / cell);
+  if (across < 2 || down < 2) return "";
+  const left = W - across * cell;
+  const line = (index: number, d: string) => ({ heavy: index % 2 === 0, d });
+  const lines = [...Array.from({ length: across }, (_, index) => line(index, `M${r(left + index * cell)} ${r(top)}V${r(H)}`)),
+    ...Array.from({ length: down }, (_, index) => line(index, `M${r(left)} ${r(top + index * cell)}H${r(W)}`))];
+  const path = (heavy: boolean) => lines.filter(item => item.heavy === heavy).map(item => item.d).join("");
+  return `<path d="${path(false)}" stroke="${p.line}" stroke-opacity=".55" stroke-width=".4"/><path d="${path(true)}" stroke="${p.line}" stroke-opacity=".8" stroke-width=".7"/>`;
 };
 
 /*
@@ -220,6 +250,8 @@ export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; d
   { id: "folds", name: "折角", draw: folds },
   { id: "side", name: "侧条", draw: side },
   { id: "band", name: "色带", draw: band },
+  { id: "header-band", name: "页眉色块", draw: headerBand },
+  { id: "header-tab", name: "页眉斜条", draw: headerTab },
   { id: "bookmark", name: "书签", draw: bookmark },
   { id: "ruler", name: "直尺", draw: ruler },
   { id: "note-lines", name: "笔记栏", draw: noteLines },

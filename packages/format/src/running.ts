@@ -6,7 +6,8 @@ export const CHALKLEE_DEFAULT_HEADER_FOOTER: ChalkLeeHeaderFooter = {
   footer: { center: "第 {page} 页／共 {pages} 页" }
 };
 
-export const CHALKLEE_RUNNING_SLOTS = ["left", "center", "right"] as const;
+/** Where a header's or footer's texts stand: three across the body, and one in the outer margin beside it. */
+export const CHALKLEE_RUNNING_SLOTS = ["left", "center", "right", "outer"] as const;
 export type ChalkLeeRunningSlot = typeof CHALKLEE_RUNNING_SLOTS[number];
 
 const fields = { page: "页码", pages: "总页数", title: "标题", chapter: "大标题", section: "标题 1" } as const;
@@ -42,6 +43,7 @@ export function chalkLeeMirroredRunningText(line: ChalkLeeRunningText): ChalkLee
   if (line.right) text.left = line.right;
   if (line.center) text.center = line.center;
   if (line.left) text.right = line.left;
+  if (line.outer) text.outer = line.outer;
   return text;
 }
 
