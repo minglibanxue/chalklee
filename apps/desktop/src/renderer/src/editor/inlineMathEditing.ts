@@ -1,6 +1,6 @@
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
-import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, type ChalkLeeMathEditRequest } from "./mathEditing";
+import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, blockFormulaSpace, writeBesideBlockFormula, type ChalkLeeMathEditRequest } from "./mathEditing";
 
 /**
  * A formula being written on the paper itself: the math field sits where the formula will be, in the line or on a line
@@ -28,7 +28,7 @@ export const chalkLeeInlineMathEditingKey = new PluginKey<ChalkLeeInlineMathEdit
 
 /**
  * Which side of a formula on a line of its own a click falls beside, in the blank of its line rather than on the
- * formula itself, and the space it has above and below, in points; null on the formula.
+ * formula itself, and the space it has above and below; null on the formula.
  */
 function besideBlockFormula(view: EditorView, position: number, x: number) {
   const formula = (view.nodeDOM(position) as HTMLElement | null)?.querySelector<HTMLElement>("[data-chalklee-block-math]");
@@ -36,10 +36,7 @@ function besideBlockFormula(view: EditorView, position: number, x: number) {
   if (!formula || !box?.width) return null;
   // A few pixels off the glyphs still mean the formula.
   const side = x < box.left - 4 ? "before" : x > box.right + 4 ? "after" : null;
-  if (!side) return null;
-  const style = getComputedStyle(formula);
-  const points = (value: string) => Math.round(parseFloat(value) * 75) / 100 || null;
-  return { side, spaceBeforePt: points(style.marginTop), spaceAfterPt: points(style.marginBottom) };
+  return side ? { side, space: blockFormulaSpace(formula) } as const : null;
 }
 
 /**
@@ -71,12 +68,7 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
         if (event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
         const beside = node.type.name === "blockMath" ? besideBlockFormula(view, nodePosition, event.clientX) : null;
         if (beside) {
-          const { schema } = view.state;
-          // Where it was and with the space it had above and below, so nothing on the paper moves.
-          const { side, ...space } = beside;
-          const line = schema.nodes.paragraph.create({ id: node.attrs.id, textAlign: node.attrs.textAlign ?? "center", ...space }, schema.nodes.mathInline.create({ latex: node.attrs.latex }));
-          const transaction = view.state.tr.replaceWith(nodePosition, nodePosition + node.nodeSize, line);
-          view.dispatch(transaction.setSelection(TextSelection.create(transaction.doc, nodePosition + (side === "before" ? 1 : 2))).scrollIntoView());
+          view.dispatch(writeBesideBlockFormula(view.state.tr, nodePosition, beside.side, beside.space).scrollIntoView());
           view.focus();
           return true;
         }

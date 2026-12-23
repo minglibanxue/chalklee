@@ -104,6 +104,23 @@ describe("transactional formula editing", () => {
     expect(transaction.selection.from).toBe(2);
   });
 
+  it("left past one end on its own line, goes on beside the formula on that line, set and spaced as it was", () => {
+    const doc = schema.nodes.doc.create(null, [paragraph("上一行"), schema.nodes.blockMath.create({ id: "block-1", latex: "x", textAlign: "right" }), paragraph("下一行")]);
+    const space = { spaceBeforePt: 6.75, spaceAfterPt: 6.75 };
+    for (const side of ["after", "before"] as const) {
+      const state = EditorState.create({ schema, doc, selection: NodeSelection.create(doc, 5) });
+      const target = chalkLeeMathTarget(state, { kind: "edit", position: 5 })!;
+      const transaction = chalkLeeMathCommitTransaction(state, target, "y", true, { side, onItsLine: space })!;
+      const line = transaction.doc.child(1);
+      expect(line.type.name).toBe("paragraph");
+      expect(line.attrs).toMatchObject({ id: "block-1", textAlign: "right", ...space });
+      expect(line.childCount).toBe(1);
+      expect(line.firstChild?.attrs.latex).toBe("y");
+      expect(transaction.selection.$from.parent).toBe(line);
+      expect(transaction.selection.$from.parentOffset).toBe(side === "after" ? 1 : 0);
+    }
+  });
+
   it("does not add a paragraph or steal the current selection when applying from an outside click", () => {
     const doc = schema.nodes.doc.create(null, schema.nodes.blockMath.create({ latex: "x" }));
     const state = EditorState.create({ schema, doc });

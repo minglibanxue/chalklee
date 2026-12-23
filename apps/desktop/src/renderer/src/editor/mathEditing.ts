@@ -99,6 +99,30 @@ function continueAfterMath(transaction: Transaction, position: number) {
 }
 
 /** The caret at `position`, in the line, or in the text nearest it on that side of a formula standing on its own line. */
+/** The space a formula on a line of its own has above and below on the paper, in points. */
+export type ChalkLeeFormulaLineSpace = { spaceBeforePt: number | null; spaceAfterPt: number | null };
+
+/** The space above and below the formula drawn on a line of its own (`[data-chalklee-block-math]`). */
+export function blockFormulaSpace(formula: Element | null | undefined): ChalkLeeFormulaLineSpace {
+  const style = formula ? getComputedStyle(formula) : null;
+  const points = (value: string | undefined) => Math.round(parseFloat(value ?? "") * 75) / 100 || null;
+  return { spaceBeforePt: points(style?.marginTop), spaceAfterPt: points(style?.marginBottom) };
+}
+
+/**
+ * Puts the text caret on one side of the formula on a line of its own at `position`, to write words before or after
+ * it: the formula becomes a line holding it, set as it was and with the space it had above and below, so nothing on
+ * the paper moves.
+ */
+export function writeBesideBlockFormula(transaction: Transaction, position: number, side: "after" | "before", space: ChalkLeeFormulaLineSpace) {
+  const node = transaction.doc.nodeAt(position);
+  const { paragraph, mathInline } = transaction.doc.type.schema.nodes;
+  if (node?.type.name !== "blockMath" || !paragraph || !mathInline) return transaction;
+  const line = paragraph.create({ id: node.attrs.id, textAlign: node.attrs.textAlign ?? "center", ...space }, mathInline.create({ latex: node.attrs.latex }));
+  transaction.replaceWith(position, position + node.nodeSize, line);
+  return transaction.setSelection(TextSelection.create(transaction.doc, position + (side === "before" ? 1 : 2)));
+}
+
 function besideMath(transaction: Transaction, position: number, side: "after" | "before") {
   const $position = transaction.doc.resolve(position);
   return $position.parent.inlineContent ? TextSelection.create(transaction.doc, position) : Selection.near($position, side === "before" ? -1 : 1);
@@ -108,10 +132,11 @@ function besideMath(transaction: Transaction, position: number, side: "after" | 
  * A completed formula is a single undoable edit; no placeholder touches the document. Writing continues after the
  * formula, or before it when the caret left it to the left. A formula emptied in the line is removed. A formula left
  * otherwise, as by pressing elsewhere, is no longer selected by the click that opened it: it would show its buttons
- * until the press moves the caret.
+ * until the press moves the caret. A formula on a line of its own left past one end with `onItsLine` has the caret
+ * go on beside it on its line (`writeBesideBlockFormula`), not to the line after or before.
  */
 export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkLeeMathTarget, draft: string, continueWriting = true,
-  { side = "after", removeEmpty = false }: { side?: "after" | "before"; removeEmpty?: boolean } = {}) {
+  { side = "after", removeEmpty = false, onItsLine }: { side?: "after" | "before"; removeEmpty?: boolean; onItsLine?: ChalkLeeFormulaLineSpace } = {}) {
   const latex = draft.trim();
   if (!latex) {
     if (!removeEmpty || target.kind !== "edit") return null;
@@ -145,7 +170,8 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
     position = transaction.selection.from - 1;
     if (position < 0 || transaction.doc.nodeAt(position)?.type.name !== "mathInline") return null;
   }
-  if (continueWriting && side === "before") transaction.setSelection(besideMath(transaction, position, side));
+  if (continueWriting && onItsLine && target.kind === "edit" && target.nodeType === "blockMath") writeBesideBlockFormula(transaction, position, side, onItsLine);
+  else if (continueWriting && side === "before") transaction.setSelection(besideMath(transaction, position, side));
   else if (continueWriting) continueAfterMath(transaction, position);
   else if (target.kind === "edit" && state.selection instanceof NodeSelection && state.selection.from === position) {
     transaction.setSelection(besideMath(transaction, position + (transaction.doc.nodeAt(position)?.nodeSize ?? 1), "after"));

@@ -12,7 +12,7 @@ import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
 import {
   CHALKLEE_FLUSH_PENDING_EDITOR_DRAFTS_EVENT, CHALKLEE_MATH_EDIT_REQUEST_EVENT, CHALKLEE_MATH_HOST_ATTRIBUTE, CHALKLEE_PENDING_EDITOR_DRAFT_EVENT,
-  chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction,
+  blockFormulaSpace, chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathDraftIsPending, chalkLeeMathEditorKeyAction,
   chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue,
   type ChalkLeeMathCaret, type ChalkLeeMathEditRequest, type ChalkLeeMathOpeningKey, type ChalkLeeMathTarget
 } from "./mathEditing";
@@ -47,16 +47,19 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
 
   /**
    * `then`: Backspace or Delete, going on deleting into the text beside the formula once it is done. `afterNumber`:
-   * left with Space from a number ending it, which the next key may still go on with.
+   * left with Space from a number ending it, which the next key may still go on with. `onItsLine`: a formula on a
+   * line of its own left past one end, the caret going on beside it on its line.
    */
-  function finish(apply: boolean, focus: boolean, value = readDraftRef.current?.() ?? draftRef.current, side: "after" | "before" = "after", then?: ChalkLeeMathOpeningKey, afterNumber = false) {
+  function finish(apply: boolean, focus: boolean, value = readDraftRef.current?.() ?? draftRef.current, side: "after" | "before" = "after", then?: ChalkLeeMathOpeningKey, afterNumber = false, onItsLine = false) {
     const current = sessionRef.current;
     if (!current || editor.isDestroyed) return;
     sessionRef.current = null;
     typedAhead.current = "";
     setSession(null);
     // A formula emptied is removed, as deleting its last character in the line would.
-    const transaction = apply ? chalkLeeMathCommitTransaction(editor.state, current.target, value, focus, { side, removeEmpty: true }) : null;
+    const line = onItsLine && current.target.kind === "edit"
+      ? { onItsLine: blockFormulaSpace((editor.view.nodeDOM(current.target.position) as HTMLElement | null)?.querySelector("[data-chalklee-block-math]")) } : {};
+    const transaction = apply ? chalkLeeMathCommitTransaction(editor.state, current.target, value, focus, { side, removeEmpty: true, ...line }) : null;
     if (transaction) {
       transaction.setMeta(chalkLeeInlineMathEditingKey, null);
       editor.view.dispatch(focus ? transaction.scrollIntoView() : transaction);
@@ -175,7 +178,7 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
       draftRef.current = value;
       notify(chalkLeeMathDraftIsPending(value, session.initialLatex));
     }}
-    onCommit={(value, focus, side, then, afterNumber) => finish(true, focus, value, side, then, afterNumber)} onCancel={() => finish(false, true)} onSave={onSave} />;
+    onCommit={(value, focus, side, then, afterNumber, onItsLine) => finish(true, focus, value, side, then, afterNumber, onItsLine)} onCancel={() => finish(false, true)} onSave={onSave} />;
 }
 
 let mathFacesSheet: CSSStyleSheet | null | undefined;
@@ -222,7 +225,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
   onTypedAhead(write: ((text: string) => void) | null): void;
   position(): number | null;
   readDraftRef: MutableRefObject<(() => string) | null>;
-  onChange(value: string): void; onCommit(value: string, focus: boolean, side?: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber?: boolean): void; onCancel(): void; onSave(): void;
+  onChange(value: string): void; onCommit(value: string, focus: boolean, side?: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber?: boolean, onItsLine?: boolean): void; onCancel(): void; onSave(): void;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
@@ -314,7 +317,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
 
-    const leave = (side: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber = false) => current.current.onCommit(current.current.readDraft(), true, side, then, afterNumber);
+    const leave = (side: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber = false, onItsLine = false) => current.current.onCommit(current.current.readDraft(), true, side, then, afterNumber, onItsLine);
     const detachNames = names.attach(field, wrapper);
     const detachTyping = attachChalkLeeMathTyping(field, wrapper, afterNumber => leave("after", undefined, afterNumber));
     const detachKeyboard = attachLetterKeyboard(field, wrapper);
@@ -349,7 +352,12 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       const direction = (event as CustomEvent<{ direction?: string }>).detail?.direction;
       return direction === "backward" || (block && direction === "upward") ? "before" : "after";
     };
-    const moveOut = (event: Event) => { event.preventDefault(); leave(sideOf(event)); };
+    // Left or right past an end of a formula on a line of its own goes on beside it on its line, as in the text.
+    const moveOut = (event: Event) => {
+      event.preventDefault();
+      const direction = (event as CustomEvent<{ direction?: string }>).detail?.direction;
+      leave(sideOf(event), undefined, false, Boolean(block) && (direction === "forward" || direction === "backward"));
+    };
     const focusOut = (event: Event) => { event.preventDefault(); leave(sideOf(event)); };
     const input = () => {
       lastSurface.current = "visual";
