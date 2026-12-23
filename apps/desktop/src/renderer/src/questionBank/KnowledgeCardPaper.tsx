@@ -13,8 +13,8 @@ import { ChalkLeeMathEditingHost } from "../editor/ChalkLeeMathEditor";
 import { sanitizeChalkLeeEditorJson } from "../editor/editing";
 import { prepareEditorContent } from "../editor/editorContent";
 import { chalkLeeExtensions } from "../editor/editorSchema";
-import { captureFigureInsertion, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "../editor/figureEditing";
-import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT } from "../editor/imagePairs";
+import { captureFigureInsertion, changeFigureBackgrounds, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "../editor/figureEditing";
+import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_IMAGE_BACKGROUND_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, type ChalkLeeImageBackgroundRequest } from "../editor/imagePairs";
 import { chalkLeeImageFiles, type ChalkLeeImageData } from "../editor/imageFiles";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
@@ -261,10 +261,15 @@ function CardPaper({ snapshot, highlight, editing, active, foldLong = true, care
       }).catch(reason => setNotice(`图片裁剪失败：${errorText(reason)}`));
     };
     dom.addEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
+    const background = (event: Event) => {
+      void changeFigureBackgrounds(editor, (event as CustomEvent<ChalkLeeImageBackgroundRequest>).detail, id => assets.get(id), addPicture, setNotice);
+    };
     dom.addEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+    dom.addEventListener(CHALKLEE_IMAGE_BACKGROUND_EVENT, background);
     return () => {
       dom.removeEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
       dom.removeEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+      dom.removeEventListener(CHALKLEE_IMAGE_BACKGROUND_EVENT, background);
     };
   }, [editor, loaded, assets, addPicture]);
 

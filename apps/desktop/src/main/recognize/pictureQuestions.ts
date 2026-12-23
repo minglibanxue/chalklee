@@ -1,6 +1,7 @@
 import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import type { PictureOriginal, PictureQuestionsResult } from "../../shared/recognize/pictureQuestions";
 import { firstJsonObject } from "../conversion/jsonReply";
+import { pictureOnWhite } from "../conversion/visionImage";
 import { agentContentBlocks } from "../agent/content";
 import { latexJson } from "./latexJson";
 import { joinParts } from "./joinParts";
@@ -87,7 +88,7 @@ export async function recognizePictureQuestions(
   if (!assetId) return { status: "changed" };
   const picture = current.picture(assetId), [, mimeType, data] = /^data:(image\/(?:png|jpeg));base64,(.+)$/s.exec(picture ?? "") ?? [];
   if (!picture || !data) return { status: "ask-assistant" };
-  const { size, parts } = readablePicture(picture), prepare = async (blocks: Blocks) => {
+  const { size, parts } = readablePicture(pictureOnWhite(picture)), prepare = async (blocks: Blocks) => {
     // A blank part, or a picture with no words, has nothing to put in.
     if (!blocks.length) return { nodes: [], assets: [] };
     const placed = await documents.withPictures(blocks, { data, mimeType });

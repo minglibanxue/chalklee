@@ -5,7 +5,8 @@ import { NodeSelection, TextSelection, type Selection } from "@tiptap/pm/state";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { pictureBeforeAnswer } from "./answerBrackets";
 import { blockInsertionLocationLabel, captureEditorBlockInsertionBookmark, resolveEditorBlockInsertionBookmark } from "./blockInsertion";
-import { cropChalkLeeImageBytes, readChalkLeeImageFile, type ChalkLeeImageData } from "./imageFiles";
+import { changeChalkLeeImageBackground, cropChalkLeeImageBytes, readChalkLeeImageFile, type ChalkLeeImageData } from "./imageFiles";
+import type { ChalkLeeImageBackgroundRequest } from "./imagePairs";
 import { pasteOverPicture } from "./imagePaste";
 import { resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
 
@@ -38,6 +39,64 @@ export async function croppedFigure(node: ProseMirrorNode, bytes: Uint8Array, me
   const cropped = await cropChalkLeeImageBytes(bytes, mediaType, rect);
   const widthPt = node.attrs.widthPt == null ? undefined : Math.round(Number(node.attrs.widthPt) * rect.width * 10) / 10;
   return { fileName: String(node.attrs.alt ?? "裁剪的图片"), ...cropped, widthPt };
+}
+
+// One change of backgrounds at a time on each paper: a second would start from pictures the first is replacing.
+const changingBackgrounds = new WeakSet<Editor>();
+/** Pictures worked on together: decoding and encoding run beside the page, reading their pixels does not. */
+const BACKGROUNDS_AT_ONCE = 3;
+
+/**
+ * Takes the white background from the figures named, or puts it back, as one undoable change. The paper can be edited
+ * meanwhile: a figure deleted or given another picture by then is left alone. Size, layout and caption stay.
+ */
+export async function changeFigureBackgrounds(
+  editor: Editor, { nodeIds, to, all }: ChalkLeeImageBackgroundRequest, pictureOf: (assetId: string) => { mediaType: string; data: Uint8Array } | undefined,
+  addPicture: (image: ChalkLeeImageData) => string, notice: (message: string) => void
+) {
+  if (changingBackgrounds.has(editor) || editor.isDestroyed || !editor.isEditable) return;
+  const ids = new Set(nodeIds), wanted = new Map<string, string>();
+  const figures = (visit: (node: ProseMirrorNode, position: number) => void) => editor.state.doc.descendants((node, position) => {
+    if ((node.type.name === "image" || node.type.name === "imageInline") && ids.has(node.attrs.id) && node.attrs.assetId && !node.attrs.redraw) visit(node, position);
+  });
+  figures(node => wanted.set(String(node.attrs.id), String(node.attrs.assetId)));
+  const assets = [...new Set(wanted.values())], changed = new Map<string, { image: ChalkLeeImageData; id?: string }>();
+  let next = 0, done = 0, failed = 0;
+  const doing = to === "clear" ? "去白底" : "加白底";
+  changingBackgrounds.add(editor);
+  try {
+    await Promise.all(Array.from({ length: Math.min(BACKGROUNDS_AT_ONCE, assets.length) }, async () => {
+      while (next < assets.length && !editor.isDestroyed) {
+        const assetId = assets[next++], picture = pictureOf(assetId);
+        try {
+          if (!picture) throw new Error("找不到原图");
+          const image = await changeChalkLeeImageBackground(picture.data, picture.mediaType, to);
+          if (image) changed.set(assetId, { image: { fileName: "图片", ...image } });
+        } catch { failed++; }
+        done++;
+        if (assets.length > 10 && done % 10 === 0 && done < assets.length && !editor.isDestroyed) notice(`正在${doing}，已处理 ${done} / ${assets.length} 张`);
+      }
+    }));
+  } finally { changingBackgrounds.delete(editor); }
+  if (editor.isDestroyed || !editor.isEditable) return;
+  const transaction = closeHistory(editor.state.tr);
+  let count = 0;
+  figures((node, position) => {
+    const assetId = String(node.attrs.assetId), made = wanted.get(String(node.attrs.id)) === assetId ? changed.get(assetId) : undefined;
+    if (!made) return;
+    // Pictures shown in several places go on sharing one.
+    made.id ??= addPicture(made.image);
+    // An attribute alone keeps the picture selected, with its toolbar open.
+    transaction.setNodeAttribute(position, "assetId", made.id);
+    count++;
+  });
+  if (count) {
+    editor.view.dispatch(transaction);
+    editor.view.dispatch(closeHistory(editor.state.tr));
+  }
+  const left = failed ? `，${failed} 张没有处理成功` : "";
+  notice(count ? `${to === "clear" ? all ? `已去掉 ${count} 张图片的白底` : "已去掉白底" : all ? `已给 ${count} 张图片加上白底` : "已加上白底"}，可撤销${left}`
+    : failed ? "图片处理失败，没有改动" : all ? to === "clear" ? "其他图片没有白底" : "其他图片都有底色" : to === "clear" ? "这张图片没有白底" : "这张图片已有底色");
 }
 
 /** Keep the exact character position while the picker or clipboard is reading the picture. */

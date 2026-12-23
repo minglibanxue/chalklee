@@ -1,3 +1,4 @@
+import { clearPictureBackground, pictureBackground, whitenPictureBackground, type PictureBackground } from "../../../shared/document/pictureBackground";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 
 export interface ChalkLeeImageData { fileName: string; mediaType: string; data: Uint8Array; widthPt?: number }
@@ -57,6 +58,42 @@ export async function cropChalkLeeImageBytes(bytes: Uint8Array, mediaType: strin
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, 0.92));
     if (!blob) throw new Error("无法生成裁剪后的图片");
     return { mediaType: type, data: new Uint8Array(await blob.arrayBuffer()) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** What is behind a loaded picture's drawing, read from a small copy of it. */
+export function chalkLeePictureBackground(image: HTMLImageElement): PictureBackground {
+  if (!image.complete || !image.naturalWidth || !image.naturalHeight) return null;
+  const scale = Math.min(1, 480 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return pictureBackground(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+}
+
+/** The picture with its white background taken away, or put back; null when there is nothing to change. */
+export async function changeChalkLeeImageBackground(bytes: Uint8Array, mediaType: string, to: "clear" | "white"): Promise<{ mediaType: string; data: Uint8Array } | null> {
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mediaType }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas"), { naturalWidth: width, naturalHeight: height } = image;
+    canvas.width = width; canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context || !width || !height) throw new Error("无法处理图片");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const changed = to === "clear" ? clearPictureBackground(pixels, width, height) : whitenPictureBackground(pixels, width, height);
+    if (!changed) return null;
+    context.putImageData(new ImageData(changed, width, height), 0, 0);
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("无法生成图片");
+    return { mediaType: "image/png", data: new Uint8Array(await blob.arrayBuffer()) };
   } finally {
     URL.revokeObjectURL(url);
   }

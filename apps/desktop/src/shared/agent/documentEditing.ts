@@ -286,12 +286,14 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
 /**
  * Replace a heading, paragraph or table, or change words inside any block (a question too, or the whole document without an id).
  * Boxes: wrap blocks that follow one another into a box, change a box's title or style, or unwrap it and keep its content.
- * Pictures: align them all, or those named, as their toolbar does; place those named as dragging does.
+ * Pictures: align them all, or those named, as their toolbar does; place those named as dragging does; take the white
+ * from behind them or put it back.
  * Questions: merge material and the questions after it into one question, or split such a question again.
  */
 export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string }
-  | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace }
+  | { pictures: "all" | string[]; align?: ChalkLeePictureAlign; place?: ChalkLeePicturePlace; background?: "clear" | "white";
+      /** With `background`: the pictures made for it, by the asset each takes the place of. */ remade?: ReadonlyMap<string, string> }
   | { merge: string[] }
   | { id: string; split: true }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
@@ -326,9 +328,10 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
       continue;
     }
     if ("pictures" in edit) {
+      if (edit.background) replaced += changeAgentPictureBackgrounds(next, edit.pictures, edit.background, edit.remade);
       if (edit.place) replaced += placeAgentPictures(next, edit.pictures, edit.place, edit.align);
       else if (edit.align) replaced += alignAgentPictures(next, edit.pictures, edit.align);
-      else throw new Error("图片要写 align（对齐）或 place（放到哪里）。");
+      else if (!edit.background) throw new Error("图片要写 align（对齐）、place（放到哪里）或 background（白底）。");
       continue;
     }
     if ("merge" in edit) {
@@ -417,6 +420,29 @@ function pruneAnchors(document: ChalkLeeDocument): ChalkLeeDocument {
 /** What a framed block is by its kind: the one named, else the one its title says, in the look the paper has for it. */
 export type ChalkLeePictureAlign = "left" | "center" | "right";
 const ALIGNED_REGIONS = ["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis"];
+
+/** The pictures a change of background is for: those named, or every one, in options and tables too. A redrawn one has none. */
+export function agentBackgroundPictures(document: ChalkLeeDocument, pictures: "all" | readonly string[]): Array<{ attrs: Record<string, any> }> {
+  const named = pictures === "all" ? null : new Set(pictures), found = new Set<string>(), nodes: Array<{ attrs: Record<string, any> }> = [];
+  const visit = (node: any) => {
+    if ((node.type === "image" || node.type === "imageInline") && (!named || named.has(node.attrs.id))) { found.add(node.attrs.id); if (node.attrs.assetId && !node.attrs.redraw) nodes.push(node); }
+    node.content?.forEach(visit);
+  };
+  visit(document.content);
+  const missing = named && [...named].find(id => !found.has(id));
+  if (missing) throw new Error(`找不到图片 ${missing}，请重新读取文档；要改全部图片时 pictures 写 "all"。`);
+  return nodes;
+}
+
+function changeAgentPictureBackgrounds(document: ChalkLeeDocument, pictures: "all" | readonly string[], to: "clear" | "white", remade?: ReadonlyMap<string, string>) {
+  let changed = 0;
+  for (const node of agentBackgroundPictures(document, pictures)) {
+    const assetId = remade?.get(node.attrs.assetId);
+    if (assetId) { node.attrs = { ...node.attrs, assetId }; changed++; }
+  }
+  if (!changed) throw new Error(to === "clear" ? "这些图片没有白底可去：照片铺满整张、已经透明或已重画的图不用处理。" : "这些图片都有底色，不用再加白底。");
+  return changed;
+}
 
 /**
  * Aligns pictures as the buttons on their toolbar do, on the picture or the line it stands in. "all" is the pictures on

@@ -35,13 +35,14 @@ import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspaceP
 import type { HtmlPageShots } from "../workspace/htmlPageShots";
 import type { HtmlPageStep } from "../workspace/htmlPages";
 import { EXPORT_SUFFIX } from "../workspace/pdfExport";
-import { agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
+import { agentBackgroundPictures, agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
 import { agentContentBlocks } from "./content";
-import { AGENT_IMAGE_FILE, hasAgentImages, resolveAgentImages, type AgentImageSources } from "./images";
+import { AGENT_IMAGE_FILE, agentPictureBackground, hasAgentImages, resolveAgentImages, type AgentImageSources } from "./images";
 import type { ImportHistory } from "../../shared/conversion/types";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import type { PreviewView, SourcePages } from "../conversion/previewHost";
+import { pictureOnWhite } from "../conversion/visionImage";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
@@ -59,7 +60,7 @@ export interface TagChange { questionId: string; before: string[]; after: string
 /** A block edit as the tools receive it: a replacement in the concise content format, or words to change. */
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
-  | { pictures: "all" | string[]; align: "left" | "center" | "right" }
+  | { pictures: "all" | string[]; align?: "left" | "center" | "right"; background?: "clear" | "white" }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" }
@@ -460,9 +461,9 @@ export class AgentWorkspaceService {
     const saved = new Map(current.archive.manifest.assets.map(asset => [asset.id, asset.mediaType]));
     const dataUrl = (assetId: string) => {
       const liveAsset = live.get(assetId);
-      if (liveAsset) return MODEL_PICTURE.test(liveAsset.mediaType) ? `data:${liveAsset.mediaType};base64,${liveAsset.dataBase64}` : undefined;
+      if (liveAsset) return MODEL_PICTURE.test(liveAsset.mediaType) ? pictureOnWhite(`data:${liveAsset.mediaType};base64,${liveAsset.dataBase64}`) : undefined;
       const data = current.archive.assets[assetId], mediaType = saved.get(assetId);
-      return data && mediaType && MODEL_PICTURE.test(mediaType) ? `data:${mediaType};base64,${Buffer.from(data).toString("base64")}` : undefined;
+      return data && mediaType && MODEL_PICTURE.test(mediaType) ? pictureOnWhite(`data:${mediaType};base64,${Buffer.from(data).toString("base64")}`) : undefined;
     };
     const numbers = new Map(inventory.map(question => [question.id, question.number]));
     const listedIds = new Set(listed.map(question => question.id));
@@ -624,11 +625,30 @@ export class AgentWorkspaceService {
       const nodes = agentContentBlocks([edit.block]);
       return { id: edit.id, block: nodes[0] };
     });
+    for (const edit of prepared) if ("pictures" in edit && edit.background) assets.push(...await this.changeBackgrounds(candidate, edit));
     let replaced = 0;
     // A block set as a kind may bring the kind's style, which an open paper takes and undoes with it.
     const mutation = !isLayoutSamplePath(candidate) && prepared.some(edit => "knowledge" in edit || "wrap" in edit || "kind" in edit || "style" in edit) ? "document" : "content";
     return this.updateDocument(candidate, expectedRevision, document => { const result = updateAgentBlocks(document, prepared); replaced = result.replaced; return result.document; }, [], mutation, assets)
       .then(result => ({ ...result, replaced }));
+  }
+  /** Makes the pictures a change of background needs and names them on the edit; the paper takes them with the edit. */
+  private async changeBackgrounds(candidate: string, edit: Extract<AgentBlockEdit, { pictures: unknown }>): Promise<ChalkLeeArchiveAssetInput[]> {
+    const current = await this.run(() => this.currentDocument(candidate, undefined, true));
+    const ids = new Set(agentBackgroundPictures(current.document, edit.pictures).map(node => String(node.attrs.assetId)));
+    const made: ChalkLeeArchiveAssetInput[] = [], remade = new Map<string, string>();
+    for (const { id: assetId, data } of picturesOf(current, ids)) {
+      const changed = agentPictureBackground(data, edit.background!);
+      if (changed) {
+        const id = `agent_image_${crypto.randomUUID().slice(0, 8)}`;
+        made.push({ id, path: `assets/${id}.png`, mediaType: "image/png", data: changed });
+        remade.set(assetId, id);
+      }
+      // Each picture takes a moment; the window answers in between.
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    edit.remade = remade;
+    return made;
   }
   async updateQuestions(candidate: string, expectedRevision: string | undefined, input: AgentQuestionEdit[], pictures?: ImagePictures) {
     const { value: edits, assets } = await this.withImages(input, pictures);

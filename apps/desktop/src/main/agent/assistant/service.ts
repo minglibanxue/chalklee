@@ -11,6 +11,7 @@ import {
   type AssistantConversationSummary, type AssistantEvent, type AssistantSendRequest, type AssistantToolDetails
 } from "../../../shared/agent/assistant";
 import { importModel, importStream, type ImportCredentials } from "../../conversion/model";
+import { pictureOnWhite } from "../../conversion/visionImage";
 import { createPiModelRuntime, type PiProviderStream } from "../piModel";
 import { workspaceStorageDirectory } from "../../workspace/storage";
 import type { AssistantMemory } from "./memory";
@@ -68,6 +69,11 @@ export const ASSISTANT_RUN_BUDGET: AssistantRunBudget = { requests: 50, tokens: 
 const WIND_DOWN_REQUESTS = 3;
 interface RunSpend { requests: number; tokens: number; windingFrom: number | null; stopped: string | null }
 
+/** The model sees a transparent picture on white; put into a document, it is still the picture that was sent. */
+const shownToModel = (image: ImageContent): ImageContent => {
+  const url = `data:${image.mimeType};base64,${image.data}`, shown = pictureOnWhite(url);
+  return shown === url ? image : { type: "image", data: shown.slice(shown.indexOf(",") + 1), mimeType: "image/png" };
+};
 interface PendingUser { id: string; text: string; images: ImageContent[]; timestamp: number; queued: boolean }
 /** The history index also remembers whether a conversation has its name yet, and how often one was asked for. */
 interface StoredSummary extends AssistantConversationSummary { named?: boolean; titleTries?: number }
@@ -420,7 +426,7 @@ export class AssistantService {
     // Pictures are numbered across the conversation, so a later message can still say "图片 1".
     const first = this.conversationPictures(conversation).length + 1;
     images.forEach((image, index) => { conversation.pictures.set(first + index, image); conversation.persistedPictures.delete(first + index); conversation.pictureFiles.delete(first + index); });
-    const item: PendingUser = { id: randomUUID(), text: `${assistantContextBlock(context, relative, images.length, first)}\n\n${text}`, images, timestamp: Date.now(), queued: false };
+    const item: PendingUser = { id: randomUUID(), text: `${assistantContextBlock(context, relative, images.length, first)}\n\n${text}`, images: images.map(shownToModel), timestamp: Date.now(), queued: false };
     if (!conversation.manager.getEntries().some(entry => entry.type === "message") && !conversation.pending.length) conversation.title = text.split("\n")[0].slice(0, 28);
     conversation.updatedAt = Date.now();
     conversation.pending.push(item);

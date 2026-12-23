@@ -2,7 +2,8 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignLeft, AlignRight, Crop, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
+import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_IMAGE_BACKGROUND_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot, type ChalkLeeImageBackgroundRequest } from "./imagePairs";
+import { chalkLeePictureBackground } from "./imageFiles";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImageMode, chalkLeeImageOnOwnLine, chalkLeeImageRole, chalkLeeCanPairImages, chalkLeeImagePairs, chalkLeePairCandidates, chalkLeePairImagesTransaction, chalkLeeOwnPictureAlign, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { chalkLeeFreeFloat, imageBoxStyle, ownImageBox, shownImageAlign } from "./imagePlacement";
@@ -205,6 +206,32 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
   }, [crop !== null]);
+  // Taking the white from behind a picture offers the same for the others, beside the button, as aligning does.
+  const [background, setBackground] = useState<"white" | "clear" | null>(null);
+  const [changedTo, setChangedTo] = useState<"white" | "clear" | null>(null);
+  const plain = editable && picturesEditable && Boolean(assetId) && !redraw;
+  useLayoutEffect(() => {
+    if (!plain) { setBackground(null); setChangedTo(null); return; }
+    // The new picture is still loading just after a change; what was there is told until it has.
+    if (loaded && imageRef.current?.complete) setBackground(chalkLeePictureBackground(imageRef.current));
+  }, [plain, loaded, assetId]);
+  const otherPictures = () => {
+    const ids: string[] = [];
+    editor.state.doc.descendants(({ type, attrs }) => {
+      if (type.name !== "image" && type.name !== "imageInline" || !attrs.assetId || attrs.redraw || attrs.id === node.attrs.id) return;
+      // One being drawn or read, or whose drawing waits to be checked, goes by the picture it started from.
+      const id = String(attrs.id), drawing = redraws?.state(id);
+      if (!drawing?.running && !drawing?.waiting && redraws?.status(id) !== "review" && !recognition.running.has(id)) ids.push(id);
+    });
+    return ids;
+  };
+  const offersAll = changedTo !== null && background === changedTo && otherPictures().length > 0;
+  const changeBackground = (to: "white" | "clear", all = false) => {
+    const detail: ChalkLeeImageBackgroundRequest = { nodeIds: all ? otherPictures() : [imageId], to, all };
+    editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_IMAGE_BACKGROUND_EVENT, { detail }));
+    setChangedTo(all ? null : to);
+    editor.view.focus();
+  };
   const changeImageLayout = (attributes: Record<string, unknown>) => {
     updateAttributes(attributes);
     editor.view.focus();
@@ -213,7 +240,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const resource = !redrawn && !source && assetId;
   // A previously displayed asset can move to a new DOM image on drop.
   // Keep the toolbar at its final width while that image finishes loading.
-  const showAssetTools = loaded || Boolean(editable && resource && displayUrls?.ratio(resource));
+  const showAssetTools = loaded || changedTo !== null || Boolean(editable && resource && displayUrls?.ratio(resource));
   // Explicit dimensions retain their ratio when the paper/cell becomes narrower.
   const aspectRatio = dimensions.widthPt > 0 && dimensions.heightPt > 0 ? `${dimensions.widthPt} / ${dimensions.heightPt}`
     : dimensions.widthPt > 0 && resource ? displayUrls?.ratio(resource) : undefined;
@@ -570,6 +597,12 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>{questionId && next.label ? `与${next.label}图并排` : "与下一题图并排"}</button> : null}
         </>}
         {showAssetTools && picturesEditable && !redraw ? <button type="button" disabled={!loaded} title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={15} strokeWidth={1.9} />裁剪</button> : null}
+        {background ? <span className="chalklee-image-tools-group">
+          <button type="button" disabled={!loaded || working !== null || waiting || recognizing} title={background === "white" ? "把图片的白色背景变成透明，底色和水印能透出来" : "给透明的图片垫上白底"}
+            onClick={() => changeBackground(background === "white" ? "clear" : "white")}>{background === "white" ? "去白底" : "加白底"}</button>
+          {offersAll ? <button type="button" className="chalklee-image-align-all" title={changedTo === "clear" ? "把其他图片的白底也去掉，可撤销" : "给其他透明的图片也垫上白底，可撤销"}
+            onClick={() => changeBackground(changedTo!, true)}>{changedTo === "clear" ? "全部去白底" : "全部加白底"}</button> : null}
+        </span> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {showAssetTools && assetId && picturesEditable ? redraws && redraw
           ? <button type="button" disabled={!loaded} title="对照原图，让 ChalkLee AI 改或手动修改；双击图片直接手动修改" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />对照修改</button>

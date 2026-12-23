@@ -42,6 +42,26 @@ describe("aligning pictures for ChalkLee AI", () => {
   });
 });
 
+describe("taking the white from behind pictures for ChalkLee AI", () => {
+  it("puts the remade picture in every place that showed the old one, or only in those named", () => {
+    const before = paper(), remade = new Map([["asset", "clear-asset"]]);
+    const all = updateAgentBlocks(before, [{ pictures: "all", background: "clear", remade }]);
+    expect(all.replaced).toBe(10);
+    for (const id of ["r1", "inside", "wrapped", "in-option"]) expect(attrs(all.document, id)).toEqual({ ...attrs(before, id), assetId: "clear-asset" });
+    const { document } = updateAgentBlocks(before, [{ pictures: ["a"], background: "clear", align: "left", remade }]);
+    expect(attrs(document, "a")).toMatchObject({ assetId: "clear-asset", textAlign: "left" });
+    expect(attrs(document, "b").assetId).toBe("asset");
+  });
+
+  it("leaves a redrawn picture, and says so when nothing had a white background", () => {
+    const before = paper(), remade = new Map([["asset", "clear-asset"]]);
+    attrs(before, "a").redraw = { svg: "<svg/>" };
+    expect(attrs(updateAgentBlocks(before, [{ pictures: "all", background: "clear", remade }]).document, "a").assetId).toBe("asset");
+    expect(() => updateAgentBlocks(paper(), [{ pictures: "all", background: "clear", remade: new Map() }])).toThrow("没有白底可去");
+    expect(() => updateAgentBlocks(paper(), [{ pictures: ["nowhere"], background: "clear", remade }])).toThrow("找不到图片");
+  });
+});
+
 describe("placing pictures for ChalkLee AI", () => {
   const stem = (id: string, ...content: object[]) => ({ type: "question", attrs: { id }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content }] });
   const words = (id: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: "如图所示" }] });

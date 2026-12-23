@@ -17,6 +17,9 @@ export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
 export const CHALKLEE_REPLACE_IMAGE_EVENT = "chalklee:replace-image";
 /** Asks the paper to crop the figure in `detail.nodeId` to `detail.rect` (fractions of the picture). */
 export const CHALKLEE_CROP_IMAGE_EVENT = "chalklee:crop-image";
+/** Asks the paper to take the white background from the figures in `detail.nodeIds`, or to put it back. */
+export const CHALKLEE_IMAGE_BACKGROUND_EVENT = "chalklee:image-background";
+export interface ChalkLeeImageBackgroundRequest { nodeIds: string[]; to: "clear" | "white"; /** 全部: the others along with one already changed. */ all: boolean }
 
 type ImageSlotBinding = { id: string; receive(slot: HTMLElement | null): void };
 const imageSlotTrackers = new WeakMap<HTMLElement, ReturnType<typeof trackImageSlots>>();

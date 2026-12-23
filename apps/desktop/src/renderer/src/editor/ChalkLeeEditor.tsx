@@ -1,8 +1,8 @@
 import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "./blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
-import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination } from "./imagePairs";
-import { captureFigureInsertion, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "./figureEditing";
+import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_IMAGE_BACKGROUND_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination, type ChalkLeeImageBackgroundRequest } from "./imagePairs";
+import { captureFigureInsertion, changeFigureBackgrounds, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "./figureEditing";
 import { insertTableAtCaret } from "./caretInsertions";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { rememberProjectedSolutions } from "./groupSolutions";
@@ -3073,13 +3073,21 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const { nodeId, rect } = (event as CustomEvent<{ nodeId: string; rect: ChalkLeeCropRect }>).detail;
       void cropImage(nodeId, rect);
     };
+    const background = (event: Event) => {
+      void changeFigureBackgrounds(editor, (event as CustomEvent<ChalkLeeImageBackgroundRequest>).detail, assetId => {
+        const data = archiveRef.current.assets[assetId], mediaType = archiveRef.current.manifest.assets.find(asset => asset.id === assetId)?.mediaType;
+        return data && mediaType ? { data, mediaType } : undefined;
+      }, addImageAsset, setEditorNotice);
+    };
     dom.addEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
     dom.addEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+    dom.addEventListener(CHALKLEE_IMAGE_BACKGROUND_EVENT, background);
     return () => {
       dom.removeEventListener(CHALKLEE_REPLACE_IMAGE_EVENT, replace);
       dom.removeEventListener(CHALKLEE_CROP_IMAGE_EVENT, crop);
+      dom.removeEventListener(CHALKLEE_IMAGE_BACKGROUND_EVENT, background);
     };
-  }, [cropImage, editor, replaceImageData]);
+  }, [addImageAsset, cropImage, editor, replaceImageData]);
 
   const exportDocx = useCallback(async (options: DocumentOutputOptions) => {
     if (!editor || exportingDocx || exportingPdf || printing) return;

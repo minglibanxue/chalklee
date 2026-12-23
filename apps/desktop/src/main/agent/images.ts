@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
+import { nativeImage } from "electron";
+import { clearPictureBackground, whitenPictureBackground } from "../../shared/document/pictureBackground";
 import { importCropRect } from "../conversion/crop";
 
 /** Where an agent's picture comes from: a picture sent in the conversation, a page of a PDF in the workspace, or an image file. */
@@ -65,6 +67,25 @@ export async function resolveAgentImages<T>(value: T, sources: AgentImageSources
     return { type: "image", attrs: { id: `node_${randomUUID()}`, assetId: id, widthPt, heightPt: Math.round(widthPt * rect.height / rect.width), alt: typeof item.alt === "string" && item.alt.trim() ? item.alt.trim().slice(0, 200) : "图片" } };
   };
   return { value: await visit(value, false) as T, assets };
+}
+
+/** The picture as a PNG without its white background, or laid on white again; null when there is nothing to change. */
+export function agentPictureBackground(data: Uint8Array, to: "clear" | "white"): Uint8Array | null {
+  const image = nativeImage.createFromBuffer(Buffer.from(data)), { width, height } = image.getSize();
+  if (!width || !height) return null;
+  // Bitmaps here are BGRA with the alpha multiplied in.
+  const bitmap = image.toBitmap(), pixels = new Uint8ClampedArray(bitmap.length);
+  for (let at = 0; at < bitmap.length; at += 4) {
+    const alpha = bitmap[at + 3], scale = alpha ? 255 / alpha : 0;
+    pixels[at] = bitmap[at + 2] * scale; pixels[at + 1] = bitmap[at + 1] * scale; pixels[at + 2] = bitmap[at] * scale; pixels[at + 3] = alpha;
+  }
+  const changed = to === "clear" ? clearPictureBackground(pixels, width, height) : whitenPictureBackground(pixels, width, height);
+  if (!changed) return null;
+  for (let at = 0; at < bitmap.length; at += 4) {
+    const scale = changed[at + 3] / 255;
+    bitmap[at] = Math.round(changed[at + 2] * scale); bitmap[at + 1] = Math.round(changed[at + 1] * scale); bitmap[at + 2] = Math.round(changed[at] * scale); bitmap[at + 3] = changed[at + 3];
+  }
+  return new Uint8Array(nativeImage.createFromBitmap(bitmap, { width, height }).toPNG());
 }
 
 /** Whether the content names any picture to resolve, so plain edits skip the work. */
