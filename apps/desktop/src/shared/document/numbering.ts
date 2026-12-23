@@ -1,16 +1,26 @@
-import { chalkLeeBoxedQuestionsByClass, isChalkLeeNumberedCategory, chalkLeeCategoryFixedName, chalkLeeCategoryNumberText, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryCount, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource } from "@chalklee/format";
+import { chalkLeeBoxedQuestionsByClass, isChalkLeeNumberedCategory, chalkLeeCategoryFixedName, chalkLeeCategoryNumberText, chalkLeeCategoryNumberWrapper, chalkLeeNumberStart, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeBoxFrame, type ChalkLeeBoxStyle, type ChalkLeeCategoryCount, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeQuestionNumber } from "@chalklee/format";
 
 type NumberedNode = { type?: string; attrs?: Record<string, unknown>; content?: NumberedNode[] };
 
+/** `number` for a question that keeps its place in the paper: where `previous` began the numbers again, so does it. */
+export function chalkLeeNumberKeepingStart<T extends object>(number: T, previous: unknown): T & { start?: number } {
+  const start = chalkLeeNumberStart(previous);
+  return start === null ? number : { ...number, start };
+}
+
 /**
- * True when top-level questions, read in order, print exactly 1, 2, 3… and at
- * least one of them stores that number as a fixed label. An automatic number
+ * True when top-level questions, read in order, print exactly 1, 2, 3…, again from where a section's numbers begin
+ * again, and at least one of them stores that number as a fixed label. An automatic number
  * always prints its position, so it fits the sequence; a missing number reads
  * as automatic, like the editor schema default.
  */
 export function chalkLeeFixedNumbersFollowSequence(numbers: readonly unknown[]) {
   const hasFixed = numbers.some(value => (value as { mode?: string } | null | undefined)?.mode === "fixed");
-  return hasFixed && numbers.every(chalkLeeNumberShowsPosition);
+  let place = 0;
+  return hasFixed && numbers.every(value => {
+    place = chalkLeeNumberStart(value) ?? place + 1;
+    return chalkLeeNumberShowsPosition(value, place - 1);
+  });
 }
 
 /** True when a question number prints its position (0-based index + 1): automatic, missing, or that fixed label. */
@@ -39,7 +49,7 @@ export function chalkLeeSequentialNumbersAsAuto(original: ChalkLeeDocument): Cha
   const questions = blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestion) : isQuestion(block) ? [block] : []);
   if (!chalkLeeFixedNumbersFollowSequence(questions.map(question => question.attrs?.number))) return document;
   const automaticQuestions = new Set(questions);
-  const automatic = (block: NumberedNode): NumberedNode => automaticQuestions.has(block) ? { ...block, attrs: { ...block.attrs, number: { mode: "auto" } } }
+  const automatic = (block: NumberedNode): NumberedNode => automaticQuestions.has(block) ? { ...block, attrs: { ...block.attrs, number: chalkLeeNumberKeepingStart({ mode: "auto" }, block.attrs?.number) } }
     : block.type === "box" && block.content?.some(child => automaticQuestions.has(child)) ? { ...block, content: block.content.map(automatic) } : block;
   return {
     ...document,
@@ -241,11 +251,159 @@ export function chalkLeeFixedNumberRunChanges(
   return changes;
 }
 
+/** A question of the paper as chalkLeeNumberStartChanges reads it. */
+export interface ChalkLeeStartQuestion extends ChalkLeeRunQuestion {
+  /** Its 题类, whose questions are counted apart (例1); anything else counts with the paper. */
+  category: unknown;
+}
+
+/**
+ * Where a section's numbers begin again once an edit has changed the paper's questions. The first question of the
+ * section holds the `start`; when it is deleted, moved away or made another 题类, the next question of the section has
+ * it, and a question put before it, under the section's heading, takes it over. Beside the question above it, a new
+ * question counts on from that one. The paper's first section begins at 1 without saying so, and says so once another
+ * is put before it. Returns the questions of `after`, by index, whose start changes, null for one that no longer has
+ * it. A start the edit itself took off or set stays so.
+ */
+export function chalkLeeNumberStartChanges(
+  before: readonly Omit<ChalkLeeStartQuestion, "adjacentToPrevious">[],
+  after: readonly ChalkLeeStartQuestion[],
+  /** Questions moved by the edit, where it says so; others are told by their order. */
+  moved: ReadonlySet<string> = new Set()
+): Array<{ index: number; start: number | null }> {
+  const startOf = (question: { number: unknown }) => chalkLeeNumberStart(question.number);
+  if (!before.some(question => startOf(question) !== null) && !after.some(question => startOf(question) !== null)) return [];
+  const sequenceOf = (question: { category: unknown }) => isChalkLeeNumberedCategory(question.category) ? question.category : 1;
+  if (before.length === after.length && before.every((question, index) => question.id === after[index].id && sequenceOf(question) === sequenceOf(after[index]))) return [];
+  const place = new Map(before.map((question, index) => [question.id, index]));
+  const stays = after.map(question => {
+    const index = moved.has(question.id) ? undefined : place.get(question.id);
+    return index !== undefined && sequenceOf(before[index]) === sequenceOf(question);
+  });
+  // The sections of each sequence as they were: the question that began the numbers again, and those after it.
+  const sections: Array<{ sequence: number; start: number; ids: string[] }> = [];
+  const open = new Map<number, (typeof sections)[number]>(), firstOnes = new Map<number, Set<string>>();
+  for (const question of before) {
+    const sequence = sequenceOf(question), start = startOf(question);
+    if (start !== null) { const section = { sequence, start, ids: [] as string[] }; sections.push(section); open.set(sequence, section); }
+    const section = open.get(sequence);
+    if (section) section.ids.push(question.id);
+    else firstOnes.set(sequence, (firstOnes.get(sequence) ?? new Set()).add(question.id));
+  }
+  const at = new Map(after.map((question, index) => [question.id, index]));
+  const strays = outOfOrder(after.flatMap((question, index) => stays[index] ? [place.get(question.id)!] : []));
+  if (strays.size) {
+    // A section moved whole keeps its start; a question moved out of its section leaves the start there.
+    for (const ids of [...firstOnes.values(), ...sections.map(section => section.ids)]) {
+      const left = [...ids].filter(id => stays[at.get(id) ?? -1]);
+      if (left.length > 1 && left.every(id => strays.has(place.get(id)!))) for (const id of left) strays.delete(place.get(id)!);
+    }
+    after.forEach((question, index) => { if (stays[index] && strays.has(place.get(question.id)!)) stays[index] = false; });
+  }
+  const starts = after.map(startOf);
+  const previousOf = (index: number) => {
+    let previous = index - 1;
+    while (previous >= 0 && sequenceOf(after[previous]) !== sequenceOf(after[index])) previous--;
+    return previous;
+  };
+  /** Nothing but empty lines and questions counted apart lies between the two. */
+  const adjacent = (from: number, to: number) => after.slice(from + 1, to + 1).every(question => question.adjacentToPrevious);
+  for (const { start, ids } of sections) {
+    const holder = at.get(ids[0]);
+    if (holder !== undefined && stays[holder]) continue;
+    if (holder !== undefined && starts[holder] === start) starts[holder] = null;
+    const next = ids.map(id => at.get(id)).filter((index): index is number => index !== undefined && stays[index]).sort((a, b) => a - b)[0];
+    if (next === undefined || starts[next] !== null) continue;
+    // What was put in the holder's place, as a question replaced from the library or a group merged from several, has it.
+    let taken = false;
+    for (let index = previousOf(next); index >= 0 && !stays[index] && !taken; index = previousOf(index)) taken = starts[index] !== null;
+    if (!taken) starts[next] = start;
+  }
+  after.forEach((_question, index) => {
+    if (starts[index] === null || !stays[index]) return;
+    let first = index;
+    for (let previous = previousOf(first); previous >= 0 && !stays[previous] && starts[previous] === null; previous = previousOf(first)) first = previous;
+    if (first === index || !adjacent(first, index)) return;
+    const above = previousOf(first);
+    if (above >= 0 && adjacent(above, first)) return;
+    starts[first] = starts[index];
+    starts[index] = null;
+  });
+  for (const ids of firstOnes.values()) {
+    const first = after.findIndex((question, index) => stays[index] && ids.has(question.id));
+    if (first < 0 || starts[first] !== null) continue;
+    const above = previousOf(first);
+    let begins = above;
+    while (begins >= 0 && starts[begins] === null) begins = previousOf(begins);
+    if (begins >= 0 && !adjacent(above, first)) starts[first] = 1;
+  }
+  return starts.flatMap((start, index) => start === startOf(after[index]) ? [] : [{ index, start }]);
+}
+
+/** The values to take out for the rest to rise: all but the longest rising run. */
+function outOfOrder(values: readonly number[]): Set<number> {
+  const strays = new Set(values);
+  if (values.every((value, index) => index === 0 || value > values[index - 1])) return new Set();
+  const tails: number[] = [], before = new Array<number>(values.length).fill(-1);
+  values.forEach((value, index) => {
+    let low = 0, high = tails.length;
+    while (low < high) { const middle = (low + high) >> 1; if (values[tails[middle]] < value) low = middle + 1; else high = middle; }
+    if (low) before[index] = tails[low - 1];
+    tails[low] = index;
+  });
+  for (let index = tails.at(-1) ?? -1; index >= 0; index = before[index]) strays.delete(values[index]);
+  return strays;
+}
+
+/** A question's number with its start as given, null taking it off. */
+export function chalkLeeNumberWithStart(number: unknown, start: number | null): ChalkLeeQuestionNumber {
+  const { start: _start, ...rest } = (number && typeof number === "object" ? number : { mode: "auto" }) as ChalkLeeQuestionNumber;
+  return (start === null ? rest : { ...rest, start }) as ChalkLeeQuestionNumber;
+}
+
+/** chalkLeeNumberStartChanges on a stored document: its questions, those in boxes with the rest. */
+function withNumberStarts(before: ChalkLeeDocument, edited: ChalkLeeDocument): ChalkLeeDocument {
+  const questions = startQuestions(edited);
+  const changes = new Map(chalkLeeNumberStartChanges(startQuestions(before), questions).map(({ index, start }) => [questions[index].block, start]));
+  if (!changes.size) return edited;
+  const written = (block: NumberedBlock): NumberedBlock => {
+    const start = changes.get(block);
+    if (start !== undefined) return { ...block, attrs: { ...block.attrs, number: chalkLeeNumberWithStart(block.attrs?.number, start) } };
+    return block.type === "box" && block.content?.some(child => changes.has(child)) ? { ...block, content: block.content.map(written) } : block;
+  };
+  return { ...edited, content: { ...edited.content, content: ((edited.content.content ?? []) as NumberedBlock[]).map(written) as ChalkLeeDocument["content"]["content"] } };
+}
+
+function startQuestions(document: ChalkLeeDocument) {
+  const blocks = (document.content.content ?? []) as NumberedBlock[];
+  // The question a numbered box names (例1) stands between the paper's numbers without taking one.
+  const { frames } = chalkLeeQuestionNumbers(blocks as PlacedNode[], document.appearance);
+  const questions: Array<ChalkLeeStartQuestion & { block: NumberedBlock }> = [];
+  let onlyEmptyLines = true;
+  const walk = (nodes: readonly NumberedBlock[]) => {
+    for (const block of nodes) {
+      if (frames.has(String(block.attrs?.id ?? ""))) onlyEmptyLines = false;
+      else if (isQuestionBlock(block)) {
+        questions.push({ id: String(block.attrs?.id ?? ""), number: block.attrs?.number, category: block.attrs?.category, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, block });
+        onlyEmptyLines = true;
+      } else if (block.type === "box") {
+        onlyEmptyLines = false;
+        walk(block.content ?? []);
+        onlyEmptyLines = false;
+      } else if (!(block.type === "paragraph" && !block.content?.length)) onlyEmptyLines = false;
+    }
+  };
+  walk(blocks);
+  return questions;
+}
+
 /**
  * chalkLeeFixedNumberRunChanges applied to a document edited outside the editor
- * (ChalkLee AI, external agents): the paper's questions and each group's subquestions.
+ * (ChalkLee AI, external agents): the paper's questions and each group's subquestions. Sections whose numbers begin
+ * again go on doing so (chalkLeeNumberStartChanges).
  */
-export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, after: ChalkLeeDocument): ChalkLeeDocument {
+export function chalkLeeFixedNumberRunsAfterEdit(before: ChalkLeeDocument, edited: ChalkLeeDocument): ChalkLeeDocument {
+  const after = withNumberStarts(before, edited);
   const previousLists = new Map<string, NumberedBlock[]>();
   const collect = (blocks: NumberedBlock[], key: string) => {
     previousLists.set(key, blocks);

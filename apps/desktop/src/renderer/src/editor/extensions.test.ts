@@ -559,6 +559,10 @@ describe("ChalkLee pasted question numbers", () => {
     state = EditorState.create({ doc: numberedPaper(fixed("例1"), fixed("例2")) });
     duplicateQuestion(editor, 0);
     expect(shown()).toBe("1:例1 1:例2 2:例3");
+    // Nor does a copy of a section's first question begin its numbers again.
+    state = EditorState.create({ doc: numberedPaper({ mode: "auto", start: 1 }) });
+    duplicateQuestion(editor, 0);
+    expect(state.doc.content.content.map(node => node.attrs.number)).toEqual([{ mode: "auto", start: 1 }, { mode: "auto" }]);
   });
 
   it("keeps the caret and intervening text edits when undoing a long run of fixed numbers", () => {

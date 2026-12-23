@@ -514,12 +514,17 @@ export type ChalkLeeQuestionOwnLook = {
  * `continue`, for a question group only: the group shows no number and takes none; its subquestions take the
  * paper's numbers, written as the paper's questions are, as a reading passage's questions run on from the
  * questions before it. A question reads it as `auto`.
+ *
+ * With `start`, the numbers begin again here: the question takes that place, 1 for a section numbered from 1, and the
+ * ones after it count on until the next with a `start`. The paper's numbers and each class's (例1) begin again apart. A
+ * file with it requires `question-number-start`.
  */
-export type ChalkLeeQuestionNumber =
+export type ChalkLeeQuestionNumber = (
   | { mode: "auto" }
   | { mode: "fixed"; label: string }
   | { mode: "none" }
-  | { mode: "continue" };
+  | { mode: "continue" }
+) & { start?: number };
 
 export type ChalkLeeQuestionStemNode = {
   type: "questionStem";

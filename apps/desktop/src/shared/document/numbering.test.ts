@@ -123,6 +123,31 @@ describe("a run of fixed numbers when questions are added or removed", () => {
   });
 });
 
+describe("a section whose numbers begin again", () => {
+  const one = { mode: "auto", start: 1 }, fixed = (label: string) => ({ mode: "fixed", label });
+  const printed = (document: ReturnType<typeof paper>) => [...chalkLeeQuestionNumbers(document.content.content, document.appearance).places.values()];
+  const starts = (document: ReturnType<typeof paper>) => (document.content.content as Array<{ attrs: { id: string; number?: { start?: number } } }>)
+    .filter(block => block.attrs.number?.start).map(block => block.attrs.id);
+
+  it("counts from there, and its printed numbers become automatic where they fit", () => {
+    const document = paper({ mode: "auto" }, { mode: "auto" }, { ...fixed("1"), start: 1 }, fixed("2"));
+    expect(printed(document)).toEqual([1, 2, 1, 2]);
+    const converted = chalkLeeSequentialNumbersAsAuto(document);
+    expect(modes(converted)).toEqual(["auto", "auto", "auto", "auto"]);
+    expect(starts(converted)).toEqual(["q2"]);
+  });
+
+  it("goes on doing so when ChalkLee AI deletes or adds its first question outside the editor", () => {
+    const before = paper(undefined, one, undefined);
+    const [heading, first, second, third] = before.content.content as never[];
+    const edited = (...content: unknown[]) => chalkLeeFixedNumberRunsAfterEdit(before, { ...before, content: { ...before.content, content: content as never } });
+    expect(starts(edited(heading, first, heading, third))).toEqual(["q2"]);
+    expect(starts(edited(heading, first, heading, question("new", { mode: "auto" }), second, third))).toEqual(["new"]);
+    const same = { ...before };
+    expect(chalkLeeFixedNumberRunsAfterEdit(before, same)).toBe(same);
+  });
+});
+
 describe("a class's own numbers", () => {
   const counted = (id: string, category?: number, number: Record<string, unknown> = { mode: "auto" }) => ({ type: "question", attrs: { id, number, ...(category ? { category } : {}) }, content: [] });
   const count = (value: number, lead: number | null = 1) => ({ count: value, lead });

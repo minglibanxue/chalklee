@@ -351,7 +351,7 @@ function chalkLeePristineQuestionAttrsForBackspace(question: ProseMirrorNode, al
     && typeof number === "object"
     && !Array.isArray(number)
     && number.mode === "auto"
-    && Object.keys(number).length === 1;
+    && Object.keys(number).every(key => key === "mode" || key === "start");
   const fixedNumber = allowFixedNumber
     && number
     && typeof number === "object"

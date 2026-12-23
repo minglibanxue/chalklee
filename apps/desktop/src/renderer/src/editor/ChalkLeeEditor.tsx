@@ -2126,6 +2126,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
+        "numbers-restarted": "已从 1 重新编号；可撤销",
+        "numbers-continued": "已接着前面编号；可撤销",
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
         "manual-numbers-cleared": detail?.part === "1" ? "已取消手动编号；可撤销" : `已取消 ${detail?.part} 道题的手动编号；可撤销`,
         "pictures-aligned": `已对齐 ${detail?.part} 张图片；可撤销`,

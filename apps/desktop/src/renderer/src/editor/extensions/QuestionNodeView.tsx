@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListRestart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -31,6 +31,7 @@ import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, ChalkLeeFrameLabel, chalkLeeFrameLab
 import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { chalkLeeHasManualNumber, clearChalkLeeManualNumbers } from "../clearManualNumbers";
+import { chalkLeeNumberRestartOffer, setChalkLeeNumberRestart } from "../restartNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -46,6 +47,8 @@ import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
 import { ChalkLeeQuestionContextRows } from "../ChalkLeeQuestionContext";
 import { chalkLeeQuestionContextTransaction, chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
+import { chalkLeeNumberKeepingStart } from "../../../../shared/document/numbering";
+import { SettingsSwitch } from "../../settings/settingsControls";
 import { isQuestionContextTag, questionContextOf, type QuestionContext } from "../../../../shared/questionBank/search";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
@@ -233,6 +236,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const inBox = actionsOpen && position !== false && editor.state.doc.resolve(position).parent.type.name === "box";
   // A whole question numbered by hand, or with parts that are, can go back to numbers of its place or kind.
   const manuallyNumbered = actionsOpen && editor.isEditable && wholeQuestion && !frameNumber && chalkLeeHasManualNumber(node);
+  // A section of the paper can be numbered from 1 again, at its first question.
+  const restartOffer = actionsOpen && editor.isEditable && wholeQuestion && position !== false ? chalkLeeNumberRestartOffer(editor.state.doc, position) : null;
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
 
@@ -789,6 +794,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
+          {restartOffer ? <button type="button" title={restartOffer === "restart" ? "这道题编为 1，后面的题接着编" : "题号接着前面的题往下编"}
+            aria-label={restartOffer === "restart" ? "从 1 重新编号" : "接着前面编号"}
+            onClick={run(() => withPosition(value => { setChalkLeeNumberRestart(editor.view, value, restartOffer === "restart"); }), true)}>
+            {restartOffer === "restart" ? <ListStart size={14} /> : <ListEnd size={14} />}<span>{restartOffer === "restart" ? "从 1 重新编号" : "接着前面编号"}</span>
+          </button> : null}
           {manuallyNumbered ? <button type="button" title="按顺序或种类自动编号，小题一起" aria-label="取消手动编号" onClick={run(() => withPosition(value => {
             const current = editor.state.doc.nodeAt(value);
             if (current) clearChalkLeeManualNumbers(editor.view, [{ node: current, position: value }]);
@@ -884,6 +894,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     isGroup={isGroup}
     questionType={questionType}
     onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
+    restart={paperLevel && !framedName ? chalkLeeNumberRestartOffer(editor.state.doc, context.position) : null}
+    onRestartChange={restart => withQuestion(position => { setChalkLeeNumberRestart(editor.view, position, restart); })}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
     // Subquestions share their group's citation, year and grade.
     paperCitation={paperContext?.citation}
@@ -927,6 +939,8 @@ function QuestionSettings({
   framedName,
   node,
   isGroup,
+  restart,
+  onRestartChange,
   onChange,
   onTagsChange,
   onAnswerToggle,
@@ -949,6 +963,9 @@ function QuestionSettings({
   framedName?: string;
   node: NodeViewProps["node"];
   isGroup: boolean;
+  /** Whether the numbers can begin again at this question (`restart`) or already do (`continue`). */
+  restart: "restart" | "continue" | null;
+  onRestartChange(restart: boolean): void;
   onChange(attributes: Record<string, unknown>): void;
   onTagsChange(change: ChalkLeeTagChange): void;
   onAnswerToggle(label: string): void;
@@ -972,7 +989,7 @@ function QuestionSettings({
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
-    ? node.attrs.number as { mode: "auto" | "fixed" | "none" | "continue"; label?: string }
+    ? node.attrs.number as { mode: "auto" | "fixed" | "none" | "continue"; label?: string; start?: number }
     : { mode: "auto" as const };
   const optionGroup = node.content.content.find((child) => child.type.name === "optionGroup");
   const optionItems: Array<{ label: string; preview: ReturnType<typeof chalkLeeContentPreviewParts> }> = [];
@@ -1074,14 +1091,18 @@ function QuestionSettings({
               title="由外面的框按标题编号，可在排版中关闭“单独编号”" options={[{ value: "frame", label: `${framedName}（框的编号）` }]} />
             : <AppSelect className="chalklee-property-select" label="题号方式" menuWidth="fit" menuAlign="end" value={number.mode} onChange={value => {
               const mode = value as "auto" | "fixed" | "none" | "continue";
-              onChange({ number: mode === "fixed" ? { mode, label: number.label || "1" } : { mode } });
+              onChange({ number: chalkLeeNumberKeepingStart(mode === "fixed" ? { mode, label: number.label || "1" } : { mode }, number) });
             }} options={[{ value: "auto", label: "自动编号" }, { value: "fixed", label: "手动编号" }, { value: "none", label: "不显示" },
               // A reading passage's questions run on from the paper's numbers.
               ...isGroup ? [{ value: "continue", label: "小题接着编号" }] : []]} />}
           </div>
           {!framedName && number.mode === "fixed" ? <div className="chalklee-property-row">
             <TextCursorInput size={16} strokeWidth={1.75} aria-hidden="true" /><span>编号</span>
-            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: { mode: "fixed", label: event.target.value } })} /></span>
+            <span className="chalklee-paper-number-input chalklee-property-input"><input aria-label="题目编号" value={number.label ?? ""} onChange={event => onChange({ number: chalkLeeNumberKeepingStart({ mode: "fixed", label: event.target.value }, number) })} /></span>
+          </div> : null}
+          {restart ? <div className="chalklee-property-row">
+            <ListStart size={16} strokeWidth={1.75} aria-hidden="true" /><span>从 {number.start ?? 1} 重新编号</span>
+            <SettingsSwitch label={`从 ${number.start ?? 1} 重新编号`} checked={restart === "continue"} onChange={onRestartChange} />
           </div> : null}
         </div>
       </section>

@@ -1,7 +1,8 @@
 import type { Editor } from "@tiptap/core";
 import { DOMParser, DOMSerializer, type Mark, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
 import type { EditorProps } from "@tiptap/pm/view";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeNumberStart, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeNumberWithStart } from "../../../shared/document/numbering";
 import { QUESTION_STYLE_TABLES } from "../../../shared/questionBank/questionCopy";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { imageFromDataUrl } from "./imageFiles";
@@ -130,6 +131,20 @@ function pastedNumber(number: QuestionNumber, element: Element, moved: boolean, 
 }
 
 /**
+ * Numbers begin again at a pasted question only along with what heads its section, as a 第二节 copied with its questions;
+ * pasted among others, a question counts on from them.
+ */
+function pastedStart(number: QuestionNumber, element: Element) {
+  if (chalkLeeNumberStart(number) === null) return number;
+  for (let part: Element | null = element; part?.parentElement; part = part.parentElement) {
+    for (let before = part.previousElementSibling; before; before = before.previousElementSibling) {
+      if (!before.matches("[data-chalklee-question], [data-chalklee-question-group]") && (before.textContent?.trim() || before.querySelector(OBJECT))) return number;
+    }
+  }
+  return chalkLeeNumberWithStart(number, null);
+}
+
+/**
  * Copying, cutting and pasting with everything a question holds. Cut and pasted, a question is moved: it stays the same
  * question, its number 例1 too. Copied, or pasted once more, it is a new one and counts on from the questions around it.
  * A style the document pasted into does not have is left to that document's default, and a picture it lacks is added.
@@ -161,7 +176,7 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
     if (type === "blank") return { ...own, id: placed(id) };
     if (copy.source === source) placedHere.add(placed(id));
     return {
-      ...own, id: placed(id), number: pastedNumber(own.number as QuestionNumber, element, moved(id), copy.source === source) ?? { mode: "auto" },
+      ...own, id: placed(id), number: pastedStart(pastedNumber(own.number as QuestionNumber, element, moved(id), copy.source === source), element) ?? { mode: "auto" },
       // The blank it answers: copied with it, or still in this paper.
       ...(own.sourceBlankId == null ? {} : { sourceBlankId: copy.blanks.has(own.sourceBlankId) ? placed(own.sourceBlankId)
         : moved(id) && present.has(own.sourceBlankId) ? own.sourceBlankId : null })

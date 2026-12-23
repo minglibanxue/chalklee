@@ -10,7 +10,7 @@ import { setQuestionNumbers, type QuestionNumberChange } from "../questionNumber
 import { applyChalkLeeFixedNumberRuns, finishPaperQuestionDeletion, syncChalkLeeFixedQuestionBlankLabels } from "../fixedNumberRuns";
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
-import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberShowsPosition } from "../../../../shared/document/numbering";
+import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberKeepingStart, chalkLeeNumberShowsPosition, chalkLeeNumberWithStart } from "../../../../shared/document/numbering";
 import { chalkLeeQuestionTypeMark } from "../questionTypeMarks";
 import { chalkLeeBoxNamedQuestionIds } from "../boxNumbering";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
@@ -174,7 +174,7 @@ export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, past
   const questions = chalkLeePaperQuestions(transaction.doc).filter(({ node }) => !named.has(String(node.attrs.id)));
   const makeAuto = (items: typeof questions) => {
     setQuestionNumbers(transaction, items.flatMap(({ node, position }) => node.attrs.number?.mode === "fixed"
-      ? [{ pos: position, number: { mode: "auto" } }] : []));
+      ? [{ pos: position, number: chalkLeeNumberKeepingStart({ mode: "auto" }, node.attrs.number) }] : []));
   };
   if (pasted) {
     const inBatch = (position: number) => position >= pasted.from && position < pasted.to;
@@ -186,7 +186,7 @@ export function makeChalkLeeSequentialNumbersAuto(transaction: Transaction, past
       // The pasted questions will be automatic. Include the other fixed numbers
       // in this transaction only if the resulting paper follows one sequence.
       const continuous = chalkLeeFixedNumbersFollowSequence(questions.map(({ node, position }) =>
-        inBatch(position) ? { mode: "auto" } : node.attrs.number));
+        inBatch(position) ? chalkLeeNumberKeepingStart({ mode: "auto" }, node.attrs.number) : node.attrs.number));
       makeAuto(continuous ? questions : batch);
       return true;
     }
@@ -274,7 +274,9 @@ export function duplicateQuestion(editor: Editor, position: number) {
   const mappedCurrent = transaction.doc.nodeAt(mappedPosition);
   if (!mappedCurrent) return;
   // A copy of a question with its own number (4, 例1) takes the next number of its run, like any new question.
+  // So does a copy of the one a section's numbers begin again at.
   if (json.attrs?.number?.mode === "fixed") json.attrs = { ...json.attrs, number: { mode: "auto" } };
+  else if (json.attrs?.number) json.attrs = { ...json.attrs, number: chalkLeeNumberWithStart(json.attrs.number, null) };
   const duplicate = editor.state.schema.nodeFromJSON(json);
   const duplicatePosition = mappedPosition + mappedCurrent.nodeSize;
   transaction.insert(duplicatePosition, duplicate);

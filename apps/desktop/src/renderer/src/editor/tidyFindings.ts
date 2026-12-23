@@ -8,7 +8,7 @@ import {
 import { markerExample, markerMatch, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
 import { importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../../shared/conversion/questionAnchors";
 import { chalkLeeQuestionKindEnsured } from "../../../shared/document/classLooks";
-import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
+import { chalkLeeNumberKeepingStart, chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDocumentCategories } from "./questionCategories";
 import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
@@ -347,7 +347,8 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
       ...question.attrs,
       category,
       // 纸上的编号交给题类自己数。
-      number: label ? { mode: "fixed", label } : shown && (item.autoNumber || question.attrs.number?.mode === "none") ? { mode: "auto" } : question.attrs.number
+      number: label ? { mode: "fixed", label } : shown && (item.autoNumber || question.attrs.number?.mode === "none")
+        ? chalkLeeNumberKeepingStart({ mode: "auto" }, question.attrs.number) : question.attrs.number
     });
   }
   // A 题类 new to the document is written into its style sheet as most of its questions print it; one the teacher numbers

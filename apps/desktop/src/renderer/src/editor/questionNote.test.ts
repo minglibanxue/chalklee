@@ -65,6 +65,15 @@ describe("question notes", () => {
     expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { note: "第 2 小题" } } }])).toThrow("小题不能单独加备注");
   });
 
+  it("begins a section's numbers again when AI asks, leaving that alone when it changes anything else of the number", () => {
+    const numbered = (number: unknown, from = paperWithQuestion()) => patchAgentQuestions(from, [{ questionId: "q1", patch: { attrs: { number: number as never } } }]);
+    const numberOf = (document: ReturnType<typeof numbered>) => (document.content.content.find(block => (block.attrs as { id?: string }).id === "q1")!.attrs as { number: unknown }).number;
+    const begun = numbered({ mode: "auto", start: 1 });
+    expect(numberOf(begun)).toEqual({ mode: "auto", start: 1 });
+    expect(numberOf(numbered({ mode: "none" }, begun))).toEqual({ mode: "none", start: 1 });
+    expect(numberOf(numbered({ mode: "auto", start: null }, begun))).toEqual({ mode: "auto" });
+  });
+
   it("lets ChalkLee AI give a whole question a title for its frame, and take it off", () => {
     const titled = patchAgentQuestions(paperWithQuestion(), [{ questionId: "q1", patch: { attrs: { title: "  整体代入  求值 " } } }]);
     expect(titled.content.content[0].attrs).toMatchObject({ title: "整体代入 求值" });

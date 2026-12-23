@@ -320,6 +320,8 @@ describe("replacing a question", () => {
     const auto = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1"))], target()).nodes;
     keepReplacedQuestionPlace(auto, { type: "question", attrs: { id: "old", number: { mode: "auto" } } });
     expect(auto[0].attrs?.number).toEqual({ mode: "auto" });
+    keepReplacedQuestionPlace(auto, { type: "question", attrs: { id: "old", number: { mode: "auto", start: 1 } } });
+    expect(auto[0].attrs?.number).toEqual({ mode: "auto", start: 1 });
     const continuing = { type: "questionGroup", attrs: { id: "old", number: { mode: "continue" }, score: 10 } };
     const single = prepareQuestionInsertion([snapshot("甲.chalklee", "q1", choice("q1"))], target()).nodes;
     keepReplacedQuestionPlace(single, continuing);

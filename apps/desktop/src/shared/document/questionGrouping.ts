@@ -1,4 +1,5 @@
-import { CHALKLEE_NOTE_MAX_LENGTH } from "@chalklee/format";
+import { CHALKLEE_NOTE_MAX_LENGTH, chalkLeeNumberStart } from "@chalklee/format";
+import { chalkLeeNumberKeepingStart, chalkLeeNumberWithStart } from "./numbering";
 
 /**
  * 合成一道题 and 拆开: how a teacher redraws where one question ends, for a paper whose questions share
@@ -103,7 +104,7 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
   // Material before one group, whatever its subquestions, goes before its own.
   if (questions.length === 1) {
     const group = structuredClone(questions[0]);
-    if (group.type === "question") return { group: makeGroup([group], material, options.createId, label) };
+    if (group.type === "question") return { group: startingAs(makeGroup([group], material, options.createId, label), questions[0]) };
     const own = partOf(group, "questionMaterial");
     if (own) prepend(own, material);
     else group.content = [{ type: "questionMaterial", attrs: { id: options.createId() }, content: material }, ...(group.content ?? [])];
@@ -159,7 +160,16 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
   appendRegion(group, "questionAnswer", answers, options.createId);
   appendRegion(group, "questionAnalysis", analyses, options.createId);
   group.attrs = withNote({ ...group.attrs, ...(tags.size ? { tags: [...tags] } : {}) }, [...(noteOf(group) ? [noteOf(group)!] : []), ...notes]);
-  return { group };
+  return { group: startingAs(group, questions[0]) };
+}
+
+/** The group with the paper's numbers beginning again at it as they did at the first question it was made of. */
+function startingAs(group: ChalkLeeGroupingBlock, first: ChalkLeeGroupingBlock) {
+  for (const question of partOf(group, "subQuestionList")?.content ?? []) {
+    if (chalkLeeNumberStart(question.attrs?.number) !== null) question.attrs = { ...question.attrs, number: chalkLeeNumberWithStart(question.attrs!.number, null) };
+  }
+  group.attrs = { ...group.attrs, number: chalkLeeNumberKeepingStart(group.attrs!.number as object, first.attrs?.number) };
+  return group;
 }
 
 /** Whether questions are numbered (1), (2), (3)… from the first, as the parts of one question are. */
@@ -231,6 +241,7 @@ export function chalkLeeSplitQuestionGroup(group: ChalkLeeGroupingBlock, options
     question.attrs = attrs;
   }
   const first = subquestions[0];
+  if (chalkLeeNumberStart(group.attrs?.number) !== null) first.attrs = { ...first.attrs, number: chalkLeeNumberKeepingStart((first.attrs?.number ?? { mode: "auto" }) as object, group.attrs!.number) };
   appendRegion(first, "questionAnswer", structuredClone(partOf(group, "questionAnswer")?.content ?? []), options.createId, true);
   appendRegion(first, "questionAnalysis", structuredClone(partOf(group, "questionAnalysis")?.content ?? []), options.createId, true);
   const note = noteOf(group);

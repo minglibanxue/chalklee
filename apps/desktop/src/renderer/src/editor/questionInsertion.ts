@@ -1,7 +1,8 @@
 import type { JSONContent } from "@tiptap/core";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { ChalkLeeArchive, ChalkLeeDocument, ChalkLeeRootNode } from "@chalklee/format";
+import { chalkLeeNumberStart, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { chalkLeeNumberKeepingStart } from "../../../shared/document/numbering";
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
 import { chalkLeeTitleFromContent, snapshotChalkLeeEditorContent } from "./editing";
 import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -70,6 +71,8 @@ export function keepReplacedQuestionPlace(nodes: JSONContent[], replaced: { type
   const number = replaced.attrs.number as { mode?: string } | null | undefined;
   // Only a group can carry the paper's numbering on through its subquestions.
   if (number?.mode && number.mode !== "auto" && (number.mode !== "continue" || first.type === "questionGroup")) attrs.number = structuredClone(number);
+  // A section numbered from 1 again still is with another question first.
+  else if (chalkLeeNumberStart(number) !== null) attrs.number = chalkLeeNumberKeepingStart((attrs.number ?? { mode: "auto" }) as object, number);
   if (nodes.length === 1) {
     if (typeof replaced.attrs.score === "number" && replaced.type === "question" && first.type === "question") attrs.score = replaced.attrs.score;
     if (typeof replaced.attrs.styleRef === "string" && replaced.attrs.styleRef) attrs.styleRef = replaced.attrs.styleRef;

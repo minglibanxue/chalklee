@@ -2,6 +2,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { chalkLeeNumberKeepingStart } from "../../../shared/document/numbering";
 import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { chalkLeeSelectedTopQuestions, type ChalkLeeTopQuestion } from "./questionCategories";
@@ -40,7 +41,7 @@ export const chalkLeeHasManualNumber = (node: ProseMirrorNode) => isFixed(node) 
 export function chalkLeeClearManualNumbersTransaction(state: EditorState, questions = chalkLeeSelectedTopQuestions(state)): { transaction: Transaction; count: number } | null {
   const named = chalkLeeBoxNamedQuestionIds(state.doc), transaction = closeHistory(state.tr);
   let count = 0;
-  const set = ({ position, node }: ChalkLeeTopQuestion, number: { mode: string }) => transaction.setNodeMarkup(position, undefined, { ...node.attrs, number }, node.marks);
+  const set = ({ position, node }: ChalkLeeTopQuestion, number: { mode: string }) => transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: chalkLeeNumberKeepingStart(number, node.attrs.number) }, node.marks);
   for (const question of questions) {
     if (named.has(String(question.node.attrs.id)) || !chalkLeeHasManualNumber(question.node)) continue;
     const subquestions = subquestionsOf(question);

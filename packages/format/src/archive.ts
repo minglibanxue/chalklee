@@ -3,6 +3,7 @@ import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, type ChalkLeeSto
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeBoxedQuestionsByClass, chalkLeeClassBadgesAsNumbers, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance, restoreQuestionsInSolutions } from "./legacy";
 import { normalizeChalkLeeDocument } from "./normalize";
+import { chalkLeeNumberStart } from "./questionNumbering";
 import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
   CHALKLEE_FORMAT_VERSION,
@@ -23,20 +24,26 @@ const NEEDS_LATER_VERSION = "这份文档用到了新版 ChalkLee 的功能，�
  */
 export const CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS = "answer-space-after-options";
 
+/** Question numbers that begin again, as in a section numbered from 1: readers without it would print others. */
+export const CHALKLEE_QUESTION_NUMBER_START = "question-number-start";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
-const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS]);
+const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
 export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string[] {
-  let afterOptions = false;
-  const visit = (node: { type?: unknown; content?: unknown } | null | undefined) => {
-    if (afterOptions || !Array.isArray(node?.content)) return;
-    const parts = node.content as Array<{ type?: unknown; content?: unknown } | null>;
-    if (node.type === "question" && parts.some(part => part?.type === "answerLines")) afterOptions = true;
-    else for (const child of parts) visit(child);
+  const used = new Set<string>();
+  type Part = { type?: unknown; attrs?: unknown; content?: unknown } | null | undefined;
+  const visit = (node: Part) => {
+    if ((node?.type === "question" || node?.type === "questionGroup") && chalkLeeNumberStart((node.attrs as { number?: unknown } | undefined)?.number) !== null) used.add(CHALKLEE_QUESTION_NUMBER_START);
+    if (!Array.isArray(node?.content)) return;
+    const parts = node.content as Part[];
+    if (node.type === "question" && parts.some(part => part?.type === "answerLines")) used.add(CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS);
+    // Neither is found below a question's own parts.
+    else if (node.type !== "question") for (const child of parts) visit(child);
   };
   visit(document.content);
-  return afterOptions ? [CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS] : [];
+  return [...used].sort();
 }
 
 /** Box styles' decoration CSS follows the same rules as document CSS. */

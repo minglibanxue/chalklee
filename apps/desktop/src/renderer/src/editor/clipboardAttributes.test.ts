@@ -112,6 +112,19 @@ describe("questions on the clipboard", () => {
     expect(new Set(questions(page).map(node => node.attrs.id)).size).toBe(3);
   });
 
+  it("begins numbers again at a pasted question only along with its section's heading", () => {
+    const start = { mode: "auto", start: 1 };
+    const page = paper(question("a", AUTO), question("b", start), question("c", AUTO));
+    const html = write(page, "b", true);
+    expect(questions(page)[1].attrs.number).toEqual(start);
+    paste(page, html);
+    expect(questions(page).map(node => node.attrs.number.start ?? null)).toEqual([null, 1, null]);
+    const { clipboardParser, editor } = page, wrap = document.createElement("div");
+    wrap.innerHTML = `<h2>第二节</h2>${write(page, "c", false)}`;
+    const read = clipboardParser.parseSlice(wrap as unknown as HTMLElement, { context: editor.state.doc.resolve(0) }).content;
+    expect(read.lastChild!.attrs.number).toEqual(start);
+  });
+
   it("counts a question put among others numbered alike on from them, wherever it was cut", () => {
     const named = paper(question("a", fixed("例1")), question("b", fixed("例2")), question("c", fixed("例3")));
     paste(named, write(named, "a", true));

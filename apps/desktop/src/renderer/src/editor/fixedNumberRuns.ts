@@ -6,20 +6,34 @@ import { BLANK, blockContentKinds, LINKED_QUESTION } from "./blockContent";
 import { chalkLeeQuestionBodyEdit } from "./paragraphEdits";
 import { removedPaperQuestions, setQuestionNumbers, type QuestionNumberChange } from "./questionNumberStep";
 import { chalkLeeBoxNamedQuestionIds } from "./boxNumbering";
-import { chalkLeeFixedNumberRunChanges } from "../../../shared/document/numbering";
+import { chalkLeeNumberStart } from "@chalklee/format";
+import { chalkLeeFixedNumberRunChanges, chalkLeeNumberStartChanges, chalkLeeNumberWithStart } from "../../../shared/document/numbering";
 import { recordFixedBlankLabel } from "./editing";
+
+/**
+ * Keeps a section's numbers beginning again at its first question after `transaction` changed the questions of
+ * `previousDoc`: see chalkLeeNumberStartChanges. Changing only starts leaves every position in place.
+ */
+function applyChalkLeeNumberStarts(transaction: Transaction, before: readonly ListedQuestion[], after: readonly ListedQuestion[], moved?: ReadonlySet<string>) {
+  const changes = chalkLeeNumberStartChanges(before, after, moved);
+  if (changes.length) setQuestionNumbers(transaction, changes.map(({ index, start }) => ({ pos: after[index].position, number: chalkLeeNumberWithStart(after[index].number, start) })));
+  return changes.length > 0;
+}
 
 /**
  * Keeps each run of fixed question numbers (an excerpt numbered 4, 5, 6, 7)
  * continuous after `transaction` changed `previousDoc`: see
  * chalkLeeFixedNumberRunChanges. The paper's questions and each group's
- * subquestions are numbered separately. Returns whether any number changed.
+ * subquestions are numbered separately. A section whose numbers begin again goes on doing so. Returns whether any
+ * number changed.
  */
 export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousDoc: ProseMirrorNode, moved: ReadonlySet<string> = new Set(), rootDeletion = false, pasted = false) {
   const before = questionLists(previousDoc, rootDeletion);
   const changes: QuestionNumberChange[] = [];
-  let continuing: Set<string> | null = null;
-  for (const [container, questions] of questionLists(transaction.doc, rootDeletion)) {
+  let continuing: Set<string> | null = null, lists = questionLists(transaction.doc, rootDeletion);
+  const started = applyChalkLeeNumberStarts(transaction, before.get("doc")!, lists.get("doc")!, moved);
+  if (started) lists = questionLists(transaction.doc, rootDeletion);
+  for (const [container, questions] of lists) {
     const previous = before.get(container) ?? [];
     if (!moved.size && previous.length === questions.length && previous.every((question, index) => question.id === questions[index].id)) continue;
     continuing ??= rootDeletion ? new Set() : continuingQuestionIds(transaction.doc);
@@ -28,7 +42,7 @@ export function applyChalkLeeFixedNumberRuns(transaction: Transaction, previousD
       changes.push({ pos: position, number: { ...node.attrs.number, mode: "fixed", label } });
     }
   }
-  if (!changes.length) return false;
+  if (!changes.length) return started;
   setQuestionNumbers(transaction, changes);
   syncChalkLeeFixedQuestionBlankLabels(transaction);
   return true;
@@ -66,7 +80,7 @@ function continuingQuestionIds(doc: ProseMirrorNode) {
   return ids;
 }
 
-type ListedQuestion = { id: string; number: unknown; adjacentToPrevious: boolean; node: ProseMirrorNode; position: number };
+type ListedQuestion = { id: string; number: unknown; category: unknown; adjacentToPrevious: boolean; node: ProseMirrorNode; position: number };
 
 /** The paper's questions, boxes included (key "doc"), and each group's subquestions (key: the list's id). */
 function questionLists(doc: ProseMirrorNode, rootOnly: boolean) {
@@ -81,7 +95,7 @@ function questionLists(doc: ProseMirrorNode, rootOnly: boolean) {
         // The question a numbered box names (例1) stands between the paper's numbers without taking one.
         if (key === "doc" && named.has(String(node.attrs.id))) onlyEmptyLines = false;
         else {
-          questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
+          questions.push({ id: String(node.attrs.id ?? ""), number: node.attrs.number, category: node.attrs.category, adjacentToPrevious: questions.length > 0 && onlyEmptyLines, node, position });
           onlyEmptyLines = true;
         }
         if (!rootOnly) node.forEach((child, childOffset) => {
@@ -116,8 +130,10 @@ const numberedDeletions = new WeakMap<Transaction, ProseMirrorNode>();
 export function finishPaperQuestionDeletion(transaction: Transaction) {
   const deletion = removedPaperQuestions(transaction);
   if (deletion?.removed.childCount !== 1 || transaction.steps.length !== 1) return false;
-  // Only a removed fixed number can leave a gap in an existing fixed run.
-  if (deletion.removed.firstChild!.attrs.number?.mode !== "fixed" ||
+  // Only a removed fixed number can leave a gap in an existing fixed run, and only the first question of a section
+  // whose numbers begin again leaves that to the next.
+  const { number } = deletion.removed.firstChild!.attrs;
+  if (number?.mode !== "fixed" && chalkLeeNumberStart(number) === null ||
     !applyChalkLeeFixedNumberRuns(transaction, transaction.before, undefined, true)) {
     syncChalkLeeFixedQuestionBlankLabels(transaction);
   }
@@ -130,9 +146,12 @@ export function chalkLeeFixedNumberRunsPlugin() {
   return new Plugin({
     key: new PluginKey("chalkLeeFixedNumberRuns"),
     appendTransaction: (transactions, oldState, state) => {
-      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeQuestionBodyEdit(transaction)) || transactions.some(isHistoryTransaction)
-        || transactions.some(transaction => transaction.getMeta(CHALKLEE_PRINTED_NUMBERS_KEPT))) return null;
+      if (!transactions.some(transaction => transaction.docChanged && !chalkLeeQuestionBodyEdit(transaction)) || transactions.some(isHistoryTransaction)) return null;
       const transaction = state.tr;
+      if (transactions.some(tr => tr.getMeta(CHALKLEE_PRINTED_NUMBERS_KEPT))) {
+        const [before, after] = [oldState.doc, state.doc].map(doc => questionLists(doc, true).get("doc")!);
+        return applyChalkLeeNumberStarts(transaction, before, after) ? transaction.setStoredMarks(state.storedMarks) : null;
+      }
       // Dropping whole root questions cannot move a surviving question into
       // another group or change the order of any remaining subquestion list.
       const changes = transactions.filter(tr => tr.docChanged);

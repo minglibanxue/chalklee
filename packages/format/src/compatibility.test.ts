@@ -113,6 +113,16 @@ describe("files from later versions", () => {
     expect(chalkLeeSchemaErrors(paper([question(options, room, { ...room, attrs: { id: "room2" } })]))).not.toEqual([]);
     expect((await readChalkLeeArchive(await createChalkLeeArchive(paper([question(options)])))).manifest).not.toHaveProperty("requires");
   });
+
+  it("says a file needs question numbers that begin again, and keeps where they do", async () => {
+    const question = (id: string, number: unknown) => ({ type: "question", attrs: { id, number }, content: [{ type: "questionStem", attrs: { id: `${id}s` }, content: [paragraph(`${id}p`)] }] });
+    const document = paper([question("q1", { mode: "auto" }), { type: "box", attrs: { id: "b" }, content: [question("q2", { mode: "fixed", label: "1", start: 1 })] }]);
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(document));
+    expect(archive.manifest.requires).toEqual(["question-number-start"]);
+    expect(archive.document.content.content[1]).toEqual(document.content.content[1]);
+    expect(chalkLeeSchemaErrors(paper([question("q1", { mode: "auto", start: 0 })]))).not.toEqual([]);
+  });
 });
 
 it("accepts the sources the format names, a LaTeX original among them", () => {

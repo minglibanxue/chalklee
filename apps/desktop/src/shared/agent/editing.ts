@@ -3,7 +3,7 @@ import { questionNote } from "../document/note";
 import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
-import { chalkLeeQuestionNumbers } from "../document/numbering";
+import { chalkLeeNumberKeepingStart, chalkLeeQuestionNumbers } from "../document/numbering";
 import { questionCategoryByName, questionPaperTypeCourse } from "../questionBank/search";
 import { enterSection, nearestSections, questionShapeOf, questionTypeOf, readSectionLine } from "../questionBank/questionTypes";
 import type { ChalkLeeLayout } from "../document/layouts";
@@ -34,7 +34,8 @@ export interface AgentQuestionPatch {
     typeName?: string | null;
     /** null or an empty list clears them. */
     tags?: string[] | null;
-    number?: { mode: "auto" | "none" } | { mode: "fixed"; label: string };
+    /** `start` begins the numbers again here, null counts on from the questions before; left out, that stays as it is. */
+    number?: ({ mode: "auto" | "none" | "continue" } | { mode: "fixed"; label: string }) & { start?: number | null };
     /** A question style from appearance.questionStyles, for its spacing and page breaks; null returns to the document's default. */
     styleRef?: string | null;
     /** The teacher's note under a whole question; null or blank removes it. */
@@ -238,6 +239,11 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     if (attrs.category !== undefined && (attrs.category ?? null) !== (question.attrs.category ?? null)) {
       delete question.attrs.ownLook;
       if (attrs.category !== null && attrs.number === undefined && question.attrs.number?.mode === "fixed") attrs.number = { mode: "auto" };
+    }
+    if (attrs.number) {
+      const { start, ...number } = attrs.number;
+      if (matches[0].parentId && start != null) throw new Error("题组的小题不能重新编号，请写在所在题组上。");
+      attrs.number = start === undefined ? chalkLeeNumberKeepingStart(number, question.attrs.number) : start === null ? number : { ...number, start };
     }
     for (const [key, value] of Object.entries(attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)

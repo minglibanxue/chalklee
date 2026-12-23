@@ -110,11 +110,17 @@ export function chalkLeeQuestionNumberName(label: string, group = false): string
 
 type CountedNode = {
   type?: string;
-  attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown; category?: unknown } | null;
+  attrs?: { id?: unknown; number?: { mode?: string; start?: unknown } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown; category?: unknown } | null;
 };
 
 /** A question group whose subquestions take the paper's numbers: it shows no number and takes none itself. */
 export const chalkLeeGroupContinuesNumbers = (node: CountedNode) => node.type === "questionGroup" && node.attrs?.number?.mode === "continue";
+
+/** The place a question's number begins again from (1 for a section numbered from 1), or null where it counts on. */
+export function chalkLeeNumberStart(number: unknown): number | null {
+  const start = (number as { start?: unknown } | null | undefined)?.start;
+  return typeof start === "number" && Number.isInteger(start) && start >= 1 ? start : null;
+}
 
 /** A document's box styles, enough to tell which boxes their title numbers, and its 题类, enough to tell which count on from another (变式1-1). */
 export type ChalkLeeFrameNumberSource = {
@@ -204,7 +210,8 @@ export type ChalkLeeFrameNumber = {
  * continues them. A box its title numbers (例1, 例2) counts among boxes with the same title, each title on its own, or
  * in a `sub` style after the box it follows (变式1-1); holding a single question, it names it so, and the question
  * takes no place among the paper's. Holding a single question of a 题类, it prints the number the 题类 gives that
- * question instead. Call `box` for each box before counting what is in it.
+ * question instead. A question with a `start` begins its count again there: the paper's, or its 题类's. Call `box` for
+ * each box before counting what is in it.
  */
 export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
   let paper = 0;
@@ -221,8 +228,8 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
   // The single question of the numbered box last counted, which it names.
   let boxed: { id: string; number: ChalkLeeFrameNumber } | null = null;
   // What a question of the 题类 would count as next, without counting it.
-  const nextOfCategory = (name: string): ChalkLeeCategoryCount => {
-    if (!writtenSub(name)) return { count: (groups.get(name) ?? 0) + 1, lead: null };
+  const nextOfCategory = (name: string, node: CountedNode): ChalkLeeCategoryCount => {
+    if (!writtenSub(name)) return { count: chalkLeeNumberStart(node.attrs?.number) ?? (groups.get(name) ?? 0) + 1, lead: null };
     const last = categorySubs.get(name);
     return { count: last && last.lead === categoryLead ? last.count + 1 : 1, lead: categoryLead?.count ?? null };
   };
@@ -240,7 +247,7 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
       const kind = questions.length === 1 ? categoryOf(questions[0]) : null;
       const look = kind ? chalkLeeCategoryNumbering(styles?.styles as ChalkLeeStyleTable | undefined, Number(kind)) : null;
       if (kind && look) {
-        const { count, lead } = nextOfCategory(kind);
+        const { count, lead } = nextOfCategory(kind, questions[0]);
         // A number the question keeps as written (例1 where it came from) is printed so, and it still counts.
         const kept = questions[0].attrs?.number as { mode?: string; label?: unknown } | undefined;
         const written = kept?.mode === "fixed" && String(kept.label ?? "").trim() ? String(kept.label).trim() : null;
@@ -276,7 +283,10 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
      * the question a numbered box names, and a question of a 题类, which its 题类 numbers (例1) apart from the paper.
      */
     next(node: CountedNode): number | null {
-      return chalkLeeGroupContinuesNumbers(node) || named(node) || (isQuestion(node) && categoryOf(node)) ? null : ++paper;
+      if (named(node) || (isQuestion(node) && categoryOf(node))) return null;
+      const start = chalkLeeNumberStart(node.attrs?.number);
+      if (start !== null) paper = start - 1;
+      return chalkLeeGroupContinuesNumbers(node) ? null : ++paper;
     },
     /** For the question a numbered box names (例1), the box's number; null for others. */
     frame(node: CountedNode): ChalkLeeFrameNumber | null {
@@ -295,7 +305,7 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
     category(node: CountedNode): ChalkLeeCategoryCount | null {
       const name = categoryOf(node);
       if (!name) return null;
-      const next = nextOfCategory(name);
+      const next = nextOfCategory(name, node);
       if (writtenSub(name)) categorySubs.set(name, { lead: categoryLead, count: next.count });
       else {
         groups.set(name, next.count);
