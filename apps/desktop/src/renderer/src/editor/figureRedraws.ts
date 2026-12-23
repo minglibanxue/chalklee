@@ -588,7 +588,8 @@ export class FigureRedraws {
     const redraw = chalkLeeRedrawFields({ ...before, tikz, svg: frame(renderTikz(tikz, before).svg) }), changed = tikzChanges(before.tikz, tikz, before);
     const look = this.look(imageId, true);
     if (!look || !changed || chalkLeeRedrawIssues(redraw).length) throw new Error("没有改成，请说出要改的地方");
-    this.keepDrawing({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) }, true);
+    // A part the teacher just removed must not be drawn back in red over the new picture: show the change itself at once.
+    this.keepDrawing({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: null }, true);
   }
 
   /**
