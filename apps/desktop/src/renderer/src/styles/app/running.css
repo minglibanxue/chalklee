@@ -120,6 +120,12 @@
   background-size: 100% 100%;
 }
 .chalklee-page-decoration:is([data-place="content"], [data-place="page"]) { z-index: 1; mix-blend-mode: multiply; }
+/* The print copy keeps its complete watermark, even when a toolbar is open in the editor. */
+@media screen {
+  .chalklee-editor-scroll .chalklee-paper > :is(.chalklee-page-decoration, .chalklee-paper-running) {
+    clip-path: var(--chalklee-toolbar-clip, none);
+  }
+}
 /* Printed, they are drawn plainly: a copy under the text with the paper's sheets, and over the page breaks' blank only
    the margins round the body (see paginatedPrint.ts). */
 #chalklee-paginated-print-root .chalklee-page-decoration { mix-blend-mode: normal; }

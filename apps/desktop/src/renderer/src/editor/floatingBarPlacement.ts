@@ -67,44 +67,54 @@ export function chalkLeePictureBarPosition(picture: VerticalBounds, height: numb
   return { below: false, shift: inside - above };
 }
 
-const runningHoles = new WeakMap<HTMLElement, Map<HTMLElement, string>>();
+const toolbarHoles = new WeakMap<HTMLElement, Map<HTMLElement, string>>();
 
-/** Keep page numbers and editable headers above the page gaps, except precisely where a floating bar needs clicks.
- *  A question and its picture can both have controls in the margins, even on different pages. */
+/** The editor is clipped at page breaks, so even its highest toolbar can be under
+ * a watermark or header. Leave room for each visible toolbar on the layers it meets. */
 export function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
-  let layer: HTMLElement | null = null;
-  const draw = (running: HTMLElement, holes: Map<HTMLElement, string>) => {
+  const layers = new Set<HTMLElement>();
+  const draw = (layer: HTMLElement, path?: string) => {
+    const holes = toolbarHoles.get(layer) ?? new Map<HTMLElement, string>();
+    if (path) {
+      if (holes.get(bar) === path && holes.size === 1) return;
+      holes.set(bar, path);
+      toolbarHoles.set(layer, holes);
+      layers.add(layer);
+    } else {
+      holes.delete(bar);
+      layers.delete(layer);
+      if (!holes.size) toolbarHoles.delete(layer);
+    }
     // An overlapping question toolbar steps aside for the picture. Two intersecting even-odd holes would cancel out.
     const paths = [...holes].filter(([item]) => !item.dataset.underImageTools).map(([, path]) => path);
-    if (paths.length) running.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${paths.join(", ")})`;
-    else running.style.removeProperty("clip-path");
+    layer.style.setProperty("--chalklee-toolbar-clip", paths.length ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${paths.join(", ")})` : "");
   };
   const clear = () => {
-    const holes = layer && runningHoles.get(layer);
-    if (layer && holes?.delete(bar)) draw(layer, holes);
-    layer = null;
+    for (const layer of layers) draw(layer);
   };
   const sync = (zoom: number) => {
-    const running = [...paper.children].find((child): child is HTMLElement =>
-      child instanceof HTMLElement && child.classList.contains("chalklee-paper-running"));
     const rect = bar.getBoundingClientRect();
-    if (running !== layer) clear();
-    if (!running || !rect.height || getComputedStyle(bar).pointerEvents === "none" || ![...running.children].some(child => {
-      const line = child.getBoundingClientRect();
-      return line.bottom > rect.top && line.top < rect.bottom && line.right > rect.left && line.left < rect.right;
-    })) { clear(); return; }
-    const box = running.getBoundingClientRect();
+    if (!rect.height || getComputedStyle(bar).pointerEvents === "none") { clear(); return; }
+    const overlaps = (box: DOMRect) => box.bottom > rect.top && box.top < rect.bottom && box.right > rect.left && box.left < rect.right;
+    // Measure before writing clips. Margin drawings already sit behind the editor.
+    const covered = new Map<HTMLElement, DOMRect>();
+    for (const layer of paper.children) {
+      if (!(layer instanceof HTMLElement)) continue;
+      if (layer.classList.contains("chalklee-page-decoration")) {
+        const box = layer.getBoundingClientRect();
+        if (overlaps(box)) covered.set(layer, box);
+      } else if (layer.classList.contains("chalklee-paper-running") && [...layer.children].some(line => overlaps(line.getBoundingClientRect()))) {
+        covered.set(layer, layer.getBoundingClientRect());
+      }
+    }
+    for (const layer of layers) if (!covered.has(layer)) draw(layer);
     const at = (value: number, origin: number) => `${Math.round(((value - origin) / zoom) * 2) / 2}px`;
     const edge = 2;
-    const left = at(rect.left - edge, box.left), right = at(rect.right + edge, box.left);
-    const top = at(rect.top - edge, box.top), bottom = at(rect.bottom + edge, box.top);
-    const path = `${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top}, 0 0`;
-    const holes = runningHoles.get(running) ?? new Map<HTMLElement, string>();
-    if (holes.get(bar) === path && holes.size === 1) return;
-    layer = running;
-    holes.set(bar, path);
-    runningHoles.set(running, holes);
-    draw(running, holes);
+    for (const [layer, box] of covered) {
+      const left = at(rect.left - edge, box.left), right = at(rect.right + edge, box.left);
+      const top = at(rect.top - edge, box.top), bottom = at(rect.bottom + edge, box.top);
+      draw(layer, `${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top}, 0 0`);
+    }
   };
   return { sync, clear };
 }
