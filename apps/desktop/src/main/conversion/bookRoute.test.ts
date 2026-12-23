@@ -79,7 +79,7 @@ it("reads a long scan without OCR as many pages at once as a book on DeepSeek, a
   vi.mocked(runImportAgent).mockImplementation(async (...values: unknown[]) => {
     if (values[6] !== "transcribe") return "";
     most = Math.max(most, ++running);
-    await new Promise(resolve => setTimeout(resolve, 3));
+    await new Promise(resolve => setTimeout(resolve, 20));
     running--;
     return "本讲介绍竖式谜题的解法：先看最高位和个位，再根据进位和数字的奇偶性逐步推出每个汉字代表的数字，最后把结果代回原式检验是否成立。".repeat(2);
   });
