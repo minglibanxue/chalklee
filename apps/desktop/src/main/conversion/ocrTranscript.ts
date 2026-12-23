@@ -312,7 +312,8 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
     taken.add(piece);
   }
   for (let i = pieces.length - 1; i >= 0; i--) if (taken.has(pieces[i])) pieces.splice(i, 1);
-  const wordBoxes = pieces.filter(piece => !figureOf.has(piece) && !piece.caption).map(piece => piece.layout.box);
+  // A caption naming a question, though left out of the text, was read as well: it is nothing missing beside its figure.
+  const wordBoxes = pieces.filter(piece => !figureOf.has(piece)).map(piece => piece.layout.box);
   // A caption naming only the question ("第14—Ⅱ题图2") stays out of the figure; OCR sometimes boxes it into the figure's
   // bottom edge, which then took a repair round to cut away.
   for (const piece of pieces.filter(piece => piece.caption)) {

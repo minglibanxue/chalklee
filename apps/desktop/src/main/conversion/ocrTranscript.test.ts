@@ -76,6 +76,9 @@ describe("OCR page transcript", () => {
     const layouts = page([layout("text", [100, 100, 600, 16], "读图，回答问题。"), layout("image", [100, 140, 200, 100]), layout("figure_title", [190, 243, 20, 16], "甲"), layout("text", [100, 280, 400, 16], "A. 甲是细胞核")]);
     expect(ocrPageTranscript(layouts, { figureNames: true }).wordBoxes).toEqual([[100, 100, 600, 16], [100, 280, 400, 16]]);
     expect(ocrPageTranscript(layouts)).not.toHaveProperty("wordBoxes");
+    // One that names the question is in neither the text nor the crop, and is no part of the figure left out beside it.
+    const captioned = page([layout("text", [100, 100, 600, 16], "1. 如图。"), layout("image", [100, 140, 200, 100]), layout("figure_title", [160, 243, 80, 16], "第1题图")]);
+    expect(ocrPageTranscript(captioned, { figureNames: true }).wordBoxes).toEqual([[100, 100, 600, 16], [160, 243, 80, 16]]);
   });
   it.each(["下列说法正确的是（ ）。", "A", "A.", "(B)", "3. 看图", "（2）", "表1 产量", "第7页/共10页", "这是一句很长很长很长很长很长的图注文字"])("leaves %j under a figure in the text", text => {
     const result = ocrPageTranscript(page([layout("image", [100, 140, 200, 100]), layout("figure_title", [120, 244, 160, 16], text)]), { figureNames: true });

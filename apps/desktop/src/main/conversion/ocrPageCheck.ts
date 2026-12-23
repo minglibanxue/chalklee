@@ -19,6 +19,8 @@ import {
   centredIn, drawnPlaces, joinRects, LARGE, layoutBox, pageInkShapes, pixelBox, placeStrayBlocks, PRINT_SPACING, printedWidth, sparseTypeHeight, textWidth, typeHeight, unionRect,
   type InkShape, type PageSize
 } from "./pageInk";
+import { withWholeFigures } from "./wholeFigures";
+import { holdsWords } from "./wordsInFigure";
 
 /** Stands in a block's text for each of its pictures, in order. */
 export const PICTURE_MARK = "￼";
@@ -666,7 +668,7 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
   // Each picture has its own strokes, its side does not cut through a label beside it, which is read as words, and a sum
   // cropped without its first rows takes them in.
   const sums = new Set<OcrLayout>();
-  layouts = separatePictures(layouts, shapes, size).map(picture => {
+  layouts = separatePictures(withWholeFigures(layouts, shapes, size, type), shapes, size).map(picture => {
     if (picture.type !== "image") return picture;
     const rect = pixelBox(picture.box, size), clear = clearOfLabels(rect, shapes, type, ink.pixels, size), whole = wholeSum(clear, shapes, type, ink.pixels, size);
     if (whole === rect) return picture;
@@ -680,6 +682,10 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
   const pictures = layouts.filter(layout => layout.type === "image" || layout.type === "chart");
   // A box to fill in is no picture: "□, 6→19" is one line of words.
   const filled = new Map<OcrLayout, OcrLayout | undefined>();
+  const seconds = options.second?.layouts.map(layout => ({ words: !!layout.text, rect: pixelBox(layout.box, size) })) ?? [];
+  /** The two readings have the same picture there with no words read in it, and nothing in it is printed as a line. */
+  const nothingToAsk = (rect: PixelRect) => seconds.some(other => !other.words && overlapArea(other.rect, rect) > Math.max(areaOf(other.rect), areaOf(rect)) * .6)
+    && !seconds.some(other => other.words && overlapArea(other.rect, rect) > Math.min(areaOf(other.rect), areaOf(rect)) * .1) && !holdsWords(rect, shapes, type, ink.pixels, size);
   const parts = await Promise.all(pictures.map(async (layout, index) => {
     if (sums.has(layout)) return undefined;
     const rect = grow(pixelBox(layout.box, size), 0, size);
@@ -691,6 +697,7 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
         return undefined;
       }
     }
+    if (nothingToAsk(rect)) return undefined;
     const found = await question(LABEL_PROMPT, "核对这张题图。", `picture_${index + 1}`, partOfPage(ink, rect), "ocr-picture", answer => {
       if (!Array.isArray(answer?.labels) || answer.labels.length > 12) return undefined;
       return answer.labels.map((label: any) => {
@@ -718,6 +725,16 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
 
   // Each suspicious place: is it drawn, a sum in columns, or only words?
   const places = drawnPlaces(shapes, layouts, size, type, ink.pixels);
+  // A line the two readings have word for word is words: what is drawn is seldom read twice as the same thing. So is a
+  // fraction or a system of equations both have there; a sum in columns has more rows than a fraction.
+  const holding = (list: readonly OcrLayout[], rect: PixelRect) => list.filter(layout => layout.text && centredIn(rect, pixelBox(layout.box, size)));
+  const fractions = (text: string) => text.match(/\\d?frac(?![a-z])/g)?.length ?? 0, systems = (text: string) => text.match(/\\begin\{cases\}|\\left\s*\\\{\s*\\begin/g)?.length ?? 0;
+  const readAlike = (rect: PixelRect) => {
+    const [mine, ...more] = holding(layouts, rect), theirs = holding(options.second?.layouts ?? [], rect);
+    if (!mine || more.length || theirs.length !== 1 || mine.text!.includes(PICTURE_MARK) || said(mine.text!) !== said(theirs[0].text!)) return false;
+    return (mine.text!.match(/\p{Script=Han}/gu)?.length ?? 0) >= 6 && rect.height <= type * 1.7
+      || rect.height <= type * 3.4 && [fractions, systems].some(count => count(mine.text!) > 0 && count(mine.text!) === count(theirs[0].text!));
+  };
   const kinds = await Promise.all(places.map(async (place, index) => {
     const around = partOfPage(ink, grow(place.rect, type * 1.2, size), { framed: [place.rect] });
     if (place.kind === "unread") {
@@ -731,6 +748,7 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
       const again = await question(KIND_PROMPT, "红框里是什么？", `again_${index + 1}`, around, "ocr-place", answer => KINDS.has(answer?.kind) ? answer.kind as string : undefined);
       return { kind: again === "drawing" || again === "column" ? "drawing" : "kept", text: "" };
     }
+    if (readAlike(place.rect)) return { kind: "text", text: "" };
     return question(KIND_PROMPT, "红框里是什么？", `place_${index + 1}`, around, "ocr-place", answer => KINDS.has(answer?.kind) ? { kind: answer.kind as string, text: "" } : undefined);
   }));
   places.forEach((place, index) => { if (kinds[index]?.kind === "box" && drawnInside(place.rect, shapes, type)) kinds[index] = { kind: "drawing", text: "" }; });

@@ -874,11 +874,17 @@ function missingFigurePrompt(candidates: boolean): string {
     + "ref必须来自suspectedMissingFigures；相邻子图引用已有figure标记那行，使其排在一起。没有明确题号时省略questionNumber。独立选项图必须同时给出实际questionNumber及optionLabel（A到H），主图和解析图不填optionLabel。crop紧贴完整图形，保留点字母、坐标、图1等子图说明，排除周围题干和页脚。只输出JSON。";
 }
 
-export async function checkPdfTranscriptFigures(credentials: ImportCredentials, original: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportTranscript> {
+export async function checkPdfTranscriptFigures(credentials: ImportCredentials, read: ImportTranscript, unit: ImportUnit, signal: AbortSignal, observe?: ImportCallObserver): Promise<ImportTranscript> {
+  let original = read;
+  const inCells = optionsDrawnInCells(read, unit);
+  if (inCells.length) try { original = applyPdfFigureCheck(read, unit, JSON.stringify({ figures: inCells })); } catch { /* Left to the check. */ }
   const missing = figureCheckSources(original.markdown, unit);
   const page = unit.images.find(image => image.id === unit.id);
   if (!page || !missing.length) return original;
   const candidates = uncoveredPdfFigureCandidates(original, unit);
+  // On a scan OCR read with the place of each line, the program has gone over the print: no drawing stands outside the
+  // crops, and no question speaks of a figure it has not got. The page is not looked over again for one.
+  if (unit.scanned && original.wordBoxes && !candidates.length && !missing.some(source => source.ref.startsWith("scope_"))) return original;
   // These crops are outside the existing figure rectangles. Judge their
   // pixels independently before asking about ownership: a full-page view can
   // incorrectly assume that a nearby drawing is already in the same crop.
@@ -986,5 +992,36 @@ export function uncoveredPdfFigureCandidates(transcript: ImportTranscript, unit:
       const otherArea = other[2] * other[3];
       return intersection >= box[2] * box[3] * .8 || (otherArea > 0 && intersection >= otherArea * .85);
     });
+  }).filter((image, _, all) => {
+    // Pictures in a table's cells are offered a cell each, not again by themselves or as the table they are all in.
+    if (GRID_CELL.test(image.id)) return true;
+    const cells = all.filter(other => GRID_CELL.test(other.id)).map(cell => ({ inCell: sharedArea(image.pageBounds!, cell.pageBounds!), cell: cell.pageBounds! }));
+    return !cells.some(({ inCell }) => inCell >= image.pageBounds![2] * image.pageBounds![3] * .85)
+      && cells.filter(({ inCell, cell }) => inCell >= cell[2] * cell[3] * .85).length < 2;
   }).slice(0, 16);
+}
+
+const GRID_CELL = /^pdf_grid_\d+_(\d+)_row_(\d+)_column_(\d+)$/;
+const sharedArea = (a: ImportBox, b: ImportBox) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
+
+/**
+ * The options drawn in a table's cells, read as a row of empty cells beside the row of their letters: each cell with print
+ * in it is the figure of the option its column names. Only where the cells drawn and the cells read are as many.
+ */
+function optionsDrawnInCells(transcript: ImportTranscript, unit: ImportUnit) {
+  const lines = figureSourceLines(transcript.markdown), cellsOf = (text: string) => text.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+  const isRow = (line?: { text: string }) => !!line && /^\s*\|.*\|\s*$/.test(line.text), isRule = (line: { text: string }) => /^[\s|:-]+$/.test(line.text) && line.text.includes("-");
+  const drawn = new Map<string, ImportUnit["images"]>();
+  for (const image of uncoveredPdfFigureCandidates(transcript, unit)) {
+    const cell = GRID_CELL.exec(image.id);
+    if (cell) drawn.set(`${cell[1]}_${cell[2]}`, [...drawn.get(`${cell[1]}_${cell[2]}`) ?? [], image]);
+  }
+  const rows = lines.filter(line => isRow(line) && !isRule(line)), empty = rows.filter(line => cellsOf(line.text).length > 1 && cellsOf(line.text).every(cell => !cell));
+  if (drawn.size !== 1 || empty.length !== 1) return [];
+  const [pictures] = drawn.values(), at = rows.indexOf(empty[0]), count = cellsOf(empty[0].text).length;
+  const letters = [rows[at + 1], rows[at - 1]].filter(Boolean).map(row => cellsOf(row.text).map(cell => /^([A-H])\s*(?:[.．、]|$)/.exec(cell)?.[1])).find(found => found.length === count && found.every((letter, index) => letter === "ABCDEFGH"[index]));
+  const start = lines.indexOf(empty[0]), before = lines.slice(0, start).reverse().find(line => line.text.trim() && !isRow(line));
+  const question = [...importQuestionAnchors(transcript.markdown)].filter(anchor => anchor.index! < empty[0].offset - empty[0].text.length).at(-1)?.[1];
+  if (!letters || !before || !question || pictures.length !== count) return [];
+  return [...pictures].sort((a, b) => a.pageBounds![0] - b.pageBounds![0]).map((image, index) => ({ ref: before.ref, assetId: image.id, alt: "", questionNumber: question, optionLabel: letters[index] }));
 }

@@ -331,6 +331,34 @@ describe("PDF figure completeness", () => {
     await expect(checkPdfTranscriptFigures({ model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, source, page, new AbortController().signal)).rejects.toThrow("候选未逐张核对");
     expect(runImportAgent).toHaveBeenCalledTimes(4);
   });
+  it("asks nothing about a scan OCR has placed whole, unless a question speaks of a figure it has not got", async () => {
+    const page = { ...unit, page: 2, scanned: true, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, wordBoxes: [number, number, number, number][] = [[80, 60, 800, 40]];
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue('{"figures":[]}');
+    const plain = { markdown: "7. 计算下列各题。", figures: [], uncertainties: [], warnings: [], wordBoxes };
+    expect(await checkPdfTranscriptFigures(credentials, plain, page, new AbortController().signal)).toBe(plain);
+    expect(runImportAgent).not.toHaveBeenCalled();
+    await checkPdfTranscriptFigures(credentials, { ...plain, markdown: "7. 如图，求阴影部分的面积。" }, page, new AbortController().signal);
+    expect(runImportAgent).toHaveBeenCalledOnce();
+  });
+
+  it("gives options drawn in a table's empty cells the picture in each cell, once and without asking", async () => {
+    const at = (id: string, pageBounds: [number, number, number, number]) => ({ id, dataUrl: "data:image/png;base64,YQ==", widthPt: 80, heightPt: 60, pageBounds });
+    const cells = [206, 345, 492, 635].map((left, index) => at(`pdf_grid_1_1_row_1_column_${index + 1}`, [left, 537, 135, 78]));
+    const page = { ...unit, scanned: true, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }, ...cells,
+      at("pdf_candidate_1_1", [197, 530, 620, 125]), at("pdf_candidate_1_2", [225, 546, 91, 61]), at("pdf_candidate_1_3", [518, 544, 85, 63])] };
+    const source: ImportTranscript = { ...original, markdown: "1. 下列“活字”字坯的主要成分为硅酸盐的是\n\n|  |  |  |  |\n| --- | --- | --- | --- |\n| A. 泥活字 | B. 木活字 | C. 铜活字 | D. 铅活字 |\n\n2. 下列化学用语正确的是", figures: [], wordBoxes: [[80, 60, 800, 40]] };
+    expect(uncoveredPdfFigureCandidates(source, page).map(image => image.id)).toEqual(cells.map(cell => cell.id));
+    vi.mocked(runImportAgent).mockReset().mockResolvedValue('{"figures":[]}');
+    const credentials = { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" };
+    const result = await checkPdfTranscriptFigures(credentials, source, page, new AbortController().signal);
+    expect(runImportAgent).not.toHaveBeenCalled();
+    expect(result.figures.map(figure => [figure.crop?.[0], figure.questionNumber, figure.optionLabel])).toEqual([[206, "1", "A"], [345, "1", "B"], [492, "1", "C"], [635, "1", "D"]]);
+    expect(result.markdown.indexOf("[[figure_")).toBeLessThan(result.markdown.indexOf("2. 下列"));
+    // With a cell fewer drawn than read, which is whose is for the model to say.
+    expect(await checkPdfTranscriptFigures(credentials, source, { ...page, images: page.images.filter(image => image.id !== cells[1].id) }, new AbortController().signal).catch(() => "asked")).toBe("asked");
+  });
+
   it("gives every box as corners and asks for candidate decisions only when there are candidates", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
     const source = { ...original, figures: [{ id: "figure_1", crop: [441, 764, 94, 53] as [number, number, number, number], alt: "三角形", questionNumber: "18" }], markdown: `${original.markdown}\n[[figure_1]]` };

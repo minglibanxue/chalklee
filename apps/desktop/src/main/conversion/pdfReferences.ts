@@ -35,6 +35,7 @@ import { halfDisagreements, halfDoubts, readPageHalves } from "./halfReadings";
 import { RunawayReplyError } from "./runaway";
 import { placeTableDrawings, readFramedTables, tablesOfEither } from "./tableDrawings";
 import { numbersOutOfFigures, withStrayWords, wordsOutOfFigures } from "./strayWords";
+import { withWholeFigures } from "./wholeFigures";
 import { withPlainInk } from "./paleInk";
 import { settleReactionSigns } from "./reactionSigns";
 import { pixelBox } from "./pageInk";
@@ -634,16 +635,16 @@ export async function preparePdfReferences(options: {
                 catch (error) {
                   if (signal.aborted || !original.scanned || error instanceof OcrError && error.account) throw error;
                   ocrProblems.push(hidden(`image: ${error instanceof Error ? error.message : error}`));
-                  const other = await readFile();
                   const begun = readBeforeLoop(error, nativeImage.createFromDataURL(page.dataUrl).getSize());
                   if (begun) return begun;
+                  const other = await readFile();
                   if (!other) throw error;
                   return other;
                 }
               };
               const readings: OcrReference[] = [];
-              for (let reading = 0; reading < 3 && (!recognition || unread > UNREAD_BAND || astray > MOST_ASTRAY); reading++) {
               let fullest: { recognition: OcrReference; unread: number; astray: number; ink: typeof ink } | undefined;
+              for (let reading = 0; reading < 3 && (!recognition || unread > UNREAD_BAND || astray > MOST_ASTRAY); reading++) {
                 const found = reading === 1 ? await readFile() : (reading ? undefined : ahead) ?? await readImage();
                 signal.throwIfAborted();
                 if (!found || reading === 1 && found === readings[0]) continue;
@@ -658,12 +659,12 @@ export async function preparePdfReferences(options: {
                   if (left <= UNREAD_BAND) { recognition = { ...recognition, layouts }; unread = left; }
                 }
                 astray = ink && ink.shapes.length >= LEAST_PRINT ? blocksAstray(recognition.layouts, ink.shapes, ink.size, ink.pixels) : 0;
-                if (unread > UNREAD_BAND || astray > MOST_ASTRAY) ocrProblems.push(`${reading === 1 ? "file" : "image"}: ${unread} thousandths unread, ${astray} astray`);
                 if (astray <= MOST_ASTRAY && (!fullest || unread < fullest.unread)) fullest = { recognition, unread, astray, ink };
+                if (unread > UNREAD_BAND || astray > MOST_ASTRAY) ocrProblems.push(`${reading === 1 ? "file" : "image"}: ${unread} thousandths unread, ${astray} astray`);
               }
-              // Less than a page is refused for is still lines that would be lost without a word.
               // Where none is whole, the one with the most of the page is gone on with, and only what it lacks is read.
               if (fullest && (unread > UNREAD_BAND || astray > MOST_ASTRAY)) ({ recognition, unread, astray, ink } = fullest);
+              // Less than a page is refused for is still lines that would be lost without a word.
               if (recognition && unread > UNREAD_LINES && astray <= MOST_ASTRAY && original.scanned && recognizer instanceof DeepSeekPageRecognizer) {
                 const whole = await readRest(recognizer, page, recognition, UNREAD_LINES, signal);
                 if (whole !== recognition) {
@@ -680,6 +681,7 @@ export async function preparePdfReferences(options: {
               if (fromFile && !readings.includes(fromFile)) readings.push(fromFile);
               if (original.scanned) recognition = tablesOfEither(recognition, readings[1]);
               if (original.scanned && ink?.type) recognition = { ...recognition, layouts: wordsOutOfFigures(recognition.layouts, readings[1], ink.shapes, ink.size, ink.type) };
+              if (original.scanned && ink?.type) recognition = { ...recognition, layouts: withWholeFigures(recognition.layouts, ink.shapes, ink.size, ink.type) };
               const firstLine = (layout: OcrLayout) => layout.text!.replace(/\uFFFC/g, "").split("\n")[0].trim().slice(0, 60);
               unsettledLines = [];
               if (original.scanned && ink?.type && recognizer instanceof DeepSeekPageRecognizer) {
