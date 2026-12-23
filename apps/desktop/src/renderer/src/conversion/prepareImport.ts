@@ -239,7 +239,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
   }
 
   check();
-  const readImage: ImportWordImage = async (asset, width, height, role, sheet) => {
+  const readImage: ImportWordImage = async (asset, width, height, role, sheet, hasLabels) => {
     // A LaTeX picture saved as PDF: draw its first page at about 300 DPI.
     if (asset.mime === "application/pdf") {
       const rendered = await renderPdfPicture(asset.bytes, signal);
@@ -262,7 +262,8 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       if (role === "formula-preview") { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       // Inspect at original resolution: downsampling can erase a small real mark.
-      if (scale === 1 && role !== "formula-preview" && !hasVisibleImagePixels(context.getImageData(0, 0, canvas.width, canvas.height).data)) return null;
+      // An animation's lettering may be outside the initial viewport or white on a transparent layer.
+      if (!hasLabels && scale === 1 && role !== "formula-preview" && !hasVisibleImagePixels(context.getImageData(0, 0, canvas.width, canvas.height).data)) return null;
       // A size written with the picture is in CSS pixels; its own is at the resolution its file records.
       const own = width === undefined && height === undefined ? imagePointsPerPixel(asset.bytes) : .75;
       return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : image.naturalWidth * own, heightPt: height !== undefined ? height * .75 : image.naturalHeight * own, ...(role ? { role } : {}) };

@@ -63,7 +63,7 @@ export function pastePictures(state: EditorState, slice: Slice, copiedIds: Reado
 
 export function pasteOverPicture(tr: Transaction, pos: number, node: PMNode, picture: PMNode["attrs"]) {
   tr.setNodeMarkup(pos, undefined, {
-    ...node.attrs, assetId: picture.assetId, src: picture.src ?? null, redraw: picture.redraw ?? null, heightPt: null
+    ...node.attrs, assetId: picture.assetId, src: picture.src ?? null, redraw: picture.redraw ?? null, svgText: picture.svgText ?? null, heightPt: null
   }, node.marks);
   return tr.setSelection(Selection.near(tr.doc.resolve(pos + node.nodeSize)));
 }

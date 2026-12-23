@@ -1,13 +1,19 @@
 import { Extension } from "@tiptap/core";
+import { chalkLeeSvgLabelValue, type ChalkLeeSvgLabel } from "@chalklee/format";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { findPattern, findReplacementParts } from "./findPattern";
+import type { ImageTextFind } from "./imageText";
 import { chalkLeeIsBlockStyle, chalkLeeMarkBlockStyle } from "./numberedBlocks";
 
 /** `groups` are where the groups of a regular expression matched, the first at 0; null for one that took no part. */
-export interface ChalkLeeFindMatch { from: number; to: number; groups?: Array<{ from: number; to: number } | null> }
+interface MatchRange { from: number; to: number; groups?: Array<{ from: number; to: number } | null> }
+export interface ChalkLeeFindMatch extends MatchRange {
+  /** An image is one node. Within it, each label has its own text offsets. */
+  label?: MatchRange & { index: number };
+}
 export interface ChalkLeeFindState { query: string; regexp: boolean; matches: ChalkLeeFindMatch[]; current: number }
 
 export const chalkLeeFindKey = new PluginKey<ChalkLeeFindState>("chalkLeeFind");
@@ -47,26 +53,55 @@ export function chalkLeeFindMatches(doc: ProseMirrorNode, query: string, regexp 
   const needle = fold(query), pattern = regexp ? findPattern(query) : null;
   if (!needle || regexp && !pattern) return [];
   const matches: ChalkLeeFindMatch[] = [];
-  doc.descendants((node, position) => {
-    if (!node.isTextblock) return true;
-    const { text, starts, ends } = textOf(node, position);
-    const place = (from: number, to: number) => ({ from: starts[from], to: ends[to - 1] });
+  const scan = (text: string, visit: (hit: MatchRange) => void) => {
     if (pattern) {
       for (const found of text.matchAll(pattern)) {
         // Nothing between two characters is nothing to show or replace.
         if (!found[0]) continue;
-        const groups = found.indices!.slice(1).map(group => group && group[1] > group[0] ? place(group[0], group[1]) : null);
-        matches.push({ ...place(found.index, found.index + found[0].length), ...groups.length ? { groups } : {} });
+        const groups = found.indices!.slice(1).map(group => group && group[1] > group[0] ? { from: group[0], to: group[1] } : null);
+        visit({ from: found.index, to: found.index + found[0].length, ...groups.length ? { groups } : {} });
       }
-      return false;
+      return;
     }
     const folded = fold(text);
     for (let index = folded.indexOf(needle); index >= 0; index = folded.indexOf(needle, index + needle.length)) {
-      matches.push(place(index, index + needle.length));
+      visit({ from: index, to: index + needle.length });
+    }
+  };
+  const picture = (node: ProseMirrorNode, position: number) => {
+    if (node.attrs.redraw || !node.attrs.svgText) return;
+    (node.attrs.svgText as ChalkLeeSvgLabel[]).forEach((label, index) => scan(chalkLeeSvgLabelValue(label), hit => {
+      matches.push({ from: position, to: position + node.nodeSize, label: { index, ...hit } });
+    }));
+  };
+  doc.descendants((node, position) => {
+    if (node.type.name === "image") { picture(node, position); return false; }
+    if (!node.isTextblock) return true;
+    const { text, starts, ends } = textOf(node, position);
+    const place = ({ from, to }: MatchRange) => ({ from: starts[from], to: ends[to - 1] });
+    const first = matches.length;
+    scan(text, hit => matches.push({ ...place(hit), ...hit.groups ? { groups: hit.groups.map(g => g && place(g)) } : {} }));
+    if (text.includes(OBJECT)) {
+      const last = matches.length;
+      let next = first;
+      node.forEach((child, offset) => {
+        if (!child.attrs.svgText) return;
+        const pos = position + 1 + offset;
+        // A regular expression can already include the whole image. Never replace it twice.
+        while (next < last && matches[next].to <= pos) next++;
+        if (next === last || matches[next].from > pos) picture(child, pos);
+      });
+      if (matches.length > last && last > first) {
+        for (const hit of matches.splice(first).sort((a, b) => a.from - b.from)) matches.push(hit);
+      }
     }
     return false;
   });
   return matches;
+}
+
+function selectionAt(doc: ProseMirrorNode, match: ChalkLeeFindMatch) {
+  return match.label ? NodeSelection.create(doc, match.from) : TextSelection.create(doc, match.from, match.to);
 }
 
 function withFind(transaction: Transaction, find: ChalkLeeFindState) {
@@ -82,7 +117,7 @@ export function chalkLeeFindTransaction(state: EditorState, query: string, regex
   const transaction = withFind(state.tr, { query, regexp, matches, current: index });
   const match = matches[index];
   // The match becomes the selection, so closing the bar leaves the caret there.
-  return match ? transaction.setSelection(TextSelection.create(state.doc, match.from, match.to)) : transaction;
+  return match ? transaction.setSelection(selectionAt(state.doc, match)) : transaction;
 }
 
 export function chalkLeeFindStepTransaction(state: EditorState, direction: 1 | -1): Transaction | null {
@@ -114,17 +149,41 @@ export function chalkLeeReplaceTransaction(state: EditorState, replacement: stri
   if (!find?.matches.length) return null;
   const targets = all ? find.matches : [find.matches[find.current]].filter(Boolean);
   const transaction = state.tr;
-  for (const match of [...targets].reverse()) {
-    if (find.regexp) transaction.replaceWith(match.from, match.to, replacementOf(state, match, replacement));
+  let nextOffset = 0;
+  for (let i = targets.length - 1; i >= 0; i--) {
+    const match = targets[i];
+    if (match.label) {
+      const original: ChalkLeeSvgLabel[] = state.doc.nodeAt(match.from)!.attrs.svgText;
+      const labels = original.slice();
+      // One undoable attribute change per picture, with captures read from the unchanged labels.
+      do {
+        const label = targets[i].label!;
+        const text = chalkLeeSvgLabelValue(labels[label.index]);
+        const insert = find.regexp ? findReplacementParts(replacement, label.groups?.length ?? 0).map(part => {
+          if (typeof part === "string") return part;
+          const place = part === 0 ? label : label.groups![part - 1];
+          return place ? chalkLeeSvgLabelValue(original[label.index]).slice(place.from, place.to) : "";
+        }).join("") : replacement;
+        const value = text.slice(0, label.from) + insert + text.slice(label.to);
+        labels[label.index] = typeof original[label.index] === "string" ? value : { latex: value };
+        nextOffset = label.from + insert.length;
+        if (!targets[i - 1]?.label || targets[i - 1].from !== match.from) break;
+        i--;
+      } while (i >= 0);
+      transaction.setNodeAttribute(match.from, "svgText", labels);
+    } else if (find.regexp) transaction.replaceWith(match.from, match.to, replacementOf(state, match, replacement));
     else if (replacement) transaction.insertText(replacement, match.from, match.to);
     else transaction.delete(match.from, match.to);
   }
   const matches = chalkLeeFindMatches(transaction.doc, find.query, find.regexp);
   const after = all ? -1 : transaction.mapping.map(targets[0].from);
-  const current = !matches.length ? -1 : all ? 0 : Math.max(0, matches.findIndex(match => match.from >= after));
+  const changed = targets[0].label;
+  const current = !matches.length ? -1 : all ? 0 : Math.max(0, matches.findIndex(match => match.from > after ||
+    match.from === after && (!changed || !match.label || match.label.index > changed.index ||
+      match.label.index === changed.index && match.label.from >= nextOffset)));
   transaction.setMeta(chalkLeeFindKey, { ...find, matches, current });
   const match = matches[current];
-  if (match && !all) transaction.setSelection(TextSelection.create(transaction.doc, match.from, match.to));
+  if (match && !all) transaction.setSelection(selectionAt(transaction.doc, match));
   return transaction.scrollIntoView();
 }
 
@@ -141,6 +200,7 @@ export function chalkLeeFoundParagraphs(state: EditorState, value: string, all: 
   let last = -1;
   for (const match of all ? find?.matches ?? [] : [find?.matches[find.current]]) {
     if (!match) continue;
+    if (match.label) { if (last !== match.from) found.fixed++; last = match.from; continue; }
     const $from = state.doc.resolve(match.from), position = $from.before(), node = $from.parent;
     if (position === last) continue;
     last = position;
@@ -164,7 +224,7 @@ export function chalkLeeFoundParagraphsTransaction(state: EditorState, value: st
   const end = change[0].position + change[0].node.nodeSize;
   const current = all ? find.current : Math.max(0, find.matches.findIndex(match => match.from >= end));
   const match = find.matches[current];
-  transaction.setMeta(chalkLeeFindKey, { ...find, current }).setSelection(TextSelection.create(transaction.doc, match.from, match.to));
+  transaction.setMeta(chalkLeeFindKey, { ...find, current }).setSelection(selectionAt(transaction.doc, match));
   return transaction;
 }
 
@@ -192,9 +252,19 @@ export const ChalkLeeFindReplaceExtension = Extension.create({
         decorations(state) {
           const find = chalkLeeFindKey.getState(state);
           if (!find?.matches.length) return null;
-          return DecorationSet.create(state.doc, find.matches.map((match, index) => Decoration.inline(match.from, match.to, {
-            class: index === find.current ? "chalklee-find-hit current" : "chalklee-find-hit"
-          })));
+          const pictures = new Map<number, ImageTextFind>(), marks: Decoration[] = [];
+          find.matches.forEach((match, index) => {
+            if (!match.label) {
+              marks.push(Decoration.inline(match.from, match.to, { class: index === find.current ? "chalklee-find-hit current" : "chalklee-find-hit" }));
+              return;
+            }
+            let mark = pictures.get(match.from);
+            if (!mark) pictures.set(match.from, mark = { hits: [] });
+            if (index === find.current) mark.current = mark.hits.length;
+            mark.hits.push(match.label);
+          });
+          for (const [pos, imageFind] of pictures) marks.push(Decoration.node(pos, pos + 1, {}, { imageFind }));
+          return DecorationSet.create(state.doc, marks);
         }
       }
     })];

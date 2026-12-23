@@ -1,3 +1,4 @@
+import { imageSvgWithText } from "../../../shared/document/svgLabels";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -29,13 +30,16 @@ export function replaceFigureAsset(editor: Editor, nodeId: string, assetId: stri
   const found = figurePosition(editor.state.doc, nodeId);
   if (!found) return false;
   editor.view.dispatch(editor.state.tr.setNodeMarkup(found.position, undefined, {
-    ...found.node.attrs, assetId, src: null, redraw: null, heightPt: null, ...(widthPt !== undefined ? { widthPt } : {})
+    ...found.node.attrs, assetId, src: null, redraw: null, svgText: null, heightPt: null, ...(widthPt !== undefined ? { widthPt } : {})
   }));
   return true;
 }
 
 /** The kept part of a figure's picture, staying at the same scale on the page. */
 export async function croppedFigure(node: ProseMirrorNode, bytes: Uint8Array, mediaType: string, rect: ChalkLeeCropRect): Promise<ChalkLeeImageData> {
+  if (node.attrs.svgText && mediaType === "image/svg+xml") {
+    bytes = new TextEncoder().encode(imageSvgWithText(new TextDecoder().decode(bytes), node.attrs.svgText));
+  }
   const cropped = await cropChalkLeeImageBytes(bytes, mediaType, rect);
   const widthPt = node.attrs.widthPt == null ? undefined : Math.round(Number(node.attrs.widthPt) * rect.width * 10) / 10;
   return { fileName: String(node.attrs.alt ?? "裁剪的图片"), ...cropped, widthPt };
@@ -57,7 +61,7 @@ export async function changeFigureBackgrounds(
   if (changingBackgrounds.has(editor) || editor.isDestroyed || !editor.isEditable) return;
   const ids = new Set(nodeIds), wanted = new Map<string, string>();
   const figures = (visit: (node: ProseMirrorNode, position: number) => void) => editor.state.doc.descendants((node, position) => {
-    if ((node.type.name === "image" || node.type.name === "imageInline") && ids.has(node.attrs.id) && node.attrs.assetId && !node.attrs.redraw) visit(node, position);
+    if ((node.type.name === "image" || node.type.name === "imageInline") && ids.has(node.attrs.id) && node.attrs.assetId && !node.attrs.redraw && !node.attrs.svgText) visit(node, position);
   });
   figures(node => wanted.set(String(node.attrs.id), String(node.attrs.assetId)));
   const assets = [...new Set(wanted.values())], changed = new Map<string, { image: ChalkLeeImageData; id?: string }>();

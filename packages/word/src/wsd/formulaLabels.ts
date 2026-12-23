@@ -7,7 +7,7 @@ import { ruledLine, emptyLinePitch, type RowRule } from "./rowRules";
 import { layoutLabelCells } from "./labelMatrix";
 import { alignmentMark } from "./equationSizes";
 import { mathLabel } from "./mathLabel";
-import { type Binary, bookmarkEnd, equationFlags, isCanvas, readBoxHeader, readLine } from "./binary";
+import { type Binary, bookmarkEnd, equationFlags, escapeXml, isCanvas, readBoxHeader, readLine } from "./binary";
 import { appendEquation, equationText, readEquation } from "./formula";
 import { choiceWidths, columnOffset, OptionMarkers, optionLabel, tabGrid } from "./choices";
 import { defaultTextSize, paperScale, paragraphMetrics, printTabs } from "./metrics";
@@ -122,8 +122,16 @@ function inlineBox(inline: WordInline, font: TextStyle, em: number, pictures: La
   }
   if (inline.kind !== "math") throw new RangeError();
   const size = inline.printSize ? inline.printSize / paperScale : em;
-  try { return mathLabel(inline.mathml, size, font.color ?? "#171717", styles); }
-  catch { return textBox(equationText({ ml: inline.mathml, latex: inline.latex ?? "", end: 0 }), size, font); }
+  const ink = font.color ?? "#171717";
+  let box: Box;
+  try { box = mathLabel(inline.mathml, size, ink, styles); }
+  catch { box = textBox(equationText({ ml: inline.mathml, latex: inline.latex ?? "", end: 0 }), size, font); }
+  // A radical or fraction is drawn with paths as well as glyphs. Keep its complete expression
+  // and baseline with the drawing so it can be selected and edited as one label.
+  if (!inline.latex || !box.svg) return box;
+  const source = escapeXml(inline.latex).replaceAll('"', "&quot;").replaceAll("\n", "&#10;").replaceAll("\r", "&#13;").replaceAll("\t", "&#9;");
+  const bounds = [size, box.width, box.above, box.below, /^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(ink) ? ink : "#171717"].join(" ");
+  return { ...box, svg: '<g data-chalklee-math="' + source + '" data-chalklee-box="' + bounds + '">' + box.svg + "</g>" };
 }
 
 function tabBox(width: number, leader: WordTabStop["leader"], size: number, style: TextStyle): Box {

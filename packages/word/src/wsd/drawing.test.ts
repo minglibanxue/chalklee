@@ -1032,6 +1032,7 @@ describe("EE canvas records", () => {
     const image = draw(new Binary(bytes), 0, bytes.length, new Map(), styles)!;
     const svg = new TextDecoder().decode(image.asset.bytes);
     expect(svg).toMatch(/>3<\/text>.*<path .*?>.*>4<\/text>.*>x&lt;y<\/text>/);
+    expect(svg).toContain('data-chalklee-math="\\frac{3}{4}"');
     const [upper, lower, last] = labelGlyphs(svg);
     expect(last.x).toBeCloseTo(1000 + 200 + 50);
     expect(upper.y).toBeLessThan(lower.y);

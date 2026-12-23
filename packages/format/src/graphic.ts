@@ -88,10 +88,11 @@ export function chalkLeeRedrawSvg(svg: string, original: { width: number; height
   });
 }
 
-/** A redrawing's size in px, and the same drawing `width` px wide, for turning it into a picture sharp enough to print. */
+/** The drawing at print resolution. For a scalable drawing with no pixel size use its viewBox proportions. */
 export function chalkLeeRedrawAtWidth(svg: string, width?: number): { svg: string; width: number; height: number } {
-  const size = svgSize(svg);
-  if (!size) throw new Error("重画的图缺少尺寸。");
+  const box = viewBox(svg);
+  if (!box) throw new Error("图形缺少尺寸。");
+  const size = svgSize(svg) ?? { width: box[2], height: box[3] };
   const wanted = Math.max(1, Math.round(width ?? size.width)), height = Math.max(1, Math.round(wanted * size.height / size.width));
   return { ...size, svg: withRootAttributes(svg, { width: String(wanted), height: String(height) }) };
 }

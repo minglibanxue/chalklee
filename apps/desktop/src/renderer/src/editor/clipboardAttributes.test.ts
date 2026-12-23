@@ -284,6 +284,23 @@ describe("questions on the clipboard", () => {
     expect(validateChalkLeeSemantics(saved)).toEqual([]);
   });
 
+  it("copies the displayed label in HTML and carries the editable original into a different document", () => {
+    const svg = '<svg viewBox="0 0 80 30"><text>甲</text></svg>';
+    const original = { mediaType: "image/svg+xml", data: new TextEncoder().encode(svg) };
+    const from = heldPaper(appearance, new Map([["a", original]]),
+      { type: "image", attrs: { id: "figure", assetId: "a", svgText: ["乙&丙"] } });
+    const html = write(from, "figure", false), container = document.createElement("div");
+    container.innerHTML = html;
+    const displayed = container.querySelector("img")!.getAttribute("src")!;
+    expect(Buffer.from(displayed.split(",")[1], "base64").toString()).toBe(svg.replace("甲", "乙&amp;丙"));
+    const held = new Map<string, ChalkLeeImageAsset>([["other", original]]);
+    const into = heldPaper(appearance, held);
+    paste(into, html);
+    expect(held.size).toBe(1);
+    expect(into.editor.state.doc.firstChild!.attrs).toMatchObject({ assetId: "other", svgText: ["乙&丙"] });
+    expect(new TextDecoder().decode(held.get("other")!.data)).toBe(svg);
+  });
+
   it("brings a question's pictures into a paper without them, whatever that paper's own are called", () => {
     const png = (...bytes: number[]): ChalkLeeImageAsset => ({ mediaType: "image/png", data: new Uint8Array(bytes) });
     const from = heldPaper(appearance, new Map([["source_image_7", png(1, 2, 3)], ["source_image_8", png(4, 5, 6)]]), { type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [

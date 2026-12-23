@@ -1,4 +1,4 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeeSvgLabel } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryPlace, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
@@ -589,7 +589,9 @@ export function nodeText(node: JsonNode | undefined): string {
       return node.attrs?.label ? `${mark}(${node.attrs.label})` : mark;
     }
     case "hardBreak": return " ";
-    case "image": case "imageInline": return "";
+    case "image": case "imageInline": return !node.attrs?.redraw && Array.isArray(node.attrs?.svgText)
+      ? " " + node.attrs.svgText.map((label: ChalkLeeSvgLabel) =>
+        typeof label === "string" ? label.replace(/\$/g, "＄") : "$" + label.latex + "$").join(" ") + " " : "";
     case "graphic": return node.attrs?.caption ?? "";
     case "paragraph": case "heading": case "answerLine": return (node.content ?? []).map(nodeText).join("");
     case "tableRow": return (node.content ?? []).map(nodeText).join(" ");

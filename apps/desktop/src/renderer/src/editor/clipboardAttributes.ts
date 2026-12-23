@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { DOMParser, DOMSerializer, Fragment, Slice, type Mark, type Node as ProseMirrorNode, type ParseOptions, type Schema, type TagParseRule } from "@tiptap/pm/model";
 import type { EditorProps } from "@tiptap/pm/view";
-import { chalkLeeNumberStart, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeNumberStart, chalkLeeSvgText, isChalkLeeSvgText, sameSvgLabelKinds, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeNumberWithStart } from "../../../shared/document/numbering";
 import { remapPictureAnchors } from "../../../shared/document/pictureAnchor";
 import { QUESTION_STYLE_TABLES } from "../../../shared/questionBank/questionCopy";
@@ -70,7 +70,10 @@ function placedPicture(attrs: Attrs, into: ChalkLeePasteDocument): Attrs {
   const { mediaType, data } = picture;
   const same = [...into.pictures()].filter(([, held]) => held.mediaType === mediaType && held.data.length === data.length && held.data.every((byte, index) => byte === data[index]));
   const assetId = (same.find(([id]) => id === attrs.assetId) ?? same[0])?.[0] ?? into.addPicture(picture);
-  return { ...attrs, assetId, src: null };
+  const labels = attrs.svgText;
+  const matches = isChalkLeeSvgText(labels) && mediaType === "image/svg+xml"
+    && sameSvgLabelKinds(chalkLeeSvgText(new TextDecoder().decode(data)), labels);
+  return { ...attrs, assetId, src: null, svgText: matches ? labels : null };
 }
 
 const setAttrs = (attrs: Attrs) => Object.fromEntries(Object.entries(attrs).filter(([name, value]) => value !== null && name !== UNKNOWN_ATTRS));

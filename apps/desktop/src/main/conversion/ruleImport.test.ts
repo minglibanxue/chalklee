@@ -22,6 +22,39 @@ let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
 describe("EE native paragraph roles", () => {
+  it("carries the original vector drawing and editable labels from prose and table cells through a save", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-drawing-")));
+    const signal = new AbortController().signal;
+    const sourcePath = path.join(root, "练习.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
+    await writeFile(sourcePath, bytes);
+    const svg = '<svg viewBox="0 0 80 40"><path d="M1 1L50 20"/><text>甲</text>' +
+      '<g data-chalklee-math="\\frac{3}{4}" data-chalklee-box="10 7 8 8 #000000"><text>3</text><path d="M0 0H7"/><text>4</text></g>' +
+      '<text>乙</text></svg>';
+    const figure = (id: string): WordParagraph => ({ ...paragraph(id), id, styleId: "ee-prose",
+      inlines: [{ kind: "image", asset: 0, alt: "图", width: 80, height: 40 }] });
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),
+      page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(defaultMarkerRules()) },
+      { format: "wsd", sections: [{ blocks: [figure("first"), {
+        kind: "table", id: "t", widths: [80, 80], rows: [[{ span: 1, blocks: [figure("second")] },
+          { span: 1, blocks: [paragraph("选项")] }]], headerRows: 0
+      }], page: defaultPage(), header: [], footer: [] }], assets: [{ mime: "image/svg+xml", bytes: new TextEncoder().encode(svg) }], warnings: [] },
+      signal, async () => ({ dataUrl: "data:image/png;base64,AA==", widthPt: 60, heightPt: 30 }));
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document, manifest, assets } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    expect(manifest.assets).toHaveLength(1);
+    const [{ id, mediaType }] = manifest.assets;
+    expect(mediaType).toBe("image/svg+xml");
+    expect(new TextDecoder().decode(assets[id])).toBe(svg);
+    const pictures: unknown[] = [];
+    function visit(node: { type: string; attrs?: unknown; content?: readonly unknown[] }) {
+      if (node.type === "image" || node.type === "imageInline") pictures.push(node.attrs);
+      node.content?.forEach(child => visit(child as typeof node));
+    }
+    visit(document.content);
+    expect(pictures).toMatchObject(Array(2).fill({ assetId: id, svgText: ["甲", { latex: "\\frac{3}{4}" }, "乙"] }));
+    expect(await readFile(sourcePath)).toEqual(Buffer.from(bytes));
+  });
+
   async function readEe(blocks: WordBlock[], ...more: WordBlock[][]) {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-ee-")));
     const signal = new AbortController().signal;
@@ -55,6 +88,53 @@ describe("EE native paragraph roles", () => {
     expect(content.some(n => n.type === "table" || n.type === "box" && n.content?.some(b => b.type === "table"))).toBe(true);
     expect(content.map(importText).join("")).toContain("填写结果");
     expect(repeated.styleId).toBe("ee-question");
+  });
+
+  it("keeps repeated named examples with choices and a following task in their own sections", async () => {
+    const section = (title: string, letter: string) => [
+      { ...row(title, ""), heading: 3 },
+      row("（1）选出正确的项。", "ee-question", "例题1."),
+      row("A．上升　B．下降　C．不变", "ee-continuation"),
+      row("（2）说明理由。", "ee-continuation"),
+      row("答案：" + letter, "ee-answer")
+    ];
+    const content = await readEe([...section("甲组", "A"), ...section("乙组", "B")]);
+    const questions = content.filter(n => n.type === "question" || n.type === "questionGroup");
+    expect(questions).toHaveLength(2);
+    for (const [i, question] of questions.entries()) {
+      expect(importText(question)).toContain("选出正确的项。");
+      expect(importText(question)).toContain("不变");
+      expect(importText(question)).toContain("说明理由。");
+      expect(importText(question.content.find(n => n.type === "questionAnswer")!).trim()).toBe(i ? "B" : "A");
+    }
+  });
+
+  it("leaves a bare exercise marker on a template and keeps a single real numbered prompt", async () => {
+    const content = await readEe([
+      { ...row("第一章", ""), heading: 2 }, row("", "ee-question", "1．"),
+      { ...row("第二章", ""), heading: 2 }, row("求三角形的面积。", "ee-question", "1．")
+    ]);
+    expect(content.map(n => n.type)).toEqual(["heading", "paragraph", "heading", "question"]);
+    expect(importText(content[1]).trim()).toBe("1．");
+    expect(importText(content[3])).toContain("求三角形的面积");
+  });
+
+  it("assigns identical choice lists to their numbered parts and keeps a typed exercise separate", async () => {
+    const options = () => row("A．增加　B．减少　C．不变", "ee-continuation");
+    const content = await readEe([
+      row("（1）第一次如何变化？", "ee-question", "例题1."), options(),
+      row("（2）第二次如何变化？", "ee-continuation"), options(),
+      row("（3）说明原因。", "ee-continuation"),
+      row("练1.第三次如何变化？", "ee-continuation"), options()
+    ]);
+    expect(content.map(n => n.type)).toEqual(["questionGroup", "question"]);
+    const group = content[0];
+    if (group.type !== "questionGroup") throw new Error("expected a group of three parts");
+    const parts = group.content.find(n => n.type === "subQuestionList")!.content;
+    expect(parts).toHaveLength(3);
+    expect(parts.map(n => importText(n).includes("减少"))).toEqual([true, true, false]);
+    expect(importText(content[1])).toContain("第三次");
+    expect(importText(content[1])).toContain("不变");
   });
 
   it("keeps lesson explanations separate from the numbered exercises but groups shared passages", async () => {

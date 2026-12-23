@@ -1,4 +1,6 @@
 import type { WordBlock, WordParagraph, WordSection } from "@chalklee/word";
+import { importPrintedExampleLabel, importQuestionLabel } from "./questionAnchors";
+import { questionStartAt, type CompiledSplitRules } from "./splitRules";
 import type { WordSourceEntry } from "./wordSource";
 
 const plainText = (p: WordParagraph) => p.inlines.map(i => i.kind === "text" ? i.text : "").join("").replace(/\s/g, "");
@@ -87,6 +89,16 @@ function partMark(text: string) {
   return formula ? { number: Number(formula[1]), label: "" } : undefined;
 }
 
+/** Keep the parent label separate when its first numbered part starts on the same line. */
+export function eePromptPrefix(text: string) {
+  const number = text.match(/^\s*\d+[.．、]\s*/)?.[0];
+  if (number) return number;
+  const label = importQuestionLabel(text)?.label;
+  if (!label || !importPrintedExampleLabel(label)) return "";
+  const end = text.indexOf(label) + label.length;
+  return text.slice(0, end) + text.slice(end).match(/^\s*/)![0];
+}
+
 /** Solutions can alternate with prompts within one numbered exercise.
  * Retain reading order, including two columns stored as (1)(3)(2)(4).
  * Do not take the numbered steps within a solution as separate prompts. */
@@ -97,7 +109,7 @@ export function eeInterleavedParts(entries: WordSourceEntry[], styles: Styles) {
     if (styles.get(prompt) !== "ee-question") continue;
     const parts = new Map<string, { prompt: string; label?: string }>();
     const marks = new Set<string>();
-    const first = entries[i].text.replace(/^\s*\d+[.．、]\s*/, "");
+    const first = entries[i].text.slice(eePromptPrefix(entries[i].text).length);
     const named = /^\s*【[^【】\n]{2,16}】/.test(first);
     let solved = false, interleaved = false, valid = true, choices = false, nested = false;
     let mathParts = false;
@@ -139,10 +151,17 @@ export function eeInterleavedParts(entries: WordSourceEntry[], styles: Styles) {
 // An author may type a complete prompt using the continuation style
 // after a solution or an illustration. Require a solution of its own
 // and a following automatic number that confirms the printed sequence.
-export function eeTypedPrompts(entries: WordSourceEntry[], styles: Map<string, string>) {
+export function eeTypedPrompts(entries: WordSourceEntry[], styles: Map<string, string>, rules?: CompiledSplitRules) {
   for (let i = 1; i < entries.length; i++) {
     const row = entries[i];
     if (row.type !== "paragraph" || styles.get(row.ref) !== "ee-continuation") continue;
+    // Authors can type a new practice label on the next line of an example.
+    // Identify it before grouping parts, or its choices may go to the preceding example's last part.
+    const label = rules && questionStartAt(row.text, rules);
+    if (label && importPrintedExampleLabel(label)) {
+      styles.set(row.ref, "ee-question");
+      continue;
+    }
     const previous = styles.get(entries[i - 1].ref);
     if (previous !== "ee-prose" && previous !== "ee-answer" && previous !== "ee-analysis") continue;
     const n = row.text.match(number)?.[1];

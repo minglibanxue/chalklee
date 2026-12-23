@@ -69,7 +69,8 @@ function QuestionPictures({ editor, question, images }: { editor: Editor; questi
     options={images.map((value, i) => ({ value, label: `第 ${i + 1} 张图`, action: true }))}
     renderOptionIcon={({ value }) => {
       const image = question.firstChild?.content.content.find(node => node.attrs.id === value);
-      const url = image?.attrs.redraw?.svg ? chalkLeeGraphicPicture(image.attrs.redraw.svg) : image && display?.getAsset(image.attrs.assetId);
+      const url = image?.attrs.redraw?.svg ? chalkLeeGraphicPicture(image.attrs.redraw.svg)
+        : image && ((image.attrs.svgText && display?.textPicture(image.attrs.assetId, image.attrs.svgText)) ?? display?.getAsset(image.attrs.assetId));
       return url ? <img src={url} alt="" draggable={false} /> : <ImageIcon size={15} />;
     }} onChange={go} />;
 }

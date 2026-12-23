@@ -66,7 +66,8 @@ function titleInQuestion(entries: Entry[], at: number, placed: Set<string>): boo
 }
 
 function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: CompiledSplitRules,
-  solutionOwners = new Map<string, string>(), exerciseParts = new Map<string, { prompt: string; label?: string }>()): Candidate[] {
+  solutionOwners = new Map<string, string>(), exerciseParts = new Map<string, { prompt: string; label?: string }>(),
+  promptRefs = new Set<string>()): Candidate[] {
   const found: Candidate[] = [];
   const prompts = new Map<string, Candidate>();
   const paired = new Set(solutionOwners.values());
@@ -106,7 +107,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; listNext = undefined; return; }
     // Printed again, as over its answers or a copy with them, it ends the question before it.
     // A score-only first line can be identical in two separate papers.
-    if (found.length && front.has(words(entry)) && !paired.has(entry.ref)) { open = undefined; listNext = undefined; return; }
+    if (found.length && front.has(words(entry)) && !paired.has(entry.ref) && !promptRefs.has(entry.ref)) { open = undefined; listNext = undefined; return; }
     // "习题1：计算…" in a question that shows two exercises, "习题2 中第三步应为…" in its solution: a label of the paper's own
     // exercises (习题1, 练习2, 第3题), not the teacher's marker nor a worked example's, on a line the reading gives the
     // question open, is that question speaking of them, as the reading has it.
@@ -122,7 +123,7 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
     const listed = !marked && !!printed && /^\d{1,2}$/.test(printed) && (printed === listNext || points.has(entry.ref)
       || !!before && before.role === "body" && !placed.has(before.ref) && new RegExp(`[：:]\\s*${Number(printed) - 1}\\s*[.．、]\\s*\\S`).test(before.text));
     listNext = listed ? String(Number(printed) + 1) : undefined;
-    if (listed || spoken) printed = undefined;
+    if ((listed || spoken) && !promptRefs.has(entry.ref)) printed = undefined;
     if (printed) {
       // A teacher's marker with words in it ("例1．", "【练习2】") stays printed, as a book's worked examples do; a number
       // is taken off as printed.
@@ -251,7 +252,7 @@ const questionBlock = (candidate: Candidate) => {
       if (child.stem.some((line, index) => /^\s*A[．.、]/.test(lines.get(line.ref) ?? "") &&
           /^\s*B[．.、]/.test(lines.get(child.stem[index + 1]?.ref) ?? ""))) child.kind = "choice";
     }
-    return { type: "questionGroup", kind: "composite", number: candidate.number, material, questions,
+    return { type: "questionGroup", kind: "composite", number: /^\d*$/.test(candidate.number) ? candidate.number : "", material, questions,
       ...(shared && candidate.answer.length ? { answer: candidate.answer } : {}),
       ...(shared && candidate.analysis.length ? { analysis: candidate.analysis } : {}) };
   }
@@ -645,7 +646,8 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   }
   const solutionOwners = new Map(input.units.flatMap(unit => Object.entries(unit.solutionOwners ?? {})));
   const exerciseParts = new Map(input.units.flatMap(unit => Object.entries(unit.exerciseParts ?? {})));
-  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled, solutionOwners, exerciseParts),
+  const promptRefs = new Set(input.units.flatMap(unit => unit.promptRefs ?? []));
+  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled, solutionOwners, exerciseParts, promptRefs),
     numbers = new Set(found.map(candidate => candidate.number));
   // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
   // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the
@@ -658,7 +660,7 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     const custom = !!compiled && !!matchQuestionPrefix(candidate.entries[0].text, compiled);
     // The first of the run may also come before a question 2 the model wrote, once the paper has no question 1.
     const opensRun = !!compiled && candidate.number === "1" && (numbers.has("2") || (known.has("2") && !known.has("1")));
-    const marked = custom || opensRun || !!candidate.partStarts?.size || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+    const marked = custom || promptRefs.has(candidate.entries[0].ref) || opensRun || !!candidate.partStarts?.size || (!!compiled && !!candidate.inlineOptions) || candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
     if (!marked) continue;
     if (/\.wsd$/i.test(input.sourcePath)) keepEmbeddedChoices(candidate);
     // One whose options cannot be told apart is still a question by its number: the numbering goes on after it, as the
@@ -668,6 +670,7 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
       const text = candidate.entries.find(entry => entry.ref === part.ref)?.text.replace(/\s/g, "") ?? "";
       return !text || text === String(part.stripPrefix ?? "").replace(/\s/g, "");
     });
+    if (bare && promptRefs.has(candidate.entries[0].ref) && !candidate.answer.length && !candidate.analysis.length) continue;
     if (bare && (candidate.answer.length || candidate.analysis.length) && /^\d+$/.test(candidate.number) && asked.has(candidate.number)) keyed.add(candidate);
     else if (!bare) asked.add(candidate.number);
     known.add(candidate.number);

@@ -13,6 +13,8 @@ describe("Word equation conversion", () => {
     ["<m:f><m:fPr><m:type m:val=\"noBar\"/></m:fPr>" + part("num", "n") + part("den", "k") + "</m:f>", "{{n}\\atop {k}}"],
     ["<m:rad>" + part("deg", "3") + part("e", "x") + "</m:rad>", "\\sqrt[3]{x}"],
     ["<m:sSubSup>" + part("e", "x") + part("sub", "i") + part("sup", "2") + "</m:sSubSup>", "{x}_{i}^{2}"],
+    ["<m:sSup>" + part("e", "f") + part("sup", "″") + "</m:sSup>", "{f}^{\\prime\\prime }"],
+    ["<m:sSup>" + part("e", "g") + part("sup", "‴") + "</m:sSup>", "{g}^{\\prime\\prime\\prime }"],
     ["<m:nary><m:naryPr><m:chr m:val=\"∑\"/></m:naryPr>" + part("sub", "1") + part("sup", "n") + part("e", "x") + "</m:nary>", "\\sum _{1}^{n}{x}"],
     ["<m:acc><m:accPr><m:chr m:val=\"⃗\"/></m:accPr>" + part("e", "a") + "</m:acc>", "\\overrightarrow{a}"],
     ["<m:d><m:dPr><m:begChr m:val=\"{\"/><m:endChr m:val=\"\"/></m:dPr>" + part("e", "x") + "</m:d>", "\\left\\{ x\\right."],

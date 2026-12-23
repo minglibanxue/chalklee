@@ -12,7 +12,7 @@ import { withoutEmptyParts, withPartsBeside } from "./replyParts";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
 import { importAnswerBracket, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { answerEntryPlan } from "./answers";
-import { importImageBytes } from "./importImageBytes";
+import { importImageAsset } from "./importImageBytes";
 import { chalkLeeMarksWithoutFont } from "../../shared/document/textMarks";
 
 export function makeDocument(title: string, input: PreparedImport, sourcePath: string): ChalkLeeDocument {
@@ -53,9 +53,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   const originals = new Map<string, Record<string, any>>();
   walk(unit.blocks, node => { if (node.attrs?.id) originals.set(node.attrs.id, node); });
   reply.blocks = unletteredOptionsInStems(reply.blocks, ref => originals.get(ref));
-  const assets: ChalkLeeArchiveAssetInput[] = unit.images.filter(image => !unit.page || image.id !== unit.id).map(image => ({
-    id: image.id, path: `assets/${image.id}.png`, mediaType: "image/png", data: importImageBytes(image)
-  }));
+  const assets: ChalkLeeArchiveAssetInput[] = unit.images.filter(image => !unit.page || image.id !== unit.id).map(importImageAsset);
   let cropNumber = 0;
   const hydrate = (value: unknown, depth = 0): unknown => {
     if (depth > 40) throw new Error("转换结果的嵌套层数过多。");

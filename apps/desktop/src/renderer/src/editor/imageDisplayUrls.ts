@@ -1,4 +1,6 @@
+import { imageSvgWithText } from "../../../shared/document/svgLabels";
 import { createContext } from "react";
+import { chalkLeeGraphicPicture, type ChalkLeeSvgLabel } from "@chalklee/format";
 import { Extension, type Editor } from "@tiptap/core";
 import { DOMSerializer, type Fragment, type Schema } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
@@ -54,7 +56,21 @@ export function createChalkLeeImageDisplayUrls(readAsset?: ReadImageAsset) {
     const asset = readAsset?.(id);
     return asset && URL.createObjectURL(new Blob([asset.data as BlobPart], { type: asset.mediaType }));
   }
+  function originalSvg(id: string) {
+    const asset = readAsset?.(id);
+    return asset?.mediaType === "image/svg+xml" ? new TextDecoder().decode(asset.data) : undefined;
+  }
   return {
+    originalSvg,
+    /** Unchanged drawings share their ordinary asset URL. Only placements with edits need their own picture. */
+    textPicture(id: string, labels: readonly ChalkLeeSvgLabel[]) {
+      const original = originalSvg(id);
+      if (!original) return;
+      try {
+        const edited = imageSvgWithText(original, labels);
+        if (edited !== original) return chalkLeeGraphicPicture(edited);
+      } catch { /* Keep the original visible if a drawing and its labels no longer agree. */ }
+    },
     rememberRatio(id: string, image: HTMLImageElement) {
       if (image.naturalWidth && image.naturalHeight) ratios.set(id, `auto ${image.naturalWidth} / ${image.naturalHeight}`);
     },
@@ -127,13 +143,25 @@ export function createChalkLeeImageClipboardSerializer(schema: Schema, readAsset
       const result = serializer.serializeFragment(fragment, options, target);
       const sources = new Map<string, string>();
       for (const image of result.querySelectorAll("[data-chalklee-image][data-asset-id] > img:not([src])")) {
-        const id = image.parentElement!.getAttribute("data-asset-id")!;
+        const container = image.parentElement!;
+        const id = container.getAttribute("data-asset-id")!;
         let source = sources.get(id);
         if (!source) {
           const asset = readAsset(id);
           if (!asset) continue;
           source = imageAssetDataUrl(asset);
           sources.set(id, source);
+        }
+        // HTML readers show the edited copy. A paste into another paper brings the reusable original too.
+        const labels = container.getAttribute("data-image-text");
+        const asset = labels && !container.hasAttribute("data-image-redraw") ? readAsset(id) : undefined;
+        if (asset?.mediaType === "image/svg+xml") {
+          const original = new TextDecoder().decode(asset.data);
+          const edited = imageSvgWithText(original, JSON.parse(labels!));
+          if (edited !== original) {
+            container.setAttribute("data-image-original", source);
+            source = imageAssetDataUrl({ data: new TextEncoder().encode(edited), mediaType: asset.mediaType });
+          }
         }
         image.setAttribute("src", source);
       }

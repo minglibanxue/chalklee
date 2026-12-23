@@ -6,3 +6,43 @@
   border-top: .07em solid currentColor; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
 }
 .ML__center .chalklee-arc > * { visibility: hidden; }
+
+/* Each array cell owns half the gap on either side. Include the blank sign column in a calculation. */
+.ML__mtable .ML__vlist > span:has(> span > :is(.chalklee-array-rule, .chalklee-array-rule-part, .chalklee-array-dash, .chalklee-array-dash-part))::before {
+  content: "";
+  position: absolute;
+  inset: 2em -.5em auto;
+  border-top: .055em solid currentColor;
+  pointer-events: none;
+}
+.ML__mtable .ML__vlist > span:has(> span > :is(.chalklee-array-dash, .chalklee-array-dash-part))::before {
+  border-top-style: dashed;
+}
+
+/* Reaction pairs share the field's stretchy label width. Only replace the shafts, never the labels. */
+:is(.chalklee-pair-rightleftarrows, .chalklee-pair-longtop, .chalklee-pair-longbottom) {
+  --pair-head: polygon(0 43%, calc(100% - .27em) 43%, calc(100% - .34em) 0, 100% 50%,
+    calc(100% - .34em) 100%, calc(100% - .27em) 57%, 0 57%);
+}
+:is(.chalklee-pair-rightequilibrium, .chalklee-pair-leftequilibrium) {
+  --pair-head: polygon(0 43%, calc(100% - .27em) 43%, calc(100% - .34em) 0, 100% 57%, 0 57%);
+}
+:is(.chalklee-pair-longtop, .chalklee-pair-rightequilibrium) { --pair-bottom: 68%; }
+:is(.chalklee-pair-longbottom, .chalklee-pair-leftequilibrium) { --pair-top: 68%; }
+:is(.chalklee-pair-rightleftarrows, .chalklee-pair-longtop, .chalklee-pair-longbottom, .chalklee-pair-rightequilibrium, .chalklee-pair-leftequilibrium)
+  span:has(> .slice-1-of-2):not(.ML__label_padding *) {
+  position: relative;
+  width: 100%;
+  > :is(.slice-1-of-2, .slice-2-of-2) { visibility: hidden; }
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    height: .35em;
+    clip-path: var(--pair-head);
+    background: currentColor;
+    pointer-events: none;
+  }
+  &::before { top: .04em; width: var(--pair-top, 100%); transform: translateX(-50%); }
+  &::after { bottom: .04em; width: var(--pair-bottom, 100%); transform: translateX(-50%) rotate(180deg); }
+}

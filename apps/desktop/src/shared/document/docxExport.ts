@@ -1,3 +1,4 @@
+import { imageSvgWithText } from "./svgLabels";
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
 import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily, isLettersAsChinese } from "@chalklee/format";
@@ -160,12 +161,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   // Embed only referenced pictures; missing pictures fail the export without writing a partial document.
   const placeImage = async (attrs: ChalkLeeImageAttrs): Promise<Placed> => {
-    if (attrs.redraw) {
+    const drawing = attrs.redraw?.svg ?? (attrs.svgText && imageSvgWithText(new TextDecoder().decode(archive.assets[attrs.assetId]), attrs.svgText));
+    if (drawing) {
       // It takes the original picture's place. Pictures are drawn at twice their size, so ask for twice the size on
       // the page, which makes lines and letters sharp enough to print.
-      const size = chalkLeeRedrawAtWidth(attrs.redraw.svg);
+      const size = chalkLeeRedrawAtWidth(drawing);
       const widthPt = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * size.width / size.height : Math.min(size.width * .75, contentWidth));
-      const { svg } = chalkLeeRedrawAtWidth(attrs.redraw.svg, widthPt / 72 * 96 * 2);
+      const { svg } = chalkLeeRedrawAtWidth(drawing, widthPt / 72 * 96 * 2);
       const data = new TextEncoder().encode(chalkLeeGraphicSvgFile(svg));
       return placed(await embed(`redraw:${attrs.id}`, data, "image/svg+xml"), { ...attrs, widthPt });
     }

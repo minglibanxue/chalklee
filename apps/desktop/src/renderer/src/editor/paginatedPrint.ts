@@ -79,6 +79,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   root.append(style);
 
   const copy = paper.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(".chalklee-image-text").forEach(element => element.remove());
   copy.style.removeProperty("transform");
   copy.removeAttribute("data-zoom");
   copy.removeAttribute("data-pristine");

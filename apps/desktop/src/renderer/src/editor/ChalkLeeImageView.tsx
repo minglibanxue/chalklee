@@ -14,9 +14,11 @@ import { chalkLeeQuestionNames } from "./questionNames";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw } from "@chalklee/format";
+import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw, type ChalkLeeSvgLabel } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeCaption } from "./ChalkLeeCaption";
+import { ChalkLeeImageText, type ImageTextTarget } from "./ChalkLeeImageText";
+import { imageTextFind } from "./imageText";
 import { CHALKLEE_IN_SELECTION, chalkLeeIsInSelection } from "./selectedObjects";
 import { chalkLeeElementScale } from "./viewport";
 import { chalkLeeClearOfLinesShift, chalkLeePictureBarPosition, chalkLeeRunningHole, chalkLeeTextLinesWithin } from "./floatingBarPlacement";
@@ -152,7 +154,14 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const source: string | null = node.attrs.src;
   const assetId: string | null = node.attrs.assetId;
   const redraw: ChalkLeeImageRedraw | null = node.attrs.redraw;
-  const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg) : null, [redraw?.svg]);
+  const labels: ChalkLeeSvgLabel[] | null = !redraw && assetId ? node.attrs.svgText : null;
+  const [textTarget, setTextTarget] = useState<ImageTextTarget | null>(null);
+  useLayoutEffect(() => { if (!editable || !labels) setTextTarget(null); }, [editable, assetId, !!labels]);
+  const textFind = labels ? imageTextFind(decorations) : undefined;
+  const showText = labels && (editable && textTarget || textFind);
+  const textSource = useMemo(() => showText && assetId ? displayUrls?.originalSvg(assetId) : null, [assetId, displayUrls, !!showText]);
+  const redrawn = useMemo(() => redraw ? chalkLeeGraphicPicture(redraw.svg)
+    : labels && assetId ? displayUrls?.textPicture(assetId, labels) : null, [redraw?.svg, displayUrls, assetId, labels]);
   // Left to the document's CSS, the picture stands wherever that puts it: the toolbar marks what is seen.
   const followsCss = placement !== null && chalkLeeImageFollowsCss(editor.state.doc, position!);
   const [shown, setShown] = useState<ChalkLeeImageAlign | null>(null);
@@ -209,7 +218,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   // Taking the white from behind a picture offers the same for the others, beside the button, as aligning does.
   const [background, setBackground] = useState<"white" | "clear" | null>(null);
   const [changedTo, setChangedTo] = useState<"white" | "clear" | null>(null);
-  const plain = editable && picturesEditable && Boolean(assetId) && !redraw;
+  const plain = editable && picturesEditable && Boolean(assetId) && !redraw && !labels;
   useLayoutEffect(() => {
     if (!plain) { setBackground(null); setChangedTo(null); return; }
     // The new picture is still loading just after a change; what was there is told until it has.
@@ -218,7 +227,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const otherPictures = () => {
     const ids: string[] = [];
     editor.state.doc.descendants(({ type, attrs }) => {
-      if (type.name !== "image" && type.name !== "imageInline" || !attrs.assetId || attrs.redraw || attrs.id === node.attrs.id) return;
+      if (type.name !== "image" && type.name !== "imageInline" || !attrs.assetId || attrs.redraw || attrs.svgText || attrs.id === node.attrs.id) return;
       // One being drawn or read, or whose drawing waits to be checked, goes by the picture it started from.
       const id = String(attrs.id), drawing = redraws?.state(id);
       if (!drawing?.running && !drawing?.waiting && redraws?.status(id) !== "review" && !recognition.running.has(id)) ids.push(id);
@@ -512,7 +521,11 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             editor.commands.setNodeSelection(position);
             editor.view.focus();
           }}
-          onDoubleClick={redraws && redraw && assetId && picturesEditable ? event => { event.stopPropagation(); redraws.edit(imageId); } : undefined}
+          onDoubleClick={labels && editor.isEditable ? event => {
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            setTextTarget({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
+          } : redraws && redraw && assetId && picturesEditable ? event => { event.stopPropagation(); redraws.edit(imageId); } : undefined}
           onLoad={event => {
             if (resource) displayUrls?.rememberRatio(resource, event.currentTarget);
             if (editable) setLoaded(true);
@@ -521,6 +534,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           }} onError={() => { if (editable) setLoaded(false); }}
           style={{ maxWidth: "100%", width: dimensions.widthPt == null ? "auto" : `${dimensions.widthPt}pt`,
             height: aspectRatio || dimensions.heightPt == null ? "auto" : `${dimensions.heightPt}pt`, aspectRatio }} />
+        {labels && textSource ? <ChalkLeeImageText editor={editor} id={imageId} svg={textSource} labels={labels}
+          hits={textFind?.hits} current={textFind?.current} target={editable ? textTarget : null} close={() => setTextTarget(null)} /> : null}
         {recognizing ? <span className="chalklee-image-working" data-phase="running" contentEditable={false} role="status">
           <LoaderCircle size={13} className="figure-redraw-spinner" />
           <span className="figure-redraw-status-text">正在识别题目</span>
@@ -557,6 +572,9 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             event.stopPropagation();
             goToQuestionPicture(editor, questionId);
           }}><span>{ownerLabel}</span></button> : null}
+        {labels ? <button type="button" aria-pressed={!!textTarget} className={textTarget ? "active" : undefined}
+          title="点选图中的文字或公式修改，也可以直接双击" onMouseDown={event => event.preventDefault()}
+          onClick={() => setTextTarget(textTarget ? null : "pick")}>改文字</button> : null}
         <span className="chalklee-image-tools-group" role="group" aria-label="图片排版">
           {imageLayouts.map(({ value, label, title }) => <button key={value} type="button"
             className={currentLayout === value ? "active" : undefined} aria-pressed={currentLayout === value}
@@ -632,12 +650,12 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   if (slot) return <>
     {/* Keep the same editability when portaling a figure. Changing it can force Chromium to lay out the paper once per image. */}
     <NodeViewWrapper as="figure" data-image-source={node.attrs.id} contentEditable={false} style={{ display: "none" }} />
-    {createPortal(<figure className={chalkLeeIsInSelection(decorations) ? `${className} ${CHALKLEE_IN_SELECTION}` : className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined}
+    {createPortal(<figure className={chalkLeeIsInSelection(decorations) ? `${className} ${CHALKLEE_IN_SELECTION}` : className} data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redrawn ? "" : undefined}
       data-image-layout={lifted ? layout : "block"} data-image-align={own ?? undefined} data-image-offset={lifted && node.attrs.offsetYPt ? "" : undefined}
       data-image-free={lifted ? "" : undefined} contentEditable={false} style={style}>{content}</figure>, slot)}
   </>;
   return <NodeViewWrapper as={inline ? "span" : "figure"} className={className}
-    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redraw ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined}
+    data-chalklee-image="" data-node-id={node.attrs.id} data-asset-id={node.attrs.assetId} data-image-redrawn={redrawn ? "" : undefined} data-image-layout={layout} data-image-align={own ?? undefined} data-image-offset={!inline && node.attrs.offsetYPt ? "" : undefined}
     data-image-free={!inline && chalkLeeFreeFloat(node.attrs) ? "" : undefined} contentEditable={false}
     style={style}>{content}</NodeViewWrapper>;
 }

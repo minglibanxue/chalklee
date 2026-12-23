@@ -14,6 +14,78 @@ function groupEnd(latex: string, start: number): number {
 /** The other ways of writing an arc over letters, which MathLive draws off to one side. */
 const ARC_COMMANDS = /\\(?:overarc|overparen|wideparen)(?![A-Za-z])/g;
 
+// Use the editable two-label arrow for the common baseline and label slots. Its class
+// distinguishes full heads from harpoons and determines which shaft is shorter.
+const longTop = "\\mathrel{\\substack{\\longrightarrow\\\\\\leftarrow}}";
+const longBottom = "\\mathrel{\\substack{\\rightarrow\\\\\\longleftarrow}}";
+function pairedArrows(latex: string) {
+  if (!/\\(?:substack|xrightleftarrows|x(?:right|left)equilibrium)/.test(latex)) return latex;
+  const pair = (kind: string, labels: string) => "\\class{chalklee-pair-" + kind + "}{\\xrightleftharpoons" + labels + "}";
+  const names = /\\x(rightleftarrows|rightequilibrium|leftequilibrium)(?![A-Za-z])\s*/g;
+  let result = "", copied = 0;
+  for (let match = names.exec(latex); match; match = names.exec(latex)) {
+    const start = names.lastIndex;
+    let at = start;
+    if (latex[at] === "[") {
+      while (++at < latex.length && latex[at] !== "]") {
+        if (latex[at] === "{") at = groupEnd(latex, at + 1);
+        else if (latex[at] === "\\") at++;
+      }
+      at++;
+    }
+    while (at < latex.length && /\s/.test(latex[at])) at++;
+    if (latex[at] !== "{") continue;
+    const end = groupEnd(latex, at + 1);
+    if (end === latex.length) continue;
+    result += latex.slice(copied, match.index) + pair(match[1], latex.slice(start, end + 1));
+    copied = names.lastIndex = end + 1;
+  }
+  return (result + latex.slice(copied)).replaceAll(longTop, pair("longtop", "{}")).replaceAll(longBottom, pair("longbottom", "{}"));
+}
+
+function pairedArrowSource(latex: string) {
+  if (!latex.includes("chalklee-pair-")) return latex;
+  const pairs = /\\class\{chalklee-pair-(rightleftarrows|rightequilibrium|leftequilibrium|longtop|longbottom)\}\{\\xrightleftharpoons/g;
+  let result = "", copied = 0;
+  for (let match = pairs.exec(latex); match; match = pairs.exec(latex)) {
+    const end = groupEnd(latex, pairs.lastIndex);
+    if (end === latex.length) break;
+    const kind = match[1], labels = latex.slice(pairs.lastIndex, end);
+    const short = kind === "longtop" || kind === "longbottom";
+    if (short && labels !== "{}") continue;
+    result += latex.slice(copied, match.index) + (short ? kind === "longtop" ? longTop : longBottom : "\\x" + kind + labels);
+    copied = pairs.lastIndex = end + 1;
+  }
+  return result + latex.slice(copied);
+}
+
+// MathLive lays arrays out by column. Mark each cell of the ruled row with a zero-width
+// space so the same line can be drawn above empty cells, boxes and multi-digit entries.
+function ruledRows(latex: string): string {
+  if (!/\\h(?:dash)?line/.test(latex)) return latex;
+  let depth = 0;
+  const ruled = new Map<number, string>();
+  return latex.replace(/\\(?:begin|end)\{[a-zA-Z*]+\}|\\(?:[a-zA-Z]+|.)|[{}&]/g, token => {
+    if (token === "{" || token.startsWith("\\begin{")) depth++;
+    else if (token === "}" || token.startsWith("\\end{")) ruled.delete(depth--);
+    else if (token === "\\\\") ruled.delete(depth);
+    else if (token === "\\hline" || token === "\\hdashline") {
+      const kind = token === "\\hline" ? "rule" : "dash";
+      ruled.set(depth, kind);
+      return "\\class{chalklee-array-" + kind + "}{\\kern0pt}";
+    } else if (token === "&" && ruled.has(depth)) return "&\\class{chalklee-array-" + ruled.get(depth) + "-part}{\\kern0pt}";
+    return token;
+  });
+}
+
+/** Restore ordinary LaTeX after a change in the visual math field. Leave custom enclosures alone. */
+export function mathFieldSource(latex: string): string {
+  return pairedArrowSource(latex)
+    .replace(/\\class\{chalklee-array-(rule|dash)(-part)?\}\{\\kern\s*0pt\}\s*/g, (_, kind, part) => part ? "" : kind === "rule" ? "\\hline " : "\\hdashline ")
+    .replace(/\\enclose\{(circle|horizontalstrike)\}(?:\[shadow="none", solid currentColor\])?(?=\s*\{)/g,
+      (_, kind) => kind === "circle" ? "\\textcircled" : "\\sout");
+}
+
 /**
  * MathLive's chemistry (\ce, \pu) drops the space that ends a command, so \ce{NH3\cdot H2O}
  * shows the unknown command \cdotH in red. An empty group ends the command instead. An arc is read as
@@ -22,6 +94,8 @@ const ARC_COMMANDS = /\\(?:overarc|overparen|wideparen)(?![A-Za-z])/g;
  */
 export function mathLiveLatex(latex: string): string {
   latex = latex.replace(ARC_COMMANDS, "\\overset{\\frown}");
+  latex = ruledRows(pairedArrows(latex)).replace(/\\textcircled(?=\s*\{)/g, "\\enclose{circle}")
+    .replace(/\\sout(?=\s*\{)/g, "\\enclose{horizontalstrike}").replace(/\\dprime(?![a-zA-Z])/g, "\\prime\\prime");
   if (!/\\(?:ce|pu)\s*\{/.test(latex)) return latex;
   let result = "", copied = 0;
   chemistry.lastIndex = 0;

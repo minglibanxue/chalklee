@@ -1,9 +1,10 @@
-export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, setChalkLeeDocumentUpgrade, chalkLeeRequiredCapabilities, CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, type ChalkLeeArchiveReader, type EditableChalkLeeArchive } from "./archive";
+export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, setChalkLeeDocumentUpgrade, chalkLeeRequiredCapabilities, CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, type ChalkLeeArchiveReader, type EditableChalkLeeArchive } from "./archive";
 export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./validate";
 export { pruneChalkLeeProvenance } from "./provenance";
 export { mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";
 export { chalkLeeAnswerLineRows, chalkLeeBoxedQuestionsByClass, chalkLeeBoxStyleNumberBadge, chalkLeeClassBadgesAsNumbers, chalkLeeLegacyFrameBoxStyle, chalkLeeQuestionFramesAsBoxes } from "./legacy";
 export { chalkLeeReferencedAssetIds, chalkLeeUsedAssets } from "./assets";
+export { chalkLeeSvgLabelValue, chalkLeeSvgText, chalkLeeSvgTextRuns, chalkLeeSvgWithText, isChalkLeeSvgText, sameSvgLabelKinds, type ChalkLeeSvgMathBox, type ChalkLeeSvgTextRun } from "./svgText";
 export { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
 export { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_GROUP_KINDS, CHALKLEE_QUESTION_KINDS, canonicalChalkLeeKind, canonicalChalkLeeKinds, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeGroupKind, type ChalkLeeQuestionKind } from "./kinds";
 export * from "./types";

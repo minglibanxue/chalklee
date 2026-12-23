@@ -1,10 +1,42 @@
 import { convertLatexToMarkup } from "mathlive";
 import { describe, expect, it } from "vitest";
-import { chineseAsText, editableChemistryLatex, formulaPlainText, mathLiveLatex, shownMathLatex } from "./mathLatex";
+import { chineseAsText, editableChemistryLatex, formulaPlainText, mathFieldSource, mathLiveLatex, shownMathLatex } from "./mathLatex";
 
 const shown = (latex: string) => convertLatexToMarkup(mathLiveLatex(latex)).replace(/<[^>]+>/g, "");
 
 describe("formulas handed to MathLive", () => {
+  it("keeps paired reaction directions distinct through visual edits and restores standard notation", () => {
+    const pairs = ["rightleftarrows", "rightequilibrium", "leftequilibrium"];
+    for (const name of pairs) {
+      for (const args of ["{}", "[{冷}]{}", "{光}", "[{a[b]}]{\\frac{1}{2}}"]) {
+        const formula = "\\x" + name + args;
+        const shown = mathLiveLatex(formula);
+        expect(convertLatexToMarkup(shownMathLatex(formula))).not.toContain("ML__error");
+        expect(mathFieldSource(shown.replace("光", "热"))).toBe(formula.replace("光", "热"));
+      }
+    }
+    const unequal = ["\\longrightarrow\\\\\\leftarrow", "\\rightarrow\\\\\\longleftarrow"].map(sign =>
+      "\\underset{冷}{\\overset{热}{\\mathrel{\\substack{" + sign + "}}}}");
+    expect(new Set([...pairs.map(name => "\\x" + name + "{}"), ...unequal].map(shownMathLatex)).size).toBe(5);
+    for (const value of [...unequal, "\\sout{xy}", "\\begin{array}{l|r}a&b\\\\\\hdashline c&d\\end{array}"]) {
+      expect(convertLatexToMarkup(shownMathLatex(value))).not.toContain("ML__error");
+      expect(mathFieldSource(mathLiveLatex(value))).toBe(value);
+    }
+  });
+
+  it("displays and reads back circled expressions and ruled calculations, including nested cells", () => {
+    const circled = "\\textcircled{\\frac{1}{2}}";
+    const array = "\\begin{array}{rcc}&1&2\\\\-&&3\\\\\\hline &\\boxed{4}&\\begin{matrix}5&6\\end{matrix}\\\\&7&8\\end{array}";
+    for (const latex of [circled, "\\textcircled{文字}", array, "f^{\\dprime}"]) {
+      expect(convertLatexToMarkup(shownMathLatex(latex))).not.toContain("ML__error");
+    }
+    expect(mathFieldSource(mathLiveLatex(circled))).toBe(circled);
+    expect(mathFieldSource('\\enclose{circle}[shadow="none", solid currentColor]{100}')).toBe("\\textcircled{100}");
+    expect(mathFieldSource('\\enclose{circle}[mathcolor="red"]{2}')).toBe('\\enclose{circle}[mathcolor="red"]{2}');
+    expect(mathLiveLatex(array).match(/chalklee-array-rule/g)).toHaveLength(3);
+    expect(mathFieldSource(mathLiveLatex(array).replace("boxed{4}", "boxed{9}"))).toBe(array.replace("boxed{4}", "boxed{9}"));
+  });
+
   it("shows Chinese written in a formula as text, in the face of the words around it", () => {
     expect(chineseAsText("S_{阴影}")).toBe("S_{\\text{阴影}}");
     expect(chineseAsText("P(甲)+\\mathrm{乙}")).toBe("P(\\text{甲})+\\mathrm{\\text{乙}}");

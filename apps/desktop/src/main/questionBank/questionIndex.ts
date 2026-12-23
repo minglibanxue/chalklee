@@ -1,3 +1,4 @@
+import { imageSvgWithText } from "../../shared/document/svgLabels";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -536,6 +537,10 @@ export class QuestionBankIndex {
     const asset = archive.manifest.assets.find(candidate => candidate.id === assetId);
     if (!asset) return null;
     const data = await archive.readAsset(assetId);
+    if (image.svgText && asset.mediaType === "image/svg+xml") {
+      const svg = imageSvgWithText(new TextDecoder().decode(data), image.svgText);
+      return { mediaType: asset.mediaType, data: new TextEncoder().encode(svg).buffer };
+    }
     return { mediaType: asset.mediaType, data: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer };
   }
 

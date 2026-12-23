@@ -1,9 +1,10 @@
 import { validateLatex } from "mathlive/ssr";
 import { editorLatex } from "../../shared/conversion/editorLatex";
+import { mathLiveLatex } from "../../shared/document/mathLatex";
 
 /** Commands of a formula that the editor shows as errors, as of a structure drawn with \chemfig. */
 export function unshownCommands(latex: string): string[] {
-  const written = editorLatex(latex);
+  const written = mathLiveLatex(editorLatex(latex));
   // MathLive's chemistry joins a command with what follows its space, "\cdotH", which the editor sets right.
   return [...new Set(validateLatex(written).flatMap(error => error.code === "unknown-command" && error.arg && new RegExp(`${error.arg.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?![a-zA-Z])`).test(written) ? [error.arg] : []))];
 }

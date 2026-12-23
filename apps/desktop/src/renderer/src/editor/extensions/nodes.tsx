@@ -15,7 +15,7 @@ import {
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { afterPaperScroll, usePaperToolScale } from "../viewport";
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
-import { chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeStyleKeyFor, type ChalkLeeImageRedraw } from "@chalklee/format";
+import { chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeStyleKeyFor, isChalkLeeSvgText, type ChalkLeeImageRedraw, type ChalkLeeSvgLabel } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { chalkLeeImageHolderAttributes } from "../imagePlacement";
 import { chalkLeeNudgeSelectedImage } from "../imageDrag";
@@ -25,6 +25,7 @@ import { chalkLeeMathNodeView } from "../mathNodeView";
 import { formulaPlainText } from "../../../../shared/document/mathLatex";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 import { chalkLeeIsInSelection } from "../selectedObjects";
+import { imageTextFind } from "../imageText";
 import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
@@ -191,7 +192,7 @@ export const ChalkLeeImageNode = Node.create({
     ...commonIdAttribute,
     id: { default: null, parseHTML: element => element.getAttribute("data-node-id") },
     assetId: { default: null, parseHTML: element => element.getAttribute("data-asset-id") },
-    src: { default: null, rendered: false, parseHTML: element => element.querySelector("img")?.getAttribute("src") ?? null },
+    src: { default: null, rendered: false, parseHTML: element => element.getAttribute("data-image-original") ?? element.querySelector("img")?.getAttribute("src") ?? null },
     alt: { default: null, parseHTML: element => element.getAttribute("data-image-alt") },
     caption: { default: null, parseHTML: element => element.getAttribute("data-image-caption") },
     layout: { default: null, parseHTML: element => { const value = element.getAttribute("data-image-layout"); return value === "auto" ? null : value === "wrap-left" || value === "wrap-right" ? value : "block"; } },
@@ -202,6 +203,7 @@ export const ChalkLeeImageNode = Node.create({
     studentAnchor: { default: null, parseHTML: element => pastedAnchor(element.getAttribute("data-student-anchor")) },
     besideQuestionId: { default: null, parseHTML: element => element.getAttribute("data-image-beside") },
     imagePairId: { default: null },
+    svgText: { default: null, parseHTML: element => pastedImageText(element.getAttribute("data-image-text")) },
     redraw: { default: null, parseHTML: element => pastedRedraw(element.getAttribute("data-image-redraw")) },
     widthPt: { default: null, parseHTML: element => element.hasAttribute("data-image-width") ? Number(element.getAttribute("data-image-width")) : null },
     heightPt: { default: null, parseHTML: element => element.hasAttribute("data-image-height") ? Number(element.getAttribute("data-image-height")) : null },
@@ -227,7 +229,8 @@ export const ChalkLeeImageNode = Node.create({
     // The renderer leaves out a change of decorations alone. A picture shown beside another one is drawn away from its
     // place in the text, so it has to be told that it is selected.
     update: ({ oldNode, newNode, oldDecorations, newDecorations, updateProps }) => {
-      if (oldNode !== newNode || newNode.attrs.imagePairId && chalkLeeIsInSelection(oldDecorations) !== chalkLeeIsInSelection(newDecorations)) updateProps();
+      if (oldNode !== newNode || newNode.attrs.imagePairId && chalkLeeIsInSelection(oldDecorations) !== chalkLeeIsInSelection(newDecorations)
+        || newNode.attrs.svgText && imageTextFind(oldDecorations) !== imageTextFind(newDecorations)) updateProps();
       return true;
     }
   })
@@ -558,7 +561,16 @@ function chalkLeeImageHTMLAttributes(attrs: Record<string, unknown>) {
     "data-image-before": attrs.spaceBeforePt, "data-image-after": attrs.spaceAfterPt,
     "data-picture-anchor": attrs.pictureAnchor ? JSON.stringify(attrs.pictureAnchor) : null,
     "data-student-anchor": attrs.studentAnchor ? JSON.stringify(attrs.studentAnchor) : null,
+    "data-image-text": attrs.svgText ? JSON.stringify(attrs.svgText) : null,
     "data-image-redraw": attrs.redraw ? JSON.stringify(attrs.redraw) : null };
+}
+
+function pastedImageText(value: string | null): ChalkLeeSvgLabel[] | null {
+  if (!value) return null;
+  try {
+    const text: unknown = JSON.parse(value);
+    return isChalkLeeSvgText(text) ? text : null;
+  } catch { return null; }
 }
 
 /** Pasted HTML can come from anywhere, so a redrawing in it is kept only when it is one ChalkLee could have saved. */

@@ -19,6 +19,8 @@ export interface AiSettings {
 export interface ImportImage {
   id: string;
   dataUrl: string;
+  /** Source drawing for an image with editable labels. The preview and recognition input stay PNG. */
+  sourceSvg?: string;
   widthPt: number;
   heightPt: number;
   pageBounds?: [number, number, number, number];
@@ -71,6 +73,8 @@ export interface ImportUnit {
   nativeReferences?: boolean;
   /** Paragraphs explicitly identified as prose by the original. */
   proseRefs?: string[];
+  /** Numbered prompts identified by the original, even when two sections start with identical words. */
+  promptRefs?: string[];
   /** An explicit match between a worked solution line and its prompt, including across chunks. */
   solutionOwners?: Record<string, string>;
   /** Entries in parts with interleaved solutions. Label is present only at a part's start. */

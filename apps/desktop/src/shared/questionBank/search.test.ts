@@ -60,6 +60,19 @@ const status = { state: "ready" as const, indexedDocuments: 1, totalDocuments: 1
 const search = (questions: IndexedQuestion[], request: Parameters<typeof searchQuestionBank>[1]) => searchQuestionBank(questions, request, { root: "/w", revision: 1, status });
 
 describe("question bank extraction", () => {
+  it("indexes the visible text of each placement of a diagram separately", () => {
+    const diagram = (id: string, svgText: Array<string | { latex: string }>, redraw?: unknown) =>
+      ({ type: "imageInline", attrs: { id, assetId: "shared", svgText, redraw } });
+    const questions = index(documentWith([
+      choice("q1", [text("判断图形"), diagram("a", ["垂直平分线", "甲"])], ["是", "否"]),
+      choice("q2", [text("判断图形"), diagram("b", ["角平分线", "乙", { latex: "\\sqrt{7}" }])], ["是", "否"]),
+      choice("q3", [text("判断图形"), diagram("c", ["垂直平分线"], { svg: "<svg></svg>" })], ["是", "否"])
+    ]), "图形.chalklee");
+    expect(search(questions, { query: "垂直平分线" }).items.map(item => item.questionId)).toEqual(["q1"]);
+    expect(search(questions, { query: "角平分线" }).items.map(item => item.questionId)).toEqual(["q2"]);
+    expect(search(questions, { query: "sqrt(7)" }).items.map(item => item.questionId)).toEqual(["q2"]);
+  });
+
   it("reads numbers, sections, formulas, options, answers and group sub-questions", () => {
     const document = documentWith([
       { type: "heading", attrs: { id: "h1", level: 2 }, content: [text("一、选择题")] },

@@ -90,6 +90,7 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, re
   }
   const assetId = node.attrs?.assetId;
   if (assetId) attrs.push(["asset", hashes.get(String(assetId)) ?? `id:${assetId}`]);
+  if (node.attrs?.svgText) attrs.push(["svgText", node.attrs.svgText]);
   if (redraws && node.attrs?.redraw) attrs.push(["redraw", node.attrs.redraw.svg]);
   const marks = chalkLeeMarkMeanings(node.marks);
   // Empty answer lines are page layout; only words written on them are content.
@@ -171,6 +172,10 @@ function editCarrier(before: QuestionContentNode, sourceHashes: QuestionAssetHas
         if (node.attrs.assetId) attrs.assetId = node.attrs.assetId;
         // A copy keeps its own redrawing, or none, unless this edit changed the redrawing or the picture itself.
         const original = originals.get(String(node.attrs.id))?.attrs;
+        if (original?.assetId !== node.attrs.assetId || JSON.stringify(original?.svgText) !== JSON.stringify(node.attrs.svgText)) {
+          if (node.attrs.svgText) attrs.svgText = node.attrs.svgText.slice();
+          else delete attrs.svgText;
+        }
         if (original?.assetId !== node.attrs.assetId || original?.redraw?.svg !== node.attrs.redraw?.svg) {
           if (node.attrs.redraw) attrs.redraw = node.attrs.redraw;
           else delete attrs.redraw;

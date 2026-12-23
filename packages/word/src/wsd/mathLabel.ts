@@ -34,8 +34,8 @@ function accentBox(node: XmlNode, em: number, color: string, width: number): Box
   else if (sign === "⏞" || sign === "⏟") {
     const y = sign === "⏞" ? h/2 : -h/2, offset = Math.min(h, mid/2);
     d = `M0 ${y}Q0 0 ${offset} 0H${mid-offset}Q${mid} 0 ${mid} ${-y}Q${mid} 0 ${mid+offset} 0H${end-offset}Q${end} 0 ${end} ${y}`;
-  } else if (sign === "⏜" || sign === "⏝") {
-    const y = sign === "⏜" ? h/2 : -h/2;
+  } else if (sign === "⏜" || sign === "⏝" || sign === "⏠" || sign === "⏡") {
+    const y = sign === "⏜" || sign === "⏠" ? h/2 : -h/2;
     d = `M0 ${y}Q${mid} ${-3*y} ${end} ${y}`;
   } else if (sign === "~") {
     d = `M0 0C${mid*.6} ${-h*1.5} ${mid*1.4} ${h*1.5} ${end} 0`;
@@ -134,7 +134,7 @@ function root(base: Box, index: Box | undefined, em: number, color: string): Box
 
 /** Diagram images must be self-contained. Work from the same MathML tokens
  * and type sizes as the page, in paper units rather than CSS pixels. */
-export function mathLabel(ml: string, size: number, ink: string, styles: DrawingStyles): Box {
+export function mathLabel(ml: string | XmlNode, size: number, ink: string, styles: DrawingStyles): Box {
   const typography = styles.typography;
   function measure(node: XmlNode, em: number, color: string, nested = false): Box {
     const [a, b, c] = node.children, name = node.name;
@@ -151,13 +151,23 @@ export function mathLabel(ml: string, size: number, ink: string, styles: Drawing
     if ("data-ee-pinyin" in node.attrs) {
       return pinyinLabel(node.attrs["data-ee-pinyin"], a.text, b.text, em, color);
     }
-    if ("data-ee-circle" in node.attrs) {
+    if ("data-ee-circle" in node.attrs || name === "mover" && b?.text === "◯" && node.attrs.accent === "true") {
       const row = sub(a);
       const { x, y } = circleFit(row.width, row.above + row.below, em);
       const content = move(row, -row.width / 2, (row.above - row.below) / 2);
       const ring = `<circle cx="${em/2}" cy="${-em/30}" r="${em*7/15}" fill="none" stroke="${color}" stroke-width="${em*2/45}"/>`;
       return { width: em, above: em / 2, below: em / 2,
         svg: `<g transform="translate(${em/2} 0) scale(${x} ${y})">${content}</g>` + ring };
+    }
+    if (name === "menclose" && node.attrs.notation === "box") {
+      const row = sub(a);
+      const gap = em * .18, width = row.width + 2 * gap, above = row.above + gap, below = row.below + gap;
+      const d = "M0 " + -above + "H" + width + "V" + below + "H0Z";
+      return { width, above, below, svg: path(d, color, em) + move(row, gap) };
+    }
+    if (name === "menclose" && node.attrs.notation === "horizontalstrike") {
+      const base = sub(a);
+      return { ...base, svg: base.svg + path("M0 0H" + base.width, color, em) };
     }
     if (name === "mfrac") {
       const factor = "data-ee-small" in node.attrs ? (inside ? typography?.boxFraction : typography?.smallFraction) ?? .8 : 1;
@@ -207,7 +217,7 @@ export function mathLabel(ml: string, size: number, ink: string, styles: Drawing
         return { ...box, anchor };
       });
     }
-    if (name === "root" || name === "math" || name === "mrow") {
+    if (name === "root" || name === "math" || name === "mrow" || name === "mstyle") {
       return rowBox(node, node.children.map(item => sub(item)), em, color, styles);
     }
     const length = (key: string, fallback = 0) => node.attrs[key] ? parseFloat(node.attrs[key]) * em : fallback;
@@ -245,7 +255,13 @@ export function mathLabel(ml: string, size: number, ink: string, styles: Drawing
     const italic = name === "mi" && node.attrs.mathvariant !== "normal";
     return textBox(node.text, em, { color, italic });
   }
-  const box = measure(readXml(ml), size, ink);
+  const box = measure(typeof ml === "string" ? readXml(ml) : ml, size, ink);
   if (!Number.isFinite(box.width + box.above + box.below)) throw new RangeError();
   return box;
+}
+
+/** Draw an edited formula in the same coordinate system as a diagram's original lettering. */
+export function drawMathLabel(expression: XmlNode, size: number, color: string): Box {
+  if (!(size > 0) || !/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(color)) throw new RangeError();
+  return mathLabel(expression, size, color, { fonts: new Map(), theme: color, palette: [] });
 }

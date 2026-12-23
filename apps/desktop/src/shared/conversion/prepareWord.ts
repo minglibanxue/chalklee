@@ -1,12 +1,13 @@
 import { isPlausibleImportFormula } from "./importDocument";
 import { importPdfPageSize } from "./pdfPage";
+import { chalkLeeSvgText } from "@chalklee/format";
 import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
 import { framedRunTable, framedWordsKey } from "./framedRuns";
 import type { ImportFrameLook, ImportImage, PreparedImport } from "./types";
 import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, sliceInlineContent, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
 import { expandWordAnswerSources } from "./answerText";
-import { eeInterleavedParts, eeNoteRefs, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
-import { compileOptionalSplitRules } from "./splitRules";
+import { eeInterleavedParts, eeNoteRefs, eePromptPrefix, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
+import { compileOptionalSplitRules, questionStartAt } from "./splitRules";
 import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
 const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
@@ -15,7 +16,7 @@ const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
 };
 
 export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"],
-  sheet?: { widthPt: number; heightPt: number }) => Promise<Omit<ImportImage, "id"> | null>;
+  sheet?: { widthPt: number; heightPt: number }, hasLabels?: boolean) => Promise<Omit<ImportImage, "id"> | null>;
 
 /** Convert the read-only Word model into content references, preserving the original bytes. */
 export async function prepareWordImport(result: PreparedImport, data: ArrayBuffer, signal: AbortSignal, readImage: ImportWordImage, joined: readonly ArrayBuffer[] = []): Promise<PreparedImport> {
@@ -58,6 +59,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   let sequence = 0, nativeMathType = 0, formulaPreviews = 0;
   const id = () => "source_" + ++sequence;
   const images: ImportImage[] = [];
+  const labels = new Map<string, ReturnType<typeof chalkLeeSvgText>>();
   const imageIds = new Map<string, string | null>();
   const warnings = new Set(result.warnings);
   // A full-page form includes the margins in its artwork. A ChalkLee
@@ -79,12 +81,18 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     if (imageIds.has(key)) return known!;
     const asset = document.assets[image.asset];
     if (!asset) throw new Error("原稿配图数据缺失。");
-    const decoded = form
-      ? await readImage(asset, form.widthPt / .75, form.heightPt / .75, "inline-image", form)
-      : await readImage(asset, image.width, image.height, image.mathType ? "formula-preview" : "inline-image");
+    const svg = document.format === "wsd" && asset.mime === "image/svg+xml" ? new TextDecoder().decode(asset.bytes) : undefined;
+    const text = svg ? chalkLeeSvgText(svg) : [];
+    let decoded = form
+      ? await readImage(asset, form.widthPt / .75, form.heightPt / .75, "inline-image", form, !!text.length)
+      : await readImage(asset, image.width, image.height, image.mathType ? "formula-preview" : "inline-image", undefined, !!text.length);
     signal.throwIfAborted();
     if (decoded === null) { imageIds.set(key, null); return null; }
     const assetId = "source_image_" + (images.length + 1);
+    if (svg && text.length) {
+      decoded = { ...decoded, sourceSvg: svg };
+      labels.set(assetId, text);
+    } else if (svg?.includes("<text")) warnings.add("有些图中文字只能随原图保留。");
     images.push({ ...decoded, id: assetId });
     imageIds.set(key, assetId);
     return assetId;
@@ -113,7 +121,8 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       }
       if (inline.kind === "image" || inline.kind === "image-placeholder") {
         if (inline.mathType) formulaPreviews++;
-        if (!inline.mathType && decorative(inline)) continue;
+        // An EE canvas can be a fine rule or a tiny symbol. Let the decoder examine the pixels.
+        if (document.format !== "wsd" && !inline.mathType && decorative(inline)) continue;
         if (inline.kind === "image") {
           // A picture written as a web address that could not be downloaded keeps its address visible, as before;
           // the conversion reported the download failures in one place, with their count.
@@ -132,6 +141,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
             const own = markdown && inline.width === undefined ? images.find(image => image.id === assetId)?.widthPt : undefined;
             output.push({ type: "imageInline", attrs: {
               id: id(), assetId, widthPt: own ? Math.min(own, contentWidthPt) : (inline.width ?? 160) * .75,
+              ...(labels.has(assetId) ? { svgText: labels.get(assetId)!.slice() } : {}),
               ...(inline.mathType ? { alt: "公式原图（尚不可编辑）" } : {})
             } });
             continue;
@@ -257,6 +267,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         const ref = id();
         prose.add(ref);
         output.push({ type: "image", attrs: { id: ref, assetId, layout: "block",
+          ...(labels.has(assetId) ? { svgText: labels.get(assetId)!.slice() } : {}),
           widthPt: form.widthPt, heightPt: form.heightPt, spaceBeforePt: 0, spaceAfterPt: 0 } });
         continue;
       }
@@ -361,7 +372,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     else if (/^\s*【/.test(text) && (wordAnalysisLabel.test(text) || /^\s*【小问\s*\d+\s*详解】/.test(text))) explaining = true;
     if (explaining && role === "ee-answer") eeStyles.set(ref, "ee-analysis");
   }
-  if (eeStyles.size) eeTypedPrompts(originalEntries, eeStyles);
+  if (eeStyles.size) eeTypedPrompts(originalEntries, eeStyles, rules);
   const parts = document.format === "wsd" ? eeInterleavedParts(originalEntries, eeStyles) : undefined;
   const written = document.format === "wsd" ? eeWrittenExercises(originalEntries, eeStyles) : undefined;
   const sourceRoles = Object.fromEntries(originalEntries.map(entry => [entry.ref, entry.role]));
@@ -398,6 +409,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   // A native answer may start with a number and spaces for a second blank.
   // It belongs to the current question even if it looks like a separate key.
   const attached = new Set<string>();
+  const prompts = new Set<string>();
   let owner: string | undefined;
   for (const entry of document.format === "wsd" ? originalEntries : []) {
     const { ref } = entry;
@@ -421,7 +433,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     // A list of notes can use the same numbers as the exercises below it.
     // Native prompt and continuation roles end any preceding worked solution.
     if (style === "ee-question") {
-      owner = entry.text.match(/^\s*(\d{1,5})[．.、]/)?.[1] ?? entry.questionNumber;
+      // A native prompt starts a new owner, including a repeated printed name such as 例题1.
+      // The generic text reader deliberately leaves ambiguous repeated numbers unassigned.
+      owner = entry.text.match(/^\s*(\d{1,5})[．.、]/)?.[1] ?? (rules && questionStartAt(entry.text, rules)) ?? entry.questionNumber;
+      if (owner) prompts.add(ref);
       sourceRoles[ref] = "body";
     } else if (entry.type === "heading") owner = undefined;
     if (owner && (style === "ee-question" || style === "ee-continuation")) {
@@ -443,7 +458,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     const part = parts.get(ref);
     if (part?.prompt !== ref || block.type !== "paragraph" || !block.content?.length) return [block];
     const plain = block.content.map(x => x.type === "text" ? x.text : "\uFFFC").join("");
-    const prefix = plain.match(/^\s*\d+[.．、]\s*/)?.[0];
+    const prefix = eePromptPrefix(plain);
     if (!prefix || prefix.length === plain.length) return [block];
     const id = ref + "_part";
     parts.delete(ref);
@@ -472,6 +487,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       return part ? [[id, part]] : [];
     }) : [];
     result.units.push({ id: "part_" + number, label: "第 " + number + " 部分", blocks: pending, nativeReferences: true,
+      ...(prompts.size ? { promptRefs: pending.map(block => block.attrs.id).filter(ref => prompts.has(ref)) } : {}),
       ...(prose.size ? { proseRefs: pending.map(block => block.attrs.id).filter(ref => prose.has(ref)) } : {}),
       ...(exerciseParts.length ? { exerciseParts: Object.fromEntries(exerciseParts) } : {}),
       ...(solutions.length ? { solutionOwners: Object.fromEntries(solutions) } : {}),

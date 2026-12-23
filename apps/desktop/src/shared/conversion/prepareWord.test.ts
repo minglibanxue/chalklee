@@ -59,6 +59,45 @@ const mtef = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1, 1, 0, 2, 0, 131, 120, 0, 
 const object = (id: string) => '<w:object><v:shape style="width:48pt;height:24pt"><v:imagedata r:id="image"/></v:shape><o:OLEObject ProgID="Equation.DSMT4" r:id="' + id + '" ObjectID="' + id + '"/></w:object>';
 
 describe("EE form conversion", () => {
+  it("keeps a thin diagram, even in a table, and discards only a verified blank layer", async () => {
+    const svg = '<svg viewBox="0 0 90 2"><text x="91" y="2">x</text></svg>';
+    const row = { kind: "paragraph" as const, id: "p", style: {}, textStyle: {}, styleId: "ee-prose",
+      inlines: [0, 1].map(asset => ({ kind: "image" as const, asset, alt: "", width: 90, height: 2 })) };
+    const doc: WordDocument = { format: "wsd", warnings: [],
+      assets: [{ bytes: new TextEncoder().encode(svg), mime: "image/svg+xml" }, { bytes: png, mime: "image/png" }],
+      sections: [{ page: defaultPage(), header: [], footer: [], blocks: [
+        { kind: "table", id: "t", headerRows: 0, rows: [[{ span: 1, blocks: [row] }]], widths: [90] }
+      ] }] };
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/diagram.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, doc, new AbortController().signal, async (asset, width, height, role, sheet, hasLabels) =>
+      hasLabels ? image(asset, width, height, role, sheet) : null);
+    expect(nodes(result.units).filter(node => node.type === "imageInline")).toMatchObject([{ attrs: { svgText: ["x"] } }]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("keeps static text with each full-page drawing without changing the decoder's raster preview", async () => {
+    const svg = '<svg viewBox="0 0 20 30"><text x="1" y="5">姓名</text><text y="20">甲&amp;乙</text></svg>';
+    const doc: WordDocument = {
+      format: "wsd", warnings: [], assets: [svg, '<svg viewBox="0 0 20 30"><path d="M0 0L1 1"/></svg>'].map(s =>
+        ({ bytes: new TextEncoder().encode(s), mime: "image/svg+xml" })),
+      sections: [{ fullPageImages: true, page: defaultPage(), header: [], footer: [], blocks: [0, 1].map(asset => ({
+        kind: "paragraph", id: "p" + asset, style: {}, textStyle: {}, styleId: "ee-page", pageBreakBefore: !!asset,
+        inlines: [{ kind: "image", asset, alt: "表单", width: 200, height: 300 }]
+      })) }]
+    };
+    const raster = Object.freeze({ dataUrl: "data:image/png;base64,AA==", widthPt: 100, heightPt: 150 });
+    const prepared = await prepareStructuredImport({
+      sourcePath: "/workspace/form.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, doc, new AbortController().signal, async () => raster);
+    const blocks = prepared.units.flatMap(u => u.blocks);
+    expect(blocks[0]).toMatchObject({ type: "image", attrs: { svgText: ["姓名", "甲&乙"] } });
+    expect(blocks[1]).not.toHaveProperty("attrs.svgText");
+    const pictures = prepared.units.flatMap(u => u.images);
+    expect(pictures[0]).toMatchObject({ ...raster, sourceSvg: svg });
+    expect(pictures[1]).not.toHaveProperty("sourceSvg");
+  });
+
   it("keeps the printed numbers in body text, excluding running headers and footers", async () => {
     const fields: WordInline[] = [{ kind: "page-number", reference: "current", style: { bold: true } },
       { kind: "page-number", reference: "next" }, { kind: "page-number", reference: "last" }];

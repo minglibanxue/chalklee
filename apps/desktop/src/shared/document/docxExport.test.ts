@@ -28,6 +28,23 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("draws each placement with its own labels and leaves the original vector picture unchanged", async () => {
+    const document = createEmptyChalkLeeDocument("表单");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><path d="M1 1L2 2"/><text>甲</text></svg>';
+    document.content.content.push({ type: "image", attrs: { id: "i", assetId: "a", svgText: ["姓名&班级"], widthPt: 60 } },
+      { type: "paragraph", attrs: { id: "p" }, content: [{ type: "imageInline", attrs: { id: "j", assetId: "a", svgText: ["乙"], widthPt: 30 } }] });
+    const original = await readChalkLeeArchive(await createChalkLeeArchive(document, [
+      { id: "a", path: "assets/a.svg", mediaType: "image/svg+xml", data: new TextEncoder().encode(svg) }
+    ]));
+    const rendered = vi.fn(async (_data: Uint8Array) => ({ data: png, mediaType: "image/png", width: 100, height: 50 }));
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(original, {}, rendered));
+    expect(rendered.mock.calls.map(([data]) => new TextDecoder().decode(data))).toEqual([
+      expect.stringContaining("<text>姓名&amp;班级</text>"), expect.stringContaining("<text>乙</text>")
+    ]);
+    expect((await zip.file("word/document.xml")!.async("text")).match(/<w:drawing>/g)).toHaveLength(2);
+    expect(new TextDecoder().decode(original.assets.a)).toBe(svg);
+  });
+
   it("shares a table's width among its columns as the screen does", async () => {
     const document = createEmptyChalkLeeDocument("词汇");
     const row = (id: string, cells: string[]) => ({ type: "tableRow" as const, attrs: { id }, content: cells.map((value, index) => ({ type: "tableCell" as const, attrs: { id: `${id}-${index}` }, content: [paragraph(`${id}-${index}-p`, value)] })) });

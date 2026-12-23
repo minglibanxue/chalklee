@@ -215,9 +215,12 @@ export type ChalkLeePictureAnchor = {
   insetPt: number;
 };
 
+export type ChalkLeeSvgLabel = string | { latex: string };
 export type ChalkLeeImageAttrs = {
   id: ChalkLeeId;
   assetId: ChalkLeeId;
+  /** Text runs and complete formulas in the SVG asset's reading order. Each placement owns its edits. */
+  svgText?: ChalkLeeSvgLabel[];
   alt?: string;
   caption?: string;
   widthPt?: number;

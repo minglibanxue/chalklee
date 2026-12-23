@@ -3,11 +3,11 @@ import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
 import { EditorState, Plugin } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode, ChalkLeeInlineMathNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode, ChalkLeeInlineMathNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeFindReplaceExtension, chalkLeeFindKey, chalkLeeFindMatches, chalkLeeFindStepTransaction, chalkLeeFindTransaction, chalkLeeFoundParagraphs, chalkLeeFoundParagraphsTransaction, chalkLeeReplaceTransaction } from "./findReplace";
 
-const schema = getSchema([StarterKit.configure({ document: false, paragraph: false, heading: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeInlineMathNode, ...chalkLeeStructuralExtensions]);
+const schema = getSchema([StarterKit.configure({ document: false, paragraph: false, heading: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeHeadingNode, ChalkLeeInlineMathNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ...chalkLeeStructuralExtensions]);
 const findPlugin = (ChalkLeeFindReplaceExtension.config.addProseMirrorPlugins as () => Plugin[]).call({})[0];
 
 function state() {
@@ -24,6 +24,46 @@ function state() {
 }
 
 describe("find and replace in a paper", () => {
+  it("steps through consecutive hits inside a drawing, preserving other copies", () => {
+    const attrs = { id: "a", assetId: "original", svgText: ["甲甲", "乙甲"] };
+    const doc = schema.nodes.doc.create(null, [schema.nodes.image.create(attrs), schema.nodes.image.create({ ...attrs, id: "b" })]);
+    let s = EditorState.create({ schema, doc, plugins: [findPlugin, history()] });
+    s = s.apply(chalkLeeFindTransaction(s, "甲"));
+    expect(chalkLeeFoundParagraphs(s, "heading1", true)).toEqual({ change: [], same: 0, fixed: 2 });
+    s = s.apply(chalkLeeReplaceTransaction(s, "甲组", false)!);
+    expect(chalkLeeFindKey.getState(s)).toMatchObject({ current: 1 });
+    expect(s.doc.child(0).attrs.svgText).toEqual(["甲组甲", "乙甲"]);
+    expect(s.doc.child(1).attrs.svgText).toEqual(["甲甲", "乙甲"]);
+    expect(undo(s, tr => { s = s.apply(tr); })).toBe(true);
+    expect(s.doc.eq(doc)).toBe(true);
+  });
+
+  it("replaces a variable in a diagram formula without converting it to plain text", () => {
+    const figure = schema.nodes.image.create({ id: "g", assetId: "a", svgText: ["x", { latex: "\\frac{x}{x+1}" }] });
+    const doc = schema.nodes.doc.create(null, [figure]);
+    let s = EditorState.create({ schema, doc, plugins: [findPlugin, history()] });
+    s = s.apply(chalkLeeFindTransaction(s, "x"));
+    expect(chalkLeeFindKey.getState(s)?.matches).toHaveLength(3);
+    s = s.apply(chalkLeeReplaceTransaction(s, "y", true)!);
+    expect(s.doc.firstChild!.attrs.svgText).toEqual(["y", { latex: "\\frac{y}{y+1}" }]);
+    expect(undo(s, tr => { s = s.apply(tr); })).toBe(true);
+    expect(s.doc.eq(doc)).toBe(true);
+  });
+
+  it("replaces text and inline labels with captures in reading order in one undo", () => {
+    const figure = schema.nodes.imageInline.create({ id: "a", assetId: "original", svgText: ["题2题3", "题4"] });
+    const doc = schema.nodes.doc.create(null, [schema.nodes.paragraph.create({ id: "p" }, [schema.text("题1"), figure, schema.text("题5")])]);
+    let s = EditorState.create({ schema, doc, plugins: [findPlugin, history()] });
+    s = s.apply(chalkLeeFindTransaction(s, "题([0-9])", true));
+    expect(chalkLeeFindKey.getState(s)?.matches.map(hit => hit.label?.index)).toEqual([undefined, 0, 0, 1, undefined]);
+    s = s.apply(chalkLeeReplaceTransaction(s, "第$1题", true)!);
+    expect(s.doc.textContent).toBe("第1题第5题");
+    expect(s.doc.child(0).child(1).attrs.svgText).toEqual(["第2题第3题", "第4题"]);
+    expect(undo(s, tr => { s = s.apply(tr); })).toBe(true);
+    expect(s.doc.eq(doc)).toBe(true);
+    expect(chalkLeeFindMatches(doc, ".+", true)).toHaveLength(1);
+  });
+
   it("finds text across formatting and full-width digits, but not across a formula", () => {
     const doc = state().doc;
     expect(chalkLeeFindMatches(doc, "2025").map(match => doc.textBetween(match.from, match.to))).toEqual(["2025", "２０２５", "2025"]);

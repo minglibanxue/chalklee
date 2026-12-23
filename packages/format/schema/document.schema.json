@@ -200,6 +200,7 @@
             "pictureAnchor": { "$ref": "#/$defs/pictureAnchor" },
             "studentAnchor": { "$ref": "#/$defs/pictureAnchor" },
             "imagePairId": { "$ref": "#/$defs/id" },
+            "svgText": { "$ref": "#/$defs/svgText" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
         }
@@ -215,6 +216,19 @@
         "offsetPt": { "type": "number" },
         "side": { "enum": ["left", "right", "center"] },
         "insetPt": { "$ref": "#/$defs/nonNegative" }
+      }
+    },
+    "svgText": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object", "additionalProperties": false, "required": ["latex"],
+            "properties": { "latex": { "type": "string" } }
+          }
+        ]
       }
     },
     "imageRedraw": {
@@ -254,6 +268,7 @@
             "insetPt": { "$ref": "#/$defs/nonNegative" },
             "offsetYPt": { "$ref": "#/$defs/nonNegative" },
             "imagePairId": { "$ref": "#/$defs/id" },
+            "svgText": { "$ref": "#/$defs/svgText" },
             "redraw": { "$ref": "#/$defs/imageRedraw" }
           }
         }

@@ -1,3 +1,4 @@
+import { imageSvgWithText } from "../../../shared/document/svgLabels";
 import "mathlive/static.css";
 import type { JSONContent } from "@tiptap/core";
 import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
@@ -190,6 +191,13 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     if (!asset && !redraw) return <span key={key} className="question-bank-figure-missing">{pendingAssets?.includes(id) ? "正在读取图片…" : "图片缺失"}</span>;
     const urlKey = asset ? `${asset.mediaType}/${asset.sha256}` : "";
     let url = redraw ? chalkLeeGraphicPicture(redraw) : urls.get(urlKey);
+    if (!redraw && asset?.mediaType === "image/svg+xml" && node.attrs?.svgText) {
+      const source = new TextDecoder().decode(asset.data);
+      try {
+        const svg = imageSvgWithText(source, node.attrs.svgText);
+        if (svg !== source) url = chalkLeeGraphicPicture(svg);
+      } catch { /* Show the original when the text cannot be applied. */ }
+    }
     if (!url) {
       url = assetDataUrl(asset!);
       urls.set(urlKey, url);

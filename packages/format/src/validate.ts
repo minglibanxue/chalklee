@@ -22,7 +22,7 @@ export type ChalkLeeValidationIssue = {
 export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?: ChalkLeeManifest): ChalkLeeValidationIssue[] {
   const issues: ChalkLeeValidationIssue[] = [];
   const ids = new Map<string, string>();
-  const assetIds = new Set(manifest?.assets.map((asset) => asset.id) ?? []);
+  const assetIds = new Map(manifest?.assets.map(asset => [asset.id, asset.mediaType]));
   const sourceIds = new Set(document.provenance?.sources.map((source) => source.id) ?? []);
   const blankIds = new Set<string>();
   const blankLinks: Array<{ blankId: string; path: string }> = [];
@@ -51,6 +51,9 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
 
   function checkImage(attrs: ChalkLeeImageAttrs, path: string) {
     checkAsset(attrs.assetId, `${path}.assetId`);
+    if (attrs.svgText && assetIds.has(attrs.assetId) && assetIds.get(attrs.assetId) !== "image/svg+xml") {
+      issues.push({ code: "image-text", path: `${path}.svgText`, message: "图中文字需要对应的 SVG 原图。" });
+    }
     if (attrs.redraw) for (const message of chalkLeeRedrawIssues(attrs.redraw)) issues.push({ code: "redraw", path: `${path}.redraw`, message });
   }
 

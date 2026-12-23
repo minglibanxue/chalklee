@@ -52,6 +52,36 @@ describe("the format's own vocabulary", () => {
   });
 });
 
+describe("image text in archived papers", () => {
+  const svg = '<svg viewBox="0 0 20 10"><text>甲</text><text>乙</text></svg>';
+  const asset = { id: "a", data: new TextEncoder().encode(svg), path: "assets/a.svg", mediaType: "image/svg+xml" };
+  const picture = (id: string, svgText: string[]) => ({ type: "imageInline", attrs: { id, assetId: "a", svgText } });
+  const inQuestion = (first: string[]) => paper([{ type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [
+    { type: "questionStem", attrs: { id: "stem" }, content: [{ ...paragraph("p"), content: [picture("i", first), picture("j", ["甲", "乙"])] }] }
+  ] }]);
+
+  it("requires support even inside a question and keeps edits independent when the original is shared", async () => {
+    const doc = inQuestion(["丙", ""]);
+    const { document, manifest, assets } = await readChalkLeeArchive(await createChalkLeeArchive(doc, [asset]));
+    expect(manifest.requires).toEqual(["image-text"]);
+    expect(document.content).toMatchObject(doc.content);
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
+    expect(validateChalkLeeSemantics(document, manifest)).toEqual([]);
+    expect(new TextDecoder().decode(assets.a)).toBe(svg);
+    expect(validateChalkLeeSemantics(document, { ...manifest, assets: manifest.assets.map(entry => ({ ...entry, mediaType: "image/png" })) }))
+      .toContainEqual(expect.objectContaining({ code: "image-text" }));
+  });
+
+  it("refuses to save edits with a missing, replaced or incompatible original", async () => {
+    await expect(createChalkLeeArchive(inQuestion(["丙", ""]))).rejects.toThrow("原图");
+    await expect(createChalkLeeArchive(inQuestion(["少了一项"]), [asset])).rejects.toThrow("不匹配");
+    const doc = paper([{ type: "image", attrs: { id: "i", assetId: "a", svgText: ["多", "了", "一项"] } }]);
+    await expect(createChalkLeeArchive(doc, [asset])).rejects.toThrow("不匹配");
+    const wrongKind = paper([{ type: "image", attrs: { id: "i", assetId: "a", svgText: ["乙", { latex: "x" }] } }]);
+    await expect(createChalkLeeArchive(wrongKind, [asset])).rejects.toThrow("不匹配");
+  });
+});
+
 describe("files from later versions", () => {
   it("keeps attributes it does not know through a read and a save", async () => {
     const bytes = await rewritten(await createChalkLeeArchive(paper([paragraph("p1")])), {

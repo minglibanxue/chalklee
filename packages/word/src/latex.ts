@@ -12,7 +12,7 @@ const symbols: Record<string, string> = {
   "∧": "wedge", "∨": "vee", "¬": "neg", "∀": "forall", "∃": "exists", "∄": "nexists", "∴": "therefore", "∵": "because",
   "→": "to", "←": "leftarrow", "↔": "leftrightarrow", "⇒": "Rightarrow", "⇐": "Leftarrow", "⇔": "Leftrightarrow", "↦": "mapsto",
   "↑": "uparrow", "↓": "downarrow", "↗": "nearrow", "↘": "searrow", "∥": "parallel", "∣": "mid", "⊥": "perp",
-  "∠": "angle", "△": "triangle", "∽": "backsim", "≌": "cong", "°": "degree", "′": "prime", "″": "dprime",
+  "∠": "angle", "△": "triangle", "∽": "backsim", "≌": "cong", "°": "degree", "′": "prime", "″": "prime\\prime", "‴": "prime\\prime\\prime",
   "∑": "sum", "∏": "prod", "∐": "coprod", "∫": "int", "∬": "iint", "∭": "iiint", "∮": "oint", "⋃": "bigcup", "⋂": "bigcap",
   "ℝ": "mathbb{R}", "ℤ": "mathbb{Z}", "ℕ": "mathbb{N}", "ℚ": "mathbb{Q}", "ℂ": "mathbb{C}", "ℓ": "ell",
   "…": "ldots", "⋯": "cdots", "⋮": "vdots", "⋱": "ddots", "⊕": "oplus", "⊗": "otimes", "⊙": "odot",

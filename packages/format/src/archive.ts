@@ -4,6 +4,7 @@ import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeBoxedQuestionsByClass, chalkLeeClassBadgesAsNumbers, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance, restoreQuestionsInSolutions } from "./legacy";
 import { normalizeChalkLeeDocument } from "./normalize";
 import { chalkLeeNumberStart } from "./questionNumbering";
+import { chalkLeeSvgText, isChalkLeeSvgText, sameSvgLabelKinds } from "./svgText";
 import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
   CHALKLEE_FORMAT_VERSION,
@@ -11,6 +12,7 @@ import {
   CHALKLEE_SCHEMA_VERSION,
   type ChalkLeeArchive,
   type ChalkLeeArchiveAssetInput,
+  type ChalkLeeSvgLabel,
   type ChalkLeeDocument,
   type ChalkLeeManifest
 } from "./types";
@@ -27,20 +29,37 @@ export const CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS = "answer-space-after-options";
 /** Question numbers that begin again, as in a section numbered from 1: readers without it would print others. */
 export const CHALKLEE_QUESTION_NUMBER_START = "question-number-start";
 
+/** A reader must apply the text of each placement instead of showing the SVG's original labels. */
+export const CHALKLEE_IMAGE_TEXT = "image-text";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
-const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START]);
+const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
 export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string[] {
+  return collectCapabilities(document);
+}
+
+function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, ChalkLeeSvgLabel[]>): string[] {
   const used = new Set<string>();
   type Part = { type?: unknown; attrs?: unknown; content?: unknown } | null | undefined;
   const visit = (node: Part) => {
+    if (node?.type === "image" || node?.type === "imageInline") {
+      const { svgText, assetId } = node.attrs as { svgText?: unknown; assetId: string } ?? {};
+      if (svgText != null) {
+        used.add(CHALKLEE_IMAGE_TEXT);
+        if (drawings) {
+          const other = drawings.get(assetId);
+          if (!isChalkLeeSvgText(svgText) || other && !sameSvgLabelKinds(other, svgText)) throw new Error("图中文字与原图不匹配，请核对图片。");
+          drawings.set(assetId, svgText);
+        }
+      }
+    }
     if ((node?.type === "question" || node?.type === "questionGroup") && chalkLeeNumberStart((node.attrs as { number?: unknown } | undefined)?.number) !== null) used.add(CHALKLEE_QUESTION_NUMBER_START);
     if (!Array.isArray(node?.content)) return;
     const parts = node.content as Part[];
     if (node.type === "question" && parts.some(part => part?.type === "answerLines")) used.add(CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS);
-    // Neither is found below a question's own parts.
-    else if (node.type !== "question") for (const child of parts) visit(child);
+    for (const child of parts) visit(child);
   };
   visit(document.content);
   return [...used].sort();
@@ -192,6 +211,8 @@ async function packChalkLeeArchive(
 
   const sortedAssets = [...assets].sort((left, right) => left.path.localeCompare(right.path));
   assertArchiveAssetInputs(sortedAssets);
+  const drawings = new Map<string, ChalkLeeSvgLabel[]>();
+  const requires = collectCapabilities(document, drawings);
   const pause = options?.yieldToInput;
   if (pause) await pause();
 
@@ -203,13 +224,16 @@ async function packChalkLeeArchive(
     while (end < sortedAssets.length && (!pause || (end - start < 128 && bytes < 4 * 1024 * 1024))) {
       bytes += sortedAssets[end++].data.byteLength;
     }
-    const batch = await Promise.all(sortedAssets.slice(start, end).map(async asset => ({
-      id: asset.id,
-      path: asset.path,
-      mediaType: asset.mediaType,
-      byteLength: asset.data.byteLength,
-      sha256: await sha256Hex(asset.data)
-    })));
+    const batch = await Promise.all(sortedAssets.slice(start, end).map(async asset => {
+      const labels = drawings.get(asset.id);
+      if (labels) {
+        if (asset.mediaType !== "image/svg+xml" || !sameSvgLabelKinds(chalkLeeSvgText(new TextDecoder().decode(asset.data)), labels)) {
+          throw new Error("图中文字与原图不匹配，请核对图片。");
+        }
+        drawings.delete(asset.id);
+      }
+      return { id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: await sha256Hex(asset.data) };
+    }));
     for (const entry of batch) descriptors.push(entry);
     start = end;
     if (pause) await pause();
@@ -224,7 +248,7 @@ async function packChalkLeeArchive(
     updatedAt: document.metadata.updatedAt,
     assets: descriptors
   };
-  const requires = chalkLeeRequiredCapabilities(document);
+  if (drawings.size) throw new Error("图中文字缺少对应的原图，请核对图片。");
   if (requires.length) manifest.requires = requires;
 
   const archiveDate = validArchiveDate(document.metadata.updatedAt);
