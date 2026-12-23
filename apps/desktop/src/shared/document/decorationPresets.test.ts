@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetMirrored, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeWithDecorationPreset } from "./decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, CHALKLEE_NOTE_MARGIN_PT, chalkLeeDecorationPresetMirrored, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeePageWithDecorationPreset } from "./decorationPresets";
 import { chalkLeeWithPageDecoration } from "./pagePictures";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookPalette } from "./palettes";
 import { chalkLeePaperMarksRedrawn } from "./paperMarks";
@@ -8,6 +8,7 @@ import { createEmptyChalkLeeDocument } from "./newDocument";
 
 const page = CHALKLEE_STANDARD_APPEARANCE.page;
 const [sky, navy] = [CHALKLEE_PALETTES[0], CHALKLEE_PALETTES[1]];
+const chalkLeeWithDecorationPreset = (...args: Parameters<typeof chalkLeePageWithDecorationPreset>) => chalkLeePageWithDecorationPreset(...args).decorations;
 
 describe("built-in decorations", () => {
   it("adds each over the whole page in the palette's colours, and takes it off again", () => {
@@ -23,6 +24,29 @@ describe("built-in decorations", () => {
     expect(both.map(chalkLeeDecorationPresetOf)).toEqual(["corners", "waves"]);
     const full = Array.from({ length: CHALKLEE_PAGE_DECORATION_LIMIT }, (): ChalkLeePageDecoration => ({ place: "left", svg: "<svg/>" }));
     expect(chalkLeeWithDecorationPreset(full, page, "waves", sky)).toEqual(full);
+  });
+
+  it("fills the outer margin with notes, widening it while the body keeps its columns, and gives it back", () => {
+    const { width } = chalkLeePageSize(page);
+    const added = chalkLeePageWithDecorationPreset([], page, "note-lines", sky);
+    expect(added.page.marginsPt).toEqual({ ...page.marginsPt, right: CHALKLEE_NOTE_MARGIN_PT });
+    const xs = [...added.decorations[0].svg.matchAll(/[MH]([\d.]+)/g)].map(match => Number(match[1]));
+    expect(Math.min(...xs)).toBeGreaterThan(width - CHALKLEE_NOTE_MARGIN_PT);
+    expect(Math.max(...xs)).toBeLessThan(width);
+    // Squares take the lines' place, and through a new paper still give back the margin the lines widened.
+    const squares = chalkLeePageWithDecorationPreset(chalkLeePaperMarksRedrawn(added.decorations, added.page), added.page, "note-squares", sky);
+    expect(squares.page).toBe(added.page);
+    expect(squares.decorations.map(chalkLeeDecorationPresetOf)).toEqual(["note-squares"]);
+    expect(chalkLeePageWithDecorationPreset(squares.decorations, squares.page, "note-squares", sky)).toEqual({ page, decorations: [] });
+    // A margin changed since, or wide enough already, stays as it is.
+    const changed = { ...added.page, marginsPt: { ...added.page.marginsPt, right: 90 } };
+    expect(chalkLeePageWithDecorationPreset(chalkLeePaperMarksRedrawn(added.decorations, changed), changed, "note-lines", sky).page).toBe(changed);
+    const wide = { ...page, marginsPt: { ...page.marginsPt, right: 150 } }, own = chalkLeePageWithDecorationPreset([], wide, "note-lines", sky);
+    expect(own.page).toBe(wide);
+    expect(chalkLeePageWithDecorationPreset(own.decorations, wide, "note-lines", sky).page).toBe(wide);
+    // Where the body would lose a column it is drawn in the margin there is.
+    const five = { ...page, columnCount: 5 };
+    expect(chalkLeePageWithDecorationPreset([], five, "note-squares", sky).page).toBe(five);
   });
 
   it("faces the other way on a book's even pages, what was drawn by hand staying as written", () => {

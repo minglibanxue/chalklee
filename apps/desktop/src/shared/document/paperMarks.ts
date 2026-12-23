@@ -1,6 +1,7 @@
 import { chalkLeeColumnLayout } from "./columnLayout";
 import { chalkLeePagePicturesRedrawn } from "./pagePictures";
-import { chalkLeeDecorationPresetsRedrawn } from "./decorationPresets";
+import { chalkLeeDecorationPresetsRedrawn, chalkLeePageWithDecorationPreset } from "./decorationPresets";
+import type { ChalkLeePalette } from "./palettes";
 import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
 
 /**
@@ -241,6 +242,15 @@ export function chalkLeePaperMarksRedrawn(decorations: readonly ChalkLeePageDeco
   const { seal } = chalkLeePaperMarks(decorations);
   const next = chalkLeeDecorationPresetsRedrawn(chalkLeePagePicturesRedrawn(chalkLeeWithPaperMarks(decorations, page, seal ? { seal } : {}), page), page);
   return chalkLeeWatermarkOf(next) ? chalkLeeWithWatermark(next, page, {}) : next;
+}
+
+/**
+ * The page and its drawings with a built-in decoration added or taken off, as 装饰 does it; where a note column moved
+ * the outer margin, everything else on the page is drawn again for it.
+ */
+export function chalkLeePaperWithDecorationPreset(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">) {
+  const next = chalkLeePageWithDecorationPreset(decorations, page, id, palette);
+  return next.page === page ? next : { page: next.page, decorations: chalkLeePaperMarksRedrawn(next.decorations, next.page) };
 }
 
 /** What is drawn on the page besides the marks: the look's own. */

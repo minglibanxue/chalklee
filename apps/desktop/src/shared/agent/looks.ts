@@ -7,7 +7,7 @@ import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleShows, chalkLeeB
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../document/boxPresets";
 import { chalkLeeBlockTextWith } from "../document/blockText";
 import { chalkLeeClassStyleName, chalkLeeWithFramedClassLook } from "../document/classLooks";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeWithDecorationPreset } from "../document/decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings } from "../document/decorationPresets";
 import { chalkLeeMostHeadingsTyped } from "../document/headingNumberParts";
 import {
   CHALKLEE_HEADING_PRESETS, chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelPresets
@@ -16,6 +16,7 @@ import { chalkLeeHandNumberLength, type ChalkLeeLayout } from "../document/layou
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering } from "../document/numbering";
 import { chalkLeeOwnLookLikeClass } from "../document/ownLooks";
 import { chalkLeePagePictureOf, chalkLeeWithPageDecoration } from "../document/pagePictures";
+import { chalkLeePaperWithDecorationPreset } from "../document/paperMarks";
 import { chalkLeeColourVariables, chalkLeeLookPalette } from "../document/palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
 import { chalkLeeHeadingLevelName } from "../document/specialParagraphs";
@@ -115,24 +116,30 @@ export function agentDecorationsOn(document: Pick<ChalkLeeDocument, "appearance"
   });
 }
 export function setAgentDecorations(next: ChalkLeeDocument, wanted: Record<string, AgentDecorationPatch>) {
-  const { page } = next.appearance;
-  let decorations = next.appearance.pageDecorations ?? [];
+  let { page } = next.appearance, decorations = next.appearance.pageDecorations ?? [];
+  // A built-in one goes on and off as 装饰 does it, a note column with the outer margin it needs.
+  const toggle = (id: string) => ({ page, decorations } = chalkLeePaperWithDecorationPreset(decorations, page, id, chalkLeeLookPalette(next.appearance.design?.css)));
   // Pictures keep the numbers they were read by while some are taken off.
   const pictures = new Map(agentDecorationsOn(next).filter(item => PICTURE.test(item.name)).map(item => [item.name, decorations[item.index]]));
   for (const [raw, change] of Object.entries(wanted)) {
     const number = PICTURE.exec(raw.trim())?.[1], drawn = () => number ? decorations.indexOf(pictures.get(`图片${number}`)!) : decorations.findIndex(item => chalkLeeDecorationPresetOf(item) === preset!.id);
     const preset = number ? null : named(CHALKLEE_DECORATION_PRESETS, raw, "装饰");
     if (number && drawn() < 0) throw new Error(`页面上没有“${raw}”：图片由老师在排版的“装饰”里添加，已有的见 document_style_read 的 decorations。`);
-    if (change === false || change === null) { if (drawn() >= 0) decorations = chalkLeeWithPageDecoration(decorations, page, drawn(), null); continue; }
+    if (change === false || change === null) {
+      if (drawn() >= 0) { if (preset) toggle(preset.id); else decorations = chalkLeeWithPageDecoration(decorations, page, drawn(), null); }
+      continue;
+    }
     if (drawn() < 0) {
-      if (decorations.length >= CHALKLEE_PAGE_DECORATION_LIMIT) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和图片也算在内：请先去掉一个。`);
-      decorations = chalkLeeWithDecorationPreset(decorations, page, preset!.id, chalkLeeLookPalette(next.appearance.design?.css));
+      const count = decorations.length;
+      toggle(preset!.id);
+      if (drawn() < 0 && decorations.length === count) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和图片也算在内：请先去掉一个。`);
     }
     if (typeof change !== "object") continue;
     const at = drawn();
     decorations = chalkLeeWithPageDecoration(decorations, page, at, preset ? { opacity: change.opacity, pages: change.pages } : change);
     if (number) pictures.set(`图片${number}`, decorations[at]);
   }
+  next.appearance.page = page;
   if (decorations.length) next.appearance.pageDecorations = decorations;
   else delete next.appearance.pageDecorations;
 }

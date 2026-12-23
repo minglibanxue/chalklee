@@ -5,11 +5,10 @@ import {
   chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
-  chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
+  chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeePaperWithDecorationPreset, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
-import { chalkLeeWithDecorationPreset } from "../../../shared/document/decorationPresets";
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
@@ -204,21 +203,30 @@ export function chalkLeePageDecorationTransaction(state: EditorState, index: num
   return page ? withPageDecorations(state, decorations => chalkLeeWithPageDecoration(decorations, page, index, change)) : null;
 }
 
-/** The page's drawings with a built-in decoration added in the document's colours, or taken off; for a preview. */
-export function chalkLeeDecorationPresetDecorations(state: EditorState, id: string): ChalkLeePageDecoration[] | null {
+/** The page and its drawings with a built-in decoration added in the document's colours, or taken off. */
+function decorationPresetToggled(state: EditorState, id: string) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (!layout || !page) return null;
-  return chalkLeeWithDecorationPreset(layout.pageDecorations, page, id, chalkLeeLookPalette((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css));
+  return chalkLeePaperWithDecorationPreset(layout.pageDecorations, page, id, chalkLeeLookPalette((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css));
 }
 
-/** One undoable step that adds a built-in decoration, or takes it off where it is drawn. */
+/** For a preview, drawn on the page as it is: a note column in the margin it has before it makes room there. */
+export function chalkLeeDecorationPresetDecorations(state: EditorState, id: string): ChalkLeePageDecoration[] | null {
+  const next = decorationPresetToggled(state, id), page = state.doc.attrs.runtimePage as ChalkLeePageAppearance;
+  return next ? next.page === page ? next.decorations : chalkLeePaperMarksRedrawn(next.decorations, page) : null;
+}
+
+/** One undoable step that adds a built-in decoration, or takes it off where it is drawn, with the margin a note column needs. */
 export function chalkLeeDecorationPresetTransaction(state: EditorState, id: string) {
-  const decorations = chalkLeeDecorationPresetDecorations(state, id);
-  return decorations ? withPageDecorations(state, () => decorations) : null;
+  const next = decorationPresetToggled(state, id);
+  if (!next) return null;
+  const transaction = state.tr;
+  if (next.page !== state.doc.attrs.runtimePage) transaction.setDocAttribute("runtimePage", next.page);
+  return withPageDecorations(state, () => next.decorations, transaction);
 }
 
-function withPageDecorations(state: EditorState, change: (decorations: readonly ChalkLeePageDecoration[] | undefined) => ChalkLeePageDecoration[]) {
+function withPageDecorations(state: EditorState, change: (decorations: readonly ChalkLeePageDecoration[] | undefined) => ChalkLeePageDecoration[], transaction = state.tr) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout) return null;
   const decorations = change(layout.pageDecorations);
@@ -226,7 +234,7 @@ function withPageDecorations(state: EditorState, change: (decorations: readonly 
   const next = { ...layout };
   if (decorations.length) next.pageDecorations = decorations;
   else delete next.pageDecorations;
-  return state.tr.setDocAttribute("runtimeLayout", next);
+  return transaction.setDocAttribute("runtimeLayout", next);
 }
 
 /** One undoable step that gives a header or footer a new look; its words stay as they are. */

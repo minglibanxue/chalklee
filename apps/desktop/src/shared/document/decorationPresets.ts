@@ -1,14 +1,15 @@
-import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
+import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeSpacing } from "@chalklee/format";
+import { CHALKLEE_MIN_COLUMN_WIDTH_PT, chalkLeeColumnLayout } from "./columnLayout";
 import type { ChalkLeeColorRole, ChalkLeePalette } from "./palettes";
 
 /**
  * 内置装饰: patterns ChalkLee draws along the page's edges and in its corners, in the document's two colours. Each is a
  * drawing over the whole sheet, under the text, header and footer; several go together. Like the teacher's pictures
  * they belong to the look, and a palette changes their colours with the rest. Those in the corners keep to the margins,
- * clear of a header's words.
+ * clear of a header's words; the note columns fill the outer margin.
  */
 type Colours = { p: ChalkLeeColorRole; s: ChalkLeeColorRole };
-type Draw = (width: number, height: number, colours: Colours) => string;
+type Draw = (width: number, height: number, colours: Colours, margins: ChalkLeeSpacing) => string;
 
 const r = (value: number) => Math.round(value * 10) / 10;
 
@@ -142,6 +143,38 @@ const stripes: Draw = (W, H, { p, s }) => {
 };
 
 /*
+ * The note columns fill the outer margin, the right one, which a book's even pages have on their left: room for a
+ * student's notes beside what they read. Each keeps to the body's height, clear of the words beside it and of the
+ * paper's edge.
+ */
+const noteArea = (W: number, H: number, m: ChalkLeeSpacing) => {
+  const width = m.right * .74, height = H - m.top - m.bottom;
+  return width >= 12 && height > 0 ? { x: W - m.right * .88, y: m.top, width, height } : null;
+};
+
+/** Ruled lines, a stronger one at the top beginning in the second colour. */
+const noteLines: Draw = (W, H, { p, s }, m) => {
+  const area = noteArea(W, H, m);
+  if (!area) return "";
+  const step = 20, left = r(area.x), right = r(area.x + area.width);
+  const lines = Array.from({ length: Math.floor(area.height / step) }, (_, index) => `M${left} ${r(area.y + (index + 1) * step)}H${right}`).join("");
+  return `<path d="M${left} ${r(area.y)}H${right}" stroke="${p.strong}" stroke-width="1.2"/><rect x="${left}" y="${r(area.y - 1.5)}" width="${r(Math.min(18, area.width / 3))}" height="3" fill="${s.strong}"/>`
+    + `<path d="${lines}" stroke="${p.line}" stroke-width=".5"/>`;
+};
+
+/** Squares of 5 mm on a faint ground under a stronger line, for working a sum or drawing a figure. */
+const noteSquares: Draw = (W, H, { p }, m) => {
+  const area = noteArea(W, H, m), cell = 72 / 25.4 * 5;
+  const across = area ? Math.floor(area.width / cell) : 0, down = area ? Math.floor(area.height / cell) : 0;
+  if (!area || !across || !down) return "";
+  const left = area.x + (area.width - across * cell) / 2, top = area.y, right = left + across * cell, bottom = top + down * cell;
+  const lines = [...Array.from({ length: across - 1 }, (_, index) => `M${r(left + (index + 1) * cell)} ${r(top)}V${r(bottom)}`),
+    ...Array.from({ length: down - 1 }, (_, index) => `M${r(left)} ${r(top + (index + 1) * cell)}H${r(right)}`)].join("");
+  return `<rect x="${r(left)}" y="${r(top)}" width="${r(right - left)}" height="${r(bottom - top)}" fill="${p.faint}" stroke="${p.line}" stroke-width=".8"/>`
+    + `<path d="${lines}" stroke="${p.line}" stroke-width=".4"/><path d="M${r(left)} ${r(top)}H${r(right)}" stroke="${p.strong}" stroke-width="1.2"/>`;
+};
+
+/*
  * The ones below lie in the body, under the words: drawn in the palette's tints, so the words over them stay easy to
  * read, and a 深浅 lighter still where the teacher wants it.
  */
@@ -189,6 +222,8 @@ export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; d
   { id: "band", name: "色带", draw: band },
   { id: "bookmark", name: "书签", draw: bookmark },
   { id: "ruler", name: "直尺", draw: ruler },
+  { id: "note-lines", name: "笔记栏", draw: noteLines },
+  { id: "note-squares", name: "方格栏", draw: noteSquares },
   { id: "waves", name: "波浪", draw: waves },
   { id: "flows", name: "流线", draw: flows },
   { id: "stripes", name: "斜纹", draw: stripes },
@@ -225,15 +260,19 @@ export function chalkLeeDecorationPresetMirrored(decoration: ChalkLeePageDecorat
   return { ...decoration, svg: `${decoration.svg.slice(0, at)}<g transform="matrix(-1 0 0 1 ${width} 0)">${decoration.svg.slice(at, end)}</g></svg>` };
 }
 
-/** A built-in decoration drawn on the page in a palette's colours and at a depth, which it keeps to be drawn again so. */
-export function chalkLeeDecorationPresetDrawn(page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, opacity = 1): ChalkLeePageDecoration | null {
+/**
+ * A built-in decoration drawn on the page in a palette's colours and at a depth, which it keeps to be drawn again so;
+ * a note column also keeps the outer margin it widened, to give it back.
+ */
+export function chalkLeeDecorationPresetDrawn(page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">, opacity = 1, margin?: number): ChalkLeePageDecoration | null {
   const preset = CHALKLEE_DECORATION_PRESETS.find(item => item.id === id);
   if (!preset) return null;
   const { width, height } = chalkLeePageDecorationArea(page, "page");
   const colours = [...STRENGTHS.map(strength => palette.primary[strength]), ...STRENGTHS.map(strength => palette.secondary[strength])].join(",");
   const depth = Math.round(Math.min(1, Math.max(.1, opacity)) * 100) / 100;
-  const drawn = preset.draw(width, height, { p: palette.primary, s: palette.secondary });
-  return { place: "page", svg: `<svg id="${PRESET}" data-preset="${id}" data-colors="${colours}"${depth < 1 ? ` data-opacity="${depth}"` : ""} viewBox="0 0 ${r(width)} ${r(height)}">${depth < 1 ? `<g opacity="${depth}">${drawn}</g>` : drawn}</svg>` };
+  const drawn = preset.draw(width, height, { p: palette.primary, s: palette.secondary }, page.marginsPt);
+  const kept = margin === undefined ? "" : ` data-margin="${Math.round(margin * 1000) / 1000}"`;
+  return { place: "page", svg: `<svg id="${PRESET}" data-preset="${id}" data-colors="${colours}"${depth < 1 ? ` data-opacity="${depth}"` : ""}${kept} viewBox="0 0 ${r(width)} ${r(height)}">${depth < 1 ? `<g opacity="${depth}">${drawn}</g>` : drawn}</svg>` };
 }
 
 /**
@@ -246,26 +285,57 @@ export function chalkLeeDecorationPresetSample(id: string, palette: Pick<ChalkLe
   const W = 200, H = r(W * ratio);
   const words = Array.from({ length: Math.floor((H * .66) / 11) }, (_, index) =>
     `<rect x="${r(W * .2)}" y="${r(H * .18 + index * 11)}" width="${r(W * (index % 4 === 3 ? .38 : .6))}" height="3.4" rx="1.7" fill="#e0e1e6"/>`).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect x=".5" y=".5" width="${W - 1}" height="${r(H - 1)}" fill="#ffffff" stroke="#e0e1e6"/>${words}<g opacity="${opacity}">${preset.draw(W, H, { p: palette.primary, s: palette.secondary })}</g></svg>`;
+  const margins = { top: r(H * .14), right: W * .2, bottom: r(H * .1), left: W * .2 };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><rect x=".5" y=".5" width="${W - 1}" height="${r(H - 1)}" fill="#ffffff" stroke="#e0e1e6"/>${words}<g opacity="${opacity}">${preset.draw(W, H, { p: palette.primary, s: palette.secondary }, margins)}</g></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/** The decorations with a built-in one taken off where it is drawn, or added where it is not and there is room. */
-export function chalkLeeWithDecorationPreset(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">): ChalkLeePageDecoration[] {
+const NOTE_COLUMNS: ReadonlySet<string> = new Set(["note-lines", "note-squares"]);
+/** An outer margin of 40 mm, about 30 of them to write in. */
+export const CHALKLEE_NOTE_MARGIN_PT = 113.4;
+const withOuterMargin = (page: ChalkLeePageAppearance, right: number): ChalkLeePageAppearance => ({ ...page, marginsPt: { ...page.marginsPt, right } });
+
+/**
+ * The decorations with a built-in one taken off where it is drawn, or added where it is not and there is room, and the
+ * page as that leaves it. A note column takes another's place; added, it widens a narrower outer margin to hold it
+ * while the body keeps its columns, and taken off gives that margin back unless it has since been changed. What else
+ * is drawn is still drawn for the page as it was.
+ */
+export function chalkLeePageWithDecorationPreset(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">): { page: ChalkLeePageAppearance; decorations: ChalkLeePageDecoration[] } {
   const next = [...decorations ?? []];
-  if (next.some(item => chalkLeeDecorationPresetOf(item) === id)) return next.filter(item => chalkLeeDecorationPresetOf(item) !== id);
-  const drawn = next.length < CHALKLEE_PAGE_DECORATION_LIMIT ? chalkLeeDecorationPresetDrawn(page, id, palette) : null;
-  return drawn ? [...next, drawn] : next;
+  const at = next.findIndex(item => chalkLeeDecorationPresetOf(item) === id);
+  if (at >= 0) {
+    const margin = presetDrawn(next[at])?.margin;
+    next.splice(at, 1);
+    return { page: margin !== undefined && page.marginsPt.right === CHALKLEE_NOTE_MARGIN_PT ? withOuterMargin(page, margin) : page, decorations: next };
+  }
+  const other = NOTE_COLUMNS.has(id) ? next.findIndex(item => NOTE_COLUMNS.has(chalkLeeDecorationPresetOf(item) ?? "")) : -1;
+  if (other >= 0) {
+    // In the other's place, at its depth and on its pages, keeping the margin it widened.
+    const was = presetDrawn(next[other])!, drawn = chalkLeeDecorationPresetDrawn(page, id, palette, was.opacity, was.margin)!;
+    next[other] = next[other].pages === "first" ? { ...drawn, pages: "first" } : drawn;
+    return { page, decorations: next };
+  }
+  if (next.length >= CHALKLEE_PAGE_DECORATION_LIMIT) return { page, decorations: next };
+  let room = page;
+  if (NOTE_COLUMNS.has(id) && page.marginsPt.right < CHALKLEE_NOTE_MARGIN_PT) {
+    const wider = withOuterMargin(page, CHALKLEE_NOTE_MARGIN_PT), columns = chalkLeeColumnLayout(wider);
+    if (columns.count === (page.columnCount ?? 1) && columns.widthPt >= CHALKLEE_MIN_COLUMN_WIDTH_PT) room = wider;
+  }
+  return { page: room, decorations: [...next, chalkLeeDecorationPresetDrawn(room, id, palette, 1, room === page ? undefined : page.marginsPt.right)!] };
 }
 
-/** A built-in decoration on the page, the colours it was last drawn in (a palette may since have changed them) and its depth. */
-function presetDrawn(decoration: ChalkLeePageDecoration): { id: string; palette: Pick<ChalkLeePalette, "primary" | "secondary">; opacity: number } | null {
+/**
+ * A built-in decoration on the page, the colours it was last drawn in (a palette may since have changed them), its
+ * depth, and for a note column the outer margin it widened.
+ */
+function presetDrawn(decoration: ChalkLeePageDecoration): { id: string; palette: Pick<ChalkLeePalette, "primary" | "secondary">; opacity: number; margin?: number } | null {
   const id = chalkLeeDecorationPresetOf(decoration), tag = tagOf(decoration) ?? "";
   const colours = /\sdata-colors="([^"]*)"/.exec(tag)?.[1].split(",");
   if (!id || colours?.length !== 8 || !colours.every(colour => /^#[0-9a-f]{6}$/i.test(colour))) return null;
   const role = (from: number): ChalkLeeColorRole => ({ strong: colours[from], line: colours[from + 1], soft: colours[from + 2], faint: colours[from + 3] });
-  const opacity = Number(/\sdata-opacity="([0-9.]+)"/.exec(tag)?.[1] ?? 1);
-  return { id, palette: { primary: role(0), secondary: role(4) }, opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(.1, opacity)) : 1 };
+  const opacity = Number(/\sdata-opacity="([0-9.]+)"/.exec(tag)?.[1] ?? 1), margin = Number(/\sdata-margin="([0-9.]+)"/.exec(tag)?.[1]);
+  return { id, palette: { primary: role(0), secondary: role(4) }, opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(.1, opacity)) : 1, ...Number.isFinite(margin) ? { margin } : {} };
 }
 
 /** How a built-in decoration on the page is set: its depth and the pages it shows on; none for anything else drawn there. */
@@ -278,7 +348,7 @@ export function chalkLeeDecorationPresetSettings(decoration: ChalkLeePageDecorat
 export function chalkLeeDecorationPresetChanged(page: ChalkLeePageAppearance, decoration: ChalkLeePageDecoration, change: { opacity?: number; pages?: "all" | "first" }): ChalkLeePageDecoration | null {
   const drawn = presetDrawn(decoration);
   if (!drawn) return null;
-  const next = chalkLeeDecorationPresetDrawn(page, drawn.id, drawn.palette, change.opacity ?? drawn.opacity)!;
+  const next = chalkLeeDecorationPresetDrawn(page, drawn.id, drawn.palette, change.opacity ?? drawn.opacity, drawn.margin)!;
   return (change.pages ?? (decoration.pages === "first" ? "first" : "all")) === "first" ? { ...next, pages: "first" } : next;
 }
 

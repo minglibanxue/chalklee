@@ -61,6 +61,9 @@ describe("built-in looks by name", () => {
     expect(redrawn.appearance.pageDecorations).toHaveLength(2);
     expect(agentDecorationsOn(patchAgentDesign(on, { decorations: { 角线: false } })).map(item => item.name)).toEqual(["点阵"]);
     expect(() => patchAgentDesign(base, { decorations: { 图片1: false } })).toThrow("图片1");
+    const notes = patchAgentDesign(base, { decorations: { 笔记栏: true } });
+    expect(notes.appearance.page.marginsPt.right).toBeGreaterThan(base.appearance.page.marginsPt.right);
+    expect(patchAgentDesign(notes, { decorations: { 笔记栏: false } }).appearance.page).toEqual(base.appearance.page);
   });
 });
 
