@@ -238,11 +238,15 @@ describe("external-agent conversion sessions", () => {
     expect(sent.next).toContain("plan.json");
     written.fragments[written.fragments.length - 1].blocks[0].stem.pop();
     await writeFile(planFile, JSON.stringify(written));
-    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ delivered: false, tagging: expect.anything() });
-    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile }, false, { tags: {} });
+    // The questions a plan makes have generated IDs: they are called something shorter, a row to each.
+    const asked: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile });
+    expect(asked).toMatchObject({ delivered: false, tagging: { questions: [{ id: "q1" }, { id: "q2" }] } });
+    expect(asked.next).toContain('questions:{"题目id":["题型","medium","标签名"]}');
+    const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile }, false, { questions: { q1: ["", "easy"], q2: ["", "medium"] } });
     const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
     const questions = blocks.filter(block => block.type === "question");
     expect(questions.map(question => question.attrs.number.label)).toEqual(["1", "2"]);
+    expect(questions.map(question => question.attrs.difficulty)).toEqual(["easy", "medium"]);
     // The words corrected read as corrected, the formula a formula.
     expect(JSON.stringify(questions[1])).toContain('"latex":"40^{\\\\circ}"');
     expect(importText(questions[1].content[0])).toContain("和 60°，第三个内角是多少度？");

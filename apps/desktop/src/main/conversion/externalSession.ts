@@ -1,6 +1,6 @@
 import { isQuestionContextTag } from "../../shared/questionBank/search";
 import { agentQuestionInventory } from "../../shared/agent/editing";
-import { conversionTaggingRequest, type ExternalConversionTags } from "./tagging";
+import { conversionTaggingRequest, taggingNames, type ExternalConversionTags } from "./tagging";
 import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
 import { createHash, randomUUID } from "node:crypto";
@@ -73,6 +73,8 @@ interface ExternalSession {
   relay?: boolean;
   /** The digest of source.txt, the rules' reading a plan.json delivered is written over: there is one only where one was given. */
   planSource?: string;
+  /** What the questions sent to be tagged were called, each with its node ID. */
+  tagNames?: Record<string, string>;
 }
 
 /** A question of the starting document converting by rules was not sure of: delivered as it was written, it is pointed out once. */
@@ -880,9 +882,11 @@ export class ExternalImportService {
       }
       const pageCount = await this.renderOwn(paper.bytes);
       if (!draft && !proofreading && !tags) {
-        const tagging = await conversionTaggingRequest(session.root, paper.document, path.relative(session.root, session.input.sourcePath), true);
+        const names = taggingNames(paper.document);
+        const tagging = await conversionTaggingRequest(session.root, paper.document, path.relative(session.root, session.input.sourcePath), names);
+        if (tagging) { session.tagNames = names; await this.store(session); }
         const left = keptPlaces.length + doubtPlaces.length;
-        if (tagging) return { delivered: false, tagging, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{types:{"题目id":"题型"},difficulty:{"题目id":"medium"},tags:{"题目id":["标签名"]}}。都不标传 tags:{tags:{}}。` };
+        if (tagging) return { delivered: false, tagging, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{questions:{"题目id":["题型","medium","标签名"]}}，每题一项，题目 id 照抄 tagging.questions 中的。都不标传 tags:{questions:{}}。` };
       }
       // The agent's own draft cannot bypass the vocabulary by embedding labels in the question nodes.
       // Existing editor changes are preserved separately by the proofread merge.
@@ -898,7 +902,7 @@ export class ExternalImportService {
       const notices = [...checks.notices, ...paper.notices, ...[...keptPlaces, ...doubtPlaces].map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}), ...(place.nodeId ? { nodeId: place.nodeId } : {}) }))];
       return this.deliver(session, agentName, { document: paper.document, assets: paper.assets, notices,
         conversion: { ...(followUp ? { followUp } : {}), agent: { rounds: 0, resumed: false, actions: [], previewPages: pageCount, ...(kept.length ? { kept } : {}) } } },
-        mine.revision, draft, tags && { ...tags, byId: true });
+        mine.revision, draft, tags && { ...tags, names: session.tagNames ?? {} });
     });
   }
   /**

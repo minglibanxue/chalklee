@@ -22,7 +22,7 @@ vi.mock("../../shared/questionBank/tagPresets/tagPresets", () => ({
     textbooks: [{ version: "人教版", volume: "八年级上册", tree: [["第十六章 整式的乘法", [["16.1 幂的运算", ["16.1.1 同底数幂的乘法", "16.1.2 幂的乘方与积的乘方"]]]]] }] })
 }));
 
-const { applyExternalConversionTags, conversionTaggingRequest, COURSE_PROMPT, knowledgeVocabulary, parseTaggingReply, placeConversionTags, placeKnowledgeTags, setConversionTagStore, startEarlyTagging, tagChooser, tagCleaner, tagConvertedQuestions } = await import("./tagging");
+const { applyExternalConversionTags, conversionTaggingRequest, taggingNames, COURSE_PROMPT, knowledgeVocabulary, parseTaggingReply, placeConversionTags, placeKnowledgeTags, setConversionTagStore, startEarlyTagging, tagChooser, tagCleaner, tagConvertedQuestions } = await import("./tagging");
 const { saveImportDocument } = await import("./documentImport");
 const { makeDocument } = await import("./replyBlocks");
 
@@ -548,7 +548,7 @@ describe("a paper that does not name its course", () => {
     expect(request).toMatchObject({ course: null, courses: ALL_COURSES.map(course => course.id) });
     expect(request!.instructions).toContain("course 为 null");
     // An agent following earlier instructions may still send group paths; they are not needed.
-    const result = await applyExternalConversionTags("/fixed", document, "第03讲.md", { course: "初中数学", tags: { question_1: ["一次函数", "不等式的解法"] }, groups: { 不等式的解法: ["初中数学", "知识点", "实数"] } });
+    const result = await applyExternalConversionTags("/fixed", document, "第03讲.md", { course: "初中数学", tags: { q1: ["一次函数", "不等式的解法"] }, groups: { 不等式的解法: ["初中数学", "知识点", "实数"] } });
     expect(document.metadata.subject).toBe("初中数学");
     expect((document.content.content as any[])[0].attrs.tags).toEqual(["一次函数"]);
     await placeConversionTags("/fixed", result!);
@@ -626,16 +626,35 @@ describe("external conversion tagging", () => {
     const state = memoryStore({ tags: [], groups: [] });
     const document = paper("初中数学练习", [question("q1", "求平方根")]);
     const request = await conversionTaggingRequest("/fixed", document, "paper.pdf");
-    expect(request).toMatchObject({ course: "初中数学", questions: [{ id: "question_1" }] });
-    const result = await applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: { question_1: ["数与式/实数/平方根"] } });
+    expect(request).toMatchObject({ course: "初中数学", questions: [{ id: "q1" }] });
+    const result = await applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: { q1: ["数与式/实数/平方根"] } });
     expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["平方根"] } });
     await placeConversionTags("/fixed", result!);
     expect(state.tree.groups.map(names)).toEqual([["初中数学", [["知识点", [["数与式", [["实数", ["平方根"]]]]]]]]]);
     expect(runImportAgent).not.toHaveBeenCalled();
-    await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: { missing: ["平方根"] } })).rejects.toThrow("已变化");
-    await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, difficulty: { missing: "easy" } })).rejects.toThrow("已变化");
-    await applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, types: { question_1: "判断题" }, difficulty: { question_1: "medium" } });
+    await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: { missing: ["平方根"] } })).rejects.toThrow("题目 missing 不在文档中");
+    await expect(applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, difficulty: { missing: "easy" } })).rejects.toThrow("题目 missing 不在文档中");
+    await applyExternalConversionTags("/fixed", document, "paper.pdf", { tags: {}, types: { q1: "判断题" }, difficulty: { q1: "medium" } });
     expect(document.content.content[0]).toMatchObject({ attrs: { typeName: "判断题", difficulty: "medium" } });
+  });
+
+  it("names questions briefly, takes a row to each, and knows them by those names after the document is changed", async () => {
+    memoryStore({ tags: [], groups: [] });
+    // One node of the document is called q1 already.
+    const [first, second, own] = [question("0f8b6c1e-7d2a-4f19-9f53-2f6f3a1f0c11", "求平方根"), question("6a1d94e0-51c7-4a0e-8d53-0b1f2f7d9e22", "求立方根"), question("q1", "解方程")];
+    const names = taggingNames(paper("初中数学练习", [first, second, own]));
+    expect(names).toEqual({ q2: first.attrs.id, q3: second.attrs.id, q1: "q1" });
+    const request = await conversionTaggingRequest("/fixed", paper("初中数学练习", [first, second, own]), "paper.pdf", names);
+    expect(request!.questions.map(item => item.id)).toEqual(["q2", "q3", "q1"]);
+    expect(request!.instructions).toContain('{"题目id":["题型","medium"');
+    // The first question is gone and one put before the rest: the names still mean the questions they were given for.
+    const changed = paper("初中数学练习", [question("新加的一道题目编号", "计算"), second, own]);
+    const rows = { q3: ["", "easy", "立方根"], q1: ["解答题", "medium"] };
+    await applyExternalConversionTags("/fixed", changed, "paper.pdf", { questions: rows, names });
+    expect((changed.content.content as any[]).map(node => [node.attrs.difficulty, node.attrs.tags])).toEqual([[undefined, undefined], ["easy", ["立方根"]], ["medium", undefined]]);
+    await expect(applyExternalConversionTags("/fixed", changed, "paper.pdf", { questions: { q2: ["", "easy"] }, names })).rejects.toThrow("题目 q2 不在文档中");
+    // A row without its difficulty is asked for again rather than losing its first tag.
+    await expect(applyExternalConversionTags("/fixed", changed, "paper.pdf", { questions: { q3: ["解答题", "立方根"] }, names })).rejects.toThrow("“立方根”不是难度");
   });
 });
 
@@ -673,7 +692,7 @@ describe("workspace limits on automatic tagging", () => {
     memoryStore({ groups: [], tags: [] }, [], noSupplement);
     const document = paper("初中数学练习", [question("q1", "求值", ["原标签"])]);
     expect(await conversionTaggingRequest("/w", document, "八年级数学.pdf")).not.toHaveProperty("knowledgePoints");
-    await applyExternalConversionTags("/w", document, "八年级数学.pdf", { tags: { question_1: ["平方根"] }, difficulty: { question_1: "easy" } });
+    await applyExternalConversionTags("/w", document, "八年级数学.pdf", { tags: { q1: ["平方根"] }, difficulty: { q1: "easy" } });
     expect(document.content.content[0].attrs).toMatchObject({ tags: ["原标签"], difficulty: "easy" });
   });
 
@@ -682,7 +701,7 @@ describe("workspace limits on automatic tagging", () => {
       { preferences: { onlyExisting: false, presets: ["k"], supplementKnowledge: false } });
     const document = paper("七年级数学", [question("q1", "求值")]);
     expect(await conversionTaggingRequest("/w", document, "数学.pdf")).not.toHaveProperty("knowledgePoints");
-    await applyExternalConversionTags("/w", document, "数学.pdf", { tags: { question_1: ["一次函数", "平方根"] } });
+    await applyExternalConversionTags("/w", document, "数学.pdf", { tags: { q1: ["一次函数", "平方根"] } });
     expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["一次函数"] } });
     await placeConversionTags("/w", { course: "初中数学", knowledgeTags: ["平方根"] });
     expect(JSON.stringify(state.tree)).not.toContain("平方根");
@@ -692,7 +711,7 @@ describe("workspace limits on automatic tagging", () => {
     memoryStore({ groups: [{ id: "b", name: "复习", children: ["平方根"] }], tags: ["立方根"] }, ["立方根", "平方根"],
       { preferences: { onlyExisting: false, presets: [], supplementKnowledge: true, choices: { 初中数学: { b: false, $loose: false } } } });
     const document = paper("七年级数学", [question("q1", "求值")]);
-    const result = await applyExternalConversionTags("/w", document, "七年级数学.pdf", { tags: { question_1: ["平方根", "立方根", "一次函数"] } });
+    const result = await applyExternalConversionTags("/w", document, "七年级数学.pdf", { tags: { q1: ["平方根", "立方根", "一次函数"] } });
     expect(result?.knowledgeTags).toEqual(["一次函数"]);
     expect(document.content.content[0]).toMatchObject({ attrs: { tags: ["一次函数"] } });
   });

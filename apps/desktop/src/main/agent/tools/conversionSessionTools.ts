@@ -43,7 +43,7 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "conversion_deliver", label: "预览或交付转换结果", surfaces: MCP, kind: "write",
-    description: "预览或交付自己做好的整份文档：document 传文件夹（含 document.json 和 assets/，如 conversion_open 返回的 start.folder）或工作区外 .chalklee 文件的本机绝对路径；底稿返回 start.plan 时也可以传改好的 plan.json，由 ChalkLee 像 ChalkLee AI 转换时一样按结构组装、修补和检查（写法见 conversion_guide({part:\"plan\"})）。PDF 原稿的题图可在 document.json 中写 {\"type\":\"image\",\"page\":页码,\"crop\":[x,y,宽,高]}（整页 0–1000），由 ChalkLee 从原稿裁出：贴合图形边缘、按原稿大小、保存时按打印分辨率重画。preview:true 时只用真实编辑器和打印链路渲染检查（每次最多三页截图、总页数、audit、分页报告 layout、交付时会问到的问题 problems、裁图范围 cuts、还没改动的没把握处 unsure；html:true 另返回卷面 HTML），不保存。不传 preview 时正式交付：程序先像 ChalkLee AI 转换时一样修补（合并解析版中重复的题、补题号等），再检查格式、图片引用、真实排版、原稿漏字、题号顺序与题目结构；发现的问题（problems，带 chk_ id）和底稿中规则没把握、原样未改的题（unsure）一起退回一次，改好或在 keep 中写 id 和原因后再交，再交时没有处理的逐处列给老师核对；通过后有题目时先返回 tagging，按说明标好题型、难度和标签后再带 tags 交一次（都不标传 tags:{tags:{}}）。保存至原稿所在目录，原稿旁已有它的 ChalkLee 时写回那一份并保留老师改过的内容；checks 写要老师核对的地方；draft:true 保存未完成结果且不隐藏原稿。交付后不追加独立校对；用户另行要求校对时可再次交付同一会话。",
+    description: "预览或交付自己做好的整份文档：document 传文件夹（含 document.json 和 assets/，如 conversion_open 返回的 start.folder）或工作区外 .chalklee 文件的本机绝对路径；底稿返回 start.plan 时也可以传改好的 plan.json，由 ChalkLee 像 ChalkLee AI 转换时一样按结构组装、修补和检查（写法见 conversion_guide({part:\"plan\"})）。PDF 原稿的题图可在 document.json 中写 {\"type\":\"image\",\"page\":页码,\"crop\":[x,y,宽,高]}（整页 0–1000），由 ChalkLee 从原稿裁出：贴合图形边缘、按原稿大小、保存时按打印分辨率重画。preview:true 时只用真实编辑器和打印链路渲染检查（每次最多三页截图、总页数、audit、分页报告 layout、交付时会问到的问题 problems、裁图范围 cuts、还没改动的没把握处 unsure；html:true 另返回卷面 HTML），不保存。不传 preview 时正式交付：程序先像 ChalkLee AI 转换时一样修补（合并解析版中重复的题、补题号等），再检查格式、图片引用、真实排版、原稿漏字、题号顺序与题目结构；发现的问题（problems，带 chk_ id）和底稿中规则没把握、原样未改的题（unsure）一起退回一次，改好或在 keep 中写 id 和原因后再交，再交时没有处理的逐处列给老师核对；通过后有题目时先返回 tagging，按说明标好题型、难度和标签后再带 tags 交一次（都不标传 tags:{questions:{}}）。保存至原稿所在目录，原稿旁已有它的 ChalkLee 时写回那一份并保留老师改过的内容；checks 写要老师核对的地方；draft:true 保存未完成结果且不隐藏原稿。交付后不追加独立校对；用户另行要求校对时可再次交付同一会话。",
     parameters: Type.Object({
       sessionId: SessionId,
       document: Type.String({ minLength: 1, description: "文件夹（含 document.json 和 assets/，图片文件名去掉扩展名就是 assetId）、.chalklee 文件或底稿的 plan.json（start.plan）的本机绝对路径；document.json 的写法见 conversion_guide({part:\"document\"})，plan.json 的写法见 conversion_guide({part:\"plan\"})。" }),
@@ -63,7 +63,8 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
         reason: Type.String({ minLength: 6, maxLength: 300 })
       }, strict), { maxItems: 200 })),
       tags: Type.Optional(Type.Object({
-        tags: Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 5 })),
+        questions: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 7 }), { description: '每题一项：{"q1":["题型","medium","标签1","标签2"]}，键是 tagging.questions 中的 id，依次写题型、难度和 0–5 个标签；已经定下的题型和难度写空字符串' })),
+        tags: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 5 }), { description: "旧写法，和 types、difficulty 一起用；新写法只用 questions" })),
         groups: Type.Optional(Type.Record(Type.String(), Type.Array(Type.String({ maxLength: 100 }), { maxItems: 12 }))),
         types: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 20 }))),
         difficulty: Type.Optional(Type.Record(Type.String(), AGENT_DIFFICULTY)),
