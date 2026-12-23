@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
+import { existsSync, promises as fs } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
 import { WorkspaceFileOperations } from "./fileOperations";
+
+vi.mock(import("node:fs/promises"), async original => {
+  const actual = await original();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -183,6 +189,77 @@ describe("workspace file operations", () => {
     await expect(operations.trash(root, file)).rejects.toThrow("转换中");
     expect(trash).not.toHaveBeenCalled();
     expect(await readFile(file, "utf8")).toBe("pdf");
+  });
+});
+
+describe("Windows workspace folders", () => {
+  const denied = () => Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+  beforeEach(() => {
+    vi.stubGlobal("process", { ...process, platform: "win32" });
+    // Windows refuses to rename a folder onto an existing directory, even an empty one.
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (existsSync(to)) throw denied();
+      await fs.rename(from, to);
+    });
+  });
+  afterEach(() => { vi.mocked(rename).mockReset(); vi.unstubAllGlobals(); });
+
+  it("renames, moves and copies folders with their contents", async () => {
+    const { root, operations } = await setup();
+    const source = path.join(root, "必修一知识点"), target = path.join(root, "知识");
+    await mkdir(source); await mkdir(target);
+    await writeFile(path.join(source, "讲义.pdf"), "paper");
+    const renamed = await operations.rename(root, source, "必修1");
+    await operations.setClipboard(root, renamed.targetPath!, "cut");
+    await operations.paste(root, target);
+    await operations.duplicate(root, path.join(target, "必修1"));
+    expect(await readdir(root)).toEqual(["知识"]);
+    for (const name of ["必修1", "必修1 副本"]) {
+      expect(await readFile(path.join(target, name, "讲义.pdf"), "utf8")).toBe("paper");
+    }
+  });
+
+  it("imports under a free name without replacing an empty folder or a file", async () => {
+    const { root, operations } = await setup();
+    const source = path.join(path.dirname(root), "资料");
+    await mkdir(source);
+    await writeFile(path.join(source, "讲义.pdf"), "paper");
+    await mkdir(path.join(root, "资料"));
+    await writeFile(path.join(root, "资料 副本"), "existing");
+    await operations.importEntries(root, [source], root);
+    expect(await readdir(path.join(root, "资料"))).toEqual([]);
+    expect(await readFile(path.join(root, "资料 副本"), "utf8")).toBe("existing");
+    expect(await readFile(path.join(root, "资料 副本 2", "讲义.pdf"), "utf8")).toBe("paper");
+    expect(await readFile(path.join(source, "讲义.pdf"), "utf8")).toBe("paper");
+  });
+
+  it("keeps both folders and the pending cut when another folder takes the name during a move", async () => {
+    const { root, operations } = await setup();
+    const source = path.join(root, "资料"), target = path.join(root, "知识");
+    await mkdir(source); await mkdir(target);
+    await writeFile(path.join(source, "讲义.pdf"), "source");
+    await operations.setClipboard(root, source, "cut");
+    vi.mocked(rename).mockImplementationOnce(async () => {
+      const occupied = path.join(target, "资料");
+      await mkdir(occupied);
+      await writeFile(path.join(occupied, "讲义.pdf"), "existing");
+      throw denied();
+    });
+    await expect(operations.paste(root, target)).rejects.toMatchObject({ code: "EEXIST" });
+    expect(await readFile(path.join(target, "资料", "讲义.pdf"), "utf8")).toBe("existing");
+    expect(await readFile(path.join(source, "讲义.pdf"), "utf8")).toBe("source");
+    expect(operations.getClipboard()?.path).toBe(source);
+  });
+
+  it("explains a refused rename without leaving an empty folder or changing the source", async () => {
+    const { root, operations } = await setup();
+    const folder = path.join(root, "资料");
+    await mkdir(folder);
+    await writeFile(path.join(folder, "讲义.pdf"), "paper");
+    vi.mocked(rename).mockRejectedValueOnce(denied());
+    await expect(operations.rename(root, folder, "新资料")).rejects.toThrow(/占用|权限/);
+    expect(await readdir(root)).toEqual(["资料"]);
+    expect(await readFile(path.join(folder, "讲义.pdf"), "utf8")).toBe("paper");
   });
 });
 

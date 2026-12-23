@@ -283,13 +283,16 @@ function collision(destination: string): NodeJS.ErrnoException {
 async function moveWithoutReplace(source: string, destination: string, allowCaseChange = false) {
   const sourceStats = await lstat(source);
   const existing = await lstat(destination).catch(error => { if (error.code === "ENOENT") return null; throw error; });
-  if (existing) {
-    if (allowCaseChange && source.toLowerCase() === destination.toLowerCase() && sourceStats.dev === existing.dev && sourceStats.ino === existing.ino) {
-      await rename(source, destination); return;
-    }
-    throw collision(destination);
-  }
+  const caseChange = existing && allowCaseChange && source.toLowerCase() === destination.toLowerCase()
+    && sourceStats.dev === existing.dev && sourceStats.ino === existing.ino;
+  if (existing && !caseChange) throw collision(destination);
+  const windowsFolder = process.platform === "win32" && sourceStats.isDirectory();
   try {
+    // Windows rejects even an empty destination directory. Only reserve the name with mkdir on POSIX.
+    if (caseChange || windowsFolder) {
+      await rename(source, destination);
+      return;
+    }
     if (!sourceStats.isDirectory()) {
       // A hard link claims the name atomically and retains the source on failure.
       await link(source, destination);
@@ -303,6 +306,11 @@ async function moveWithoutReplace(source: string, destination: string, allowCase
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "EEXIST" || code === "ENOTEMPTY") throw collision(destination);
     if (code === "EXDEV") throw new Error("这两个位置位于不同磁盘，请先复制，确认后再移除原项目。");
+    if (windowsFolder && (code === "EPERM" || code === "EACCES" || code === "EBUSY")) {
+      // A directory created after the initial check can also cause access denied.
+      if (!caseChange && await lstat(destination).catch(() => null)) throw collision(destination);
+      throw new Error("请关闭文件夹中正在使用的文件，并确认有修改权限后重试。", { cause: error });
+    }
     throw error;
   }
 }
