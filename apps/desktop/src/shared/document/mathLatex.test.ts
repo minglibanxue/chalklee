@@ -26,6 +26,17 @@ describe("formulas handed to MathLive", () => {
     expect(mathLiveLatex(String.raw`\triangle ABC`)).toBe(String.raw`\triangle ABC`);
   });
 
+  it("draws an arc over letters however it is written as one arc over all of them, keeping the written formula", () => {
+    for (const latex of [String.raw`\overset{\frown}{AB}`, String.raw`\overarc{AB}`, String.raw`\wideparen{AB}`, String.raw`\overparen{AB}`]) {
+      const markup = convertLatexToMarkup(shownMathLatex(latex), { defaultMode: "inline-math" });
+      expect(markup).toContain('class="chalklee-arc"');
+      expect(markup).not.toContain("ML__stretchy");
+    }
+    // The editor reads the other ways of writing it as the one it draws; a ⌢ between two letters is left alone.
+    expect(mathLiveLatex(String.raw`\wideparen{AB}=\overarc{CD}`)).toBe(String.raw`\overset{\frown}{AB}=\overset{\frown}{CD}`);
+    expect(mathLiveLatex(String.raw`a\frown b`)).toBe(String.raw`a\frown b`);
+  });
+
   it("keeps a thin space between upright math functions and braced arguments, while keeping parenthesised ones tight", () => {
     for (const latex of [String.raw`\sin{x}`, String.raw`\operatorname{sin}{x}`, String.raw`\sin^2{x}`, String.raw`\log_2{x}`, String.raw`\sin{\frac{x}{2}}`]) {
       const markup = convertLatexToMarkup(shownMathLatex(latex), { defaultMode: "inline-math" });

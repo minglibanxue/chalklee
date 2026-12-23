@@ -1,0 +1,8 @@
+/* An arc over letters (\overset{\frown}{AB}): a thin curve spanning them, a little above, thinning to its ends, in
+   place of the small ⌢ set over their middle. Set slightly right of the letters' foot, as italic letters lean. Read
+   into the formula editor's field as well. */
+.ML__center .chalklee-arc {
+  position: absolute; left: .16em; right: .02em; height: .34em; margin-top: -.2em;
+  border-top: .07em solid currentColor; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+}
+.ML__center .chalklee-arc > * { visibility: hidden; }

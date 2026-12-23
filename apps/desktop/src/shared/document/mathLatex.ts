@@ -11,12 +11,17 @@ function groupEnd(latex: string, start: number): number {
   return end;
 }
 
+/** The other ways of writing an arc over letters, which MathLive draws off to one side. */
+const ARC_COMMANDS = /\\(?:overarc|overparen|wideparen)(?![A-Za-z])/g;
+
 /**
  * MathLive's chemistry (\ce, \pu) drops the space that ends a command, so \ce{NH3\cdot H2O}
- * shows the unknown command \cdotH in red. An empty group ends the command instead. The
- * document keeps the formula as written; only what MathLive reads changes.
+ * shows the unknown command \cdotH in red. An empty group ends the command instead. An arc is read as
+ * \overset{\frown}{…} however it is written, the one way of writing it drawn as an arc spanning the letters.
+ * The document keeps the formula as written; only what MathLive reads changes.
  */
 export function mathLiveLatex(latex: string): string {
+  latex = latex.replace(ARC_COMMANDS, "\\overset{\\frown}");
   if (!/\\(?:ce|pu)\s*\{/.test(latex)) return latex;
   let result = "", copied = 0;
   chemistry.lastIndex = 0;
@@ -97,7 +102,15 @@ function spaceOperatorArguments(latex: string): string {
  * Only the drawing changes: the formula editor and the document keep the formula as written.
  */
 export function shownMathLatex(latex: string): string {
-  return chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}");
+  return markedArcs(chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}"));
+}
+
+/** The class of an arc over letters, drawn (math-arc.css) as a thin curve spanning them in place of a small ⌢ over their middle. */
+export const CHALKLEE_ARC_CLASS = "chalklee-arc";
+
+/** The formula with each ⌢ marked as an arc, for drawing only. */
+export function markedArcs(latex: string): string {
+  return latex.replace(/\\frown(?![A-Za-z])/g, `\\class{${CHALKLEE_ARC_CLASS}}{\\frown}`);
 }
 
 /**

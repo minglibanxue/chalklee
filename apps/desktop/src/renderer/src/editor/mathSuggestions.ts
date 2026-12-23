@@ -1,3 +1,4 @@
+import { markedArcs } from "../../../shared/document/mathLatex";
 import type { MathOverMark } from "./mathFieldTyping";
 import { CHALKLEE_MATH_INLINE_SHORTCUTS } from "./mathTyping";
 
@@ -24,7 +25,7 @@ export const CHALKLEE_MATH_SUGGESTIONS: readonly ChalkLeeMathSuggestion[] = [
   { label: "绝对值", keys: ["jueduizhi", "abs"], latex: "\\left|#?\\right|", preview: "\\left|x\\right|" },
   { label: "方程组", keys: ["fangchengzu", "dakuohao", "cases"], latex: "\\begin{cases}#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
   { label: "向量", keys: ["xiangliang", "vec"], latex: "\\overrightarrow{#?}", preview: "\\overrightarrow{AB}", over: "vector" },
-  { label: "弧", keys: ["hu", "arc"], latex: "\\overset{\\frown}{#?}", preview: "\\overset{\\frown}{AB}", over: "arc" },
+  { label: "弧", keys: ["hu", "arc"], latex: "\\overset{\\frown}{#?}", preview: markedArcs("\\overset{\\frown}{AB}"), over: "arc" },
   { label: "上划线", keys: ["shanghuaxian", "pingjunshu", "bar"], latex: "\\overline{#?}", preview: "\\overline{x}", over: "bar" },
   { label: "角", keys: ["jiao", "angle"], latex: "\\angle" },
   { label: "三角形", keys: ["sanjiaoxing", "triangle"], latex: "\\triangle" },

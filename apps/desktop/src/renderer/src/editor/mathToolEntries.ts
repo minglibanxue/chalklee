@@ -1,3 +1,4 @@
+import { markedArcs } from "../../../shared/document/mathLatex";
 import type { MathOverMark, MathScript } from "./mathFieldTyping";
 
 /**
@@ -37,7 +38,7 @@ export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathToolGroup[] = [
     { label: "上下标", latex: "#0_{#?}^{#?}", preview: "x_{1}^{2}", script: "both" },
     { label: "绝对值", latex: "\\left|#0\\right|", preview: "\\left|x\\right|" },
     { label: "向量", latex: "\\overrightarrow{#0}", preview: "\\overrightarrow{AB}", over: "vector" },
-    { label: "弧", latex: "\\overset{\\frown}{#0}", preview: "\\overset{\\frown}{AB}", over: "arc" },
+    { label: "弧", latex: "\\overset{\\frown}{#0}", preview: markedArcs("\\overset{\\frown}{AB}"), over: "arc" },
     { label: "上划线", latex: "\\overline{#0}", preview: "\\overline{x}", over: "bar" },
     { label: "立方根", latex: "\\sqrt[3]{#0}", preview: "\\sqrt[3]{x}" },
     { label: "n 次方根", latex: "\\sqrt[#?]{#0}", preview: "\\sqrt[n]{x}" },

@@ -21,6 +21,7 @@
 @import "./app/save-template.css";
 @import "./app/new-document.css";
 @import "./app/math.css";
+@import "./app/math-arc.css";
 @import "./app/tables.css";
 @import "./app/editor-status.css";
 @import "./app/inspector.css";

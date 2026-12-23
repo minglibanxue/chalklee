@@ -1,4 +1,6 @@
 import type { MathfieldElement } from "mathlive";
+import { CHALKLEE_ARC_CLASS } from "../../../shared/document/mathLatex";
+import arcCss from "../styles/app/math-arc.css?raw";
 import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxEnding, mathNumberBoxToLeave, mathRowEndsWithComma, mathSpaceStep, mathTimesSign, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
 
 /** What the rules read of the field's model: the atoms around the caret and the offsets between them. */
@@ -20,15 +22,24 @@ function typingModel(field: MathfieldElement): MathTypingModel | null {
 const plain = (event: KeyboardEvent) => !event.metaKey && !event.ctrlKey && !event.altKey;
 const MODIFIER_KEYS = new Set(["Shift", "Meta", "Control", "Alt", "CapsLock", "Fn"]);
 
+let arcSheet: CSSStyleSheet | null | undefined;
+
 /**
  * Sets how letters and numbers are typed in a field: no letters turn into symbols unasked, and x^10 stays one exponent.
- * A box not written in yet is a plain square, as boxes are drawn on paper.
+ * A box not written in yet is a plain square, as boxes are drawn on paper, and an arc over letters is drawn as on the
+ * paper, its ⌢ still written \frown.
  */
 export function configureChalkLeeMathTyping(field: MathfieldElement) {
   field.inlineShortcuts = CHALKLEE_MATH_INLINE_SHORTCUTS;
   field.smartSuperscript = false;
   field.mathModeSpace = "";
   field.placeholderSymbol = "\u25A1";
+  field.macros = { ...field.macros, frown: { def: `\\class{${CHALKLEE_ARC_CLASS}}{\\char"2322}`, args: 0, expand: false, captureSelection: true } };
+  const root = field.shadowRoot;
+  try {
+    if (arcSheet === undefined) { arcSheet = new CSSStyleSheet(); arcSheet.replaceSync(arcCss); }
+    if (root && arcSheet && !root.adoptedStyleSheets.includes(arcSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, arcSheet];
+  } catch { arcSheet = null; }
 }
 
 /**
