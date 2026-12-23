@@ -9,6 +9,7 @@ import type { MarkerRuleSet } from "../../../shared/conversion/markerRules";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeTidyCard } from "./ChalkLeeTidyCard";
+import { ChalkLeeTidyExtension, chalkLeeTidyKey } from "./tidyMode";
 
 let root: Root;
 
@@ -23,7 +24,14 @@ const question = (id: string, words: string) => schema.nodes.question.create({ i
 /** An editor the card can read and dispatch into, hearing its own changes as the real one does. */
 function fakeEditor(content: Parameters<typeof schema.nodes.doc.create>[1]) {
   const doc = schema.nodes.doc.create(null, content);
-  let state = EditorState.create({ doc, selection: Selection.atStart(doc) });
+  let state = EditorState.create({ doc, selection: Selection.atStart(doc), plugins: ChalkLeeTidyExtension.config.addProseMirrorPlugins!.call({} as never) });
+  // The paper as far as the card needs it: the mark being looked at is out of sight until it is scrolled to.
+  const shown: string[] = [];
+  const mark = {
+    getClientRects: () => [{}], getBoundingClientRect: () => ({ top: 900, bottom: 920 }),
+    scrollIntoView() { const tidy = chalkLeeTidyKey.getState(state)!, item = tidy.items[tidy.current]; shown.push(state.doc.textBetween(item.from, item.to)); }
+  };
+  const scroller = { getBoundingClientRect: () => ({ top: 0, bottom: 600 }), removeEventListener() {} };
   const listeners = new Map<string, Set<(event: { transaction: Transaction }) => void>>();
   const editor = {
     isDestroyed: false,
@@ -34,6 +42,7 @@ function fakeEditor(content: Parameters<typeof schema.nodes.doc.create>[1]) {
     },
     off(event: string, listener: (event: { transaction: Transaction }) => void) { listeners.get(event)?.delete(listener); },
     view: {
+      dom: { closest: () => scroller, querySelector: () => mark },
       dispatch(transaction: Transaction) {
         state = state.apply(transaction);
         for (const listener of listeners.get("transaction") ?? []) listener({ transaction });
@@ -41,7 +50,7 @@ function fakeEditor(content: Parameters<typeof schema.nodes.doc.create>[1]) {
       }
     }
   };
-  return { editor, doc: () => state.doc };
+  return { editor, doc: () => state.doc, shown };
 }
 
 let stored: MarkerRuleSet = { version: 1, rules: [] };
@@ -113,6 +122,23 @@ describe("排版里的整理", () => {
     expect(editor.doc().child(0).textContent).toBe("　　先复习上节课学过的函数概念和表示方法。");
     expect(editor.doc().child(1).type.name).toBe("heading");
     expect(chips()).toEqual(["空格1"]);
+  });
+
+  it("takes the paper to each place it goes on to, back to it when asked, and nowhere on an edit", async () => {
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => { run(); return 0; });
+    const editor = paper();
+    await show(editor);
+    await press(buttons().find(item => item.textContent === "空格1")!);
+    await press(button("逐处看"));
+    expect(editor.shown).toEqual(["一、知识梳理"]);
+    await press(button("定位"));
+    expect(editor.shown).toEqual(["一、知识梳理", "一、知识梳理"]);
+    await press(button("不改"));
+    expect(editor.shown.slice(2)).toEqual(["例1．计算下列各式的值"]);
+    await press(document.querySelector("button[aria-label='定位到下一处']")!);
+    expect(editor.shown.slice(3)).toEqual(["例2．化简"]);
+    await act(async () => { editor.editor.view.dispatch(editor.editor.state.tr.insertText("请", 1)); });
+    expect(editor.shown).toHaveLength(4);
   });
 
   it("says there is nothing to tidy on a tidy paper", async () => {

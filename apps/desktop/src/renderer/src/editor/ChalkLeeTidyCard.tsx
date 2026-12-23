@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, LocateFixed } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markerExample } from "../../../shared/conversion/markerRules";
 import { AppSelect } from "../ui/AppSelect";
@@ -112,7 +112,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   }, [editor, scan]);
   useEffect(() => () => { if (!editor.isDestroyed) editor.view.dispatch(chalkLeeTidyClear(editor.state)); }, [editor]);
 
-  const reveal = useCallback((item: ChalkLeeTidyItem) => {
+  const reveal = useCallback((item: ChalkLeeTidyItem, how: "near" | "center") => {
     const root = editor.view.dom;
     const scroller = root.closest(".chalklee-editor-scroll");
     if (!scroller) return;
@@ -121,7 +121,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
       const hit = root.querySelector(".chalklee-tidy-hit.current, .chalklee-tidy-question.current");
       if (!hit?.getClientRects().length) return;
       const rect = hit.getBoundingClientRect(), view = scroller.getBoundingClientRect();
-      if (rect.top < view.top || rect.bottom > view.bottom) hit.scrollIntoView({ block: "center", inline: "nearest" });
+      if (how === "center" || rect.top < view.top || rect.bottom > view.bottom) hit.scrollIntoView({ block: "center", inline: "nearest" });
     };
     const viewport = paperViewport(editor);
     if (viewport && (item.from < viewport.start || item.to > viewport.end)) {
@@ -132,18 +132,20 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     requestAnimationFrame(show);
   }, [editor]);
 
-  // A mark picked on the paper comes into view in the card, and the card's choice on the paper.
-  const shownAt = useRef(-1);
+  // The paper goes to a place only when the card is asked to: brought to the middle when the teacher looks for it, moved
+  // no more than it takes after one is dealt with. An edit or a mark picked on the paper leaves the paper where it is.
+  const going = useRef<"near" | "center" | null>(null);
   useEffect(() => {
-    const item = snapshot.items[snapshot.current];
-    if (!stepping || !item || shownAt.current === snapshot.current) return;
-    shownAt.current = snapshot.current;
-    reveal(item);
+    const item = snapshot.items[snapshot.current], how = going.current;
+    if (!stepping || !item || !how) return;
+    going.current = null;
+    reveal(item, how);
   }, [stepping, snapshot, reveal]);
 
   const goTo = (index: number) => {
     const { items } = snapshot;
     if (!items.length) return;
+    going.current = "center";
     editor.view.dispatch(chalkLeeTidyShow(editor.state, items, (index + items.length) % items.length));
   };
 
@@ -154,12 +156,14 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     editor.view.dispatch(closeHistory(editor.state.tr));
     // Conversion reads the writings set here from now on.
     chalkLeeRememberWritings(items);
+    going.current = "near";
     scan();
     return true;
   };
 
   const keep = (item: ChalkLeeTidyItem) => {
     kept.current.add(placeOf(item));
+    going.current = "near";
     scan();
   };
 
@@ -197,6 +201,8 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
         said.set(item.id, item.ai === "paragraph" ? null : Number(/^heading-([1-6])$/.exec(item.value)?.[1]) || null);
       }
       const dropped = [...said.values()].filter(level => level === null).length;
+      const tidy = chalkLeeTidyKey.getState(editor.state), at = tidy?.items[tidy.current];
+      if (at?.group === "heading" && said.get(at.id) === null) going.current = "near";
       setReview(now => new Map([...now, ...said]));
       onNotice(dropped ? `ChalkLee AI 核对了 ${asked.size} 段，${dropped} 段不是标题，已去掉` : `ChalkLee AI 核对了 ${asked.size} 段，都像标题`);
     } catch (cause) {
@@ -216,13 +222,17 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     <header>
       <strong>待整理</strong>
       <button type="button" className="chalklee-property-action" aria-pressed={stepping}
-        onClick={() => { shownAt.current = -1; setStepping(now => !now); }}>{stepping ? "收起" : "逐处看"}</button>
+        onClick={() => { going.current = "near"; setStepping(now => !now); }}>{stepping ? "收起" : "逐处看"}</button>
     </header>
     <div className="chalklee-property-card chalklee-tidy-body">
       {settled.length ? <div className="chalklee-tidy-groups" role="group" aria-label="整理哪几类">
         {CHALKLEE_TIDY_GROUPS.filter(group => counts[group]).map(group => <button key={group} type="button" aria-pressed={!excluded.has(group)}
           title={excluded.has(group) ? `也整理${chalkLeeTidyGroupName(group)}` : `不整理${chalkLeeTidyGroupName(group)}`}
-          onClick={() => setExcluded(now => { const next = new Set(now); if (!next.delete(group)) next.add(group); return next; })}>
+          onClick={() => {
+            // Leaving out the kind being looked at brings up another place.
+            if (item?.group === group) going.current = "near";
+            setExcluded(now => { const next = new Set(now); if (!next.delete(group)) next.add(group); return next; });
+          }}>
           {chalkLeeTidyGroupName(group)}<span>{counts[group]}</span>
         </button>)}
       </div> : null}
@@ -233,10 +243,11 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
       </div>)}
       {item ? <div className="chalklee-tidy-step">
         <div className="chalklee-tidy-step-head">
-          <span>{itemName(item)}</span>
+          <span title={itemName(item)}>{itemName(item)}</span>
+          <button type="button" className="chalklee-tidy-locate" onClick={() => goTo(snapshot.current)}><LocateFixed size={14} aria-hidden="true" />定位</button>
           <span className="chalklee-tidy-count" aria-live="polite">{snapshot.current + 1}/{snapshot.items.length}</span>
-          <button type="button" aria-label="上一处" title="上一处" onClick={() => goTo(snapshot.current - 1)}><ChevronUp size={14} /></button>
-          <button type="button" aria-label="下一处" title="下一处" onClick={() => goTo(snapshot.current + 1)}><ChevronDown size={14} /></button>
+          <button type="button" aria-label="定位到上一处" title="定位到上一处" onClick={() => goTo(snapshot.current - 1)}><ChevronUp size={14} aria-hidden="true" /></button>
+          <button type="button" aria-label="定位到下一处" title="定位到下一处" onClick={() => goTo(snapshot.current + 1)}><ChevronDown size={14} aria-hidden="true" /></button>
         </div>
         {itemWords(item, sameWriting) ? <p className="chalklee-tidy-said" title={item.group === "heading" ? item.reason : undefined}>{itemWords(item, sameWriting)}</p> : null}
         <div className="chalklee-tidy-actions">
