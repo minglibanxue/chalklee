@@ -11,7 +11,7 @@ let container: HTMLElement;
 const file: WorkspaceFileNode = { kind: "file", id: "file:/w/期中卷.pdf", fileId: "/w/期中卷.pdf", path: "/w/期中卷.pdf", name: "期中卷.pdf", extension: "pdf", size: 1, modifiedAt: 1, status: "unparsed" };
 const task = (patch: Partial<ConversionTask>): ConversionTask => ({ id: "t1", workspaceRoot: "/w", source: file, snapshot: { ...file, path: "/w/.chalklee/sources/a.pdf" }, sourceHash: "a",
   status: "running", createdAt: 0, updatedAt: Date.now(), elapsedMs: 0, attempt: 1, attempts: [], ...patch });
-const handlers = () => ({ onPreviewRules: vi.fn<(useAi: () => void) => void>(), onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
+const handlers = () => ({ onPreviewRules: vi.fn<(useAi: () => void, into?: string) => void>(), onStart: vi.fn(async () => {}), onResume: vi.fn(async () => {}), onStop: vi.fn(async () => {}), onProofread: vi.fn(async () => {}), onSkipProofread: vi.fn(async () => {}), onOpenResult: vi.fn(), onOpenDocument: vi.fn(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onCopyInstruction: vi.fn(async () => {}), onEnableConnection: vi.fn(async (): Promise<ExternalConnection> => "ready"), onSetUpAgent: vi.fn(), onChooseModel: vi.fn() });
 const render = (value: ConversionTask | undefined, callbacks = handlers(), shown: WorkspaceFileNode = file, context: { conversionModel?: string; caution?: string; conversionModelId?: string; resultAvailable?: boolean; pageCount?: number; askPart?: boolean; onPartAsked?(): void; scanned?: boolean; ocrMissing?: boolean; onSetUpOcr?(): void; topUp?: { label: string; url: string }; fallback?: { name: string; continue(id: string): Promise<void> } } = {}) => {
   act(() => root.render(<SourceConversionBanner key={shown.path} file={shown} task={value} disabled={false} {...context} {...callbacks} />));
   return callbacks;
@@ -107,6 +107,17 @@ describe("source conversion banner", () => {
     await chooseMethod("用 ChalkLee AI 转换");
     expect(callbacks.onStart).toHaveBeenCalledWith({ sourcePath: doc.path, expectedModifiedAt: doc.modifiedAt, priority: true });
     expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
+  });
+
+  it("lets the markers be changed once the rules have converted an original, into the same ChalkLee", async () => {
+    const path = "/w/lesson.chalklee", result = { file: { ...file, path, extension: "chalklee" }, record: { questionCount: 3 } } as unknown as ConversionTask["result"];
+    const callbacks = render(task({ status: "completed", method: "rules", result }));
+    expect(labels()).toEqual(["调整标记", "打开 ChalkLee"]);
+    await press("调整标记");
+    expect(callbacks.onPreviewRules).toHaveBeenCalledWith(expect.any(Function), path);
+    expect(callbacks.onStart).not.toHaveBeenCalled();
+    render(task({ status: "completed", result }), callbacks);
+    expect(labels()).toEqual(["打开 ChalkLee"]);
   });
 
   it("previews the rules for a PDF and keeps AI available if the rules fail", async () => {

@@ -24,8 +24,10 @@ export interface RulePanelPoint { page: number; x: number; y: number; seq: numbe
  * places the conversion will list for checking. A line clicked here is shown in the original, and a line read wrong
  * can be marked from itself. The markers are the workspace's, kept as they are written.
  */
-export function RuleConversionPanel({ sourcePath, joined, modifiedAt, point, onLocate, onConvert, onUseAi, onClose }: {
+export function RuleConversionPanel({ sourcePath, joined, again = false, modifiedAt, point, onLocate, onConvert, onUseAi, onClose }: {
   sourcePath: string; joined?: string[];
+  /** Converted before: the markers are changed to convert it again into the same ChalkLee. */
+  again?: boolean;
   /** The original as last saved: a Markdown changed in its editor is read again. */
   modifiedAt: number;
   point?: RulePanelPoint;
@@ -220,10 +222,10 @@ export function RuleConversionPanel({ sourcePath, joined, modifiedAt, point, onL
       {error ? <p role="alert">{error}</p> : null}
       {/* Nothing to convert by rules, or no question in what was read: ChalkLee AI is the way on. */}
       <div className="rule-conversion-actions">
-        {unreadable ? <button type="button" className="rule-conversion-start" onClick={onUseAi}>改用 ChalkLee AI</button>
+        {unreadable && !again ? <button type="button" className="rule-conversion-start" onClick={onUseAi}>改用 ChalkLee AI</button>
           : <>
-            {preview && !reading && !questions ? <button type="button" className="rule-conversion-other" onClick={onUseAi}>改用 ChalkLee AI</button> : null}
-            <button type="button" className="rule-conversion-start" disabled={starting || !rows} onClick={() => void convert()}>{starting ? "正在开始" : "转换"}</button>
+            {!again && preview && !reading && !questions ? <button type="button" className="rule-conversion-other" onClick={onUseAi}>改用 ChalkLee AI</button> : null}
+            <button type="button" className="rule-conversion-start" disabled={starting || !rows || !!unreadable} title={again ? "更新原来的 ChalkLee，你改过的内容保留，更新前的内容在版本历史中" : undefined} onClick={() => void convert()}>{starting ? "正在开始" : again ? "重新转换" : "转换"}</button>
           </>}
       </div>
     </footer>

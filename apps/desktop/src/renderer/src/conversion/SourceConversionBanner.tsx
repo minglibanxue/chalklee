@@ -72,7 +72,8 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
   /** Keeps an original for reading, out of conversion counts and batches (`needed` false), or brings it back. */
   onSetConversionNeeded?(needed: boolean): Promise<void>;
   /** Opens the marker preview. Its AI fallback changes only this original's button. */
-  onPreviewRules(useAi: () => void): void;
+  /** `into`: the ChalkLee converted by the rules before, which the markers are changed for. */
+  onPreviewRules(useAi: () => void, into?: string): void;
 }) {
   const isPdf = file.extension === "pdf", note = isMarkdownKind(file.extension);
   const preferRules = file.extension === "wsd" || note || isLatexKind(file.extension);
@@ -236,7 +237,11 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
           {stopped ? <>
             <button type="button" onClick={() => onOpenResult(task)}>打开 ChalkLee</button>
             <ServiceSteps reason={conversionFollowUp(task)!.service!} topUp={topUp} fallback={fallback && task && { name: fallback.name, onContinue: () => void run(() => fallback.continue(task.id)) }} external={relayButton} busy={disabled || submitting} continueLabel="继续转换" onContinue={() => void run(() => onResume(task.id))} onChooseModel={onChooseModel} />
-          </> : <button type="button" className="primary" onClick={() => onOpenResult(task)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>}
+          </> : <>
+            {task.method === "rules" && !awaiting ? <button type="button" disabled={disabled || submitting} title="改标记，看过识别结果再重新转换；更新的是这份 ChalkLee，你改过的内容保留"
+              onClick={() => onPreviewRules(() => {}, task.result!.file.path)}>调整标记</button> : null}
+            <button type="button" className="primary" onClick={() => onOpenResult(task)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>
+          </>}
         </>
         : (existing || earlier) && !submitting ? <>
           <button type="button" disabled={disabled} title={`用 ChalkLee AI 再转换一次并更新这份 ChalkLee${conversionModel ? `（${conversionModel}）` : ""}；你改过的内容保留，更新前的内容保存在版本历史中`}

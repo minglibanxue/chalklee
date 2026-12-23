@@ -46,6 +46,21 @@ describe("conversion review presentation", () => {
     expect(document.querySelector(".ai-import-timeline")!.textContent).toContain("外部 AI");
     expect(document.querySelector(".ai-import-timeline")!.textContent).not.toContain("executor-mcp");
   });
+  it("offers to change the markers of a document converted by rules, on its original and answers as they were converted", () => {
+    const value = history(), onAdjustRules = vi.fn(), answers = { ...file, path: "/答案.docx" };
+    const row = () => Array.from(host.querySelectorAll("button")).find(button => button.querySelector("small")?.textContent === "调整标记");
+    const show = (more: Partial<ImportHistory>, strategy: "rules-v1" | "autonomous-v1" = "rules-v1", adjust: typeof onAdjustRules | undefined = onAdjustRules) => act(() => root.render(<SingleImportControls host={host} file={file} disabled={false}
+      history={{ ...value, ...more, record: { ...value.record, conversion: { strategy, status: "converted", structureModel: "rules", calls: [], cachedUnits: 0 } } }} onAdjustRules={adjust} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    show({ joined: [answers] });
+    act(() => row()!.click());
+    expect(onAdjustRules).toHaveBeenCalledWith(value.source, ["/答案.docx"]);
+    // ChalkLee AI's work is not replaced by the rules', and an original changed or gone cannot be read again.
+    show({}, "autonomous-v1"); expect(row()).toBeUndefined();
+    show({ source: undefined }); expect(row()).toBeUndefined();
+    show({ joined: [null] }); expect(row()).toBeUndefined();
+    act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    expect(row()).toBeUndefined();
+  });
   it("says how the document was converted and which OCR read how many pages", () => {
     const value = history();
     const shown = (record: Partial<ImportHistory["record"]>, requests: number) => {

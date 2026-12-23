@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { defaultPage, paragraph, type WordBlock, type WordParagraph } from "@chalklee/word";
 
@@ -17,6 +17,7 @@ const { prepareStructuredImport } = await import("../../shared/conversion/prepar
 const { parseMarkdownDocument } = await import("../../shared/markdown/document");
 const { importDocumentByRules } = await import("./ruleImport");
 const { previewRuleConversion } = await import("./ruleReading");
+const { listDocumentVersions } = await import("../workspace/versions");
 
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
@@ -850,4 +851,70 @@ it("attaches separately numbered keys and explanations to a complete paper with 
   expect(blocks.flatMap(block => block.type === "question" ? block.content.filter(region =>
     region.type === "questionAnswer" || region.type === "questionAnalysis").map(region => importText(region).trim()) : []))
     .toEqual(["5", "从二开始向后数三次。", "10", "四和六可以凑十。"]);
+});
+
+describe("converting again by other markers", () => {
+  const shown = (document: any) => document.content.content.map((node: any) => node.type === "question" ? `${node.attrs.number.label ?? ""}｜${node.content.map((part: any) => importText(part)).join("｜")}` : importText(node));
+  async function setUp(lines: string[]) {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-again-")));
+    const bytes = new TextEncoder().encode(lines.join("\n\n")), sourcePath = path.join(root, "讲义.md"), signal = new AbortController().signal;
+    await writeFile(sourcePath, bytes);
+    return {
+      async convert(markers: [Parameters<typeof markerRuleFromExample>[0], string][], into?: string) {
+        const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [],
+          splitRules: compileMarkerRules({ version: 1, rules: markers.map(([kind, text]) => markerRuleFromExample(kind, text)!) }) },
+        parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+        return importDocumentByRules(root, { ...input, ...(into ? { into, retryOf: into } : {}) }, signal, () => {});
+      },
+      async change(file: string, edit: (document: any, text: (words: string) => any) => void) {
+        const archive = await readChalkLeeArchive(new Uint8Array(await readFile(file))), document = structuredClone(archive.document) as any, texts: any[] = [];
+        const visit = (node: any) => { if (node.type === "text") texts.push(node); node.content?.forEach(visit); };
+        visit(document.content);
+        edit(document, words => texts.find(node => node.text.includes(words)));
+        await writeFile(file, await createChalkLeeArchive(document, archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })) as any));
+      },
+      read: async (file: string) => shown((await readChalkLeeArchive(new Uint8Array(await readFile(file)))).document)
+    };
+  }
+
+  it("writes the new reading into the same document and keeps what the teacher changed or added", async () => {
+    const paper = await setUp(["# 讲义", "1. 计算 1+1", "2. 计算 2+2", "## 提高", "巧练1 求最小值", "点拨：配方", "3. 计算 3+3"]);
+    const first = await paper.convert([]);
+    expect(await paper.read(first.file.path)).toEqual(["讲义", "1｜计算 1+1", "2｜计算 2+2", "提高", "巧练1 求最小值", "点拨：配方", "3｜计算 3+3"]);
+    await paper.change(first.file.path, (document, text) => {
+      text("1+1").text = "计算 1+1+1";
+      // As the editor saves a paper numbered 1, 2, 3.
+      for (const node of document.content.content) if (node.type === "question") node.attrs.number = { mode: "auto" };
+      document.content.content.push({ type: "paragraph", attrs: { id: "mine" }, content: [{ type: "text", text: "课后再做一遍" }] });
+    });
+    const again = await paper.convert([["question", "巧练1"], ["analysis", "点拨："]], first.file.path);
+    expect(again.file.path).toBe(first.file.path);
+    expect(await paper.read(first.file.path)).toEqual(["讲义", "｜计算 1+1+1", "｜计算 2+2", "提高", "｜巧练1 求最小值｜点拨：配方", "3｜计算 3+3", "课后再做一遍"]);
+    // 3 still prints 3 after a question without a number of its own;
+    expect(again.record.conversion?.followUp).toBeUndefined();
+    const { versions } = await listDocumentVersions(root, first.file.path, await readFile(first.file.path));
+    expect(versions.map(version => version.label)).toEqual(["重新转换前"]);
+  });
+
+  it("does not take the letters and expressions it wrote as formulas itself for the teacher's changes", async () => {
+    const paper = await setUp(["# 初中数学 函数与方程", "1. 已知函数 y=2x+1，求当 x=3 时 y 的值", "2. 解方程 x+2=5", "【解析】移项得 x=3", "【搭配】由 x+2=5 得 x=5-2", "3. 已知 a>b，比较 a+c 与 b+c 的大小"]);
+    const first = await paper.convert([]);
+    expect(first.record.conversion?.plainMath).toBeGreaterThan(0);
+    const again = await paper.convert([["question", "【搭配】"]], first.file.path), lines = await paper.read(first.file.path);
+    expect(lines).toHaveLength(5);
+    expect(lines[2]).not.toContain("搭配");
+    expect(lines[3]).toContain("搭配");
+    expect(again.record.conversion?.followUp?.items ?? []).toEqual([]);
+  });
+
+  it("points to a place the teacher had changed that the markers divide otherwise, where both now stand", async () => {
+    const paper = await setUp(["1. 计算 1+1", "【解析】直接相加", "巧练1 求最小值", "2. 计算 2+2"]);
+    const first = await paper.convert([]);
+    await paper.change(first.file.path, (_document, text) => { text("直接相加").text = "从左到右相加"; });
+    const again = await paper.convert([["question", "巧练1"]], first.file.path);
+    const lines = await paper.read(first.file.path);
+    expect(lines[0]).toContain("从左到右相加");
+    expect(lines).toContain("｜巧练1 求最小值");
+    expect(again.record.conversion?.followUp?.items).toMatchObject([{ question: "1", whole: true, reason: expect.stringContaining("保留了你的版本") }]);
+  });
 });

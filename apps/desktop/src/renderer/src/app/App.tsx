@@ -589,8 +589,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, []);
   /** The original or note whose markers the teacher is checking before converting by rules. */
   // Converting by rules is tried in the right pane beside its original; the pane gives back what it showed before.
-  const [rulesFor, setRulesFor] = useState<{ path: string; useAi(): void; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
+  const [rulesFor, setRulesFor] = useState<{ path: string; useAi(): void; again?: { into: string; joined?: string[] }; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
   const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
+  /** The original opened only to change its document's markers: its tab closes once the document has the new result. */
+  const openedForRulesRef = useRef<string>();
   const rulesPointSeq = useRef(0);
   // A template's sample paper is no file: it has no conversion record or versions to read.
   const activeContent = activeTab?.content?.value;
@@ -1905,6 +1907,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         void readTab(file);
         return;
       }
+      const spare = openingResult && openedForRulesRef.current ? originalTabOf(task) : undefined;
+      if (spare && spare.file.fileId === openedForRulesRef.current) {
+        openedForRulesRef.current = undefined;
+        setTabs(current => current.filter(tab => tab.viewId !== spare.viewId));
+      }
       if (background && workspace?.root.path === snapshot.root.path) { setWorkspace(snapshot); return; }
       if (workspace?.root.path !== snapshot.root.path) { setTabs([]); setActiveTabId(null); setBlankTabOpen(false); }
       setWorkspace(snapshot);
@@ -3176,8 +3183,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInspectorOpen(false);
     setInspectorExplicitOpen(false);
   }
-  function openRulesPanel(path: string, useAi: () => void) {
-    setRulesFor(current => ({ path, useAi, restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } }));
+  /** `again`: the ChalkLee converted by the rules before, which takes the new result, and the answers it was converted with. */
+  function openRulesPanel(path: string, useAi: () => void, again?: { into: string; joined?: string[] }) {
+    setRulesFor(current => ({ path, useAi, ...(again ? { again } : {}), restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } }));
     setRightPanel("rules");
     showRightPane();
   }
@@ -4959,7 +4967,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId} caution={conversionModelCaution}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startSavedConversion} onPreviewRules={useAi => openRulesPanel(activeTab.file.path, useAi)}
+                  onStart={startSavedConversion} onPreviewRules={(useAi, into) => openRulesPanel(activeTab.file.path, useAi, into ? { into, joined: currentSourceConversion?.joined?.map(entry => entry.source.path) } : undefined)}
                   onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
@@ -5364,9 +5372,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {rulesShown && rulesFor && activeTab ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
-            <RuleConversionPanel key={rulesFor.path} sourcePath={answerItem?.file.path ?? rulesFor.path} joined={answerItem?.joined?.map(entry => entry.path)} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
+            <RuleConversionPanel key={rulesFor.path} again={!!rulesFor.again} sourcePath={rulesFor.again ? rulesFor.path : answerItem?.file.path ?? rulesFor.path}
+              joined={rulesFor.again ? rulesFor.again.joined : answerItem?.joined?.map(entry => entry.path)} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
               onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
-                await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules" });
+                await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules",
+                  ...(rulesFor.again ? { into: rulesFor.again.into, joined: rulesFor.again.joined ?? [] } : {}) });
                 closeRulesPanel();
               }} onUseAi={() => { rulesFor.useAi(); closeRulesPanel(); }} />
           </aside>
@@ -5395,7 +5405,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}
         onCopied={file => void openVersionCopy(file)} onRestore={versionId => restoreDocumentVersion(activeTab, versionId)}
         onShowConversionRecord={activeTab.file.extension === "chalklee" && importHistory?.history ? () => setConversionRecordRequests(value => value + 1) : undefined} /> : null}
-      {!documentOnly && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample ? <SingleImportControls key={activeTab.file.path} recordRequests={conversionRecordRequests} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion} onOpenSource={(kept, page) => {
+      {!documentOnly && activeTab?.file.extension === "chalklee" && !activeTab.layoutSample ? <SingleImportControls key={activeTab.file.path} recordRequests={conversionRecordRequests} placesLeft={closedPlaces ? followUpPlacesLeft(closedPlaces) : 0} onShowPlaces={() => { if (closedPlaces) void window.chalkLee.reopenConversionFollowUp(closedPlaces.id).catch(error => notify(errorMessage(error))); }} host={conversionHost} file={activeTab.file} history={importHistory?.history ?? null} historyError={importHistory?.error} disabled={activeTab.loading || activeTab.stale || activeTab.missing} onStart={startConversion}
+        onAdjustRules={conversionTasks.some(task => conversionIsActive(task) && (task.into === activeTab.file.path || task.source.path === importHistory?.history?.source?.path)) ? undefined : (source, joined) => {
+          const file = workspaceIndex.byPath.get(source.path) ?? source;
+          if (!tabs.some(tab => tab.file.fileId === file.fileId)) openedForRulesRef.current = file.fileId;
+          openFile(file);
+          openRulesPanel(file.path, () => {}, { into: activeTab.file.path, joined });
+        }} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
         // Beside the document, as the original on an empty tab there.

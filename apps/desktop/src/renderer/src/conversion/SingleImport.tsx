@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Check, ChevronRight, FileClock, FileText, Info, LoaderCircle, X, ListChecks } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, FileClock, FileText, Info, ListOrdered, LoaderCircle, X, ListChecks } from "lucide-react";
 import type { ImportHistory } from "../../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { conversionMethodText, conversionOcrUse, type StartConversionRequest } from "../../../shared/conversion/tasks";
@@ -33,7 +33,7 @@ export function ImportDialog({ title, children, className = "", initialFocus, on
 /** ChalkLee keeps no copy of an original, so it is gone for good once changed or removed. */
 const SOURCE_GONE = "原稿已改动或不在工作区";
 
-export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, recordRequests = 0, onOpenSource, onShowPlaces, onStart }: {
+export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, recordRequests = 0, onAdjustRules, onOpenSource, onShowPlaces, onStart }: {
   host: HTMLElement | null;
   /** Counts the requests to show the conversion record from elsewhere, as the version history's first conversion. */
   recordRequests?: number;
@@ -44,6 +44,8 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   /** Places to check that the notice was closed on. */
   placesLeft?: number;
   onShowPlaces?(): void;
+  /** Change the markers this document was converted by and convert its original again; absent while it is converting. */
+  onAdjustRules?(source: WorkspaceFileNode, joined: string[]): void;
   onStart(request: StartConversionRequest): Promise<void>;
   onOpenSource(file: WorkspaceFileNode, page?: number): void;
 }) {
@@ -95,6 +97,11 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
         </button> : <div key={index} className="chalklee-property-row ai-conversion-status">
           <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案原稿不在原处</span>
         </div>)}
+        {/* The markers are tried on the original as it was converted, with its answers. */}
+        {onAdjustRules && history.source && history.record.conversion?.strategy === "rules-v1" && !history.joined?.some(entry => !entry) ? <button type="button" className="chalklee-property-row chalklee-property-link" disabled={disabled}
+          title="改标记，看过识别结果再重新转换；更新的是这份文档，你改过的内容保留" onClick={() => onAdjustRules(history.source!, history.joined?.flatMap(entry => entry?.path ?? []) ?? [])}>
+          <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>按规则转换</span><small>调整标记</small><ChevronRight size={14} aria-hidden="true" />
+        </button> : null}
         {placesLeft ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowPlaces}>
           <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>
           <small>{placesLeft} 处</small><ChevronRight size={14} aria-hidden="true" />

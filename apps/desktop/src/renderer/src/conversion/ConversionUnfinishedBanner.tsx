@@ -161,7 +161,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   const rerun = !followUp || !!followUp.rerun || !followUp.items;
   // Where the program organized many questions, continuing redoes them at once; going through them one by one is not a fix.
   const canFix = !!onAsk && !!(current?.question || current?.sourceText) && (!rerun || items.length <= FIX_ONE_BY_ONE);
-  const status = pages ? `已转换第 ${pageRangesText(pages.parts)} 页` : delivered ? "转换完成" : active && task.part && ["preparing", "running", "saving"].includes(task.status) ? `正在转换第 ${pageRangesText([task.part])} 页` : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : task.agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换";
+  const status = pages ? `已转换第 ${pageRangesText(pages.parts)} 页` : delivered ? "转换完成" : active && task.part && ["preparing", "running", "saving"].includes(task.status) ? `正在转换第 ${pageRangesText([task.part])} 页` : !active ? "转换未完成" : task.status === "queued" ? "等待转换" : task.status === "stopping" ? "正在停止" : task.agent ? "外部 AI 正在转换" : task.method === "rules" ? "正在按规则转换" : "ChalkLee AI 正在转换";
   // ChalkLee AI's own conversion, whole: an app outside goes on from this document.
   const relay = !!handOff && !task.agent && !task.part && !active && nextStep === "settings";
   const description = error || (handedOff && relay ? `已复制，粘贴到 WorkBuddy 等${EXTERNAL}中发送，接着转换没转好的部分` : active
