@@ -103,6 +103,24 @@ describe("the bracket to answer in, on the paper", () => {
     expect(drawn(paper({ place: "beforeNumber", width: 3 }, ...all()))).toEqual(["bracket:q1:（　　　）", "away:（　）", "wide:（）"]);
   });
 
+  it("makes room for the teacher's letters printed in it, however narrow it is typed", () => {
+    const answered = (id: string, stem: string, letters: string) => schema.nodes.question.create({ id }, [
+      schema.nodes.questionStem.create(null, paragraph(stem)), options("甲", "乙"), schema.nodes.questionAnswer.create(null, paragraph(letters))]);
+    const inStem = (width?: number, place?: string) => EditorState.create({
+      doc: schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, answersInStem: true, ...(place ? { answerBracket: place } : {}), ...(width ? { answerBracketWidth: width } : {}) } },
+        [answered("q1", "正确的是（）", "A"), answered("q2", "正确的是（　　）", "B"), answered("q3", "正确的是（　）", "ACD")]),
+      plugins: [brackets]
+    });
+    const marks = (state: EditorState) => (brackets.getState(state).decorations as DecorationSet).find(undefined, undefined, spec => /inStem|wide|right/.test(spec.answerBracket ?? ""))
+      .filter(mark => state.doc.textBetween(mark.from, mark.to).startsWith("（"))
+      .map(mark => { const attrs = (mark as unknown as { type: { attrs: { style?: string; "data-answer-in-bracket"?: string } } }).type.attrs;
+        return `${state.doc.textBetween(mark.from, mark.to)}${attrs["data-answer-in-bracket"]}:${/letter-spacing:([^;]*)/.exec(attrs.style ?? "")?.[1] ?? "as typed"}`; });
+    // A letter takes .7 of a character, with half a character on each side.
+    expect(marks(inStem())).toEqual(["（）A:1.7em", "（　　）B:as typed", "（　）ACD:1.05em"]);
+    expect(marks(inStem(3))).toEqual(["（）A:3em", "（　　）B:0.333em", "（　）ACD:1.05em"]);
+    expect(marks(inStem(undefined, "right"))).toEqual(["（）A:1.7em", "（　　）B:0em", "（　）ACD:1.05em"]);
+  });
+
   it("follows 判断题 named by a heading, and stops when the heading no longer says so", () => {
     const heading = schema.nodes.heading.create({ level: 2 }, schema.text("二、判断题"));
     let state = paper("beforeNumber", heading, question("q1", "直角都相等。"));

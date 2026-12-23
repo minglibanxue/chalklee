@@ -80,11 +80,18 @@ const em = (value: number) => `${Math.round(value * 1000) / 1000}em`;
 /** The letter spacing that leaves a bracket `width` characters of room inside, whatever spaces or letters were typed in it; none for one as it is written. */
 const evenSpacing = (text: string, width?: number) => width ? (width - chalkLeeAnswerBracketRoom(text.slice(1, -1))) / (text.length - 1) : 0;
 
-/** How a bracket is drawn `width` wide. At the right end the blank half a full-width ） has after its curve goes past the end. */
+/**
+ * How a bracket is drawn `width` wide. At the right end the blank half a full-width ） has after its curve goes past the
+ * end. The spacing after its last character is no room in it: the teacher's letters are put in the middle without it.
+ */
 const drawnStyle = (text: string, width: number | undefined, atRight: boolean) => {
   const spacing = evenSpacing(text, width);
-  return `letter-spacing:${em(spacing)};margin-right:${em(-spacing - (atRight && text.endsWith("）") ? .5 : 0))}`;
+  return `letter-spacing:${em(spacing)};margin-right:${em(-spacing - (atRight && text.endsWith("）") ? .5 : 0))};--chalklee-answer-bracket-trail:${em(spacing)}`;
 };
+
+/** The room a bracket is drawn with that the teacher's `letters` are printed in: half a character on each side of them, however narrow it is typed. */
+const roomFor = (written: string, width: number | undefined, letters: string | null) =>
+  letters ? Math.max(width ?? chalkLeeAnswerBracketRoom(written.slice(1, -1)), chalkLeeAnswerBracketRoom(letters) + 1) : width;
 
 const span = (className: string, text?: string, style?: string) => {
   const element = document.createElement("span");
@@ -189,9 +196,13 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
     if (shown) decorations.push(answerAway(answer!));
     if (!moves) {
       if (!words || !width && !letters) return;
-      const start = position + words.from, end = position + words.to;
-      if (!width) { if (!words.split) decorations.push(Decoration.inline(start, end, { class: "chalklee-answer-in-bracket", ...inBracket(true) }, { answerBracket: "inStem" })); return; }
-      const spacing = drawnStyle(doc.textBetween(start, end), width, false);
+      const start = position + words.from, end = position + words.to, written = doc.textBetween(start, end);
+      const room = roomFor(written, width, shown ? letters : null);
+      if (!room || !width && room === chalkLeeAnswerBracketRoom(written.slice(1, -1))) {
+        if (!words.split) decorations.push(Decoration.inline(start, end, { class: "chalklee-answer-in-bracket", ...inBracket(true) }, { answerBracket: "inStem" }));
+        return;
+      }
+      const spacing = drawnStyle(written, room, false);
       // Over several pieces of text, the spacing stops short of the closing one, which takes none after it.
       decorations.push(words.split ? Decoration.inline(start, end - 1, { style: spacing.split(";")[0] }, { answerBracket: "wide" })
         : Decoration.inline(start, end, { class: "chalklee-answer-bracket-wide chalklee-answer-in-bracket", style: spacing, ...inBracket(true) }, { answerBracket: "wide" }));
@@ -211,7 +222,7 @@ function bracketDecorations(doc: ProseMirrorNode, state: EditorState | null, { p
       return;
     }
     if (!words) return;
-    const written = doc.textBetween(position + words.from, position + words.to), style = drawnStyle(written, width, true);
+    const written = doc.textBetween(position + words.from, position + words.to), style = drawnStyle(written, roomFor(written, width, shown ? letters : null), true);
     if (!words.split) {
       // Give the native caret a boundary in the text flow after an inline image.
       // Otherwise Chromium draws it at the absolutely positioned opening bracket.

@@ -2,6 +2,8 @@ import { importText } from "../../shared/conversion/importDocument";
 import type { ChalkLeeDocument, ChalkLeeSourceAnchor } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { applyImportLayoutRules } from "./importLayoutRules";
+import { chalkLeeAnswerBracketRoomed, chalkLeeAnsweredInBracket } from "../../shared/document/answerBracket";
+import { chalkLeeBracketAnswer } from "../../shared/document/answersInStem";
 import { liftLeadingCitations } from "../../shared/document/citation";
 import { walk } from "./replyBlocks";
 
@@ -20,12 +22,38 @@ function formulaLines(node: any): void {
   node.content.forEach(formulaLines);
 }
 
+/**
+ * The bracket a question is answered in by a letter, √ or ×, given the room a teacher types in it where it was read with
+ * none, as text read from a picture loses the spaces of （　　）: a student has somewhere to write. `shared`, the
+ * question answers from choices its group gives.
+ */
+function answerBracketRoom(node: any, shared = false): void {
+  if (!Array.isArray(node?.content)) return;
+  const choices = (parent: any) => parent.content.some((region: any) => region.type === "optionGroup" && region.content?.length);
+  if (node.type === "question") {
+    const stem = node.content.find((region: any) => region.type === "questionStem");
+    const answer = node.content.find((region: any) => region.type === "questionAnswer");
+    if (stem && (shared || chalkLeeAnsweredInBracket(choices(node), node.attrs?.typeName) || chalkLeeBracketAnswer(answer))) {
+      const roomed = chalkLeeAnswerBracketRoomed(stem.content ?? []);
+      if (roomed) stem.content = roomed;
+    }
+    return;
+  }
+  if (node.type === "questionGroup") {
+    const given = choices(node);
+    for (const part of node.content) if (part.type === "subQuestionList") for (const sub of part.content ?? []) answerBracketRoom(sub, given);
+    return;
+  }
+  node.content.forEach((child: any) => answerBracketRoom(child));
+}
+
 /** How a converted document is laid out: what its questions and pictures are kept together with, and the blanks its questions are for. */
 export function normalizeImportLayout(document: ChalkLeeDocument, input: PreparedImport) {
   formulaLines(document.content);
   applyImportLayoutRules(document, input.frameLooks);
   // A collection's “（2018 蛟川二模）” before a question becomes its citation, still printed after the number.
   liftLeadingCitations(document);
+  answerBracketRoom(document.content);
   const ids = new Set<string>();
   const usedAssets = new Set<string>();
   let questionCount = 0;

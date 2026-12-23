@@ -569,12 +569,12 @@ describe("converting by rules", () => {
     const reading = (block: any): string => block.type === "mathInline" ? `$${block.attrs.latex}$` : block.text ?? (block.content ?? []).map(reading).join("");
     const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
     const question = document.content.content.find((block: any) => block.type === "question") as any;
-    expect(reading(question.content[0])).toBe("在矩形$ABCD$中，$AE=AD=2$，则$AC$的长是( )");
+    expect(reading(question.content[0])).toBe("在矩形$ABCD$中，$AE=AD=2$，则$AC$的长是(　　)");
     // Units and the letter naming a choice stay text.
     expect(reading(question.content.find((part: any) => part.type === "questionAnalysis"))).toBe("【点拨】点$P$以2cm/s的速度运动，故选B。");
     const history = path.join(root, ".chalklee", "history", document.id, "initial.chalklee");
     const initial = (await readChalkLeeArchive(new Uint8Array(await readFile(history)))).document;
-    expect(reading((initial.content.content.find((block: any) => block.type === "question") as any).content[0])).toBe("在矩形ABCD中，AE=AD=2，则AC的长是( )");
+    expect(reading((initial.content.content.find((block: any) => block.type === "question") as any).content[0])).toBe("在矩形ABCD中，AE=AD=2，则AC的长是(　　)");
   });
 
   it("reads a question whose number the rules miss as one without a number, and leaves an analysis by option alone", async () => {
@@ -592,12 +592,12 @@ describe("converting by rules", () => {
     };
     // "（1）" is a subquestion's number in most papers, so no rule takes it; its options would pile into question 1.
     expect(await convert(["1. 甲题（  ）", "A．一", "B．二", "C．三", "D．四", "（1）乙题（  ）", "A．甲", "B．乙", "C．丙", "D．丁"]))
-      .toEqual([["1", "questionStem:甲题（  ）", "ABCD"], ["none", "questionStem:（1）乙题（  ）", "ABCD"]]);
+      .toEqual([["1", "questionStem:甲题（　　）", "ABCD"], ["none", "questionStem:（1）乙题（　　）", "ABCD"]]);
     // After an answer, the lines up to the next number were taken for that answer.
     expect(await convert(["1. 甲题（  ）", "A．一", "B．二", "【答案】A", "2：乙题（  ）", "A．甲", "B．乙", "【答案】B"]))
-      .toEqual([["1", "questionStem:甲题（  ）", "AB", "questionAnswer:A"], ["none", "questionStem:2：乙题（  ）", "AB", "questionAnswer:B"]]);
+      .toEqual([["1", "questionStem:甲题（　　）", "AB", "questionAnswer:A"], ["none", "questionStem:2：乙题（　　）", "AB", "questionAnswer:B"]]);
     expect(await convert(["1. 甲题（  ）", "A．一 B．二 C．三 D．四", "（2）乙题（  ）", "A．甲 B．乙 C．丙 D．丁", "【答案】B"]))
-      .toEqual([["1", "questionStem:甲题（  ）", "ABCD"], ["none", "questionStem:（2）乙题（  ）", "ABCD", "questionAnswer:B"]]);
+      .toEqual([["1", "questionStem:甲题（　　）", "ABCD"], ["none", "questionStem:（2）乙题（　　）", "ABCD", "questionAnswer:B"]]);
     const [first] = await convert(["1. 下列函数中是一次函数的是（  ）", "A．y=x²", "B．y=2x+1", "【答案】B", "【解析】本题考查一次函数。", "逐项分析如下：", "A．不是；", "B．是。", "2. 乙题（  ）", "A．甲", "B．乙"]);
     expect(first.at(-1)).toBe("questionAnalysis:本题考查一次函数。 逐项分析如下： A．不是； B．是。");
   });
@@ -621,16 +621,16 @@ describe("converting by rules", () => {
     const read = await convert("1. 计算正确的是（  ）\n\nA.$x^2$ B.$\\sqrt{x}$ C.$2x$ D.$x+1$\n\n2. 度数为（  ）\n\nA. 20°\nB. 30°\nC. 40°\nD. 70°\n\n"
       + "3. 正确的是（  ）\n\nA. 若甲则乙 B. 若乙则丙\n\nC. 若丙则丁 D. 若丁则甲\n\n4. 下列数中最大的是 A. 1 B. 2 C. 3 D. 4\n");
     expect(read.questions).toEqual([
-      ["1", "questionStem:计算正确的是（  ）", "A:x^2|B:\\sqrt{x}|C:2x|D:x+1"], ["2", "questionStem:度数为（  ）", "A:20°|B:30°|C:40°|D:70°"],
-      ["3", "questionStem:正确的是（  ）", "A:若甲则乙|B:若乙则丙|C:若丙则丁|D:若丁则甲"], ["4", "questionStem:下列数中最大的是", "A:1|B:2|C:3|D:4"]]);
+      ["1", "questionStem:计算正确的是（　　）", "A:x^2|B:\\sqrt{x}|C:2x|D:x+1"], ["2", "questionStem:度数为（　　）", "A:20°|B:30°|C:40°|D:70°"],
+      ["3", "questionStem:正确的是（　　）", "A:若甲则乙|B:若乙则丙|C:若丙则丁|D:若丁则甲"], ["4", "questionStem:下列数中最大的是", "A:1|B:2|C:3|D:4"]]);
     expect(read.checks).toEqual([]);
     // A picture printed beside the options goes above them; a letter read twice is not guessed at, and is listed.
     const unsure = await convert("1. 如图，正确的是（  ）\n\nA. 甲 B. 乙 C. 丙 D. 丁\n\n![图](https://example.com/1.png)\n\n图1\n\n2. 正确的是（  ）\n\nA. 甲 B. 乙 B. 丙 D. 丁\n\n"
       + "3. 正确的是（  ）\n\nA. 甲\n\nB. 乙\n\n【答案】A\n\n【解析】逐项分析如下：\n\nA. 对 B. 错\n");
     expect(unsure.questions).toEqual([
-      ["1", "questionStem:如图，正确的是（  ） [图片：图] (https://example.com/1.png) 图1", "A:甲|B:乙|C:丙|D:丁"],
+      ["1", "questionStem:如图，正确的是（　　） [图片：图] (https://example.com/1.png) 图1", "A:甲|B:乙|C:丙|D:丁"],
       ["2", "questionStem:正确的是（  ） A. 甲 B. 乙 B. 丙 D. 丁"],
-      ["3", "questionStem:正确的是（  ）", "A:甲|B:乙", "questionAnswer:A", "questionAnalysis:逐项分析如下： A. 对 B. 错"]]);
+      ["3", "questionStem:正确的是（　　）", "A:甲|B:乙", "questionAnswer:A", "questionAnalysis:逐项分析如下： A. 对 B. 错"]]);
     expect(unsure.checks).toEqual(["选项写在了题干里，没有分开，请核对"]);
   });
 

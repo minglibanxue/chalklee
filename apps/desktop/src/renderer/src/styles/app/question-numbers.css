@@ -275,7 +275,7 @@
 .chalklee-paper:not(.hide-answers, .solutions-at-end) [data-answer-in-bracket]::after {
   content: attr(data-answer-in-bracket);
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0 var(--chalklee-answer-bracket-trail, 0em) auto 0;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
   font-weight: 600;
   letter-spacing: 0;

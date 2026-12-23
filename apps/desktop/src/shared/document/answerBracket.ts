@@ -97,6 +97,36 @@ const inside = (node: Json, test: (node: Json) => boolean): boolean => test(node
 const words = (node: Json): string => node.type === "text" ? node.text ?? "" : node.type === "hardBreak" ? "\n"
   : node.type === "imageInline" ? ANSWER_BRACKET_PICTURE : ANSWER_BRACKET_INLINE;
 
+/** Whether a stem has a bracket where it cannot be moved from: in a formula or a table. */
+const fixedIn = (blocks: readonly Json[]) => blocks.some(block => inside(block, node => /^(mathInline|blockMath)$/.test(node.type) ? answerBracketWritten(String(node.attrs?.latex ?? ""))
+  : node.type === "table" && inside(node, cell => cell.type === "text" && answerBracketWritten(cell.text ?? ""))));
+
+/** The room a teacher types in a bracket to answer in: （　　）. */
+const ROOM = "\u3000\u3000";
+
+/**
+ * A stem's blocks with the room a teacher types in the one empty bracket its words have to answer in, where they leave
+ * it less than a character, as words read from a picture lose the spaces of （　　）; null where there is nothing to give.
+ */
+export function chalkLeeAnswerBracketRoomed(stemBlocks: readonly unknown[]): Json[] | null {
+  const blocks = structuredClone(stemBlocks) as Json[];
+  const lines = blocks.flatMap((block, index) => block.type === "paragraph" ? [{ index, text: (block.content ?? []).map(words).join("") }] : []);
+  const found = chalkLeeAnswerBracketOf({ lines: lines.map(line => line.text), blank: false, fixed: fixedIn(blocks) }, "stem");
+  if (!found?.spot || found.spot.answer) return null;
+  const { spot } = found, { index, text } = lines[spot.line];
+  if (chalkLeeAnswerBracketRoom(text.slice(spot.from + 1, spot.to - 1)) >= 1) return null;
+  let at = 0, given = false;
+  blocks[index].content = (blocks[index].content ?? []).map(node => {
+    const start = at;
+    at += node.type === "text" ? node.text!.length : 1;
+    // A bracket written in one piece of text, as it is read.
+    if (given || node.type !== "text" || start > spot.from || at < spot.to) return node;
+    given = true;
+    return { ...node, text: node.text!.slice(0, spot.from - start + 1) + ROOM + node.text!.slice(spot.to - start - 1) };
+  });
+  return given ? blocks : null;
+}
+
 /**
  * A saved question's stem as a paper prints it that has its brackets at `place`, `width` characters wide: the bracket
  * made as wide in its words, or taken out of them when it is printed elsewhere, as `moved`, whose `block` tells which of
@@ -108,8 +138,7 @@ export function chalkLeeAnswerBracketPrinted(stem: { content?: unknown[] }, plac
   const found = chalkLeeAnswerBracketOf({
     lines: lines.map(line => line.text),
     blank: blocks.some(block => inside(block, node => node.type === "blank")),
-    fixed: blocks.some(block => inside(block, node => /^(mathInline|blockMath)$/.test(node.type) ? answerBracketWritten(String(node.attrs?.latex ?? ""))
-      : node.type === "table" && inside(node, cell => cell.type === "text" && answerBracketWritten(cell.text ?? ""))))
+    fixed: fixedIn(blocks)
   }, place);
   if (!found || !found.moves && !width) return null;
   const { spot, moves } = found;

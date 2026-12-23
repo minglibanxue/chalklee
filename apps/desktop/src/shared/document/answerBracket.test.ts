@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeAnswerBracketOf, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket } from "./answerBracket";
+import { chalkLeeAnswerBracketOf, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoomed, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket } from "./answerBracket";
 
 const ask = (text: string, more: { blank?: boolean; fixed?: boolean } = {}) => ({ lines: text.split("¶"), blank: false, fixed: false, ...more });
 const spot = (text: string, place: "right" | "beforeNumber", more = {}) => {
@@ -80,5 +80,25 @@ describe("where a choice question's bracket is printed", () => {
     expect(printed("甲是（），乙是（）", "stem", 2)).toBeNull();
     expect(printed("正确的是", "stem", 2)).toBeNull();
     expect(chalkLeeAnswerBracketText("B", 3)).toBe("（　B　）");
+  });
+});
+
+describe("the room in a bracket to answer in", () => {
+  const line = (...content: unknown[]) => ({ type: "paragraph", content });
+  const text = (value: string) => ({ type: "text", text: value });
+  const roomed = (...lines: ReturnType<typeof line>[]) => chalkLeeAnswerBracketRoomed(lines)?.map(block => block.content?.map(node => node.text ?? node.type).join("")) ?? null;
+
+  it("is what a teacher types where the words leave it less than a character", () => {
+    expect(roomed(line(text("不适合储藏此种元宵的是（）")))).toEqual(["不适合储藏此种元宵的是（\u3000\u3000）"]);
+    expect(roomed(line(text("Which one is right? ( )")))).toEqual(["Which one is right? (\u3000\u3000)"]);
+    expect(roomed(line(text("的余弦值为 "), { type: "mathInline", attrs: { latex: "x" } }, text("（ ）。")))).toEqual(["的余弦值为 mathInline（\u3000\u3000）。"]);
+  });
+
+  it("leaves a bracket with room, one answered, several and one in a formula as they are", () => {
+    expect(roomed(line(text("正确的是（　）")))).toBeNull();
+    expect(roomed(line(text("正确的是（ B ）")))).toBeNull();
+    expect(roomed(line(text("甲是（），乙是（）")))).toBeNull();
+    expect(roomed(line(text("正确的是（）")), line({ type: "mathInline", attrs: { latex: "M\\cap N=(\\quad)" } }))).toBeNull();
+    expect(roomed(line(text("计算")))).toBeNull();
   });
 });
