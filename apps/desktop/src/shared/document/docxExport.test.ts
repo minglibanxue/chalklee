@@ -946,6 +946,36 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(bytes))).toContain("正文第一段");
   });
 
+  it("writes letters set in the Chinese face by the name of the face they stand in", async () => {
+    const same = "ChalkLee Same As Chinese", face = (letters: string, chinese: string) => `<w:rFonts w:ascii="${letters}" w:hAnsi="${letters}" w:eastAsia="${chinese}"/>`;
+    const span = (text: string, fontFamily: string) => ({ type: "text" as const, text, marks: [{ type: "textStyle" as const, attrs: { fontFamily } }] });
+    const exported = async (fontFamilies: string[], css?: string) => {
+      const document = createEmptyChalkLeeDocument("语文");
+      document.appearance.body.fontFamilies = fontFamilies;
+      if (css) document.appearance.design = { name: "标题", css };
+      document.content.content = [
+        { type: "paragraph", attrs: { id: "p" }, content: [span("2024", `${same}, Heiti SC, SimHei, sans-serif`), span("2025", same), span("第3课", "STFangsong, FangSong, serif")] },
+        { type: "heading", attrs: { id: "h", level: 2 }, content: [span("2026", same)] }
+      ];
+      const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+      const [body, styles] = await Promise.all(["word/document.xml", "word/styles.xml"].map(name => zip.file(name)!.async("text")));
+      expect(body + styles).not.toContain(same);
+      return { styles, run: (text: string) => /<w:rFonts[^>]*>/.exec(body.split("<w:r>").find(run => run.includes(`>${text}<`))!)?.[0] };
+    };
+    const times = await exported(["Times New Roman", "Kaiti SC", "KaiTi", "serif"], 'h2 { font-family: "Heiti SC", sans-serif; }');
+    expect(times.styles).toContain(face("Times New Roman", "楷体"));
+    expect(times.run("2024")).toBe(face("黑体", "黑体"));
+    // Alone, it is the Chinese face of the paragraph: the body's, or the heading's own.
+    expect(times.run("2025")).toBe('<w:rFonts w:ascii="楷体" w:hAnsi="楷体"/>');
+    expect(times.run("2026")).toBe('<w:rFonts w:ascii="黑体" w:hAnsi="黑体"/>');
+    expect(times.run("第3课")).toBe('<w:rFonts w:eastAsia="仿宋"/>');
+    // For the whole document, letters go with every Chinese face named after.
+    const whole = await exported([same, "Kaiti SC", "KaiTi", "serif"], 'h2 { font-family: "Heiti SC", sans-serif; }');
+    expect(whole.styles).toContain(face("楷体", "楷体"));
+    expect(whole.styles).toContain(face("黑体", "黑体"));
+    expect(whole.run("第3课")).toBe(face("仿宋", "仿宋"));
+  });
+
   it("writes separate Latin and Chinese default and inline fonts into Word XML", async () => {
     const document = createEmptyChalkLeeDocument("语文");
     document.appearance.body.fontFamilies = ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"];

@@ -117,7 +117,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   const shownBody = chalkLeeShownBody(documentBody, design?.css), shownSize = shownBody.fontSizePt;
   const ownChinese = chalkLeeDocumentChineseFont(documentBody.fontFamilies), ownLatin = chalkLeeDocumentLatinFont(documentBody.fontFamilies);
   // Faces the document CSS sets on the whole page are what shows, 自定义 as in 正文 itself.
-  const fontSummary = shownBody.cssFontFaces ? ["自定义"] : [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && chalkLeeLatinFontLabel(ownLatin)];
+  // Letters in the Chinese face go by its name alone.
+  const fontSummary = shownBody.cssFontFaces ? ["自定义"] : [ownChinese && chalkLeeChineseFontLabel(ownChinese), ownLatin && !(ownLatin === "chinese" && ownChinese) && chalkLeeLatinFontLabel(ownLatin)];
   const bodySummary = [...fontSummary, shownSize != null && chalkLeeBodyFontSizeLabel(shownSize)]
     .filter(Boolean).join(" ") || null;
   // 说明 and 引文 are always there to be given a look before any is written; other paragraphs with a use of their own

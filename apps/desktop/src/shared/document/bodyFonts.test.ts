@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeChosenSpanFontFamily, chalkLeeDocumentChineseFont, chalkLeePaperFontFamilies, chalkLeePaperFontStyle, documentFontParts, quoteCssFontFamily } from "./bodyFonts";
+import { chalkLeeChosenSpanFontFamily, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeShownFontFamilies, chalkLeePaperFontFamilies, chalkLeePaperFontStyle, documentFontParts, quoteCssFontFamily } from "./bodyFonts";
 
 const KAITI = "Kaiti SC, KaiTi, STKaiti, serif";
 const ARIAL = "Arial, Liberation Sans, sans-serif";
@@ -28,6 +28,17 @@ describe("fonts the toolbar sets on spans", () => {
       .toBe("Arial, Liberation Sans, Heiti SC, SimHei, sans-serif");
   });
 
+  it("sets letters and digits picked by themselves in a Chinese face", () => {
+    const kaiti = chalkLeeChosenSpanFontFamily(null, KAITI, "letters");
+    expect(kaiti).toBe(`ChalkLee Same As Chinese, ${KAITI}`);
+    expect(chalkLeeChosenSpanFontFamily(ARIAL, KAITI, "letters")).toBe(kaiti);
+    // They stay in the span's Chinese face when it changes, and a Latin face takes them back.
+    expect(chalkLeeChosenSpanFontFamily(kaiti, "Heiti SC, SimHei, sans-serif", "chinese")).toBe("ChalkLee Same As Chinese, Heiti SC, SimHei, sans-serif");
+    expect(chalkLeeChosenSpanFontFamily(kaiti, ARIAL, "latin")).toBe(`Arial, Liberation Sans, ${KAITI}`);
+    expect(chalkLeeChosenSpanFontFamily(kaiti, null, "latin")).toBe(KAITI);
+    expect(chalkLeeChosenSpanFontFamily(kaiti, null, "letters")).toBe("ChalkLee Same As Chinese");
+  });
+
   it("puts one script back on the document's font, keeping the other", () => {
     const both = "Arial, Liberation Sans, Kaiti SC, KaiTi, STKaiti, serif";
     expect(chalkLeeChosenSpanFontFamily(both, null, "chinese")).toBe("Arial, Liberation Sans");
@@ -39,6 +50,18 @@ describe("fonts the toolbar sets on spans", () => {
   it("tells the Latin faces of a body list from its Chinese ones however many there are", () => {
     expect(documentFontParts(["Times New Roman", "Liberation Serif", "Songti SC", "serif"])).toEqual({ latin: ["Times New Roman", "Liberation Serif"], chinese: ["Songti SC", "serif"], latinFollows: false });
     expect(documentFontParts(["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"]).latinFollows).toBe(true);
+  });
+
+  it("sets a document's letters in its Chinese face, whichever that is", () => {
+    const standard = ["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"];
+    const same = chalkLeeDocumentFontFamilies(standard, { latin: "chinese" });
+    expect([chalkLeeDocumentLatinFont(same), chalkLeeDocumentChineseFont(same)]).toEqual(["chinese", null]);
+    // Chinese text still follows this computer's default, and letters go with it, formulas or not.
+    expect(chalkLeeShownFontFamilies(same, "auto", "kaiti", true)).toEqual(["ChalkLee Same As Chinese", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    const kaiti = chalkLeeDocumentFontFamilies(same, { chinese: "kaiti" });
+    expect([chalkLeeDocumentLatinFont(kaiti), chalkLeeDocumentChineseFont(kaiti)]).toEqual(["chinese", "kaiti"]);
+    expect(chalkLeePaperFontStyle(kaiti)["--chalklee-latin-font"]).toBe("ChalkLee Same As Chinese");
+    expect(chalkLeeDocumentFontFamilies(same, { latin: null })).toEqual(standard);
   });
 
   it("sets the paper in a :root font that takes effect", () => {

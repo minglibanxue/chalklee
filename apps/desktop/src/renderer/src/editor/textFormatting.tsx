@@ -4,7 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from "lucide-react";
 import { chalkLeeSetBlockStyleTransaction, chalkLeeToggleListTransaction } from "./numberedBlocks";
 import { applyChalkLeeTextStyleAttributeToRange, mergeChalkLeeTextStyleAttribute, type ChalkLeeTextStyleAttribute, type ChalkLeeTextStyleValue } from "./editing";
-import { chalkLeeChosenSpanFontFamily } from "../../../shared/document/bodyFonts";
+import { chalkLeeChosenSpanFontFamily, type ChalkLeeFontScript } from "../../../shared/document/bodyFonts";
 import { chalkLeeIsAlignedPartLine, chalkLeeIsWritingPromptOpening } from "./regionExit";
 
 export function setSelectedBlockStyle(editor: Editor, value: string) {
@@ -89,11 +89,23 @@ export const toggleChalkLeeWavyUnderline = (editor: Editor) => { editor.chain().
 export const chalkLeeEmphasisActive = (editor: Editor) => editor.isActive("textStyle", { emphasis: "dot" });
 export const toggleChalkLeeEmphasis = (editor: Editor) => setTextStyleAttribute(editor, "emphasis", chalkLeeEmphasisActive(editor) ? null : "dot");
 
+/** Whether the selected words are letters and digits with no Chinese among them, which a Chinese face is then picked for. */
+export function chalkLeeSelectsLettersOnly({ doc, selection }: EditorState): boolean {
+  let text = "";
+  for (const { $from, $to } of selection.ranges) {
+    doc.nodesBetween($from.pos, $to.pos, (node, position) => {
+      if (node.isText) text += node.text!.slice(Math.max(0, $from.pos - position), $to.pos - position);
+    });
+  }
+  return /[\p{L}\p{N}]/u.test(text) && !/\p{Script=Han}/u.test(text);
+}
+
 /**
- * The toolbar's font for the selection, span by span as Word does: a Chinese face changes Chinese text, a Latin one
- * letters, each span keeping its face for the other; `null` puts that script back on the document's font.
+ * The toolbar's font for the selection, span by span: a Chinese face changes Chinese text, a Latin one letters, each
+ * span keeping its face for the other, and a Chinese one picked for letters alone sets them (`ChalkLeeFontScript`);
+ * `null` puts that script back on the document's font.
  */
-export function setTextFontFamily(editor: Editor, choice: string | null, script: "chinese" | "latin") {
+export function setTextFontFamily(editor: Editor, choice: string | null, script: ChalkLeeFontScript) {
   setTextStyleAttribute(editor, "fontFamily", current =>
     chalkLeeChosenSpanFontFamily(typeof current?.fontFamily === "string" ? current.fontFamily : null, choice, script));
 }

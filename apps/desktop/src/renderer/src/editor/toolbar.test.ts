@@ -276,6 +276,26 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(chalkLeeFontChoice("Kaiti SC, KaiTi, STKaiti, serif", options, cmBody)).toEqual({ choice: "Kaiti SC, KaiTi, STKaiti, serif", script: "chinese" });
   });
 
+  it("sets letters and digits selected by themselves in a Chinese face, and shows it", () => {
+    const cmBody = ["KaTeX_Main", "Songti SC", "SimSun", "Noto Serif SC", "serif"], body = cmBody.join(", ");
+    const kaiti = "Kaiti SC, KaiTi, STKaiti, serif", inKaiti = `ChalkLee Same As Chinese, ${kaiti}`;
+    const { options } = chalkLeeFontFamilyOptions(cmBody, "", [], "latin");
+    expect(chalkLeeFontChoice(kaiti, options, body, true)).toEqual({ choice: kaiti, script: "letters" });
+    expect(chalkLeeFontChoice(body, options, body, true)).toEqual({ choice: null, script: "letters" });
+    expect(chalkLeeFontChoice("Arial, Liberation Sans, sans-serif", options, body, true).script).toBe("latin");
+    expect(chalkLeeFontFamilyOptions(cmBody, inKaiti, [], "latin").selectedValue).toBe(kaiti);
+    expect(chalkLeeFontFamilyOptions(cmBody, inKaiti, [], "chinese").selectedValue).toBe(kaiti);
+    // In the document's own Chinese face, 宋体, the box shows its first item; a face no item lists keeps its name.
+    expect(chalkLeeFontFamilyOptions(cmBody, "ChalkLee Same As Chinese", [], "latin").selectedValue).toBe(body);
+    const other = chalkLeeFontFamilyOptions(cmBody, "ChalkLee Same As Chinese, STXingkai, serif", [], "latin");
+    expect(other.options.find(option => option.value === other.selectedValue)).toMatchObject({ value: "STXingkai, serif", label: "华文行楷" });
+    // A document setting its letters in its Chinese face: they show it, or the Chinese face of the span they are in.
+    const same = ["ChalkLee Same As Chinese", "Heiti SC", "SimHei", "sans-serif"];
+    const plain = chalkLeeFontFamilyOptions(same, "", [], "latin");
+    expect(plain.options.find(option => option.value === plain.selectedValue)?.label).toBe("黑体");
+    expect(chalkLeeFontFamilyOptions(same, kaiti, [], "latin").selectedValue).toBe(kaiti);
+  });
+
   it("names a Chinese face spelled in Latin letters and a Latin face no item lists yet for what they are", () => {
     // HarmonyOS Sans SC as the document's Chinese face: neither Computer Modern nor its item are taken for it.
     const harmony = ["KaTeX_Main", "HarmonyOS Sans SC", "sans-serif"];

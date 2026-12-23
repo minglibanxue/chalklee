@@ -591,6 +591,7 @@ ChalkLee 0.6 及之前按标题编号的框（例1）读入时，框连同题号
 - 省略表示使用标准样式或不显示，并在说明中写清。空对象 `{}` 不表示另一种含义，已有的 `headerFooter: {}` 和 `cover: {}` 是例外。
 - 引用打包资源的字段一律叫 `assetId`，读取方据此保留它引用的资源。
 - 颜色写成 `#RRGGBB`，字体写成 `fontFamilies` 数组（`textStyle` 的 `fontFamily` 除外）。
+- 字体列表里英文字体在前、中文字体在后，字母和数字用前者，汉字用后者；只写中文字体时，字母和数字用文档的英文字体。字母和数字也用中文字体时，在英文字体的位置写 `ChalkLee Same As Chinese`，如 `["ChalkLee Same As Chinese", "Kaiti SC", "KaiTi", "serif"]`；`textStyle` 的 `fontFamily` 里单独写它，表示用周围文字的中文字体。它不是真的字体，按 CSS 显示时自然落到后面的中文字体。
 - 大段的图形或样式表存为 `assets/` 中的资源，用 `assetId` 引用，不写进 `document.json`。
 - 字段同时加入[文档 Schema](../packages/format/schema/document.schema.json)和[类型定义](../packages/format/src/types.ts)，[一致性测试](../packages/format/src/schemaTypes.test.ts)检查两者的取值是否相同。
 

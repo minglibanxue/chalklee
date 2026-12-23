@@ -1,6 +1,7 @@
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeRootFontFaces, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_LETTERS_AS_CHINESE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFamiliesWithLatin, chalkLeeFontFamilyWithLatin, chalkLeeRootFontFaces, isChineseFontFamily, isLatinFontFamily, type ChalkLeeDocument } from "@chalklee/format";
 
-export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | (string & {});
+/** `chinese`: letters and digits in the Chinese face beside them, whichever it is. */
+export type ChalkLeeLatinFont = "auto" | "times" | "computer-modern" | "chinese" | (string & {});
 export type ChalkLeeChineseFont = "song" | "kaiti" | "fangsong" | "heiti" | "yahei" | "wenkai" | "heavy" | (string & {});
 
 /**
@@ -21,7 +22,8 @@ const OWN_SONG = ["Songti SC", "STSong", "SimSun", "Noto Serif SC", "serif"];
 export const LATIN_FONT_FAMILIES: Record<string, string> = {
   auto: STANDARD_LATIN,
   times: STANDARD_LATIN,
-  "computer-modern": CHALKLEE_COMPUTER_MODERN
+  "computer-modern": CHALKLEE_COMPUTER_MODERN,
+  chinese: CHALKLEE_LETTERS_AS_CHINESE
 };
 
 export const CHINESE_FONT_FAMILIES: Record<string, readonly string[]> = {
@@ -48,7 +50,8 @@ const CHINESE_ALIASES: Record<string, ChalkLeeChineseFont | null> = {
 const LATIN_ALIASES: Record<string, ChalkLeeLatinFont | null> = {
   默认: null, default: null, 自动: null, auto: null,
   "times new roman": "times", times: "times",
-  "computer modern": "computer-modern", "computer-modern": "computer-modern", cm: "computer-modern", katex_main: "computer-modern"
+  "computer modern": "computer-modern", "computer-modern": "computer-modern", cm: "computer-modern", katex_main: "computer-modern",
+  与中文字体相同: "chinese", [CHALKLEE_LETTERS_AS_CHINESE.toLowerCase()]: "chinese"
 };
 
 const sameList = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((item, index) => item === right[index]);
@@ -154,12 +157,18 @@ export function chalkLeePaperFontStyle(fontFamilies: readonly string[]): Record<
 const fontItems = (value: string) => value.split(",").map(item => item.trim()).filter(Boolean);
 const isGenericFamily = (item: string) => !isLatinFontFamily(item) && !isChineseFontFamily(item);
 
+/** What a face picked in the toolbar is for: Chinese text, letters and digits, or letters and digits in a Chinese face. */
+export type ChalkLeeFontScript = "chinese" | "latin" | "letters";
+
 /**
- * A span's fonts once the teacher picks `choice` in the toolbar, as Word does: a face for Chinese text replaces the
+ * A span's fonts once the teacher picks `choice` in the toolbar: a face for Chinese text replaces the
  * Chinese part and one for letters the Latin part, each span keeping the other part it had. `script` is what the choice
  * is for; `null` (the document's font) for it takes that part off. `null` back when nothing of the span's own is left.
+ * For "letters", a Chinese face picked for letters and digits alone, they are set in it, or in the document's Chinese
+ * face for `null`; they stay in the span's Chinese face when that is changed later, until a Latin one is picked.
  */
-export function chalkLeeChosenSpanFontFamily(current: string | null | undefined, choice: string | null, script: "chinese" | "latin"): string | null {
+export function chalkLeeChosenSpanFontFamily(current: string | null | undefined, choice: string | null, script: ChalkLeeFontScript): string | null {
+  if (script === "letters") return [CHALKLEE_LETTERS_AS_CHINESE, ...fontItems(choice ?? "")].join(", ");
   const own = fontItems(current ?? "");
   const at = own.findIndex(isChineseFontFamily);
   const ownLatin = (at < 0 ? own : own.slice(0, at)).filter(isLatinFontFamily);
@@ -244,7 +253,7 @@ export function chalkLeeDocumentLatinFont(fontFamilies: readonly string[]): Chal
   if (parts.latinFollows) return null;
   if (parts.latin.length === 2) return "times";
   const head = unquoted(parts.latin[0] ?? "");
-  return head === CHALKLEE_COMPUTER_MODERN ? "computer-modern" : head || null;
+  return head === CHALKLEE_COMPUTER_MODERN ? "computer-modern" : head === CHALKLEE_LETTERS_AS_CHINESE ? "chinese" : head || null;
 }
 
 /**

@@ -12,7 +12,7 @@ import { setQuestionNumbers } from "./questionNumberStep";
 import { createTableTemplate } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
-import { setTextAlignment, setTextStyleAttribute } from "./textFormatting";
+import { chalkLeeSelectsLettersOnly, setTextAlignment, setTextFontFamily, setTextStyleAttribute } from "./textFormatting";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlockMathNode, ChalkLeeInlineMathNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode, ...chalkLeeStructuralExtensions]);
 
@@ -115,6 +115,22 @@ function paragraphs(doc: ProseMirrorNode) {
 }
 
 describe("selected table cells", () => {
+  it("take a Chinese face for the digits alone in them", () => {
+    const doc = numberTable();
+    const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 0, 1)) }));
+    expect(chalkLeeSelectsLettersOnly(editor.state)).toBe(true);
+    setTextFontFamily(editor, "Kaiti SC, KaiTi, STKaiti, serif", "letters");
+    expect(paragraphs(editor.state.doc).slice(0, 3).map(paragraph => paragraph.firstChild!.marks.find(mark => mark.type.name === "textStyle")?.attrs.fontFamily ?? null))
+      .toEqual(["ChalkLee Same As Chinese, Kaiti SC, KaiTi, STKaiti, serif", "ChalkLee Same As Chinese, Kaiti SC, KaiTi, STKaiti, serif", null]);
+  });
+
+  it("tell digits selected by themselves from digits beside Chinese text", () => {
+    const line = fullSchema.nodes.doc.create(null, fullSchema.nodes.paragraph.create(null, fullSchema.text("（2024）年期末")));
+    const selects = (from: number, to: number) => chalkLeeSelectsLettersOnly(EditorState.create({ schema: fullSchema, doc: line, selection: TextSelection.create(line, from, to) }));
+    // 2024, （2024）, 2024）年, （, and a caret.
+    expect([selects(2, 6), selects(1, 7), selects(2, 8), selects(1, 2), selects(3, 3)]).toEqual([true, true, false, false, false]);
+  });
+
   it("take alignment, size and bold together, not only the cell clicked last", () => {
     const doc = numberTable();
     const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, selection: CellSelection.create(doc, cellAt(doc, 0, 0), cellAt(doc, 1, 1)) }));

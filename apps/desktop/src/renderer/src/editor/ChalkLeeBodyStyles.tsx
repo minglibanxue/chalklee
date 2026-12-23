@@ -9,7 +9,7 @@ import { ColorRow } from "./ChalkLeeWordRows";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import {
   chalkLeeChineseFamilies, chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont,
-  chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, useChalkLeeChineseFont
+  chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, LETTERS_AS_CHINESE_OPTION, useChalkLeeChineseFont
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
@@ -55,6 +55,7 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
   // 自动 is a default's choice, by whether the document has formulas; a document picks a face, or 默认 for that.
   const latinOptions = withCurrent([
     { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(defaultFonts), style: { fontFamily: quoteCssFontFamily(defaultFonts[0] ?? "") } },
+    { ...LETTERS_AS_CHINESE_OPTION, style: { fontFamily: chalkLeeChineseFamilies(chinese ?? defaultChinese).map(quoteCssFontFamily).join(", ") } },
     ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
   ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认");
   return <>

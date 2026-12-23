@@ -67,6 +67,10 @@ describe("body appearance by ChalkLee AI", () => {
     const withTimes = patchAgentDesign(updated, { body: { latinFont: "Times New Roman", chineseFont: "宋体" } });
     expect(withTimes.appearance.body.fontFamilies).toEqual(["Times New Roman", "Times", "Songti SC", "STSong", "SimSun", "Noto Serif SC", "serif"]);
 
+    const same = patchAgentDesign(updated, { body: { latinFont: "与中文字体相同" } });
+    expect(same.appearance.body.fontFamilies).toEqual(["ChalkLee Same As Chinese", "Kaiti SC", "KaiTi", "STKaiti", "serif"]);
+    expect(() => patchAgentDesign(updated, { body: { latinFont: "楷体" } })).toThrow("与中文字体相同");
+
     const reset = patchAgentDesign(withTimes, { body: { latinFont: null, chineseFont: null, paragraphSpaceAfterPt: 0 } });
     expect(reset.appearance.body.fontFamilies).toEqual(["Times New Roman", "Songti SC", "SimSun", "Noto Serif SC", "serif"]);
     expect(reset.appearance.body.paragraphSpaceAfterPt).toBeUndefined();

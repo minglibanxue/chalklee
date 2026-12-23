@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { JSONContent } from "@tiptap/core";
-import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_LETTERS_AS_CHINESE, CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeDocument } from "@chalklee/format";
 import {
   CHALKLEE_COMPUTER_MODERN, chalkLeeChineseFamilies, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies,
   chalkLeeChineseFaceLabel, chalkLeeContentHasMath, chalkLeeDocumentLatinFont, chalkLeeLatinFamily, chalkLeeShownFontFamilies,
@@ -24,6 +24,9 @@ export const LATIN_FONT_OPTIONS: readonly { value: ChalkLeeLatinFont; label: str
   { value: "computer-modern", label: "Computer Modern", meta: "与公式一致" }
 ];
 
+/** Letters and digits in the Chinese face: a choice of a document or one of its styles, listed after 默认. */
+export const LETTERS_AS_CHINESE_OPTION = { value: "chinese", label: "与中文字体相同" } as const;
+
 export const CHINESE_FONT_OPTIONS: readonly { value: ChalkLeeChineseFont; label: string }[] = [
   { value: "song", label: "宋体" },
   { value: "kaiti", label: "楷体" },
@@ -43,12 +46,12 @@ const unquoted = (name: string) => name.trim().replace(/^(['"])(.*)\1$/, "$2").r
 
 /** What a face is called: its name among the app's, else its family name. */
 export const chalkLeeChineseFontLabel = (value: ChalkLeeChineseFont) => CHINESE_FONT_OPTIONS.find(option => option.value === value)?.label ?? chalkLeeChineseFaceLabel(value) ?? value;
-export const chalkLeeLatinFontLabel = (value: ChalkLeeLatinFont) => LATIN_FONT_OPTIONS.find(option => option.value === value)?.label ?? value;
+export const chalkLeeLatinFontLabel = (value: ChalkLeeLatinFont) => [...LATIN_FONT_OPTIONS, LETTERS_AS_CHINESE_OPTION].find(option => option.value === value)?.label ?? value;
 
 /** What the Latin face a text is shown in is called, from the fonts it is shown in: under “自动”, the one it came to. */
 export function chalkLeeShownLatinLabel(shownFamilies: readonly string[]): string {
   const head = unquoted(shownFamilies[0] ?? STANDARD_LATIN);
-  return chalkLeeLatinFontLabel(head === COMPUTER_MODERN ? "computer-modern" : head === STANDARD_LATIN ? "times" : head);
+  return chalkLeeLatinFontLabel(head === COMPUTER_MODERN ? "computer-modern" : head === STANDARD_LATIN ? "times" : head === CHALKLEE_LETTERS_AS_CHINESE ? "chinese" : head);
 }
 
 const latinListeners = new Set<() => void>();

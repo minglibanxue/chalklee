@@ -11,6 +11,16 @@ export const CHALKLEE_LATIN_FONT_VARIABLE = "--chalklee-latin-font";
 const DOCUMENT_LATIN_FACE = `var(${CHALKLEE_LATIN_FONT_VARIABLE}, "Times New Roman")`;
 
 /**
+ * In place of a Latin face, sets letters and digits in the list's Chinese face: `[this, "Kaiti SC", "serif"]`, or in
+ * the Chinese face around a list naming no other. No computer has a face of this name, so CSS goes on to the face after
+ * it; written out where CSS is not what reads the list, as in Word export.
+ */
+export const CHALKLEE_LETTERS_AS_CHINESE = "ChalkLee Same As Chinese";
+
+/** Whether a face stands for the Chinese one, for letters (`CHALKLEE_LETTERS_AS_CHINESE`). */
+export const isLettersAsChinese = (name: string) => unquoted(name) === CHALKLEE_LETTERS_AS_CHINESE;
+
+/**
  * Chinese faces whose letters are drawn to go with Latin text, which keep them where a template's CSS names them, as a
  * designer chose a sans-serif heading. A face the teacher picks for Chinese text sets Chinese text only, these too.
  */

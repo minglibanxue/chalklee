@@ -1,6 +1,6 @@
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily, isLettersAsChinese } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -200,7 +200,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   const graphic = async (attrs: ChalkLeeGraphicNode["attrs"], width: number) => inlineDrawing(await graphicPlaced(attrs, width));
 
-  const run = (text: string, marks: ChalkLeeMark[] = [], own: string[] = []) => {
+  const bodyFaces = docxRunFonts(body.fontFamilies);
+  const run = (text: string, marks: ChalkLeeMark[] = [], own: string[] = [], around = bodyFaces) => {
     if (!text) return "";
     const properties = [...own, ...marks.flatMap(mark => {
       switch (mark.type) {
@@ -212,7 +213,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         case "textStyle": {
           const { fontFamily, fontSizePt, color: foreground, backgroundColor, fontWeight, emphasis } = mark.attrs;
           return [
-            fontFamily ? docxInlineRunFonts(fontFamily) : "",
+            fontFamily ? docxInlineRunFonts(fontFamily, around) : "",
             // "Not bold" turns off the bold a heading's style gives it.
             ...(fontWeight === "normal" ? ['<w:b w:val="0"/>', '<w:bCs w:val="0"/>'] : []),
             ...(fontSizePt ? [`<w:sz w:val="${Math.round(fontSizePt * 2)}"/>`, `<w:szCs w:val="${Math.round(fontSizePt * 2)}"/>`] : []),
@@ -249,25 +250,26 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // A line in the explanation keeps the words it was made from: the teacher's paper prints them on it.
   if (options.answers !== false) chalkLeeBlanksWithOwnAnswers(document.content as never, (blank, answer) => blankAnswers.set(blank as never, answer as never));
   /** A line with its answer on it, as wide as the line or the answer with room on each side. */
-  const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[]) => {
+  const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[], around: DocxFaces) => {
     const line: ChalkLeeMark = { type: "underline" };
     const side = "\u3000".repeat(Math.max(1, Math.round(((attrs.widthPt ?? 60) - await inlineWidthPt(answer)) / 2 / fontPt)));
-    return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part)) + run(side, [line]);
+    return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part), around) + run(side, [line]);
   };
   /** A bracket printed away from the words, with the teacher's letters in it. */
   const bracketRuns = (bracket: { text: string; letters?: string }) => {
     const at = bracket.letters ? bracket.text.indexOf(bracket.letters) : -1;
     return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [{ type: "bold" }, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
   };
-  const inline = async (nodes: ChalkLeeInlineNode[] = []): Promise<string> => {
+  /** `around`: the faces of the paragraph the content stands in, for words that set one script by the other. */
+  const inline = async (nodes: ChalkLeeInlineNode[] = [], around = bodyFaces): Promise<string> => {
     const parts: string[] = [];
     for (const node of nodes) {
       switch (node.type) {
-        case "text": parts.push(run(node.text, node.marks)); break;
+        case "text": parts.push(run(node.text, node.marks, [], around)); break;
         case "hardBreak": parts.push("<w:r><w:br/></w:r>"); break;
         case "mathInline": if (node.attrs.latex.trim()) parts.push(docxMath(node.attrs.latex)); break;
         case "imageInline": parts.push(inlineDrawing(await placeImage(node.attrs))); break;
-        case "blank": { const answer = blankAnswers.get(node); parts.push(answer ? await blankAnswerRuns(node.attrs, answer) : blankRuns(node.attrs)); break; }
+        case "blank": { const answer = blankAnswers.get(node); parts.push(answer ? await blankAnswerRuns(node.attrs, answer, around) : blankRuns(node.attrs)); break; }
       }
     }
     return parts.join("");
@@ -319,10 +321,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const headingLooks = Array.from({ length: 6 }, (_, i) => docxIndentsInPoints(docxHeadingLook(css, styleTable, i + 1, fontPt), fontPt));
   const solutionLook = docxSolutionLook(css), bodyLineHeight = docxBodyLineHeight(css) ?? body.lineHeight;
   // Every kind of paragraph 排版 sets a look for is a Word style of its own, so it is changed in one place in Word too.
-  const ownStyles = new Map<string, string>();
+  const ownStyles = new Map<string, string>(), styleFaces = new Map(headingLooks.map((look, i) => [`Heading${i + 1}`, docxRunFonts(look.fontFamilies, bodyFaces)]));
+  const facesIn = (style: string | undefined) => styleFaces.get(style ?? "") ?? bodyFaces;
   const styleOf = (id: string, name: string, basedOn: string | undefined, look: DocxLook): string | undefined => {
     if (!Object.keys(look).length) return basedOn;
-    if (!ownStyles.has(id)) ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", docxIndentsInPoints(look, fontPt)));
+    if (!ownStyles.has(id)) {
+      ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", docxIndentsInPoints(look, fontPt), bodyFaces));
+      styleFaces.set(id, docxRunFonts(look.fontFamilies, bodyFaces));
+    }
     return id;
   };
   // Numbers, titles and labels keep their colours in character styles: an editor who wants them black changes one
@@ -558,7 +564,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             // The number's own tab, which Word finds in the hanging indent, is said too for readers that do not.
             props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), { val: "right", pos: right }];
           }
-          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content) + ending, leading({ ...props, style: at.style ?? paragraphStyle(node.attrs.role, at.inCell) })));
+          const style = at.style ?? paragraphStyle(node.attrs.role, at.inCell);
+          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content, facesIn(style)) + ending, leading({ ...props, style })));
           break;
         }
         case "heading": {
@@ -566,7 +573,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const numbered = nodes === document.content.content ? headingNumber(node.attrs.level) : "";
           const label = numbered ? `${numbered}${/[、）.]$/.test(numbered) ? "" : " "}` : "";
           const props = paragraphProps(node.attrs, at);
-          parts.push(p(open.runs + run(label) + await inline(node.content), { ...props, ...open.props, style: `Heading${node.attrs.level}`, keepNext: true, keepLines: true,
+          const style = `Heading${node.attrs.level}`;
+          parts.push(p(open.runs + run(label) + await inline(node.content, facesIn(style)), { ...props, ...open.props, style, keepNext: true, keepLines: true,
             alignLeft: !/^(left|undefined)$/.test(String(headingLooks[node.attrs.level - 1]?.align)) }));
           break;
         }
@@ -975,7 +983,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const paragraph = region.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
           if (anchoredAt.has(region.attrs.id)) await anchorPictures(region.attrs.id, width);
           if (anchoredAt.has(paragraph.attrs.id)) await anchorPictures(paragraph.attrs.id, width);
-          items.push((name ? run(`${name} `) : "") + await inline(trimmedStart(paragraph.content)));
+          items.push((name ? run(`${name} `) : "") + await inline(trimmedStart(paragraph.content), facesIn(at.style)));
         }
         const opened = opening(lead(label), at);
         parts.push(p(opened.runs + items.join(run("　")), { style: at.style, leftPt: at.leftPt, ...opened.props }));
@@ -1026,7 +1034,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         let runs = start === 0 ? opened.runs : "";
         for (const [i, option] of part.content.slice(start, start + columns).entries()) {
           const paragraph = option.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
-          runs += (i ? TAB : "") + (label(option) ? run(`${label(option)} `) : "") + await inline(trimmedStart(paragraph.content)) + after;
+          runs += (i ? TAB : "") + (label(option) ? run(`${label(option)} `) : "") + await inline(trimmedStart(paragraph.content), facesIn(at.optionStyle)) + after;
         }
         const last = start + columns >= part.content.length;
         if (picture) {
@@ -1211,7 +1219,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const cover = document.appearance.cover;
   const coverSection = cover ? await (async () => {
     const look = chalkLeeCoverLook(cover.style);
-    const fonts = look.fontFamilies?.length ? docxRFonts(docxRunFonts(look.fontFamilies, docxRunFonts(body.fontFamilies))) : "";
+    const fonts = look.fontFamilies?.length ? docxRFonts(docxRunFonts(look.fontFamilies, bodyFaces)) : "";
     const text = (value: string, sizePt: number, ink: string, bold = false, ownFonts = "") =>
       `<w:r>${runProperties([ownFonts, bold ? "<w:b/>" : "", `<w:sz w:val="${Math.round(sizePt * 2)}"/>`, `<w:color w:val="${color(ink, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
     const width = pageWidth - page.marginsPt.left - page.marginsPt.right;
@@ -1243,7 +1251,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const toc = document.appearance.tableOfContents;
   const tocLook = toc ? chalkLeeTocLook(toc.style, chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")?.trim()) : null;
   // Contents, header and footer in faces of their own, where they have them, as on the paper.
-  const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, docxRunFonts(body.fontFamilies))) : "";
+  const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, bodyFaces)) : "";
   const tocFonts = ownFonts(tocLook?.fontFamilies);
   const tocSection = toc && tocLook ? (() => {
     const entries = chalkLeeTocEntries(chalkLeeDocumentHeadings(document), toc, document.appearance.headingNumbering);
@@ -1325,9 +1333,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     ? `${separated(part.body, false)}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${sectionFor(part, index)}</w:pPr></w:p>`
     : separated(part.body) + sectionFor(part, index)).join("");
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${bodyXml}</w:body></w:document>`);
-  const { ascii, eastAsia } = docxRunFonts(body.fontFamilies);
-  const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {})).join("") + [...ownStyles.values()].join("");
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
+  const { ascii, eastAsia } = bodyFaces;
+  const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {}, bodyFaces)).join("") + [...ownStyles.values()].join("");
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, bodyFaces, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
   // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
   zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${page.differentOddEven && page.marginsPt.left !== page.marginsPt.right ? "<w:mirrorMargins/>" : ""}<w:defaultTabStop w:val="${twips(fontPt * 2)}"/>${page.differentOddEven ? "<w:evenAndOddHeaders/>" : ""}<w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
   contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
@@ -1367,27 +1375,33 @@ function normalizeDocxFontFamilies(fontFamilies: readonly string[] | undefined):
     .map(name => /^katex_main$/i.test(name) ? "Times New Roman" : name);
 }
 
+/** The faces words stand in, and whether letters are set in the Chinese one, whichever it is (`CHALKLEE_LETTERS_AS_CHINESE`). */
+type DocxFaces = { ascii: string; eastAsia: string; lettersAsChinese?: boolean };
+
 /**
  * The Latin and the Chinese face a CSS fallback list names, each by the rule the paper uses to tell them apart, the
- * Chinese one as Word names it (宋体 for Songti SC). Either may be missing: then that script keeps the face around it.
+ * Chinese one as Word names it (宋体 for Songti SC). Either may be missing: then that script keeps the face around it,
+ * letters that go by the Chinese face taking the list's own, which Word has to be told by name.
  */
-function docxFaces(fontFamilies: readonly string[] | undefined): { latin?: string; eastAsia?: string } {
+function docxFaces(fontFamilies: readonly string[] | undefined, around: DocxFaces): { latin?: string; eastAsia?: string; lettersAsChinese?: boolean } {
   const concrete = normalizeDocxFontFamilies(fontFamilies);
-  const chinese = concrete.find(isChineseFontFamily);
-  return { latin: concrete.find(isLatinFontFamily), eastAsia: chinese && (DOCX_EAST_ASIA_NAMES[chinese.toLowerCase()] ?? chinese) };
+  const chinese = concrete.find(isChineseFontFamily), eastAsia = chinese && (DOCX_EAST_ASIA_NAMES[chinese.toLowerCase()] ?? chinese);
+  const latin = concrete.find(isLatinFontFamily);
+  if (latin && isLettersAsChinese(latin)) return { latin: eastAsia ?? around.eastAsia, eastAsia, lettersAsChinese: true };
+  return latin || !around.lettersAsChinese ? { latin, eastAsia } : { latin: eastAsia, eastAsia, lettersAsChinese: true };
 }
 
 /** Word's body faces for a list, as on the paper: a script the list names no face for keeps `around`. */
-function docxRunFonts(fontFamilies: readonly string[] | undefined, around = { ascii: "Times New Roman", eastAsia: "宋体" }): { ascii: string; eastAsia: string } {
-  const { latin, eastAsia } = docxFaces(fontFamilies);
-  return { ascii: latin ?? around.ascii, eastAsia: eastAsia ?? around.eastAsia };
+function docxRunFonts(fontFamilies: readonly string[] | undefined, around: DocxFaces = { ascii: "Times New Roman", eastAsia: "宋体" }): DocxFaces {
+  const { latin, eastAsia, lettersAsChinese } = docxFaces(fontFamilies, around);
+  return { ascii: latin ?? around.ascii, eastAsia: eastAsia ?? around.eastAsia, lettersAsChinese };
 }
 
 const docxRFonts = ({ ascii, eastAsia }: { ascii: string; eastAsia: string }) => `<w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/>`;
 
-/** An inline CSS font-family value as Word rFonts: a Chinese face sets Chinese text, a Latin one letters, as in Word. */
-function docxInlineRunFonts(fontFamily: string): string {
-  const { latin, eastAsia } = docxFaces(fontFamily.split(","));
+/** An inline CSS font-family value as Word rFonts: a Chinese face sets Chinese text, a Latin one letters. */
+function docxInlineRunFonts(fontFamily: string, around: DocxFaces): string {
+  const { latin, eastAsia } = docxFaces(fontFamily.split(","), around);
   if (!latin && !eastAsia) return "";
   return `<w:rFonts${latin ? ` w:ascii="${xml(latin)}" w:hAnsi="${xml(latin)}"` : ""}${eastAsia ? ` w:eastAsia="${xml(eastAsia)}"` : ""}/>`;
 }
@@ -1403,9 +1417,9 @@ function wordsProperties({ color: ink, fill, border }: DocxWords, roomPt = 2): s
     line && line.ink !== "FFFFFF" ? `<w:bdr w:val="single" w:sz="${Math.round((fill === "FFFFFF" ? .75 : line.width) * 8)}" w:space="0" w:color="${line.ink}"/>` : ""];
 }
 
-/** A Word paragraph style holding a look; `level` makes it one of Word's headings. */
-function styleXml(id: string, name: string, basedOn: string, look: DocxLook, level?: number): string {
-  const { latin, eastAsia } = docxFaces(look.fontFamilies), letters = latin ?? (look.chineseLetters ? eastAsia : undefined);
+/** A Word paragraph style holding a look, on a page in the faces `around`; `level` makes it one of Word's headings. */
+function styleXml(id: string, name: string, basedOn: string, look: DocxLook, around: DocxFaces, level?: number): string {
+  const { latin, eastAsia } = docxFaces(look.fontFamilies, around), letters = latin ?? (look.chineseLetters ? eastAsia : undefined);
   const fonts = letters || eastAsia ? `<w:rFonts${letters ? ` w:ascii="${xml(letters)}" w:hAnsi="${xml(letters)}"` : ""}${eastAsia ? ` w:eastAsia="${xml(eastAsia)}"` : ""}/>` : "";
   const heading = level !== undefined, size = look.sizePt === undefined ? null : Math.round(look.sizePt * 2);
   const sides = (["top", "left", "bottom", "right"] as const).flatMap(side => look.borders?.[side] ? [borderXml(side, look.borders[side]!)] : []);

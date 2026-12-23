@@ -193,7 +193,7 @@ import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
 import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination } from "./blockInsertion";
-import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, chalkLeeEmphasisActive, chalkLeeUnderlineActive, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline, setTextFontFamily, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
+import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, chalkLeeEmphasisActive, chalkLeeUnderlineActive, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline, setTextFontFamily, chalkLeeSelectsLettersOnly, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles } from "./imageFiles";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 
@@ -5311,7 +5311,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             }}
             onCommit={(value) => {
               if (!editor) return;
-              const { choice, script } = chalkLeeFontChoice(value, fontFamilyOptions, defaultFontFamily);
+              const { choice, script } = chalkLeeFontChoice(value, fontFamilyOptions, defaultFontFamily, chalkLeeSelectsLettersOnly(editor.state));
               setTextFontFamily(editor, choice, script);
             }}
           />

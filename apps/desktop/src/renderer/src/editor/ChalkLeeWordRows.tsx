@@ -1,6 +1,6 @@
 import type { ChalkLeeBlockText, ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeFamiliesWithLatin } from "@chalklee/format";
-import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { chalkLeeChineseFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { AppSelect } from "../ui/AppSelect";
@@ -9,7 +9,7 @@ import { chalkLeeBodyFontSizeLabel, chalkLeeBodyLineHeightLabel, chalkLeeShownBo
 import { ChalkLeeFontSizeSelect, ChalkLeeLineHeightSelect } from "./ChalkLeeMeasureSelects";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
 import {
-  chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, useChalkLeeChineseFont
+  chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel, chalkLeeShownLatinLabel, LETTERS_AS_CHINESE_OPTION, useChalkLeeChineseFont
 } from "./latinFont";
 import { useLocalFontFamilies } from "./localFonts";
 import type { ChalkLeeShownLook } from "./shownLook";
@@ -75,6 +75,7 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
           <AppSelect className="chalklee-property-select" label={`${name}英文字体`} menuWidth={240} menuAlign="end" value={latinValue}
             options={withCurrent([
               { value: "default", label: "默认", meta: chalkLeeShownLatinLabel(body.fontFamilies), style: { fontFamily: quoteCssFontFamily(body.fontFamilies[0] ?? "") } },
+              { ...LETTERS_AS_CHINESE_OPTION, style: { fontFamily: chalkLeeChineseFaces(families).map(quoteCssFontFamily).join(", ") } },
               ...latinFontOptions(localFamilies).filter(option => option.value !== "auto").map(({ meta: _meta, ...option }) => option)
             ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认")}
             onOpen={loadLocalFonts} onChange={value => face("latin", value)} />
