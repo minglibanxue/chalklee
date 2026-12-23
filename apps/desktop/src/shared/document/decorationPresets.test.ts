@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_STANDARD_APPEARANCE, chalkLeePageDecorationIssues, chalkLeePageSize, type ChalkLeePageDecoration } from "@chalklee/format";
-import { CHALKLEE_DECORATION_PRESETS, CHALKLEE_NOTE_MARGIN_PT, chalkLeeDecorationPresetMirrored, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeePageWithDecorationPreset } from "./decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, CHALKLEE_NOTE_MARGIN_PT, chalkLeeDecorationPresetMirrored, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings, chalkLeeDecorationPresetsReplaced, chalkLeePageWithDecorationPreset } from "./decorationPresets";
 import { chalkLeeWithPageDecoration } from "./pagePictures";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeLookPalette } from "./palettes";
 import { chalkLeePaperMarksRedrawn } from "./paperMarks";
@@ -47,6 +47,27 @@ describe("built-in decorations", () => {
     // Where the body would lose a column it is drawn in the margin there is.
     const five = { ...page, columnCount: 5 };
     expect(chalkLeePageWithDecorationPreset([], five, "note-squares", sky).page).toBe(five);
+  });
+
+  it("puts one drawn where others are in their place, and lets those in different places go together", () => {
+    const ids = (decorations: readonly ChalkLeePageDecoration[]) => decorations.map(chalkLeeDecorationPresetOf);
+    const workbook = chalkLeePageWithDecorationPreset(chalkLeeWithDecorationPreset([], page, "header-band", sky), page, "note-squares", sky);
+    expect(ids(workbook.decorations)).toEqual(["header-band", "note-squares"]);
+    // A band along the top would lie over the header band: it takes the header band's place, the note column stays.
+    expect(chalkLeeDecorationPresetsReplaced(workbook.decorations, "band")).toEqual(["header-band"]);
+    const banded = chalkLeePageWithDecorationPreset(workbook.decorations, workbook.page, "band", sky);
+    expect([ids(banded.decorations), banded.page]).toEqual([["band", "note-squares"], workbook.page]);
+    expect(ids(chalkLeeWithDecorationPreset(workbook.decorations, workbook.page, "header-tab", sky))).toEqual(["header-tab", "note-squares"]);
+    // One corner pattern at a time; a frame takes the note column off too, and gives back the margin it widened.
+    expect(ids(chalkLeeWithDecorationPreset(chalkLeeWithDecorationPreset([], page, "flowers", sky), page, "stars", sky))).toEqual(["stars"]);
+    expect(chalkLeePageWithDecorationPreset(workbook.decorations, workbook.page, "frame", sky)).toMatchObject({ page, decorations: [expect.anything()] });
+    // Dotted paper goes under the rest, beside the header band.
+    expect(ids(chalkLeeWithDecorationPreset(workbook.decorations.slice(0, 1), page, "dot-grid", sky))).toEqual(["dot-grid", "header-band"]);
+    expect(chalkLeeDecorationPresetsReplaced(workbook.decorations, "dot-grid")).toEqual(["note-squares"]);
+    // On a page as full as it can be, one that takes another's place still goes on.
+    const full = [...workbook.decorations, ...Array.from({ length: CHALKLEE_PAGE_DECORATION_LIMIT - 2 }, (): ChalkLeePageDecoration => ({ place: "left", svg: "<svg/>" }))];
+    expect(ids(chalkLeeWithDecorationPreset(full, workbook.page, "band", sky)).slice(0, 2)).toEqual(["band", "note-squares"]);
+    expect(chalkLeeWithDecorationPreset(full, workbook.page, "side", sky)).toEqual(full);
   });
 
   it("faces the other way on a book's even pages, what was drawn by hand staying as written", () => {

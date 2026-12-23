@@ -15,7 +15,7 @@ import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeLookPalette, chalkLeeMainColour } from "../../../shared/document/palettes";
-import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf, chalkLeeDecorationPresetSettings } from "../../../shared/document/decorationPresets";
+import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf, chalkLeeDecorationPresetSettings, chalkLeeDecorationPresetsReplaced } from "../../../shared/document/decorationPresets";
 import {
   CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark,
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
@@ -454,9 +454,11 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
   return <>
     <ChalkLeeLookChoices title="内置" label="内置装饰" current={presets.find(preset => shown.has(preset.id))?.id ?? ""}>
       {presets.map(preset => {
-        const on = shown.has(preset.id), blocked = !on && full;
+        // One drawn where others are takes their place, so it goes on even when the page has as many as it can.
+        const on = shown.has(preset.id), replaced = on ? [] : chalkLeeDecorationPresetsReplaced(decorations, preset.id), blocked = !on && full && !replaced.length;
+        const names = replaced.map(id => CHALKLEE_DECORATION_PRESETS.find(item => item.id === id)!.name).join("、");
         return <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={on} disabled={blocked}
-          title={blocked ? "页面上的装饰已经很多，先删掉一些" : on ? `去掉${preset.name}` : preset.name}
+          title={blocked ? "页面上的装饰已经很多，先删掉一些" : on ? `去掉${preset.name}` : names ? `${preset.name}，换掉${names}` : preset.name}
           onMouseEnter={() => onPreview(previewOf(preset.id))} onMouseLeave={() => onPreview(null)} onFocus={() => onPreview(previewOf(preset.id))} onBlur={() => onPreview(null)}
           onClick={() => { onPreview(null); onPreset(preset.id); }}>
           <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>

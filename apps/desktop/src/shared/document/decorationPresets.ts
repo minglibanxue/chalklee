@@ -244,30 +244,44 @@ const dotGrid: Draw = (W, H, { p }) => {
   return `<path d="${rows}" fill="none" stroke="${p.line}" stroke-opacity=".75" stroke-width="${small ? 3.2 : 1.1}" stroke-linecap="round" stroke-dasharray="0 ${step}"/><path d="M0 0H${r(W)}" stroke="${p.strong}" stroke-width="4"/>`;
 };
 
-export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; draw: Draw }[] = [
-  { id: "corners", name: "角线", draw: corners },
-  { id: "frame", name: "页框", draw: frame },
-  { id: "folds", name: "折角", draw: folds },
-  { id: "side", name: "侧条", draw: side },
-  { id: "band", name: "色带", draw: band },
-  { id: "header-band", name: "页眉色块", draw: headerBand },
-  { id: "header-tab", name: "页眉斜条", draw: headerTab },
-  { id: "bookmark", name: "书签", draw: bookmark },
-  { id: "ruler", name: "直尺", draw: ruler },
-  { id: "note-lines", name: "笔记栏", draw: noteLines },
-  { id: "note-squares", name: "方格栏", draw: noteSquares },
-  { id: "waves", name: "波浪", draw: waves },
-  { id: "flows", name: "流线", draw: flows },
-  { id: "stripes", name: "斜纹", draw: stripes },
-  { id: "dot-grid", name: "点阵", draw: dotGrid },
-  { id: "dots", name: "圆点", draw: dots },
-  { id: "rings", name: "圆环", draw: rings },
-  { id: "bubbles", name: "气泡", draw: bubbles },
-  { id: "geometry", name: "几何", draw: geometry },
-  { id: "flowers", name: "花角", draw: flowers },
-  { id: "sprigs", name: "叶枝", draw: sprigs },
-  { id: "stars", name: "星星", draw: stars },
-  { id: "clouds", name: "云朵", draw: clouds }
+/**
+ * Where on the sheet a built-in decoration draws: along the paper's edge at the top, foot, left or right (`T` `B` `L` `R`,
+ * the strip a band or a frame keeps to), and inside the margins, in a corner (`tl` `tr` `bl` `br`), along the top or foot
+ * between them (`t` `b`), down a side (`l` `r`), or in the body. Two that draw in one place would cover each other, so one
+ * put where others are takes their place, and those in different places go together, as a header band with a note
+ * column, or corner lines with a band along the edge. An even page that mirrors the odd turns them all round alike, so
+ * two that keep apart on one page keep apart on every page. Dotted paper lies under the rest, the note columns alone
+ * being written in where it is.
+ */
+type Edge = "T" | "B" | "L" | "R" | "tl" | "t" | "tr" | "l" | "r" | "bl" | "b" | "br" | "body";
+const TOP_RIGHT_BOTTOM_LEFT: readonly Edge[] = ["T", "R", "tr", "B", "L", "bl"];
+const TOP_LEFT_BOTTOM_RIGHT: readonly Edge[] = ["T", "L", "tl", "B", "R", "br"];
+const GROUND = "dot-grid";
+
+export const CHALKLEE_DECORATION_PRESETS: readonly { id: string; name: string; draw: Draw; edges: readonly Edge[] }[] = [
+  { id: "corners", name: "角线", draw: corners, edges: ["tl", "tr", "bl", "br"] },
+  { id: "frame", name: "页框", draw: frame, edges: ["T", "B", "L", "R", "tl", "tr", "bl", "br"] },
+  { id: "folds", name: "折角", draw: folds, edges: TOP_RIGHT_BOTTOM_LEFT },
+  { id: "side", name: "侧条", draw: side, edges: ["L"] },
+  { id: "band", name: "色带", draw: band, edges: ["T", "B"] },
+  { id: "header-band", name: "页眉色块", draw: headerBand, edges: ["T", "tl", "t", "tr"] },
+  { id: "header-tab", name: "页眉斜条", draw: headerTab, edges: ["T", "tl", "t", "tr"] },
+  { id: "bookmark", name: "书签", draw: bookmark, edges: ["T", "tr", "bl", "b", "br"] },
+  { id: "ruler", name: "直尺", draw: ruler, edges: ["L"] },
+  { id: "note-lines", name: "笔记栏", draw: noteLines, edges: ["r"] },
+  { id: "note-squares", name: "方格栏", draw: noteSquares, edges: ["R", "r", "br"] },
+  { id: "waves", name: "波浪", draw: waves, edges: ["T", "B"] },
+  { id: "flows", name: "流线", draw: flows, edges: ["B", "bl", "b", "br", "body"] },
+  { id: "stripes", name: "斜纹", draw: stripes, edges: ["T", "B"] },
+  { id: "dot-grid", name: "点阵", draw: dotGrid, edges: ["r"] },
+  { id: "dots", name: "圆点", draw: dots, edges: TOP_RIGHT_BOTTOM_LEFT },
+  { id: "rings", name: "圆环", draw: rings, edges: [...TOP_LEFT_BOTTOM_RIGHT, "b", "r"] },
+  { id: "bubbles", name: "气泡", draw: bubbles, edges: [...TOP_LEFT_BOTTOM_RIGHT, "b", "r"] },
+  { id: "geometry", name: "几何", draw: geometry, edges: ["tr", "r", "bl", "b"] },
+  { id: "flowers", name: "花角", draw: flowers, edges: TOP_LEFT_BOTTOM_RIGHT },
+  { id: "sprigs", name: "叶枝", draw: sprigs, edges: TOP_RIGHT_BOTTOM_LEFT },
+  { id: "stars", name: "星星", draw: stars, edges: TOP_RIGHT_BOTTOM_LEFT },
+  { id: "clouds", name: "云朵", draw: clouds, edges: ["T", "tl", "t", "tr", "bl", "br"] }
 ];
 
 const PRESET = "chalklee-decoration";
@@ -323,38 +337,64 @@ export function chalkLeeDecorationPresetSample(id: string, palette: Pick<ChalkLe
 }
 
 const NOTE_COLUMNS: ReadonlySet<string> = new Set(["note-lines", "note-squares"]);
+const edgesOf = (id: string | null) => CHALKLEE_DECORATION_PRESETS.find(preset => preset.id === id)?.edges ?? [];
+/** Where among the decorations are built-in ones another would cover, drawn where it draws. */
+const coveredBy = (decorations: readonly ChalkLeePageDecoration[], id: string) => {
+  const edges = edgesOf(id);
+  return decorations.flatMap((item, index) => {
+    const other = chalkLeeDecorationPresetOf(item);
+    return other && other !== id && edgesOf(other).some(edge => edges.includes(edge)) ? [index] : [];
+  });
+};
+
+/** The built-in decorations adding this one would take off, drawn where it draws; none where it is drawn already. */
+export function chalkLeeDecorationPresetsReplaced(decorations: readonly ChalkLeePageDecoration[] | undefined, id: string): string[] {
+  const all = decorations ?? [];
+  return all.some(item => chalkLeeDecorationPresetOf(item) === id) ? [] : coveredBy(all, id).map(index => chalkLeeDecorationPresetOf(all[index])!);
+}
 /** An outer margin of 40 mm, about 30 of them to write in. */
 export const CHALKLEE_NOTE_MARGIN_PT = 113.4;
 const withOuterMargin = (page: ChalkLeePageAppearance, right: number): ChalkLeePageAppearance => ({ ...page, marginsPt: { ...page.marginsPt, right } });
 
 /**
- * The decorations with a built-in one taken off where it is drawn, or added where it is not and there is room, and the
- * page as that leaves it. A note column takes another's place; added, it widens a narrower outer margin to hold it
- * while the body keeps its columns, and taken off gives that margin back unless it has since been changed. What else
- * is drawn is still drawn for the page as it was.
+ * The decorations with a built-in one taken off where it is drawn, or added where it is not, and the page as that
+ * leaves it. Added, it takes the place of the built-in ones drawn where it draws, among the drawings and taken off as
+ * they would be; a note column in another's place keeps its depth, its pages and the margin it widened. A note column
+ * added widens a narrower outer margin to hold it while the body keeps its columns, and taken off gives that margin back
+ * unless it has since been changed. What else is drawn is still drawn for the page as it was. Where the page has no room
+ * for another drawing, nothing changes.
  */
 export function chalkLeePageWithDecorationPreset(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, id: string, palette: Pick<ChalkLeePalette, "primary" | "secondary">): { page: ChalkLeePageAppearance; decorations: ChalkLeePageDecoration[] } {
   const next = [...decorations ?? []];
+  let room = page;
+  const takeOff = (index: number) => {
+    const margin = presetDrawn(next[index])?.margin;
+    next.splice(index, 1);
+    if (margin !== undefined && room.marginsPt.right === CHALKLEE_NOTE_MARGIN_PT) room = withOuterMargin(room, margin);
+  };
   const at = next.findIndex(item => chalkLeeDecorationPresetOf(item) === id);
   if (at >= 0) {
-    const margin = presetDrawn(next[at])?.margin;
-    next.splice(at, 1);
-    return { page: margin !== undefined && page.marginsPt.right === CHALKLEE_NOTE_MARGIN_PT ? withOuterMargin(page, margin) : page, decorations: next };
+    takeOff(at);
+    return { page: room, decorations: next };
   }
-  const other = NOTE_COLUMNS.has(id) ? next.findIndex(item => NOTE_COLUMNS.has(chalkLeeDecorationPresetOf(item) ?? "")) : -1;
-  if (other >= 0) {
+  const covered = coveredBy(next, id);
+  const other = NOTE_COLUMNS.has(id) ? covered.find(index => NOTE_COLUMNS.has(chalkLeeDecorationPresetOf(next[index]) ?? "")) : undefined;
+  if (other !== undefined) {
     // In the other's place, at its depth and on its pages, keeping the margin it widened.
     const was = presetDrawn(next[other])!, drawn = chalkLeeDecorationPresetDrawn(page, id, palette, was.opacity, was.margin)!;
     next[other] = next[other].pages === "first" ? { ...drawn, pages: "first" } : drawn;
+    for (const index of covered.filter(index => index !== other).reverse()) next.splice(index, 1);
     return { page, decorations: next };
   }
-  if (next.length >= CHALKLEE_PAGE_DECORATION_LIMIT) return { page, decorations: next };
-  let room = page;
-  if (NOTE_COLUMNS.has(id) && page.marginsPt.right < CHALKLEE_NOTE_MARGIN_PT) {
-    const wider = withOuterMargin(page, CHALKLEE_NOTE_MARGIN_PT), columns = chalkLeeColumnLayout(wider);
-    if (columns.count === (page.columnCount ?? 1) && columns.widthPt >= CHALKLEE_MIN_COLUMN_WIDTH_PT) room = wider;
+  if (!covered.length && next.length >= CHALKLEE_PAGE_DECORATION_LIMIT) return { page, decorations: next };
+  for (const index of [...covered].reverse()) takeOff(index);
+  const before = room;
+  if (NOTE_COLUMNS.has(id) && room.marginsPt.right < CHALKLEE_NOTE_MARGIN_PT) {
+    const wider = withOuterMargin(room, CHALKLEE_NOTE_MARGIN_PT), columns = chalkLeeColumnLayout(wider);
+    if (columns.count === (room.columnCount ?? 1) && columns.widthPt >= CHALKLEE_MIN_COLUMN_WIDTH_PT) room = wider;
   }
-  return { page: room, decorations: [...next, chalkLeeDecorationPresetDrawn(room, id, palette, 1, room === page ? undefined : page.marginsPt.right)!] };
+  next.splice(covered[0] ?? (id === GROUND ? 0 : next.length), 0, chalkLeeDecorationPresetDrawn(room, id, palette, 1, room === before ? undefined : before.marginsPt.right)!);
+  return { page: room, decorations: next };
 }
 
 /**

@@ -326,7 +326,7 @@ const StyleUpdate = Type.Object({
   decorations: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 20 }), Type.Union([Type.Boolean(), Type.Object({
     opacity: Type.Optional(Type.Number({ minimum: .03, maximum: 1, description: "深浅" })), pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页，first 只在第一页" })),
     x: Type.Optional(Type.Number({ minimum: -2, maximum: 3 })), y: Type.Optional(Type.Number({ minimum: -2, maximum: 3 })), size: Type.Optional(Type.Number({ minimum: .02, maximum: 2, description: "图片占正文宽度的比例；x、y、size 只用于图片" }))
-  }, strict)]), { description: `排版“装饰”里的图案，如 {"角线":true,"点阵":{"opacity":0.5,"pages":"first"},"图片1":false}：true 加上，false 去掉，对象加上并调整。内置的有${CHALKLEE_DECORATION_PRESETS.map(preset => preset.name).join("、")}；图片1、图片2 是老师贴的图片（见 document_style_read 的 decorations），可以移动、缩放、调深浅和去掉，新图片由老师在“装饰”里选。老师说“加点装饰”先从这里挑，要自己画才用 pageDecorations` })),
+  }, strict)]), { description: `排版“装饰”里的图案，如 {"角线":true,"点阵":{"opacity":0.5,"pages":"first"},"图片1":false}：true 加上，false 去掉，对象加上并调整。内置的有${CHALKLEE_DECORATION_PRESETS.map(preset => preset.name).join("、")}，画在同一处的会互相替换（如色带换掉页眉色块、星星换掉花角，页眉色块和方格栏可以同时有）；图片1、图片2 是老师贴的图片（见 document_style_read 的 decorations），可以移动、缩放、调深浅和去掉，新图片由老师在“装饰”里选。老师说“加点装饰”先从这里挑，要自己画才用 pageDecorations` })),
   saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
   layout: Type.Optional(Type.Union([
     Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),
