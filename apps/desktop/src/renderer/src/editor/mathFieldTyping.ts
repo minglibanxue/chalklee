@@ -116,7 +116,7 @@ export function attachChalkLeeMathTyping(field: MathfieldElement, host: HTMLElem
 
     if (event.key === " " && plain(event) && !event.shiftKey) {
       event.preventDefault();
-      // Space held down ends one box, not every box in turn: it started the formula, or ends the box it was pressed in.
+      // Space held down ends the box it was pressed in, not every box in turn.
       if (event.repeat) return;
       const kept = held;
       held = null;

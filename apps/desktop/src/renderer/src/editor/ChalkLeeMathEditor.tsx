@@ -5,7 +5,7 @@ import { convertLatexToMarkup, type MathfieldElement } from "mathlive";
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
-import { chalkLeeHoldSpaceKey, chalkLeeHoldSpacePlugin, chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathHoldSpace";
+import { chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathLeft";
 import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
@@ -112,7 +112,7 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   useLayoutEffect(() => {
     if (editor.isDestroyed) return;
     editor.registerPlugin(chalkLeeInlineMathEditingPlugin(() => activeRef.current));
-    // Ahead of Space held: the key just after Space left a formula ending in a number may still be the formula's.
+    // The key just after Space left a formula ending in a number may still be the formula's.
     editor.registerPlugin(chalkLeeMathLeftPlugin({
       reopen(position, text) {
         typedAhead.current = text;
@@ -122,13 +122,11 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
       },
       typeAhead(text) { if (typeIn.current) typeIn.current(text); else typedAhead.current += text; }
     }));
-    // Space held in the text starts a formula there, unless one is open already.
-    editor.registerPlugin(chalkLeeHoldSpacePlugin(() => activeRef.current && !sessionRef.current, () => callbacks.current.open({ kind: "insert-inline" })));
     const dom = editor.view.dom;
     dom.setAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE, "");
     return () => {
       dom.removeAttribute(CHALKLEE_MATH_HOST_ATTRIBUTE);
-      if (!editor.isDestroyed) editor.unregisterPlugin([chalkLeeInlineMathEditingKey, chalkLeeMathLeftKey, chalkLeeHoldSpaceKey]);
+      if (!editor.isDestroyed) editor.unregisterPlugin([chalkLeeInlineMathEditingKey, chalkLeeMathLeftKey]);
     };
   }, [editor]);
 
