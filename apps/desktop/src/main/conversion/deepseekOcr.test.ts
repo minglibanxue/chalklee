@@ -107,6 +107,11 @@ describe("DeepSeek OCR pages", () => {
     expect(() => normalizeDeepSeekOcr(block("text", [300, 80, 300, 96], "没有宽度"), A4)).toThrow("坐标无效");
   });
 
+  it("keeps a page on which a picture was given no width", () => {
+    const page = normalizeDeepSeekOcr([block("text", [56, 846, 480, 873], "第2关 练准确率"), block("image", [480, 846, 480, 893]), block("image", [601, 171, 849, 255])].join(""), A4);
+    expect(page.layouts.map(layout => layout.text ?? layout.box)).toEqual(["第2关 练准确率", [601, 171, 248, 84]]);
+  });
+
   it("keeps a block whose corners are given in the other order", () => {
     const page = normalizeDeepSeekOcr(block("text", [96, 219, 249, 213], "8.96"), A4);
     expect(page.layouts).toMatchObject([{ box: [96, 213, 153, 6], text: "8.96" }]);

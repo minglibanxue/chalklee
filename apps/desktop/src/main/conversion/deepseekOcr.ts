@@ -144,8 +144,11 @@ export function ocrBlockText(type: string, raw: string): string {
   return endedAtBlanks(blanksOutsideMath(bracesForCounts(spaceBeforeNumbers(plainWideCells(text)))));
 }
 
-/** Boxes are whole-page `[[x1, y1, x2, y2], …]` in 0..1000; a block may list several. */
-function boxes(value: string): OcrBox[] {
+/**
+ * Boxes are whole-page `[[x1, y1, x2, y2], …]` in 0..1000; a block may list several. A picture without a width or a
+ * height is none, and says nothing against the rest of the page: what is printed and in no block is looked for later.
+ */
+function boxes(value: string, picture = false): OcrBox[] {
   const numbers = value.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
   if (!numbers.length || numbers.length % 4) throw new OcrError("OCR 区域坐标无效。");
   const result: OcrBox[] = [];
@@ -153,7 +156,10 @@ function boxes(value: string): OcrBox[] {
     const [a, b, c, d] = numbers.slice(index, index + 4).map(n => Math.min(1000, Math.max(0, n)));
     // Corners given in the other order ("[96,219,249,213]") still bound the block; its page is not read again for that.
     const [x1, y1, x2, y2] = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
-    if (!(x2 > x1 && y2 > y1)) throw new OcrError("OCR 区域坐标无效。");
+    if (!(x2 > x1 && y2 > y1)) {
+      if (picture) continue;
+      throw new OcrError("OCR 区域坐标无效。");
+    }
     result.push([x1, y1, x2 - x1, y2 - y1]);
   }
   return result;
@@ -222,7 +228,7 @@ function withoutLoops<T extends { kind: string; place: string; raw: string }>(bl
 export function normalizeDeepSeekOcr(text: string, page: { width: number; height: number }): OcrReference {
   const blocks = blocksOf(text);
   if (!blocks.length) throw new OcrError(text.trim() ? "OCR 没有返回内容位置。" : "OCR 没有识别出这一页的内容。");
-  const read = withoutLoops(blocks).map(({ kind, place, raw }) => ({ kind, found: boxes(place), raw }));
+  const read = withoutLoops(blocks).map(({ kind, place, raw }) => ({ kind, found: boxes(place, kind === "image" && !raw.trim()), raw })).filter(item => item.found.length);
   if (!read.length) throw new OcrError("OCR 没有识别出这一页的内容。");
   // A list is only the frame around its items, each of which comes as a block of its own: a question's options, or its
   // parts. Taken for something to look at, the items were cut out once more as a picture beside their own words.
