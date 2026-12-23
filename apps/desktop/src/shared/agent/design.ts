@@ -130,7 +130,7 @@ export type AgentDesignPatch = {
   kinds?: Record<string, string>;
   /** Another layout as a whole, applied before the other changes. */
   layout?: ChalkLeeLayout;
-  /** The template the document is in, in its colours, whose 一类, 二类, 三类 a kind of question may take. */
+  /** The template the document is in, in its colours, whose 一类, 二类, 三类 a kind of question may take, and whose contents look a contents page added takes. */
   template?: ChalkLeeLayout;
   /** The template the document is in, when `layout` replaces it: what it set and is still so goes (see `chalkLeeLayoutAppliedBody`). */
   previousLayout?: ChalkLeeLayout;
@@ -545,8 +545,9 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.tableOfContents !== undefined) {
     const { style, ...toc } = structuredClone(patch.tableOfContents);
     // A contents page added without a look of its own takes its template's, as one added on the paper does.
-    const template = style === undefined && !appearance.tableOfContents && appearance.design?.name
-      ? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === chalkLeeLayoutNameNow(appearance.design!.name!))?.tableOfContentsStyle : undefined;
+    // The template taken with it, else the one the document is in: a built-in one or the teacher's own.
+    const template = style === undefined && !appearance.tableOfContents
+      ? (patch.layout ?? patch.template ?? (appearance.design?.name ? CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === chalkLeeLayoutNameNow(appearance.design!.name!)) : undefined))?.tableOfContentsStyle : undefined;
     const resolved = typeof style === "string" ? agentTocPreset(style) : style ?? template;
     appearance.tableOfContents = resolved && Object.keys(resolved).length ? { ...toc, style: resolved } : toc;
   }

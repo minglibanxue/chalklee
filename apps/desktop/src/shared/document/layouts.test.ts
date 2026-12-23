@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, validateChalkLeeSemantics, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeQuestionNode, type ChalkLeeSpacing } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeDecorationPresetOf } from "./decorationPresets";
+import { chalkLeeDecorationPresetDrawn, chalkLeeDecorationPresetOf } from "./decorationPresets";
+import { CHALKLEE_PALETTES } from "./palettes";
 import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeDocumentBoxStyle, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
@@ -299,7 +300,14 @@ describe("ChalkLee layouts", () => {
   });
 
   it("prints a workbook on both sides, and gives the margins back to the next template unless the teacher changed them", () => {
-    const [squared, ruled, exam] = ["方格", "笔记", "端正"].map(name => CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === name)!);
+    const exam = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "端正")!;
+    // Workbooks a teacher was given: wide outer margins with squares or lines down them, printed on both sides.
+    const workbook = (name: string, marginsPt: ChalkLeeSpacing, decorations: string[], tableOfContentsStyle: ChalkLeeLayout["tableOfContentsStyle"]): ChalkLeeLayout => ({
+      name, page: { marginsPt, differentOddEven: true }, tableOfContentsStyle,
+      pageDecorations: decorations.map(id => chalkLeeDecorationPresetDrawn({ ...CHALKLEE_STANDARD_APPEARANCE.page, marginsPt, differentOddEven: true }, id, CHALKLEE_PALETTES[0])!)
+    });
+    const squared = workbook("方格本", { top: 48, right: 116, bottom: 54, left: 65 }, ["header-band", "note-squares"], { titleLook: "blocks", leader: "dots" });
+    const ruled = workbook("横线本", { top: 56, right: 141, bottom: 57, left: 70 }, ["note-lines"], { titleLook: "blocks", firstLevelLook: "box", leader: "none" });
     const document = createEmptyChalkLeeDocument("讲义");
     const standard = structuredClone(document.appearance.page.marginsPt);
     document.appearance.tableOfContents = {};

@@ -210,12 +210,13 @@
 .chalklee-toc-title[data-empty="true"] { color: var(--chalklee-placeholder-color); letter-spacing: 0; text-indent: 0; }
 .chalklee-toc-title[data-editing="true"] { outline: 1px dashed rgb(var(--cm-theme-accent-rgb) / .6); outline-offset: 2px; }
 .chalklee-toc-title[data-editing="true"]:empty::before { content: attr(aria-placeholder); color: var(--chalklee-placeholder-color); }
-/* 方块标题：每个字各占一个主色方块，第二个小一些、浅一些、偏下，后面是粗体 CONTENTS；高度与普通标题相同，不改变目录分页。 */
+/* 方块标题：每个字各占一个主色方块，第二个小一些、浅一些、偏下，后面是粗体 CONTENTS；高度与普通标题相同，不改变目录分页，下面留出与第一条之间的空。 */
 .chalklee-toc-title[data-look="blocks"] {
   display: flex;
   align-items: flex-end;
   justify-content: center;
   padding-top: 0;
+  padding-bottom: 9pt;
   letter-spacing: 0;
   text-indent: 0;
   line-height: 1;
@@ -226,26 +227,26 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 42pt;
-  height: 42pt;
-  margin-bottom: 12pt;
+  width: 37pt;
+  height: 37pt;
+  margin-bottom: 10pt;
   background: var(--chalklee-toc-accent);
   color: #fff;
-  font-size: 30pt;
+  font-size: 26pt;
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
 .chalklee-toc-title-block:nth-child(even) {
-  width: 30pt;
-  height: 30pt;
+  width: 26pt;
+  height: 26pt;
   margin-bottom: 0;
-  font-size: 21pt;
+  font-size: 18pt;
   background: color-mix(in srgb, var(--chalklee-toc-accent) 55%, #fff);
 }
 .chalklee-toc-title-latin {
-  margin: 0 0 1pt 9pt;
+  margin: 0 0 1pt 8pt;
   font-family: "Noto Sans SC Black", "Arial Black", "PingFang SC", sans-serif;
-  font-size: 25pt;
+  font-size: 22pt;
   font-weight: 900;
   letter-spacing: .03em;
 }

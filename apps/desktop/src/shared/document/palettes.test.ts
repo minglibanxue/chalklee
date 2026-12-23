@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { CHALKLEE_BOX_PRESETS } from "./boxPresets";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -79,6 +79,15 @@ describe("palettes", () => {
       const { "box.note": _note, ...boxes } = look.boxStyles ?? {};
       for (const hex of JSON.stringify([look.headerFooter, look.questionNumbering, boxes]).match(/#[0-9a-f]{6}/g) ?? []) expect(chalkLeeColorOf(hex).chroma, `${item.name} ${hex}`).toBeLessThan(.04);
     }
+  });
+
+  it("draws a document's contents page in its new colours, as its template's", () => {
+    const tabs = layout("页签"), green = palette("绿");
+    expect(chalkLeeLookInPalette(tabs, green).tableOfContentsStyle).toEqual({ accentColor: green.primary.strong, leader: "line" });
+    const document = applyChalkLeeLayout(createEmptyChalkLeeDocument("讲义"), tabs);
+    document.appearance.tableOfContents = { levels: 3, style: tabs.tableOfContentsStyle };
+    const recoloured = chalkLeeDocumentInPalette(document, green, tabs).appearance.tableOfContents;
+    expect(recoloured).toEqual({ levels: 3, style: { accentColor: green.primary.strong, leader: "line" } });
   });
 
   it("comes back to the template's own colours however many palettes were tried", () => {

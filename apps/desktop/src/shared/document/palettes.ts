@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeStyleTable } from "@chalklee/format";
+import type { ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeStyleTable, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { chalkLeeLabelKind } from "./layouts";
 
 /**
@@ -126,6 +126,8 @@ export interface ChalkLeeColouredLook {
   questionNumbering?: ChalkLeeQuestionNumbering;
   styles?: ChalkLeeStyleTable;
   pageDecorations?: ChalkLeePageDecoration[];
+  /** How its contents page is drawn: a template's, or that of the document's contents page. */
+  tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
 }
 
 /** `lift`: how much lighter it is than the look's own strong colour, where a look fills shapes in two shades of one. */
@@ -257,7 +259,7 @@ function warningBeside(style: ChalkLeeBoxStyle, primary: string, secondary: stri
 const hexesIn = (...values: unknown[]) => new Set((JSON.stringify(values).match(HEX) ?? []).map(full));
 
 function paintLook(look: ChalkLeeColouredLook, colours: LookColours, paint: Paint): ChalkLeeColouredLook {
-  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations } = look;
+  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations, tableOfContentsStyle } = look;
   // A colour a teacher picked for one kind of paragraph is theirs, unless it is one of the look's own.
   const own = hexesIn(design?.css, boxStyles, [...colours.exact.keys()]);
   const [first, second] = (["primary", "secondary"] as const).map(which => paint({ which, strength: "strong" })!);
@@ -272,7 +274,8 @@ function paintLook(look: ChalkLeeColouredLook, colours: LookColours, paint: Pain
     ...(headerFooter ? { headerFooter: painted(headerFooter, plain, paint, true) } : {}),
     ...(questionNumbering ? { questionNumbering: painted(questionNumbering, colours, paint, true) } : {}),
     ...(styles ? { styles: painted(styles, colours, paint, false, own) } : {}),
-    ...(pageDecorations ? { pageDecorations: painted(pageDecorations, colours, paint) } : {})
+    ...(pageDecorations ? { pageDecorations: painted(pageDecorations, colours, paint) } : {}),
+    ...(tableOfContentsStyle ? { tableOfContentsStyle: painted(tableOfContentsStyle, plain, paint, true) } : {})
   };
 }
 
@@ -408,16 +411,18 @@ export function chalkLeeLookRecoloured(look: ChalkLeeColouredLook, palette: Chal
       [name, pick(style, from?.boxStyles?.[name], to?.boxStyles?.[name], moved.boxStyles![name])])) } : {}),
     ...(look.headerFooter ? { headerFooter: pick(look.headerFooter, from?.headerFooter, to?.headerFooter, moved.headerFooter!) } : {}),
     ...(look.questionNumbering ? { questionNumbering: pick(look.questionNumbering, from?.questionNumbering, to?.questionNumbering, moved.questionNumbering!) } : {}),
-    ...(look.pageDecorations ? { pageDecorations: pick(look.pageDecorations, from?.pageDecorations, to?.pageDecorations, moved.pageDecorations!) } : {})
+    ...(look.pageDecorations ? { pageDecorations: pick(look.pageDecorations, from?.pageDecorations, to?.pageDecorations, moved.pageDecorations!) } : {}),
+    ...(look.tableOfContentsStyle ? { tableOfContentsStyle: pick(look.tableOfContentsStyle, from?.tableOfContentsStyle, to?.tableOfContentsStyle, moved.tableOfContentsStyle!) } : {})
   };
 }
 
 /** The document in other colours, or in the template's own (`null`); words, sizes and frames stay. */
 export function chalkLeeDocumentInPalette(document: ChalkLeeDocument, palette: ChalkLeePalette | null, template?: ChalkLeeColouredLook): ChalkLeeDocument {
-  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations } = document.appearance;
-  const look = chalkLeeLookRecoloured({
+  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations, tableOfContents } = document.appearance;
+  const { tableOfContentsStyle, ...look } = chalkLeeLookRecoloured({
     ...(design ? { design } : {}), ...(boxStyles ? { boxStyles } : {}), ...(headerFooter ? { headerFooter } : {}),
-    ...(questionNumbering ? { questionNumbering } : {}), ...(styles ? { styles } : {}), ...(pageDecorations ? { pageDecorations } : {})
+    ...(questionNumbering ? { questionNumbering } : {}), ...(styles ? { styles } : {}), ...(pageDecorations ? { pageDecorations } : {}),
+    ...(tableOfContents?.style ? { tableOfContentsStyle: tableOfContents.style } : {})
   }, palette, template);
-  return { ...document, appearance: { ...document.appearance, ...look } };
+  return { ...document, appearance: { ...document.appearance, ...look, ...(tableOfContents && tableOfContentsStyle ? { tableOfContents: { ...tableOfContents, style: tableOfContentsStyle } } : {}) } };
 }

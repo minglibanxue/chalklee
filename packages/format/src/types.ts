@@ -762,7 +762,7 @@ export type ChalkLeeTableOfContentsStyle = {
   firstLevelBold?: boolean;
   /** `blocks`: each character of the title in a square of the accent colour, the second smaller and paler, then CONTENTS. */
   titleLook?: "plain" | "blocks";
-  /** `box`: each top-level entry in a dashed, lightly filled frame; `rule`: a line of the accent colour over each but the first. */
+  /** `box`: each top-level entry in a dashed, lightly filled frame. */
   firstLevelLook?: "plain" | "box";
   /** Entries and page numbers; default #1c2024. */
   color?: string;

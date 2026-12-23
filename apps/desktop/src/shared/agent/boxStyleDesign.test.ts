@@ -46,6 +46,12 @@ describe("cover by ChalkLee AI", () => {
     expect(patchAgentDesign(listed, { tableOfContents: null }).appearance.tableOfContents).toBeUndefined();
     expect(() => patchAgentDesign(document(), { tableOfContents: { style: "好看一点" } })).toThrow("不是预设名");
   });
+
+  it("gives a contents added without a look of its own the look of the document's template, one of the teacher's too", () => {
+    const template = { name: "方格本", tableOfContentsStyle: { titleLook: "blocks" as const, leader: "dots" as const } };
+    expect(patchAgentDesign(document(), { tableOfContents: {}, template }).appearance.tableOfContents).toEqual({ style: template.tableOfContentsStyle });
+    expect(patchAgentDesign(document(), { tableOfContents: { style: "蓝色" }, template }).appearance.tableOfContents).toEqual({ style: { accentColor: "#0d74ce" } });
+  });
 });
 
 describe("body appearance by ChalkLee AI", () => {

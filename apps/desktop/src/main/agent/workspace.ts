@@ -1144,7 +1144,7 @@ export class AgentWorkspaceService {
     // automatic numbers, which typed ones give way to.
     const classes = Object.values(patch.classes ?? {});
     const content = Boolean(resolved || patch.questionStyles || patch.optionLayout || patch.kinds || patch.headingLook || patch.headingNumbering || patch.pictureAlign || patch.tableAlign || classes.some(change => change?.remove || change?.optionLayout));
-    const template = !resolved && (patch.kinds || classes.some(change => change?.look !== undefined)) ? await this.templateOn(candidate) : undefined;
+    const template = !resolved && (patch.kinds || patch.tableOfContents || classes.some(change => change?.look !== undefined)) ? await this.templateOn(candidate) : undefined;
     const changed = Object.keys(patch).length || resolved
       ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}), ...(template ? { template } : {}) }), [], content ? "document" : "appearance")
       : null;
