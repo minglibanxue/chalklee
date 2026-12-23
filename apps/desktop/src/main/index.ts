@@ -104,7 +104,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsCategoryResult, type QuestionTarget } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsEditResult, type QuestionTarget } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -1978,12 +1978,12 @@ function registerIpc(): void {
       return { papers: saved.changes.length, undoId: saved.changes.length > 1 ? rememberChanges(currentWorkspace().libraryUndo, saved.changes) : null, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
   }));
-  // 设为 on ticked questions: each document takes all of its own in one write, and the library is told once at the end.
-  handleDesktop("question-bank:set-questions-category", (_event, targets: unknown, name: unknown) => queueLibraryEdit(async (): Promise<QuestionsCategoryResult> => {
+  // One edit to several questions: each document takes all of its own in one write, and the library is told once at the end.
+  const editQuestions = (targets: unknown, editOf: () => { set: QuestionAttributePatch } | { addTags: string[] }) => queueLibraryEdit(async (): Promise<QuestionsEditResult> => {
     const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (!Array.isArray(targets) || !targets.length || !targets.every(target => typeof target?.path === "string" && typeof target.questionId === "string")) throw new Error("请选择要修改的题目。");
-    const set = normalizeQuestionAttributePatch({ categoryName: name });
+    const edit = editOf();
     const byPath = new Map<string, Set<string>>();
     for (const { path, questionId } of targets as QuestionTarget[]) byPath.set(path, (byPath.get(path) ?? new Set()).add(questionId));
     const documents = libraryDocuments(root), changes: QuestionAttributeChange[] = [], failed: QuestionTarget[] = [];
@@ -1991,7 +1991,7 @@ function registerIpc(): void {
     try {
       for (const [path, ids] of byPath) {
         try {
-          const result = await documents.changeQuestionsAttributes(path, [...ids].map(questionId => ({ path, questionId, set })));
+          const result = await documents.changeQuestionsAttributes(path, [...ids].map(questionId => ({ path, questionId, ...edit })));
           changes.push(...result.changes);
           failed.push(...result.missing.map(questionId => ({ path, questionId })));
           if (result.missing.length) error ??= "题目已不存在，请重新搜索。";
@@ -2002,6 +2002,15 @@ function registerIpc(): void {
       }
     } finally { await reindex(new Set(changes.map(change => change.path))); }
     return { changed: changes.length, undoId: changes.length ? rememberChanges(currentWorkspace().libraryUndo, changes) : null, failed, error };
+  });
+  // 设为 on ticked questions.
+  handleDesktop("question-bank:set-questions-category", (_event, targets: unknown, name: unknown) =>
+    editQuestions(targets, () => ({ set: normalizeQuestionAttributePatch({ categoryName: name }) })));
+  // Questions dragged onto a tag in the tag tree.
+  handleDesktop("question-bank:tag-questions", (_event, targets: unknown, tag: unknown) => editQuestions(targets, () => {
+    const addTags = normalizeQuestionAttributePatch({ tags: [tag] }).tags;
+    if (!addTags) throw new Error("标签无效。");
+    return { addTags };
   }));
   handleDesktop("question-bank:undo-question-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
     const root = currentWorkspace().root;

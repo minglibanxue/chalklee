@@ -26,7 +26,7 @@ import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "..
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot, type QuestionTarget, type QuestionsEditResult } from "../../../shared/questionBank/search";
 import { knowledgeGrades, knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, pictureCheckPrompt, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
@@ -4306,30 +4306,64 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       notify(done ? `已把 ${done} 题设为${shown}，可撤销` : `这 ${picks.length} 题已经是${shown}`);
       return;
     }
-    // The library says it over its list, with 撤销 beside it; elsewhere it is an ordinary notice.
+    setPickBusy(true);
+    try {
+      await editQuestions(picks, "设置", targets => window.chalkLee.setQuestionsCategory(targets, choice?.name ?? null), changed =>
+        changed ? `已把 ${changed} 题设为${shown}` : `这 ${picks.length} 题已经是${shown}`);
+    } finally { setPickBusy(false); }
+  }
+  /**
+   * One edit to several questions, saying what it did and which it left out. The library says it over its list, with
+   * 撤销 beside it; elsewhere it is an ordinary notice. Resolves with the keys of the questions that are now as asked.
+   */
+  async function editQuestions(picks: readonly PickedQuestion[], verb: string, edit: (targets: QuestionTarget[]) => Promise<QuestionsEditResult>,
+    done: (changed: number, failed: number) => string, onUndone?: () => void): Promise<ReadonlySet<string>> {
     const inLibrary = libraryInSight;
     const say = (text: string, more: { undo?: () => void; error?: boolean } = {}) => inLibrary
       ? setLibraryNotice(current => ({ id: (current?.id ?? 0) + 1, text, ...more })) : notify(text);
-    setPickBusy(true);
     try {
-      const { changed, undoId, failed, error } = await window.chalkLee.setQuestionsCategory(picks.map(({ path, questionId }) => ({ path, questionId })), choice?.name ?? null);
+      const { changed, undoId, failed, error } = await edit(picks.map(({ path, questionId }) => ({ path, questionId })));
       const left = failed.map(target => picks.find(pick => pick.path === target.path && pick.questionId === target.questionId)?.label || "未编号的题");
       const text = failed.length
-        ? `${changed ? `已把 ${changed} 题设为${shown}，` : ""}${failed.length} 题未能设置（${left.slice(0, 3).join("、")}${left.length > 3 ? " 等" : ""}）${error ? `：${error}` : ""}`
-        : changed ? `已把 ${changed} 题设为${shown}` : `这 ${picks.length} 题已经是${shown}`;
+        ? `${changed ? `${done(changed, failed.length)}，` : ""}${failed.length} 题未能${verb}（${left.slice(0, 3).join("、")}${left.length > 3 ? " 等" : ""}）${error ? `：${error}` : ""}`
+        : done(changed, 0);
       say(text, {
         error: failed.length > 0,
         ...(undoId ? { undo: () => {
           say("正在撤销…");
           window.chalkLee.undoQuestionAttributes(undoId)
-            .then(result => say(result.kept.length
-              ? `${result.restored ? "已撤销，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` : "已撤销这次修改"))
+            .then(result => {
+              if (!result.kept.length) onUndone?.();
+              say(result.kept.length
+                ? `${result.restored ? "已撤销，" : ""}${result.kept.map(name => `《${name}》`).join("、")}之后又改过，保留了新的修改` : "已撤销这次修改");
+            })
             .catch(reason => say(`未能撤销：${errorMessage(reason)}`, { error: true }));
         } } : {})
       });
+      const out = new Set(failed.map(target => pickKey(target.path, target.questionId)));
+      return new Set(picks.map(pickItemKey).filter(key => !out.has(key)));
     } catch (reason) {
-      say(`未能设置：${errorMessage(reason)}`, { error: true });
-    } finally { setPickBusy(false); }
+      say(`未能${verb}：${errorMessage(reason)}`, { error: true });
+      return new Set();
+    }
+  }
+  /** What a library card takes along onto a tag: every ticked question when it is one of them, knowledge ticked beside them left out. */
+  const draggedQuestions = (item: QuestionBankResult): PickedQuestion[] => libraryCopyKeys(item).some(key => pickedKeys.has(key))
+    ? questionPicks.filter((pick): pick is PickedQuestion => pick.kind !== "knowledge") : [libraryPick(item)];
+  /** Questions dropped on a tag of the tag tree take it beside the tags they have. */
+  async function tagQuestions(tag: string, questions: readonly PickedQuestion[]) {
+    // A question tagged while “未打标签” is listed leaves the list, and no later search brings its properties up to date.
+    const shown = library.selected, leaving = library.selection.scope === "untagged";
+    const retag = (tags: (current: string[]) => string[]) => library.select(current =>
+      current && shown && questionKeyOf(current) === questionKeyOf(shown) ? { ...current, tags: tags(current.tags) } : current);
+    const added = Boolean(shown) && !shown!.tags.includes(tag);
+    const tagged = await editQuestions(questions, "打上标签", targets => window.chalkLee.tagQuestions(targets, tag), (changed, failed) => {
+      const had = questions.length - changed - failed;
+      return changed ? `已给 ${changed} 题打上“${tag}”${had ? `，另 ${had} 题已有` : ""}` : `这 ${questions.length} 题已有“${tag}”`;
+    }, () => { if (added) retag(tags => tags.filter(name => name !== tag)); });
+    if (added && libraryCopyKeys(shown!).some(key => tagged.has(key))) retag(tags => tags.includes(tag) ? tags : [...tags, tag]);
+    // Out of sight they must not go along with the next ones ticked; elsewhere the ticks stay for another tag.
+    if (leaving) setQuestionPicks(current => removePicked(current, tagged));
   }
   const pickBar = picksShown ? (
     <QuestionPickBar
@@ -4782,6 +4816,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         onToggleTagSidebar={() => { if (tagsShown) setSidebarOpen(false); else { setChosenPane("library"); showLeftPane(); } }}
         onAskSimilar={askLibrarySimilar} onOpenWhiteboard={openLibraryWhiteboard}
         pickedKeys={pickedKeys} onTogglePick={toggleLibraryPick} onPickMany={pickLibraryQuestions} onClearPicks={() => setQuestionPicks([])}
+        draggedQuestions={tagsShown ? draggedQuestions : undefined}
         isKnowledgePicked={isKnowledgePicked} onToggleKnowledgePick={toggleLibraryKnowledgePick} onPickManyKnowledge={pickLibraryKnowledge} externalNotice={libraryNotice}
         onSaveNote={async (item, note) => { await saveQuestionAttributes(item, { note }); }}
         replaceInPaper={questionInsertTarget.title ? { title: questionInsertTarget.title, onReplace: replaceFromLibrary } : undefined}
@@ -5125,7 +5160,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             <aside className="complete-sidebar question-library-sidebar" style={{ display: leftPane === "library" && (sidebarOpen || resizingSidebar === "left") ? undefined : "none" }}>
               <Suspense fallback={<LoadingState label="正在打开标签…" />}>
                 <QuestionTagTreePanel library={library} notify={notify} workspaceSwitcher={renderWorkspaceSwitcher(false)}
-                  onAskAssistant={documentOnly ? undefined : askAssistant} />
+                  onAskAssistant={documentOnly ? undefined : askAssistant} onTagQuestions={(tag, questions) => void tagQuestions(tag, questions)} />
               </Suspense>
             </aside>
           ) : null}

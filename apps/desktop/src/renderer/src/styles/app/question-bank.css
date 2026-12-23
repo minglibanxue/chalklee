@@ -404,6 +404,15 @@
 /* Alternate shading puts every second card on the stripe surface; selected, editing and hover fills still win. */
 .question-card.striped:not(.question-card-placeholder) { background: var(--cm-ui-stripe-surface); }
 :root[data-appearance="light"] .question-card.striped:not(.selected, .editing) .question-card-page img { mix-blend-mode: multiply; }
+/* With the tags beside the list a card can be dragged onto one: by its head and margins, once ticked by any part. */
+.question-card.taggable :is(.question-card-head, .question-card-foot), .question-card.taggable.picked, .question-card.taggable.picked .question-card-page { cursor: grab; }
+.question-card.taggable.picked .question-card-body { user-select: none; }
+/* What the pointer carries: the room above and to the left keeps the words clear of it. */
+.question-tag-drag { position: fixed; top: -200px; left: 0; padding: 14px 0 0 14px; pointer-events: none; }
+.question-tag-drag > span {
+  display: block; padding: 4px 10px; border: 0.5px solid var(--cm-ui-border); border-radius: 7px;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); font-family: var(--cm-ui-font); font-size: var(--cm-font-size-small); font-weight: 500; line-height: 18px; white-space: nowrap;
+}
 /* A filled card needs no divider at either edge. */
 .question-card:is(:hover, .selected, .editing, :focus-visible, .striped)::before,
 .question-card:is(:hover, .selected, .editing, :focus-visible, .striped) + .question-card::before { opacity: 0; }

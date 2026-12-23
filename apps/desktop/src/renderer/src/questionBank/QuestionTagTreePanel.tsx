@@ -22,6 +22,8 @@ import { ImportDialog } from "../conversion/SingleImport";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
 import { highlightText } from "../ui/highlightText";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
+import type { PickedQuestion } from "./questionPicks";
+import { isQuestionTagDrag, readQuestionTagDrag } from "./questionTagDrag";
 import { ALL_QUESTIONS, nodeKey, refOf, tagSelectionStates, toggleTagNode, type TagNodeRef } from "./tagSelection";
 import { loadTagTreeSort, sortTagNodes, TAG_TREE_SORT_KEY, type TagTreeSort } from "./tagTreeSorting";
 import { TagTreeSortMenu } from "./TagTreeSortMenu";
@@ -34,6 +36,8 @@ import { useQuestionTagging } from "./useQuestionTagging";
 import { AppSelect } from "../ui/AppSelect";
 
 const DRAG_TYPE = "application/x-chalklee-tag-node";
+/** How long questions rest on a folded group before it opens to show its tags. */
+const OPEN_GROUP_DELAY_MS = 500;
 
 interface Row {
   key: string;
@@ -71,11 +75,13 @@ function likelyStage(grades: ReadonlyArray<{ value: number; count: number }>): P
 }
 
 /** The library's left pane: the teacher's tag groups, tags outside every group, then untagged questions and those taken out. */
-export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant, revealSelection = false, hideRemoved = false, picker = false }: {
+export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAskAssistant, onTagQuestions, revealSelection = false, hideRemoved = false, picker = false }: {
   library: QuestionLibrary;
   notify?(message: string): void;
   workspaceSwitcher?: ReactNode;
   onAskAssistant?(text: string): void;
+  /** Questions dragged from the list were dropped on a tag. */
+  onTagQuestions?(tag: string, questions: readonly PickedQuestion[]): void;
   /** Beside a paper, where the list is set for a question: its chosen tags are unfolded and brought into view. */
   revealSelection?: boolean;
   /** Beside a paper, removed questions stay out of sight so discarded questions are not put back on a paper by mistake. */
@@ -107,6 +113,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const filterInputRef = useRef<HTMLInputElement>(null);
   const filterToggleRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<Row | null>(null);
+  const openingRef = useRef<{ key: string; timer: number } | null>(null);
   const menuIdRef = useRef(0);
   const scrollRef = useRef<HTMLElement>(null);
 
@@ -171,6 +178,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     first?.scrollIntoView({ block: "nearest" });
   });
   useEffect(() => { setMenu(null); }, [tagTree]);
+  useEffect(() => stopOpening, []);
   // The undo only holds while the tree is still as the add left it.
   useEffect(() => { if (presetNotice && tagTree !== presetNotice.after && tagTree !== presetNotice.before) setPresetNotice(null); }, [tagTree]);
   useEffect(() => { setPresetNotice(null); setPresetOpen(false); setConfirmBackfill(null); setBackfill(null); }, [library.workspaceRoot]);
@@ -401,6 +409,27 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
     return () => editTagTree(current => moveTagGroup(current, id, parentId, index));
   }
 
+  /* ---------- questions from the list, dropped on a tag ---------- */
+
+  function stopOpening() {
+    if (openingRef.current) window.clearTimeout(openingRef.current.timer);
+    openingRef.current = null;
+  }
+
+  /** A tag takes them; a group is no tag of its own, so a folded one opens for the tags in it. */
+  function questionsOver(row: Row, event: DragEvent<HTMLElement>) {
+    if (row.ref.kind === "tag") {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      if (drop?.key !== row.key) setDrop({ key: row.key, position: "inside" });
+      return;
+    }
+    if (row.open || openingRef.current?.key === row.key) return;
+    stopOpening();
+    const { id } = row.ref;
+    openingRef.current = { key: row.key, timer: window.setTimeout(() => { openingRef.current = null; toggleCollapsed(id, false); }, OPEN_GROUP_DELAY_MS) };
+  }
+
   function rowDragProps(row: Row) {
     return {
       draggable: !query,
@@ -412,6 +441,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
       },
       onDragEnd: () => { dragRef.current = null; setDrop(null); },
       onDragOver: (event: DragEvent<HTMLElement>) => {
+        if (onTagQuestions && isQuestionTagDrag(event.dataTransfer)) { questionsOver(row, event); return; }
         const dragged = dragRef.current;
         if (!dragged || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
         const position = dropTarget(row, event);
@@ -421,11 +451,19 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
         if (drop?.key !== row.key || drop.position !== position) setDrop({ key: row.key, position });
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null) && drop?.key === row.key) setDrop(null);
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        if (openingRef.current?.key === row.key) stopOpening();
+        if (drop?.key === row.key) setDrop(null);
       },
       onDrop: (event: DragEvent<HTMLElement>) => {
         const dragged = dragRef.current;
         setDrop(null);
+        if (onTagQuestions && row.ref.kind === "tag" && isQuestionTagDrag(event.dataTransfer)) {
+          event.preventDefault();
+          const questions = readQuestionTagDrag(event.dataTransfer);
+          if (questions.length) onTagQuestions(row.ref.name, questions);
+          return;
+        }
         if (!dragged) return;
         event.preventDefault();
         dropEdit(dragged, row, dropTarget(row, event))?.();

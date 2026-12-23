@@ -33,7 +33,8 @@ import { QuestionTagTreePanel } from "./QuestionTagTreePanel";
 import { nodeKey, tagNodeName, tagNodePath } from "./tagSelection";
 import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, restoreQuestionListPosition, useQuestionCardViewport, type QuestionPaperQueue } from "./questionCardViewport";
 import { createQuestionSnapshotLoader, readCardSnapshot, type OpenPaper, type QuestionSnapshotLoader } from "./questionSnapshotCache";
-import { isPickModifier, pickKey, pickModifierLabel, pickRange } from "./questionPicks";
+import { isPickModifier, pickKey, pickModifierLabel, pickRange, type PickedQuestion } from "./questionPicks";
+import { holdsQuestionCard, startQuestionTagDrag } from "./questionTagDrag";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
 import {
   KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
@@ -73,6 +74,8 @@ export interface QuestionLibraryViewProps {
   /** ⌘A: ticks every listed card. */
   onPickMany?(items: readonly QuestionBankResult[]): void;
   onClearPicks?(): void;
+  /** What a card takes along when dragged onto a tag in the left pane: itself, or every ticked question when it is one of them. Absent while no tags are shown. */
+  draggedQuestions?(item: QuestionBankResult): readonly PickedQuestion[];
   /** Whether a piece of knowledge, or a copy of it, is ticked. */
   isKnowledgePicked?(item: KnowledgeResult): boolean;
   /** Ticks or unticks a knowledge card; `range` (Shift) ticks every card from the last one ticked here instead. */
@@ -159,7 +162,7 @@ const ROOM_UPDATE_DELAY_MS = 160;
 const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
-export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
+export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, draggedQuestions, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
   const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
@@ -753,6 +756,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                       picked={isPicked(item)}
                       picking={picking}
                       onPick={onTogglePick ? range => togglePick(item, range) : undefined}
+                      onDragToTag={draggedQuestions ? transfer => startQuestionTagDrag(transfer, draggedQuestions(item)) : undefined}
                       snapshots={snapshots}
                       papers={papers}
                       cardRoom={cardRoom}
@@ -940,7 +944,7 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
 }
 
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, onDragToTag, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
@@ -971,6 +975,8 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   picking: boolean;
   /** Absent outside a workspace; `range` is Shift. */
   onPick?(range: boolean): void;
+  /** Starts dragging the card onto a tag; absent while there is no tag to drop it on. */
+  onDragToTag?(transfer: DataTransfer): void;
   snapshots: QuestionSnapshotLoader;
   papers: QuestionPaperQueue;
   cardRoom: number;
@@ -1106,7 +1112,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   return (
     <article
       ref={ref}
-      className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${striped ? " striped" : ""}${shellLive ? "" : " question-card-placeholder"}`}
+      className={`question-card${selected ? " selected" : ""}${picked ? " picked" : ""}${editing ? " editing" : ""}${striped ? " striped" : ""}${onDragToTag && !editing ? " taggable" : ""}${shellLive ? "" : " question-card-placeholder"}`}
       role="option"
       aria-selected={selected}
       aria-label={`${item.type}，${item.documentTitle}${item.number ? ` ${chalkLeeQuestionNumberName(item.number)}` : ""}`}
@@ -1117,6 +1123,12 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
         ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
       data-card-placeholder={shellLive ? undefined : "true"}
+      onPointerDown={event => {
+        // Settled at each press, before the browser looks: a card always draggable could not have its words selected.
+        event.currentTarget.draggable = Boolean(onDragToTag) && !editing && event.pointerType === "mouse" && event.button === 0
+          && !event.shiftKey && !isPickModifier(event) && holdsQuestionCard(event.target as Element, picked);
+      }}
+      onDragStart={event => { if (onDragToTag && event.currentTarget.draggable) onDragToTag(event.dataTransfer); }}
       onMouseDown={event => {
         // Shift-ticking a run should not also stretch a text selection across the cards.
         if (onPick && !editing && event.shiftKey && (isPickModifier(event) || picking)) event.preventDefault();
@@ -1151,7 +1163,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
         <div className="question-card-head-start">
           {onPick ? (
             <button type="button" className={`question-card-pick${picked ? " selected" : ""}`} role="checkbox" aria-checked={picked}
-              aria-label={picked ? "取消选择这道题" : "选择这道题"} title={picked ? "取消选择，Shift 点击连选" : `选择这道题，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片`}
+              aria-label={picked ? "取消选择这道题" : "选择这道题"} title={picked ? "取消选择，Shift 点击连选" : `选择这道题，Shift 点击连选；也可以 ${pickModifierLabel()} 点击卡片${onDragToTag ? "。选好后拖到左侧的标签上，可一起打上标签" : ""}`}
               onMouseDown={event => { if (event.shiftKey) event.preventDefault(); }}
               onClick={event => onPick(event.shiftKey)}>
               {picked ? <Check size={11} strokeWidth={3.2} aria-hidden="true" /> : null}

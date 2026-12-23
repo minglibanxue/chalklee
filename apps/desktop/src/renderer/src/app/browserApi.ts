@@ -307,6 +307,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     locateQuestions: questionIds => invoke("question-bank:locate", questionIds),
     updateQuestionAttributes: (file, questionId, attrs) => invoke("question-bank:update-question", file, questionId, attrs),
     setQuestionsCategory: (targets, name) => invoke("question-bank:set-questions-category", targets, name),
+    tagQuestions: (targets, tag) => invoke("question-bank:tag-questions", targets, tag),
     undoQuestionAttributes: undoId => invoke("question-bank:undo-question-edit", undoId),
     readQuestionForEdit: (file, questionId) => invoke("question-bank:read-for-edit", file, questionId),
     saveQuestionContent: (file, questionId, before, after, pictures) => invoke("question-bank:update-content", file, questionId, before, after, pictures),

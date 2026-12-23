@@ -1880,9 +1880,9 @@ export function questionCopies(questions: readonly IndexedQuestion[], path: stri
 /**
  * What a library edit does to one copy. The edited copy takes `set`; every other copy drops
  * `removeTags` and, when it has a different difficulty, takes `difficulty`, worked out against
- * what that copy holds when it is written.
+ * what that copy holds when it is written. `addTags` go after the tags the copy holds then.
  */
-export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: QuestionAttributePatch } | { removeTags: string[]; difficulty?: QuestionDifficulty | null });
+export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: QuestionAttributePatch } | { addTags: string[] } | { removeTags: string[]; difficulty?: QuestionDifficulty | null });
 
 /**
  * A library edit to one question across its copies (the first is the one edited), so the
@@ -1947,6 +1947,10 @@ export function questionCopyPatch(edit: QuestionCopyEdit, current: QuestionAttri
   if ("set" in edit) return edit.set;
   const patch: QuestionAttributePatch = {};
   const tags = current.tags ?? [];
+  if ("addTags" in edit) {
+    const added = edit.addTags.filter(tag => !tags.includes(tag));
+    return added.length ? { tags: [...tags, ...added] } : patch;
+  }
   const kept = tags.filter(tag => !edit.removeTags.includes(tag));
   if (kept.length !== tags.length) patch.tags = kept.length ? kept : null;
   if (edit.difficulty !== undefined && current.difficulty != null && current.difficulty !== edit.difficulty) patch.difficulty = edit.difficulty;
@@ -1974,8 +1978,8 @@ export interface QuestionAttributeSaveResult { papers: number; undoId: string | 
 export interface QuestionAttributeUndoResult { restored: number; kept: string[] }
 /** A question of one document, as ticked in the library or on a paper. */
 export interface QuestionTarget { path: string; questionId: string }
-/** Ticked questions given a kind: how many changed, the ones left out and why, and an undo for the whole of it. */
-export interface QuestionsCategoryResult { changed: number; undoId: string | null; failed: QuestionTarget[]; error: string | null }
+/** Several questions given a kind or a tag: how many changed, the ones left out and why, and an undo for the whole of it. */
+export interface QuestionsEditResult { changed: number; undoId: string | null; failed: QuestionTarget[]; error: string | null }
 
 export const questionPaperName = (filePath: string) => filePath.split(/[\\/]/).pop()!.replace(/\.chalklee$/i, "");
 

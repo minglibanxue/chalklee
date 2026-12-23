@@ -133,6 +133,26 @@ describe("existing ChalkLee question editing", () => {
     expect(await attrsOf("q2")).not.toHaveProperty("category");
   });
 
+  it("adds a tag to several questions after the tags they have, and takes it off again unless they changed since", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const tagsOf = async (id: string) => ((await readChalkLeeArchive(await readFile(file))).document.content.content
+      .find(node => (node as ChalkLeeQuestionNode).attrs?.id === id) as ChalkLeeQuestionNode).attrs.tags;
+    const tag = (questionId: string) => ({ path: file, questionId, addTags: ["易错题"] });
+    const { changes, missing } = await library.changeQuestionsAttributes(file, [tag("q1"), tag("gone"), tag("q2")]);
+    expect(missing).toEqual(["gone"]);
+    expect(await tagsOf("q1")).toEqual(["原标签", "易错题"]);
+    const own = (changes.find(change => change.questionId === "q2")!.before.tags ?? []) as string[];
+    expect(await tagsOf("q2")).toEqual([...own, "易错题"]);
+    // 一份文档只写一次；已有这个标签的不再写入。
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect((await library.changeQuestionsAttributes(file, [tag("q1"), tag("q2")])).changes).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    await library.updateQuestions(file, undefined, [{ questionId: "q2", patch: { attrs: { tags: ["老师又改了"] } } }]);
+    expect(await library.restoreQuestionsAttributes(file, changes)).toMatchObject({ saved: true, kept: ["q2"] });
+    expect([await tagsOf("q1"), await tagsOf("q2")]).toEqual([["原标签"], ["老师又改了"]]);
+  });
+
   it("sets more questions at once than one AI edit may take", async () => {
     const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
     const ids = Array.from({ length: 65 }, (_, index) => `n${index}`);
