@@ -127,6 +127,13 @@ describe("tagging reply", () => {
 });
 
 describe("types and difficulty", () => {
+  it("reads a reply that has a row to each question", () => {
+    const reply = parseTaggingReply('{"q1":["单选题","hard","一次函数","平方根"],"q2":["","medium"],"q3":["填空题","",["实数"],"q9":["填空题","easy"]}', new Set(["q1", "q2", "q3"]));
+    expect([...reply.types]).toEqual([["q1", "单选题"], ["q3", "填空题"]]);
+    expect([...reply.difficulty]).toEqual([["q1", "hard"], ["q2", "medium"]]);
+    expect([...reply.tags]).toEqual([["q1", ["一次函数", "平方根"]], ["q3", ["实数"]]]);
+  });
+
   it("keeps a type and a known difficulty for questions of this paper", () => {
     const reply = parseTaggingReply('{"types":{"q1":" 单词拼写 ","q2":"","q9":"翻译"},"difficulty":{"q1":"hard","q2":"很难","q9":"easy"},"tags":{}}', new Set(["q1", "q2"]));
     expect([...reply.types]).toEqual([["q1", "单词拼写"]]);
