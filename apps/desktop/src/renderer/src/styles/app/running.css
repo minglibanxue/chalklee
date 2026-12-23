@@ -120,6 +120,11 @@
   background-size: 100% 100%;
 }
 .chalklee-page-decoration:is([data-place="content"], [data-place="page"]) { z-index: 1; mix-blend-mode: multiply; }
+/* Printed, they are drawn plainly: a copy under the text with the paper's sheets, and over the page breaks' blank only
+   the margins round the body (see paginatedPrint.ts). */
+#chalklee-paginated-print-root .chalklee-page-decoration { mix-blend-mode: normal; }
+#chalklee-paginated-print-root .chalklee-page-decoration[data-place="content"]:not([data-under]) { display: none; }
+#chalklee-paginated-print-root .chalklee-page-decoration[data-place="page"]:not([data-under]) { clip-path: var(--chalklee-decoration-margins, none); }
 
 /* 排版's guides: the margins' lines across every page, crossing as a 井 round the body, and the columns' edges. Hairlines
    in a light grey of their own, running to the paper's edge as nothing printed does. Multiplied like the watermark,

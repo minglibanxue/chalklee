@@ -151,7 +151,7 @@ export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
     // capsule at the start and a white dot at the end; a section as a tab, its number in a block of its own pointing
     // at words on a bar that fades out; the parts (例题精讲) as a dashed tag on a heavy rounded rule across the column.
     id: "buckle", name: "环扣", needsBackground: true, numbered: true,
-    css: [`h1 { position: relative; display: table; ${SANS} font-size: 16pt; line-height: 1.55; letter-spacing: .04em; color: #ffffff; background: radial-gradient(circle at calc(100% - 15pt) 50%, #ffffff 0 7pt, rgba(255, 255, 255, 0) 7.4pt), ${PRIMARY}; padding: 3pt 34pt 3pt 22pt; border-radius: 999pt; margin: 4pt auto 16pt; }`,
+    css: [`h1 { position: relative; display: table; ${SANS} font-size: 16pt; line-height: 1.55; letter-spacing: .04em; color: #ffffff; background: radial-gradient(circle at calc(100% - 15.5pt) 50%, #ffffff 0 9.5pt, ${PRIMARY} 9.9pt); padding: 3pt 40pt 3pt 22pt; border-radius: 999pt; margin: 4pt auto 16pt; }`,
       `h1::after { content: ""; position: absolute; top: 50%; left: -28pt; right: -28pt; height: 15pt; margin-top: -7.5pt; background: ${RING_WIDE} left center / 15pt 15pt no-repeat, ${RING_WIDE} right center / 15pt 15pt no-repeat; pointer-events: none; }`,
       `h1::before { display: inline-block; margin: 0 12pt 0 -17pt !important; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
       `h1 .chalklee-heading-number { display: inline-block; margin: 0 12pt 0 -17pt; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,

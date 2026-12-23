@@ -176,7 +176,7 @@ import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, disca
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
-import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
+import { createChalkLeePaginatedPrintRoot, printScaleOf } from "./paginatedPrint";
 import { withChalkLeePrintRoot } from "./printSnapshot";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -3176,7 +3176,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setEditorNotice(null);
       setPdfStatus("正在准备卷面…");
     } else setPrinting(true);
-    const savePdf = async (prepared?: { title: string; pages: number }) => {
+    const savePdf = async (prepared?: { title: string; pages: number; scale: number }) => {
       // Only a different version, an unmounted book or a browser session needs
       // a separate editor. The paired student copy uses the same edit revision.
       const archive = archiveRef.current;
@@ -3190,6 +3190,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         page: archive.document.appearance.page,
         view: options,
         preparedPages: prepared?.pages,
+        printScale: prepared?.scale,
         data
       }, setPdfStatus);
       setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
@@ -3210,7 +3211,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
       const pages = normalizeOutputPages(options.studentCopy ? undefined : options.pages, sheetCount);
       const effectiveOptions = { ...options, pages };
-      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, { trimColumnFlow: true });
+      // A PDF's pages are shrunk by the printer; the print dialog takes the paper as it is drawn.
+      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, { trimColumnFlow: true, printerScales: pdf });
       if (pdf && !paginated) {
         await savePdf();
         return;
@@ -3218,7 +3220,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const root = paginated ?? createChalkLeePrintRoot(paper, current.appearance.page, effectiveOptions, current);
       await withChalkLeePrintRoot(root, title, async () => {
         if (revision !== editRevisionRef.current) throw new Error("文档已变化，请重新确认卷面。");
-        if (pdf) await savePdf({ title, pages: pages?.length ?? sheetCount });
+        if (pdf) await savePdf({ title, pages: pages?.length ?? sheetCount, scale: printScaleOf(root) });
         else {
           window.print();
           setEditorNotice("已打开打印窗口");

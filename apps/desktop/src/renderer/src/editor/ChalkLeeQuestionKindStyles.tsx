@@ -51,7 +51,8 @@ export function useChalkLeeQuestionKindLooks(editor: Editor, category: ChalkLeeQ
         if (!number) return [];
         const declared = chalkLeeDrawnNumberDeclarations(category, number);
         return [`.${scope} [data-look="${from}"] { ${[...palette, ...declared.number].join("; ")}; }`,
-          ...declared.badge.length ? [`.${scope} [data-look="${from}"] .chalklee-question-number::before { ${declared.badge.join("; ")}; }`] : []];
+          ...declared.badge.length ? [`.${scope} [data-look="${from}"] .chalklee-question-number::before { ${declared.badge.join("; ")}; }`] : [],
+          ...declared.words.length ? [`.${scope} [data-look="${from}"] .chalklee-question-number::before::marker { ${declared.words.join("; ")}; }`] : []];
       })
     ].join("\n");
   }, [looks, own, design?.css, layout?.questionNumbering, scope, category]);

@@ -7,12 +7,17 @@ import { chalkLeeElementScale } from "./viewport";
 const PRINT_ITEM = "data-chalklee-print-item";
 const DESIGN_STYLES = "style[data-chalklee-design-layout], style[data-chalklee-design-sheet], style[data-chalklee-box-styles]";
 
-/** A matching output uses the editor's laid-out sheets, including continuations inside paragraphs and tables. */
+/**
+ * A matching output uses the editor's laid-out sheets, including continuations inside paragraphs and tables.
+ * `printerScales`: the PDF printer shrinks the pages by the root's `data-print-scale` (see printScaleOf), so nothing in
+ * them is transformed. A transformed paper prints as one form in the PDF, and macOS draws the gradients in a form as
+ * if they were not scaled: a heading's fading band, a ring or a number in two colours lands out of place.
+ */
 export function createChalkLeePaginatedPrintRoot(
   paper: HTMLElement,
   page: ChalkLeePageAppearance,
   options: DocumentOutputOptions = {},
-  { trimColumnFlow = false }: { trimColumnFlow?: boolean } = {}
+  { trimColumnFlow = false, printerScales = false }: { trimColumnFlow?: boolean; printerScales?: boolean } = {}
 ): HTMLElement | null {
   // The paper lays out the solutions collected at its end as they print (see solutionsAppendix.ts).
   if ((options.solutionPlacement === "end") !== paper.classList.contains("solutions-at-end")
@@ -27,7 +32,7 @@ export function createChalkLeePaginatedPrintRoot(
     ? new Set(options.pages.filter(number => Number.isInteger(number) && number >= 1 && number <= sheets.length))
     : null;
   if (selected && !selected.size) return null;
-  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow);
+  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow, printerScales);
   const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
   if (!content || Number(paper.dataset.columnCount || page.columnCount || 1) !== 1) return copy();
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
@@ -57,8 +62,11 @@ export function createChalkLeePaginatedPrintRoot(
   }
 }
 
+/** How much the PDF printer shrinks a root made with `printerScales`; 1 for any other. */
+export const printScaleOf = (root: HTMLElement) => Number(root.dataset.printScale) || 1;
+
 function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheets: HTMLElement[],
-  selected: Set<number> | null, trimColumnFlow: boolean) {
+  selected: Set<number> | null, trimColumnFlow: boolean, printerScales: boolean) {
   const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
   const root = paper.ownerDocument.createElement("main");
   root.id = "chalklee-paginated-print-root";
@@ -74,13 +82,29 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   copy.style.removeProperty("transform");
   copy.removeAttribute("data-zoom");
   copy.removeAttribute("data-pristine");
+  // The paper multiplies drawings over the page or its body into the text. A PDF viewer can draw a page that blends
+  // out of place, its gradients and all (macOS does), so the print draws them plainly, as on paper: under the text, and
+  // outside the body over the page breaks' blank as well (see running.css).
+  const under = copy.querySelector(".chalklee-paper-sheets");
+  for (const drawing of copy.querySelectorAll<HTMLElement>('.chalklee-page-decoration:is([data-place="page"], [data-place="content"])')) {
+    const copied = drawing.cloneNode(true) as HTMLElement;
+    copied.dataset.under = "true";
+    under?.append(copied);
+  }
   // Chromium lays out printed pages at a device scale of one. Reuse the screen's
   // layout grid (including fractional borders), then paint at the physical paper size.
   const density = Number(paper.dataset.layoutDensity) || paper.ownerDocument.defaultView?.devicePixelRatio || 1;
-  if (density !== 1) {
+  // The whole root is laid out larger when the printer shrinks it back, the sheets with it; else the paper alone, drawn smaller.
+  const zoomed = density !== 1 && printerScales;
+  if (zoomed) {
+    root.style.zoom = String(density);
+    root.dataset.printScale = String(1 / density);
+  } else if (density !== 1) {
     copy.style.zoom = String(density);
     copy.style.transform = `scale(${1 / density})`;
   }
+  // A sheet's offset is in the paper's units; under a transform of its own it is drawn smaller with the paper.
+  const offset = (length: string) => density === 1 || zoomed ? length : `${length} / ${density}`;
   if (sheets.length > 1 && Number(paper.dataset.columnCount || page.columnCount || 1) === 1) {
     preserveFormulaParagraphHeights(paper, copy, density);
   }
@@ -156,9 +180,9 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
       surface.querySelector(".chalklee-editor-content")!.replaceWith(fragment);
     }
     // The sheet's offset is outside the inverse transform but participates in zoom. A book's left-hand page stands aside.
-    sheetPaper.style.top = density === 1 ? `-${sheet.style.top}` : `calc(-${sheet.style.top} / ${density})`;
+    sheetPaper.style.top = density === 1 || zoomed ? `-${sheet.style.top}` : `calc(-${offset(sheet.style.top)})`;
     // It stands to the left, by a negative offset that the copy takes back.
-    if (sheet.style.left) sheetPaper.style.left = density === 1 ? `calc(-1 * ${sheet.style.left})` : `calc(-1 * ${sheet.style.left} / ${density})`;
+    if (sheet.style.left) sheetPaper.style.left = `calc(-1 * ${offset(sheet.style.left)})`;
     const surface = sheetRange[index];
     for (const node of sheetPaper.querySelectorAll<HTMLElement>(`[${PRINT_ITEM}]`)) {
       const rects = semanticRects[Number(node.getAttribute(PRINT_ITEM))];

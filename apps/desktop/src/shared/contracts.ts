@@ -200,6 +200,8 @@ export interface ExportChalkLeePdfRequest {
   view?: DocumentOutputOptions;
   /** A matching desktop editor has mounted exactly these sheets, including any page selection. */
   preparedPages?: number;
+  /** How much the printer shrinks those sheets, laid out larger than the paper. */
+  printScale?: number;
   /** Includes unsaved edits for a separate rendering or a paired student copy. */
   data?: ArrayBuffer;
   page: {

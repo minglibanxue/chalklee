@@ -1,5 +1,5 @@
 import { workspaceListing } from "../shared/workspaceListing";
-import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage } from "./workspace/pdfExport";
+import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage, validatedPrintScale } from "./workspace/pdfExport";
 import { renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
@@ -2269,6 +2269,7 @@ function registerIpc(): void {
         ? await renderChalkLeePdf(archive, studentCopy ? { ...request.view, pages: undefined } : (request.view ?? {}), assistantPreviews.signal)
         : await event.sender.printToPDF({
             ...validatedPdfPage(request.page), preferCSSPageSize: !!preparedPages, displayHeaderFooter: false,
+            scale: preparedPages ? validatedPrintScale(request.printScale) : 1,
             generateDocumentOutline: true, generateTaggedPDF: true
           });
       if (pdf.byteLength < 5 || pdf.subarray(0, 5).toString("ascii") !== "%PDF-") {

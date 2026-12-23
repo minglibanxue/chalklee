@@ -22,7 +22,23 @@ const localLayoutAttributes = new Set([
 ]);
 /** Generated text and floats only decorate: they belong to ::before, ::after or ::marker. */
 const decorationProperties = /^(content|float)$/;
-const decorationPseudoElements = ["::before", "::after", "::marker"];
+const decorationPseudoElements = ["::before", "::after", "::marker", "::before::marker", "::after::marker"];
+
+/**
+ * The pseudo-element a selector ends in, taken off it to be put back after its scope: one, or the marker of a ::before
+ * or ::after drawn as a list item (::before::marker). "" when it ends in none.
+ */
+function takePseudoElement(selector: selectorParser.Selector): string {
+  const element = (node: selectorParser.Node | undefined) => node?.type === "pseudo" && node.value.startsWith("::") ? node : null;
+  const last = element(selector.last);
+  if (!last) return "";
+  if (!["::before", "::after", "::first-letter", "::first-line", "::marker"].includes(last.value)) throw new Error("不支持此伪元素。");
+  last.remove();
+  const outer = last.value === "::marker" ? element(selector.last) : null;
+  if (!outer || !["::before", "::after"].includes(outer.value)) return last.toString();
+  outer.remove();
+  return `${outer.toString()}${last.toString()}`;
+}
 /** Pictures drawn into the CSS itself; nothing is fetched from elsewhere. */
 const inlineImage = /^data:image\/(svg\+xml|png|jpeg|gif|webp)[;,]/i;
 const protectedSelector = ':not(:where(.chalklee-question-object-head, .chalklee-question-object-head *, .chalklee-question-settings, .chalklee-question-settings *, .chalklee-image-tools, .chalklee-image-tools *, .chalklee-image-resize-controls, .chalklee-image-resize-controls *, .chalklee-table-tools, .chalklee-table-tools *, .chalklee-page-gap, .chalklee-page-gap *, .chalklee-page-gap-table, .chalklee-page-gap-table *, .chalklee-column-page-skip, .chalklee-column-page-skip *, .chalklee-question-frame-label[data-label-style="filled"], .chalklee-question-frame-label[data-label-style="filled"] *))';
@@ -87,12 +103,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
         if (selector.nodes.some(node => node.type === "nesting")) throw new Error("文档 CSS 不支持 & 嵌套选择器。");
         if (selector.toString().trim() === ":root") selectors.push(scope);
         else {
-          let pseudoElement = "";
-          const last = selector.last;
-          if (last?.type === "pseudo" && last.value.startsWith("::")) {
-            if (!["::before", "::after", "::first-letter", "::first-line", "::marker"].includes(last.value)) throw new Error("不支持此伪元素。");
-            pseudoElement = last.toString(); last.remove();
-          }
+          const pseudoElement = takePseudoElement(selector);
           if (!decorationPseudoElements.includes(pseudoElement.trim())) decorationOnly = false;
           selector.walkPseudos(pseudo => {
             if ([":root", ":scope", ":host", ":host-context", "::slotted"].includes(pseudo.value.toLowerCase())) throw new Error("请用单独的 :root 声明文档变量，正文使用普通选择器。");
@@ -225,12 +236,7 @@ export function compileChalkLeeBoxStyleCss(css: string, styleName: string, root:
         if (first?.type !== "attribute" || first.attribute !== "data-chalklee-box" || first.value !== undefined) {
           throw new Error("框样式的选择器须以 [data-chalklee-box] 开头，表示框本身。");
         }
-        let pseudoElement = "";
-        const last = selector.last;
-        if (last?.type === "pseudo" && last.value.startsWith("::")) {
-          if (!["::before", "::after", "::first-letter", "::first-line", "::marker"].includes(last.value)) throw new Error("不支持此伪元素。");
-          pseudoElement = last.toString(); last.remove();
-        }
+        const pseudoElement = takePseudoElement(selector);
         if (!decorationPseudoElements.includes(pseudoElement.trim())) decorationOnly = false;
         selector.walkPseudos(pseudo => {
           if ([":root", ":scope", ":host", ":host-context", "::slotted"].includes(pseudo.value.toLowerCase())) throw new Error("框样式的选择器不能使用 :root。");

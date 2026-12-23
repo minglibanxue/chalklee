@@ -5,7 +5,7 @@ import {
   CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationVaries, chalkLeePageShiftPt, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeRunningText, type ChalkLeeRunningValues, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
 import { chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction } from "./paperElements";
 import { chalkLeePagePictureBox, chalkLeePagePictureOf } from "../../../shared/document/pagePictures";
@@ -393,7 +393,15 @@ export function ChalkLeePageDecorationLayer({ layout, page, title, headings, pag
 }) {
   const items = useChalkLeePageDecorations(layout, page, title, headings, pageCount, front, places, range);
   return <>{items.map(item => <div key={item.key} className="chalklee-page-decoration" data-place={item.place} aria-hidden="true"
-    style={{ top: item.page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) + item.y * 4 / 3, left: item.x * 4 / 3, width: item.width * 4 / 3, height: item.height * 4 / 3, backgroundImage: `url("${item.picture}")` }} />)}</>;
+    style={{ top: item.page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX) + item.y * 4 / 3, left: item.x * 4 / 3, width: item.width * 4 / 3, height: item.height * 4 / 3, backgroundImage: `url("${item.picture}")`,
+      ...item.place === "page" ? { "--chalklee-decoration-margins": decorationMargins(item, chalkLeePageDecorationArea(page, "content", bodyPage(item.page, front))) } : {} } as CSSProperties} />)}</>;
+}
+
+/** The part of a whole-page drawing outside the page's body, the margins round it, as a clip on the drawing. */
+function decorationMargins(item: { x: number; y: number; width: number; height: number; shift: number }, body: { x: number; y: number; width: number; height: number }) {
+  const px = (pt: number) => `${Math.round(pt * 4 / 3 * 100) / 100}px`;
+  const left = px(body.x + item.shift - item.x), top = px(body.y - item.y), right = px(body.x + item.shift + body.width - item.x), bottom = px(body.y + body.height - item.y);
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${left} ${bottom}, ${right} ${bottom}, ${right} ${top}, ${left} ${top})`;
 }
 
 /**
@@ -406,7 +414,7 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
     const decorations = layout.pageDecorations ?? [];
     if (!decorations.length) return [];
     const pictures = new Map<string, string | null>();
-    const items: Array<{ key: string; page: number; place: string; picture: string; x: number; y: number; width: number; height: number }> = [];
+    const items: Array<{ key: string; page: number; place: string; picture: string; x: number; y: number; width: number; height: number; shift: number }> = [];
     const end = range ? Math.min(pageCount, range.last + 1) : pageCount;
     for (let index = Math.max(front, range?.first ?? 0); index < end; index++) {
       for (const place of placeKey.split(",") as DecorationPlace[]) {
@@ -421,7 +429,7 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
         const key = `${place}:${chosen.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : shift || even ? "~" : ""}`;
         if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, chalkLeeSheetRunningValues(index, front, pageCount, title, headings)));
         const picture = pictures.get(key);
-        if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area, x: area.x + shift * 3 / 4 });
+        if (picture) items.push({ key: `${index}:${place}`, page: index, place, picture, ...area, x: area.x + shift * 3 / 4, shift: shift * 3 / 4 });
       }
     }
     return items;

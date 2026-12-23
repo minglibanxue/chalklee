@@ -272,7 +272,11 @@ describe("ChalkLee style table", () => {
     expect(duo.brackets).toBe(false);
     expect(chalkLeeCategoryNumberText(duo, 1)).toBe("例1");
     expect(chalkLeeCategoryNumberDeclarations(duo)).toContain('--chalklee-number-before: "例\u2002"');
-    expect(chalkLeeCategoryBadgeSplit(duo)).toBe("calc(.3em + 1.25em)");
+    expect(chalkLeeCategoryBadgeSplit(duo)).toBe("calc(1.3em)");
+    // Its words are written apart from the number, in a colour of their own, and the scoped sheet keeps them so.
+    expect(chalkLeeCategoryNumberDeclarations(duo)).toContain('--chalklee-number-words: "例\u2002"');
+    const scoped = compileChalkLeeDesignStyles(chalkLeeStyleTableCss({ ...table({}), categories: { 2: { numberLook: "duo" } } }), "doc-one", { ownSheet: true }).css;
+    expect(scoped).toMatch(/\)::before::marker \{[^}]*color: #ffffff/);
     // One colour throughout: nothing to split.
     expect(chalkLeeCategoryBadgeSplit({ ...duo, badge: "filled" })).toBe("0px");
     expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { numberLook: "stamp" as never } } })).toEqual(["例题的题号样子不认识"]);

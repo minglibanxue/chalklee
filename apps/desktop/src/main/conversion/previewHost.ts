@@ -1,7 +1,7 @@
 import { BrowserWindow } from "electron";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { assertPdfPageCount, validatedPdfPage } from "../workspace/pdfExport";
+import { assertPdfPageCount, validatedPdfPage, validatedPrintScale } from "../workspace/pdfExport";
 import type { ImportRenderAudit } from "../../shared/conversion/renderAudit";
 import type { ChalkLeeLayoutReport } from "../../shared/document/layoutReport";
 import type { DocumentOutputOptions } from "../../shared/document/output";
@@ -35,10 +35,10 @@ function evaluate<T>(window: BrowserWindow, script: string, signal: AbortSignal)
 }
 
 /** `exported`: a PDF the teacher keeps, with its structure and outline; a preview's is only looked at. */
-async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string, exported = true) {
+async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string, exported = true, scale?: number) {
   signal.throwIfAborted();
   const pdf = await window.webContents.printToPDF({
-    ...validatedPdfPage(page), preferCSSPageSize: true, displayHeaderFooter: false,
+    ...validatedPdfPage(page), preferCSSPageSize: true, displayHeaderFooter: false, scale: validatedPrintScale(scale),
     ...(exported ? { generateTaggedPDF: true, generateDocumentOutline: true } : {}),
     ...(pageRanges ? { pageRanges } : {})
   });
@@ -74,9 +74,9 @@ export class ImportPreviewHost {
     try {
       const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
       window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
-      const prepared = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; pageRanges?: string; preparedPages?: number }>(
+      const prepared = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; pageRanges?: string; preparedPages?: number; printScale?: number }>(
         window, `(async () => window.__chalkleeImportPreview.preparePdf(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
-      const pdf = await printPdf(window, prepared.page, signal, prepared.pageRanges);
+      const pdf = await printPdf(window, prepared.page, signal, prepared.pageRanges, true, prepared.printScale);
       if (prepared.preparedPages) await assertPdfPageCount(pdf, prepared.preparedPages);
       return pdf;
     } finally {

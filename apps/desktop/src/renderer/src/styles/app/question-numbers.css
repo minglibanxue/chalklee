@@ -115,6 +115,8 @@
   counter-reset: chalklee-question-number var(--chalklee-number-value, 0);
   /* A number written as it is belongs to its own question only, not to the subquestions inside it. */
   --chalklee-number-text: initial;
+  --chalklee-number-own-words: initial;
+  --chalklee-number-own-rest: initial;
 }
 
 /* 答案、解析前的小题号：自动编号接着全卷的由 --chalklee-solution-place 给出。 */

@@ -210,9 +210,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const fixedValue = numberMode === "fixed" ? chalkLeeQuestionLabelValue(fixedNumber) : null;
   const categoryFixed = numberMode === "fixed" ? chalkLeeCategoryFixedOf(decorations) : undefined;
   const numberStyle = numberMode !== "fixed" ? {}
-    : categoryFixed ? { "--chalklee-number-text": JSON.stringify(categoryFixed.text), "--chalklee-badge-split": categoryFixed.split }
+    : categoryFixed ? { "--chalklee-number-text": JSON.stringify(categoryFixed.text), "--chalklee-badge-split": categoryFixed.split,
+      "--chalklee-number-own-words": JSON.stringify(categoryFixed.words), "--chalklee-number-own-rest": JSON.stringify(categoryFixed.rest) }
     : fixedValue !== null ? { "--chalklee-number-value": String(fixedValue) }
-      : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()) };
+      : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()), "--chalklee-number-own-words": '""', "--chalklee-number-own-rest": JSON.stringify(fixedNumber.trim()) };
   const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
   const materialHasNumber = isGroup && !!fixedNumber && [".", "．", "、"].some(mark => materialStart.startsWith(`${fixedNumber}${mark}`));
   const [actionsOpen, setActionsOpen] = useState(false);

@@ -71,6 +71,11 @@ export async function assertNotChalkLeeOriginal(documentPath: string, destinatio
   }
 }
 
+/** How much the printer shrinks pages laid out larger (see createChalkLeePaginatedPrintRoot); 1 for any other value. */
+export function validatedPrintScale(scale: unknown): number {
+  return typeof scale === "number" && Number.isFinite(scale) && scale >= .25 && scale <= 1 ? scale : 1;
+}
+
 export function validatedPdfPage(page: ExportChalkLeePdfRequest["page"]): {
   pageSize: Electron.PrintToPDFOptions["pageSize"];
   landscape: boolean;

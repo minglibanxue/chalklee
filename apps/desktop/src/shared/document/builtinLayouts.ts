@@ -221,7 +221,7 @@ const PEN = mask("<path d='M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'/><path d=
 const tagMarks = (color: string) => [
   `h3 { padding-left: 30pt; }`,
   `h3 > .chalklee-heading-text::before { content: ""; position: absolute; left: 0; bottom: 5pt; width: 24pt; height: 24pt; background: ${color}; -webkit-mask: ${MAGNIFIER} center / contain no-repeat; mask: ${MAGNIFIER} center / contain no-repeat; }`,
-  `h3:has(+ [data-chalklee-category="3"]) > .chalklee-heading-text::before { -webkit-mask-image: ${PEN}; mask-image: ${PEN}; }`
+  `h3:has(+ :is(.node-question, .node-questionGroup) [data-chalklee-category="3"]) > .chalklee-heading-text::before { -webkit-mask-image: ${PEN}; mask-image: ${PEN}; }`
 ].join("\n");
 const workbookBoxes = (accent: string, border: string, tint: string, warn: string) => ({
   "box.workbook": box({ border: solid(accent, 1), borderRadiusPt: 8, backgroundColor: tint, paddingPt: pad(10, 14, 9, 14), frame: frame(accent, "", { labelStyle: "filled" }), css: tagLabel }),
@@ -230,7 +230,11 @@ const workbookBoxes = (accent: string, border: string, tint: string, warn: strin
   "box.note": cardBox(warn, "#f4a9aa", "#fff7f7", "注意"),
   "box.method": cardBox(accent, border, tint, "方法总结")
 });
-const workbookClasses = (color: string) => classNumbers({ numberLook: "duo", color }, { numberLook: "duo", color, label: "练" });
+/** 例 and 练 in white on the colour, the number in the text's colour on white, neither of them bold. */
+const workbookClasses = (color: string) => classNumbers({ numberLook: "duo", color: WORKBOOK_NUMBER, labelColor: color },
+  { numberLook: "duo", color: WORKBOOK_NUMBER, labelColor: color, label: "练" });
+const WORKBOOK_NUMBER = "#202020";
+const workbookNumberWeight = `:is([data-chalklee-category="2"], [data-chalklee-category="3"]) { --design-number-weight: 400; }`;
 
 const squaredOrange = tone("#ed9043", "#f6b98a", "#fde3cc", "#fff5ec"), squaredViolet = tone("#7030a0", "#c4a5dd", "#f1e8f8", "#faf6fc");
 const squaredMargins = { top: 48, right: 116, bottom: 54, left: 65 };
@@ -580,7 +584,7 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
     // edge, the page number on a disc there. The headings' words dark on the light colour.
     name: "方格",
     design: { css: design({ primary: squaredOrange.strong, secondary: squaredViolet.strong, soft: squaredOrange.soft }, "buckle", { lineHeight: 1.6, extra: [
-      tagMarks(squaredOrange.strong),
+      tagMarks(squaredOrange.strong), workbookNumberWeight,
       workbookSolutions({ text: "#b97034" }, { text: squaredViolet.strong }, ".9em")
     ].join("\n"), after: `h1, h2, h1::before, h1 .chalklee-heading-number { color: #1c2024; font-weight: 400; }` }) },
     page: { printBackground: true, marginsPt: squaredMargins, differentOddEven: true },
@@ -603,7 +607,7 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
     name: "笔记",
     design: { css: design({ primary: ruledTeal.strong, secondary: ruledOrange.strong, soft: ruledTeal.soft }, "buckle", { lineHeight: 1.6, extra: [
       `:is([data-chalklee-region="stem"], [data-chalklee-option]) p { font-family: ${YAHEI}; }`,
-      workbookSolutions({ text: "#388194", ground: ruledOrange.soft }, { text: "#388194", ground: ruledTeal.soft })
+      workbookNumberWeight, workbookSolutions({ text: "#388194", ground: ruledOrange.soft }, { text: "#388194", ground: ruledTeal.soft })
     ].join("\n") }) },
     page: { printBackground: true, marginsPt: ruledMargins, differentOddEven: true },
     boxStyles: workbookBoxes(ruledTeal.strong, ruledTeal.line, ruledTeal.faint, skyRed),
@@ -624,7 +628,7 @@ const LAYOUTS: readonly ChalkLeeLayout[] = [
     name: "斜条",
     design: { css: design({ primary: slantedRose.strong, secondary: slantedBrown.strong, soft: slantedRose.soft }, "buckle", { lineHeight: 1.6, extra: [
       `:is([data-chalklee-region="stem"], [data-chalklee-option]) p { font-family: ${YAHEI}; }`,
-      workbookSolutions({ text: slantedBrown.strong }, { text: squaredViolet.strong })
+      workbookNumberWeight, workbookSolutions({ text: slantedBrown.strong }, { text: squaredViolet.strong })
     ].join("\n"), after: `h2::before, h2 .chalklee-heading-number { background: ${slantedLight}; }` }) },
     page: { printBackground: true, marginsPt: slantedMargins, differentOddEven: true },
     boxStyles: workbookBoxes(slantedRose.strong, slantedRose.line, slantedRose.soft, skyRed),

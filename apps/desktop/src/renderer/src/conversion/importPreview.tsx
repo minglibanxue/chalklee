@@ -6,7 +6,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { ChalkLeeEditorPane, LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
 import { createChalkLeePrintRoot } from "../editor/printRoot";
-import { createChalkLeePaginatedPrintRoot } from "../editor/paginatedPrint";
+import { createChalkLeePaginatedPrintRoot, printScaleOf } from "../editor/paginatedPrint";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "../editor/printImages";
 import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
@@ -96,7 +96,7 @@ export function startImportPreview() {
       const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
       const pages = sheetCount > 0 ? normalizeOutputPages(view.pages, sheetCount) : undefined;
       const effectiveView = pages ? { ...view, pages } : { ...view, pages: undefined };
-      const paginated = createChalkLeePaginatedPrintRoot(paper, page, effectiveView, { trimColumnFlow: true });
+      const paginated = createChalkLeePaginatedPrintRoot(paper, page, effectiveView, { trimColumnFlow: true, printerScales: true });
       const printRoot = paginated ?? createChalkLeePrintRoot(paper, page, effectiveView, model);
       document.body.append(printRoot);
       document.documentElement.classList.add("chalklee-pdf-export");
@@ -106,7 +106,7 @@ export function startImportPreview() {
       // The mounted editor keeps the copied paper's blob URLs alive.
       editorHost.style.display = "none";
       void editorHost.offsetWidth;
-      return { page, preparedPages: paginated ? pages?.length ?? sheetCount : undefined,
+      return { page, preparedPages: paginated ? pages?.length ?? sheetCount : undefined, printScale: paginated ? printScaleOf(paginated) : 1,
         ...(!paginated && pages ? { pageRanges: formatElectronPageRanges(pages) } : {}) };
     },
     async load(base64: string, view: DocumentOutputOptions = {}) {

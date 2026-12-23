@@ -154,8 +154,11 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
 }
 
 /** The number a question of a framed class prints on its frame's title (例1, 【变式1-1】), as its class writes it. */
-/** A teacher's own number on a question of a class, as printed, and where a number drawn in two parts changes colour. */
-export type ChalkLeeCategoryFixed = { text: string; split: string };
+/**
+ * A teacher's own number on a question of a class, as printed, and where a number drawn in two parts changes colour: its
+ * words and the rest, written apart in two colours.
+ */
+export type ChalkLeeCategoryFixed = { text: string; split: string; words: string; rest: string };
 
 /**
  * The number a question of a class prints for a number of its own, with its class's 【】; drawn in two parts (双色, 斜标),
@@ -169,7 +172,7 @@ function classFixedNumber(doc: ProseMirrorNode, question: ProseMirrorNode, count
   const { open, close } = chalkLeeCategoryNumberWrapper(look);
   const { prefix, number } = chalkLeeCategoryNumberParts(look, chalkLeeCategoryFixedName(look, written, counted.lead));
   const gap = prefix && number && chalkLeeCategoryBadgeIsTwoPart(look) ? CHALKLEE_BADGE_GAP : "";
-  return { text: `${open}${prefix}${gap}${number}${close}`, split: chalkLeeCategoryBadgeSplit(look, prefix) };
+  return { text: `${open}${prefix}${gap}${number}${close}`, split: chalkLeeCategoryBadgeSplit(look, prefix), words: `${open}${prefix}${gap}`, rest: `${number}${close}` };
 }
 
 /** For a question of a class, the number it prints for a number of its own (例5); undefined for others. */

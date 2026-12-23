@@ -1,7 +1,7 @@
 import { parseHTML } from "linkedom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { createChalkLeePaginatedPrintRoot } from "./paginatedPrint";
+import { createChalkLeePaginatedPrintRoot, printScaleOf } from "./paginatedPrint";
 
 describe("printing the editor's sheets", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -61,6 +61,29 @@ describe("printing the editor's sheets", () => {
     expect(createChalkLeePaginatedPrintRoot(paper, page, { ...options, answers: true })).toBeNull();
     expect(createChalkLeePaginatedPrintRoot(paper, page, { ...options, solutionPlacement: "end" })).toBeNull();
     expect(paper.outerHTML).toBe(before);
+  });
+
+  it("lays out a PDF's sheets larger for the printer to shrink, and draws page drawings plainly under the text", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-layout-density="2" data-zoom="1">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet" style="top:0px"></div><div class="chalklee-paper-sheet" style="top:1154px"></div></div>
+      <div class="chalklee-page-decoration" data-place="page" style="top:0px"></div><div class="chalklee-page-decoration" data-place="left" style="top:0px"></div>
+      <div class="chalklee-editor-content"><p>第一页</p></div>
+    </article>`);
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const page = createEmptyChalkLeeDocument("试卷").appearance.page;
+    const root = createChalkLeePaginatedPrintRoot(paper, page, {}, { printerScales: true })!;
+    const sheets = Array.from(root.querySelectorAll<HTMLElement>(".chalklee-print-sheet > .chalklee-paper"));
+    // Nothing inside is transformed: the whole root is zoomed, and each sheet stands at its own offset.
+    expect(root.style.zoom).toBe("2");
+    expect(printScaleOf(root)).toBe(.5);
+    expect(sheets.map(sheet => sheet.style.top)).toEqual(["-0px", "-1154px"]);
+    expect(sheets.map(sheet => sheet.style.transform ?? "")).toEqual(["", ""]);
+    // A drawing over the page is also drawn with the sheets, under the text; one in a side margin is there already.
+    expect(sheets[0].querySelectorAll('.chalklee-paper-sheets > .chalklee-page-decoration[data-under="true"]').length).toBe(1);
+    // The print dialog takes the paper as drawn.
+    const drawn = createChalkLeePaginatedPrintRoot(paper, page)!;
+    expect(printScaleOf(drawn)).toBe(1);
+    expect(drawn.querySelector<HTMLElement>(".chalklee-print-sheet > .chalklee-paper")!.style.transform).toBe("scale(0.5)");
   });
 
   it.each([

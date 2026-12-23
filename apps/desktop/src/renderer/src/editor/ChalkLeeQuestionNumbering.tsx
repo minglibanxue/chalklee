@@ -213,9 +213,10 @@ function ClassNumberThumbs({ category, look, ordinary, css, current, pieces = fa
     const { color } = ordinary ?? {};
     if (color) palette.push(`--chalklee-number-color-setting: ${color}`);
     return CLASS_NUMBER_LOOKS.map(([badge]) => {
-      const { number, badge: piece } = chalkLeeDrawnNumberDeclarations(category, { ...look, badge, brackets: !badge && look.brackets });
+      const { number, badge: piece, words } = chalkLeeDrawnNumberDeclarations(category, { ...look, badge, brackets: !badge && look.brackets });
       const scope = `.${CLASS_NUMBER_THUMB}[data-look="${badge ?? "text"}"]`;
-      return `${scope} { ${[...palette, ...number].join("; ")}; }` + (piece.length ? ` ${scope} .chalklee-question-number::before { ${piece.join("; ")}; }` : "");
+      return `${scope} { ${[...palette, ...number].join("; ")}; }` + (piece.length ? ` ${scope} .chalklee-question-number::before { ${piece.join("; ")}; }` : "")
+        + (words.length ? ` ${scope} .chalklee-question-number::before::marker { ${words.join("; ")}; }` : "");
     }).join("\n");
   }, [look, ordinary, css, category]);
   const paper = category === CHALKLEE_ORDINARY_CATEGORY ? chalkLeeQuestionNumberPaperAttributes(ordinary) : null;

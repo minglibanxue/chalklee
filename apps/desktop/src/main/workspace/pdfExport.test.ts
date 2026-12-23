@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { PDFDocument } from "@cantoo/pdf-lib";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName } from "./pdfExport";
+import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPrintScale } from "./pdfExport";
 
 let root: string;
 beforeEach(async () => { root = await realpath(await mkdtemp(path.join(os.tmpdir(), "chalklee-pdf-export-"))); });
@@ -78,6 +78,13 @@ describe("PDF export destinations", () => {
     }
     await writeFile(path.join(root, "坏文档.chalklee"), "damaged");
     await expect(assertNotChalkLeeOriginal(path.join(root, "坏文档.chalklee"), path.join(root, "期中.pdf"))).resolves.toBeUndefined();
+  });
+});
+
+describe("how much the printer shrinks prepared sheets", () => {
+  it("takes a shrink from a page laid out larger, and prints anything else as it is", () => {
+    expect(validatedPrintScale(.5)).toBe(.5);
+    for (const value of [undefined, 0, -1, 1.5, Number.NaN, "0.5"]) expect(validatedPrintScale(value)).toBe(1);
   });
 });
 
