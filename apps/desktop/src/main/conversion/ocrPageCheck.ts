@@ -13,7 +13,6 @@ import { dottedRows, printedStops } from "./printedMarks";
 import { printedRepeats, repeatedCharacter, withPrintedRepeats } from "./printedRepeats";
 import { checkTables } from "./printedTables";
 import { checkSigns, printedSigns } from "./printedSigns";
-import { copyTokens, differencesFromCopy, sideOf, withReading } from "./pageCopy";
 import { copiedSum, doubtfulSums, equationHolds, hasLongRun, inFormula, numberSetApart, numbersInThrees, readingDifferences, readingTokens, sameSum, settleReading, wholeFormulas, withSign, type AlikeWords, type SettledReading } from "./ocrReadings";
 import type { PixelRect } from "./crop";
 import {
@@ -572,8 +571,6 @@ function withoutNeighbours(text: string, before: string, neighbours: readonly (s
 }
 
 const CAPTION_INSIDE = /\s*[（(]\s*第\s*(\d{1,3})\s*题\s*[）)]\s*/;
-/** "(第7题)", printed under a picture, can stand in the middle of the words beside it; what it says is no part of them. */
-const withoutCaptions = (text: string) => text.replace(/[（(]\s*第\s*\d{1,3}\s*题\s*图?\s*[）)]/g, " ");
 
 /** The caption of a picture beside the words, "(第7题)", read into the line it stands level with, goes back under it. */
 export function freeCaptions(layouts: readonly OcrLayout[]): OcrLayout[] {
@@ -599,8 +596,6 @@ export interface OcrPageCheckOptions {
   usualType?: number;
   /** Another reading of the same page, such as of its image instead of the PDF: the two do not make the same mistakes. */
   second?: OcrReference;
-  /** The page as the model copied it without seeing a reading, where that was asked for. */
-  copy?: Promise<string | undefined>;
   /** Reads an enlarged part of the page on its own. */
   readPart?: (dataUrl: string) => Promise<string | undefined>;
   ask?: typeof runImportAgent;
@@ -992,67 +987,16 @@ export async function checkOcrPage(recognition: OcrReference, page: ImportUnit["
     if (changed) layouts[block] = { ...layouts[block], text: changed };
   }
 
-  // Two readings can share a mistake. The copy is by another model, which would rather put a book's mistakes right, so
-  // it only says where to look: the lines there are read once more by themselves, enlarged, and only where that reading
-  // has what the copy has is anything changed.
   // A character repeated in a row is counted by its print; nobody's reading of it is asked after that.
-  const counted = new Map<string, string>();
   layouts = layouts.map(layout => {
     const run = layout.text && !layout.pictures?.length && WORDS.has(layout.type) ? repeatedCharacter(layout.text) : undefined, rect = pixelBox(layout.box, size);
     if (!run || rect.height > type * 1.9) return layout;
     const count = printedRepeats(shapes.filter(shape => shape.ink >= 12 && shape.height >= type * .2 && shape.height <= type * 1.7 && centredIn(shape, rect, 3)), type);
     const text = count === undefined ? undefined : withPrintedRepeats(layout.text!, run, count, printedWidth(shapes, rect, type));
     if (text === undefined) return layout;
-    counted.set(layout.id, run.char);
     return text === layout.text ? layout : { ...layout, text };
   });
 
-  const copied = options.copy && options.readPart ? await options.copy : undefined;
-  if (copied && options.readPart) {
-    const readPart = options.readPart, copy = copyTokens(copied);
-    layouts = await Promise.all(layouts.map(async layout => {
-      if (!layout.text || !WORDS.has(layout.type) && !/title/.test(layout.type) || /\\begin\{|\\xrightarrow/.test(layout.text)) return layout;
-      const block = pixelBox(layout.box, size), drawn = (layout.pictures ?? []).map(box => pixelBox(box, size));
-      // A picture is no words, whatever the copy made of it: it is blank in what is read again, and what stands right
-      // beside its place is not compared.
-      const words = layout.text.replaceAll(PICTURE_MARK, " "), besidePicture = (start: number, end: number) => layout.text!.slice(Math.max(0, start - 4), end + 4).includes(PICTURE_MARK);
-      const lines = joinRects(shapes.filter(shape => shape.ink >= 12 && shape.height <= type * 1.7 && centredIn(shape, block, 2) && !drawn.some(picture => centredIn(shape, picture, 2))), 1e6, -type * .15)
-        .map(line => line.rect).filter(line => line.height >= type * .5).sort((a, b) => a.y - b.y);
-      const total = lines.reduce((sum, line) => sum + line.width, 0), read = new Map<string, Promise<string | undefined>>();
-      if (!lines.length) return layout;
-      const differences = (differencesFromCopy(words, copy) ?? []).filter(difference => !drawn.length || !besidePicture(difference.start, difference.end))
-        // The copy's own count of it says nothing, also where it lines up with the part's number before the run.
-        .filter(({ mine, theirs }) => !counted.has(layout.id) || ![...mine, ...theirs].includes(counted.get(layout.id)!) || ![...mine, ...theirs].every(value => value === counted.get(layout.id) || /^\d$/.test(value)));
-      const looks = await Promise.all(differences.map(async difference => {
-        let at = 0, passed = 0;
-        while (at < lines.length - 1 && (passed + lines[at].width) / total < difference.share) passed += lines[at++].width;
-        const rect = grow({ ...unionRect(lines.slice(Math.max(0, at - 1), at + 2)), x: block.x, width: block.width }, type * .5, size);
-        let changed = 0, taken: string | undefined;
-        for (const zoom of [2, 1.5, 3]) {
-          const name = `${rect.y} ${rect.height} ${zoom}`;
-          if (!read.has(name)) read.set(name, readPart(partOfPage(ink, rect, { blank: drawn }, Math.round(Math.max(rect.width, rect.height) * zoom))));
-          const found = await read.get(name), reading = found && withoutCaptions(found), side = reading ? sideOf(difference, reading) : undefined;
-          // The two readings of the page have what was read here. It takes two more, and none for it, to change that.
-          if (side === "mine") return { difference, rect, side: changed ? undefined : side };
-          if (side === "theirs" && ++changed === 2) return { difference, rect, side, reading };
-          if (side === "theirs") taken = reading;
-        }
-        return { difference, rect, reading: taken };
-      }));
-      let text = layout.text;
-      // From the end, so the places before stay where they are.
-      for (const { difference, rect, side, reading } of looks.reverse()) {
-        if (side === "mine") continue;
-        const number = difference.theirs.join("");
-        // A small character standing apart, the last of "9999" in an exponent, is left out of one look after another:
-        // what would make the words shorter is for the teacher.
-        const changed = side && reading && difference.theirs.length >= difference.mine.length ? !difference.mine.length && /^\d{1,2}$/.test(number) && putBackNumber(text, Number(number), reading) || withReading(text, difference, reading) : undefined;
-        if (changed) text = changed;
-        else doubt(rect, `识别结果不确定：“${difference.mine.join("").slice(0, 12) || "（无）"}”还是“${difference.theirs.join("").slice(0, 12) || "（无）"}”，请对照原稿检查`);
-      }
-      return text === layout.text ? layout : { ...layout, text };
-    }));
-  }
   // What the two readings left open and nothing after them changed is for the teacher. Words that only two of them
   // leave out stay where an enlarged look at their block has them.
   await Promise.all(openWords.map(async item => {

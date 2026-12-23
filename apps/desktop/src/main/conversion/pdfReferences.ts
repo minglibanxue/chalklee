@@ -21,7 +21,6 @@ import { checkPdfTranscriptTables } from "./pdfTableFidelity";
 import { isDeepSeekModel } from "./deepSeekModel";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { BOOK_PAGES, drawnChoices } from "./bookStructure";
-import { PAGE_COPY_PROMPT } from "./pageCopy";
 import { aboveChoices, delimitBareFormulas, formatTranscript, lockTranscript, parseTranscript, TRANSCRIBE_PROMPT, type ImportTranscript } from "./transcript";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { ImportPageFailure, pageFailure, preserveImportPage, serviceFailure } from "./draft";
@@ -67,8 +66,6 @@ const PAGES_AT_ONCE = 10;
  * the program finds, many pages at a time, rather than figure by figure.
  */
 const BOOK_PAGES_AT_ONCE = 24;
-/** A page is copied in under twenty seconds, or thirty at the most; what takes longer is asked for once more. */
-const COPY_TIMES = [40000, 40000];
 /**
  * Repairs one figure gets in a reading. Across 178 real pages with figure repairs, every figure that passed in the end
  * passed within four; one still failing after them is a crop a rectangle cannot make, such as two drawings printed
@@ -554,16 +551,13 @@ export async function preparePdfReferences(options: {
           };
           /** The page's two readings, checked by short questions; undefined where there is none, or it cannot be used. */
           const bookReferences = async (): Promise<Awaited<ReturnType<typeof references>> | undefined> => {
-            // Asked for first, while the page is being read, and never shown a reading. Without it there is less to check by.
-            const copyWithin = (answerTimeoutMs: number) => runImportAgent({ ...credentials, reasoningEffort: undefined, answerTimeoutMs }, "照抄这一页。", [page], signal, PAGE_COPY_PROMPT, observe, "ocr-copy");
-            const copy = copyWithin(COPY_TIMES[0]).catch(() => { signal.throwIfAborted(); return copyWithin(COPY_TIMES[1]); }).catch(() => undefined);
             const { readings: found, ink } = await book().page(original.id);
             if (found.some(reading => drawnChoices(readingLines(reading), reading.layouts.filter(layout => !layout.text && layout.type !== "table").length))) return undefined;
             if (!found.length || !ink || uncoveredPageInk(page.dataUrl, found[0].layouts.map(layout => layout.box)) > UNREAD_BAND && found.length < 2) return undefined;
             emit(`正在核对${original.label}`);
             const checked = await checkOcrPage(found[0], page, { ...ink, pixels: nativeImage.createFromDataURL(page.dataUrl).toBitmap() }, {
               // Each question is small and about one place; thinking it over only makes a page take minutes.
-              credentials: { ...credentials, reasoningEffort: undefined }, signal, observe, second: found[1], usualType: await book().usualType(original.id), copy, readPart: dataUrl => book().part(dataUrl)
+              credentials: { ...credentials, reasoningEffort: undefined }, signal, observe, second: found[1], usualType: await book().usualType(original.id), readPart: dataUrl => book().part(dataUrl)
             });
             let transcript = ocrPageTranscript(checked.recognition, { firstPage: index === 0, ...printedOnce(original) });
             placed = placedBy(checked.recognition.layouts);
