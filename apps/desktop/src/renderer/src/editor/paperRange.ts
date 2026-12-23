@@ -5,6 +5,35 @@ import { Fragment, type Node } from "@tiptap/pm/model";
 type Origin = { paper: Node; from: number; to: number; offset: number; initial: Node };
 const origins = new WeakMap<Node, Origin>();
 const offsets = new WeakMap<Node, number[]>();
+const headingCounts = new WeakMap<Fragment, { level: number; before: number[][] }>();
+
+/** Seed the three automatic heading counters with the chapters before a
+ * mounted range. Only numbered headings need a new set of counts. */
+export function paperHeadingCounts(doc: Node, from: number, level: number) {
+  let index = headingCounts.get(doc.content);
+  if (index?.level !== level) {
+    let counts = [0, 0, 0];
+    const before = [counts];
+    doc.forEach(node => {
+      if (node.type.name === "heading") {
+        const rank = Number(node.attrs.level) - level;
+        if (rank >= 0 && rank < counts.length) {
+          counts = counts.slice();
+          counts[rank]++;
+          counts.fill(0, rank + 1);
+        }
+      }
+      before.push(counts);
+    });
+    headingCounts.set(doc.content, index = { level, before });
+  }
+  return index.before[from];
+}
+
+export function seedPaperHeadings(surface: HTMLElement, doc: Node, from: number, level: number) {
+  const reset = level ? paperHeadingCounts(doc, from, level).map((n, i) => `chalklee-heading-${i + 1} ${n}`).join(" ") : "";
+  if (surface.style.counterReset !== reset) surface.style.counterReset = reset;
+}
 
 export function paperRangeOrigin(doc: Node): Readonly<Origin> | undefined {
   return origins.get(doc);

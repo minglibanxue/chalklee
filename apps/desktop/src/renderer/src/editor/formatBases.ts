@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { isChalkLeeCategory, isChalkLeeCategoryName } from "@chalklee/format";
-import { markerExample, markerFromLine, markerMatch, markerNumberMatch, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
+import { markerExample, markerFromLine, markerRegExp, markerRuleFromExample, type MarkerRule } from "../../../shared/conversion/markerRules";
 
 /** 一条依据落在哪道题上：原稿是怎么写的，整理后是哪一类题、纸上的编号怎么来。 */
 export type ChalkLeeBasisMatch = {
@@ -40,53 +40,51 @@ function firstParagraphOf(question: ProseMirrorNode): { node: ProseMirrorNode; f
 /** The spaces after a marker, which leave with it: 例题1． 解方程 reads 解方程 once the marker goes. */
 const TRAILING_SPACE = /^[ \t\u3000]*/;
 
+/** Compile the rules once per scan and read each question's first paragraph
+ * only once. Different spellings can match the same opening. */
+export function chalkLeeBasisReader(rules: readonly MarkerRule[]) {
+  const usable = usableRules(rules).map(rule => ({ rule, text: markerRegExp(rule), number: markerRegExp(rule, false) }));
+  return (question: ProseMirrorNode, position: number, accept: (match: ChalkLeeBasisMatch, rule: MarkerRule, length: number) => void) => {
+    if (!usable.length || question.type.name !== "question") return;
+    const paragraph = firstParagraphOf(question);
+    const text = paragraph?.node.textContent ?? "";
+    const number = question.attrs.number as { mode?: string; label?: string } | null;
+    const label = number?.mode === "fixed" ? String(number.label ?? "").trim() : "";
+    for (const pattern of usable) {
+      const { rule } = pattern;
+      const printed = pattern.text?.exec(text)?.[0] ?? "";
+      const marker = printed.trim();
+      // A number typed as it prints, 例1, has no text to delete.
+      if (!marker && (!label || pattern.number?.exec(label)?.[0].trim() !== label)) continue;
+      const from = position + (paragraph?.from ?? 0);
+      const length = marker ? printed.length : 0;
+      const rest = text.slice(length);
+      accept({
+        id: String(question.attrs.id ?? ""), position, category: rule.category!,
+        marker: marker || label, autoNumber: rule.number !== "none",
+        remove: !marker || rule.removeText === false ? null : { from, to: from + length + TRAILING_SPACE.exec(rest)![0].length },
+        words: rest.trim().slice(0, 24)
+      }, rule, length);
+    }
+  };
+}
+
 /**
  * Every question the basis table would mark, in reading order, before anything is changed: a question whose stem
  * opens with a marker set to a 题类, or one whose typed number is that marker. Among markers that both fit, the
  * longest one wins, so 【例题】 is not read as 【例】.
  */
 export function chalkLeeBasisMatches(doc: ProseMirrorNode, rules: readonly MarkerRule[]): ChalkLeeBasisMatch[] {
-  const usable = usableRules(rules).map(rule => ({ rule, pattern: markerMatch.bind(null, rule) }));
-  if (!usable.length) return [];
+  const read = chalkLeeBasisReader(rules);
   const matches: ChalkLeeBasisMatch[] = [];
   const consider = (question: ProseMirrorNode, position: number) => {
-    const paragraph = firstParagraphOf(question);
-    const text = paragraph?.node.textContent ?? "";
-    let best: { rule: MarkerRule; marker: string; length: number; from: number; to: number } | null = null;
-    for (const { rule, pattern } of usable) {
-      const found = pattern(text);
-      if (!found) continue;
-      const from = position + (paragraph?.from ?? 0);
-      const spaces = TRAILING_SPACE.exec(text.slice(found.length))?.[0].length ?? 0;
-      if (!best || found.length > best.length) {
-        best = { rule, marker: found.text, length: found.length, from, to: from + found.length + spaces };
-      }
-    }
-    if (best) {
-      const category = best.rule.category!;
-      matches.push({
-        id: String(question.attrs.id ?? ""),
-        position,
-        category,
-        marker: best.marker.trim(),
-        // 写明了不删就留着原文；删也只删标记本身，后面的字一个不动。
-        remove: best.rule.removeText === false ? null : { from: best.from, to: best.to },
-        autoNumber: best.rule.number !== "none",
-        words: text.slice(best.length).trim().slice(0, 24)
-      });
-      return;
-    }
-    // A number typed as it prints, 例1, is the marker written somewhere else: the question is marked, no text to delete.
-    const number = question.attrs.number as { mode?: string; label?: string } | null;
-    const label = number?.mode === "fixed" ? String(number.label ?? "").trim() : "";
-    if (!label) return;
-    const typedRule = usable.find(({ rule }) => markerNumberMatch(rule, label))?.rule;
-    if (typedRule) {
-      matches.push({
-        id: String(question.attrs.id ?? ""), position, category: typedRule.category!, marker: label,
-        remove: null, autoNumber: typedRule.number !== "none", words: text.trim().slice(0, 24)
-      });
-    }
+    let best: ChalkLeeBasisMatch | undefined, longest = -1;
+    read(question, position, (match, _rule, length) => {
+      if (length <= longest) return;
+      longest = length;
+      best = match;
+    });
+    if (best) matches.push(best);
   };
   // Top-level questions, and those a box holds: a group's subquestions are numbered by their group, not by a marker.
   const visit = (parent: ProseMirrorNode, start: number) => {

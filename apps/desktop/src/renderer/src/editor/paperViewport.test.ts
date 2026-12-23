@@ -8,7 +8,7 @@ import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
 import { ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { createPaperMeasurer } from "./paperMeasurement";
 import { paperSnapshot } from "./paperSession";
-import { paperBlockOffset } from "./paperRange";
+import { paperBlockOffset, paperHeadingCounts } from "./paperRange";
 import { paginateChalkLeeFlow } from "./pagination";
 import { pageBufferBlocks, PaperTiles, resumePaperFlow } from "./paperTiles";
 import { deferPaperSelectionScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
@@ -38,14 +38,42 @@ describe("paged editor", () => {
     expect(needsPaperViewport(paper("imageInline", 2))).toBe(true);
     expect(needsPaperViewport(paper("mathInline", 20))).toBe(true);
     expect(needsPaperViewport(paper("text", 1))).toBe(false);
-    expect(needsPaperViewport(paper("mathInline", 20), true)).toBe(false);
     const placed = { type: "image", attrs: { pictureAnchor: { side: "left", insetPt: 0, offsetPt: 0 } } };
-    expect(needsPaperViewport({ type: "doc", content: Array(80).fill(placed) }, true)).toBe(true);
-    expect(needsPaperViewport({ type: "doc", content: Array(8).fill(placed) }, true)).toBe(false);
+    expect(needsPaperViewport({ type: "doc", content: Array(80).fill(placed) })).toBe(true);
+    expect(needsPaperViewport({ type: "doc", content: Array(8).fill(placed) })).toBe(false);
     const illustrated = paper("mathInline", 18).content.slice(0, 36);
-    expect(needsPaperViewport({ type: "doc", content: illustrated }, true)).toBe(false);
+    expect(needsPaperViewport({ type: "doc", content: illustrated })).toBe(false);
     for (const question of illustrated) question.content[0].content[0].content.push({ type: "imageInline" });
-    expect(needsPaperViewport({ type: "doc", content: illustrated }, true)).toBe(true);
+    expect(needsPaperViewport({ type: "doc", content: illustrated })).toBe(true);
+  });
+
+  it("measures a question together with its introduction across a dense formula boundary", () => {
+    const math = Node.create({ name: "mathInline", group: "inline", inline: true, atom: true });
+    const question = Node.create({ name: "question", group: "block", content: "paragraph+" });
+    const schema = getSchema([StarterKit, math, question]);
+    const formulas = (count: number) => schema.nodes.paragraph.create(null, [
+      schema.text("观察下列各式"), ...Array.from({ length: count }, () => schema.nodes.mathInline.create())
+    ]);
+    const intro = [formulas(25), formulas(2)];
+    const exercise = schema.nodes.question.create(null, formulas(2));
+    const doc = schema.nodes.doc.create(null, [...intro, exercise]);
+    const tiles = new PaperTiles();
+    const first = tiles.range(doc, 0);
+    expect(first.end).toBe(1);
+    expect(first.right).toBe(doc.childCount);
+    expect(tiles.range(doc, first.end).left).toBe(0);
+    expect(tiles.range(doc, 2).left).toBe(0);
+    tiles.remember(doc, 0, first.end, first.left, first.right, [], 0);
+    expect(tiles.lookup(schema.nodes.doc.create(null, [...intro, formulas(2)]), 0)).toBeUndefined();
+  });
+
+  it("continues heading numbers across ranges and starts lower levels again at the next chapter", () => {
+    const heading = (level: number) => schema.nodes.heading.create({ level }, schema.text("标题"));
+    const doc = schema.nodes.doc.create(null, [heading(1), heading(2), paragraph(1), heading(3), heading(4), heading(3), heading(2)]);
+    expect(paperHeadingCounts(doc, 5, 2)).toEqual([1, 1, 1]);
+    expect(paperHeadingCounts(doc, 6, 2)).toEqual([1, 2, 0]);
+    expect(paperHeadingCounts(doc, 7, 2)).toEqual([2, 0, 0]);
+    expect(paperHeadingCounts(doc, 7, 1)).toEqual([1, 2, 0]);
   });
 
   it("keeps the overlapping page and its text positions mounted in either scroll direction", () => {

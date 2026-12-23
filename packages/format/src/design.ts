@@ -17,6 +17,7 @@ const forbiddenProperties = /^(behavior|-moz-binding|zoom|animation.*|transition
 const paintOnlyProperties = /^(color|background-color|border(?:-(?:top|right|bottom|left|block(?:-start|-end)?|inline(?:-start|-end)?))?-color|outline-color|text-decoration-color|text-emphasis-color|-webkit-text-fill-color|-webkit-text-stroke-color)$/i;
 const localLayoutProperties = /^(font(?:-family|-size|-style|-weight|-stretch|-kerning|-feature-settings|-variation-settings)?|line-height|letter-spacing|word-spacing|text-align|text-indent|text-rendering|(?:padding|margin)(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?|border(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?(?:-width|-style)?|border-radius)$/i;
 const localLayoutClasses = new Set(["chalklee-question-object", "chalklee-question-object-content", "group"]);
+const headingParts = new Set(["chalklee-heading-text", "chalklee-heading-number", "chalklee-heading-number-mark"]);
 const localLayoutAttributes = new Set([
   "data-node-id", "data-role", "data-chalklee-question", "data-chalklee-region", "data-question-type", "data-question-role", "data-question-number-mode", "data-chalklee-options", "data-chalklee-option"
 ]);
@@ -98,17 +99,22 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
     const selectors: string[] = [];
     let decorationOnly = true;
     let localSelectors = true;
+    let headingsOnly = true;
     selectorParser(root => {
       root.each(selector => {
         if (selector.nodes.some(node => node.type === "nesting")) throw new Error("文档 CSS 不支持 & 嵌套选择器。");
-        if (selector.toString().trim() === ":root") selectors.push(scope);
+        if (selector.toString().trim() === ":root") { selectors.push(scope); headingsOnly = false; }
         else {
           const pseudoElement = takePseudoElement(selector);
           if (!decorationPseudoElements.includes(pseudoElement.trim())) decorationOnly = false;
           selector.walkPseudos(pseudo => {
             if ([":root", ":scope", ":host", ":host-context", "::slotted"].includes(pseudo.value.toLowerCase())) throw new Error("请用单独的 :root 声明文档变量，正文使用普通选择器。");
           });
-          if (prepareMeasurement) localSelectors &&= isLocalLayoutSelector(selector);
+          if (prepareMeasurement) {
+            const heading = selector.first?.type === "tag" && /^h[1-6]$/i.test(selector.first.value);
+            headingsOnly &&= heading;
+            localSelectors &&= isLocalLayoutSelector(selector, heading);
+          }
           // Intersect the final target with the content subtree, regardless of ancestor/sibling selectors.
           selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${keepControls ? protectedSelector : ""}${pseudoElement}`);
         }
@@ -125,7 +131,8 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
         if (prepareMeasurement && !paintOnlyProperties.test(node.prop)) {
           affectsLayout = true;
           localLayout &&= localSelectors && !usesAnchor
-            && (node.prop.startsWith("--design-") || node.prop === "background" || localLayoutProperties.test(node.prop));
+            && (node.prop.startsWith("--design-") || node.prop === "background" || localLayoutProperties.test(node.prop)
+              || headingsOnly && localHeadingDecoration(node, decorationOnly));
         }
       }
     });
@@ -150,7 +157,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
 
 /** The off-flow measurement keeps the paper and editor shell around the cloned
  * question. A layout rule must reach its target through that same subtree. */
-function isLocalLayoutSelector(selector: selectorParser.Selector): boolean {
+function isLocalLayoutSelector(selector: selectorParser.Selector, heading: boolean): boolean {
   let editor = false;
   let block = false;
   for (const part of selector.nodes) {
@@ -158,7 +165,7 @@ function isLocalLayoutSelector(selector: selectorParser.Selector): boolean {
       if ((!editor && !block) || !["", ">"].includes(part.value.trim())) return false;
     } else if (part.type === "class") {
       if (part.value === "chalklee-editor-content") editor = true;
-      else if (localLayoutClasses.has(part.value)) block = true;
+      else if (localLayoutClasses.has(part.value) || heading && headingParts.has(part.value)) block = true;
       else return false;
     } else if (part.type === "attribute") {
       if (!localLayoutAttributes.has(part.attribute)) return false;
@@ -170,6 +177,16 @@ function isLocalLayoutSelector(selector: selectorParser.Selector): boolean {
     }
   }
   return block;
+}
+
+/** A range always contains the complete heading, including its number and painted
+ * bands. Keep the heading itself in flow and leave document counters to full layout. */
+function localHeadingDecoration({ prop, value }: Declaration, pseudo: boolean) {
+  if (prop === "position") return value === "relative" || pseudo && value === "absolute";
+  if (prop === "display") return /^(block|inline|inline-block|table)$/.test(value);
+  if (prop === "content") return pseudo && /^(?:"[^"]*"|'[^']*')$/.test(value);
+  return /^(?:min-width|max-width|width|box-sizing|vertical-align|clip-path|background-clip|box-shadow|outline|outline-offset|(?:-webkit-)?box-decoration-break|text-decoration|text-underline-offset)$/.test(prop)
+    || pseudo && /^(height|top|right|bottom|left|pointer-events)$/.test(prop);
 }
 
 export function validateChalkLeeDesign(css: string): void { compileChalkLeeDesign(css, "validation"); }

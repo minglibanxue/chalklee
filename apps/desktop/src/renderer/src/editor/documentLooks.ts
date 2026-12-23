@@ -1,15 +1,15 @@
 import type { JSONContent } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { applyChalkLeeLayout, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeEditorDocumentInLayout, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeColourVariables, chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperMarks";
-import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
-import type { ChalkLeeBoxStylePreview } from "./boxStyles";
-import { chalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentDocumentTransaction, replaceChalkLeeContent } from "./agentTransaction";
+import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, type ChalkLeeBoxStylePreview } from "./boxStyles";
+import { chalkLeeBoxStyleName, chalkLeeEditorLayout, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the paper parts, every box and the body text. */
 export interface ChalkLeeLookPreview {
@@ -24,7 +24,7 @@ export const chalkLeeRestoresLayout = (layout: ChalkLeeLayout, previous: ChalkLe
 
 /** How the document would look with the layout, drawn without writing anything; `previous` is the layout it is in. */
 export const chalkLeeLayoutLookPreview = (document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeLookPreview =>
-  withTitleLook(lookPreviewOf(document, applyChalkLeeLayout(document, layout, previous, undefined, chalkLeeRestoresLayout(layout, previous))), document);
+  withTitleLook(lookPreviewOf(document, chalkLeeEditorDocumentInLayout(document, layout, "preview", previous, chalkLeeRestoresLayout(layout, previous))), document);
 
 /**
  * A title still carrying the application's own spacing and size loses them with the template, so the preview draws it
@@ -43,13 +43,18 @@ export const chalkLeePaletteLookPreview = (document: ChalkLeeDocument, palette: 
 
 function lookPreviewOf(document: ChalkLeeDocument, applied: ChalkLeeDocument): ChalkLeeLookPreview {
   const boxes: ChalkLeeBoxStylePreview = {};
-  let index = 0;
+  const layout = chalkLeeEditorLayout(applied);
+  let plain = CHALKLEE_BOX_STYLE_PREVIEW_NAME;
+  for (let i = 1; layout.boxStyles[plain]; i++) plain = `${CHALKLEE_BOX_STYLE_PREVIEW_NAME}-${i}`;
   for (const node of applied.content.content) {
     if (node.type !== "box") continue;
     const style = chalkLeeDocumentBoxStyle(applied.appearance, node.attrs.styleRef);
-    boxes[String(node.attrs.id)] = { name: `chalklee-preview-${index++}`, style, label: typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "" };
+    // A book can have hundreds of boxes using one rule. Reuse the template's
+    // selector instead of compiling another copy of its CSS for every box.
+    const name = chalkLeeBoxStyleName(layout, node.attrs.styleRef) ?? plain;
+    boxes[String(node.attrs.id)] = { name, style, label: typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "" };
   }
-  return { css: applied.appearance.design?.css ?? "", layout: chalkLeeEditorLayout(applied), boxes,
+  return { css: applied.appearance.design?.css ?? "", layout, boxes,
     ...(JSON.stringify(applied.appearance.body) !== JSON.stringify(document.appearance.body) ? { body: applied.appearance.body } : {}) };
 }
 
@@ -101,12 +106,12 @@ function lookOf(document: ChalkLeeDocument): string {
  * would change nothing. A document changed since, by a heading or answer style or a box, no longer does.
  */
 export function chalkLeeLooksLike(document: ChalkLeeDocument, layout: ChalkLeeLayout): boolean {
-  return lookOf(applyChalkLeeLayout(document, layout, undefined, undefined, true)) === lookOf(document);
+  return lookOf(chalkLeeEditorDocumentInLayout(document, layout, "preview", undefined, true)) === lookOf(document);
 }
 
 /** Whether what the template says is as it says it, whatever the teacher set where it says nothing. */
 export function chalkLeeFollowsLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout): boolean {
-  return lookOf(applyChalkLeeLayout(document, layout)) === lookOf(document);
+  return lookOf(chalkLeeEditorDocumentInLayout(document, layout, "preview")) === lookOf(document);
 }
 
 /**
@@ -114,16 +119,41 @@ export function chalkLeeFollowsLayout(document: ChalkLeeDocument, layout: ChalkL
  * back to the template it is in.
  */
 export function chalkLeeLayoutTransaction(state: EditorState, document: ChalkLeeDocument, layout: ChalkLeeLayout, prepare: PrepareNodes, previous?: ChalkLeeLayout, restore = false) {
-  return lookTransaction(state, applyChalkLeeLayout(document, layout, previous, undefined, restore), prepare);
+  return lookTransaction(state, document, chalkLeeEditorDocumentInLayout(document, layout, "apply", previous, restore), prepare);
 }
 
 /** The document's colours changed as one undoable step, with the document it makes. */
 export const chalkLeePaletteTransaction = (state: EditorState, document: ChalkLeeDocument, palette: ChalkLeePalette | null, template: ChalkLeeLayout | undefined, prepare: PrepareNodes) =>
-  lookTransaction(state, chalkLeeDocumentInPalette(document, palette, template), prepare);
+  lookTransaction(state, document, chalkLeeDocumentInPalette(document, palette, template), prepare);
 
 type PrepareNodes = (nodes: JSONContent[], document: ChalkLeeDocument) => JSONContent[];
-const lookTransaction = (state: EditorState, next: ChalkLeeDocument, prepare: PrepareNodes) =>
-  ({ document: next, transaction: chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)) });
+function lookTransaction(state: EditorState, before: ChalkLeeDocument, next: ChalkLeeDocument, prepare: PrepareNodes) {
+  const content = next.content.content;
+  // Generated output blocks can shift the correspondence between saved and
+  // displayed blocks. Use the usual complete projection in that case.
+  if (state.doc.childCount !== content.length) {
+    return { document: next, transaction: chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)) };
+  }
+  const transaction = chalkLeeAgentAppearanceTransaction(state, next);
+  const layout = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout;
+  // A frame can change even when the question or box has the same style
+  // reference. Other untouched paragraphs and formulas also stay shared in undo.
+  const changed: number[] = [];
+  content.forEach((node, i) => {
+    if (node !== before.content.content[i] || node.type === "box" ||
+      (node.type === "question" || node.type === "questionGroup") &&
+        (state.doc.child(i).attrs.runtimeClassFrame || chalkLeeQuestionFrameName(layout, node.attrs.category, node.attrs.ownLook))) changed.push(i);
+  });
+  if (!changed.length) return { document: next, transaction };
+  const blocks = state.doc.content.content.slice();
+  const prepared = prepare(changed.map(i => content[i]) as JSONContent[], next);
+  changed.forEach((index, i) => {
+    const node = state.schema.nodeFromJSON(prepared[i]);
+    node.check();
+    if (!blocks[index].eq(node)) blocks[index] = node;
+  });
+  return { document: next, transaction: replaceChalkLeeContent(state, transaction, state.doc.copy(Fragment.fromArray(blocks))) };
+}
 
 /** The document's CSS with a heading preset. */
 export function chalkLeeHeadingLookCss(design: ChalkLeeDesign | null | undefined, preset: ChalkLeeHeadingPreset) {

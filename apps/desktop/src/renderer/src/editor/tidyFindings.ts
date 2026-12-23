@@ -12,7 +12,7 @@ import { chalkLeeNumberKeepingStart, chalkLeeQuestionNumbers } from "../../../sh
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDocumentCategories } from "./questionCategories";
 import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
-import { chalkLeeBasisCandidates, chalkLeeBasisMatches } from "./formatBases";
+import { chalkLeeBasisCandidates, chalkLeeBasisReader } from "./formatBases";
 import { chalkLeeCategoryFromHeading, chalkLeePrintedCategories } from "./questionCategoryCursor";
 import { chalkLeeTypeCoverage } from "./typeCoverage";
 import { chalkLeeMakeMissedQuestions, chalkLeeMissedQuestions, type ChalkLeeMissedQuestion, type ChalkLeeOpensQuestion } from "./questionMarking";
@@ -156,14 +156,32 @@ function printedLabelOf(question: ProseMirrorNode, position: number): { printed:
 function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string | null>): ChalkLeeTidyKind[] {
   const kinds: ChalkLeeTidyKind[] = [];
   const classOf = (writing: string) => categories?.has(writing) ? categories.get(writing) ?? null : chalkLeeTidyWritingCategory(writing, doc);
-  const found = new Set<number>();
+  const rules: MarkerRule[] = [];
+  const writings = new Map<MarkerRule, { writing: string; category: string | null }>();
+  for (const { marker: writing, count } of chalkLeeBasisCandidates(doc)) {
+    const category = classOf(writing);
+    const rule = chalkLeeTidyRule(writing, category ?? "例题");
+    if (!rule || !categories?.get(writing) && (rule.number !== "none" ? !category && count < 2 : !category || !CLASS_WORD.test(writing))) continue;
+    rules.push(rule);
+    writings.set(rule, { writing, category });
+  }
+  const read = chalkLeeBasisReader(rules);
   const visit = (parent: ProseMirrorNode, start: number) => parent.forEach((node, offset) => {
     const position = start + offset;
     if (node.type.name === "box") { visit(node, position + 1); return; }
-    if (node.type.name !== "question" && node.type.name !== "questionGroup" || isChalkLeeCategory(node.attrs.category)) return;
-    const label = printedLabelOf(node, position);
-    if (!label) return;
-    found.add(position);
+    if (node.type.name !== "question" && node.type.name !== "questionGroup") return;
+    const label = isChalkLeeCategory(node.attrs.category) ? null : printedLabelOf(node, position);
+    if (!label) {
+      read(node, position, (match, rule) => {
+        const { writing, category } = writings.get(rule)!;
+        if (chalkLeeTidyWriting(match.marker) !== writing) return;
+        kinds.push({
+          group: "kind", from: position, to: position + node.nodeSize, writing, category,
+          remove: match.remove, autoNumber: match.autoNumber, words: match.words
+        });
+      });
+      return;
+    }
     // 【变式1-1】 and 【变式2】 are one writing, as 例1 and 例2 are.
     const writing = (label.printed.sub === undefined ? chalkLeeTidyWriting(label.marker) : null) ?? importWrittenExampleLabel({ ...label.printed, number: 1, sub: undefined });
     const opening = openingOf(node, position);
@@ -174,22 +192,6 @@ function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string |
     });
   });
   visit(doc, 0);
-  for (const { marker: writing, count } of chalkLeeBasisCandidates(doc)) {
-    const category = classOf(writing);
-    const numbered = markerRuleFromExample("question", writing)?.number !== "none";
-    if (!categories?.get(writing) && (numbered ? !category && count < 2 : !category || !CLASS_WORD.test(writing))) continue;
-    const rule = chalkLeeTidyRule(writing, category ?? "例题");
-    if (!rule) continue;
-    for (const match of chalkLeeBasisMatches(doc, [rule])) {
-      const node = doc.nodeAt(match.position);
-      // Another writing that fits the same question longer has it already (【例题】 over 【例】).
-      if (!node || found.has(match.position) || chalkLeeTidyWriting(match.marker) !== writing) continue;
-      kinds.push({
-        group: "kind", from: match.position, to: match.position + node.nodeSize, writing, category,
-        remove: match.remove, autoNumber: match.autoNumber, words: match.words
-      });
-    }
-  }
   return kinds;
 }
 

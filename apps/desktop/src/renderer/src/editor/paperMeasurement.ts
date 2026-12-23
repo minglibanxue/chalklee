@@ -12,6 +12,8 @@ import { chalkLeeLayoutAssetsLoading, syncChalkLeeMatchingPaginationLayout } fro
 import { fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
 import { chooseChalkLeeOptionColumns } from "./extensions/optionNodeViews";
 import { settleMeasuredPictures } from "./imageAnchors";
+import { chalkLeeDesignLayoutCss } from "./designLayout";
+import { paperRangeOrigin, seedPaperHeadings } from "./paperRange";
 
 type PaperEditor = Editor & { contentComponent?: ReturnType<typeof createContentComponent> };
 
@@ -54,6 +56,10 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   }
   const content = measure.view.dom;
   content.style.position = "relative";
+  const paper = surface.closest<HTMLElement>(".chalklee-paper");
+  const scope = paper?.dataset.chalkleeDesign;
+  const labels = scope && paper.querySelector("style[data-chalklee-design-sheet]") ? document.createElement("style") : null;
+  if (labels) host.appendChild(labels);
   const destroy = () => {
     editor.off("destroy", destroy);
     try { if (!measure.isDestroyed) measure.destroy(); }
@@ -65,6 +71,8 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
     async readRange(doc: Node, height: number, current: () => boolean) {
       const stale = () => !host.isConnected || measure.isDestroyed || !current();
       if (stale()) return false;
+      const origin = paperRangeOrigin(doc);
+      if (origin) seedPaperHeadings(host, origin.paper, origin.from, Number(paper?.dataset.headingFrom));
       if (measure.state.doc !== doc) {
         let slice = performance.now();
         const tasks = collectPaperFormulas(measure, () => {
@@ -80,6 +88,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       }
       await new Promise(requestAnimationFrame);
       if (stale()) return false;
+      if (labels && scope) labels.textContent = chalkLeeDesignLayoutCss(content, scope, true);
       await chalkLeeLayoutAssetsLoading(content);
       if (stale()) return false;
       // The pane may have been resized while the formulas and images loaded. Read and normalize

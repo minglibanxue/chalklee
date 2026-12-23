@@ -14,10 +14,11 @@ export function designLabelsChanged(records: MutationRecord[]) {
 }
 
 /** Derived CSS keeps semantic labels aligned without mutating ProseMirror DOM. */
-export function chalkLeeDesignLayoutCss(paper: HTMLElement, scopeId: string): string {
-  const scope = `[data-chalklee-design=${cssString(scopeId)}]`;
+export function chalkLeeDesignLayoutCss(paper: HTMLElement, scopeId: string, measuring = false): string {
+  const scope = `[data-chalklee-design=${cssString(scopeId)}]` + (measuring ? " :where([data-paper-measurement])" : "");
   const rules: string[] = [];
-  const rule = (selector: string, declarations: string) => rules.push(`${selector}, #chalklee-print-root ${selector} { ${declarations} }`);
+  const rule = (selector: string, declarations: string) => rules.push(measuring
+    ? `${selector} { ${declarations} }` : `${selector}, #chalklee-print-root ${selector} { ${declarations} }`);
   for (const question of paper.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id]")) {
     const style = getComputedStyle(question);
     rule(`${scope} .chalklee-question-object[data-node-id=${cssString(question.dataset.nodeId!)}] > .chalklee-question-object-head`,

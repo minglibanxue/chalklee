@@ -43,7 +43,11 @@ export function chalkLeeAgentAppearanceTransaction(state: EditorState, document:
 export function chalkLeeAgentContentTransaction(state: EditorState, document: ChalkLeeDocument, prepare: (nodes: JSONContent[]) => JSONContent[], join = false) {
   const next = state.schema.nodeFromJSON({ type: "doc", attrs: state.doc.attrs, content: prepare(document.content.content as JSONContent[]) });
   next.check();
-  const transaction = begin(state, join);
+  return replaceChalkLeeContent(state, begin(state, join), next);
+}
+
+/** Apply a validated document to a transaction that has not changed its content yet. */
+export function replaceChalkLeeContent(state: EditorState, transaction: Transaction, next: ProseMirrorNode) {
   const start = state.doc.content.findDiffStart(next.content);
   if (start === null) return transaction;
   let { a: endA, b: endB } = state.doc.content.findDiffEnd(next.content)!;

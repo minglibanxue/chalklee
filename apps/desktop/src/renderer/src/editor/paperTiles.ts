@@ -3,11 +3,12 @@ import type { Node } from "@tiptap/pm/model";
 import { pictureDependencies, studentPictureTargets } from "./imageTargets";
 import { createPaperMeasurer } from "./paperMeasurement";
 import { chalkLeeElementScale, PAPER_LAYOUT_DENSITY, paperDisplayStyle } from "./viewport";
-import { paperRange } from "./paperRange";
+import { paperHeadingCounts, paperRange } from "./paperRange";
 import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
 import { yieldToEditorInput } from "./editing";
 import { blockContentKinds, FREE, PICTURE } from "./blockContent";
+import { LEAD_IN_LINES } from "./closingFlow";
 
 const TILE_BUDGET = 800;
 const costs = new WeakMap<Node, number>();
@@ -49,6 +50,22 @@ function contextBlocks(doc: Node, start: number, direction: 1 | -1) {
   return count;
 }
 
+// A question and its introduction can produce a single row owned by the
+// first paragraph. Both batches must see the same run, even across a dense
+// formula or picture. One extra paragraph distinguishes a longer passage.
+function questionContext(doc: Node, boundary: number, direction: 1 | -1) {
+  const paragraph = (i: number) => doc.child(i).type.name === "paragraph" && !doc.child(i).attrs.separateFromQuestion;
+  if (!boundary || !paragraph(boundary - 1)) return 0;
+  let question = boundary;
+  while (question < doc.childCount && question - boundary < LEAD_IN_LINES && paragraph(question)) question++;
+  const name = doc.maybeChild(question)?.type.name;
+  if (name !== "question" && name !== "questionGroup") return 0;
+  if (direction === 1) return question + 1 - boundary;
+  let first = boundary - 1;
+  while (first && question - first <= LEAD_IN_LINES && paragraph(first - 1)) first--;
+  return boundary - first;
+}
+
 /** Mount up to half of an approaching page early. Keep each batch small even when
  * the page starts with a single large question group or a table of formulas. */
 export function pageBufferBlocks(doc: Node, start: number, end: number, direction: 1 | -1) {
@@ -75,6 +92,7 @@ export function hasDenseContent(doc: Node, from: number, to: number) {
 
 type Tile = {
   context: readonly Node[];
+  headingPrefix?: string;
   pictures: readonly Node[];
   before: number;
   count: number;
@@ -83,6 +101,11 @@ type Tile = {
   height: number;
   rows: Line[];
 };
+
+function headingPrefix(doc: Node, left: number) {
+  const numbering = doc.attrs.runtimeLayout?.headingNumbering;
+  return numbering ? paperHeadingCounts(doc, left, numbering.fromLevel ?? 2).join(".") : undefined;
+}
 
 type MeasuredLayout = {
   content: Node["content"];
@@ -135,12 +158,16 @@ export class PaperTiles {
     const left = index - tile.before;
     if (left < 0 || left + tile.context.length > doc.childCount) return;
     if (!tile.context.every((node, i) => doc.child(left + i) === node)) return;
+    if (tile.headingPrefix !== headingPrefix(doc, left)) return;
+    if (questionContext(doc, index, -1) > tile.before ||
+      questionContext(doc, index + tile.count, 1) > tile.context.length - tile.before - tile.count) return;
     const pictures = pictureDependencies(doc, left, left + tile.context.length);
     if (pictures.length === tile.pictures.length && pictures.every((node, i) => node === tile.pictures[i])) return tile;
   }
 
   remember(doc: Node, from: number, to: number, left: number, right: number, rows: Line[], height: number) {
-    const tile = { context: doc.content.content.slice(left, right), pictures: pictureDependencies(doc, left, right), before: from - left, count: to - from,
+    const tile = { context: doc.content.content.slice(left, right), headingPrefix: headingPrefix(doc, left),
+      pictures: pictureDependencies(doc, left, right), before: from - left, count: to - from,
       first: from === 0, last: to === doc.childCount, rows, height };
     this.saved.set(doc.child(from), tile);
     return tile;
@@ -162,8 +189,8 @@ export class PaperTiles {
     }
     // Never anchor two measurements to a fractional collapsed table border.
     while (end < doc.childCount && doc.child(end).type.name === "table") end++;
-    const left = i - contextBlocks(doc, i - 1, -1);
-    const right = end + contextBlocks(doc, end, 1);
+    const left = i - Math.max(contextBlocks(doc, i - 1, -1), questionContext(doc, i, -1));
+    const right = end + Math.max(contextBlocks(doc, end, 1), questionContext(doc, end, 1));
     return { left, right, end };
   }
 }

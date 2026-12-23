@@ -9,6 +9,18 @@ describe("heading looks in document CSS", () => {
     expect(compileChalkLeeDesignStyles("p:nth-child(2) { font-size: 18pt; }", "paper").measurementCss).toBeNull();
   });
 
+  it("keeps heading ornaments with their block and rejects layouts that need the rest of the paper", () => {
+    const local = `h2 { position: relative; }
+      h2 > .chalklee-heading-number { display: inline-block; min-width: 2em; }
+      h2::after { content: ""; position: absolute; left: 0; width: 100%; }`;
+    expect(compileChalkLeeDesignStyles(local, "paper").measurementCss).toBeTruthy();
+    for (const rule of [
+      'h2::before { content: counter(chapter); }', 'h2 { position: absolute; }',
+      'h2 + p { display: inline-block; }', 'h2:nth-child(2)::after { width: 3em; }',
+      'h2, p { display: table; }', 'h2::before { left: anchor(right); }'
+    ]) expect(compileChalkLeeDesignStyles(local + rule, "paper").measurementCss, rule).toBeNull();
+  });
+
   const css = `:root { --design-primary: #123456; }
 h1 { color: red; }
 h2, [data-role="subtitle"] { color: blue; }

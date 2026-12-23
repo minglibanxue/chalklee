@@ -54,7 +54,8 @@ export function chalkLeeSharedChoiceLeadIns(content: HTMLElement): HTMLElement[]
 const QUESTION_BLOCK = ".chalklee-question-object, :has(> .chalklee-question-object)";
 const LEAD_IN_PARAGRAPH = "p:not([data-separate-from-question])";
 
-const LEAD_IN_LINES = 6, LEAD_IN_WRITTEN = 3, LEAD_IN_CHARACTERS = 200;
+export const LEAD_IN_LINES = 6;
+const LEAD_IN_WRITTEN = 3, LEAD_IN_CHARACTERS = 200;
 const written = (paragraph: Element) => Boolean(paragraph.textContent?.trim());
 
 /** A short introduction before a question goes with it: the paragraphs from the first written one up to the

@@ -533,9 +533,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     : lookPreview?.boxes ?? null, [boxStylePreview, lookPreview]);
   const boxStylesCss = useMemo(() => {
     const root = `[data-chalklee-design="${designScope}"] .chalklee-editor-content`;
+    if (!boxStylePreview) return chalkLeeBoxStylesCss(lookLayout.boxStyles, root);
     const previewed = Object.fromEntries(Object.values(boxPreviews ?? {}).map(entry => [entry.name, entry.style]));
     return chalkLeeBoxStylesCss({ ...lookLayout.boxStyles, ...previewed }, root);
-  }, [lookLayout.boxStyles, boxPreviews, designScope]);
+  }, [lookLayout.boxStyles, boxPreviews, boxStylePreview, designScope]);
   const pageMetricsRef = useRef({ currentPage: 1, pageCount: 1 });
   const paperSheetsRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(initialDormantView?.zoom ?? 100);
@@ -741,7 +742,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       installNodeViewPortals(nextEditor);
       const layout = editorContent.attrs?.runtimeLayout;
       if (!isSample && !initialSolutionVisibility && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents
-        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent, !!documentSheet)) {
+        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent)) {
         const output = paperViewOptions(paperView, initialTeacherContent);
         const giveRoom = !layoutSample && output.answerSpace !== false && outputAnswerSpaceByDefault(initialTeacherContent, output);
         virtualizePaper(nextEditor, editorContent, giveRoom ? (doc, plugins) => initialPaperWithRooms(doc, plugins, transientRooms,
@@ -1062,8 +1063,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useLayoutEffect(() => {
     const paper = paperRef.current;
     if (!paper || !designCss) { setDesignLayoutCss(""); return; }
+    // A measurement batch has its own label rules. Its temporary nodes must
+    // not rewrite the live sheet and schedule another layout on every batch.
+    const content = editor && paperViewport(editor) ? editor.view.dom : paper;
     const sync = () => {
-      setDesignLayoutCss(chalkLeeDesignLayoutCss(paper, designScope));
+      setDesignLayoutCss(chalkLeeDesignLayoutCss(content, designScope));
       paginationSchedulerRef.current?.schedule();
     };
     // React node views mount after the editor's initial layout effect, and can
@@ -1074,7 +1078,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       // Custom sheets can style the label based on arbitrary neighbours.
       if (documentSheet?.measurementCss === null || designLabelsChanged(records)) sync();
     });
-    observer.observe(paper, { childList: true, subtree: true });
+    observer.observe(content, { childList: true, subtree: true });
     sync();
     return () => observer.disconnect();
   }, [designCss, designScope, documentSheet, editor]);
@@ -1322,7 +1326,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // The chapter and section each page is in, for a header or drawing that names them; kept while they read the same.
   const runningHeadingsRef = useRef<ChalkLeeRunningHeadings | undefined>(undefined);
   const runningHeadings = useMemo(() => {
-    if (!editorDoc || !chalkLeeLayoutNamesHeadings(layout)) return undefined;
+    if (!editorDoc || !chalkLeeLayoutNamesHeadings(lookLayout)) return undefined;
     const headings: { level: number; text: string; page: number }[] = [];
     editorDoc.forEach(node => {
       const level = Number(node.attrs.level ?? 1);
@@ -1332,7 +1336,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const next = chalkLeeRunningHeadings(headings, Math.max(1, pageMetrics.pageCount - frontPages));
     const previous = runningHeadingsRef.current;
     return runningHeadingsRef.current = previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
-  }, [editorDoc, layout, headingPages, frontPages, pageMetrics.pageCount]);
+  }, [editorDoc, lookLayout, headingPages, frontPages, pageMetrics.pageCount]);
   // The stage and subject decide the question types offered, a subject set in document properties outweighing what
   // the paper names. The editor knows the file but not the workspace, so only the file name and its two folders
   // count, as the library reads the path inside the workspace.
@@ -1505,7 +1509,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => { editor.off("update", restyle); };
   }, [editor, isSample]);
   // The document's whole look: its layout, chosen in document properties.
-  const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
+  const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: chalkLeeContentForLayout(editor!.state.doc) as ChalkLeeRootNode }), [editor]);
   const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
     if (!chosen || !editor) { setLookPreview(null); return; }
     setLookPreview(chalkLeeLayoutLookPreview(currentDocument(), chosen, previous));
@@ -1519,7 +1523,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const before = currentDocument();
     const { document: next, transaction } = chalkLeeLayoutTransaction(editor.state, before, chosen,
       (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)), previous, restore);
-    if (JSON.stringify({ a: next.appearance, c: next.content }) === JSON.stringify({ a: before.appearance, c: before.content })) {
+    if (JSON.stringify(next.appearance) === JSON.stringify(before.appearance) && JSON.stringify(next.content) === JSON.stringify(before.content)) {
       setEditorNotice(`已是“${chosen.name}”模板`);
       return;
     }
@@ -3486,13 +3490,18 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
     if (paperViewport(editor)) {
       const layout = editor.state.doc.attrs.runtimeLayout;
-      // A block-local sheet can be measured in ranges. When changing the
-      // template, leave the old measurement context and lay out the full paper.
-      const localSheet = !columns && documentSheet && documentSheet.measurementCss !== null
-        && designSource === layoutDocument.appearance.design?.css && designSource === designRef.current?.css;
-      if ((ordinaryFlow || localSheet) && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
-        if (paginateViewport(editor, layoutDocument, (pageCount, complete) => {
+      // The measuring surface inherits the sheet currently on screen, including
+      // a preview. Only layouts that need the entire flow require expansion.
+      if (!columns && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
+        if (paginateViewport(editor, layoutDocument, (pageCount, complete, pageAt) => {
           if (editor.isDestroyed) return;
+          if (complete && chalkLeeLayoutNamesHeadings(lookLayout)) {
+            const pages: Record<string, number> = {};
+            editor.state.doc.forEach((node, pos) => {
+              if (node.type.name === "heading" && node.attrs.id) pages[node.attrs.id] = pageAt(pos + 1);
+            });
+            setHeadingPages(current => sameChalkLeeValue(current, pages) ? current : pages);
+          }
           setPartialPages(!complete);
           if (complete) paginatedDocRef.current = editor.state.doc;
           appliedPageCountRef.current = pageCount;
@@ -3501,7 +3510,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           const currentPage = Math.min(pageCount, pageMetricsRef.current.currentPage);
           pageMetricsRef.current = { currentPage, pageCount };
           setPageMetrics(old => old.currentPage === currentPage && old.pageCount === pageCount ? old : { currentPage, pageCount });
-        })) return;
+        }, lookPreview ?? boxStylePreview)) return;
       } else {
         paperViewport(editor)?.expand();
         return;
@@ -3591,7 +3600,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // every text mutation whose page positions stayed the same.
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
     return measured;
-  }, [designSource, designStyles, documentSheet, editor, layoutDocument, solutionsAtEnd]);
+  }, [designSource, designStyles, documentSheet, editor, layoutDocument, solutionsAtEnd, lookLayout, lookPreview, boxStylePreview]);
 
   const preparingOutput = outputAction !== null || printing || exportingPdf;
   useLayoutEffect(() => {

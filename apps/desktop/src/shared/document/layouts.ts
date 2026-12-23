@@ -371,10 +371,33 @@ function alignTitleAs(document: ChalkLeeDocument, layout: ChalkLeeLayout, previo
  * looks given to one block or question alone stay.
  */
 export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was?: ChalkLeeLayout, onTaken?: (taken: ChalkLeeStylesTaken) => void, restore = false): ChalkLeeDocument {
+  return documentInLayout(document, given, was, restore, "copy", onTaken);
+}
+
+/** The editor reads this result as immutable. Unchanged blocks keep their
+ * identities so a change of look can reuse their existing editor nodes. */
+export function chalkLeeEditorDocumentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, mode: "preview" | "apply",
+  was?: ChalkLeeLayout, restore = false): ChalkLeeDocument {
+  return documentInLayout(document, given, was, restore, mode);
+}
+
+function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was: ChalkLeeLayout | undefined, restore: boolean,
+  mode: "copy" | "preview" | "apply", onTaken?: (taken: ChalkLeeStylesTaken) => void): ChalkLeeDocument {
   const layout = chalkLeeLayoutNow(given), previous = was && chalkLeeLayoutNow(was);
-  const next = structuredClone(document);
-  withoutPlainTitleLook(next);
-  alignTitleAs(next, layout, previous);
+  const next: ChalkLeeDocument = mode === "copy" ? structuredClone(document) : {
+    ...document, appearance: structuredClone(document.appearance),
+    content: { ...document.content, content: document.content.content.map((node, index) => {
+      if (mode === "apply" && index === 0 && node.type === "heading") return structuredClone(node);
+      if (node.type === "box") return { ...node, attrs: { ...node.attrs } };
+      if ((node.type === "question" || node.type === "questionGroup") && node.attrs.ownLook?.boxStyleRef)
+        return { ...node, attrs: { ...node.attrs, ownLook: { ...node.attrs.ownLook } } };
+      return node;
+    }) }
+  };
+  if (mode !== "preview") {
+    withoutPlainTitleLook(next);
+    alignTitleAs(next, layout, previous);
+  }
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
   const defaultRef = layout.boxStyleRef && styles[layout.boxStyleRef] ? layout.boxStyleRef : undefined;
@@ -477,6 +500,7 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, given: ChalkLeeL
     const table = withOwnRoles(withFramesOf(classes.table, styles), own, layout, previous)!;
     if (table) appearance.styles = table;
     else delete appearance.styles;
+    if (mode === "preview") return next;
     const taken = chalkLeeTakeStyles(next, table);
     onTaken?.(taken.taken);
     return taken.document;

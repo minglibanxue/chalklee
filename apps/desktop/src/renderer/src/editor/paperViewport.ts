@@ -103,9 +103,9 @@ export function deferPaperSelectionScroll(view: EditorView) {
 
 /** Formula-heavy questions with diagrams can cost as much to lay out as a
  * book of short paragraphs. Count the nodes without decoding any assets. */
-export function needsPaperViewport(doc: JSONContent, picturesOnly = false) {
+export function needsPaperViewport(doc: JSONContent) {
   const blocks = doc.content ?? [];
-  if (!picturesOnly && blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
+  if (blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
   if (blocks.length < 32) return false;
   let images = 0, positioned = 0, formulas = 0;
   const dense = (node: JSONContent): boolean => {
@@ -114,7 +114,7 @@ export function needsPaperViewport(doc: JSONContent, picturesOnly = false) {
       if (blocks.length >= 64 && node.attrs?.pictureAnchor && ++positioned >= 64) return true;
       if (++images >= 96 && blocks.length >= 96) return true;
     } else if (node.type === "mathInline" || node.type === "blockMath") {
-      if (++formulas >= 2048 && !picturesOnly && blocks.length >= 96) return true;
+      if (++formulas >= 2048 && blocks.length >= 96) return true;
     } else return node.content?.some(dense) ?? false;
     return images >= 32 && formulas >= 512;
   };

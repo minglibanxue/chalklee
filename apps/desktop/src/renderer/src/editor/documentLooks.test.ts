@@ -1,14 +1,20 @@
 import { chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
-import { getSchema } from "@tiptap/core";
+import { getSchema, type JSONContent } from "@tiptap/core";
+import { history, redo, undo } from "@tiptap/pm/history";
 import { EditorState } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { compileChalkLeeDesign } from "@chalklee/format";
+import { compileChalkLeeDesign, compileChalkLeeDesignStyles, type ChalkLeeDocument } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingPreset, chalkLeeHeadingLevelDeclarations } from "../../../shared/document/headingPresets";
 import { chalkLeeExtensions } from "./editorSchema";
 import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeLayoutFromDocument } from "../../../shared/document/layouts";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette } from "../../../shared/document/palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "../../../shared/document/solutionPresets";
-import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLooksLike } from "./documentLooks";
+import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteTransaction } from "./documentLooks";
+import { chalkLeeAgentDocumentTransaction } from "./agentTransaction";
+import { chalkLeeContentForLayout, createQuestionGroupTemplate, createQuestionTemplate } from "./editing";
+import { prepareEditorContent, prepareInsertedEditorContent } from "./editorContent";
+import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 
 const schema = getSchema(chalkLeeExtensions);
 const text = (value: string, marks: unknown[] = []) => ({ type: "text", text: value, ...(marks.length ? { marks } : {}) });
@@ -21,8 +27,9 @@ function state(content: unknown[], css = "") {
 }
 
 describe("heading presets", () => {
-  it("are all valid document CSS", () => {
-    for (const preset of CHALKLEE_HEADING_PRESETS) expect(() => compileChalkLeeDesign(chalkLeeDesignWithHeadingPreset("", preset), "scope")).not.toThrow();
+  it("can all be measured one range at a time", () => {
+    for (const preset of CHALKLEE_HEADING_PRESETS)
+      expect(compileChalkLeeDesignStyles(chalkLeeDesignWithHeadingPreset("", preset), "scope").measurementCss, preset.id).not.toBeNull();
   });
 
   it("give way, as a whole, to the block ChalkLee AI designs headings in, which is none of them", () => {
@@ -95,6 +102,62 @@ describe("whether a document still looks like its template", () => {
     document.content.content.push({ type: "box", attrs: { id: "goal", label: "学习目标" }, content: [{ type: "paragraph", attrs: { id: "goal_p" }, content: [{ type: "text", text: "会证明" }] }] });
     return applyChalkLeeLayout(document, template);
   };
+
+  it("can preview and apply every built-in look without requiring the whole paper on screen", () => {
+    const document = taken();
+    Object.assign(document.content.content[0].attrs!, { lineHeight: 1.95, spaceBeforePt: 0, spaceAfterPt: 0 });
+    const original = structuredClone(document);
+    for (const layout of CHALKLEE_BUILTIN_LAYOUTS) {
+      const preview = chalkLeeLayoutLookPreview(document, layout, template);
+      const applied = applyChalkLeeLayout(document, layout, template, undefined, layout.name === template.name);
+      for (const css of [preview.css, applied.appearance.design?.css ?? ""])
+        expect(compileChalkLeeDesignStyles(css, "paper").measurementCss, layout.name).not.toBeNull();
+      expect(preview.layout?.boxStyles).toEqual(applied.appearance.boxStyles ?? {});
+    }
+    expect(document).toEqual(original);
+  });
+
+  it("shares a preview style between boxes while keeping their individual titles", () => {
+    const document = taken();
+    const box = document.content.content.at(-1)!;
+    if (box.type !== "box") throw Error("Expected a box");
+    document.content.content.push({ ...box, attrs: { ...box.attrs, id: "goal2", label: "学习目标二" } });
+    const { boxes } = chalkLeeLayoutLookPreview(document, template);
+    expect(boxes!.goal.name).toBe(boxes!.goal2.name);
+    expect([boxes!.goal.label, boxes!.goal2.label]).toEqual(["学习目标", "学习目标二"]);
+  });
+
+  it("matches a full layout and recolouring with local edits, framed questions and undo", () => {
+    const paper = taken();
+    const question = createQuestionTemplate("free-response");
+    question.attrs!.category = 2;
+    paper.content.content.splice(1, 0, ...[question, createQuestionGroupTemplate()] as ChalkLeeDocument["content"]["content"]);
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON(prepareEditorContent(paper)), plugins: [history()] });
+    state = state.apply(state.tr.insertText("修改", 1));
+    const snapshot = () => ({ ...paper, content: chalkLeeContentForLayout(state.doc) as ChalkLeeDocument["content"] });
+    const prepare = (nodes: JSONContent[], document: ChalkLeeDocument) =>
+      prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node));
+    const chosen = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "左齐")!;
+    const original = state.doc, before = snapshot(), saved = structuredClone(before);
+    const changed = chalkLeeLayoutTransaction(state, before, chosen, prepare, template);
+    const full = applyChalkLeeLayout(before, chosen, template);
+    expect(before).toEqual(saved);
+    expect(changed.document).toEqual(full);
+    expect(changed.transaction.doc.eq(chalkLeeAgentDocumentTransaction(state, full, nodes => prepare(nodes, full)).doc)).toBe(true);
+    state = state.apply(changed.transaction);
+    const applied = state.doc;
+    const palette = CHALKLEE_PALETTES[0];
+    const next = chalkLeeDocumentInPalette(full, palette, chosen);
+    const recoloured = chalkLeePaletteTransaction(state, full, palette, chosen, prepare);
+    expect(recoloured.transaction.doc.eq(chalkLeeAgentDocumentTransaction(state, next, nodes => prepare(nodes, next)).doc)).toBe(true);
+    state = state.apply(recoloured.transaction);
+    const final = state.doc;
+    for (const [run, expected] of [[undo, applied], [undo, original], [redo, applied], [redo, final]] as const) {
+      expect(run(state, tr => { state = state.apply(tr); })).toBe(true);
+      expect(state.doc.eq(expected)).toBe(true);
+      expect(state.doc.textContent).toContain("修改");
+    }
+  });
 
   it("does right after taking it, however its look is written down", () => {
     const document = taken();
