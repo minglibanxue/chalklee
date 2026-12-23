@@ -4,7 +4,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appLog } from "../../diagnostics/log";
-import { doubaoSessionsForgotten, runDoubao } from "./doubao";
+import { doubaoSessionsForgotten, DoubaoToolCalls, runDoubao } from "./doubao";
 import { runCliProcess } from "./process";
 
 vi.mock("./process", () => ({
@@ -15,6 +15,62 @@ vi.mock("../mcpLaunchPath", async importOriginal => ({
   ...await importOriginal<typeof import("../mcpLaunchPath")>(),
   windowsShortPath: async (file: string) => file.endsWith("node.exe") ? "C:\\PROGRA~1\\nodejs\\node.exe" : null
 }));
+
+describe("Doubao result notifications", () => {
+  const request = {
+    sessionId: "s", toolCall: { kind: "other", title: "server / document_questions", toolCallId: "q" },
+    options: [{ kind: "allow_once", optionId: "yes" }, { kind: "reject_once", optionId: "no" }]
+  };
+  const completed = { sessionUpdate: "tool_call_update", toolCallId: "q", status: "completed" };
+  const progress = { sessionUpdate: "tool_call", toolCallId: "p", status: "in_progress", kind: "read", title: "继续处理任务中" };
+  const lookup = { ...progress, title: '正在查找文件 "**/tool-results/*document_questions*" …' };
+  const session = () => new DoubaoToolCalls("server", ["document_questions", "document_outline"]);
+
+  it("requires a successful approved call in the same session and spends each approval once", () => {
+    const calls = session();
+    expect(calls.permission("other", request).outcome.optionId).toBe("no");
+    calls.update(completed);
+    expect(calls.update(lookup)).toBe("native");
+    expect(calls.permission("s", request).outcome.optionId).toBe("yes");
+    expect(calls.update(progress)).toBe("native");
+    calls.update({ ...completed, rawOutput: { isError: true } });
+    expect(calls.permission("s", request).outcome.optionId).toBe("no");
+    calls.update(completed);
+    expect(calls.update(progress)).toBe("native");
+  });
+
+  it("does not grant permissions for result handling or carry it into the next reply", () => {
+    const calls = session();
+    calls.permission("s", request);
+    calls.update(completed);
+    expect(calls.permission("s", { ...request, toolCall: lookup }).outcome.optionId).toBe("no");
+    calls.update({ sessionUpdate: "agent_message_chunk" });
+    expect(calls.update(lookup)).toBe("native");
+  });
+
+  it("stops when a progress notification later identifies a file", () => {
+    const calls = session();
+    calls.permission("s", request);
+    calls.update(completed);
+    expect(calls.update(progress)).toBeUndefined();
+    expect(calls.update({ sessionUpdate: "tool_call_update", toolCallId: "p", locations: [{ path: "notes.txt" }] })).toBe("native");
+  });
+
+  it.each([
+    { ...progress, title: "读取文件内容" },
+    { ...progress, rawInput: { file_path: "notes.txt" } },
+    { ...lookup, locations: [{ path: "notes.txt" }] },
+    { ...lookup, title: '正在查找文件 "**/tool-results/*document_outline*" …' },
+    { ...lookup, title: '正在查找文件 "../tool-results/*document_questions*" …' },
+    { ...lookup, title: '正在查找文件 "**/tool-results/*document_questions*" ../../notes.txt' },
+    ...["edit", "delete", "move", "execute", "fetch"].map(kind => ({ ...progress, kind, title: "正在使用mcp__acp_ab12__document_questions" }))
+  ])("still stops native operations after a tool result ($kind, $title)", step => {
+    const calls = session();
+    calls.permission("s", request);
+    calls.update(completed);
+    expect(calls.update(step)).toBe("native");
+  });
+});
 
 describe("Doubao tool startup on Windows", () => {
   let directory: string;

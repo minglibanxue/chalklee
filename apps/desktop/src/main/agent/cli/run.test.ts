@@ -158,12 +158,27 @@ createInterface({ input: process.stdin }).on("line", async line => {
       return permission(4, server.name + " / view_attachments");
     }
     assert.ok(params.prompt[0].text.includes("旧试卷"));
+    if (scenario === "questions") {
+      update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",locations:[],title:"正在使用mcp__acp_ab12__document_questions读取题目"});
+      return permission(5, server.name + " / document_questions");
+    }
     if (process.env.FAKE_CLI_SCENARIO === "read") {
       update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"读取文件内容"});
       return;
     }
     update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"正在使用mcp__acp_abc123__file_trash"});
     permission(1, "other / file_trash");
+  } else if (id === 5) {
+    assert.equal(result.outcome.optionId, "ok");
+    const response = await call(2,"tools/call",{name:"document_questions",arguments:args});
+    relay.stdin.end();
+    assert.ok(response.result.content[0].text.includes("q1"));
+    update({sessionUpdate:"tool_call_update",toolCallId:"step5",status:"completed",rawOutput:response.result});
+    update({sessionUpdate:"tool_call_update",toolCallId:"description",kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__document_questions"}]});
+    update({sessionUpdate:"tool_call",toolCallId:"lookup",kind:"read",status:"in_progress",locations:[],title:'正在查找文件 "**/tool-results/*document_questions*" …'});
+    update({sessionUpdate:"tool_call",toolCallId:"progress",kind:"read",status:"in_progress",locations:[],title:"继续处理任务中"});
+    update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"共一道题。"}});
+    send({id:3,result:{stopReason:"end_turn"}});
   } else if (id === 4) {
     assert.equal(result.outcome.optionId, "ok");
     const response = await call(2,"tools/call",{name:"view_attachments",arguments:{}});
@@ -223,7 +238,11 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
       root: () => root, memory: new AssistantMemory(path.join(state, "memory.json")), stateDirectory: state, emit: event => events.push(event),
       credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider, ...(command ? { command } : {}) } }),
       toolContext: () => ({
-        documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), editedDocuments: () => [], undoneDocuments: () => [] } as any,
+        documents: {
+          info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }),
+          readQuestions: async (candidate: string) => ({ path: path.resolve(root, candidate), questions: [{ id: "q1", number: "1" }] }),
+          editedDocuments: () => [], undoneDocuments: () => []
+        } as any,
         app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
       }),
       openCliRun: createMcp => server.registerRun(createMcp),
@@ -303,6 +322,19 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(conversation.messages[1]).toMatchObject({ content: [{ type: "toolCall", id: approval.toolCallId, name: "file_trash" }] });
     expect(conversation.messages[2]).toMatchObject({ isError: true, toolName: "file_trash" });
     expect(conversation.messages[3]).toMatchObject({ content: [{ type: "text", text: "已取消。" }] });
+  });
+
+  it("keeps Doubao's answer after result lookup and progress notifications, recording only the approved call", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = "questions";
+    const { conversationId } = await service.send({ text: "旧试卷有几道题？", context: context() });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+    expect(conversation.messages[2]).toMatchObject({ toolName: "document_questions", isError: false, text: expect.stringContaining("q1") });
+    expect(conversation.messages[3]).toMatchObject({ content: [{ type: "text", text: "共一道题。" }] });
   });
 
   it("delivers a picture to Doubao without adding an attachment lookup to the chat history", async () => {

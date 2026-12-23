@@ -45,7 +45,10 @@ const use = async (name, args) => {
   send({id,method:"session/request_permission",params:{sessionId,toolCall:{kind:"other",toolCallId:"c" + id,title:server.name + " / " + name,rawInput:args},
     options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
   assert.equal((await answer).outcome.optionId, "ok");
-  return (await mcp("tools/call", {name, arguments: args})).result;
+  const result = (await mcp("tools/call", {name, arguments: args})).result;
+  update({sessionUpdate:"tool_call_update",toolCallId:"c" + id,status:result.isError ? "failed" : "completed",rawOutput:result});
+  if (!result.isError) update({sessionUpdate:"tool_call",toolCallId:"progress" + id,kind:"read",status:"in_progress",title:"继续处理任务中"});
+  return result;
 };
 const words = result => result.content.filter(part => part.type === "text").map(part => part.text).join("\n");
 async function work(prompt) {

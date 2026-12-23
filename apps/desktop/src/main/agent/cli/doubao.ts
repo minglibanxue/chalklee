@@ -82,16 +82,81 @@ export const doubaoServeArgs = (model?: string, reasoning?: string) => ["acp", "
 
 export const DOUBAO_INITIALIZE = { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "ChalkLee", version: "1" } };
 
-/**
- * Some native operations, especially reads, can start without an ACP permission request: a step that is one is stopped
- * on sight. The CLI may already have accessed the file by the time the notification arrives.
- */
-export function doubaoStepIsNative(update: { sessionUpdate?: unknown; status?: unknown; kind?: unknown; title?: unknown } | undefined, tools: readonly string[]) {
-  if (update?.sessionUpdate !== "tool_call" || update.status !== "in_progress" || !["read", "edit", "delete", "move", "execute", "fetch"].includes(String(update.kind))) return false;
-  const tool = /mcp__acp_[a-z0-9]+__([a-z0-9_]+)/i.exec(String(update.title))?.[1];
-  return !(tool && tools.includes(tool));
-}
 export const DOUBAO_NATIVE_STOPPED = "豆包尝试直接操作本机文件或访问网络，已停止本次回答。";
+
+interface DoubaoStep {
+  sessionUpdate?: unknown; status?: unknown; kind?: unknown; title?: unknown; toolCallId?: unknown;
+  locations?: unknown; rawInput?: unknown; rawOutput?: { isError?: unknown };
+}
+
+/** The CLI labels both MCP descriptions and progress after a result as reads with separate IDs. */
+function resultProgress(title: string, tool: string) {
+  const lookup = /^正在查找文件\s*"\*\*\/tool-results\/\*([a-z0-9_]+)\*"\s*(?:…|\.{3})?$/i.exec(title);
+  return title === "继续处理任务中" || lookup?.[1] === tool;
+}
+
+function hasTarget(step: DoubaoStep) {
+  return step.rawInput != null || (step.locations != null && (!Array.isArray(step.locations) || step.locations.length > 0));
+}
+
+/** Only a successful, individually approved call in this session can be followed by result progress. */
+export class DoubaoToolCalls {
+  private readonly approved = new Map<string, string | undefined>();
+  private readonly progress = new Set<string>();
+  private lastResultTool?: string;
+
+  constructor(private readonly server: string, private readonly tools: readonly string[]) {}
+
+  permission(session: string, params: { sessionId?: unknown; toolCall?: DoubaoStep; options?: unknown } | undefined, required?: string) {
+    const { sessionId, toolCall, options } = params ?? {};
+    const id = toolCall?.toolCallId;
+    const name = this.tools.find(tool => toolCall?.title === this.server + " / " + tool);
+    const allowed = session && sessionId === session && toolCall?.kind === "other" && name && (!required || name === required)
+      && typeof id === "string" && id && !this.approved.has(id);
+    const kind = allowed ? "allow_once" : "reject_once";
+    const option = Array.isArray(options) && options.find(item => item?.kind === kind && typeof item.optionId === "string");
+    const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
+    if (!allowed || !option) return { outcome };
+    this.lastResultTool = undefined;
+    this.approved.set(id, name);
+    return { outcome, start: { id, name } };
+  }
+
+  update(step: DoubaoStep | undefined) {
+    if (!step) return;
+    const { sessionUpdate, status, toolCallId: id } = step;
+    if (sessionUpdate === "agent_message_chunk") this.lastResultTool = undefined;
+    if (sessionUpdate === "tool_call_update" && typeof id === "string") {
+      const done = status === "completed" || status === "failed";
+      // A later update can supply a target that was missing from the initial progress notification.
+      if (this.progress.has(id)) {
+        if (done) this.progress.delete(id);
+        if (hasTarget(step) || (step.kind != null && step.kind !== "read")) return "native";
+        return;
+      }
+      if (!done) return;
+      const name = this.approved.get(id);
+      if (!name) return;
+      this.approved.set(id, undefined); // Keep the ID spent for the rest of the session.
+      const isError = status === "failed" || step.rawOutput?.isError === true;
+      this.lastResultTool = isError ? undefined : name;
+      return { id, name, isError };
+    }
+    // Native reads can start without requesting permission. Stop as soon as the operation is reported.
+    if (sessionUpdate !== "tool_call" || status !== "in_progress") return;
+    if (step.kind === "read" && typeof step.title === "string" && step.rawInput == null) {
+      if (this.lastResultTool && !hasTarget(step) && resultProgress(step.title, this.lastResultTool)) {
+        if (typeof id === "string") this.progress.add(id);
+        return;
+      }
+      const mcp = /(?<![a-z0-9_.\\/-])mcp__acp_[a-z0-9]+__([a-z0-9_]+)(?![a-z0-9_.\\/-])/i.exec(step.title);
+      const locations = step.locations ?? [];
+      if (mcp && this.tools.includes(mcp[1]) && Array.isArray(locations) && locations.every(item => item?.path === mcp[0])) return;
+    }
+    this.lastResultTool = undefined;
+    if (["read", "edit", "delete", "move", "execute", "fetch"].includes(String(step.kind))) return "native";
+  }
+}
 
 /** Why a new session will not do: only "always ask" keeps every tool to the ones approved here. */
 function doubaoSessionProblem(result: { sessionId?: unknown; modes?: { currentModeId?: unknown }; configOptions?: unknown } | undefined) {
@@ -216,13 +281,13 @@ export async function runDoubao(
   const tools = attachments ? [attachments.name, ...input.tools] : input.tools;
   const relay = await prepareDoubaoRelay(processOptions, input.directory, server, tools.length ? input.mcp : undefined);
   const instructions = tools.length
-    ? `仅使用本次会话提供的 ${server} 工具。先用工具搜索按名称查找，实际名称可能带有 mcp__acp_…__ 前缀。可用工具为 ${tools.join("、")}。不可用时说明原因，不要改用其他工具。`
+    ? `仅使用本次会话提供的 ${server} 工具。先用工具搜索按名称查找，实际名称可能带有 mcp__acp_…__ 前缀。可用工具为 ${tools.join("、")}。直接使用工具返回的内容，不要在本机查找结果文件。读取结果过长时缩小范围分批读取。不可用时说明原因，不要改用其他工具。`
     : "直接按要求作答，不使用任何工具。";
   const pictures = attachments
     ? `必须先调用一次 ${attachments.name} 获取本次附带的 ${attachments.pictures.length} 张图片，再继续任务。图片按编号排列。不可直接读写文件，不要猜测图中内容。不要描述取图过程。`
     : "";
   const prompt = [input.systemPrompt, instructions, pictures, "---", input.prompt].filter(Boolean).join("\n\n");
-  const approved = new Map<string, string>();
+  const calls = new DoubaoToolCalls(server, tools);
   let received = !attachments;
   const stop = new AbortController();
   let session = "", pending = 1, answered = false, asked = false;
@@ -242,18 +307,8 @@ export async function runDoubao(
         stdin.end();
       };
       if (msg.method === "session/request_permission") {
-        const { sessionId, toolCall, options } = msg.params ?? {};
-        // Approve only this run's exact server/tool pair, once. The MCP handler performs the teacher's confirmation.
-        const name = tools.find(tool => toolCall?.title === server + " / " + tool);
-        const id = toolCall?.toolCallId;
-        const allowed = asked && sessionId === session && toolCall?.kind === "other" && name && (received || name === attachments?.name) && typeof id === "string" && id && !approved.has(id);
-        const kind = allowed ? "allow_once" : "reject_once";
-        const option = Array.isArray(options) && options.find(item => item?.kind === kind && typeof item.optionId === "string");
-        if (allowed && option) {
-          approved.set(id, name);
-          if (name !== attachments?.name) emit({ type: "toolStart", id, name, args: toolCall.rawInput ?? {} });
-        }
-        const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
+        const { outcome, start } = calls.permission(session, msg.params, received ? undefined : attachments?.name);
+        if (start && start.name !== attachments?.name) emit({ type: "toolStart", ...start, args: msg.params.toolCall.rawInput ?? {} });
         stdin.write(rpc({ id: msg.id, result: { outcome } }));
         return;
       }
@@ -265,28 +320,24 @@ export async function runDoubao(
         if (msg.method !== "session/update" || !asked || msg.params?.sessionId !== session) return;
         const update = msg.params.update;
         const type = update?.sessionUpdate;
-        if (doubaoStepIsNative(update, tools)) {
+        const completed = calls.update(update);
+        if (completed === "native") {
           finish(DOUBAO_NATIVE_STOPPED);
           stop.abort();
           return;
         }
-        if (type === "tool_call" && update.status === "in_progress" && ["read", "edit", "delete", "move", "execute", "fetch"].includes(update.kind)) return;
         if ((type === "agent_message_chunk" || type === "agent_thought_chunk") && update.content?.type === "text" && typeof update.content.text === "string") {
           if (!received && type === "agent_message_chunk") return;
           if (type === "agent_message_chunk" && update.content.text.trim()) answered = true;
           emit({ type: type === "agent_message_chunk" ? "text" : "thinking", text: update.content.text });
         }
-        // Doubao also reports a second, descriptive step for the same call, with a different ID.
-        if (type === "tool_call_update" && ["completed", "failed"].includes(update.status)) {
-          const name = approved.get(update.toolCallId);
-          if (!name) return;
-          approved.delete(update.toolCallId);
-          const isError = update.status === "failed" || update.rawOutput?.isError === true;
+        if (completed) {
+          const { id, name, isError } = completed;
           if (attachments && name === attachments.name) {
             if (attachments.sent && !isError) received = true;
             return;
           }
-          emit({ type: "toolEnd", id: update.toolCallId, result: cliResultText(update.rawOutput), isError });
+          emit({ type: "toolEnd", id, result: cliResultText(update.rawOutput), isError });
         }
         return;
       }

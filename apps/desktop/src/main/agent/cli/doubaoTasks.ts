@@ -6,7 +6,7 @@ import type { ImageContent, Tool } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 import { appLog } from "../../diagnostics/log";
 import {
-  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, doubaoStepIsNative, forgetDoubaoSession, prepareDoubaoRelay
+  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, DoubaoToolCalls, forgetDoubaoSession, prepareDoubaoRelay
 } from "./doubao";
 import { askDoubao, isDoubaoPause } from "./doubaoQuestions";
 import { runCliProcess } from "./process";
@@ -322,7 +322,7 @@ class Session {
 
   private async converse(cwd: string, relay: Awaited<ReturnType<typeof prepareDoubaoRelay>>): Promise<string | undefined> {
     const { program, env, model, reasoning } = this.pool.setup;
-    const approved = new Set<string>();
+    const calls = new DoubaoToolCalls(this.server, TOOL_NAMES);
     let session = "", pending = 1, asked = false, failure: string | undefined, said = "";
     const exit = await runCliProcess({
       program, env, cwd, signal: this.stop.signal, args: doubaoServeArgs(model, reasoning),
@@ -338,21 +338,15 @@ class Session {
           stdin.end();
         };
         if (msg.method === "session/request_permission") {
-          const { sessionId, toolCall, options } = msg.params ?? {};
-          // Only this session's two tools, each call once.
-          const id = toolCall?.toolCallId;
-          const allowed = asked && sessionId === session && toolCall?.kind === "other" && TOOL_NAMES.some(tool => toolCall?.title === `${this.server} / ${tool}`)
-            && typeof id === "string" && id && !approved.has(id);
-          if (allowed) approved.add(id);
-          const option = Array.isArray(options) && options.find(item => item?.kind === (allowed ? "allow_once" : "reject_once") && typeof item.optionId === "string");
-          stdin.write(doubaoRpc({ id: msg.id, result: { outcome: option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" } } }));
+          const { outcome } = calls.permission(session, msg.params);
+          stdin.write(doubaoRpc({ id: msg.id, result: { outcome } }));
           return;
         }
         if (msg.method) {
           if (msg.id != null) stdin.write(doubaoRpc({ id: msg.id, error: { code: -32601, message: "Method not found" } }));
           else if (msg.method === "session/update" && asked && msg.params?.sessionId === session) {
             const update = msg.params.update;
-            if (doubaoStepIsNative(update, TOOL_NAMES)) {
+            if (calls.update(update) === "native") {
               finish(DOUBAO_NATIVE_STOPPED);
               this.stop.abort();
             } else if (update?.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string" && said.length < 2000) said += update.content.text;
