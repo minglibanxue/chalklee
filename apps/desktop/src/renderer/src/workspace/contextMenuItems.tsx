@@ -161,7 +161,7 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   );
   if (node.kind === "directory" && onRefresh) contextItems.push({ value: "refresh", label: "刷新目录", icon: <RefreshCw size={14} />,
     separatorBefore: true, onSelect: onRefresh });
-  if (node.path === root.path && onSwitchWorkspace) contextItems.push({ value: "switch-workspace", label: "切换本地工作区", icon: <FolderRoot size={14} />,
+  if (node.path === root.path && onSwitchWorkspace) contextItems.push({ value: "switch-workspace", label: onDownload ? "切换远程工作区" : "切换本地工作区", icon: <FolderRoot size={14} />,
     separatorBefore: !(node.kind === "directory" && onRefresh), disabled: editing, onSelect: onSwitchWorkspace });
   if (canManage && fileActions && node.path !== root.path) contextItems.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: node.kind === "file", disabled: editing, onSelect: () => fileActions.onTrash([node]) });

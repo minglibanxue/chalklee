@@ -9,15 +9,16 @@ const CONNECT = "\u0000connect";
 const REMOTE = "\u0000remote:";
 
 /** Menu entries: the recent folders, the current one first if missing, then a way to open any other folder. */
-export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent: readonly RecentWorkspace[], connections: readonly RemoteConnection[] = []): AppSelectOption[] {
+export function workspaceSwitcherOptions(current: RecentWorkspace | null, recent: readonly RecentWorkspace[], connections: readonly RemoteConnection[] = [], remote = false): AppSelectOption[] {
   const folders = current && !recent.some(item => item.path === current.path) ? [current, ...recent] : [...recent];
   const named = new Map<string, number>();
   for (const folder of folders) named.set(folder.name, (named.get(folder.name) ?? 0) + 1);
+  // Two folders of the same name are told apart by the folder each is in.
+  const options = folders.map(folder => ({ value: folder.path, label: folder.name, title: folder.path, meta: named.get(folder.name)! > 1 ? parentName(folder.path) : undefined,
+    removeLabel: remote || folder.path === current?.path ? undefined : "从列表中移除" }));
+  if (remote) return options;
   return [
-    // Two folders of the same name are told apart by the folder each is in.
-    // Any folder but the one in use can be taken off the list; the folder itself is left alone.
-    ...folders.map(folder => ({ value: folder.path, label: folder.name, title: folder.path, meta: named.get(folder.name)! > 1 ? parentName(folder.path) : undefined,
-      removeLabel: folder.path === current?.path ? undefined : "从列表中移除" })),
+    ...options,
     { value: CHOOSE_FOLDER, label: "打开文件夹…", group: "", action: true },
     // Other computers open in windows of their own; with none opened before, the way to one sits beside 打开文件夹.
     ...connections.map(item => ({ value: REMOTE + item.url, label: item.name, title: item.url, group: "其他电脑", action: true, removeLabel: "从列表中移除" })),
@@ -35,7 +36,7 @@ export function WorkspaceSwitcher({ current, recent, connections = [], fixed = f
   current: RecentWorkspace | null;
   /** Other computers' ChalkLee opened before. */
   connections?: readonly RemoteConnection[];
-  /** In a browser the workspace is the one ChalkLee has open on its computer: shown, not switched. */
+  /** Local document links and servers without a workspace list have a fixed title. */
   fixed?: boolean;
   remoteTitle?: string;
   recent: readonly RecentWorkspace[];
@@ -57,18 +58,18 @@ export function WorkspaceSwitcher({ current, recent, connections = [], fixed = f
     </div>;
   }
   // With nothing to list, the folder dialog opens directly; the start page offers connecting to another computer.
-  if (!current && !recent.length && !connections.length) {
+  if (!remoteTitle && !current && !recent.length && !connections.length) {
     return <button type="button" className="sidebar-pane-workspace" title="打开本地文件夹" onClick={onChooseFolder}>
       <FolderRoot size={15} aria-hidden="true" />
       <strong>打开文件夹</strong>
     </button>;
   }
-  const label = current ? "切换本地工作区" : "打开本地文件夹";
-  return <AppSelect className="sidebar-pane-workspace-select" label={label} title={label} menuWidth={220}
-    value={current?.path ?? ""} options={workspaceSwitcherOptions(current, recent, onConnect ? connections : [])}
+  const label = remoteTitle ? "切换远程工作区" : current ? "切换本地工作区" : "打开本地文件夹";
+  return <AppSelect className={`sidebar-pane-workspace-select${remoteTitle ? " remote" : ""}`} label={label} title={remoteTitle ?? label} menuWidth={220}
+    value={current?.path ?? ""} options={workspaceSwitcherOptions(current, recent, onConnect ? connections : [], Boolean(remoteTitle))}
     triggerIcon={<>
-      <FolderRoot size={15} aria-hidden="true" />
-      <strong>{current?.name ?? "打开文件夹"}</strong>
+      {remoteTitle ? <span className="workspace-remote-label">远程</span> : <FolderRoot size={15} aria-hidden="true" />}
+      <strong>{current?.name ?? (remoteTitle ? "选择工作区" : "打开文件夹")}</strong>
       <ChevronDown size={12} aria-hidden="true" />
     </>}
     openRequest={openRequest} onOpenRequestHandled={onOpenRequestHandled} onOpen={onMenuOpen}

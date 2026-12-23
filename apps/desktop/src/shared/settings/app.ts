@@ -22,6 +22,8 @@ export interface McpSettingsView {
 /** Other devices opening this computer's workspace in a browser, over the LAN or Tailscale. */
 export interface RemoteAccessView {
   enabled: boolean;
+  /** Recent folders the host has also chosen to share. Only shown on the host. */
+  sharedWorkspaces?: readonly string[];
   /** Listening for other devices. */
   running: boolean;
   error?: string;

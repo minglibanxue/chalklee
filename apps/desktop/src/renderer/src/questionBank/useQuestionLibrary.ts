@@ -140,9 +140,10 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
     catch (reason) { notify(reason instanceof Error ? reason.message : String(reason)); return false; }
     tagTreeRef.current = next;
     setTagTree(next);
-    const write = treeWriteRef.current.then(() => window.chalkLee.writeQuestionTagTree(next));
-    treeWriteRef.current = write.catch(() => undefined);
     const root = treeRootRef.current;
+    // Queued edits belong to the folder where they were made, even if the page switches meanwhile.
+    const write = treeWriteRef.current.then(() => window.chalkLee.writeQuestionTagTree(next, root ?? undefined));
+    treeWriteRef.current = write.catch(() => undefined);
     write.then(saved => {
       if (root !== treeRootRef.current) return;
       onSaved?.();

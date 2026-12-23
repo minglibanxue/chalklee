@@ -298,15 +298,18 @@
 .app-titlebar-tabs > .workspace-remote-label { margin-right: 4px; }
 /* The two trees can stay mounted together. Only the visible tree's title takes
    the place of the title bar label, and a search field temporarily replaces it. */
-.app-shell:has(.document-sidebar .sidebar-pane-workspace.remote) .workspace-remote-label[data-sidebar="documents"],
-.app-shell:has(.question-library-sidebar .sidebar-pane-workspace.remote) .workspace-remote-label[data-sidebar="library"] { display: none; }
+.app-shell:has(.document-sidebar :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select).remote) .workspace-remote-label[data-sidebar="documents"],
+.app-shell:has(.question-library-sidebar :is(.sidebar-pane-workspace, .sidebar-pane-workspace-select).remote) .workspace-remote-label[data-sidebar="library"] { display: none; }
 
 /* Keep the remote label when the six file actions leave no room for a name. */
 @container (width < 64px) {
   .app-shell .sidebar-pane-workspace.remote > strong { display: none; }
 }
+@container (width < 48px) {
+  .sidebar-pane-workspace-select.remote > .app-select-trigger > svg { display: none; }
+}
 @container (width < 32px) {
-  .sidebar-pane-workspace.remote > .workspace-remote-label { margin-inline: -3px; padding-inline: 3px; }
+  :is(.sidebar-pane-workspace.remote, .sidebar-pane-workspace-select.remote > .app-select-trigger) > .workspace-remote-label { margin-inline: -3px; padding-inline: 3px; }
 }
 
 .app-shell .sidebar-pane-workspace-select > .app-select-trigger > svg:last-child {

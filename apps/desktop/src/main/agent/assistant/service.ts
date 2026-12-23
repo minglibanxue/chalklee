@@ -497,6 +497,8 @@ export class AssistantService {
   }
 
   /** Whether a conversation is still working, so actions on what it did can wait for it. */
+  get busy() { return this.runs.size > 0; }
+
   isRunning(id: string) {
     return this.conversations.get(id)?.running === true;
   }

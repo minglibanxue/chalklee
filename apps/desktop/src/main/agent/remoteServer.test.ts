@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RemoteWorkspaces } from "./remoteWorkspaces";
 import { LocalAgentServer } from "./localServer";
 import { PAIRING_CODE_ATTEMPTS, PairingCode, RemoteDeviceStore } from "./remoteAccess";
 
@@ -50,6 +51,45 @@ const call = (token: string, channel: string, args: unknown[] = []) =>
   send("/api/invoke", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: { channel, args } });
 
 describe("remote access for other devices", () => {
+  it("keeps paired pages in separate authorized folders and scopes event snapshots and revocation", async () => {
+    const parent = await realpath(root);
+    const [a, b, privateFolder] = ["当前", "资料", "其他"].map(name => path.join(parent, name));
+    for (const folder of [a, b, privateFolder]) await mkdir(folder);
+    await devices.setShared([b]);
+    const store = new RemoteDeviceStore(path.join(root, "data", "remote-access.json"));
+    await store.load();
+    const workspaces = new RemoteWorkspaces(() => a, () => store.shared);
+    const host = new LocalAgentServer({ port: 0, rendererDirectory: root, createMcp: () => { throw new Error(); },
+      invoke: async (_channel, _args, caller) => caller.root, remote: { devices, pairing, workspaces } });
+    try {
+      await host.startRemote(0);
+      base = `http://127.0.0.1:${host.remotePort}`;
+      const token = await pair();
+      const headers = (folder: string) => ({ Authorization: `Bearer ${token}`, "X-ChalkLee-Workspace": encodeURIComponent(folder) });
+      const open = (folder: string) => send("/api/invoke", { method: "POST", headers: headers(folder), body: { channel: "workspace:restore", args: [] } });
+      const events = (folder: string) => send("/api/events?since=0", { headers: headers(folder) });
+      expect((await call(token, "workspace:remote-list")).json.value.map((entry: { path: string }) => entry.path)).toEqual([a, b]);
+      expect((await Promise.all([open(b), open(a), call(token, "workspace:restore")])).map(reply => reply.json.value)).toEqual([b, a, a]);
+      expect((await open(privateFolder)).status).toBe(409);
+      expect((await call(token, "workspace:open-folder", [privateFolder])).status).toBe(400);
+      expect((await call(token, "settings:share-workspace", [privateFolder, true])).status).toBe(400);
+      for (const folder of [a, b]) {
+        host.publish("question-bank:changed", folder, undefined, folder);
+        host.publish("assistant:event", { type: "list", folder }, undefined, folder);
+      }
+      for (const folder of [a, b]) expect((await events(folder)).json.events.map((event: { value: unknown }) => event.value))
+        .toEqual([folder, { type: "list", folder }]);
+      await store.setShared([]);
+      expect((await open(b)).status).toBe(409);
+      expect((await events(b)).json.workspaceUnavailable).toBe(true);
+      await store.setShared([b]);
+      await rm(b, { recursive: true });
+      await symlink(privateFolder, b, "junction");
+      expect((await open(b)).status).toBe(409);
+      expect((await call(token, "workspace:remote-list")).json.value).toEqual([{ path: a, name: "当前" }]);
+    } finally { await host.close(); }
+  });
+
   it("marks the page it serves and asks an unpaired device to pair before anything else", async () => {
     const page = await send("/");
     expect(page.status).toBe(200);

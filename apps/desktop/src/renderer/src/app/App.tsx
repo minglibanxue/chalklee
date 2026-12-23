@@ -1393,7 +1393,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   /** The file tree and the tag tree share the header title; only the file tree's opens from its context menu. */
   function renderWorkspaceSwitcher(fileTree: boolean) {
-    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser)} remoteTitle={remoteTitle}
+    return <WorkspaceSwitcher current={workspace ? { path: workspace.root.path, name: workspace.root.name } : null} recent={recentWorkspaces} fixed={Boolean(window.chalkLee.browser && (workspaceLoading || !remoteTitle || !recentWorkspaces.length))} remoteTitle={remoteTitle}
       openRequest={fileTree ? workspaceMenuRequest : null} onOpenRequestHandled={() => setWorkspaceMenuRequest(null)}
       onMenuOpen={refreshRecentWorkspaces} onOpenFolder={folder => { void openWorkspaceFolder(folder); }} onChooseFolder={() => { void chooseWorkspaceFolder(); }}
       onForgetFolder={folder => { window.chalkLee.forgetRecentWorkspace(folder).then(setRecentWorkspaces).catch(() => undefined); }}
@@ -3932,8 +3932,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     onOpenBeside: phone ? undefined : openFileBeside,
     onCreate: startTreeCreation,
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
-    // A browser cannot switch ChalkLee's workspace; another device cannot open this computer's folders or use its paths.
-    ...(window.chalkLee.browser ? {} : { onSwitchWorkspace: openWorkspaceMenu }),
+    ...(!window.chalkLee.browser || remoteTitle && recentWorkspaces.length ? { onSwitchWorkspace: openWorkspaceMenu } : {}),
     // Another device saves the files instead; what it saves is what is saved here, open editors' changes first.
     ...(window.chalkLee.browser?.remote ? {
       onDownload: (paths: string[]) => {

@@ -195,6 +195,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   const searchItems = useMemo(() => [
     ...SETTINGS_SEARCH_ITEMS.filter(item => {
       if (server && offered && !offered.includes(item.target.page)) return false;
+      if (item.id === "remote-workspaces") return !window.chalkLee.browser;
       if (item.id === "general-close-to-tray") return closeToTrayOffered();
       if (item.id === "ai-conversion-knowledge") return !!services?.services.length;
       return true;

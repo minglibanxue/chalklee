@@ -219,7 +219,7 @@ export type ExportChalkLeePdfResult =
   | { canceled: false; filePath: string; byteLength: number; studentPath?: string };
 
 /** The browser editor receives exports as downloads on its own device instead of saving through this computer's dialog. */
-export type BrowserConnection = "connected" | "reconnecting" | "expired";
+export type BrowserConnection = "connected" | "reconnecting" | "expired" | "workspace-unavailable";
 
 export type BrowserDownloadRequest =
   | { format: "pdf"; request: ExportChalkLeePdfRequest }
@@ -409,6 +409,7 @@ export interface ChalkLeeDesktopApi {
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
   getRemoteAccess(): Promise<RemoteAccessView>;
+  setRemoteWorkspaceShared(path: string, shared: boolean): Promise<RemoteAccessView>;
   setRemoteAccessEnabled(enabled: boolean): Promise<RemoteAccessView>;
   removeRemoteDevice(id: string): Promise<RemoteAccessView>;
   /** A device paired, or the pairing code changed. */
@@ -624,7 +625,7 @@ export interface ChalkLeeDesktopApi {
   /** The question library's tag groups for the open workspace. */
   readQuestionTagTree(): Promise<QuestionTagTree>;
   /** Saves the tag groups; resolves with the tree as stored (normalized). */
-  writeQuestionTagTree(tree: QuestionTagTree): Promise<QuestionTagTree>;
+  writeQuestionTagTree(tree: QuestionTagTree, workspaceRoot?: string): Promise<QuestionTagTree>;
   /** The workspace's choices about tagging: selected classifications by subject, and which groups came from a preset. Desktop window only. */
   readQuestionTagging?(): Promise<TaggingPreferences>;
   /** Changes them; `addPresets` records groups just added from a preset, `removePresets` forgets those of an add undone. Resolves with them as stored. Desktop window only. */

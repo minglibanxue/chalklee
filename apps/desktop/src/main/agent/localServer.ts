@@ -1,3 +1,4 @@
+import { WORKSPACE_HEADER, WorkspaceUnavailable, type RemoteWorkspaces } from "./remoteWorkspaces";
 import { rendererAsset, rendererTypes } from "../rendererAssets";
 import { HTML_PAGE_SANDBOX_FLAGS } from "../../shared/document/kinds";
 import { HTML_PAGE_SCHEME } from "../workspace/htmlPages";
@@ -22,13 +23,13 @@ export interface LocalAgentServerOptions {
   /** Development runs have no built page: the editor shell comes from the renderer's development server instead. */
   devRendererUrl?: string;
   /** Other devices on the LAN or Tailscale, each paired once; see startRemote. */
-  remote?: { devices: RemoteDeviceStore; pairing: PairingCode; paired?(): void };
+  remote?: { workspaces?: RemoteWorkspaces; visiting?(root: string): void; devices: RemoteDeviceStore; pairing: PairingCode; paired?(): void };
   /** ChalkLee runs without a window: its paired devices may also call these settings channels. */
   server?: { settings: ReadonlySet<string> };
 }
 
 /** The browser page behind a request: each tab has its own id, sent with every request it makes. */
-export interface BrowserCaller { page?: string; remote: boolean }
+export interface BrowserCaller { page?: string; remote: boolean; root?: string }
 /** A file a paired device saves as it arrives; opened when the device asks for it, so its size is current. */
 export interface BrowserDownload { name: string; open(): Promise<{ size: number; stream: Readable }> }
 /** How long a download link works: the page opens it at once, and a browser may ask again before saving. */
@@ -120,7 +121,7 @@ export class LocalAgentServer {
   private externalRequests = new Map<string, AbortController>();
   private runs = new Map<string, { token: string; createMcp(): McpServer | Promise<McpServer>; connections: Set<McpServer>; dispose(): void }>();
   private sequence = 0;
-  private events: { sequence: number; channel: string; json: string; bytes: number; key?: string; page?: string }[] = [];
+  private events: { sequence: number; channel: string; json: string; bytes: number; key?: string; page?: string; root?: string }[] = [];
   /** Changes with every start, so a page still open from an earlier run knows to read everything again. */
   private readonly instance = randomBytes(8).toString("hex");
   private eventWaiters = new Set<() => void>();
@@ -238,15 +239,15 @@ export class LocalAgentServer {
       }
     };
   }
-  publish(channel: string, value: unknown, page?: string) {
+  publish(channel: string, value: unknown, page?: string, root?: string) {
     const sequence = this.sequence + 1;
     const json = JSON.stringify({ sequence, channel, value: encodeBrowserWire(value) });
     // Snapshots replace their earlier copy. Replaying every conversion progress tick
     // retains the same large history hundreds of times and can exceed V8's
     // string limit when a browser connects. Commands and file changes keep order.
     const key = snapshotKey(channel, value);
-    if (key) this.events = this.events.filter(event => event.key !== key);
-    this.events.push({ sequence, channel, page, json, bytes: Buffer.byteLength(json), ...(key ? { key } : {}) });
+    if (key) this.events = this.events.filter(event => event.key !== key || event.root !== root);
+    this.events.push({ sequence, channel, page, root, json, bytes: Buffer.byteLength(json), ...(key ? { key } : {}) });
     this.sequence = sequence;
     if (this.events.length > 500) this.events.shift();
     for (const wake of [...this.eventWaiters]) wake();
@@ -369,22 +370,32 @@ export class LocalAgentServer {
   }
   /** The browser editor's own requests, the same for this computer's browser and a paired device. */
   private async serveBrowser(request: IncomingMessage, response: ServerResponse, url: URL, channels: ReadonlySet<string>, remote: boolean) {
+    const workspaces = this.options.remote?.workspaces;
+    const selected = () => remote && workspaces ? workspaces.resolve(request.headers[WORKSPACE_HEADER]) : workspaces?.current();
     if (url.pathname === "/api/invoke" && request.method === "POST") {
       const body = await readLocalJson(request);
+      if (remote && workspaces && body.channel === "workspace:remote-list") {
+        this.json(response, 200, { value: await workspaces.list() }); return;
+      }
       if (!channels.has(body.channel) || !Array.isArray(body.args)) { this.json(response, 400, { error: remote && browserChannels.has(body.channel) ? "请在这台电脑的 ChalkLee 中操作。" : "不支持的浏览器操作。" }); return; }
       const page = pageId(request.headers[BROWSER_PAGE_HEADER]);
       if (page) this.seePage(page);
-      const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args), { ...(page ? { page } : {}), remote });
+      const root = remote ? await selected() : undefined;
+      const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args), { ...(page ? { page } : {}), remote, ...(root ? { root } : {}) });
       this.json(response, 200, { value: encodeBrowserWire(value) }); return;
     }
     if (url.pathname === "/api/events" && request.method === "GET") {
       const page = pageId(request.headers[BROWSER_PAGE_HEADER]);
+      const root = await selected();
+      if (root && remote) this.options.remote?.visiting?.(root);
+      const visible = (event: { page?: string; root?: string }) => (!event.page || event.page === page)
+        && (!event.root || event.root === root && (!remote || workspaces?.includes(event.root)));
       const known = url.searchParams.get("instance");
       // ChalkLee restarted while the page stayed open: its count means nothing here, so it starts again from now.
       if (known && known !== this.instance) {
         if (page) this.seePage(page);
         // What the conversions and the question bank are like now; the page reads the rest anew.
-        const state = this.events.filter(event => event.key === "conversion:changed" || event.key === "question-bank:changed");
+        const state = this.events.filter(event => visible(event) && (event.key === "conversion:changed" || event.key === "question-bank:changed"));
         response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         response.end(`{"instance":"${this.instance}","reset":true,"sequence":${this.sequence},"more":false,"events":[${state.map(event => event.json).join(",")}]}`); return;
       }
@@ -406,7 +417,8 @@ export class LocalAgentServer {
           if (response.destroyed || this.closed) return;
         }
       } finally { if (page) this.seePage(page, -1); }
-      const pending = this.events.filter(event => event.sequence > since && (!event.page || event.page === page));
+      if (remote && root && !workspaces?.includes(root)) throw new WorkspaceUnavailable();
+      const pending = this.events.filter(event => event.sequence > since && visible(event));
       const batch: typeof pending = []; let bytes = 0;
       for (const event of pending) {
         // An individual document edit remains whole. Subsequent large edits
@@ -511,6 +523,9 @@ export class LocalAgentServer {
       }
       await this.serveBrowser(request, response, url, this.remoteChannels, true);
     } catch (error) {
+      if (error instanceof WorkspaceUnavailable && !response.headersSent) {
+        this.json(response, 409, { error: error.message, workspaceUnavailable: true }); return;
+      }
       if (!response.headersSent) this.json(response, 400, { error: error instanceof Error ? error.message : "操作失败。" });
       else if (!response.writableEnded) response.end();
     }

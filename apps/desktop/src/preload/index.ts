@@ -118,6 +118,7 @@ const api: ChalkLeeDesktopApi = {
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getRemoteAccess: () => ipcRenderer.invoke("settings:remote"),
+  setRemoteWorkspaceShared: (path, shared) => ipcRenderer.invoke("settings:share-workspace", path, shared),
   setRemoteAccessEnabled: enabled => ipcRenderer.invoke("settings:set-remote-enabled", enabled),
   removeRemoteDevice: id => ipcRenderer.invoke("settings:remove-remote-device", id),
   onRemoteAccessChanged: listener => {

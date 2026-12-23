@@ -22,6 +22,7 @@ export interface RemoteDevice {
 
 interface RemoteAccessFile {
   enabled: boolean;
+  shared?: string[];
   devices: RemoteDevice[];
 }
 
@@ -52,11 +53,24 @@ export class RemoteDeviceStore {
       const value = JSON.parse(text) as Partial<RemoteAccessFile>;
       const devices = Array.isArray(value.devices) ? value.devices.filter((device): device is RemoteDevice =>
         typeof device?.id === "string" && typeof device.name === "string" && /^[\da-f]{64}$/.test(String(device.tokenHash)) && typeof device.pairedAt === "number") : [];
-      this.state = { enabled: value.enabled === true, devices };
+      const shared = Array.isArray(value.shared) ? value.shared.filter((root): root is string => typeof root === "string" && path.isAbsolute(root)) : [];
+      this.state = { enabled: value.enabled === true, devices, shared };
     }, () => undefined);
   }
   get enabled() { return this.state.enabled; }
   get devices(): readonly RemoteDevice[] { return this.state.devices; }
+
+  get shared(): readonly string[] { return this.state.shared ?? []; }
+  async setShared(roots: string[]) {
+    await this.load();
+    const previous = this.state.shared;
+    this.state = { ...this.state, shared: roots };
+    try { await this.save(); }
+    catch (error) {
+      if (this.state.shared === roots) this.state = { ...this.state, shared: previous };
+      throw error;
+    }
+  }
 
   async setEnabled(enabled: boolean) {
     await this.load();

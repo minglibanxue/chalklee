@@ -1,6 +1,7 @@
-import type { BrowserConnection, BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeAssistantApi, ChalkLeeDesktopApi, ChooseChalkLeeImageResult } from "../../../shared/contracts";
+import type { BrowserConnection, BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeAssistantApi, ChalkLeeDesktopApi, ChooseChalkLeeImageResult, RecentWorkspace } from "../../../shared/contracts";
 import type { AssistantEvent, AssistantUiRequest } from "../../../shared/agent/assistant";
 import { decodeBrowserWire, encodeBrowserWire } from "../../../shared/browserWire";
+import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { sha256Subtle } from "./sha256";
 
 /**
@@ -37,25 +38,48 @@ export function installBrowserApi(): BrowserAccess | undefined {
   sessionStorage.setItem("chalklee-editor-client", editorClientId);
   // This load of the page, for ChalkLee AI: a step asked of a page before it reloaded must not run again after.
   const pageId = crypto.randomUUID();
-  const headers = { Authorization: `Bearer ${token}`, "X-ChalkLee-Page": pageId };
+  // Each page keeps its own choice. A request already sent stays bound to its original workspace.
+  const headers = (root?: string) => ({ Authorization: `Bearer ${token}`, "X-ChalkLee-Page": pageId,
+    ...(root ? { "X-ChalkLee-Workspace": encodeURIComponent(root) } : {}) });
+  const selectionKey = "chalklee-remote-workspace";
+  let selected: string | undefined;
+  let generation = 0;
   const listeners = new Map<string, Set<(value: any) => void>>();
   // Removed in settings: back to the pairing page, once.
   const forgotten = () => {
     if (!remote || !localStorage.getItem(REMOTE_DEVICE_KEY)) return;
     localStorage.removeItem(REMOTE_DEVICE_KEY);
+    localStorage.removeItem(selectionKey);
+    sessionStorage.removeItem(selectionKey);
     sessionStorage.setItem(REMOTE_REMOVED_KEY, "1");
     location.reload();
   };
-  const invoke = async (channel: string, ...args: unknown[]) => {
+  const request = async (root: string | undefined, channel: string, args: unknown[]) => {
     if (!token) throw new Error("请使用 ChalkLee MCP 返回的编辑器链接打开文档。");
     let response: Response;
-    try { response = await fetch("/api/invoke", { method: "POST", keepalive: channel === "agent-editor:unregister", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify({ channel, args: encodeBrowserWire(args) }) }); }
+    try { response = await fetch("/api/invoke", { method: "POST", keepalive: channel === "agent-editor:unregister", headers: { "Content-Type": "application/json", ...headers(root) }, body: JSON.stringify({ channel, args: encodeBrowserWire(args) }) }); }
     catch { throw new Error(CONNECTION_LOST); }
     const reply = await response.json().catch(() => ({ error: response.status === 401 ? CREDENTIAL_EXPIRED : CONNECTION_LOST }));
     if (response.status === 401 && !remote) setConnection("expired");
     if (response.status === 401 && reply.unpaired) forgotten();
+    if (reply.workspaceUnavailable && root === selected) setConnection("workspace-unavailable");
     if (!response.ok || reply.error) throw new Error(reply.error ?? "ChalkLee 连接失败。");
     return decodeBrowserWire(reply.value);
+  };
+  const listFolders = async (): Promise<RecentWorkspace[]> => {
+    if (!remote) return [];
+    // A desktop can also connect to an older host which only offers its current workspace.
+    return request(undefined, "workspace:remote-list", []).catch(error => {
+      if (error.message === "不支持的浏览器操作。") return [];
+      throw error;
+    });
+  };
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    if (remote) await ready;
+    const started = generation;
+    const result = await request(selected, channel, args);
+    if (started !== generation) throw new Error("工作区已切换。");
+    return result;
   };
   const download = async (request: BrowserDownloadRequest) => {
     const files = await invoke("chalklee:download", request) as BrowserDownloadFile[];
@@ -81,34 +105,66 @@ export function installBrowserApi(): BrowserAccess | undefined {
     connection = next;
     for (const listener of connectionListeners) listener(next);
   };
+  const ready = remote ? listFolders().then(folders => {
+    const saved = sessionStorage.getItem(selectionKey) ?? localStorage.getItem(selectionKey);
+    selected = folders.find(folder => folder.path === saved)?.path ?? folders[0]?.path;
+    if (selected) sessionStorage.setItem(selectionKey, selected);
+  }).catch(() => { /* Restore and the event stream handle connection errors. */ }) : undefined;
   let sequence = 0, instance = "", stopped = false, failures = 0;
+  let polling: AbortController | undefined;
   // Each request waits until something happens, so a reply being written shows as it is written.
-  const poll = async () => {
+  const poll = async (started = generation) => {
+    if (remote) await ready;
+    if (started !== generation || stopped) return;
+    polling = new AbortController();
     let nextDelay = 0;
     try {
-      const response = await fetch(`/api/events?since=${sequence}&wait=1${instance ? `&instance=${instance}` : ""}`, { headers });
+      const response = await fetch(`/api/events?since=${sequence}&wait=1${instance ? `&instance=${instance}` : ""}`, { headers: headers(selected), signal: polling.signal });
+      if (started !== generation) return;
       if (response.status === 401) { stopped = true; if (remote) forgotten(); else setConnection("expired"); return; }
+      if (response.status === 409 && remote) {
+        setConnection("workspace-unavailable");
+        setTimeout(() => void poll(started), 5000);
+        return;
+      }
       if (!response.ok) throw new Error(String(response.status));
       const reply = await response.json();
-      const restarted = Boolean(reply.reset);
+      if (started !== generation) return;
+      const restarted = Boolean(reply.reset) || connection === "workspace-unavailable";
       instance = reply.instance; sequence = reply.sequence; failures = 0;
       setConnection("connected");
       for (const event of reply.events) emit(event.channel, decodeBrowserWire(event.value));
       // ChalkLee started again while the page stayed open: read the workspace, the tasks and the conversations anew (the question bank's state comes with the reply).
       if (restarted) void resync();
     } catch {
+      if (started !== generation) return;
       failures++;
       if (failures >= 3) setConnection("reconnecting");
       nextDelay = Math.min(5000, 500 * 2 ** Math.min(failures - 1, 4));
     }
-    if (!stopped) setTimeout(() => void poll(), nextDelay);
+    if (!stopped) setTimeout(() => void poll(started), nextDelay);
   };
-  const resync = async () => {
-    emit("workspace:changed", { kind: "changed", path: "", at: Date.now() });
+  const resync = async (refresh = true) => {
+    if (refresh) emit("workspace:changed", { kind: "changed", path: "", at: Date.now() });
     await invoke("conversion:list").then(tasks => emit("conversion:changed", tasks), () => undefined);
     await invoke("assistant:list").then(conversations => emit("assistant:event", { type: "list", conversations } satisfies AssistantEvent), () => undefined);
   };
-  window.addEventListener("pagehide", () => { stopped = true; }, { once: true });
+  const openRemoteFolder = async (root: string) => {
+    if (!remote) throw new Error("请在 ChalkLee 桌面应用中切换工作区。");
+    await ready;
+    const snapshot = readWorkspaceListing(await request(root, "workspace:restore", []));
+    if (snapshot.root.path !== root) throw new Error("这个工作区已无法访问，请重新选择。");
+    localStorage.setItem(selectionKey, root);
+    sessionStorage.setItem(selectionKey, root);
+    selected = root;
+    generation++;
+    setConnection("connected");
+    polling?.abort();
+    void poll();
+    void resync(false);
+    return snapshot;
+  };
+  window.addEventListener("pagehide", () => { stopped = true; polling?.abort(); }, { once: true });
   const assistant: ChalkLeeAssistantApi = {
     status: () => invoke("assistant:status"), list: () => invoke("assistant:list"), open: id => invoke("assistant:open", id),
     send: request => invoke("assistant:send", request), abort: id => invoke("assistant:abort", id), retry: id => invoke("assistant:retry", id),
@@ -178,7 +234,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     deleteOcrConfig: serverSetting("ocr:delete"), revealOcrKey: desktopOnly, testOcrConnection: serverSetting("ocr:test"),
     testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), detectAiClis: serverSetting("ai:detect-clis"), getMcpSettings: desktopOnly, setMcpEnabled: desktopOnly,
     // Without a window the server always listens; its devices are listed and removed here.
-    getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
+    getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, setRemoteWorkspaceShared: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
     onRemoteAccessChanged: listener => server ? on("settings:remote-changed", listener) : () => {},
     getCloseToTray: desktopOnly, setCloseToTray: desktopOnly,
     // Word is exported by the desktop app only.
@@ -195,8 +251,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     listDocumentVersions: file => invoke("document-versions:list", file), copyDocumentVersion: (file, versionId) => invoke("document-versions:copy", file, versionId),
     restoreDocumentVersion: (file, versionId, expectedModifiedAt) => invoke("document-versions:restore", file, versionId, expectedModifiedAt),
     chooseWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")),
-    listRecentWorkspaces: async () => [], forgetRecentWorkspace: async () => [],
-    listRemoteConnections: async () => [], forgetRemoteConnection: async () => [], connectRemote: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中连接其他电脑。")), openWorkspaceFolder: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中切换工作区。")), restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
+    listRecentWorkspaces: listFolders, forgetRecentWorkspace: async () => [],
+    listRemoteConnections: async () => [], forgetRemoteConnection: async () => [], connectRemote: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中连接其他电脑。")), openWorkspaceFolder: openRemoteFolder, restoreWorkspace: () => invoke("workspace:restore"), refreshWorkspace: () => invoke("workspace:refresh"),
     setAnswerLinks: (paper, answers) => invoke("workspace:set-answer-links", paper, answers),
     revealWorkspaceEntry: file => invoke("workspace:reveal-entry", file), openInDefaultApp: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开。")), setOriginalConversionNeeded: (file, needed) => invoke("workspace:set-conversion-needed", file, needed), copyWorkspacePath: (file, relative) => invoke("workspace:copy-path", file, relative),
     listWorkspaceFavorites: () => invoke("workspace:favorites"), setWorkspaceFavorites: (paths, favorite) => invoke("workspace:set-favorites", paths, favorite),
@@ -257,7 +313,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     confirmQuestionAiSolutions: (file, questionId) => invoke("question-bank:confirm-ai-solutions", file, questionId),
     undoQuestionContent: undoId => invoke("question-bank:undo-content-edit", undoId),
     readRemovedQuestions: () => invoke("question-bank:removed"), setQuestionsRemoved: (questions, removed) => invoke("question-bank:set-removed", questions, removed),
-    readQuestionTagTree: () => invoke("question-tags:read"), writeQuestionTagTree: tree => invoke("question-tags:write", tree),
+    readQuestionTagTree: () => invoke("question-tags:read"), writeQuestionTagTree: (tree, root) => remote && selected && root ? request(root, "question-tags:write", [tree]) : invoke("question-tags:write", tree),
+    onQuestionTagTreeChange: listener => on("question-tags:changed", listener),
     onQuestionBankChange: listener => on("question-bank:changed", listener)
   } satisfies ChalkLeeDesktopApi;
   if (token) void poll();

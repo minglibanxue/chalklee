@@ -111,3 +111,37 @@ it("passes on only the requests of messages this page sent", async () => {
   expect(requests.mock.calls.map(call => call[0].requestId)).toEqual(["r2"]);
   browser.dispatchEvent(new Event("pagehide"));
 });
+
+it("binds remote edits and polling to the selected folder, switching only after a successful restore", async () => {
+  const storage = new Map([[REMOTE_DEVICE_KEY, "a".repeat(64)]]);
+  vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("location", { protocol: "http:", hash: "" });
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  vi.stubGlobal("document", { querySelector: () => ({ getAttribute: () => "remote" }) });
+  const folders = [{ path: "/学校/甲", name: "甲" }, { path: "/学校/乙", name: "乙" }];
+  const polls: string[] = [], writes: string[] = [];
+  let fail = true;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const root = decodeURIComponent((init.headers as Record<string, string>)["X-ChalkLee-Workspace"]);
+    if (url.startsWith("/api/events")) { polls.push(root); return new Promise(() => {}); }
+    const { channel } = JSON.parse(String(init.body));
+    if (channel === "workspace:restore" && root === folders[1].path && fail) return { ok: false, json: async () => ({ error: "工作区无法打开" }) };
+    if (channel === "question-basket:write") writes.push(root);
+    const value = channel === "workspace:remote-list" ? folders : channel === "workspace:restore" ? { root: { path: root } } : [];
+    return { ok: true, json: async () => ({ value }) };
+  });
+  const start = () => { vi.stubGlobal("window", new EventTarget()); installBrowserApi(); };
+  start();
+  await expect(window.chalkLee.openWorkspaceFolder(folders[1].path)).rejects.toThrow("工作区无法打开");
+  await window.chalkLee.writeQuestionBasket([]);
+  fail = false;
+  await window.chalkLee.openWorkspaceFolder(folders[1].path);
+  await window.chalkLee.writeQuestionBasket([]);
+  expect(polls).toEqual(folders.map(item => item.path));
+  expect(writes).toEqual(polls);
+  window.dispatchEvent(new Event("pagehide"));
+  start();
+  expect(await window.chalkLee.restoreWorkspace()).toMatchObject({ root: { path: folders[1].path } });
+  window.dispatchEvent(new Event("pagehide"));
+});

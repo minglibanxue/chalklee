@@ -695,6 +695,15 @@ describe("conversions driven by external agents", () => {
     await restored.trackExternal({ kind: "activity", sessionId: "s1" });
     expect(restored.list()[0].status).toBe("running");
   });
+  it("restricts batch actions to the selected workspace even when two clients use the same batch id", async () => {
+    const { queue, wait } = await setup();
+    await queue.enqueue(source("a", "/first"), false, false, "batch");
+    await queue.enqueue(source("b", "/second"), false, false, "batch");
+    await wait("a", "running"); await wait("b", "running");
+    await queue.batch("batch", "stop", "/second");
+    await wait("b", "stopped");
+    await wait("a", "running");
+  });
   it("stops a whole batch keeping its progress, continues it in order and joins later starts while it runs", async () => {
     const { queue, jobs, wait, convert } = await setup();
     for (const name of ["a", "b", "c"]) await queue.enqueue(source(name), false, false, "batch-1");

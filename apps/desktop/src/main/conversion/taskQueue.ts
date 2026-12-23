@@ -390,9 +390,9 @@ export class ConversionTaskQueue {
    * The batch card's buttons. Stopping keeps what each conversion has done, so continuing picks up from there; continuing
    * and proofreading queue behind conversions the teacher started by hand. External agents' sessions are left to them.
    */
-  async batch(batchId: string, action: ConversionBatchAction) {
+  async batch(batchId: string, action: ConversionBatchAction, root?: string) {
     await this.ready;
-    const members = () => this.tasks.filter(task => task.batchId === batchId && !task.agent);
+    const members = () => this.tasks.filter(task => task.batchId === batchId && !task.agent && (!root || task.workspaceRoot === root));
     if (action === "stop") {
       const now = Date.now();
       // Waiting ones stop first, so a running one that ends does not start the next.

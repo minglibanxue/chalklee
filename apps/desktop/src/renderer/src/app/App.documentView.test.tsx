@@ -752,6 +752,31 @@ describe("independent browser document view", () => {
     expect(tabNames()).toEqual(["另一个", "圆", "目标 文档"]);
   });
 
+  it("offers only shared folders in the remote menu and preserves the open edits on a failed save", async () => {
+    vi.stubGlobal("location", { host: "school:5275", search: "" });
+    Object.assign(window.chalkLee, { browser: { remote: true, onDownload: () => () => {}, connection: () => "connected", onConnectionChange: () => () => {} } });
+    await mount(false);
+    const trigger = document.querySelector('.document-sidebar-toolbar [aria-label="切换远程工作区"]')!;
+    expect(trigger.textContent).toContain("远程");
+    click(document.querySelector('[data-editor-path] button')!);
+    const before = tabNames();
+    click(trigger);
+    expect(Array.from(document.querySelectorAll(".app-select-option"), option => option.textContent)).toEqual(["workspace", "其他资料"]);
+    expect(document.querySelector(".app-select-remove")).toBeNull();
+    const remove = registerWorkspaceEditor(other.path, async () => { throw new Error("无法保存远程修改"); });
+    try {
+      await act(async () => { document.querySelectorAll(".app-select-option")[1].dispatchEvent(new window.Event("click", { bubbles: true })); });
+      expect(openWorkspaceFolder).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("无法保存远程修改");
+      expect(tabNames()).toEqual(before);
+      expect(document.querySelector(".unified-document-tab.active")?.textContent).toContain("未保存");
+    } finally { remove(); }
+    openWorkspaceFolder.mockResolvedValueOnce({ ...snapshot, root: { ...snapshot.root, path: "/other", name: "其他资料", children: [] } });
+    await pickWorkspace("其他资料");
+    expect(openWorkspaceFolder).toHaveBeenCalledExactlyOnceWith("/other");
+    expect(trigger.textContent).toContain("其他资料");
+  });
+
   it("takes a folder off the recent list without opening it, and keeps the menu open", async () => {
     await mount(false);
     click(document.querySelector(".document-sidebar-toolbar .sidebar-pane-workspace-select .app-select-trigger")!);

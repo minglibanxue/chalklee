@@ -150,6 +150,24 @@ async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "genera
 }
 
 describe("settings window", () => {
+  it("lets the host share and revoke a recent workspace without opening it", async () => {
+    const view = { enabled: true, running: true, addresses: [], devices: [], sharedWorkspaces: [] as string[] };
+    const share = vi.fn(async (path: string, enabled: boolean) => ({ ...view, sharedWorkspaces: enabled ? [path] : [] }));
+    const host = { ...api(), getRemoteAccess: async () => view, onRemoteAccessChanged: () => () => {},
+      listRecentWorkspaces: async () => [{ name: "讲义", path: "/data/讲义" }], setRemoteWorkspaceShared: share };
+    await mount(host);
+    await click(button("远程访问"));
+    await flush();
+    const toggle = container.querySelector('[aria-label="始终允许访问 讲义"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await click(toggle);
+    expect(share).toHaveBeenCalledWith("/data/讲义", true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await click(toggle);
+    expect(share).toHaveBeenLastCalledWith("/data/讲义", false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("opens external app guides as subpages and copies the matching local connection configuration", async () => {
     const { chalkLee } = await mount();
     const writeText = vi.fn(async (_text: string) => {});

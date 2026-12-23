@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, Copy, LoaderCircle } from "lucide-react";
 import { encode } from "uqr";
+import type { RecentWorkspace } from "../../../shared/contracts";
 import type { RemoteAccessView } from "../../../shared/settings/app";
 import { AppSelect } from "../ui/AppSelect";
 import { SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage, useCopy } from "./settingsControls";
@@ -37,6 +38,12 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [folders, setFolders] = useState<RecentWorkspace[]>([]);
+  const [folderError, setFolderError] = useState("");
+  useEffect(() => {
+    if (window.chalkLee.browser || !view?.enabled) return;
+    window.chalkLee.listRecentWorkspaces().then(setFolders).catch(cause => setFolderError(settingsErrorMessage(cause)));
+  }, [view?.enabled]);
   const [deviceError, setDeviceError] = useState("");
   const [chosen, setChosen] = useState("");
   const [copied, copy] = useCopy();
@@ -62,6 +69,11 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
   const toggle = (enabled: boolean) => {
     setBusy(true); setError("");
     window.chalkLee.setRemoteAccessEnabled(enabled).then(onView).catch(cause => setError(settingsErrorMessage(cause))).finally(() => setBusy(false));
+  };
+  const share = (path: string, shared: boolean) => {
+    setBusy(true); setFolderError("");
+    window.chalkLee.setRemoteWorkspaceShared(path, shared).then(onView)
+      .catch(cause => setFolderError(settingsErrorMessage(cause))).finally(() => setBusy(false));
   };
   const remove = (id: string) => {
     setDeviceError("");
@@ -111,6 +123,14 @@ export function RemoteAccessSettings({ view, loadError, onView }: {
           </li>
         </ol>
       </div> : <p className="settings-remote-empty">这台电脑没有连接网络，请连接 Wi-Fi 或网线后再试。</p>}
+    </SettingsGroup> : null}
+    {!server && view.enabled && (folders.length > 0 || folderError) ? <SettingsGroup id="remote-workspaces" title="始终允许访问的工作区"
+      footnote="已配对的设备可以访问当前工作区。打开开关后，即使这台电脑切换了工作区，其他设备仍能访问对应的文件夹。">
+      {folderError ? <p className="settings-row-error settings-remote-device-error" role="alert">{folderError}</p> : null}
+      {folders.map(folder => <SettingsRow key={folder.path} label={folder.name} description={folder.path}>
+        <SettingsSwitch checked={Boolean(view.sharedWorkspaces?.includes(folder.path))} label={`始终允许访问 ${folder.name}`}
+          disabled={busy} onChange={shared => share(folder.path, shared)} />
+      </SettingsRow>)}
     </SettingsGroup> : null}
     {view.devices.length || view.enabled ? <SettingsGroup id="remote-devices" title="已配对的设备">
       {deviceError ? <p className="settings-row-error settings-remote-device-error" role="alert">{deviceError}</p> : null}

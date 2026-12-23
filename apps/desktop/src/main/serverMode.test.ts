@@ -12,6 +12,12 @@ describe("parseServerOptions", () => {
     expect(parseServerOptions(["chalklee", "--headless"], "/srv")).toEqual({});
   });
 
+  it("offers only the named folders, in order, with the first one as the default", () => {
+    expect(parseServerOptions(["--headless", "--workspace", "甲", "--workspace=乙", "--workspace=甲"], "/srv"))
+      .toEqual({ workspace: "/srv/甲", additionalWorkspaces: ["/srv/乙"] });
+    expect(() => parseServerOptions(["--headless", "--workspace="])).toThrow("缺少内容");
+  });
+
   it("refuses a port that is not one and a flag missing its value", () => {
     expect(() => parseServerOptions(["chalklee", "--headless", "--port", "80a"])).toThrow("端口 80a 无效");
     expect(() => parseServerOptions(["chalklee", "--headless", "--port", "70000"])).toThrow("无效");

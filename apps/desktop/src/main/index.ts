@@ -70,6 +70,8 @@ import { createUnsavedCloseGuard } from "./unsavedClose";
 import { createTrayCloseGuard } from "./trayClose";
 import { createAppTray, trayAvailable, type AppTray } from "./tray";
 import { ExternalImportService } from "./conversion/externalSession";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { RemoteWorkspaces, WorkspaceUnavailable } from "./agent/remoteWorkspaces";
 import { LocalAgentServer } from "./agent/localServer";
 import { setCliRunHost } from "./agent/cli/runHost";
 import { keepDoubaoQuestions } from "./agent/cli/doubaoQuestions";
@@ -184,7 +186,9 @@ function logMcpDesktopInvocation(args: readonly string[]): void {
 let mainWindow: BrowserWindow | null = null;
 const webSearch = new WebSearchService(() => searchCredentials(() => getAiCredentials("assistant")));
 let workspaceRoot: string | null = null;
-const htmlPages = createHtmlPageServer(() => workspaceRoot);
+const remoteWorkspaces = new RemoteWorkspaces(() => workspaceRoot, () => serverMode
+  ? serverOptions?.additionalWorkspaces ?? []
+  : (recentWorkspaces ?? []).filter(root => remoteDevices?.shared.includes(root)));
 const pluginServer: PluginServer = createPluginServer(id => pluginStore.root(id));
 const pluginStore = new PluginStore(path.join(app.getPath("userData"), "plugins"), {
   origin: id => pluginServer.origin(id),
@@ -198,7 +202,8 @@ let pluginHandlers: ReturnType<typeof registerPluginHandlers> | null = null;
 const APP_SHORTCUT_KEYS = new Set(["k", ",", "n"]);
 /** A teacher reads a plugin's permissions at their own pace. */
 const PLUGIN_REVIEW_TIMEOUT_MS = 10 * 60_000;
-const renderHtmlPage = async (file: string, screens?: number[], steps?: HtmlPageStep[]) => {
+const renderHtmlPage = async (file: string, screens?: number[], steps?: HtmlPageStep[], services = currentWorkspace()) => {
+  const { htmlPages } = services;
   const watch = htmlPages.watchMisses();
   try {
     const shots = await captureHtmlPage(await htmlPages.pageUrl(file), screens, AbortSignal.any([assistantPreviews.signal, AbortSignal.timeout(60_000)]), steps);
@@ -206,13 +211,8 @@ const renderHtmlPage = async (file: string, screens?: number[], steps?: HtmlPage
   } finally { watch.stop(); }
 };
 protocol.registerSchemesAsPrivileged([HTML_PAGE_SCHEME_PRIVILEGES, PLUGIN_SCHEME_PRIVILEGES]);
-let watcher: ReturnType<typeof startWorkspaceWatcher> | null = null;
 let pdfExportInProgress = false;
-const applicationWrites = new ApplicationWriteTracker();
 let activeImport: { sourcePath: string; controller: AbortController } | null = null;
-/** Trying markers on a PDF: its pages as read, kept while the teacher tries; and the latest request, the only one organized. */
-let rulePreview: { key: string; controller: AbortController; reading: Promise<PreparedImport> } | undefined;
-let rulePreviewTurn = 0;
 let conversionQueue: ConversionTaskQueue;
 let conversionWorker: ConversionWorkerHost;
 let conversionWorkWindow: ConversionWorkWindow;
@@ -295,25 +295,22 @@ app.on("second-instance", (_event, commandLine, workingDirectory) => {
 });
 if (!serverMode && (process.platform !== "darwin" || process.defaultApp)) systemDocuments.enqueue(systemDocumentPaths(process.argv, process.cwd(), process.defaultApp));
 const agentEditors = new AgentEditorBridge();
-const questionBank = new QuestionBankService(() => createQuestionBankWorker({ workerData: { paperWorker } }), change => {
-  if (quitting) return;
-  mainWindow?.webContents.send("question-bank:changed", change);
-  localAgentServer?.publish("question-bank:changed", change);
-});
 // Conversions tag questions; in the open workspace the tag groups they add go through its index and show at once.
 setConversionTagStore({
   read: async root => {
     const preferences = await readWorkspaceTaggingPreferences(root).then(withLegacyTagPreference);
-    if (root !== workspaceRoot) return { tree: await readWorkspaceTagTree(root), used: [], preferences };
+    const questionBank = workspaces.get(root)?.questionBank;
+    if (!questionBank) return { tree: await readWorkspaceTagTree(root), used: [], preferences };
     return { tree: await questionBank.readTagTree(), used: (await questionBank.search({ query: "", limit: 1 })).facets.tagTree?.used ?? [], preferences };
   },
   update: async (root, change) => {
-    if (root !== workspaceRoot) return writeWorkspaceTagTree(root, change(await readWorkspaceTagTree(root)));
+    const questionBank = workspaces.get(root)?.questionBank;
+    if (!questionBank) return writeWorkspaceTagTree(root, change(await readWorkspaceTagTree(root)));
     const saved = await questionBank.writeTagTree(change(await questionBank.readTagTree()));
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("question-tags:changed", saved);
+    sendToWorkspace(root, "question-tags:changed", saved);
   }
 });
-const workspaceFileOperations = new WorkspaceFileOperations({
+const createFileOperations = () => new WorkspaceFileOperations({
   trash: systemTrash(entryPath => shell.trashItem(entryPath)),
   beforeChange: (root, entryPath) => {
     if ((activeImport && workspacePathContains(entryPath, activeImport.sourcePath)) || conversionQueue?.list().some(task =>
@@ -330,20 +327,21 @@ const assistantUi = new AssistantUiBridge(request => {
   return true;
 }, () => Boolean(mainWindow && !mainWindow.isDestroyed()));
 /** Interface requests of conversations whose message came from a browser page: that page answers them. */
-const pageAssistantUi = new Map<string, AssistantUiBridge>();
+const pageAssistantUi = new Map<string, { page: string; bridge: AssistantUiBridge }>();
 /** Where ChalkLee AI's steps show and ask: the desktop window, or the browser page (by id) the message came from. */
-function assistantUiFor(client?: string) {
+function assistantUiFor(client?: string, root = currentWorkspace().root) {
   if (!client) return assistantUi;
-  let bridge = pageAssistantUi.get(client);
+  const key = JSON.stringify([client, root]);
+  let bridge = pageAssistantUi.get(key)?.bridge;
   if (!bridge) {
-    for (const [page, other] of pageAssistantUi) if (other.idle && !localAgentServer?.pageOpen(page)) pageAssistantUi.delete(page);
+    for (const [id, other] of pageAssistantUi) if (other.bridge.idle && !localAgentServer?.pageOpen(other.page)) pageAssistantUi.delete(id);
     bridge = new AssistantUiBridge(request => {
       if (!localAgentServer?.pageOpen(client)) return false;
-      localAgentServer.publish("assistant:ui-request", { page: client, request });
+      localAgentServer.publish("assistant:ui-request", { page: client, request }, client, root ?? undefined);
       return true;
     }, () => true, { gone: "发出这条消息的浏览器页面已关闭。", silent: "浏览器页面没有响应，请确认页面仍然打开后重试。" });
     bridge.ready();
-    pageAssistantUi.set(client, bridge);
+    pageAssistantUi.set(key, { page: client, bridge });
   }
   return bridge;
 }
@@ -352,26 +350,39 @@ const layoutLibrary = new LayoutLibrary(path.join(app.getPath("userData"), "layo
 /** 我的样式: box styles teachers saved, shared by every workspace. */
 const boxStyleLibrary = new BoxStyleLibrary(path.join(app.getPath("userData"), "box-styles.json"));
 const assistantPreviews = new AbortController();
+function sendToWorkspace(root: string, channel: string, value: unknown, desktop = true) {
+  if (desktop && root === workspaceRoot && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value);
+  localAgentServer?.publish(channel, value, undefined, root);
+}
 const publishWorkspaceChange = (filePath: string, kind: WorkspaceChangeKind = "added") => {
-  const change: WorkspaceChange = { kind, path: filePath, at: Date.now() };
-  mainWindow?.webContents.send("workspace:changed", change);
-  localAgentServer?.publish("workspace:changed", change);
+  for (const root of workspaces.keys()) {
+    if (workspacePathContains(root, filePath)) sendToWorkspace(root, "workspace:changed", { kind, path: filePath, at: Date.now() } satisfies WorkspaceChange);
+  }
 };
 // A continued or repeated conversion updates the paper in place, through the same editors as a proofread.
 configureConversionWriteBack({ editors: agentEditors, changed: publishWorkspaceChange });
+/** Command-line tools call back in a new request, outside the original browser request. */
+function toolWorkspace(root: string, client?: string) {
+  const services = workspaces.get(root);
+  if (!services || !(client ? remoteWorkspaces.includes(root) : root === workspaceRoot)) {
+    throw new Error("工作区已切换，请回到原工作区或新建对话。");
+  }
+  return services;
+}
+
 /**
  * Window actions for tools working in `root`, as by hand: the built-in assistant, external agents over MCP, plugins,
  * and undoing an organisation from its card.
  */
 const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory"> => {
-  const sameWorkspace = () => { if (workspaceRoot !== root) throw new Error("工作区已切换，请回到原工作区或新建对话。"); };
+  const bank = () => toolWorkspace(root, client).questionBank;
   return {
     webSearch: (request, signal) => webSearch.run(request, signal),
-    searchQuestions: request => questionBank.search(request),
-    searchKnowledge: request => questionBank.searchKnowledge(request),
-    questionCopies: (filePath, questionId) => questionBank.copies(filePath, questionId),
-    orphanQuestions: async paths => { sameWorkspace(); const { ready, total, questions } = await questionBank.orphans(paths); return { ready, total, count: questions.length }; },
-    ui: action => assistantUiFor(client).request(action),
+    searchQuestions: request => bank().search(request),
+    searchKnowledge: request => bank().searchKnowledge(request),
+    questionCopies: (filePath, questionId) => bank().copies(filePath, questionId),
+    orphanQuestions: async paths => { const { ready, total, questions } = await bank().orphans(paths); return { ready, total, count: questions.length }; },
+    ui: action => { toolWorkspace(root, client); return assistantUiFor(client, root).request(action); },
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
       const [source, ...apart] = await snapshotConversionSources(root, { sourcePath, ...(options?.into ? { into: options.into } : {}), ...(options?.part ? { part: options.part } : {}),
@@ -382,14 +393,13 @@ const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory
       return task;
     },
     tags: {
-      tree: async () => { sameWorkspace(); return questionBank.readTagTree(); },
+      tree: () => bank().readTagTree(),
       writeTree: async tree => {
-        sameWorkspace();
-        const saved = await questionBank.writeTagTree(tree);
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("question-tags:changed", saved);
+        const saved = await bank().writeTagTree(tree);
+        sendToWorkspace(root, "question-tags:changed", saved);
         return saved;
       },
-      documentsWith: tags => questionBank.documentsWithTags(tags)
+      documentsWith: tags => bank().documentsWithTags(tags)
     },
     plugins: {
       installPage: (file, request) => installPluginPage(root, file, request),
@@ -399,8 +409,9 @@ const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory
       remove: async id => { if (!pluginHandlers) throw new Error("插件中心尚未就绪。"); await pluginHandlers.remove(id); },
       share: async id => { if (!pluginHandlers) throw new Error("插件中心尚未就绪。"); return pluginHandlers.share(id); }
     },
-    conversions: () => conversionQueue.list(),
+    conversions: () => conversionQueue.list().filter(task => task.workspaceRoot === root),
     conversionAction: async (id, action) => {
+      requireConversion(root, id);
       if (action === "resume" || action === "proofread") await getAiCredentials("conversion");
       return action === "stop" ? conversionQueue.stop(id) : action === "resume" ? conversionQueue.resume(id) : action === "proofread" ? conversionQueue.proofread(id) : conversionQueue.skipProofread(id);
     }
@@ -410,7 +421,7 @@ const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory
 const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string) => ({
   documents: new AgentWorkspaceService({
     workspace: async () => {
-      if (workspaceRoot !== root) throw new Error("工作区已切换，请回到原工作区或新建对话。");
+      toolWorkspace(root, client);
       return root;
     },
     editorUrl: file => localAgentServer?.editorUrl(file) ?? "",
@@ -420,9 +431,9 @@ const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string)
     renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, assistantPreviews.signal),
     renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
     renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, assistantPreviews.signal, signal),
-    renderPage: renderHtmlPage,
+    renderPage: (file, screens, steps) => renderHtmlPage(file, screens, steps, toolWorkspace(root, client)),
     history: file => readImportHistory(root, file),
-    notes: () => questionBank.documentNotes(),
+    notes: () => toolWorkspace(root, client).questionBank.documentNotes(),
     layouts: layoutLibrary,
     agentName: () => agent,
     // A context serves one run: everything the run changes in an open paper undoes in one step.
@@ -488,16 +499,15 @@ setCliRunHost(createMcp => {
   return localAgentServer.registerRun(createMcp);
 });
 const assistantMemory = new AssistantMemory(path.join(app.getPath("userData"), "assistant-memory.json"));
-const assistant = new AssistantService({
-  root: () => workspaceRoot,
+const createAssistant = (root: string | null): AssistantService => new AssistantService({
+  root: () => root && remoteWorkspaces.includes(root) ? root : null,
   credentials: getAiCredentials,
   fillCredentials: () => getAiCredentials("conversion").catch(() => null),
   memory: assistantMemory,
   stateDirectory: path.join(app.getPath("userData"), "assistant-pi"),
   // Browser pages follow the same conversations: whoever sends, every page sees the reply.
   emit: event => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("assistant:event", event);
-    localAgentServer?.publish("assistant:event", event);
+    if (root) sendToWorkspace(root, "assistant:event", event);
   },
   toolContext: (root, client) => windowToolContext(root, "ChalkLee AI", client),
   openCliRun: createMcp => {
@@ -505,6 +515,46 @@ const assistant = new AssistantService({
     return localAgentServer.registerRun(createMcp);
   }
 });
+
+// A desktop and any number of paired pages can use the same index and watcher. A remote
+// request keeps its own services across awaits, even if the desktop opens a different folder.
+function createWorkspaceServices(root: string | null) {
+  return {
+    root, lastVisit: Date.now(), pending: 0,
+    assistant: createAssistant(root),
+    htmlPages: createHtmlPageServer(() => root && remoteWorkspaces.includes(root) ? root : null),
+    questionBank: new QuestionBankService(() => createQuestionBankWorker({ workerData: { paperWorker } }), change => {
+      if (root && !quitting) sendToWorkspace(root, "question-bank:changed", change);
+    }),
+    watcher: undefined as ReturnType<typeof startWorkspaceWatcher> | undefined,
+    writes: new ApplicationWriteTracker(),
+    files: createFileOperations(),
+    rulePreview: undefined as { key: string; controller: AbortController; reading: Promise<PreparedImport> } | undefined,
+    rulePreviewTurn: 0,
+    libraryUndo: new Map<string, QuestionAttributeChange[]>(),
+    knowledgeUndo: new Map<string, KnowledgeMarkChange[]>(),
+    libraryContentUndo: new Map<string, QuestionContentChange[]>(),
+    knowledgeContentUndo: new Map<string, KnowledgeContentChange[]>()
+  };
+}
+type WorkspaceServices = ReturnType<typeof createWorkspaceServices>;
+const workspaces = new Map<string, WorkspaceServices>();
+const remoteRequest = new AsyncLocalStorage<WorkspaceServices>();
+const emptyWorkspace = createWorkspaceServices(null);
+function currentWorkspace() {
+  return remoteRequest.getStore() ?? (workspaceRoot ? workspaces.get(workspaceRoot) : undefined) ?? emptyWorkspace;
+}
+function requireRoot() {
+  const root = currentWorkspace().root;
+  if (!root) throw new Error("尚未打开工作区。");
+  return root;
+}
+function requireConversion(root: string, id: unknown) {
+  if (!conversionQueue.list().some(task => task.id === id && task.workspaceRoot === root)) throw new Error("当前工作区没有这项转换任务。");
+}
+function pageWorkspace(url: string) {
+  return [...workspaces.values()].find(service => service.htmlPages.isPageUrl(url)) ?? emptyWorkspace;
+}
 
 function createWindow(): void {
   desktopDocumentLinks.notReady();
@@ -588,7 +638,7 @@ function createWindow(): void {
   mainWindow.webContents.on("before-input-event", (event, input) => {
     const contents = mainWindow?.webContents;
     if (!contents || input.type !== "keyDown" || !(input.meta || input.control) || !APP_SHORTCUT_KEYS.has(input.key.toLowerCase())) return;
-    if (!contents.focusedFrame || !(htmlPages.isPageUrl(contents.focusedFrame.url) || pluginServer.isPluginUrl(contents.focusedFrame.url))) return;
+    if (!contents.focusedFrame || !(currentWorkspace().htmlPages.isPageUrl(contents.focusedFrame.url) || pluginServer.isPluginUrl(contents.focusedFrame.url))) return;
     event.preventDefault();
     const init = { key: input.key, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, bubbles: true, cancelable: true };
     void contents.executeJavaScript(`window.dispatchEvent(new KeyboardEvent("keydown", ${JSON.stringify(init)}))`).catch(() => undefined);
@@ -601,7 +651,7 @@ function createWindow(): void {
       if (!pluginServer.sameOrigin(frame.url, event.url)) event.preventDefault();
       return;
     }
-    if (!frame || !top || frame === top || frame.parent !== top || !htmlPages.isPageUrl(frame.url) || htmlPages.isPageUrl(event.url)) return;
+    if (!frame || !top || frame === top || frame.parent !== top || !currentWorkspace().htmlPages.isPageUrl(frame.url) || currentWorkspace().htmlPages.isPageUrl(event.url)) return;
     event.preventDefault();
     if (publicWebUrl(event.url)) void shell.openExternal(event.url);
   });
@@ -639,13 +689,12 @@ async function openWorkspace(directoryPath: string): Promise<WorkspaceSnapshot> 
   const snapshot = await scanWorkspace(directoryPath, true);
   await hideExistingWorkspaceStorage(snapshot.root.path);
   if (workspaceRoot && workspaceRoot !== snapshot.root.path) activeImport?.controller.abort();
-  if (workspaceRoot !== snapshot.root.path) await workspaceFileOperations.clearClipboard();
+  if (workspaceRoot !== snapshot.root.path) await currentWorkspace().files.clearClipboard();
+  activateWorkspace(snapshot);
   workspaceRoot = snapshot.root.path;
   recentWorkspaces = rememberRecentWorkspace(await recentWorkspaceList(), workspaceRoot);
   if (!process.env.CHALKLEE_DEV_WORKSPACE) await persistWorkspaceState(workspaceRoot, recentWorkspaces);
-  await startWatcher(workspaceRoot);
-  void questionBank.open(snapshot.root.path, snapshot.root, workspaceArchiveValidationDirectory())
-    .catch(error => { if (!quitting) console.error("[question-bank] 索引失败", error); });
+  if (!serverMode) await pruneSharedWorkspaces().catch(error => console.error("[remote] 无法更新共享工作区", error));
   void removeUnusedConversionStorage(snapshot.root.path).catch(error => console.warn("[conversion-cache] 无法清理长期未用的转换缓存", error));
   void (async () => {
     // A copy an earlier version kept stays while an unfinished conversion, in any workspace, may still read it.
@@ -656,26 +705,42 @@ async function openWorkspace(directoryPath: string): Promise<WorkspaceSnapshot> 
   return snapshot;
 }
 
-async function startWatcher(rootPath: string): Promise<void> {
-  const previous = watcher;
-  await previous?.close();
-  if (watcher !== previous || workspaceRoot !== rootPath || quitting) return;
-  applicationWrites.clear();
-  watcher = startWorkspaceWatcher(rootPath, () => createWorkspaceWatcherWorker({ workerData: rootPath }), message => {
+function activateWorkspace(snapshot: WorkspaceSnapshot) {
+  const rootPath = snapshot.root.path;
+  const existing = workspaces.get(rootPath);
+  if (existing) return existing;
+  const services = createWorkspaceServices(rootPath);
+  workspaces.set(rootPath, services);
+  const { questionBank, writes } = services;
+  void questionBank.open(rootPath, snapshot.root, workspaceArchiveValidationDirectory())
+    .catch(error => { if (!quitting) console.error("[question-bank] 索引失败", error); });
+  services.watcher = startWorkspaceWatcher(rootPath, () => createWorkspaceWatcherWorker({ workerData: rootPath }), message => {
     if ("error" in message) { console.warn("[workspace:watcher]", message.error); return; }
-    if (workspaceRoot !== rootPath || quitting) return;
+    if (workspaces.get(rootPath) !== services || quitting) return;
     const { kind, path: changedPath, stats } = message;
     // The index also follows the application's own saves, which the UI relay below skips.
     if (kind === "added" || kind === "changed") void questionBank.update(changedPath).catch(error => console.error("[question-bank] 更新失败", error));
     else if (kind === "removed" || kind === "directory-removed") void questionBank.remove(changedPath).catch(error => console.error("[question-bank] 更新失败", error));
     if ((kind === "added" || kind === "changed")
       && stats
-      && applicationWrites.matches(changedPath, { modifiedAt: stats.mtimeMs, size: stats.size })) return;
+      && writes.matches(changedPath, { modifiedAt: stats.mtimeMs, size: stats.size })) return;
     const change: WorkspaceChange = { kind, path: changedPath, at: Date.now() };
-    mainWindow?.webContents.send("workspace:changed", change);
-    localAgentServer?.publish("workspace:changed", change);
+    sendToWorkspace(rootPath, "workspace:changed", change);
   });
+  return services;
 }
+
+// Long polling touches each connected workspace at least every 25 seconds. Release idle workers
+// once clients have gone, after outstanding requests, conversions and AI responses finish.
+setInterval(() => {
+  for (const [root, services] of workspaces) {
+    if (quitting || root === workspaceRoot || services.pending || Date.now() - services.lastVisit < 90_000 || services.assistant.busy) continue;
+    if (conversionQueue?.list().some(task => task.workspaceRoot === root && conversionIsActive(task))) continue;
+    workspaces.delete(root);
+    services.rulePreview?.controller.abort();
+    void Promise.allSettled([services.watcher?.close(), services.assistant.shutdown(), services.questionBank.dispose()]);
+  }
+}, 30_000).unref();
 
 /** Browser editor requests that open a dialog over the desktop window. */
 const WINDOW_DIALOG_CHANNELS = new Set(["chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-md", "chalklee:choose-image"]);
@@ -724,6 +789,7 @@ function registerRemoteImageIpc(): void {
 const ASSISTANT_CHANNELS = ["assistant:status", "assistant:list", "assistant:open", "assistant:send", "assistant:abort", "assistant:retry", "assistant:undo-run", "assistant:redo-run", "assistant:approve", "assistant:delete", "assistant:ui-reply"];
 /** ChalkLee AI's requests, alike from the desktop window (no client) and from a browser page (its id). */
 async function assistantRequest(channel: string, args: unknown[], client?: string): Promise<unknown> {
+  const { assistant } = currentWorkspace();
   const id = String(args[0]);
   switch (channel) {
     case "assistant:status": {
@@ -766,12 +832,12 @@ function registerAssistantIpc(): void {
     if (!root) throw new Error("请先打开工作区。");
     const [record] = await organizeRecords(root, [String(id)]);
     if (!record) throw new Error("找不到这次整理的记录。");
-    if (record.conversationId && assistant.isRunning(record.conversationId)) throw new Error("ChalkLee AI 正在处理，请等它完成后再撤销。");
+    if (record.conversationId && currentWorkspace().assistant.isRunning(record.conversationId)) throw new Error("ChalkLee AI 正在处理，请等它完成后再撤销。");
     const { documents, app: windowApp } = windowToolContext(root);
     const result = await undoOrganize({ surface: "assistant", root, documents, app: { ...windowApp, memory: assistantMemory } }, record.id);
     if (record.conversationId) {
       const parts = [`用户在界面上撤销了目录整理 ${record.id}：已移回 ${result.restored} 项`, result.skipped?.length ? `未移回：${result.skipped.join("；")}` : "", result.keptFolders?.length ? `保留了仍有内容的新建文件夹：${result.keptFolders.join("、")}` : ""];
-      await assistant.note(record.conversationId, `${parts.filter(Boolean).join("。")}。不要再撤销或重做这次整理，除非用户要求。`);
+      await currentWorkspace().assistant.note(record.conversationId, `${parts.filter(Boolean).join("。")}。不要再撤销或重做这次整理，除非用户要求。`);
     }
     return (await organizeRecords(root, [record.id]))[0];
   });
@@ -832,6 +898,7 @@ function remoteAccessView(): RemoteAccessView {
   const running = Boolean(localAgentServer?.remoteListening);
   return {
     enabled: serverMode || (remoteDevices?.enabled ?? false),
+    ...(!serverMode ? { sharedWorkspaces: remoteDevices?.shared ?? [] } : {}),
     running,
     ...(remoteAccessError ? { error: remoteAccessError } : {}),
     addresses: running ? remoteAddresses(remoteAccessPort()) : [],
@@ -900,7 +967,7 @@ function uploadedFileName(value: unknown) {
  * device opens the link, so it holds the files as they are then.
  */
 async function offerWorkspaceDownload(paths: unknown, page?: string): Promise<{ url: string; name: string }> {
-  const root = workspaceRoot;
+  const root = currentWorkspace().root;
   const server = localAgentServer;
   if (!root || !server) throw new Error("尚未打开工作区。");
   if (!Array.isArray(paths) || !paths.length || paths.length > 1000 || !paths.every(item => typeof item === "string")) throw new Error("请选择要下载的文件。");
@@ -914,6 +981,7 @@ async function offerWorkspaceDownload(paths: unknown, page?: string): Promise<{ 
     const name = path.basename(file);
     // Sent at the size it had when asked for: a file that grows meanwhile is cut there, one that shrinks fails.
     return { name, url: server.offerDownload({ name, open: async () => {
+      if (!await remoteWorkspaces.available(root)) throw new Error("工作区已无法访问。");
       const size = (await stat(file)).size;
       return { size, stream: size ? createReadStream(file, { end: size - 1 }) : Readable.from([]) };
     } }, page) };
@@ -923,20 +991,20 @@ async function offerWorkspaceDownload(paths: unknown, page?: string): Promise<{ 
   const first = path.basename(entries[0].path);
   const name = entries.length === 1 ? `${first}.zip` : `${first} 等 ${entries.length} 项.zip`;
   return { name, url: server.offerDownload({ name, open: async () => {
-    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新下载。");
+    if (!await remoteWorkspaces.available(root)) throw new Error("工作区已切换，请重新下载。");
     const packed = await zipEntries(entries.map(entry => entry.path));
     return { size: zipSize(packed), stream: zipStream(packed) };
   } }, page) };
 }
 
 async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDownloadFile[]> {
-  const root = workspaceRoot;
+  const root = currentWorkspace().root;
   if (!root) throw new Error("尚未打开工作区。");
   const { format, request } = input ?? {} as BrowserDownloadRequest;
   if (format === "whiteboard-pdf") {
     assertWorkspaceChalkLeePath(root, request.sourcePath);
     const pdf = await whiteboardPdf(request);
-    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+    if (currentWorkspace().root !== root) throw new Error("工作区已切换，请重新导出。");
     const name = safeExportName(request.suggestedName, "pdf", "");
     return [{ name, mediaType: "application/pdf", data: pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer }];
   }
@@ -947,7 +1015,7 @@ async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDo
   if ((await resolveWorkspaceEntry(root, sourcePath)).kind !== "file") throw new Error("只能从当前文档导出。");
   if (!(request.data instanceof ArrayBuffer)) throw new Error("未收到当前文档内容，请重新打开文档后再导出。");
   const checked = (bytes: Uint8Array) => {
-    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新导出。");
+    if (currentWorkspace().root !== root) throw new Error("工作区已切换，请重新导出。");
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   };
   if (format === "pdf") {
@@ -1111,6 +1179,16 @@ function registerSettingsIpc(): void {
     return mcpSettingsView();
   });
   shared("settings:remote", () => remoteAccessView());
+  ipcMain.handle("settings:share-workspace", async (event, root: unknown, shared: unknown) => {
+    fromWindow(event);
+    if (!remoteDevices || serverMode) throw new Error("请在这台电脑的 ChalkLee 中设置远程访问。");
+    if (typeof root !== "string" || !(await recentWorkspaceList()).includes(root)) throw new Error("这个工作区已从最近列表移除。");
+    if (shared && await realpath(root).catch(() => null) !== root) throw new Error("找不到原来的工作区，请重新打开文件夹。");
+    const next = new Set(remoteDevices.shared);
+    if (shared === true) next.add(root); else next.delete(root);
+    await remoteDevices.setShared([...next]);
+    return remoteAccessView();
+  });
   ipcMain.handle("settings:set-remote-enabled", async (event, enabled: unknown) => {
     fromWindow(event);
     if (!remoteDevices) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
@@ -1220,8 +1298,7 @@ function registerIpc(): void {
     desktopDocumentLinks.complete(requestId, typeof error === "string" ? error : undefined);
   });
   const mutateEntry = async <T extends WorkspaceFileMutation>(operation: (root: string) => Promise<T>) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    const root = workspaceRoot;
+    const root = requireRoot();
     const result = await operation(root);
     if ((result.kind === "move" || result.kind === "rename") && result.targetPath) {
       for (const move of [{ sourcePath: result.sourcePath, targetPath: result.targetPath }, ...(result.attached ?? [])]) {
@@ -1235,24 +1312,24 @@ function registerIpc(): void {
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.
     return { ...result, snapshot: await scanWorkspace(root).catch(() => undefined) };
   };
-  handleDesktop("workspace:file-clipboard", () => workspaceFileOperations.getClipboard());
+  handleDesktop("workspace:file-clipboard", () => currentWorkspace().files.getClipboard());
   handleDesktop("workspace:set-file-clipboard", (_event, entryPath: string, operation: "copy" | "cut") => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    return workspaceFileOperations.setClipboard(workspaceRoot, entryPath, operation);
+    const workspaceRoot = requireRoot();
+    return currentWorkspace().files.setClipboard(workspaceRoot, entryPath, operation);
   });
-  handleDesktop("workspace:clear-file-clipboard", () => workspaceFileOperations.clearClipboard());
-  handleDesktop("workspace:paste-entry", (_event, directoryPath: string) => mutateEntry(root => workspaceFileOperations.paste(root, directoryPath)));
-  handleDesktop("workspace:duplicate-entry", (_event, entryPath: string) => mutateEntry(root => workspaceFileOperations.duplicate(root, entryPath)));
-  handleDesktop("workspace:rename-entry", (_event, entryPath: string, name: string) => mutateEntry(root => workspaceFileOperations.rename(root, entryPath, name)));
-  handleDesktop("workspace:trash-entry", (_event, entryPath: string) => mutateEntry(root => workspaceFileOperations.trash(root, entryPath)));
+  handleDesktop("workspace:clear-file-clipboard", () => currentWorkspace().files.clearClipboard());
+  handleDesktop("workspace:paste-entry", (_event, directoryPath: string) => mutateEntry(root => currentWorkspace().files.paste(root, directoryPath)));
+  handleDesktop("workspace:duplicate-entry", (_event, entryPath: string) => mutateEntry(root => currentWorkspace().files.duplicate(root, entryPath)));
+  handleDesktop("workspace:rename-entry", (_event, entryPath: string, name: string) => mutateEntry(root => currentWorkspace().files.rename(root, entryPath, name)));
+  handleDesktop("workspace:trash-entry", (_event, entryPath: string) => mutateEntry(root => currentWorkspace().files.trash(root, entryPath)));
   handleDesktop("workspace:transfer-entry", (_event, entryPath: string, directoryPath: string, operation: "copy" | "cut", withOriginals?: unknown) =>
-    mutateEntry(root => workspaceFileOperations.transferTo(root, entryPath, directoryPath, operation, withOriginals === true)));
+    mutateEntry(root => currentWorkspace().files.transferTo(root, entryPath, directoryPath, operation, withOriginals === true)));
   // Desktop window only: it reads paths outside the workspace, so browser editors cannot reach it.
   ipcMain.handle("workspace:import-entries", (event, paths: unknown, directoryPath: unknown) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面窗口中导入文件。");
     if (typeof directoryPath !== "string") throw new Error("请拖到文件夹中。");
     if (!Array.isArray(paths) || !paths.length || paths.length > 200 || !paths.every(item => typeof item === "string" && path.isAbsolute(item))) throw new Error("没有可导入的文件。");
-    return mutateEntry(root => workspaceFileOperations.importEntries(root, paths, directoryPath));
+    return mutateEntry(root => currentWorkspace().files.importEntries(root, paths, directoryPath));
   });
   // A browser page's files from its own device, copied in as if dropped from Finder: names in use get a 副本.
   handleDesktop("workspace:upload-entries", async (_event, directoryPath: unknown, files: unknown) => {
@@ -1272,13 +1349,13 @@ function registerIpc(): void {
         await writeFile(target, new Uint8Array(file.data), { flag: "wx" });
         paths.push(target);
       }
-      return await mutateEntry(root => workspaceFileOperations.importEntries(root, paths, directoryPath));
+      return await mutateEntry(root => currentWorkspace().files.importEntries(root, paths, directoryPath));
     } finally { await rm(staging, { recursive: true, force: true }); }
   });
   handleDesktop("workspace:merge-entries", (_event, paths: unknown, name: unknown) => {
     if (!Array.isArray(paths) || paths.length < 2 || paths.length > 200 || !paths.every(item => typeof item === "string")) throw new Error("请选择至少两份文件。");
     if (typeof name !== "string") throw new Error("请输入名称。");
-    return mutateEntry(root => workspaceFileOperations.merge(root, paths, name));
+    return mutateEntry(root => currentWorkspace().files.merge(root, paths, name));
   });
   handleDesktop("workspace:split-entry", (_event, entryPath: unknown, parts: unknown) => {
     if (typeof entryPath !== "string") throw new Error("请选择要拆分的文件。");
@@ -1288,12 +1365,15 @@ function registerIpc(): void {
         : typeof item.firstId === "string" && (item.lastId === undefined || typeof item.lastId === "string"));
     };
     if (!Array.isArray(parts) || !parts.length || parts.length > 500 || !parts.every(valid)) throw new Error("请至少选择一部分。");
-    return mutateEntry(root => workspaceFileOperations.split(root, entryPath, parts as WorkspaceSplitPart[]));
+    return mutateEntry(root => currentWorkspace().files.split(root, entryPath, parts as WorkspaceSplitPart[]));
   });
-  handleDesktop("conversion:list", async () => { await conversionQueue.ready; return conversionQueue.list(); });
+  handleDesktop("conversion:list", async () => {
+    await conversionQueue.ready;
+    const remote = remoteRequest.getStore();
+    return remote ? conversionQueue.list().filter(task => task.workspaceRoot === remote.root) : conversionQueue.list();
+  });
   handleDesktop("conversion:start", async (_event, request: StartConversionRequest) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
-    const root = workspaceRoot;
+    const root = requireRoot();
     // The rules need no model, and read a whole original in one go.
     if (request.method === "rules") return conversionQueue.enqueue(await snapshotConversionSource(root, { ...request, part: undefined }), true, request.priority === true);
     await getAiCredentials("conversion");
@@ -1308,7 +1388,7 @@ function registerIpc(): void {
   handleDesktop("conversion:batch", async (_event, batchId: string, action: ConversionBatchAction) => {
     if (!["stop", "resume", "proofread", "skip-proofread"].includes(action)) throw new Error("无效的批量操作。");
     if (action === "resume" || action === "proofread") await getAiCredentials("conversion");
-    return conversionQueue.batch(batchId, action);
+    return conversionQueue.batch(batchId, action, remoteRequest.getStore()?.root ?? undefined);
   });
   handleDesktop("conversion:stop", (_event, id: string) => conversionQueue.stop(id));
   handleDesktop("conversion:resume", async (_event, id: string) => {
@@ -1317,38 +1397,39 @@ function registerIpc(): void {
     return conversionQueue.resume(id);
   });
   handleDesktop("conversion:rules", async () => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    const workspaceRoot = requireRoot();
     return readMarkerRules(workspaceRoot);
   });
   handleDesktop("conversion:save-rules", async (_event, rules: unknown) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    const workspaceRoot = requireRoot();
     return writeMarkerRules(workspaceRoot, rules);
   });
   // What converting by rules would make of a whole original with these markers, nothing saved. A PDF's pages are read
   // once and kept while the teacher tries markers; a Word or Markdown original is read again, its reading depending on them.
   handleDesktop("conversion:rule-preview", async (_event, sourcePath: string, rules: unknown, joined?: string[]): Promise<RulePreview | null> => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
-    const turn = ++rulePreviewTurn;
+    const workspaceRoot = requireRoot();
+    const services = currentWorkspace();
+    const turn = ++services.rulePreviewTurn;
     const splitRules = compileMarkerRules(normalizeMarkerRules(rules));
     const source = await snapshotConversionSource(workspaceRoot, { sourcePath, method: "rules", joined });
     let prepared: PreparedImport;
     if (source.source.extension === "pdf" && !source.joined?.length) {
       const key = `${source.source.path}\n${source.sourceHash}`;
-      if (rulePreview?.key !== key) {
-        rulePreview?.controller.abort();
+      if (services.rulePreview?.key !== key) {
+        services.rulePreview?.controller.abort();
         const controller = new AbortController(), progress = (message: string) => {
-          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("conversion:rule-preview-progress", { sourcePath, message });
+          if (workspaceRoot === currentWorkspace().root && !remoteRequest.getStore() && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("conversion:rule-preview-progress", { sourcePath, message });
         };
         const reading = conversionWorker.prepare({ ...source, id: "rule-preview", attempt: 0, method: undefined }, controller.signal, progress).then(ruleReadingInput);
-        rulePreview = { key, controller, reading };
-        reading.catch(() => { if (rulePreview?.reading === reading) rulePreview = undefined; });
+        services.rulePreview = { key, controller, reading };
+        reading.catch(() => { if (services.rulePreview?.reading === reading) services.rulePreview = undefined; });
       }
-      prepared = { ...structuredClone(await rulePreview.reading), splitRules };
+      prepared = { ...structuredClone(await services.rulePreview.reading), splitRules };
     } else prepared = await conversionWorker.prepare({ ...source, id: "rule-preview", attempt: 0, method: undefined }, AbortSignal.timeout(60_000), () => {}, splitRules);
     // Markers changed again while the original was read: only the latest is worth organizing.
-    return turn === rulePreviewTurn ? runConversionWork("previewByRules", [prepared]) : null;
+    return turn === services.rulePreviewTurn ? runConversionWork("previewByRules", [prepared]) : null;
   });
-  handleDesktop("conversion:rule-preview-end", () => { rulePreview?.controller.abort(); rulePreview = undefined; });
+  handleDesktop("conversion:rule-preview-end", () => { const services = currentWorkspace(); services.rulePreview?.controller.abort(); services.rulePreview = undefined; });
   handleDesktop("conversion:proofread", async (_event, id: string) => {
     await getAiCredentials("conversion");
     return conversionQueue.proofread(id);
@@ -1366,7 +1447,7 @@ function registerIpc(): void {
   });
   handleDesktop("conversion:delete", (_event, id: string) => conversionQueue.remove(id));
   handleDesktop("conversion:dismiss", (_event, root: string) => {
-    if (!workspaceRoot || root !== workspaceRoot) throw new Error("工作区已切换，请在当前工作区重试。");
+    if (!root || root !== currentWorkspace().root) throw new Error("工作区已切换，请在当前工作区重试。");
     return conversionQueue.dismissEnded(root);
   });
   handleDesktop("conversion:copy-instruction", async (_event, sourcePath: string, resume = false) => {
@@ -1388,7 +1469,8 @@ function registerIpc(): void {
     if (!task) throw new Error("转换任务不存在。");
     if (!["source", "result"].includes(target)) throw new Error("无效的转换文档类型。");
     const file = await conversionTaskDocument(task, target);
-    const snapshot = workspaceRoot === task.workspaceRoot ? await scanWorkspace(task.workspaceRoot) : await openWorkspace(task.workspaceRoot);
+    if (remoteRequest.getStore() && task.workspaceRoot !== requireRoot()) throw new Error("当前工作区没有这项转换任务。");
+    const snapshot = currentWorkspace().root === task.workspaceRoot ? await scanWorkspace(task.workspaceRoot) : await openWorkspace(task.workspaceRoot);
     return { snapshot, file };
   });
   handleDesktop("ai:settings", () => getAiSettings("conversion"));
@@ -1410,25 +1492,23 @@ function registerIpc(): void {
     if (activeImport?.sourcePath === sourcePath) activeImport.controller.abort();
   });
   handleDesktop("ai:import-history", (_event, documentPath: string) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    const workspaceRoot = requireRoot();
     return readImportHistory(workspaceRoot, documentPath);
   });
   handleDesktop("document:open-import-record", async (_event, documentPath: string, paper: OpenPaperHistory) => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("请先打开工作区。");
     return readPaperImportRecord(root, documentPath, await openPaperHistoryId(root, documentPath, paper));
   });
   handleDesktop("document-versions:list", async (_event, documentPath: string, paper?: OpenPaperHistory) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
-    const root = workspaceRoot;
+    const root = requireRoot();
     if (isHtmlKind(documentKind(documentPath) ?? "") || isMarkdownKind(documentKind(documentPath) ?? "")) return listWorkspacePageVersions(root, documentPath);
     if (paper) return listPaperVersions(root, await openPaperHistoryId(root, documentPath, paper));
     const [current, verifiedArchives] = await readDocumentHistoryInput(root, documentPath);
     return listDocumentVersions(root, documentPath, current, verifiedArchives);
   });
   handleDesktop("document-versions:copy", async (_event, documentPath: string, versionId: string) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
-    const root = workspaceRoot;
+    const root = requireRoot();
     if (isHtmlKind(documentKind(documentPath) ?? "") || isMarkdownKind(documentKind(documentPath) ?? "")) return copyPageVersion(root, documentPath, String(versionId));
     const version = String(versionId);
     const [current, verifiedArchives] = await readDocumentHistoryInput(root, documentPath, version !== "initial");
@@ -1438,20 +1518,20 @@ function registerIpc(): void {
   });
   // Restoring keeps the current content as a version first, so a restore can itself be undone.
   handleDesktop("document-versions:restore", async (_event, documentPath: string, versionId: string, expectedModifiedAt: number | null) => {
-    if (!workspaceRoot) throw new Error("请先打开工作区。");
+    const workspaceRoot = requireRoot();
     if (isMarkdownKind(documentKind(documentPath) ?? "")) throw new Error("Markdown 旧版本请另存为副本，避免覆盖当前编辑内容。");
     if (isHtmlKind(documentKind(documentPath) ?? "")) {
       const result = await restorePageVersion(workspaceRoot, documentPath, String(versionId));
-      applicationWrites.record(documentPath, result);
-      localAgentServer?.publish("workspace:changed", { kind: "changed", path: documentPath, at: Date.now() } satisfies WorkspaceChange);
+      currentWorkspace().writes.record(documentPath, result);
+      sendToWorkspace(workspaceRoot, "workspace:changed", { kind: "changed", path: documentPath, at: Date.now() } satisfies WorkspaceChange, false);
       return result;
     }
     const current = await readWorkspaceDocument(workspaceRoot, documentPath);
     const { document } = await readChalkLeeArchiveMetadata(new Uint8Array(current.data));
     const bytes = await readDocumentVersion(workspaceRoot, document.id, String(versionId));
     const result = await writeWorkspaceDocument(workspaceRoot, documentPath, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, expectedModifiedAt, { reason: "restore" });
-    applicationWrites.record(documentPath, result);
-    localAgentServer?.publish("workspace:changed", { kind: "changed", path: documentPath, at: Date.now() } satisfies WorkspaceChange);
+    currentWorkspace().writes.record(documentPath, result);
+    sendToWorkspace(workspaceRoot, "workspace:changed", { kind: "changed", path: documentPath, at: Date.now() } satisfies WorkspaceChange, false);
     return result;
   });
   // Choosing only names the folder: the window saves its open documents before it is opened.
@@ -1504,6 +1584,7 @@ function registerIpc(): void {
     const list = await recentWorkspaceList();
     if (list.includes(root)) {
       recentWorkspaces = forgetRecentWorkspace(list, root);
+      await pruneSharedWorkspaces();
       if (!process.env.CHALKLEE_DEV_WORKSPACE) {
         const { workspaceRoot: saved } = await readWorkspaceState();
         const current = workspaceRoot ?? (typeof saved === "string" && saved !== root ? saved : null);
@@ -1523,7 +1604,12 @@ function registerIpc(): void {
   });
 
   handleDesktop("workspace:restore", async () => {
-    if (workspaceRoot) return workspaceListing(await scanWorkspace(workspaceRoot, true), path.sep);
+    const active = currentWorkspace().root;
+    if (active) {
+      const snapshot = await scanWorkspace(active, true);
+      if (remoteRequest.getStore() && (snapshot.root.path !== active || !remoteWorkspaces.includes(active))) throw new WorkspaceUnavailable();
+      return workspaceListing(snapshot, path.sep);
+    }
     const savedRoot = await loadWorkspaceRoot();
     if (!savedRoot) return null;
     try {
@@ -1535,7 +1621,7 @@ function registerIpc(): void {
   });
 
   handleDesktop("workspace:refresh", async () => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     return workspaceListing(await scanWorkspace(workspaceRoot), path.sep);
   });
 
@@ -1558,7 +1644,7 @@ function registerIpc(): void {
   });
 
   handleDesktop("workspace:set-answer-links", async (_event, paper: string, answers: string[]) => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (!Array.isArray(answers)) throw new Error("请选择答案和解析。");
     const entries = await Promise.all([paper, ...answers].map(file => resolveWorkspaceEntry(root, file)));
@@ -1568,7 +1654,7 @@ function registerIpc(): void {
   });
 
   handleDesktop("workspace:set-conversion-needed", async (_event, entryPath: string, needed: boolean) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const entry = await resolveWorkspaceEntry(workspaceRoot, entryPath);
     if (entry.kind !== "file") throw new Error("只能标记单份原稿。");
     await setOriginalConversionNeeded(workspaceRoot, { path: entry.path, size: (await stat(entry.path)).size }, needed === true);
@@ -1579,9 +1665,9 @@ function registerIpc(): void {
     if (!Array.isArray(value) || !value.length || value.length > 500 || !value.every(item => typeof item === "string")) throw new Error("请选择要收藏的文件或文件夹。");
     return value as string[];
   };
-  handleDesktop("workspace:favorites", () => workspaceRoot ? listFavorites(workspaceRoot) : []);
+  handleDesktop("workspace:favorites", () => currentWorkspace().root ? listFavorites(requireRoot()) : []);
   handleDesktop("workspace:set-favorites", (_event, entries: unknown, favorite: unknown) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     return setFavorites(workspaceRoot, favoriteEntries(entries), favorite === true);
   });
 
@@ -1595,7 +1681,7 @@ function registerIpc(): void {
   // after receipt. A closed window or a failed delivery must not pin it.
   const deliveries = new Map<string, { sender: number; source: WeakRef<ArrayBuffer> }>();
   handleDesktop("document:read", async (event, filePath: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const file = await readWorkspaceDocument(workspaceRoot, filePath);
     if (file.data.byteLength < PREVIEW_PAPER_BYTES || !event.senderFrame) return file;
     const receipt = randomUUID();
@@ -1617,28 +1703,28 @@ function registerIpc(): void {
     return workspaceRoot === root && fingerprint === documentFingerprint(fileStats);
   });
   handleDesktop("document:read-image", async (_event, filePath: string, src: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     return readMarkdownImage(workspaceRoot, String(filePath ?? ""), String(src ?? ""));
   });
-  handleDesktop("document:html-page-url", (_event, filePath: string) => htmlPages.pageUrl(filePath));
+  handleDesktop("document:html-page-url", (_event, filePath: string) => currentWorkspace().htmlPages.pageUrl(filePath));
 
   handleDesktop("document:write", async (_event, filePath: string, data: ArrayBuffer, expectedModifiedAt: number | null) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const result = await writeWorkspaceDocument(workspaceRoot, filePath, data, expectedModifiedAt,
       { reason: "edit", createWorker: () => createVersionWorker({ resourceLimits: { maxYoungGenerationSizeMb: 8 } }) });
-    applicationWrites.record(filePath, result);
-    localAgentServer?.publish("workspace:changed", { kind: "changed", path: filePath, at: Date.now() } satisfies WorkspaceChange);
+    currentWorkspace().writes.record(filePath, result);
+    sendToWorkspace(workspaceRoot, "workspace:changed", { kind: "changed", path: filePath, at: Date.now() } satisfies WorkspaceChange, false);
     return result;
   });
 
-  handleDesktop("question-bank:search", (_event, request: unknown) => questionBank.search(request));
-  handleDesktop("question-bank:search-if-changed", (_event, request: unknown, version: string) => questionBank.searchIfChanged(request, version));
-  handleDesktop("question-bank:overview", () => questionBank.overview());
-  handleDesktop("question-bank:document-notes", () => questionBank.documentNotes());
+  handleDesktop("question-bank:search", (_event, request: unknown) => currentWorkspace().questionBank.search(request));
+  handleDesktop("question-bank:search-if-changed", (_event, request: unknown, version: string) => currentWorkspace().questionBank.searchIfChanged(request, version));
+  handleDesktop("question-bank:overview", () => currentWorkspace().questionBank.overview());
+  handleDesktop("question-bank:document-notes", () => currentWorkspace().questionBank.documentNotes());
   handleDesktop("question-bank:snapshot", (_event, filePath: string, questionId: string, includeSolutionAssets?: boolean, part?: boolean) =>
-    questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false, part === true));
-  handleDesktop("question-bank:search-knowledge", (_event, request: unknown) => questionBank.searchKnowledge(request));
-  handleDesktop("question-bank:knowledge-snapshot", (_event, filePath: string, knowledgeId: string) => questionBank.knowledgeSnapshot(String(filePath), String(knowledgeId)));
+    currentWorkspace().questionBank.snapshot(String(filePath), String(questionId), includeSolutionAssets !== false, part === true));
+  handleDesktop("question-bank:search-knowledge", (_event, request: unknown) => currentWorkspace().questionBank.searchKnowledge(request));
+  handleDesktop("question-bank:knowledge-snapshot", (_event, filePath: string, knowledgeId: string) => currentWorkspace().questionBank.knowledgeSnapshot(String(filePath), String(knowledgeId)));
   const figureRedraws = new Map<string, AbortController>();
   handleDesktop("figure:redraw", async (_event, value: unknown): Promise<FigureRedrawResult> => {
     const request = validFigureRedrawRequest(value);
@@ -1675,7 +1761,7 @@ function registerIpc(): void {
   handleDesktop("picture:recognize", async (_event, value: unknown): Promise<PictureQuestionsResult> => {
     const { path: filePath, imageId } = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
     if (typeof filePath !== "string" || typeof imageId !== "string" || !imageId || imageId.length > 200) throw new Error("请重新选择图片后再试。");
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (picturesRead.has(imageId)) throw new Error("这张图正在识别。");
     const file = assertWorkspaceChalkLeePath(root, filePath), controller = new AbortController();
@@ -1731,13 +1817,12 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     return addFigureStep(workspaceRoot, assertWorkspaceChalkLeePath(workspaceRoot, filePath), String(documentId), String(imageId), step);
   });
-  handleDesktop("question-bank:thumbnail", (_event, filePath: string, questionId: string) => questionBank.thumbnail(String(filePath), String(questionId)));
-  handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => questionBank.entry(String(filePath), String(questionId)));
-  handleDesktop("question-basket:read", () => questionBank.readBasket());
-  handleDesktop("question-basket:write", (_event, items: unknown) => questionBank.writeBasket(items));
+  handleDesktop("question-bank:thumbnail", (_event, filePath: string, questionId: string) => currentWorkspace().questionBank.thumbnail(String(filePath), String(questionId)));
+  handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => currentWorkspace().questionBank.entry(String(filePath), String(questionId)));
+  handleDesktop("question-basket:read", () => currentWorkspace().questionBank.readBasket());
+  handleDesktop("question-basket:write", (_event, items: unknown) => currentWorkspace().questionBank.writeBasket(items));
   handleDesktop("whiteboard:read", async (_event, filePath: string, documentId: string, questionId: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    const root = workspaceRoot;
+    const root = requireRoot();
     const sourcePath = assertWorkspaceChalkLeePath(root, filePath);
     const exact = await readQuestionWhiteboard(root, sourcePath, String(documentId), String(questionId), { uniqueDocumentInWorkspace: false });
     if (exact) return exact;
@@ -1761,32 +1846,32 @@ function registerIpc(): void {
     return readQuestionWhiteboard(root, sourcePath, String(documentId), String(questionId), { uniqueDocumentInWorkspace });
   });
   handleDesktop("whiteboard:write", async (_event, filePath: string, data: WhiteboardData) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, filePath);
     return writeQuestionWhiteboard(workspaceRoot, sourcePath, data);
   });
   handleDesktop("whiteboard:export-png", async (event, request: WhiteboardExportPngRequest) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, request.sourcePath);
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
     return exportWhiteboardPngFile(parentWindow, sourcePath, request);
   });
   handleDesktop("whiteboard:export-pdf", async (event, request: WhiteboardExportPdfRequest) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const sourcePath = assertWorkspaceChalkLeePath(workspaceRoot, request.sourcePath);
     const parentWindow = BrowserWindow.fromWebContents(event.sender);
     if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
     return exportWhiteboardPdfFile(parentWindow, sourcePath, request);
   });
   handleDesktop("whiteboard:save-blob", async (_event, rawBytes: ArrayBuffer, mimeType: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const bytes = rawBytes instanceof ArrayBuffer ? new Uint8Array(rawBytes) : rawBytes && typeof rawBytes === "object" && "buffer" in rawBytes ? new Uint8Array((rawBytes as ArrayBufferView).buffer) : null;
     if (!bytes) throw new Error("粘贴的图片内容无效。");
     return saveWhiteboardBlob(workspaceRoot, bytes, String(mimeType || "image/png"));
   });
   handleDesktop("whiteboard:read-blob", async (_event, blobId: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     const result = await readWhiteboardBlob(workspaceRoot, String(blobId));
     if (!result) return null;
     return {
@@ -1814,7 +1899,7 @@ function registerIpc(): void {
     return png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength);
   });
   handleDesktop("question-bank:collect", (_event, rawNode: unknown) => queueLibraryEdit(async () => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     const candidate = rawNode && typeof rawNode === "object" && !Array.isArray(rawNode) ? rawNode as Record<string, unknown> : null;
     if (!candidate || (candidate.type !== "question" && candidate.type !== "questionGroup")
@@ -1832,16 +1917,16 @@ function registerIpc(): void {
   // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
   const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
   handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
-    if (!workspaceRoot) return { ready: true, total: 0, count: 0 };
-    const { ready, total, questions } = await questionBank.orphans(trashEntries(entries));
+    if (!currentWorkspace().root) return { ready: true, total: 0, count: 0 };
+    const { ready, total, questions } = await currentWorkspace().questionBank.orphans(trashEntries(entries));
     return { ready, total, count: questions.length };
   });
   handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
-    const { questions } = await questionBank.orphans(trashEntries(entries), true);
+    const { questions } = await currentWorkspace().questionBank.orphans(trashEntries(entries), true);
     if (!questions.length) return { kept: 0 };
-    const snapshots = await Promise.all(questions.map(question => questionBank.snapshot(question.path, question.questionId, true)));
+    const snapshots = await Promise.all(questions.map(question => currentWorkspace().questionBank.snapshot(question.path, question.questionId, true)));
     const saved = await libraryDocuments(root).keepQuestions(snapshots.map((snapshot, index) => {
       const tags = Array.isArray(snapshot.node.attrs.tags) ? snapshot.node.attrs.tags.filter((tag): tag is string => typeof tag === "string") : [];
       return { snapshot, tags: keptQuestionTags(tags, questions[index].years, questions[index].grades) };
@@ -1850,21 +1935,20 @@ function registerIpc(): void {
     return { kept: questions.length, ...saved };
   }));
   handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
-    questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));
+    currentWorkspace().questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));
   // The teacher's own edits in the library: the same path as the assistant's, so an open paper updates in place and
   // can be undone there. They run one at a time, so an edit reaching several papers never interleaves with the next.
   const queueLibraryEdit = <T>(task: () => Promise<T>) => { const next = libraryEditing.then(task, task); libraryEditing = next.catch(() => undefined); return next; };
   // Edits that changed several papers, newest last, each undoable as a whole.
-  const libraryUndo = new Map<string, QuestionAttributeChange[]>();
-  const rememberLibraryChanges = (changes: QuestionAttributeChange[]) => {
+  const rememberChanges = <T>(history: Map<string, T[]>, changes: T[]) => {
     const undoId = randomUUID();
-    libraryUndo.set(undoId, changes);
-    while (libraryUndo.size > 20) libraryUndo.delete(libraryUndo.keys().next().value!);
+    history.set(undoId, changes);
+    while (history.size > 20) history.delete(history.keys().next().value!);
     return undoId;
   };
   const libraryDocuments = (root: string) => new AgentWorkspaceService({
     workspace: async () => {
-      if (workspaceRoot !== root) throw new Error("工作区已切换，请重新选择题目。");
+      if (currentWorkspace().root !== root) throw new Error("工作区已切换，请重新选择题目。");
       return root;
     },
     editorUrl: file => localAgentServer?.editorUrl(file) ?? "",
@@ -1873,17 +1957,17 @@ function registerIpc(): void {
     version: { reason: "edit" }
   });
   const reindex = async (files: Iterable<string>) => {
-    for (const file of files) await questionBank.update(file);
-    await questionBank.flush();
+    for (const file of files) await currentWorkspace().questionBank.update(file);
+    await currentWorkspace().questionBank.flush();
   };
   handleDesktop("question-bank:update-question", (_event, filePath: unknown, questionId: unknown, attrs: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeSaveResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (typeof filePath !== "string" || typeof questionId !== "string") throw new Error("请选择要修改的题目。");
     const documents = libraryDocuments(root);
     // The library shows copies of one question as one: tags and difficulty change on every copy that disagrees.
     const patch = normalizeQuestionAttributePatch(attrs);
-    const copies = await questionBank.copies(filePath, questionId);
+    const copies = await currentWorkspace().questionBank.copies(filePath, questionId);
     const written = new Set<string>();
     try {
       const saved = await saveQuestionCopies(copies.length ? copies : [{ path: filePath, questionId, tags: [] }], patch, async edit => {
@@ -1891,12 +1975,12 @@ function registerIpc(): void {
         if (change) written.add(change.path);
         return change;
       });
-      return { papers: saved.changes.length, undoId: saved.changes.length > 1 ? rememberLibraryChanges(saved.changes) : null, failed: saved.failed, error: saved.error };
+      return { papers: saved.changes.length, undoId: saved.changes.length > 1 ? rememberChanges(currentWorkspace().libraryUndo, saved.changes) : null, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
   }));
   // 设为 on ticked questions: each document takes all of its own in one write, and the library is told once at the end.
   handleDesktop("question-bank:set-questions-category", (_event, targets: unknown, name: unknown) => queueLibraryEdit(async (): Promise<QuestionsCategoryResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (!Array.isArray(targets) || !targets.length || !targets.every(target => typeof target?.path === "string" && typeof target.questionId === "string")) throw new Error("请选择要修改的题目。");
     const set = normalizeQuestionAttributePatch({ categoryName: name });
@@ -1917,14 +2001,14 @@ function registerIpc(): void {
         }
       }
     } finally { await reindex(new Set(changes.map(change => change.path))); }
-    return { changed: changes.length, undoId: changes.length ? rememberLibraryChanges(changes) : null, failed, error };
+    return { changed: changes.length, undoId: changes.length ? rememberChanges(currentWorkspace().libraryUndo, changes) : null, failed, error };
   }));
   handleDesktop("question-bank:undo-question-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
-    const changes = typeof undoId === "string" ? libraryUndo.get(undoId) : undefined;
+    const changes = typeof undoId === "string" ? currentWorkspace().libraryUndo.get(undoId) : undefined;
     if (!changes) throw new Error("这次修改已无法撤销。");
-    libraryUndo.delete(undoId as string);
+    currentWorkspace().libraryUndo.delete(undoId as string);
     const documents = libraryDocuments(root);
     const kept: string[] = [], written = new Set<string>(), byPath = new Map<string, QuestionAttributeChange[]>();
     for (const change of changes) byPath.set(change.path, [...byPath.get(change.path) ?? [], change]);
@@ -1940,19 +2024,9 @@ function registerIpc(): void {
     } finally { await reindex(written); }
     return { restored: written.size, kept };
   }));
-  // ChalkLee AI going through documents for their knowledge, one run at a time. A few documents are asked about at
-  // once outside the library's queue; each is written in it, so the teacher's own library edits wait only for a write.
-  const knowledgeUndo = new Map<string, KnowledgeMarkChange[]>();
-  const rememberKnowledgeChanges = (changes: KnowledgeMarkChange[]) => {
-    if (!changes.length) return null;
-    const undoId = randomUUID();
-    knowledgeUndo.set(undoId, changes);
-    while (knowledgeUndo.size > 20) knowledgeUndo.delete(knowledgeUndo.keys().next().value!);
-    return undoId;
-  };
   // The teacher taking one or more pieces of knowledge out of the library: every copy each card stands for, in one step to undo.
   handleDesktop("question-bank:dismiss-knowledge", (_event, target: unknown, knowledgeId?: unknown) => queueLibraryEdit(async () => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     const targets: Array<{ path: string; knowledgeId: string }> = Array.isArray(target)
       ? target.flatMap(item => item && typeof item === "object" && typeof (item as Record<string, unknown>).path === "string" && typeof (item as Record<string, unknown>).knowledgeId === "string"
@@ -1967,7 +2041,7 @@ function registerIpc(): void {
       byDocument.set(copy.path, entry);
     };
     for (const item of targets) {
-      const copies = await questionBank.knowledgeCopies(item.path, item.knowledgeId);
+      const copies = await currentWorkspace().questionBank.knowledgeCopies(item.path, item.knowledgeId);
       if (copies.length) copies.forEach(addCopy);
       else addCopy({ path: item.path, relativePath: path.relative(root, item.path).split(path.sep).join("/"), knowledgeId: item.knowledgeId });
     }
@@ -1980,10 +2054,10 @@ function registerIpc(): void {
       }
     } finally { await reindex(changes.map(change => change.path)); }
     if (!changes.length) throw new Error(targets.length > 1 ? "选择的知识都已不存在，可能已被修改或删除，请重新搜索。" : "这段知识已不存在，可能已被修改或删除，请重新搜索。");
-    return { undoId: rememberKnowledgeChanges(changes) };
+    return { undoId: rememberChanges(currentWorkspace().knowledgeUndo, changes) };
   }));
   handleDesktop("question-bank:edit-knowledge", (_event, filePath: unknown, knowledgeId: unknown, input: unknown) => queueLibraryEdit(async () => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
     if (typeof filePath !== "string" || typeof knowledgeId !== "string" || !input || typeof input !== "object") throw new Error("请选择知识。");
     const given = input as { title?: unknown; tags?: unknown; grade?: unknown };
@@ -1991,7 +2065,7 @@ function registerIpc(): void {
     if ("title" in given) patch.title = typeof given.title === "string" ? given.title : null;
     if (Array.isArray(given.tags)) patch.tags = given.tags.filter((tag): tag is string => typeof tag === "string");
     if ("grade" in given) patch.grade = Number.isInteger(given.grade) && (given.grade as number) >= 1 && (given.grade as number) <= 12 ? given.grade as number : null;
-    const copies = await questionBank.knowledgeCopies(filePath, knowledgeId);
+    const copies = await currentWorkspace().questionBank.knowledgeCopies(filePath, knowledgeId);
     const library = libraryDocuments(root);
     const changes: KnowledgeMarkChange[] = [];
     try {
@@ -2001,14 +2075,14 @@ function registerIpc(): void {
         if (change) changes.push(change);
       }
     } finally { await reindex(changes.map(change => change.path)); }
-    return { undoId: changes.length ? rememberKnowledgeChanges(changes) : null, papers: changes.length };
+    return { undoId: changes.length ? rememberChanges(currentWorkspace().knowledgeUndo, changes) : null, papers: changes.length };
   }));
   handleDesktop("question-bank:undo-knowledge", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<KnowledgeUndoResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
-    const changes = typeof undoId === "string" ? knowledgeUndo.get(undoId) : undefined;
+    const changes = typeof undoId === "string" ? currentWorkspace().knowledgeUndo.get(undoId) : undefined;
     if (!changes) throw new Error("这次修改已无法撤销。");
-    knowledgeUndo.delete(undoId as string);
+    currentWorkspace().knowledgeUndo.delete(undoId as string);
     const library = libraryDocuments(root);
     const kept: string[] = [], written = new Set<string>();
     try {
@@ -2024,7 +2098,6 @@ function registerIpc(): void {
     return { restored: written.size, kept };
   }));
   // Content edited on a library card: the same path again, reaching only the copies that read the same.
-  const libraryContentUndo = new Map<string, QuestionContentChange[]>();
   /** Pictures made on a card: new ids, picture kinds a document can hold, each at most 20 MB. */
   const questionCardPictures = (value: unknown) => {
     if (value === undefined || value === null) return [];
@@ -2039,13 +2112,13 @@ function registerIpc(): void {
     });
   };
   const questionEditTarget = (filePath: unknown, questionId: unknown) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     if (typeof filePath !== "string" || typeof questionId !== "string") throw new Error("请选择要修改的题目。");
     return { root: workspaceRoot, filePath, questionId };
   };
   handleDesktop("question-bank:read-for-edit", async (_event, filePath: unknown, questionId: unknown) => {
     const target = questionEditTarget(filePath, questionId);
-    const copies = await questionBank.copies(target.filePath, target.questionId);
+    const copies = await currentWorkspace().questionBank.copies(target.filePath, target.questionId);
     return libraryDocuments(target.root).readQuestionForEdit(target.filePath, target.questionId, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
   });
   handleDesktop("question-bank:update-content", (_event, filePath: unknown, questionId: unknown, before: unknown, after: unknown, pictures: unknown) => queueLibraryEdit(async (): Promise<QuestionContentSaveResult> => {
@@ -2056,46 +2129,35 @@ function registerIpc(): void {
     };
     if (!isQuestion(before) || !isQuestion(after)) throw new Error("题目内容无效，请重新打开编辑。");
     const added = questionCardPictures(pictures);
-    const copies = await questionBank.copies(target.filePath, target.questionId);
+    const copies = await currentWorkspace().questionBank.copies(target.filePath, target.questionId);
     const written = new Set<string>();
     try {
       const saved = await libraryDocuments(target.root).saveQuestionContent({ path: target.filePath, questionId: target.questionId, before, after }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })), added);
       saved.changes.forEach(change => written.add(change.path));
-      let undoId: string | null = null;
-      if (saved.changes.length) {
-        undoId = randomUUID();
-        libraryContentUndo.set(undoId, saved.changes);
-        while (libraryContentUndo.size > 20) libraryContentUndo.delete(libraryContentUndo.keys().next().value!);
-      }
+      const undoId = saved.changes.length ? rememberChanges(currentWorkspace().libraryContentUndo, saved.changes) : null;
       return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
   }));
   handleDesktop("question-bank:confirm-ai-solutions", (_event, filePath: unknown, questionId: unknown) => queueLibraryEdit(async (): Promise<QuestionContentSaveResult> => {
     const target = questionEditTarget(filePath, questionId);
-    const copies = await questionBank.copies(target.filePath, target.questionId);
+    const copies = await currentWorkspace().questionBank.copies(target.filePath, target.questionId);
     const written = new Set<string>();
     try {
       const saved = await libraryDocuments(target.root).confirmQuestionAiSolutions({ path: target.filePath, questionId: target.questionId }, copies.map(copy => ({ path: copy.path, questionId: copy.questionId })));
       saved.changes.forEach(change => written.add(change.path));
-      let undoId: string | null = null;
-      if (saved.changes.length) {
-        undoId = randomUUID();
-        libraryContentUndo.set(undoId, saved.changes);
-        while (libraryContentUndo.size > 20) libraryContentUndo.delete(libraryContentUndo.keys().next().value!);
-      }
+      const undoId = saved.changes.length ? rememberChanges(currentWorkspace().libraryContentUndo, saved.changes) : null;
       return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
   }));
   // A piece of knowledge edited on its card: the same way as a question, reaching the copies that read the same.
-  const knowledgeContentUndo = new Map<string, KnowledgeContentChange[]>();
   const knowledgeEditTarget = (filePath: unknown, knowledgeId: unknown) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     if (typeof filePath !== "string" || typeof knowledgeId !== "string") throw new Error("请选择知识。");
     return { root: workspaceRoot, filePath, knowledgeId };
   };
   handleDesktop("question-bank:knowledge-for-edit", async (_event, filePath: unknown, knowledgeId: unknown) => {
     const target = knowledgeEditTarget(filePath, knowledgeId);
-    const copies = await questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
+    const copies = await currentWorkspace().questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
     return libraryDocuments(target.root).readKnowledgeForEdit(target.filePath, target.knowledgeId, copies);
   });
   handleDesktop("question-bank:update-knowledge-content", (_event, filePath: unknown, knowledgeId: unknown, key: unknown, after: unknown, pictures: unknown) => queueLibraryEdit(async () => {
@@ -2103,26 +2165,21 @@ function registerIpc(): void {
     const blocks = Array.isArray(after) && after.length <= 5000 && after.every(block => Boolean(block) && typeof block === "object" && typeof (block as { type?: unknown }).type === "string") ? after as QuestionContentNode[] : null;
     if (typeof key !== "string" || !blocks) throw new Error("知识内容无效，请重新打开编辑。");
     const added = questionCardPictures(pictures);
-    const copies = await questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
+    const copies = await currentWorkspace().questionBank.knowledgeCopies(target.filePath, target.knowledgeId);
     const written = new Set<string>();
     try {
       const saved = await libraryDocuments(target.root).saveKnowledgeContent({ path: target.filePath, knowledgeId: target.knowledgeId, key, after: blocks }, copies, added);
       saved.changes.forEach(change => written.add(change.path));
-      let undoId: string | null = null;
-      if (saved.changes.length) {
-        undoId = randomUUID();
-        knowledgeContentUndo.set(undoId, saved.changes);
-        while (knowledgeContentUndo.size > 20) knowledgeContentUndo.delete(knowledgeContentUndo.keys().next().value!);
-      }
+      const undoId = saved.changes.length ? rememberChanges(currentWorkspace().knowledgeContentUndo, saved.changes) : null;
       return { papers: saved.changes.length, undoId, different: saved.different, failed: saved.failed, error: saved.error, knowledgeId: saved.knowledgeId };
     } finally { await reindex(written); }
   }));
   handleDesktop("question-bank:undo-knowledge-content", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<KnowledgeUndoResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
-    const changes = typeof undoId === "string" ? knowledgeContentUndo.get(undoId) : undefined;
+    const changes = typeof undoId === "string" ? currentWorkspace().knowledgeContentUndo.get(undoId) : undefined;
     if (!changes) throw new Error("这次修改已无法撤销。");
-    knowledgeContentUndo.delete(undoId as string);
+    currentWorkspace().knowledgeContentUndo.delete(undoId as string);
     const documents = libraryDocuments(root);
     const kept: string[] = [], written = new Set<string>();
     try {
@@ -2137,11 +2194,11 @@ function registerIpc(): void {
     return { restored: written.size, kept };
   }));
   handleDesktop("question-bank:undo-content-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
-    const root = workspaceRoot;
+    const root = currentWorkspace().root;
     if (!root) throw new Error("尚未打开工作区。");
-    const changes = typeof undoId === "string" ? libraryContentUndo.get(undoId) : undefined;
+    const changes = typeof undoId === "string" ? currentWorkspace().libraryContentUndo.get(undoId) : undefined;
     if (!changes) throw new Error("这次修改已无法撤销。");
-    libraryContentUndo.delete(undoId as string);
+    currentWorkspace().libraryContentUndo.delete(undoId as string);
     const documents = libraryDocuments(root);
     const kept: string[] = [], written = new Set<string>();
     try {
@@ -2155,10 +2212,10 @@ function registerIpc(): void {
     } finally { await reindex(written); }
     return { restored: written.size, kept };
   }));
-  handleDesktop("question-bank:removed", () => questionBank.readRemoved());
-  handleDesktop("question-bank:set-removed", (_event, questions: unknown, removed: unknown) => questionBank.setRemoved(questions, removed));
-  handleDesktop("question-tags:read", () => questionBank.readTagTree());
-  handleDesktop("question-tags:write", (_event, tree: unknown) => questionBank.writeTagTree(tree));
+  handleDesktop("question-bank:removed", () => currentWorkspace().questionBank.readRemoved());
+  handleDesktop("question-bank:set-removed", (_event, questions: unknown, removed: unknown) => currentWorkspace().questionBank.setRemoved(questions, removed));
+  handleDesktop("question-tags:read", () => currentWorkspace().questionBank.readTagTree());
+  handleDesktop("question-tags:write", (_event, tree: unknown) => currentWorkspace().questionBank.writeTagTree(tree));
   let tagBackfill: { root: string; controller: AbortController } | null = null;
   handleDesktop("question-tagging:backfill", async (_event, root: unknown, course: unknown, ids: unknown) => {
     if (!workspaceRoot || root !== workspaceRoot) throw new Error("工作区已切换。");
@@ -2167,7 +2224,7 @@ function registerIpc(): void {
     const controller = new AbortController();
     tagBackfill = { root, controller };
     try {
-      const papers = await questionBank.taggingPapers();
+      const papers = await currentWorkspace().questionBank.taggingPapers();
       return await backfillTags(root, course, ids, papers, libraryDocuments(root), await getAiCredentials("conversion"), controller.signal);
     } finally { tagBackfill = null; }
   });
@@ -2193,12 +2250,12 @@ function registerIpc(): void {
   });
 
   handleDesktop("document:create-chalklee", async (_event, directoryPath: string, fileName: string, data: ArrayBuffer) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     return createWorkspaceChalkLee(workspaceRoot, directoryPath, fileName, data);
   });
 
   handleDesktop("workspace:create-directory", async (_event, directoryPath: string, name: string) => {
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const workspaceRoot = requireRoot();
     return createWorkspaceDirectory(workspaceRoot, directoryPath, name);
   });
 
@@ -2421,6 +2478,12 @@ async function recentWorkspaceList(): Promise<string[]> {
   return recentWorkspaces;
 }
 
+async function pruneSharedWorkspaces() {
+  if (!remoteDevices || !recentWorkspaces) return;
+  const kept = remoteDevices.shared.filter(root => recentWorkspaces!.includes(root));
+  if (kept.length !== remoteDevices.shared.length) await remoteDevices.setShared(kept);
+}
+
 async function persistWorkspaceState(rootPath: string | null, recent: readonly string[]): Promise<void> {
   const target = settingsPath();
   const temporary = `${target}.${process.pid}.${randomUUID()}.next`;
@@ -2439,6 +2502,36 @@ function conversionThinkingForTesting(): { reasoningEffort?: "low" | "medium" | 
   return !app.isPackaged && (level === "low" || level === "medium" || level === "high") ? { reasoningEffort: level } : {};
 }
 
+const openingRemote = new Map<string, Promise<WorkspaceSnapshot>>();
+const conversionById = new Set([
+  "conversion:stop", "conversion:resume", "conversion:proofread", "conversion:skip-proofread", "conversion:open",
+  "conversion:acknowledge-proofread", "conversion:acknowledge-unfinished", "conversion:review-follow-up",
+  "conversion:reopen-follow-up", "conversion:unfinished-document", "conversion:delete"
+]);
+
+async function runBrowserRequest(root: string | undefined, channel: string, args: unknown[], invoke: () => Promise<unknown>) {
+  if (!root) return invoke();
+  let services = workspaces.get(root);
+  if (!services) {
+    // Several panels can ask for the same folder while the tree is still being read.
+    const scan = openingRemote.get(root) ?? scanWorkspace(root, true).finally(() => openingRemote.delete(root));
+    openingRemote.set(root, scan);
+    const snapshot = await scan;
+    if (snapshot.root.path !== root || !remoteWorkspaces.includes(root) || quitting) throw new WorkspaceUnavailable();
+    services = activateWorkspace(snapshot);
+    if (channel === "workspace:restore") return workspaceListing(snapshot, path.sep);
+  }
+  services.lastVisit = Date.now();
+  services.pending++;
+  try {
+    if (conversionById.has(channel)) {
+      await conversionQueue.ready;
+      requireConversion(root, args[0]);
+    }
+    return await remoteRequest.run(services, invoke);
+  } finally { services.pending--; }
+}
+
 async function startLocalAgentServer() {
   const workspace = async () => {
     if (!workspaceRoot) {
@@ -2451,33 +2544,45 @@ async function startLocalAgentServer() {
   // Said in the window whenever another OCR takes over, for ChalkLee AI's conversions or for external AI.
   onOcrSwitched(switched => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ocr:switched", switched); });
   externalImports = new ExternalImportService({
-    workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => questionBank.documentNotes(),
+    workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => currentWorkspace().questionBank.documentNotes(),
     editorUrl: file => localAgentServer!.editorUrl(file),
     track: event => conversionQueue.trackExternal(event),
     // Where the teacher allows it on the 外部 AI 连接 page, another OCR they added goes on once the balance of the one
     // external AI reads with runs out.
     ocrFallback: async (from, skip) => await externalOcrFallbackAllowed().catch(() => false) ? switchExternalOcrForBalance(from, skip) : undefined,
-    changed: (filePath, kind = "added") => {
-      const change: WorkspaceChange = { kind, path: filePath, at: Date.now() };
-      localAgentServer?.publish("workspace:changed", change);
-      mainWindow?.webContents.send("workspace:changed", change);
-    }
+    changed: publishWorkspaceChange
   });
   remoteDevices = new RemoteDeviceStore(path.join(app.getPath("userData"), "remote-access.json"));
   await remoteDevices.load();
+  if (!serverMode) await pruneSharedWorkspaces();
   localAgentServer = new LocalAgentServer({
     port: process.env.CHALKLEE_MCP_PORT ? Number(process.env.CHALKLEE_MCP_PORT) : undefined,
     rendererDirectory: path.join(__dirname, "../renderer"),
     ...(!app.isPackaged && process.env.ELECTRON_RENDERER_URL ? { devRendererUrl: process.env.ELECTRON_RENDERER_URL } : {}),
-    remote: { devices: remoteDevices, pairing: remotePairing, paired: () => sendRemoteAccessChanged() },
+    remote: {
+      devices: remoteDevices, pairing: remotePairing, paired: () => sendRemoteAccessChanged(),
+      workspaces: remoteWorkspaces, visiting: root => {
+        const services = workspaces.get(root);
+        if (services) services.lastVisit = Date.now();
+      }
+    },
     ...(serverMode ? { server: { settings: new Set(serverSettingsHandlers.keys()) } } : {}),
-    pages: { resolve: url => htmlPages.resolve(url), reportMiss: url => htmlPages.reportMiss(url) },
+    pages: {
+      resolve: async url => {
+        const { root, htmlPages } = pageWorkspace(url);
+        if (!root || !await remoteWorkspaces.available(root)) throw new WorkspaceUnavailable();
+        return htmlPages.resolve(url);
+      },
+      reportMiss: url => pageWorkspace(url).htmlPages.reportMiss(url)
+    },
     connectionChanged: (id, connected) => conversionQueue.updateExternalConnection(id, connected),
     createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
       if (!workspaceRoot) throw new Error("尚未打开工作区。");
       return windowToolApp(workspaceRoot);
     } }); },
-    invoke: async (channel, args, caller) => {
+    invoke: (channel, args, caller) => runBrowserRequest(caller.root, channel, args, async () => {
+      if (caller.remote && !caller.root && channel === "conversion:list") return [];
+      if (caller.remote && !caller.root && channel.startsWith("conversion:")) throw new Error("请先打开工作区。");
       if (ASSISTANT_CHANNELS.includes(channel)) {
         if (!caller.page) throw new Error("请刷新页面后重试。");
         return assistantRequest(channel, args, caller.page);
@@ -2489,9 +2594,10 @@ async function startLocalAgentServer() {
       if (channel === "agent-editor:register") {
         const [id, candidate, clientId] = args as [string, string, string];
         if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
-        const target = await resolveDesktopDocumentTarget(await workspace(), { path: candidate });
+        const root = caller.root ?? await workspace();
+        const target = await resolveDesktopDocumentTarget(root, { path: candidate });
         if (target.file.extension !== "chalklee" && !isMarkdownKind(target.file.extension)) throw new Error("仅 ChalkLee 和 Markdown 可注册编辑。");
-        agentEditors.register(`browser:${clientId}`, id, target.file.path, request => localAgentServer!.publish("agent-editor:request", request));
+        agentEditors.register(`browser:${clientId}`, id, target.file.path, request => localAgentServer!.publish("agent-editor:request", request, caller.page, root));
         return;
       }
       if (channel === "agent-editor:unregister") {
@@ -2522,9 +2628,9 @@ async function startLocalAgentServer() {
       // the window; everything else is done here, whether or not the window is open.
       if (!mainWindow && WINDOW_DIALOG_CHANNELS.has(channel)) throw new Error("请打开 ChalkLee 桌面窗口。");
       const result = await invokeDesktop(channel, { sender: mainWindow?.webContents } as Electron.IpcMainInvokeEvent, args);
-      if (channel === "document:write") mainWindow?.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
+      if ((channel === "document:write" || channel === "document-versions:restore") && currentWorkspace().root === workspaceRoot) mainWindow?.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
       return result;
-    }
+    })
   });
   await localAgentServer.setMcpEnabled((await readAppPreferences()).mcpEnabled);
   let connection: Awaited<ReturnType<LocalAgentServer["start"]>>;
@@ -2544,7 +2650,7 @@ async function startLocalAgentServer() {
 }
 
 app.whenReady().then(async () => {
-  protocol.handle(HTML_PAGE_SCHEME, request => serveHtmlPageRequest(htmlPages, request, url => net.fetch(url)));
+  protocol.handle(HTML_PAGE_SCHEME, request => serveHtmlPageRequest(pageWorkspace(request.url).htmlPages, request, url => net.fetch(url)));
   protocol.handle(PLUGIN_SCHEME, request => pluginServer.serve(request));
   // The page's policy already refuses these; this holds even if a plugin frame found a way around it.
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (details, callback) => {
@@ -2591,7 +2697,7 @@ app.whenReady().then(async () => {
     },
     onChange: tasks => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("conversion:changed", tasks);
-      localAgentServer?.publish("conversion:changed", tasks);
+      for (const root of workspaces.keys()) sendToWorkspace(root, "conversion:changed", tasks.filter(task => task.workspaceRoot === root), false);
       // A server has no screen to notify on; its pages show the tasks.
       if (!serverMode) conversionAnnouncer.update(tasks);
     },
@@ -2637,7 +2743,16 @@ async function startServer(options: ServerOptions) {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
   const root = options.workspace ?? await loadWorkspaceRoot();
   if (!root) { console.error("[chalklee-server] 请用 --workspace 指定要打开的工作区文件夹。"); app.exit(1); return; }
-  try { await openWorkspace(root); }
+  try {
+    if (options.additionalWorkspaces) {
+      options.additionalWorkspaces = await Promise.all(options.additionalWorkspaces.map(async folder => {
+        const canonical = await realpath(folder);
+        if (!(await stat(canonical)).isDirectory()) throw new Error(`工作区不是文件夹：${folder}`);
+        return canonical;
+      }));
+    }
+    await openWorkspace(root);
+  }
   catch (error) { console.error(`[chalklee-server] 无法打开工作区 ${root}：${error instanceof Error ? error.message : String(error)}`); app.exit(1); return; }
   try { await startLocalAgentServer(); }
   catch (error) { console.error(`[chalklee-server] ${localAgentServerError ?? (error instanceof Error ? error.message : String(error))}`); app.exit(1); return; }
@@ -2662,18 +2777,19 @@ app.on("before-quit", event => {
   quitting = true;
   if (startupUpdateTimer) { clearTimeout(startupUpdateTimer); startupUpdateTimer = null; }
   desktopDocumentLinks.close();
-  const assistantClosing = assistant.shutdown();
+  const services = [emptyWorkspace, ...workspaces.values()];
+  const assistantClosing = Promise.allSettled(services.map(service => service.assistant.shutdown()));
   assistantUi.close();
-  for (const bridge of pageAssistantUi.values()) bridge.close();
+  for (const { bridge } of pageAssistantUi.values()) bridge.close();
   void pluginHandlers?.close();
   assistantPreviews.abort();
   agentEditors.close();
   activeImport?.controller.abort();
   workspaceTree.close();
-  void Promise.allSettled([assistantClosing, externalImports?.close(), localAgentServer?.close(), remoteDevices?.flush(), conversionQueue?.shutdown(), watcher?.close(), libraryEditing]).then(async () => {
+  void Promise.allSettled([assistantClosing, externalImports?.close(), localAgentServer?.close(), remoteDevices?.flush(), conversionQueue?.shutdown(), ...services.map(service => service.watcher?.close()), libraryEditing]).then(async () => {
     // A conversion finishing its save may still write tag groups. Stop those
     // producers first, then drain the question bank's durable writes.
-    await questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error));
+    await Promise.all(services.map(service => service.questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error))));
     conversionWorker.close();
     conversionWorkWindow.close();
     // The icon is the last way back into a session that is ending; take it away with the window.
