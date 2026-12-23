@@ -66,6 +66,6 @@ it("does not have the formulas it takes out looked for", () => {
       fragment("end", 2, { ref: "s5", as: "heading" }, { ref: "s6" }, { ref: "s7" })],
     sourceChecks: [{ unitId: "page_1", fragmentKeys: ["front", "q1", "end"], questionNumbers: ["1"], note: "ok" }] } as unknown as Parameters<typeof compileAutonomousDraft>[2];
   const compiled = compileAutonomousDraft(input, createEmptyChalkLeeDocument("test"), draft);
-  expect(compiled.document.content.content.map(block => block.type)).toEqual(["heading", "paragraph", "blockMath", "question"]);
+  expect(compiled.document.content.content.map(block => block.type)).toEqual(["heading", "paragraph", "paragraph", "question"]);
   expect(assessAutonomousDraft(input, draft, compiled).filter(issue => issue.includes("公式"))).toEqual([]);
 });

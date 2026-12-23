@@ -242,6 +242,9 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
 /* A formula closing a frame leaves the space under it to the frame, as a line of words does. */
 .chalklee-box [data-chalklee-block-math]:last-child,
 .chalklee-box .react-renderer:last-child > [data-chalklee-block-math] { margin-bottom: 0; }
+/* The blank beside a formula on a line of its own takes the text caret there (inlineMathEditing.ts). */
+.ProseMirror[contenteditable="true"] [data-chalklee-block-math] { cursor: text; }
+.ProseMirror[contenteditable="true"] [data-chalklee-block-math] > .chalklee-math-render { cursor: default; }
 
 /* Ruled answer lines: drawn by the paper at one spacing, so every paper's writing area looks the same. */
 [data-chalklee-answer-lines] { position: relative; display: block; padding-block: 2pt; break-inside: auto; }

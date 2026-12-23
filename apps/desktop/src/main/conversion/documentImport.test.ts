@@ -77,6 +77,19 @@ describe("single-document import", () => {
     expect(importText(archive.document.content)).not.toContain("A. Second");
   });
 
+  it("converts a formula on a line of its own as a line holding it, so words can be written beside it", async () => {
+    input.units[0] = { ...input.units[0], nativeReferences: true, blocks: [
+      { type: "paragraph", attrs: { id: "source_1" }, content: [{ type: "text", text: "1. 所以点 A 到平面的距离为：" }] },
+      { type: "blockMath", attrs: { id: "source_2", latex: "d=\\frac{\\sqrt{2}}{2}" } }] };
+    complete.mockResolvedValueOnce(reply([{ type: "question", number: "1", stem: [{ ref: "source_1", stripPrefix: "1." }, { ref: "source_2" }] }]));
+    const converted = await importSingleDocument(root, input, new AbortController().signal, vi.fn());
+    const archive = await readChalkLeeArchive(await readFile(converted.file.path));
+    const stem = (archive.document.content.content[0] as any).content[0].content;
+    expect(stem.map((block: any) => block.type)).toEqual(["paragraph", "paragraph"]);
+    expect(stem[1].attrs.textAlign).toBeUndefined();
+    expect(stem[1].content).toEqual([{ type: "mathInline", attrs: { latex: "d=\\frac{\\sqrt{2}}{2}" } }]);
+  });
+
   it("keeps no copy of the original and finds it again by content for the record", async () => {
     complete.mockResolvedValueOnce(reply([question("1", "原稿中的题目")]));
     const result = await importSingleDocument(root, input, new AbortController().signal, vi.fn());

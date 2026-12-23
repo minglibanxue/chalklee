@@ -1,5 +1,5 @@
 import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, type ChalkLeeMathEditRequest } from "./mathEditing";
 
 /**
@@ -27,9 +27,27 @@ const isFormula = (name: string) => name === "mathInline" || name === "blockMath
 export const chalkLeeInlineMathEditingKey = new PluginKey<ChalkLeeInlineMathEditing | null>("chalkLeeInlineMathEditing");
 
 /**
+ * Which side of a formula on a line of its own a click falls beside, in the blank of its line rather than on the
+ * formula itself, and the space it has above and below, in points; null on the formula.
+ */
+function besideBlockFormula(view: EditorView, position: number, x: number) {
+  const formula = (view.nodeDOM(position) as HTMLElement | null)?.querySelector<HTMLElement>("[data-chalklee-block-math]");
+  const box = formula?.querySelector(".chalklee-math-render .ML__latex")?.getBoundingClientRect();
+  if (!formula || !box?.width) return null;
+  // A few pixels off the glyphs still mean the formula.
+  const side = x < box.left - 4 ? "before" : x > box.right + 4 ? "after" : null;
+  if (!side) return null;
+  const style = getComputedStyle(formula);
+  const points = (value: string) => Math.round(parseFloat(value) * 75) / 100 || null;
+  return { side, spaceBeforePt: points(style.marginTop), spaceAfterPt: points(style.marginBottom) };
+}
+
+/**
  * `canEdit` says whether formulas can be written now. A formula is then written where it is clicked: one click puts
  * the caret at that place in it, as in the text around it. Shift extends the selection instead, and a
- * formula is still selected whole by dragging across it.
+ * formula is still selected whole by dragging across it. A click in the blank beside a formula on a line of its own
+ * puts the text caret on that side of it, to write words before or after it: the formula becomes a line holding it,
+ * set where it was.
  */
 export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => true) {
   return new Plugin<ChalkLeeInlineMathEditing | null>({
@@ -51,6 +69,17 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
       handleClickOn(view, _position, node, nodePosition, event, direct) {
         if (!direct || !isFormula(node.type.name) || !view.editable || !canEdit()) return false;
         if (event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+        const beside = node.type.name === "blockMath" ? besideBlockFormula(view, nodePosition, event.clientX) : null;
+        if (beside) {
+          const { schema } = view.state;
+          // Where it was and with the space it had above and below, so nothing on the paper moves.
+          const { side, ...space } = beside;
+          const line = schema.nodes.paragraph.create({ id: node.attrs.id, textAlign: node.attrs.textAlign ?? "center", ...space }, schema.nodes.mathInline.create({ latex: node.attrs.latex }));
+          const transaction = view.state.tr.replaceWith(nodePosition, nodePosition + node.nodeSize, line);
+          view.dispatch(transaction.setSelection(TextSelection.create(transaction.doc, nodePosition + (side === "before" ? 1 : 2))).scrollIntoView());
+          view.focus();
+          return true;
+        }
         const detail: ChalkLeeMathEditRequest = { kind: "edit", position: nodePosition, caret: { x: event.clientX, y: event.clientY } };
         view.dom.dispatchEvent(new CustomEvent(CHALKLEE_MATH_EDIT_REQUEST_EVENT, { detail }));
         return true;

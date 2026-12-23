@@ -5,8 +5,24 @@ import { applyImportLayoutRules } from "./importLayoutRules";
 import { liftLeadingCitations } from "../../shared/document/citation";
 import { walk } from "./replyBlocks";
 
+/**
+ * A formula the original sets on a line of its own becomes that line: a paragraph holding the formula, starting where
+ * the text does unless the original was read as centered. Words can then be written before and after it as on any
+ * line, as a teacher types a worked step; drawn the same size as before. It keeps the formula's id.
+ */
+function formulaLines(node: any): void {
+  if (!Array.isArray(node?.content)) return;
+  node.content = node.content.map((child: any) => child?.type !== "blockMath" ? child : {
+    type: "paragraph",
+    attrs: { id: child.attrs.id, ...(child.attrs.textAlign ? { textAlign: child.attrs.textAlign } : {}) },
+    content: [{ type: "mathInline", attrs: { latex: String(child.attrs.latex ?? "") } }]
+  });
+  node.content.forEach(formulaLines);
+}
+
 /** How a converted document is laid out: what its questions and pictures are kept together with, and the blanks its questions are for. */
 export function normalizeImportLayout(document: ChalkLeeDocument, input: PreparedImport) {
+  formulaLines(document.content);
   applyImportLayoutRules(document, input.frameLooks);
   // A collection's “（2018 蛟川二模）” before a question becomes its citation, still printed after the number.
   liftLeadingCitations(document);
