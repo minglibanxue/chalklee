@@ -5,7 +5,7 @@ import { measureWmfAverageWidth, type WmfAverageWidth } from "./wmfFont";
 /** x' = a·x + c·y + e, y' = b·x + d·y + f, in the order of an EMF XForm. */
 type Matrix = [number, number, number, number, number, number];
 interface Pen { kind: "pen"; hidden: boolean; hairline: boolean; width: number; color: string; cap: string; join: string; dash: number[]; dashUnit: "device" | "width" | "logical"; unsupported?: boolean }
-interface Brush { kind: "brush"; hidden: boolean; color: string; unsupported?: boolean }
+interface Brush { kind: "brush"; hidden: boolean; color: string; unsupported?: boolean; pattern?: boolean }
 interface Font { kind: "font"; height: number; width: number; weight: number; italic: boolean; underline: boolean; strike: boolean; charset: number; face: string; rotated: boolean }
 type GdiObject = Pen | Brush | Font | { kind: "other" };
 interface Figure { d: string; closed: boolean }
@@ -83,7 +83,14 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
     };
     const box = (m: Matrix, l: number, t: number, r: number, b: number) => `M ${point(m, l, t)} L ${point(m, r, t)} L ${point(m, r, b)} L ${point(m, l, b)} Z`;
 
+    // A dual metafile can encode a translucent polygon twice. Use its
+    // solid EMF+ fill only if the GDI playback confirms the same polygon
+    // between two matching PATINVERT transfers and no other ink.
+    let polygon: { color: string; alpha: number; count: number; points: number } | undefined;
+    let transfer: { bounds: string; ink?: string } | undefined;
     const paint = (ink: string) => {
+      if (transfer) throw Error("EMF raster operation");
+      polygon = undefined;
       if (output.length >= 100000) throw Error("EMF output");
       let result = ink;
       for (const shape of [...s.meta, ...s.clip]) {
@@ -153,7 +160,19 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
       };
       switch (type) {
         case 14: ended = true; break;
-        case 70: break; // Comments, including EMF+ records, never change GDI playback.
+        case 70: { // EMR_COMMENT_EMFPLUS, one solid, absolute EmfPlusFillPolygon
+          if (length < 8 || u32(p + 4) !== 0x2b464d45) break;
+          if (transfer) return;
+          polygon = undefined;
+          if (length < 52 || u32(p) !== length - 4 || u32(p + 8) !== 0x8000400c ||
+              u32(p + 12) !== length - 8 || u32(p + 16) !== length - 20) break;
+          const count = u32(p + 24), argb = u32(p + 20);
+          if (count >= 3 && count <= 100000 && count * 8 === length - 28) {
+            polygon = { color: "#" + (argb & 0xffffff).toString(16).padStart(6, "0"), alpha: (argb >>> 24) / 255,
+              count, points: p + 28 };
+          }
+          break;
+        }
         case 13: case 16: case 21: case 23: case 48: case 50: case 51: case 52: case 98: case 100: case 101: case 109: case 111: case 112: case 113: case 120: break; // State without visible effect here.
         case 49: case 99: case 122: need(4); objects.set(u32(p), { kind: "other" }); break; // Palettes and colour spaces.
         case 115: need(4); if (u32(p) & 1) return; break; // Right-to-left layout.
@@ -219,7 +238,14 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
           need(16); const style = u32(p + 4);
           objects.set(u32(p), style === 0 || style === 1 ? solidBrush(color(p + 8), style === 1) : { ...solidBrush("#000000"), unsupported: true }); break;
         }
-        case 93: case 94: need(4); objects.set(u32(p), { ...solidBrush("#000000"), unsupported: true }); break; // Pattern brushes.
+        case 93: case 94: {
+          need(4);
+          const pattern = type === 94 && length >= 24 && u32(p + 8) >= 32 && u32(p + 12) >= 40 &&
+            u32(p + 8) + u32(p + 12) <= size && u32(p + 16) >= u32(p + 8) + u32(p + 12) &&
+            u32(p + 20) > 0 && u32(p + 16) + u32(p + 20) <= size;
+          objects.set(u32(p), { ...solidBrush("#000000"), unsupported: true, pattern });
+          break;
+        }
         case 82: { // EXTCREATEFONTINDIRECTW
           need(96); const lf = p + 4, name = new TextDecoder("utf-16le").decode(bytes.subarray(lf + 28, lf + 92));
           objects.set(u32(p), {
@@ -250,6 +276,21 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
         case 54: { need(8); const x = i32(p), y = i32(p + 4); extend(matrix(), `L ${point(matrix(), x, y)}`, [x, y]); break; }
         case 2: case 3: case 4: case 85: case 86: case 87: { // POLYBEZIER, POLYGON, POLYLINE
           need(20); const short = type > 80, kind = short ? type - 83 : type, list = points(p + 20, u32(p + 16), short), m = matrix();
+          if (transfer) {
+            if (kind !== 3 || building || !polygon || transfer.ink || s.rop !== 9 || !s.pen.hidden ||
+                !s.brush.pattern || list.length !== polygon.count) return;
+            const coords = [];
+            for (const [i, q] of list.entries()) {
+              const offset = polygon.points + i * 8;
+              const x = view.getFloat32(offset, true), y = view.getFloat32(offset + 4, true);
+              // The fallback is quantized on a finer logical grid.
+              if (!(Math.abs(m[0] * q[0]! + m[2] * q[1]! + m[4] - x) <= 1 &&
+                    Math.abs(m[1] * q[0]! + m[3] * q[1]! + m[5] - y) <= 1)) return;
+              coords.push([x, y]);
+            }
+            transfer.ink = `<path d="${polyline(identity, coords)} Z" fill="${polygon.color}" fill-opacity="${num(polygon.alpha)}" fill-rule="evenodd"/>`;
+            break;
+          }
           if (kind === 2) { if (list.length && (list.length - 1) % 3 === 0) shapes([{ d: `M ${point(m, list[0]![0]!, list[0]![1]!)} ${curveTo(m, list.slice(1))}`, closed: false }], false); }
           else if (list.length >= 2) shapes([{ d: kind === 3 ? `${polyline(m, list)} Z` : polyline(m, list), closed: kind === 3 }], kind === 3);
           break;
@@ -331,6 +372,19 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
           need(92); const operation = u32(p + 32);
           if (u32(p + 80) || building) return;
           if (operation === 0x00aa0029) break; // Leaves the destination unchanged.
+          if (operation === 0x005a0049) {
+            if (!polygon || s.brush.hidden || s.brush.unsupported || s.brush.color !== polygon.color) return;
+            const x = i32(p + 16), y = i32(p + 20);
+            const bounds = box(matrix(), x, y, x + i32(p + 24), y + i32(p + 28));
+            if (!transfer) transfer = { bounds };
+            else {
+              if (transfer.bounds !== bounds || !transfer.ink) return;
+              const ink = transfer.ink;
+              transfer = undefined;
+              paint(ink);
+            }
+            break;
+          }
           const fill = operation === 0x00f00021 ? s.brush : operation === 0x42 ? solidBrush("#000000") : operation === 0x00ff0062 ? solidBrush("#ffffff") : undefined;
           if (!fill || fill.unsupported) return;
           const x = i32(p + 16), y = i32(p + 20);
@@ -415,7 +469,7 @@ export function emfSvg(bytes: Uint8Array, measureAverage: WmfAverageWidth = meas
       }
       at += size;
     }
-    if (!output.length) return;
+    if (transfer || !output.length) return;
     const defs = [...clips].map(([shape, id]) => `<clipPath id="${id}">${shape}</clipPath>`).join("");
     return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="${num(left)} ${num(top)} ${num(width)} ${num(height)}" width="${num(width)}" height="${num(height)}">${defs ? `<defs>${defs}</defs>` : ""}${output.join("")}</svg>`);
   } catch { return; }

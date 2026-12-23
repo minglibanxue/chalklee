@@ -1,6 +1,7 @@
 import { brushCost, brushFill, readBrush, type Brush } from "./brush";
 import type { WordAsset } from "../model";
-import type { Binary } from "./binary";
+import { type Binary, readMatrix } from "./binary";
+import type { StyleReader } from "./styleReader";
 import type { DrawingStyles } from "./drawing";
 import { paperScale } from "./metrics";
 import { inkOpacity, printColor } from "./styles";
@@ -10,6 +11,8 @@ interface Edge {
   shapes: Shape[]; size: number; x: number; y: number; width: number; height: number;
   labelX: number; labelY: number; baseline: number; start: number; end: number;
   markerFont: number; bodyFont: number; align: number; full: boolean;
+  outset?: { left: number; top: number; right: number; bottom: number };
+  cuts?: number[];
 }
 
 /** The dictionary following the palettes stores numbered frames as nested
@@ -32,6 +35,15 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
     }
     if (key && key === last) start = after;
   }
+  return readEdges(data, start, limit, images);
+}
+
+export function readEdgeSheet(reader: StyleReader, images?: Map<number, WordAsset>) {
+  return readEdges(reader.data, reader.pos, reader.limit, images, reader);
+}
+
+function readEdges(data: Binary, start: number, limit: number, images?: Map<number, WordAsset>, reader?: StyleReader) {
+  const result = new Map<number, Edge>();
   let p = start, nodes = 4096, points = 65536;
   const take = (bytes: number) => {
     if (p + bytes > limit) throw new RangeError();
@@ -39,13 +51,8 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
     return p - bytes;
   };
   const byte = () => data.byte(take(1)), word = () => data.word(take(2)), int = () => data.int(take(4));
-  function matrix() {
-    const mask = byte();
-    if (mask > 63) throw new RangeError();
-    return [1, 0, 0, 1, 0, 0].map((v, i) => mask & (1 << i) ? data.float(take(4)) : v);
-  }
-  let pathBottom = 0;
-  function path() {
+  let pathBottom = 0, minX: number, minY: number, maxX: number, maxY: number;
+  function path(radius: number) {
     const count = word();
     if (!count || (points -= count) < 0) throw new RangeError();
     const xy = take(count * 8), types = take(count);
@@ -56,9 +63,11 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
       commands.push(type === 0 ? "M" : type === 1 ? "L" : "C");
       for (let k = type === 3 ? 3 : 1; k > 0; k--, i++) {
         if (i >= count || (data.byte(types + i) & 7) !== type) throw new RangeError();
-        const y = data.int(xy + 8 * i + 4);
+        const x = data.int(xy + 8 * i), y = data.int(xy + 8 * i + 4);
         pathBottom = Math.max(pathBottom, y);
-        commands.push(data.int(xy + 8 * i), y);
+        minX = Math.min(minX, x - radius); maxX = Math.max(maxX, x + radius);
+        minY = Math.min(minY, y - radius); maxY = Math.max(maxY, y + radius);
+        commands.push(x, y);
       }
       if (data.byte(types + i - 1) & 128) commands.push("Z");
     }
@@ -86,11 +95,19 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
         if (fill.kind === "picture" && !images?.has(fill.key)) unsupported = true;
       }
     }
-    const d = path();
+    const d = path(stroke === undefined ? 0 : weight / 2);
     if (stroke !== undefined || fill !== undefined) shapes.push({ path: d, stroke, weight, fill, alpha });
   }
-  const count = word(), last = word();
-  if (count > 512 || count > last + 1) return result;
+  const count = word();
+  if (!count) {
+    reader?.take(2);
+    return result;
+  }
+  const last = word();
+  if (count > 512 || count > last + 1) {
+    if (reader) throw new RangeError();
+    return result;
+  }
   let previous = -1;
   try {
     for (let i = 0; i < count; i++) {
@@ -98,15 +115,24 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
       if (key <= previous || key > last) throw new RangeError();
       previous = key;
       pathBottom = 0;
+      minX = minY = Infinity;
+      maxX = maxY = -Infinity;
       unsupported = false;
       object(shapes, 0);
-      const [a, b, c, d, e, f] = matrix();
+      const [a, b, c, d, e, f] = readMatrix(data, take);
       const flags = word(), size = int() / 75;
       word(); // limit margin
       const u = int(), v = int(), base = int(), left = int(), right = int();
       const x = int(), y = int(), width = int() - x, bottom = int();
       const markerFont = word(), bodyFont = word();
-      take(word() * 4); // additional cut-in positions
+      const count = word(), extra = take(count * 4);
+      const cuts: number[] = [];
+      if ((flags & 1024) && count <= 64) {
+        for (let j = 0; j < count; j++) {
+          const at = data.int(extra + j * 4);
+          if (at > x && at < x + width && (at < left || at > right)) cuts.push(at - x);
+        }
+      }
       const labelX = u * a + v * c + e - x, labelY = u * b + v * d + f - y;
       // A transformed marker can extend below the nominal text rectangle.
       // Keep its full outline only when its number is also in that extension.
@@ -115,15 +141,24 @@ export function edgeStyles(data: Binary, start: number, limit: number, images?: 
       if (unsupported || !(bottom > y && shapes.length && size >= 4 && size <= 256 && width > 0 && height > 0 &&
           labelX >= 0 && labelX <= width && labelY >= 0 && labelY <= height &&
           left >= x && left < right && right <= x + width && base >= y && base <= y + height)) continue;
+      // A decoration can paint outside its text rectangle. Enclose the
+      // paths and pen in the SVG without changing the line's baseline.
+      const out = (distance: number) => Math.max(0, Math.min(4 * size / paperScale, distance));
+      const outset = { left: out(x - minX), right: out(maxX - x - width),
+        top: out(y - minY), bottom: out(maxY - y - height) };
       result.set(key, { shapes, size, x, y, width, height, labelX, labelY, baseline: base - y,
+        outset: Object.values(outset).some(Boolean) ? outset : undefined,
+        cuts: cuts.length ? [...new Set(cuts)].sort((a, b) => a - b) : undefined,
         start: left - x, end: right - x, markerFont, bodyFont, align: flags & 3, full: !!(flags & 1024) });
     }
-  } catch {
+  } catch (error) {
+    if (reader) throw error;
     // Unknown object kinds have no byte count. Only preceding complete
     // frames are usable. The paragraph reader has an independent boundary.
     return result;
   }
-  if (previous !== last) result.clear();
+  if (reader) reader.take(p - start);
+  else if (previous !== last) result.clear();
   return result;
 }
 
@@ -135,7 +170,9 @@ export function drawEdge(edge: Edge, styles: DrawingStyles, images?: Map<number,
     if (asset && (bytes += asset.bytes.length) <= 16 * 1024 * 1024) return asset;
   };
   const { x, y, width, height, shapes } = edge;
-  const svg = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="none">`];
+  const { left = 0, top = 0, right = 0, bottom = 0 } = edge.outset ?? {};
+  const view = [x - left, y - top, width + left + right, height + top + bottom];
+  const svg = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" preserveAspectRatio="none">`];
   for (const [index, shape] of shapes.entries()) {
     const paint = shape.fill === undefined ? "none" : brushFill(shape.fill, "g" + index, styles, svg, picture);
     const stroke = shape.stroke === undefined ? "none" : printColor(shape.stroke, styles);

@@ -50,9 +50,9 @@ describe("table cell continuation", () => {
     expect(cut(820, 880, 200)).toBe(880);
   });
 
-  it("remeasures no geometry while fragmenting and retains only this page's rows, cell blocks and images", () => {
+  it("remeasures no geometry while fragmenting and retains only this page's rows, cell blocks and images", async () => {
     const { flow, table } = source(), before = table.outerHTML;
-    const measured = measureTableFragments(flow, 0, new Map()).get(table)!;
+    const measured = (await measureTableFragments(flow, 0, new Map())).get(table)!;
     expect(measured.canFragment).toBe(true);
     for (const el of [table, ...Array.from(table.querySelectorAll<HTMLElement>("*"))]) el.getBoundingClientRect = () => { throw Error("unexpected remeasure"); };
     const pages = [[50, 150], [150, 200], [200, 250]].map(([a, b]) => renderTableFragment(measured, a!, b!));
@@ -64,12 +64,12 @@ describe("table cell continuation", () => {
     expect(table.outerHTML).toBe(before);
   });
 
-  it("preserves horizontally merged cells, column geometry and partial-paragraph clipping", () => {
+  it("preserves horizontally merged cells, column geometry and partial-paragraph clipping", async () => {
     const { flow, table } = source();
     const cell = table.querySelector("td")!; cell.colSpan = 2; cell.nextElementSibling!.remove();
     // The merged cell covers both original columns.
     cell.getBoundingClientRect = () => ({ top: 50, bottom: 150, height: 100, left: 20, right: 220, width: 200 } as DOMRect);
-    const measured = measureTableFragments(flow, 0, new Map()).get(table)!;
+    const measured = (await measureTableFragments(flow, 0, new Map())).get(table)!;
     const first = renderTableFragment(measured, 50, 75), follow = renderTableFragment(measured, 75, 150);
     expect(first.querySelector("td")!.getAttribute("colspan")).toBe("2");
     expect(first.querySelectorAll("col").length).toBe(2);
@@ -77,43 +77,60 @@ describe("table cell continuation", () => {
     expect(parseFloat((follow.querySelector("p") as HTMLElement).style.top)).toBe(-20);
   });
 
-  it("retains the established geometry path for vertical merges, exact-height and nested tables", () => {
+  it("retains the established geometry path for vertical merges, exact-height and nested tables", async () => {
     for (const kind of ["merge", "exact", "nested"]) {
       const { flow, table } = source();
       if (kind === "merge") table.querySelector("td")!.rowSpan = 2;
       if (kind === "exact") table.querySelector("tr")!.dataset.wordExactHeight = "true";
       if (kind === "nested") table.querySelector(".chalk-word-cell-content")!.append(document.createElement("table"));
-      expect(measureTableFragments(flow, 0, new Map()).get(table)!.canFragment).toBe(false);
+      expect((await measureTableFragments(flow, 0, new Map())).get(table)!.canFragment).toBe(false);
     }
   });
 
-  it("does not connect keep-next chains across a nested table", () => {
+  it("keeps a nested EE table at its measured position only on the pages crossing it", async () => {
+    const { flow, table } = source();
+    const nested = document.createElement("table");
+    nested.innerHTML = "<tbody><tr><td>Inner</td></tr></tbody>";
+    nested.getBoundingClientRect = () => ({ top: 195, bottom: 205, left: 25, width: 90, height: 10 } as DOMRect);
+    table.querySelector('[data-word-block="d"]')!.before(nested);
+    const measure = async () => (await measureTableFragments(flow, 0, new Map(), { allowNested: true })).get(table)!;
+    const info = await measure();
+    expect(info.canFragment).toBe(true);
+    const slices = [[50, 150], [150, 200], [200, 250]].map(([a, b]) => renderTableFragment(info, a!, b!));
+    expect(slices.map(el => el.textContent)).toEqual(["AB", "CInnerE", "InnerD"]);
+    expect(slices.slice(1).map(el => parseFloat(el.querySelector("table")!.style.top))).toEqual([45, -5]);
+    expect(nested.parentElement!.closest("table")).toBe(table);
+    table.querySelector("td")!.rowSpan = 2;
+    expect((await measure()).canFragment).toBe(false);
+  });
+
+  it("does not connect keep-next chains across a nested table", async () => {
     const { flow, table } = source();
     table.querySelector<HTMLElement>('[data-word-block="c"]')!.dataset.keepNext = "true";
     const next = table.querySelector<HTMLElement>('[data-word-block="d"]')!; next.dataset.keepLines = "true";
     const nested = document.createElement("table");
     nested.getBoundingClientRect = () => ({ top: 195, bottom: 205, left: 25, width: 90, height: 10 } as DOMRect);
     next.before(nested);
-    const measured = measureTableFragments(flow, 0, new Map());
+    const measured = await measureTableFragments(flow, 0, new Map());
     expect(createTableCellPageCut(measured)(0, 220, 160)).toBe(205);
   });
 
-  it("does not paginate invisible overflow from a fixed-height cell", () => {
+  it("does not paginate invisible overflow from a fixed-height cell", async () => {
     const { flow, table } = source(), p = table.querySelector<HTMLElement>('[data-word-block="a"]')!;
     p.dataset.keepLines = "true";
     const content = p.parentElement!, frame = document.createElement("div"); frame.className = "chalk-word-cell-frame";
     frame.getBoundingClientRect = () => ({ top: 55, bottom: 75, left: 25, width: 90, height: 20 } as DOMRect);
     content.before(frame); frame.append(content);
-    expect(createTableCellPageCut(measureTableFragments(flow, 0, new Map()))(0, 80, 160)).toBe(80);
+    expect(createTableCellPageCut(await measureTableFragments(flow, 0, new Map()))(0, 80, 160)).toBe(80);
   });
 
-  it("retains visible inline image overflow outside a paragraph, falling back for cell overflow", () => {
+  it("retains visible inline image overflow outside a paragraph, falling back for cell overflow", async () => {
     const { flow, table } = source(), image = table.querySelector("img")!;
     image.getBoundingClientRect = () => ({ top: 190, bottom: 245, height: 55, left: 25, right: 65, width: 40 } as DOMRect);
-    const measured = measureTableFragments(flow, 0, new Map()).get(table)!;
+    const measured = (await measureTableFragments(flow, 0, new Map())).get(table)!;
     expect(measured.canFragment).toBe(true);
     expect(renderTableFragment(measured, 150, 200).querySelector("img")).not.toBeNull();
     image.getBoundingClientRect = () => ({ top: 190, bottom: 270, height: 80, left: 25, right: 65, width: 40 } as DOMRect);
-    expect(measureTableFragments(flow, 0, new Map()).get(table)!.canFragment).toBe(false);
+    expect((await measureTableFragments(flow, 0, new Map())).get(table)!.canFragment).toBe(false);
   });
 });

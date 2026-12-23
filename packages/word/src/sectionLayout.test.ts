@@ -35,6 +35,18 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("where Word blocks are printed", () => {
+  it("starts an oversized linked question on a fresh page and lets its continuation split", async () => {
+    const head = { ...p("one"), print: { role: 8, blankLines: 0 } };
+    const part = { ...p("three"), print: { role: 8, blankLines: 0, keepPrevious: true } };
+    const tail = { ...p("two"), print: { role: 10, blankLines: 0, keepPrevious: true } };
+    const sheet: WordSection = { blocks: [p("h1"), head, part, tail], header: [], footer: [], page,
+      paperArt: { mirror: false, theme: "#010203" } };
+    const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+      [], new AbortController().signal);
+    expect(result.pages.map(page => page.blocks?.map(b => b.id))).toEqual([["h1"], ["one", "three"], ["two"]]);
+    expect(result.pages.map(page => page.contentHeight)).toEqual([10, 120, 100]);
+  });
+
   it("places facing stationery at the outer margins without repeating the section break", async () => {
     const first = p("one"), second = p("two");
     first.pageBreakBefore = true;
@@ -52,17 +64,75 @@ describe("where Word blocks are printed", () => {
     expect(JSON.stringify(sheet)).toBe(before);
   });
   it("moves a question to the next page if its right-hand illustration would be cropped", async () => {
+    // A fixed illustration reserves its entire height alongside the stem.
+    // A wrapping canvas has a different rule and can move independently.
+    const question: WordParagraph = { ...p("three"), print: { blankLines: 0, role: 8 }, styleId: "ee-question",
+      drawings: [{ x: { relative: "margin", offset: 140 }, y: { relative: "paragraph", offset: 10 },
+        width: 40, height: 60, order: 0, behind: false,
+        content: { kind: "image", width: 40, height: 60, asset: 0, alt: "题图" } }] };
+    const analysis = { ...p("formula"), print: { blankLines: 0, role: 10 }, styleId: "ee-analysis" };
+    const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), question, analysis],
+      paperArt: { mirror: false, theme: "#010203" } };
+    const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+      ["blob:diagram"], new AbortController().signal);
+    expect(result.pages.map(p => p.blocks?.map(b => b.id))).toEqual([["one"], ["three", "formula"]]);
+    expect(result.pages[0].drawings).not.toContain("blob:diagram");
+    expect(result.pages[1].drawings).toContain("blob:diagram");
+    const layer = document.createElement("div");
+    layer.innerHTML = result.pages[1].drawings!;
+    const drawing = layer.querySelector("img")!.parentElement!;
+    expect(parseFloat(drawing.style.left) + 40).toBe(page.width - page.right);
+    expect(parseFloat(drawing.style.top) + 60).toBeLessThanOrEqual(page.height - page.bottom);
+  });
+
+  it("retains a diagram inline if its untagged negative offset leaves no room beside the text", async () => {
     const question = { ...p("three"), print: { blankLines: 0, role: 8 }, styleId: "ee-question" };
-    const image: WordParagraph = { ...paragraph("drawing"), inlines: [{ kind: "image", width: 40, height: 40, asset: 0, alt: "题图" }],
+    const image: WordParagraph = { ...paragraph("drawing"), inlines: [{ kind: "image", width: 40, height: 60, asset: 0, alt: "题图" }],
       print: { role: 0, blankLines: 0, anchor: { horizontal: 10, x: -7300, y: 1000 } } };
     const analysis = { ...p("formula"), print: { blankLines: 0, role: 10 }, styleId: "ee-analysis" };
     const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), question, image, analysis],
       paperArt: { mirror: false, theme: "#010203" } };
     const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
       ["blob:diagram"], new AbortController().signal);
-    expect(result.pages.map(p => p.blocks?.map(b => b.id))).toEqual([["one"], ["three", "formula"]]);
-    expect(result.pages[1].drawings).toContain("blob:diagram");
+    expect(result.pages.flatMap(p => p.blocks!.map(b => b.id))).toEqual(["one", "three", "drawing", "formula"]);
+    expect(result.pages.map(p => p.html).join("").match(/blob:diagram/g)).toHaveLength(1);
+    expect(result.pages.some(p => p.drawings?.includes("blob:diagram"))).toBe(false);
   });
+  it("moves a wrapping illustration up within the column when its midpoint still fits", async () => {
+    const answer = { ...p("three"), print: { blankLines: 0, role: 10 }, styleId: "ee-answer" };
+    const drawing: WordParagraph = { ...paragraph("drawing"), inlines: [{ kind: "image", width: 40, height: 80, asset: 0, alt: "图" }],
+      print: { role: 0, blankLines: 0, anchor: { horizontal: 10, align: 3, x: 0, y: 1000 } } };
+    const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), answer, drawing, p("formula")],
+      paperArt: { mirror: false, theme: "#010203" } };
+    const before = JSON.stringify(sheet);
+    const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+      ["blob:diagram"], new AbortController().signal);
+    expect(result.pages).toHaveLength(1);
+    const image = document.createElement("div");
+    image.innerHTML = result.pages[0].drawings!;
+    expect(image.firstElementChild?.querySelector("img")?.getAttribute("src")).toBe("blob:diagram");
+    expect(parseFloat((image.firstElementChild as HTMLElement).style.top) + 80).toBe(page.height - page.bottom);
+    expect(JSON.stringify(sheet)).toBe(before);
+  });
+  it.each([[10, "drawings"], [14, "background"]] as const)(
+    "carries a picture past the midpoint independently of its paragraph (mode %i)", async (mode, layer) => {
+      const anchor = { ...p("three"), print: { blankLines: 0, role: 10 }, styleId: "ee-analysis" };
+      const image: WordParagraph = { ...paragraph("image"), inlines: [{ kind: "image", width: 40, height: 80, asset: 0, alt: "图" }],
+        print: { role: 0, blankLines: 0, anchor: { horizontal: mode, align: 3, x: 0, y: 3000 } } };
+      const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), anchor, image, p("two")],
+        paperArt: { mirror: false, theme: "#010203" } };
+      const before = JSON.stringify(sheet);
+      const result = await layoutWord({ format: "wsd", sections: [sheet], assets: [], warnings: [] }, host,
+        ["blob:figure"], new AbortController().signal);
+      expect(result.pages.map(p => p.blocks?.map(b => b.id))).toEqual([["one", "three"], ["two"]]);
+      expect(result.pages[0][layer]).not.toContain("blob:figure");
+      const view = document.createElement("div");
+      view.innerHTML = result.pages[1][layer]!;
+      expect(view.querySelectorAll('img[src="blob:figure"]')).toHaveLength(1);
+      expect(parseFloat((view.querySelector("img")!.parentElement as HTMLElement).style.top)).toBe(page.top);
+      expect(JSON.stringify(sheet)).toBe(before);
+    });
+
   it("uses each section's first-page canvas once, even when numbering starts on an even page", async () => {
     const sheet: WordSection = { page, header: [], footer: [], blocks: [p("one"), p("two")], pageNumberStart: 2,
       paperArt: { first: { asset: 0, fields: [] }, odd: { asset: 1, fields: [] },

@@ -3,6 +3,7 @@ export interface ParagraphBox extends LineBand {
   lines: LineBand[];
   keepLines?: boolean;
   keepNext?: boolean;
+  questionBottom?: number;
   widowControl?: boolean;
   breakBefore?: boolean;
 }
@@ -58,6 +59,13 @@ export function paragraphPageCut(start: number, target: number, pageHeight: numb
     for (let i = first; i < end; i++) {
       const box = boxes[i]!;
       if (box.top >= cut - .5 || box.bottom <= start + .5) continue;
+      // Move a linked question to a fresh column once. A long question
+      // starting there may then split at normal line and table boundaries.
+      if (box.questionBottom !== undefined && box.questionBottom > cut + .5 &&
+          box.top > start + .5 && i > 0 && boxes[i - 1]!.bottom > start + .5) {
+        cut = box.top;
+        continue;
+      }
       if (box.keepNext && box.top > start + .5) {
         let last = i;
         while (last + 1 < boxes.length && boxes[last]!.keepNext && !boxes[last + 1]!.breakBefore) last++;

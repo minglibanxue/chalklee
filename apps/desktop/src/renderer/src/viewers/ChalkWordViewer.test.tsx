@@ -152,6 +152,27 @@ describe("long Word preview scrolling", () => {
     expect(document.querySelector('[data-page-number="1"] p')!.textContent).toBe("正文，总页数 302");
   });
 
+  it("shares EE pictures on demand and releases only the ones used before a document switch", async () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:illustration");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const picture = { bytes: new Uint8Array([1, 2]), mime: "image/png" };
+    vi.mocked(loadWord).mockResolvedValueOnce({ format: "wsd", assets: [picture, picture], warnings: [], sections: [] });
+    let request!: (index: number) => string | undefined;
+    vi.mocked(layoutWord).mockImplementationOnce(async (_model, _host, urls) => {
+      request = typeof urls === "function" ? urls : index => urls[index];
+      return longLayout();
+    });
+    await mount({ fileName: "试卷.wsd", data: new ArrayBuffer(2) });
+    expect(create).not.toHaveBeenCalled();
+    expect(request(0)).toBe("blob:illustration");
+    expect(request(0)).toBe("blob:illustration");
+    expect(create).toHaveBeenCalledTimes(1);
+    await mount();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:illustration");
+    expect(() => request(1)).toThrow(expect.objectContaining({ name: "AbortError" }));
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores late progress and completion from a document closed during pagination", async () => {
     const old = longLayout(); old.pages[0]!.html = "<p>旧稿</p>";
     let publish!: (layout: ChalkWordLayout) => void, finish!: (layout: ChalkWordLayout) => void;

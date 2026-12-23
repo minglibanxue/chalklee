@@ -41,7 +41,7 @@ export function mathFence(value: string): string {
 }
 const group = (body: string) => "{" + body + "}";
 
-const STANDARD_FUNCTIONS = new Set([
+export const STANDARD_FUNCTIONS: ReadonlySet<string> = new Set([
   "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
   "sinh", "cosh", "tanh", "coth", "log", "ln", "lg", "exp", "lim",
   "max", "min", "sup", "inf", "det", "gcd", "arg", "deg", "dim", "hom", "ker", "Pr"

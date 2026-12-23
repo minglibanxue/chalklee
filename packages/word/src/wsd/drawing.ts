@@ -1,86 +1,52 @@
-import { bitmap } from "../docImages";
-import { brushCost, brushFill, imageSource, readBrush } from "./brush";
-import { paperScale } from "./metrics";
+import { coordinateAxes } from "./axes";
+import { BondGroup, chemicalBond } from "./bonds";
+import { readTable, type TableStyles } from "./table";
+import { brushCost, brushFill, imagePixels, imageSource, readBrush } from "./brush";
+import { defaultTextSize, paperScale } from "./metrics";
 import { inkOpacity, printColor } from "./styles";
 import { dimension } from "./dimensions";
-import { formText, type FrameRow } from "./formText";
-import { equationText, readEquation } from "./formula";
-import { emfSvg } from "../emf";
-import type { TextStyle, WordAsset, WordPageSettings } from "../model";
-import { type Binary, escapeXml, frameEnd, readLine } from "./binary";
+import { bindCaps, lineCap } from "./lineCaps";
+import { pen } from "./pen";
+import { QuestionLayout, type choiceStyle } from "./choices";
+import { crossoverPath, jointFigure, linkPath } from "./lineShapes";
+import { type Point, identity, apply, compose, pathBounds, pathData } from "./geometry";
+import { readContours } from "./contours";
+import { readRepetition, repeatInk } from "./repetition";
+import { gridPath, scaleDrawing } from "./scales";
+import { liquid } from "./liquid";
+import { formText, readFrame, textArea } from "./formText";
+import { romanLabelUnits } from "./labelBoxes";
+import { formulaLabel, frameLabel, readFormulaLabel, type LabelPicture } from "./formulaLabels";
+import { embeddedPicture, mediaEnd, mediaSymbol, picturePlacement } from "./embedded";
+import type { IndexedPicture } from "./pictures";
+import { adjustedPicture, adjustmentCost } from "./imageAdjustments";
+import { diagramTable } from "./diagramTable";
+import type { ParagraphStyle, TextStyle, WordAsset, WordInline, WordPageSettings, WordPaperLayer, WordPrintMathRun, WordPrintTypography, WordTabStop } from "../model";
+import { type Binary, type Matrix, type StringLookup, canvasFlags, canvasTail, escapeXml, holderEnd, isCanvas, labelAnchor, readLine, readMatrix } from "./binary";
+import type { PageFill } from "./styleSheet";
 
-type Point = [number, number];
-export type Matrix = [number, number, number, number, number, number];
-const identity: Matrix = [1, 0, 0, 1, 0, 0];
-function apply([a, b, c, d, e, f]: Matrix, [x, y]: Point): Point {
-  return [a * x + c * y + e, b * x + d * y + f];
-}
-function compose(m: Matrix, [a, b, c, d, e, f]: Matrix): Matrix {
-  return [m[0]*a + m[2]*b, m[1]*a + m[3]*b, m[0]*c + m[2]*d, m[1]*c + m[3]*d, ...apply(m, [e, f])];
-}
-
-/** The brush and path map into the same parent coordinate system.
- * SVG paint servers are evaluated inside the path's transform. */
-function localPaint([a, b, c, d, e, f]: Matrix, brush: Matrix): Matrix {
-  const det = a*d - b*c;
-  if (Math.abs(det) < 1e-10) return identity;
-  return compose([d/det, -b/det, -c/det, a/det, (c*f-d*e)/det, (b*e-a*f)/det], brush);
-}
-
-/** Some image resources wrap a single opaque, uncropped DIB in an EMF.
- * Only unwrap the simple full-source STRETCHBLT form, with no prior or
- * subsequent painting and no source-space transform. */
-function bitmapResource(data: Binary, start: number, size: number) {
-  const end = start + size;
-  let p = start;
-  for (const kind of [1, 17, 11, 9]) {
-    if (p + 8 > end || data.int(p) !== kind) return;
-    const length = data.int(p + 4);
-    if (length < 8 || length > end - p) return;
-    p += length;
-  }
-  if (p + 160 > end || data.int(p) !== 77 || data.int(p + 40) !== 0xcc0020 ||
-      data.int(p + 44) || data.int(p + 48) || data.float(p + 52) !== 1 || data.float(p + 64) !== 1 ||
-      data.int(p + 56) || data.int(p + 60) || data.int(p + 68) || data.int(p + 72) || data.int(p + 80)) return;
-  const length = data.int(p + 4), width = data.int(p + 100), height = data.int(p + 104);
-  if (width < 1 || height < 1 || width * height > 4194304 || length !== 160 + width * height * 4 ||
-      p + length + 8 > end || data.int(p + length) !== 14 || data.int(p + length + 4) !== end - p - length) return;
-  if (data.int(p + 148) !== 0xff0000 || data.int(p + 152) !== 0xff00 || data.int(p + 156) !== 0xff) return;
-  if (data.int(p + 84) !== 108 || data.int(p + 88) !== 52 || data.int(p + 92) !== 160 || data.int(p + 96) !== length - 160 ||
-      data.int(p + 108) !== 40 || data.int(p + 112) !== width || data.int(p + 116) !== height ||
-      data.int(p + 120) !== 0x200001 || data.int(p + 124) !== 3 || data.int(p + 140) !== 0) return;
-  return bitmap(data.bytes(p + 108, length - 108));
-}
-
-/** Indexed image resources precede the style tables. Never display the pool as a gallery:
- * a resource can belong to a master, an unused style, or several different pictures. */
-export function pictures(data: Binary, until: number) {
-  const images = new Map<number, WordAsset>();
-  for (let p = 10; p + 12 < until; p++) {
-    if (data.byte(p) !== 137 && data.byte(p) !== 255 && data.byte(p) !== 71 && data.byte(p) !== 1) continue;
-    const size = data.int(p - 4);
-    if (size < 20 || size > 16 * 1024 * 1024 || p + size > until) continue;
-    const png = data.int(p) === 0x474e5089 && data.int(p + 4) === 0x0a1a0a0d && data.int(p + size - 8) === 0x444e4549;
-    const gif = data.int(p) === 0x38464947 && data.byte(p + 5) === 97 && data.byte(p + size - 1) === 59;
-    const jpg = data.word(p) === 0xd8ff && data.word(p + size - 2) === 0xd9ff;
-    if (size >= 88 && data.int(p) === 1 && data.int(p + 40) === 0x464d4520 && data.int(p + 48) === size) {
-      const picture = bitmapResource(data, p, size);
-      if (picture) images.set(data.word(p - 10), picture);
-      else {
-        const bytes = emfSvg(data.bytes(p, size));
-        if (bytes) images.set(data.word(p - 10), { bytes, mime: "image/svg+xml" });
-      }
-      p += size - 1;
-      continue;
-    }
-    if (!png && !jpg && !gif) continue;
-    images.set(data.word(p - 10), { bytes: data.bytes(p, size), mime: png ? "image/png" : gif ? "image/gif" : "image/jpeg" });
-    p += size - 1;
-  }
-  return images;
-}
+export type { Matrix } from "./binary";
 
 const rgb = (data: Binary, p: number) => "#" + [2, 1, 0].map(i => data.byte(p + i).toString(16).padStart(2, "0")).join("");
+const connector = (kind: number, tag: number) => kind === 0x3a03 && (tag >= 0x9001 && tag <= 0x9003 || tag === 0x9404);
+
+/** Only the first two points bound the picture on paper. The third
+ * packs the left/right and top/bottom crop in ten-thousandths of the
+ * original image. Keep the original pixels, including on mirrored axes. */
+function placedPicture(asset: WordAsset, [x, y]: Point, [x2, y2]: Point, crop?: Point) {
+  const width = Math.abs(x2 - x), height = Math.abs(y2 - y);
+  const flip = x2 < x || y2 < y;
+  const box = `x="${flip ? 0 : x}" y="${flip ? 0 : y}" width="${width}" height="${height}"`;
+  const source = imageSource(asset);
+  let picture: string;
+  if (crop && (crop[0] || crop[1])) {
+    const left = crop[0] & 0xffff, right = crop[0] >> 16, top = crop[1] & 0xffff, bottom = crop[1] >> 16;
+    const w = Math.max(10, 10000 - left - right), h = Math.max(10, 10000 - top - bottom);
+    picture = `<svg ${box} viewBox="${left} ${top} ${w} ${h}" preserveAspectRatio="none" overflow="hidden">`
+      + `<image width="10000" height="10000" preserveAspectRatio="none" href="${source}"/></svg>`;
+  } else picture = `<image preserveAspectRatio="none" ${box} href="${source}"/>`;
+  return flip ? `<g transform="translate(${x} ${y}) scale(${x2 < x ? -1 : 1} ${y2 < y ? -1 : 1})">${picture}</g>` : picture;
+}
 
 /** Named theme ink is also resolved in the frame styles, as a BGR color. */
 export function drawingTheme(data: Binary, until: number) {
@@ -90,93 +56,17 @@ export function drawingTheme(data: Binary, until: number) {
   return "#185ca8";
 }
 
-export function isCanvas(data: Binary, p: number) {
-  return data.int(p) === -57312 && (data.word(p + 4) & ~0x30) === 0;
-}
-
-export function nextDrawing(data: Binary, from: number, until: number) {
-  for (let p = from; p + 38 < until; p++) {
-    const type = data.word(p);
-    if (type === 0x3908 && data.word(p + 6) === 0xffff && data.word(p + 8) === 0xa002) {
-      // A label can have an embedded icon of its own.
-      let q = p + 32;
-      for (let mask = data.byte(p + 31); mask; mask >>= 1) if (mask & 1) q += 4;
-      try {
-        const line = readLine(data, q + 6);
-        if (line.text.startsWith("\x08") && line.end + 12 < until && data.word(line.end) === 0x40 && isCanvas(data, line.end + 6)) {
-          p = line.end + 6;
-          continue;
-        }
-      } catch { /* A byte sequence inside a path. */ }
-    }
-    if (type === 0x40 && isCanvas(data, p + 6) || type === 0x81 && isCanvas(data, p + 10)) return p;
-  }
-}
-
-/** Read text in diagram frames independently of the surrounding paragraph. A
- * presentation placeholder has both a formatting stream and a content stream. */
-function frameText(data: Binary, at: number, limit: number, layerEnd: number) {
-  const rows: FrameRow[] = [];
-  let p = at;
-  if (data.word(p) !== 7 && data.word(p + 2) === 7) p += 2;
-  for (let stream = 0; stream < 2 && p + 8 < limit && data.word(p) === 7; stream++) {
-    const count = data.int(p + 4);
-    if (count < 0 || count > 1000) throw new RangeError();
-    p += 8;
-    for (let row = 0; row < count; row++) {
-      const font = data.word(p), line = readLine(data, p);
-      const runs = data.byte(8) > 0x32 && !/[\x05\x06\x08]/.test(line.text) ? p + 6 + 2 * line.text.length : undefined;
-      p = line.end;
-      let label = "", option = 0;
-      for (const c of line.text) {
-        if (c === "\t" || c === "\n") p += data.controlBytes(c);
-        if (c === "\x08") {
-          if (data.word(p) === 0x27 && data.word(p + 4) === 0x8000 && option < 26) {
-            label += String.fromCharCode(65 + option++) + "．";
-            p += 6;
-            continue;
-          }
-          if (data.word(p) === 0x40 && isCanvas(data, p + 6)) {
-            // A nested illustration has its own shape records in the layer.
-            // Resume the text at a validated paragraph or frame terminator.
-            limit = frameEnd(data, p + 38, layerEnd) ?? limit;
-            p += 38;
-            while (p + 11 <= limit) {
-              if (data.word(p) === 0x3908 && data.word(p + 6) === 0xffff && data.word(p + 8) === 0xa004) {
-                const end = frameEnd(data, p + 10, limit);
-                if (end) { p = end; continue; }
-              }
-              const spacing = data.word(p + 2);
-              const valid = data.trailerLength === 10 ? data.word(p + 6) === 0xffff : !data.int(p + 6);
-              if (valid && (spacing === 25 || spacing === 50) && data.word(p) < 4096) {
-                try {
-                  const next = data.paragraphEnd(p);
-                  if (row + 1 === count ? data.word(next) === 0xffff : readLine(data, next).end < limit) break;
-                } catch { /* Still inside the illustration. */ }
-              }
-              p++;
-            }
-            if (p + 11 > limit) throw new RangeError();
-            continue;
-          }
-          const eq = readEquation(data, p);
-          p = eq.end;
-          label += equationText(eq);
-        } else if (c === "\x05" || c === "\x06") throw new RangeError();
-        else label += c;
-      }
-      rows.push({ text: label, font, runs, trailer: p });
-      p = data.paragraphEnd(p);
-      if (p > limit) throw new RangeError();
-    }
-    if (data.word(p) !== 0xffff) throw new RangeError();
-    p += data.byte(8) <= 0x30 ? 7 : 8;
-    if (!rows.some(r => r.text) && p + 2 < limit && data.word(p) === 7) rows.length = 0;
-  }
-  return rows;
-}
-
 const textUnits = (text: string) => Array.from(text).reduce((n, c) => n + (c.charCodeAt(0) < 128 ? 0.58 : 1), 0);
+
+// A point label uses either a nine-position anchor or independently
+// positioned axes. Fractional offsets are relative to the label rectangle,
+// while outside offsets are distances from the nearest edge in paper units.
+function pointLabelOffset(mode: number, offset: number, extent: number) {
+  if (!mode) return 0;
+  if (!Number.isFinite(offset) || Math.abs(offset) > 1e7) throw new RangeError();
+  if (mode === 1) return (offset - .5) * extent;
+  return (mode === 2 ? -1 : 1) * (extent / 2 + offset);
+}
 
 function labelRows(rows: string[], [x,y]: Point, [x2,y2]: Point) {
   const width = Math.abs(x2-x), height = Math.abs(y2-y);
@@ -204,16 +94,22 @@ function labelRows(rows: string[], [x,y]: Point, [x2,y2]: Point) {
 }
 
 export interface Thumbnail { resume: number; asset: WordAsset }
-export interface Layer { start: number; end: number }
+export interface Layer { start: number; end: number; count?: number }
+export interface PageArtwork {
+  layers: Layer[];
+  fills: PageFill[];
+  title?: { asset: WordAsset; x: number; y: number; width: number; height: number };
+}
 
 /** Background pages are stored before the body. Keep the full list of layer
  * boundaries, including empty layers, so artwork never spills across pages. */
-export function masterLayers(data: Binary, until: number) {
+export function masterLayers(data: Binary, until: number, from = 20) {
   const layers: Layer[] = [];
-  for (let p = 20; p + 32 <= until; p++) {
+  for (let p = from; p + 32 <= until; p++) {
     if (!isCanvas(data, p)) continue;
     if (layers.length) layers.at(-1)!.end = Math.min(p, layers.at(-1)!.end);
-    if (data.word(p - 2) !== 1 || data.int(p + 28) <= 0) continue;
+    const { count } = canvasHeader(data, p);
+    if (data.word(p - 2) !== 1 || count + 4 > until || data.int(count) <= 0) continue;
     const id = data.word(p - 4);
     if (id > 256 && id !== 1200 && id !== 512 && id !== 768) continue;
     if (layers.length >= 256) throw new RangeError();
@@ -222,110 +118,182 @@ export function masterLayers(data: Binary, until: number) {
   return layers;
 }
 
-function coordinateAxes(data: Binary, pts: Point[], pos: number, limit: number, include: (point: Point) => void,
-  fonts: Map<number, TextStyle>, color: (offset: number) => string) {
-  const [[ox,oy],[x1,y1],[x2,y2]] = pts;
-  // The reference before the three label offsets is a document-local
-  // font index. The label mask, not that index, determines their presence.
-  const axes = pos + 100 <= limit && data.byte(pos + 99) <= 7
-    && (!data.byte(pos + 99) || pos + 106 <= limit && data.word(pos + 100) === 8 && data.int(pos + 102) === 1);
-  const size = axes ? (fonts.get(data.word(pos + 73))?.size ?? 12) / paperScale : 1400;
-  const ink = axes && data.int(pos + 31) ? color(pos + 31) : "#171717";
-  const weight = axes ? Math.max(40, Math.min(400, data.word(pos + 27))) : 90;
-  let shape = `<path d="M${x1} ${oy}H${x2} M${ox} ${y2}V${y1}" stroke="${ink}" stroke-width="${weight}"/>`;
-  if (axes) {
-    const arrow = Math.min(1000, weight * 7);
-    shape += `<path fill="${ink}" d="M${x2} ${oy}l${-arrow} ${-arrow/3}v${2*arrow/3}Z M${ox} ${y1}l${-arrow/3} ${arrow}h${2*arrow/3}Z"/>`;
-  }
-  // Offsets are relative to the origin and the two positive tips.
-  // In particular the origin label may lie on either side of the axis.
-  const offsets = [-400, 400, 900, 0, -400, 0];
-  const names = ["O", "x", "y"];
-  if (axes) {
-    for (let j = 0; j < 6; j++) {
-      const delta = data.float(pos + 75 + j * 4);
-      if (Number.isFinite(delta) && Math.abs(delta) < 100000) offsets[j] = delta;
-    }
-    const mask = data.byte(pos + 99);
-    let cursor = pos + 100;
-    for (let j = 0; j < 3; j++) {
-      if (!(mask & (1 << j))) { names[j] = ""; continue; }
-      if (cursor + 12 > limit || data.word(cursor) !== 8 || data.int(cursor + 2) !== 1) break;
-      let line;
-      try { line = readLine(data, cursor + 6); } catch { break; }
-      if (line.end + 6 > limit || data.word(line.end + 2) !== 65535) break;
-      names[j] = escapeXml(line.text);
-      cursor = line.end + 6;
-    }
-  }
-  const [dx, dy, xx, xy, yx, yy] = offsets;
-  const labels = [[ox + dx, oy + (Math.abs(dy) <= 1 ? dy * size : dy) + size * .44],
-    [x2 + xx, oy + (Math.abs(xy) <= 1 ? xy * size : xy)], [ox + yx, y1 + yy + size * .5]];
-  shape += `<g font-size="${size}" dominant-baseline="central" font-style="italic" font-family="Times New Roman, serif">`;
-  for (const [j, [lx, ly]] of labels.entries()) {
-    if (!names[j]) continue;
-    include([lx, ly]);
-    shape += `<text x="${lx}" y="${ly}" text-anchor="${offsets[j*2] < 0 ? "end" : "start"}">${names[j]}</text>`;
-  }
-  shape += "</g>";
-  return shape;
-}
-
 export interface DrawingStyles {
+  getString?: StringLookup;
+  getAutoText?: StringLookup;
+  warnings?: Set<string>;
+  numbering?: { number: number; last: number };
+  tableFormat?: Pick<TableStyles, "cells" | "paragraphs" | "runs" | "math">;
+  typography?: WordPrintTypography;
+  math?: ReadonlyMap<number, WordPrintMathRun["face"]>;
+  latinFaces?: ReadonlyMap<number, WordPrintMathRun["face"]>;
+  inks?: ReadonlyMap<number, number>;
+  backgrounds?: ReadonlyMap<number, number>;
+  tabs?: ReadonlyMap<number, number>;
+  tabStops?: ReadonlyMap<number, WordTabStop[]>;
+  dimensions?: ReadonlyMap<number, import("./dimensionStyles").DimensionStyle>;
+  boxes?: ReadonlyMap<number, import("./equationBox").BoxStyle>;
+  inlineBoxes?: Map<number, import("./equationBox").BoxStyle>;
   fonts: Map<number, TextStyle>;
   palette: string[];
   theme: string;
+  rowRules?: ReadonlyMap<number, { ink: number; dash: number }>;
+  paragraphs?: ReadonlyMap<number, { frame?: number; align?: ParagraphStyle["align"]; columns?: number; tabs?: number } & import("./choices").RoleStyle>;
+  hidden?: Uint8Array;
+  exam?: ReturnType<typeof choiceStyle>;
 }
 type MasterSheet = { page: WordPageSettings } & (
-  | { fields: { x: number; y: number; color: string; size: number }[] }
-  | { number: number; centered: ReadonlySet<number> }
+  | Pick<WordPaperLayer, "fields">
+  | { number: number; last: number; centered: ReadonlySet<number> }
 );
 
-/** A closed primitive in a compound path contributes a contour, including
- * holes. Apply its transform to the control points as well as the vertices. */
-function closedBox(x: number, y: number, right: number, bottom: number, rx: number, ry: number,
-  project: (point: Point) => Point, paths: Point[][]) {
-  const pts: Point[] = [];
-  paths.push(pts);
-  const point = (a: number, b: number) => {
-    const p = project([a, b]);
-    pts.push(p);
-    return p;
-  };
-  if (!rx || !ry) return `M${point(x, y)}L${point(right, y)}L${point(right, bottom)}L${point(x, bottom)}Z`;
-  const k = 1 - 4 * (Math.SQRT2 - 1) / 3, dx = k * rx, dy = k * ry;
-  return `M${point(x + rx, y)}L${point(right - rx, y)}C${point(right - dx, y)} ${point(right, y + dy)} ${point(right, y + ry)}`
-    + `L${point(right, bottom - ry)}C${point(right, bottom - dy)} ${point(right - dx, bottom)} ${point(right - rx, bottom)}`
-    + `L${point(x + rx, bottom)}C${point(x + dx, bottom)} ${point(x, bottom - dy)} ${point(x, bottom - ry)}`
-    + `L${point(x, y + ry)}C${point(x, y + dy)} ${point(x + dx, y)} ${point(x + rx, y)}Z`;
+interface DrawOptions {
+  sheet?: { width: number; height: number; left?: number; top?: number };
+  artwork?: PageArtwork;
+  cursor?: { end: number };
+  thumbnails?: Map<number, Thumbnail>;
+  slide?: (start: number, limit: number) => Thumbnail;
+  master?: MasterSheet;
+  /** Stop after the declared shapes and frame, even if the enclosing
+   * paragraph contains more graphics or inline equations. */
+  stream?: "inline" | "floating";
+  /** An empty embedded page can still have explicit paper bounds. */
+  keepFrame?: boolean;
+  depth?: number;
 }
 
-// The dash lengths and gaps in an EE pen are multiples of its width.
-// The low byte selects the pattern. Other bits describe the pen caps.
-const dashLengths = [
-  [], [1, 2], [1, 4], [4, 3], [8, 3.3], [12, 3.6], [16, 4],
-  [10, 3, 2, 3], [20, 3.5, 2.5, 3.5], [40, 4, 3, 4], [80, 4.5, 3.5, 4.5], [160, 5, 4, 5],
-  [20, 3, 2, 3, 2, 3], [40, 4, 3, 4, 3, 4], [80, 5, 4, 5, 4, 5]
-];
-function pen(style: number, width: number) {
-  const weight = Math.max(1, Math.min(10000, width));
-  const dash = dashLengths[style & 255];
-  return `stroke-width="${weight}"` + (dash?.length ? ` stroke-dasharray="${dash.map(n => n * weight).join(" ")}"` : "");
+/** The name, its optional border and the point it marks are separate
+ * pieces of ink. The frame follows the text transform. Its pen and
+ * the point radius are specified in the canvas coordinate system. */
+function pointLabel(data: Binary, pos: number, limit: number, [x, y]: Point, m: Matrix, shapeFlags: number,
+  styles: DrawingStyles, include: (m: Matrix, point: Point) => void) {
+  const version = data.int(8), key = data.word(pos), margin = data.word(pos + 2);
+  const n = data.byte(pos + 4), sup = data.byte(pos + 5), sub = data.byte(pos + 6), flags = data.byte(pos + 7);
+  const offsets = version >= 0x01000202;
+  const position = offsets ? data.byte(pos + 8) : flags & 15;
+  const dx = offsets ? data.float(pos + 9) : 0, dy = offsets ? data.float(pos + 13) : 0;
+  const start = pos + (offsets ? 17 : 8), end = start + 2 * (n + sup + sub);
+  if (end > limit) throw new RangeError();
+  const text = data.text(start, n), prime = data.text(start + n * 2, sup), suffix = data.text(start + (n + sup) * 2, sub);
+  const font = styles.fonts.get(key);
+  const em = Math.min(6400, (font?.size ?? defaultTextSize) / paperScale);
+  const padding = flags & 0x20 ? margin : 0;
+  const italic = !font || !!font.italic;
+  const roman = font?.latinFont === "Times New Roman" || font?.font === "Times New Roman";
+  const units = (s: string) => roman ? romanLabelUnits(s, italic) : textUnits(s);
+  const advance = roman ? units(text) : Math.max(.68, units(text));
+  const width = em * (advance + units(prime) + units(suffix) * .7) + 2 * padding;
+  const height = em + 2 * padding;
+  const cx = x + (position & 0xf0 ? pointLabelOffset(position >> 4 & 3, dx, width) : (position % 3 - 1) * width / 2);
+  const cy = y + (position & 0xf0 ? pointLabelOffset(position >> 6, dy, height) : (Math.floor(position / 3) - 1) * height / 2);
+  const l = cx - width/2, r = cx + width/2, t = cy - height/2, b = cy + height/2;
+  const corners = [apply(m, [l,t]), apply(m, [r,t]), apply(m, [r,b]), apply(m, [l,b])];
+  for (const p of corners) include(identity, p);
+  const hideMark = shapeFlags & 0x20000000;
+  const background = hideMark ? undefined : styles.backgrounds?.get(key);
+  const dot = !hideMark && flags & 0x10 && (version >= 0x02000735 || (flags & 15) !== 4);
+  let frame = "", mark = "";
+  if (background || flags & 0x20 || dot) {
+    const hasPen = end + 12 <= limit;
+    const ink = hasPen ? data.ink(end) : 0xff01;
+    const weight = hasPen ? data.int(end + 8) : 80;
+    const color = printColor(ink, styles);
+    if (background || flags & 0x20) {
+      const border = flags & 0x20 ? ` stroke="${color}" stroke-opacity="${inkOpacity(ink)}" ${pen(hasPen ? data.int(end + 4) : 0, weight)}` : "";
+      const fill = background ? `fill="${printColor(background, styles)}" fill-opacity="${inkOpacity(background)}"` : 'fill="none"';
+      frame = `<polygon points="${corners.join(" ")}" ${fill}${border}/>`;
+    }
+    if (dot) {
+      const [px, py] = apply(m, [x, y]), radius = Math.min(100000, Math.max(100, weight * 2));
+      include(identity, [px - radius, py - radius]); include(identity, [px + radius, py + radius]);
+      mark = `<circle cx="${px}" cy="${py}" r="${radius}" fill="${color}" fill-opacity="${inkOpacity(ink)}"/>`;
+    }
+  }
+  const subscript = suffix ? `<tspan dy="${em * .24}" font-size="70%">${escapeXml(suffix)}</tspan>` : "";
+  const family = roman || !font?.font ? "Times New Roman, serif" : escapeXml(font.font).replaceAll('"', "&quot;") + ", serif";
+  const name = `<text x="${cx}" y="${cy}" font-size="${em}" fill="${font?.color ?? "#171717"}" text-anchor="middle" dominant-baseline="central" font-family="${family}" font-style="${italic ? "italic" : "normal"}"${font?.bold ? ' font-weight="bold"' : ""}>${escapeXml(text + prime)}${subscript}</text>`;
+  const caption = shapeFlags & 0x10000000 ? "" : `<g transform="matrix(${m.join(" ")})">${name}</g>`;
+  return { end, svg: frame + caption + mark };
+}
+
+/** In a text paragraph, the four margins of a free frame are stored in
+ * hundredths of a millimetre before its transform. Embedded canvases also
+ * carry a baseline selector after the transform, floating canvases do not. */
+function canvasInsets(data: Binary, start: number, end: number) {
+  if (start < 10 || data.byte(8) < 0x32 || end - start < 52) return;
+  const embedded = data.word(start - 6) === 0x40;
+  if (!embedded && data.word(start - 10) !== 0x81) return;
+  const flags = data.word(canvasFlags(data, start)) & 0x3000;
+  if (flags === 0x1000) return [400, 400, 400, 400];
+  if (flags) return;
+  const tail = end - (embedded ? 4 : 0);
+  let p = tail - 1;
+  if (data.byte(p) !== 0) {
+    if (data.byte(p - 8) === 0x30) p -= 8;
+    else if ([0x10, 0x20].includes(data.byte(p - 4))) p -= 4;
+    else return;
+  }
+  const margins = [8, 6, 4, 2].map(offset => data.signedWord(p - offset) * 4);
+  if (margins.every(v => Math.abs(v) <= 20000)) return margins;
+}
+
+function canvasHeader(data: Binary, start: number) {
+  const properties = canvasFlags(data, start);
+  // Before 1.9.6 the flags occupied one word. Only canvases
+  // with bit 15 set also stored a background color.
+  const count = properties + (data.int(8) >= 0x01090629 ? 8 : data.word(properties) & 0x8000 ? 6 : 2);
+  return { properties, count };
+}
+
+/** Read through a declared canvas, including the frame of a blank layer.
+ * A master can consist entirely of empty placeholders. Their formatting
+ * is serialized in full even though they have no paint to contribute. */
+export function readLayer(data: Binary, start: number, limit: number, images: Map<number, WordAsset>, styles: DrawingStyles) {
+  if (!isCanvas(data, start)) throw new RangeError();
+  const { properties, count } = canvasHeader(data, start);
+  if (count + 4 > limit) throw new RangeError();
+  if (!data.int(count)) return { end: canvasTail(data, properties, count + 4, limit, false).end };
+  const cursor = { end: 0 };
+  const result = renderDrawing(data, start, limit, images, styles, { stream: "floating", cursor }, true);
+  if (!cursor.end || result?.incomplete) throw new RangeError();
+  return { end: cursor.end, layer: result ? { start, end: cursor.end } : undefined };
 }
 
 /** Only emit locally generated SVG primitives.
  * Paths with multiple contours carry their transform last. */
-export function draw(data: Binary, start: number, end: number, images: Map<number, WordAsset>, styles: DrawingStyles, sheet?: { width: number; height: number; left?: number; top?: number }, background?: Layer, thumbnails?: Map<number, Thumbnail>, master?: MasterSheet) {
+export function draw(data: Binary, start: number, end: number, images: Map<number, WordAsset>, styles: DrawingStyles, options: DrawOptions = {}) {
+  if (!options.stream && (options.artwork || start + 20 <= end && data.word(start) === 0x2020)) {
+    // Keep page-number fields transactional when retrying a partially
+    // supported layer with the compatibility reader.
+    const target = options.master;
+    const master = target && "fields" in target ? { page: target.page, fields: [] } : target;
+    try {
+      const result = renderDrawing(data, start, end, images, styles, { ...options, master }, true);
+      if (result && !result.incomplete) {
+        if (master && "fields" in master && target && "fields" in target) target.fields.push(...master.fields);
+        return result;
+      }
+    } catch { /* A layer may belong to an earlier record layout. */ }
+  }
+  return renderDrawing(data, start, end, images, styles, options, !!options.stream);
+}
+
+function renderDrawing(data: Binary, start: number, end: number, images: Map<number, IndexedPicture>, styles: DrawingStyles,
+  options: DrawOptions, sequential: boolean) {
+  const { sheet, thumbnails, master, artwork } = options;
+  if (master && "number" in master) styles = { ...styles, numbering: master };
   const { fonts } = styles;
   const records: Layer[] = [];
   const svg: string[] = [];
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, incomplete = false;
   let budget = 100_000, pictureBytes = 0;
-  let glyph: string | undefined;
-  for (const layer of background ? [background, { start, end }] : [{ start, end }]) {
+  let glyph: string | undefined, glyphStyle: TextStyle | undefined;
+  const layers = artwork?.layers ?? [{ start, end }];
+  let owner: Layer | undefined;
+  if (!sequential) for (const layer of layers) {
     const from = records.length;
-    const header = data.firstSlides ? 20 : data.byte(8) === 0x18 ? 26 : 32;
-    for (let p = layer.start + header; p + 12 < layer.end; p++) {
+    const { count } = canvasHeader(data, layer.start);
+    for (let p = count + 4; p + 12 < layer.end; p++) {
       const child = thumbnails?.get(p);
       if (child) {
         if (records.length > from) records.at(-1)!.end = p;
@@ -333,16 +301,18 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
         p = child.resume - 1;
         continue;
       }
-      const annotation = data.word(p) === 0x3e00 && data.word(p + 6) === 0xffff && (data.word(p + 8) & 0xff00) === 0x8000;
-      if (!annotation) {
+      const annotation = data.word(p) === 0x3e00 && data.word(p + 6) === 0xffff && (data.word(p + 8) & 0xfe00) === 0x8000;
+      const object = data.word(p) === 0x3700 && data.word(p + 8) === 0xd083;
+      if (!annotation && !object && !connector(data.word(p), data.word(p + 8))) {
         if (data.byte(p) < 8 || data.byte(p) > 15 || data.byte(p + 1) < 0x30 || data.byte(p + 1) > 0x3a) continue;
-        if (data.word(p + 6) !== 0xffff && data.byte(8) > 0x18 || (data.byte(p + 5) & ~0x8c)) continue;
+        const allowed = data.word(p) === 0x330f ? 0x8d : 0x8c;
+        if (data.word(p + 6) !== 0xffff && data.byte(8) > 0x18 || (data.byte(p + 5) & ~allowed)) continue;
       }
       if (records.length > from) records.at(-1)!.end = p;
       records.push({ start: p, end: layer.end });
       if (records.length > 5000) throw new RangeError();
     }
-    if (records.length - from < data.int(layer.start + header - 4)) incomplete = true;
+    if (records.length - from < data.int(count)) incomplete = true;
   }
   let pos = 0, limit = 0;
   const take = (n: number) => {
@@ -350,16 +320,8 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
     pos += n; return pos - n;
   };
   const byte = () => data.byte(take(1)), word = () => data.word(take(2)), int = () => data.int(take(4));
-  const matrix = () => {
-    const mask = byte(), values: Matrix = [...identity];
-    if (mask > 63) throw new RangeError();
-    for (let i = 0; i < 6; i++) if (mask & (1 << i)) {
-      const value = data.float(take(4));
-      if (!Number.isFinite(value) || Math.abs(value) > (i < 4 ? 100 : 1e7)) throw new RangeError();
-      values[i] = value;
-    }
-    return values;
-  };
+  const matrix = () => readMatrix(data, take);
+  const strokeInk = () => data.ink(take(4));
   const points = () => {
     const n = word();
     if (!n || n * 8 > limit - pos || (budget -= n) < 0) throw new RangeError();
@@ -370,6 +332,35 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
     if (!Number.isFinite(x + y) || Math.abs(x) > 1e7 || Math.abs(y) > 1e7) throw new RangeError();
     left = Math.min(left, x); top = Math.min(top, y); right = Math.max(right, x); bottom = Math.max(bottom, y);
   };
+  function includeBox(m: Matrix, l: number, t: number, r: number, b: number) {
+    include(m, [l,t]); include(m, [r,t]); include(m, [l,b]); include(m, [r,b]);
+  }
+  const linear = ([a,b,c,d]: Matrix): WordPaperLayer["fields"][number]["matrix"] =>
+    a === 1 && b === 0 && c === 0 && d === 1 ? undefined : [a,b,c,d];
+  // Reuse the static artwork across pages, but resolve a whole page
+  // label together so the width of one field also shifts its neighbours.
+  function pageLabel(rows: { inlines: WordInline[]; font: TextStyle }[], m: Matrix, center: () => Point) {
+    if (!rows.some(row => row.inlines.some(i => i.kind === "page-number"))) return false;
+    if (!master || !("fields" in master) || rows.some(r => r.inlines.some(i => i.kind !== "page-number" && i.kind !== "text"))) {
+      styles.warnings?.add("部分 EE 图形中的页码无法确定，请对照原稿核对。");
+      return false;
+    }
+    const parts: NonNullable<WordPaperLayer["fields"][number]["parts"]> = [];
+    for (const [index, row] of rows.entries()) {
+      if (index) parts.push({ text: "\n" });
+      for (const i of row.inlines) {
+        if (i.kind === "text") parts.push({ text: i.text });
+        if (i.kind === "page-number") parts.push({ reference: i.reference ?? "current" });
+      }
+    }
+    const point = center();
+    include(m, point);
+    const [x, y] = apply(m, point);
+    const { color = "#171717", size = defaultTextSize } = rows[0].font;
+    const content = parts.length === 1 && "reference" in parts[0] ? parts[0] : { parts };
+    master.fields.push({ x: x * paperScale + master.page.left, y: y * paperScale + master.page.top, color, size, matrix: linear(m), ...content });
+    return true;
+  }
   const color = (p: number) => printColor(data.int(p), styles);
   const picture = (key: number) => {
     const asset = images.get(key);
@@ -377,207 +368,293 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
     pictureBytes += asset.bytes.length;
     return asset;
   };
+  if (master && artwork) {
+    const { page } = master;
+    for (const [i, { brush, alpha }] of artwork.fills.entries()) {
+      const paint = brushFill(brush, "paper" + i, styles, svg, picture);
+      if (paint === "none") { incomplete = true; continue; }
+      const opacity = typeof brush === "number" ? alpha * inkOpacity(brush) : alpha;
+      svg.push(`<rect x="${-page.left / paperScale}" y="${-page.top / paperScale}" width="${page.width / paperScale}" height="${page.height / paperScale}" fill="${paint}" opacity="${opacity}"/>`);
+      left = top = 0;
+    }
+  }
   // In a form a short label may follow its own outlined cell. Keep
   // only the immediately preceding box, in common page coordinates.
   let cell: { center: Point; width: number; height: number } | undefined;
-  const groups: { remaining: number; transform: Matrix }[] = [];
-  for (const { start: at, end: until } of records) {
+  // Movable canvases and transformed groups store their outer matrix
+  // after the children. Keep geometry, ink and variable fields together
+  // until the enclosing coordinate system is known.
+  function beginLayer(parent: Matrix) {
+    const bounds = [left, top, right, bottom];
+    left = top = Infinity;
+    right = bottom = -Infinity;
+    return { bounds, parent, from: svg.length, field: master && "fields" in master ? master.fields.length : 0 };
+  }
+  function endLayer({ bounds, parent, from, field }: ReturnType<typeof beginLayer>, outer: Matrix) {
+    const m = compose(parent, outer);
+    const [l, t, r, b] = [left, top, right, bottom];
+    [left, top, right, bottom] = bounds;
+    if (Number.isFinite(l)) includeBox(m, l, t, r, b);
+    if (!linear(m) && !m[4] && !m[5]) return;
+    if (svg.length > from) svg.push(`<g transform="matrix(${m.join(" ")})">${svg.splice(from).join("")}</g>`);
+    if (master && "fields" in master) {
+      const { left, top } = master.page;
+      for (const f of master.fields.slice(field)) {
+        const [x, y] = apply(m, [(f.x - left) / paperScale, (f.y - top) / paperScale]);
+        f.x = x * paperScale + left;
+        f.y = y * paperScale + top;
+        f.matrix = f.matrix ? linear(compose(m, [...f.matrix, 0, 0])) : linear(m);
+      }
+    }
+  }
+  const rootBonds = new BondGroup();
+  const groups: {
+    remaining: number; transform: Matrix; bonds: BondGroup; layer?: ReturnType<typeof beginLayer>;
+    repeat?: { tile: ReturnType<typeof readRepetition>; from: number; initialBudget: number };
+  }[] = [];
+  function finishGroup(outer: Matrix = identity) {
+    const { remaining, repeat, transform, bonds, layer } = groups.pop()!;
+    bonds.finish();
+    if (remaining) incomplete = true;
+    if (repeat && repeat.from < svg.length) {
+      const { from, initialBudget, tile } = repeat;
+      // Count expanded geometry, including any nested repetition.
+      const cost = Math.max(initialBudget - budget, svg.length - from);
+      if ((budget -= cost * (tile.count - 1)) < 0) throw new RangeError();
+      svg.push(repeatInk(tile, transform, svg.splice(from).join("")));
+    }
+    if (layer) endLayer(layer, outer);
+  }
+  let margins: number[] | undefined, frame: number[] | undefined, contour: Point[] | undefined;
+  let imageLine: number | undefined;
+  let baseline: number | undefined, translation: { x: number; y: number } | undefined;
+  // The canvas counts top-level shapes. A group owns its children and
+  // has a transform and a property word *after* its last child. Advance
+  // the same cursor used to draw the geometry, without scanning payload
+  // bytes for a possible next object.
+  const header = data.shapeHeaderBytes;
+  let count = 0;
+  let streamMatrix: Matrix | undefined;
+  function* canvasRecords(offset: number, boundary: number, movable: boolean): Generator<Layer> {
+    // A page's first layer is fixed. Later layers have their own
+    // transform after the last shape, including any nested groups.
+    const layer = movable ? beginLayer(identity) : undefined;
+    const { properties, count: countAt } = canvasHeader(data, offset);
+    pos = countAt + 4;
+    limit = boundary;
+    count = data.int(countAt);
+    let remaining = count, total = 0;
+    if (remaining < 0 || remaining > 5000 || pos > boundary) throw new RangeError();
+    while (remaining || groups.length) {
+      if (!groups.length) remaining--;
+      if (++total > 5000 || pos + header + 2 > boundary) throw new RangeError();
+      const kind = data.word(pos), tag = data.word(pos + header), child = thumbnails?.get(pos);
+      // The word preceding the segment is a role reference. Only
+      // shapes with no assigned role use the null index (0xffff).
+      if (![0x3008, 0x3109, 0x320b, 0x330f, 0x3700, 0x3908, 0x3a08, 0x3e00].includes(kind) && !connector(kind, tag)) throw new RangeError();
+      yield { start: pos, end: boundary };
+      if (child && tag === 0xa020) take(child.resume - pos);
+      else if (kind === 0x330f) take(1);
+      else if (kind === 0x3908) take(holderEnd(data, pos) - pos);
+      else if (kind === 0x3109 && tag === 0x600d) take(12);
+      else if (kind === 0x3109 && tag === 0x6006) take(16);
+      else if (!(kind === 0x3109 || kind === 0x3008 && tag === 0xb001 ||
+          kind === 0x320b || kind === 0x3e00 || kind === 0x3700 || connector(kind, tag) ||
+          kind === 0x3a08 && (tag & 0xfe00) === 0x7000)) throw new RangeError();
+      while (groups.length && !groups.at(-1)!.remaining) {
+        finishGroup(matrix());
+        if (data.int(8) >= 0x01070615) take(2);
+      }
+    }
+    rootBonds.finish();
+    const tail = canvasTail(data, properties, pos, limit, options.stream === "inline");
+    if (layer) endLayer(layer, tail.transform ?? identity);
+    pos = tail.end;
+    if (options.cursor) options.cursor.end = pos;
+    margins = tail.margins;
+    baseline = tail.baseline;
+    if (options.stream && tail.transform && !options.keepFrame) {
+      const [a, b, c, d, x, y] = tail.transform;
+      if (options.stream === "floating") translation = { x, y };
+      if (linear(tail.transform)) streamMatrix = [a, b, c, d, 0, 0];
+    }
+    if (options.stream) {
+      frame = tail.frame;
+      contour = tail.contour;
+    }
+    if (options.stream) end = pos;
+  }
+  function* orderedLayers() {
+    for (const layer of layers) {
+      const page = !options.stream && layer.start >= 4 && data.word(layer.start - 4) === 0x2011;
+      const n = layer.count ?? (page ? data.word(layer.start - 2) : 1);
+      if (layer.count === 0) {
+        if (options.cursor) options.cursor.end = layer.start;
+        continue;
+      }
+      if (n < 1 || n > 64) throw new RangeError();
+      let p = layer.start;
+      for (let i = 0; i < n; i++) {
+        // Further canvases in a page list carry their layer ID in the
+        // same field where the root canvas uses the null index.
+        if (p + 20 > layer.end || data.word(p) !== 0x2020 || !i && !data.firstSlides && !isCanvas(data, p)) throw new RangeError();
+        yield* canvasRecords(p, layer.end, i > 0);
+        p = pos;
+      }
+    }
+  }
+  function pictureInLabel(child: number): LabelPicture {
+    const layerEnd = owner?.end ?? end;
+    const depth = (options.depth ?? 0) + 1;
+    if (depth > 4) throw new RangeError();
+    const art = draw(data, child, layerEnd, images, styles, { stream: "inline", depth });
+    if (!art || art.incomplete || (pictureBytes += art.asset.bytes.length) > 16 * 1024 * 1024) throw new RangeError();
+    return { end: art.end, width: art.paperWidth / paperScale, height: art.paperHeight / paperScale,
+      source: imageSource(art.asset) };
+  }
+  let nestedEnd = 0;
+  for (const { start: at, end: until } of sequential ? orderedLayers() : records) {
+    // A nested label canvas owns its groups. The compatibility scan also
+    // sees their signatures, but they are not siblings of the label.
+    if (!sequential && at < nestedEnd) continue;
     const previousCell = cell;
     cell = undefined;
-    pos = at + 10; limit = until;
-    if (at >= start && background) { groups.length = 0; background = undefined; }
-    while (groups.length && !groups.at(-1)!.remaining) groups.pop();
+    const payload = at + header;
+    pos = payload + 2; limit = until;
+    if (!owner || at < owner.start || at >= owner.end) {
+      while (groups.length) finishGroup();
+      rootBonds.finish();
+      owner = layers.find(l => at >= l.start && at < l.end);
+      nestedEnd = 0;
+    }
+    while (groups.length && !groups.at(-1)!.remaining) finishGroup();
     const group = groups.at(-1), parent = group?.transform ?? identity;
+    const bonds = group?.bonds ?? rootBonds;
     if (group) group.remaining--;
-    const tag = data.word(at + 8);
+    const tag = data.word(payload), shapeFlags = data.int(at + 2);
     try {
       let shape = "", m: Matrix;
       // Constraint handles have no ink. Their positions are already reflected
       // in the vertices of the associated paths.
 
-      if (data.word(at) === 0x3a08 && (tag & 0xfe00) === 0x7000) continue;
-      if (data.word(at) === 0x330f) {
-        pos = at + (data.byte(at + 2) === 255 ? 24 : 20);
-        const flags = byte(), fill = !!(flags & 16), compound = !!(flags & 8);
-        // Early paths can store a single contour or segment without its count.
-        const compact = data.byte(8) <= 0x18 ? flags & 3 : 0;
-        const contours = compact ? 1 : word();
-        if (!contours || contours > 4096) throw new RangeError();
-        const paths: Point[][] = [];
-        let pathMatrix = identity;
-        for (let j = 0; j < contours; j++) {
-          const segments = compact === 2 ? 1 : int();
-          if (segments < 1 || segments > 4096) throw new RangeError();
-          for (let i = 0; i < segments; i++) {
-            if (--budget < 0) throw new RangeError();
-            const kind = word();
-            const local = compound ? identity : matrix();
-            if (!compound && segments === 1 && contours === 1) pathMatrix = local;
-            const separate = !compound && (segments > 1 || contours > 1);
-            const project = (point: Point) => separate ? apply(local, point) : point;
-            if (kind === 0x4284 || kind === 0x4286) {
-              const circle = kind === 0x4284;
-              const vertices = circle ? word() : byte();
-              const r = circle ? data.float(take(4)) : 0;
-              const cx = circle ? data.float(take(4)) : int(), cy = circle ? data.float(take(4)) : int();
-              const angle = data.float(take(4));
-              const radius = circle ? r : int();
-              if (!Number.isFinite(cx + cy + radius) || radius <= 0 || radius > 1e6) throw new RangeError();
-              // The regular polygon count includes the repeated closing point.
-              if (!circle && vertices >= 4 && vertices <= 129 && Number.isFinite(angle)) {
-                if ((budget -= vertices) < 0) throw new RangeError();
-                const pts = Array.from({ length: vertices - 1 }, (_, i): Point => {
-                  const a = angle + (i * 2 + 1) * Math.PI / (vertices - 1);
-                  return project([cx + radius * Math.cos(a), cy + radius * Math.sin(a)]);
-                });
-                paths.push(pts);
-                shape += "M" + pts.join("L") + "Z";
-                continue;
-              }
-              if (contours > 1 || segments > 1) {
-                if ((budget -= 17) < 0) throw new RangeError();
-                shape += closedBox(cx - radius, cy - radius, cx + radius, cy + radius, radius, radius, project, paths);
-              } else {
-                paths.push([[cx-radius,cy-radius],[cx+radius,cy+radius]]);
-                shape = `<circle cx="${cx}" cy="${cy}" r="${radius}"/>`;
-              }
-              continue;
-            }
-            if (kind === 0x4087) {
-              const sides = byte(), x = int(), y = int(), angle = data.float(take(4)), radius = int();
-              take(4);
-              const inner = int();
-              if (sides < 3 || sides > 128 || !Number.isFinite(angle)) throw new RangeError();
-              const vertices = Array.from({ length: sides * 2 }, (_, i): Point => {
-                const r = i % 2 ? inner : radius, a = i*Math.PI/sides - Math.PI/2 + angle;
-                return project([x + r*Math.cos(a), y + r*Math.sin(a)]);
-              });
-              paths.push(vertices);
-              shape += "M" + vertices.join("L") + "Z";
-              continue;
-            }
-            const pts = points();
-            if (kind === 0x4306 || kind === 0x4307 || kind === 0x4282 || kind === 0x42c1) {
-              // Circular segments store a point on the arc as well as both
-              // endpoints. Equal endpoints represent a complete circle.
-              const [a,,c] = pts;
-              const sweep = int(), radius = data.float(take(4));
-              take(8);
-              const cx = int(), cy = int();
-              if (!Number.isFinite(radius) || radius <= 0 || radius > 1e7) throw new RangeError();
-              const start = Math.atan2(a[1] - cy, a[0] - cx);
-              const finish = Math.atan2(c[1] - cy, c[0] - cx);
-              const turn = 2 * Math.PI;
-              const angle = sweep ? (finish - start + turn) % turn || turn : -((start - finish + turn) % turn || turn);
-              const steps = Math.ceil(Math.abs(angle) / (Math.PI / 16));
-              const curve: Point[] = [];
-              for (let step = 0; step <= steps; step++) {
-                const theta = start + angle * step / steps;
-                const point: Point = step === 0 ? a : step === steps ? c : [cx + radius*Math.cos(theta), cy + radius*Math.sin(theta)];
-                curve.push(separate ? apply(local, point) : point);
-              }
-              paths.push(curve);
-              shape += (i ? "" : "M" + curve[0]) + "L" + curve.slice(1).join(" ");
-              continue;
-            }
-
-            if (kind === 0x4283 || kind === 0x4281 || kind === 0x4285 || kind === 0x410b || kind === 0x410c) {
-              const [[x, y], [x2, y2]] = pts;
-              const w = Math.abs(x2 - x), h = Math.abs(y2 - y);
-              const radius = kind === 0x4283 || kind === 0x410b ? Math.abs(int()) : 0;
-              if (kind === 0x4283) take(12);
-              else if (kind === 0x4281) take(5);
-              if (segments > 1 || contours > 1) {
-                if ((budget -= 17) < 0) throw new RangeError();
-                const rx = kind === 0x4285 ? w / 2 : Math.min(radius, w / 2);
-                const ry = kind === 0x4285 ? h / 2 : Math.min(radius, h / 2);
-                shape += closedBox(Math.min(x, x2), Math.min(y, y2), Math.max(x, x2), Math.max(y, y2), rx, ry, project, paths);
-                continue;
-              }
-              paths.push(pts);
-              shape = kind === 0x4285 ? `<ellipse cx="${(x + x2)/2}" cy="${(y + y2)/2}" rx="${w/2}" ry="${h/2}"/>`
-                : `<rect x="${Math.min(x,x2)}" y="${Math.min(y,y2)}" width="${w}" height="${h}" rx="${radius}"/>`;
-              continue;
-            }
-            if (separate) for (const [index, pt] of pts.entries()) pts[index] = project(pt);
-            paths.push(pts);
-            if (kind === 0x4488) {
-              take(4);
-              shape += "M" + pts.join("L") + "Z";
-            } else if (kind === 0x4489 || kind === 0x4a8a) {
-              if (kind === 0x4489) take(8);
-              shape += "M" + pts.join("L");
-            } else if (kind >= 0x4701 && kind <= 0x4705 || kind === 0x4708) {
-              if (kind === 0x4705) take(4);
-              shape += (i ? "" : "M" + pts[0]) + (pts.length > 1 ? (kind === 0x4703 ? "C" : "L") + pts.slice(1).join(" ") : "");
-            } else throw new RangeError();
+      if (data.word(at) === 0x3a08 && (tag & 0xfe00) === 0x7000) {
+        if (sequential) {
+          matrix();
+          points();
+          if (tag !== 0x7001 && tag !== 0x7002) {
+            if (tag < 0x7101 || tag > 0x710d) throw new RangeError();
+            take(word() * 8);
+            if (tag === 0x7106) take(16); // bounds for two-axis movement
+            if (tag === 0x7108) take(24);
+            if (tag === 0x7109) take(8);
+            if (tag >= 0x710a && tag <= 0x710c) take(4);
           }
-          // In the first slide format each contour in a multi-contour
-          // object has a link ID. The last ID need not be the null marker.
-          if (data.firstSlides && contours > 1) take(2);
-          else if (data.byte(8) <= 0x18 && (compound || j + 1 < contours) && pos + 2 <= limit && data.word(pos) === 0xffff) take(2);
         }
-        if (compound) pathMatrix = matrix();
-        m = compose(parent, pathMatrix);
-        for (const pts of paths) for (const pt of pts) include(m, pt);
-        const ink = data.int(at + 8) ? color(at + 8) : "none";
+        continue;
+      }
+      if (data.word(at) === 0x330f) {
+        const caps = data.byte(at + 2) & 0x30;
+        pos = payload + (caps ? 16 : 12);
+        const flags = byte(), fill = !!(flags & 16);
+        if (sequential && flags & ~0x3b) throw new RangeError();
+        const contour = readContours(data, at, flags, parent, {
+          take, points,
+          charge: count => { if ((budget -= count) < 0) throw new RangeError(); }
+        });
+        const { bounds, paths, outline } = contour;
+        shape = contour.shape;
+        m = contour.transform;
+        include(identity, [bounds.left, bounds.top]);
+        include(identity, [bounds.right, bounds.bottom]);
+        const strokeColor = data.ink(payload);
+        const ink = strokeColor ? printColor(strokeColor, styles) : "none";
         let paint = "none", opacity = 1;
         if (fill) {
           const type = byte();
           opacity = byte() / 255;
-          // Isolate unknown paint records from the already decoded outline.
+          // Keep the decoded outline if the paint record is damaged.
           try {
             const brush = readBrush(data, type, take);
             if (typeof brush === "number") opacity *= inkOpacity(brush);
             else {
               if ((budget -= brushCost(brush)) < 0) throw new RangeError();
-              brush.matrix = localPaint(pathMatrix, brush.matrix);
+              brush.matrix = contour.brushMatrix(brush.matrix);
             }
             paint = brushFill(brush, "b" + at, styles, svg, picture);
             if (paint === "none") incomplete = true;
           } catch { incomplete = true; }
         }
-        if (!shape.startsWith("<")) shape = `<path d="${shape}" fill-rule="evenodd"/>`;
+        if (flags & 32) {
+          if (paint !== "none") {
+            svg.push(`<g transform="matrix(${m.join(" ")})" fill="${paint}" fill-opacity="${opacity}">${shape}</g>`);
+            paint = "none";
+          }
+          svg.push(liquid(data, take(14), shape, m, styles, bounds,
+            count => { if ((budget -= count) < 0) throw new RangeError(); }));
+        }
         if (master && "number" in master && shape.startsWith("<rect ") && paint === "none" &&
             ink !== "none" && !m[1] && !m[2]) {
-          const [[x1, y1], [x2, y2]] = paths[0];
-          const strokeWidth = Math.abs(data.int(at + 16));
-          cell = { center: apply(m, [(x1 + x2) / 2, (y1 + y2) / 2]),
-            width: (Math.abs(x2 - x1) - strokeWidth) * Math.abs(m[0]),
-            height: (Math.abs(y2 - y1) - strokeWidth) * Math.abs(m[3]) };
+          const { left, top, right, bottom } = bounds;
+          const strokeWidth = Math.abs(data.int(payload + 8));
+          cell = { center: [(left + right)/2, (top + bottom)/2],
+            width: right - left - strokeWidth, height: bottom - top - strokeWidth };
         }
-        const stroke = pen(data.byte(at + 12), data.int(at + 16));
-        const alpha = inkOpacity(data.int(at + 8));
-        shape = `<g fill="${paint}" fill-opacity="${opacity}" stroke="${ink}" stroke-opacity="${alpha}" ${stroke}>${shape}</g>`;
-      } else if (tag === 0xa002) {
-        const x = data.int(at + 15), y = data.int(at + 19);
-        const ax = data.float(at + 23), ay = data.float(at + 27);
-        pos = at + 31;
-        m = compose(parent, matrix());
-        const font = fonts.get(data.word(pos + 6));
-        const line = readLine(data, pos + 6);
-        pos = line.end;
-        let pageField = false;
-        const text = line.text.replace(/[\x05\x06\x08]/g, () => {
-          if (data.word(pos) === 0x40 && isCanvas(data, pos + 6)) return "";
-          if (data.word(pos) === 0x24) { pos += 10; pageField = true; return "#"; }
-          const eq = readEquation(data, pos);
-          pos = eq.end;
-          return equationText(eq);
-        });
-        // Labels store an anchor point and fractions of their own bounds.
-        const width = Math.max(1, textUnits(text)) * 2100;
-        const tx = x - width * (ax >= 0 && ax <= 1 ? ax : 0);
-        const ty = y - 2100 * (ay >= 0 && ay <= 1 ? ay : 0);
-        include(m, [tx,ty]); include(m, [tx+width,ty+2100]);
-        if ((master || sheet && font) && !ax && !ay) {
-          const size = font?.size ?? 16, color = font?.color ?? "#171717";
-          if (master && "fields" in master && pageField && text === "#") {
-            const [fx, fy] = apply(m, [x, y]);
-            master.fields.push({ x: fx * paperScale + master.page.left, y: fy * paperScale + master.page.top, color, size });
-            continue;
+        const stroke = pen(data.byte(payload + 4), data.int(payload + 8));
+        const alpha = inkOpacity(strokeColor);
+        const ends: string[] = [];
+        if (caps && paths.length && alpha) {
+          const first = data.word(payload + 12), last = data.word(payload + 14);
+          const weight = Math.max(2, Math.min(10000, data.int(payload + 8)));
+          const lines = paths.map((path, i) => bindCaps(path, i === 0 ? first : 0, i === paths.length - 1 ? last : 0, weight));
+          if (!outline && lines.some((line, i) => line.stroke !== paths[i])) {
+            const body = `<path d="${lines.map(line => pathData(line.stroke)).join("")}" fill="none"/>`;
+            shape = paint === "none" ? body : `<g stroke="none">${shape}</g>${body}`;
           }
-          const label = master && "number" in master && pageField && text === "#" ? String(master.number) : text;
+          for (const tail of [false, true]) {
+            const cap = lineCap(tail ? last : first, tail ? lines[lines.length - 1].tail : lines[0].head, tail, weight, ink,
+              printColor(0xff02, styles), point => include(m, point));
+            if (cap === undefined) incomplete = true;
+            else if (cap) ends.push(alpha === 1 ? cap : `<g opacity="${alpha}">${cap}</g>`);
+          }
+        }
+        if (outline) shape = `<g stroke="none">${shape}</g><g fill="none">${outline}</g>`;
+        shape = `<g fill="${paint}" fill-opacity="${opacity}" stroke="${ink}" stroke-opacity="${alpha}" ${stroke}>${shape}</g>` + ends.join("");
+      } else if (tag === 0xa002) {
+        const { x, y, ax, ay, mode: anchor, end: after } = labelAnchor(data, payload);
+        pos = after;
+        m = compose(parent, matrix());
+        const layerEnd = owner?.end ?? end;
+        const box = readFormulaLabel(data, pos, layerEnd, styles, pictureInLabel, 1000, !sequential);
+        const mode = box.bare && !anchor ? 4 : anchor;
+        pos = box.end;
+        if (box.pictures.length) {
+          if (pos > layerEnd) throw new RangeError();
+          nestedEnd = pos;
+        }
+        const { rows } = box;
+        if (sequential ? !rows.length || pos > layerEnd : !box.pictures.length && pos > limit) throw new RangeError();
+        if (shapeFlags & 0x10000000) continue;
+        const background = data.ink(payload + 3);
+        // Standalone equation labels keep a 50-unit inset on every side.
+        const place = () => formulaLabel(box, x, y, mode, ax, ay, 50);
+        const panel = background ? place() : undefined;
+        if (panel) {
+          const { left, top, width, height } = panel;
+          include(m, [left, top]);
+          include(m, [left + width, top + height]);
+          svg.push(`<rect transform="matrix(${m.join(" ")})" x="${left}" y="${top}" width="${width}" height="${height}" ` +
+            `fill="${printColor(background, styles)}" fill-opacity="${inkOpacity(background)}"/>`);
+        }
+        if (pageLabel(rows, m, () => {
+          if (rows.length === 1 && mode === 4 && !ax && !ay) return [x, y];
+          const label = panel ?? place();
+          return [label.left + label.width / 2, label.top + label.height / 2];
+        })) continue;
+        const single = rows.length === 1 && rows[0].inlines.length === 1 ? rows[0].inlines[0] : undefined;
+        if ((master || sheet) && single?.kind === "text" && mode === 4 && !single.printFrame && !ax && !ay) {
+          const label = single.text, font = rows[0].font;
+          const size = font?.size ?? defaultTextSize, color = font?.color ?? "#171717";
+          include(m, [x,y]);
           let cx = x, cy = y, em = size / paperScale;
           let family = font?.font === "微软雅黑" ? "sans-serif" : "serif";
           if (previousCell && !m[1] && !m[2] && m[0] && m[3] && /^[A-Z0-9]$/.test(label)) {
@@ -591,113 +668,359 @@ export function draw(data: Binary, start: number, end: number, images: Map<numbe
             }
           }
           shape = `<text x="${cx}" y="${cy}" fill="${color}" text-anchor="middle" dominant-baseline="central" font-size="${em}" font-family="${family}">${escapeXml(label)}</text>`;
-        } else shape = `<text x="${tx}" y="${ty+1670}" font-size="2100">${escapeXml(text)}</text>`;
+        } else {
+          const label = panel ?? place();
+          if ((mode & 15) > 8) bonds.labels.push({ anchor: apply(m, [x,y]), transform: m, box: label });
+          include(m, [label.left, label.top]);
+          include(m, [label.left + label.width, label.top + label.height]);
+          shape = label.svg;
+        }
       } else {
-        m = compose(parent, matrix());
+        const local = matrix();
+        const groupRect = tag === 0xb001 && data.word(at) === 0x3008;
+        const reset = groupRect && data.int(8) < 0x01070511;
+        const layer = sequential && groupRect && !reset && data.int(at + 2) & 0x08000000 ? beginLayer(parent) : undefined;
+        m = reset ? parent : layer ? local : compose(parent, local);
         if (data.word(at) === 0x3e00) {
-          shape = dimension(data, tag, pos, limit, point => include(m, point));
-          svg.push(`<g transform="matrix(${m.join(" ")})">${shape}</g>`);
+          const annotation = dimension(data, tag, pos, limit, point => include(m, point), styles, pen, pictureInLabel);
+          pos = annotation.end;
+          svg.push(`<g transform="matrix(${m.join(" ")})">${annotation.svg}</g>`);
+          continue;
+        }
+        if (tag === 0xa040) {
+          take(word() * 8);
+          const radius = data.float(take(4)), x = data.float(take(4)), y = data.float(take(4));
+          take(4);
+          if (!(radius > 0 && radius <= 1e6)) throw new RangeError();
+          mediaEnd(data, take);
+          include(m, [x - radius, y - radius]); include(m, [x + radius, y + radius]);
+          svg.push(`<g transform="matrix(${m.join(" ")})">${mediaSymbol(x - radius, y - radius, 2 * radius, 2 * radius, "audio")}</g>`);
           continue;
         }
         const pts = points();
-        // The last pair of an image is reserved, not a third vertex.
-        for (const pt of tag === 0xa010 ? pts.slice(0, 2) : pts) include(m, pt);
+        if (connector(data.word(at), tag)) {
+          take(8); // Two pairs of object and attachment references
+          const route = tag === 0x9002 || tag === 0x9003 ? byte() : 0;
+          const reserve = (n: number) => { if ((budget -= n) < 0) throw new RangeError(); };
+          const path = tag === 0x9404 ? crossoverPath(pts, reserve) :
+            linkPath(pts, tag === 0x9003, route, Array.from({ length: route & 15 }, int));
+          if (tag !== 0x9404) reserve(path.points.length - pts.length);
+          // Connector bends follow the shape. Line pens and terminal
+          // decorations use the transformed path in canvas coordinates.
+          path.points = path.points.map(point => apply(m, point));
+          m = identity;
+          const bounds = pathBounds([path], m);
+          include(identity, [bounds.left, bounds.top]);
+          include(identity, [bounds.right, bounds.bottom]);
+          const color = strokeInk(), style = int(), width = int(), ink = printColor(color, styles);
+          const weight = Math.max(2, Math.min(10000, width));
+          const head = word(), end = word(), line = bindCaps(path, head, end, weight);
+          shape = `<path d="${pathData(line.stroke)}" fill="none" stroke="${ink}" ${pen(style, width)}/>`;
+          for (const tail of [false, true]) {
+            const cap = lineCap(tail ? end : head, tail ? line.tail : line.head, tail, weight, ink, printColor(0xff02, styles), point => include(m, point));
+            if (cap === undefined) incomplete = true;
+            else shape += cap;
+          }
+          svg.push(`<g transform="matrix(${m.join(" ")})" opacity="${inkOpacity(color)}">${shape}</g>`);
+          continue;
+        }
+        if ([0x6003, 0x6004, 0x6005, 0x6007, 0x6009, 0x600a, 0x600b].includes(tag) || tag >= 0x5001 && tag <= 0x5005) {
+          const scale = scaleDrawing(data, tag, pos, limit, pts, styles, point => include(m, point), pen);
+          if ((budget -= scale.cost) < 0) throw new RangeError();
+          pos = scale.end;
+          svg.push(`<g transform="matrix(${m.join(" ")})">${scale.svg}</g>`);
+          continue;
+        }
+        // The crop of a picture does not extend its visible bounds.
+        const pictureFrame = tag === 0xa010 || tag === 0xa100 || tag === 0xa030;
+        const textFrame = tag === 0xa004 || tag === 0xa008 || tag === 0xafff;
+        const rectangle = data.int(8) >= 0x0106070b ? 5 : 1;
+        const frameLimit = sequential ? limit : owner?.end ?? end;
+        if (textFrame || tag === 0xa001 || pictureFrame || tag === 0xa020 && !thumbnails?.has(at)) {
+          take(rectangle);
+          if (data.int(8) >= 0x0106070b) {
+            // The optional prompt is an editing aid. Consume its entire
+            // text box without painting it over the object's own content.
+            const prompt = readFrame(data, pos, frameLimit, styles, pictureInLabel);
+            pos = prompt.end;
+            if (prompt.pictures.length) nestedEnd = pos;
+          }
+        }
+        for (const pt of pictureFrame ? pts.slice(0, 2) : pts) include(m, pt);
         const [[x,y], second] = pts;
-        if (tag === 0x6002 && data.word(at) === 0x3109 && second) {
-          take(5);
-          const cols = byte(), rows = byte(), ink = word(), weight = int();
-          if (!cols || !rows || (budget -= cols + rows + 2) < 0) throw new RangeError();
-          const [x2, y2] = second;
-          let path = "";
-          for (let c = 0; c <= cols; c++) path += `M${x + (x2-x)*c/cols} ${y}V${y2}`;
-          for (let r = 0; r <= rows; r++) path += `M${x} ${y + (y2-y)*r/rows}H${x2}`;
-          shape = `<path d="${path}" fill="none" stroke="${printColor(ink, styles)}" stroke-width="${Math.max(1, Math.min(800, weight))}"/>`;
+        if (tag === 0x6010 && data.word(at) === 0x3109) {
+          const flags = byte();
+          // Compute the original nominal length before trimming the
+          // bond to adjoining formula labels.
+          if (!second) throw new RangeError();
+          const unit = data.int(8) < 0x01000303
+            ? Math.trunc(Math.hypot(second[0] - x, second[1] - y) / 100) : data.signedWord(take(2));
+          const color = strokeInk(), style = int(), width = int();
+          const index = svg.push("") - 1;
+          bonds.pending.push(() => {
+            const bond = chemicalBond(bonds.trim(pts, m), flags, unit, printColor(color, styles), printColor(0xff02, styles),
+              Math.max(1, Math.min(10000, width)), pen(style, width), point => include(m, point),
+              count => { if ((budget -= count) < 0) throw new RangeError(); });
+            svg[index] = `<g transform="matrix(${m.join(" ")})" opacity="${inkOpacity(color)}">${bond}</g>`;
+          });
+          continue;
+        } else if (tag === 0x6002 && data.word(at) === 0x3109 && second) {
+          take(rectangle);
+          const cols = byte(), rows = byte(), ink = strokeInk(), style = int(), weight = int();
+          if ((budget -= cols + rows + 2) < 0) throw new RangeError();
+          const path = gridPath(pts[0], second, cols, rows, m, point => include(identity, point));
+          m = identity;
+          shape = `<path d="${path}" fill="none" stroke="${printColor(ink, styles)}" stroke-opacity="${inkOpacity(ink)}" ${pen(style, weight)}/>`;
         } else if (tag === 0xb001) {
           if (groups.length >= 16) throw new RangeError();
-          groups.push({ remaining: data.word(limit - 2), transform: m }); continue;
+          if (sequential) take(rectangle + (data.int(8) >= 0x0109092d ? 20 : 0));
+          const mode = data.word(at + 2) & 0x7000;
+          const bytes = data.int(8) >= 0x01070511 ? 24 : 16;
+          const repeat = mode ? {
+            tile: readRepetition(data, sequential ? take(bytes) : limit - bytes - 2,
+              [Math.min(x, second[0]), Math.min(y, second[1])], mode === 0x7000),
+            from: svg.length, initialBudget: budget
+          } : undefined;
+          groups.push({ remaining: sequential ? word() : data.word(limit - 2), transform: m, repeat, layer, bonds: new BondGroup() });
+          continue;
+        } else if (tag === 0xa001 && data.word(pos + 4) === 0x180 && second) {
+          const count = data.int(pos + 6);
+          if (count < 1 || count > 128 || (budget -= count) < 0) throw new RangeError();
+          const { table, geometryEnd } = readTable(data, pos + 4, "", () => { throw new RangeError(); }, limit,
+            { colors: styles, ...styles.tableFormat });
+          pos = geometryEnd;
+          shape = diagramTable(table, pts[0], second, styles, point => include(m, point),
+            (rows, center) => pageLabel(rows, m, () => center));
         } else if (tag === 0xa001) {
-          // A diagram node contains a grid. Use the cell stream in reading order.
-          const count = data.int(pos + 13);
+          // Compact grids can still carry paragraph roles inside each cell.
+          if (!second) throw new RangeError();
+          const count = data.int(pos + 6);
           if (count < 1 || count > 128) throw new RangeError();
-          pos += 21;
+          pos += 14;
           const cells: string[] = [];
           for (let cell = 0; cell < count; cell++) {
             const rows = data.int(pos + 2);
             if (rows < 1 || rows > 100) throw new RangeError();
             pos += 6;
-            const lines: string[] = [];
+            const lines: string[] = [], questions = new QuestionLayout(data.int(8));
             for (let i = 0; i < rows; i++) {
               const line = readLine(data, pos);
-              if (/[\x05\x06\x08]/.test(line.text)) throw new RangeError();
-              lines.push(line.text);
-              const tabs = data.tabReferences ? 2 * (line.text.split("\t").length - 1) : 0;
-              pos = data.paragraphEnd(line.end + tabs);
+              if (/[\x04-\x08]/.test(line.text)) throw new RangeError();
+              const trailer = line.end + data.controlBytes(line.text);
+              const style = (styles.tableFormat?.paragraphs ?? styles.paragraphs)?.get(data.paragraphStyle(trailer));
+              const visibility = questions.visibility(style, styles);
+              if (visibility !== "omit") lines.push(visibility === "show" ? line.text : "");
+              pos = data.paragraphEnd(trailer);
             }
-            if (pos > limit || data.word(pos) !== 0xffff) throw new RangeError();
-            pos += data.byte(8) <= 0x30 ? 17 : 18;
+            pos = data.paragraphBoxEnd(pos) + 15;
+            if (pos > limit) throw new RangeError();
             cells.push(lines.join(" "));
           }
           shape = labelRows(cells, pts[0], second);
-        } else if (tag === 0xa004 || tag === 0xa008 || tag === 0xafff) {
-          const rows = frameText(data, pos + 5, limit, background?.end ?? end);
-          if (!rows.length && tag !== 0xafff) throw new RangeError();
-          const formatted = master && "number" in master
-            ? formText(data, rows, pts[0], second, fonts, master.centered) : undefined;
-          shape = formatted ?? labelRows(rows.map(r => r.text), pts[0], second);
+        } else if (textFrame) {
+          const frame = readFrame(data, pos, frameLimit, styles, pictureInLabel);
+          const { rows, pictures } = frame;
+          pos = frame.end;
+          if (!rows.length || rows.every(row => row.spaceOnly)) {
+            if (pictures.length) nestedEnd = pos;
+            continue;
+          }
+          if (pictures.length) nestedEnd = pos;
+          const visibleRows = rows.filter(row => !row.spaceOnly);
+          if (visibleRows.some(row => row.inlines.some(i => i.kind === "page-number")) &&
+            pageLabel(visibleRows.map(row => ({ inlines: row.inlines, font: fonts.get(row.font) ?? {} })), m,
+              () => [(pts[0][0] + second[0]) / 2, (pts[0][1] + second[1]) / 2])) continue;
+          const area = textArea(pts[0], second, frame.inset);
+          const formatted = frame.rich
+            ? frameLabel(frame.rich, pictures, area.start, area.end, styles)
+            : formText(data, rows, area.start, area.end, fonts, master && "number" in master ? master.centered : undefined);
+          shape = formatted ?? labelRows(rows.map(r => r.spaceOnly ? "" : r.text), area.start, area.end);
           if (!shape) continue;
+        } else if (tag === 0x600e) {
+          const flags = int(), stature = int();
+          const angles = Array.from({ length: 13 }, () => data.float(take(4)));
+          const lengths = Array.from({ length: 13 }, word);
+          const ink = strokeInk(), style = int(), width = int();
+          const { outline, d } = jointFigure(pts[0], flags, stature, angles, lengths, point => {
+            include(m, point);
+            return apply(m, point);
+          });
+          const fill = flags < 0 ? flags | 0xff000000 : (flags & 0x40000000) ? flags & 0xffffff : ink;
+          const stroke = printColor(ink, styles), face = printColor(fill, styles);
+          svg.push(`<g opacity="${inkOpacity(ink)}"><path d="${outline}" fill="${face}"/>`
+            + `<path d="${d}${face === stroke ? "" : outline}" fill="none" stroke="${stroke}" stroke-linecap="round" ${pen(style, width)}/></g>`);
+          continue;
         } else if (tag === 0x600d) {
-          const font = fonts.get(word());
-          const size = Math.min(6400, (font?.size ?? 16) / paperScale);
-          take(2);
-          const n = byte(), sup = byte(), sub = byte();
-          take(10);
-          const text = escapeXml(data.text(take(n*2), n)), prime = escapeXml(data.text(take(sup*2), sup)), suffix = escapeXml(data.text(take(sub*2), sub));
-          include(m, [x + size, y - size/2]);
-          const subscript = suffix ? `<tspan dy="${size*0.24}" font-size="70%">${suffix}</tspan>` : "";
-          shape = `<text x="${x}" y="${y}" font-size="${size}" fill="${font?.color ?? "#171717"}" text-anchor="middle" dominant-baseline="central" font-family="Times New Roman, serif" font-style="${font && !font.italic ? "normal" : "italic"}">${text}${prime}${subscript}</text>`;
+          const label = pointLabel(data, pos, limit, pts[0], m, shapeFlags, styles, include);
+          pos = label.end;
+          svg.push(label.svg);
+          continue;
         } else if (tag === 0x6006) {
           take(10);
           const n = byte();
           const text = data.text(take(n*2), n);
           shape = labelRows([text], pts[0], second);
         } else if (tag === 0x6001) {
-          const ink = int();
+          const ink = strokeInk();
           int();
           const radius = Math.min(100000, Math.max(50, int()));
-          include(m, [x - radius, y - radius]); include(m, [x + radius, y + radius]);
-          shape = `<circle cx="${x}" cy="${y}" r="${radius}" fill="${printColor(ink, styles)}" fill-opacity="${inkOpacity(ink)}"/>`;
-        } else if ([0x6005, 0x6007, 0x6009, 0x600a, 0x600b, 0x5001, 0x5002, 0x5004, 0x5005].includes(tag)) {
-          const [x2,y2] = second;
-          const line = tag === 0x5001 && pts.length === 3 ? "M" + pts[1] + "L" + pts[0] + "L" + pts[2] : tag === 0x5002 ? `M${x},${y}V${y2}H${x2}` : "M" + pts.join("L");
-          shape = `<path d="${line}" fill="none" stroke="#171717" stroke-width="80"/>`;
+          const [cx, cy] = apply(m, [x, y]);
+          m = identity;
+          include(m, [cx - radius, cy - radius]); include(m, [cx + radius, cy + radius]);
+          shape = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${printColor(ink, styles)}" fill-opacity="${inkOpacity(ink)}"/>`;
         } else if (tag === 0x5006) {
-          shape = coordinateAxes(data, pts, pos, limit, point => include(m, point), fonts, color);
-        } else if (tag === 0xa010 || (tag === 0xa020 && thumbnails)) {
-          if (tag === 0xa010) take(data.firstSlides ? 9 : 8);
-          const asset = tag === 0xa020 ? thumbnails?.get(at)?.asset : images.get(word());
+          const axes = coordinateAxes(data, pts, pos, limit, point => include(m, point), styles, color, pictureInLabel, count => {
+            if ((budget -= count) < 0) throw new RangeError();
+          });
+          shape = axes.svg;
+          pos = axes.end;
+        } else if (tag === 0xc081 || tag === 0xd083) {
+          if (!second) throw new RangeError();
+          if (tag === 0xd083) take(5);
+          const ink = strokeInk(), style = int(), weight = int();
+          if (data.word(at) === 0x3700) {
+            const asset = embeddedPicture(data, take);
+            if (asset && (pictureBytes += asset.bytes.length) <= 16 * 1024 * 1024) shape = placedPicture(asset, pts[0], second);
+            else incomplete = true;
+          }
+          if (ink && weight > 0) {
+            shape += `<rect x="${Math.min(x,second[0])}" y="${Math.min(y,second[1])}" width="${Math.abs(second[0]-x)}" height="${Math.abs(second[1]-y)}" fill="none" stroke="${printColor(ink, styles)}" stroke-opacity="${inkOpacity(ink)}" ${pen(style, weight)}/>`;
+          }
+        } else if (pictureFrame || (tag === 0xa020 && (thumbnails || options.slide))) {
+          if (!second) throw new RangeError();
+          const placement = pictureFrame ? picturePlacement(data, take) : undefined;
+          if ((budget -= adjustmentCost(placement?.adjustments)) < 0) throw new RangeError();
+          if (tag === 0xa030) mediaEnd(data, take);
+          let slide = thumbnails?.get(at);
+          if (tag === 0xa020 && !slide && sequential && options.slide) {
+            slide = options.slide(pos, limit);
+            take(slide.resume - pos);
+          }
+          const resource = placement && images.get(placement.key);
+          const asset = placement ? resource : slide?.asset;
+          if (!asset && (tag === 0xa030 || tag === 0xa100)) {
+            const symbol = mediaSymbol(x, y, second[0] - x, second[1] - y, tag === 0xa030 ? "video" : "camera");
+            svg.push(`<g transform="matrix(${m.join(" ")})">${symbol}</g>`);
+            continue;
+          }
           if (!asset || (pictureBytes += asset.bytes.length) > 16 * 1024 * 1024) throw new RangeError();
+          const alone = sequential ? count === 1 && !group : records.length === 1;
+          if (alone && tag === 0xa010 && options.stream === "inline" && resource?.descent &&
+              resource.descent < second[1] - y) {
+            // The baseline passes through the horizontal midpoint. Map
+            // that point with the picture before adding canvas margins.
+            const middle = x + Math.trunc((second[0] - x) / 2);
+            imageLine = apply(m, [middle, second[1] - resource.descent])[1];
+          }
           // Some imports store even an option's punctuation as a one-glyph
           // metafile. Only unwrap a plain text record with no other artwork.
-          if (records.length === 1 && asset.mime === "image/svg+xml" && asset.bytes.length <= 2048) {
+          if (!placement?.adjustments && alone && asset.mime === "image/svg+xml" && asset.bytes.length <= 2048) {
             const source = new TextDecoder().decode(asset.bytes);
             glyph = source.match(/^<svg [^>]+><text [^>]+><tspan [^>]+>([\p{L}\p{N}\p{P}])<\/tspan><\/text><\/svg>$/u)?.[1];
+            if (glyph && imageLine !== undefined) {
+              const em = Number(source.match(/ font-size="([^"]+)"/)?.[1]);
+              const view = Number(source.match(/ viewBox="0 0 [\d.]+ ([\d.]+)"/)?.[1]);
+              const size = (second[1] - y) * Math.abs(m[3]) * paperScale * em / view;
+              if (size >= 1 && size <= 100) glyphStyle = {
+                size, font: source.match(/ font-family="([^"&]+)"/)?.[1],
+                color: source.match(/ fill="(#[\da-f]{6})"/i)?.[1],
+                bold: / font-weight="(?:[7-9]00|bold)"/.test(source), italic: source.includes(' font-style="italic"')
+              };
+            }
           }
-          shape = `<image${master ? ' preserveAspectRatio="none"' : ""} x="${x}" y="${y}" width="${second[0]-x}" height="${second[1]-y}" href="${imageSource(asset)}"/>`;
+          shape = placement ? adjustedPicture(placedPicture(asset, pts[0], second, pts[2]), placement.adjustments, styles, "photo" + at,
+            placement.adjustments ? imagePixels(asset) : undefined)
+            : `<image${master ? ' preserveAspectRatio="none"' : ""} x="${x}" y="${y}" width="${second[0]-x}" height="${second[1]-y}" href="${imageSource(asset)}"/>`;
         } else throw new RangeError();
       }
       svg.push(`<g transform="matrix(${m.join(" ")})">${shape}</g>`);
-    } catch { incomplete = true; }
+    } catch (error) {
+      if (sequential) throw error;
+      incomplete = true;
+    }
   }
-  if (groups.some(group => group.remaining)) incomplete = true;
-  if (!svg.length || !Number.isFinite(left)) return null;
+  while (groups.length) finishGroup();
+  rootBonds.finish();
+  if (artwork?.title) {
+    const { asset, x, y, width, height } = artwork.title;
+    svg.push(`<image x="${x / paperScale}" y="${y / paperScale}" width="${width / paperScale}" height="${height / paperScale}" href="${imageSource(asset)}"/>`);
+    left = top = 0;
+  }
+  if (!svg.length || !Number.isFinite(left)) {
+    if (!sequential || incomplete) return null;
+    if (options.keepFrame && master && "number" in master) {
+      left = top = right = bottom = 0;
+    } else if (options.keepFrame && frame && frame[0] < frame[2] && frame[1] < frame[3]) {
+      [left, top, right, bottom] = frame;
+      margins = [0, 0, 0, 0];
+    } else return null;
+  }
   // A standalone canvas retains the paper bounds, even if only a small area is inked.
-  const pad = master ? 0 : sheet ? 2000 : 1050;
-  const w = master ? master.page.width / paperScale : sheet?.width ?? right - left + pad * 2;
-  const h = master ? master.page.height / paperScale : sheet?.height ?? bottom - top + pad * 2;
+  const insets = options.stream ? margins : !master && !sheet ? canvasInsets(data, start, end) : undefined;
+  if (insets) {
+    const [l, t, r, b] = insets;
+    if (right + r > left - l) { left -= l; right += r; }
+    if (bottom + b > top - t) { top -= t; bottom += b; }
+  }
+  // Automatic frames retain any larger extent set by the author. An
+  // equal pair of edges records the center of an unconstrained axis.
+  if (frame) {
+    const [l, t, r, b] = frame;
+    if (l !== r) { left = Math.min(left, l); right = Math.max(right, r); }
+    if (t !== b) { top = Math.min(top, t); bottom = Math.max(bottom, b); }
+  }
+  if (streamMatrix) {
+    // Inline and floating artwork is cropped in local coordinates.
+    // Position the cropped result separately to avoid applying a move twice.
+    const [l, t, r, b] = [left, top, right, bottom];
+    left = top = Infinity; right = bottom = -Infinity;
+    includeBox(streamMatrix, l, t, r, b);
+    svg.push(`<g transform="matrix(${streamMatrix.join(" ")})">${svg.splice(0).join("")}</g>`);
+    glyph = undefined;
+    if (imageLine !== undefined) imageLine = apply(streamMatrix, [(l+r)/2, imageLine])[1];
+  }
+  // Custom borders are stored around the center of the solid drawing,
+  // independently of its page translation. The outer viewport must
+  // preserve all ink even when the wrap boundary runs inside a shape.
+  if (contour) {
+    const cx = Math.trunc((left + right) / 2), cy = Math.trunc((top + bottom) / 2);
+    let x1 = Infinity, x2 = -Infinity, y1 = Infinity, y2 = -Infinity;
+    for (const [x, y] of contour) {
+      x1 = Math.min(x1, x); x2 = Math.max(x2, x);
+      y1 = Math.min(y1, y); y2 = Math.max(y2, y);
+    }
+    if (x1 < x2 && y1 < y2) {
+      left = Math.min(left, cx + x1); top = Math.min(top, cy + y1);
+      right = Math.max(right, cx + x2); bottom = Math.max(bottom, cy + y2);
+      contour = contour.map(([x, y]) => [(cx + x - left) / (right - left), (cy + y - top) / (bottom - top)]);
+    } else contour = undefined;
+  }
+  const pad = master || insets || contour ? 0 : sheet ? 2000 : 1050;
+  const w = master ? master.page.width / paperScale : sheet?.width ?? Math.max(1, right - left + pad * 2);
+  const h = master ? master.page.height / paperScale : sheet?.height ?? Math.max(1, bottom - top + pad * 2);
   if (master) { left = -master.page.left / paperScale; top = -master.page.top / paperScale; }
   else if (sheet) { left = pad - (sheet.left ?? pad); top = pad - (sheet.top ?? pad); }
+  if (baseline === 0 && imageLine !== undefined) {
+    const depth = Math.round(bottom + pad - imageLine);
+    if (depth >= 0 && depth <= h) baseline = -depth - 1;
+  }
   const scale = Math.min(sheet ? 600/w : 1/145, 600/w, 780/h);
   const width = Math.max(1, Math.round(w*scale)), height = Math.max(1, Math.round(h*scale));
-  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${width*3}" height="${height*3}" viewBox="${left-pad} ${top-pad} ${w} ${h}" stroke-linejoin="round">${svg.join("")}</svg>`;
-  return { asset: { bytes: new TextEncoder().encode(source), mime: "image/svg+xml" }, width, height, incomplete, glyph: height <= 32 ? glyph : undefined };
+  // Separate canvases can partially hide one another. The background
+  // covers the outline, including the frame margins. Zero is transparent.
+  if (options.stream) {
+    const { properties, count } = canvasHeader(data, start);
+    const ink = count - properties >= 6 ? data.int(count - 4) : 0;
+    if (ink && inkOpacity(ink)) {
+      svg.unshift(`<rect x="${left - pad}" y="${top - pad}" width="${w}" height="${h}" fill="${printColor(ink, styles)}" fill-opacity="${inkOpacity(ink)}"/>`);
+    }
+  }
+  // Keep the viewport proportional to the native frame. Rounding a thin
+  // strip's two dimensions separately introduces visible side gutters.
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${w*scale*3}" height="${h*scale*3}" viewBox="${left-pad} ${top-pad} ${w} ${h}" stroke-linejoin="round">${svg.join("")}</svg>`;
+  return { asset: { bytes: new TextEncoder().encode(source), mime: "image/svg+xml" }, width, height, end,
+    contour,
+    origin: translation && { x: Math.round(left - pad + translation.x), y: Math.round(top - pad + translation.y) },
+    baseline, frameInset: insets && Math.max(0, Math.min(insets[0], insets[2])) * paperScale,
+    paperWidth: w * paperScale, paperHeight: h * paperScale, incomplete, glyph: height <= 32 ? glyph : undefined, glyphStyle };
 }

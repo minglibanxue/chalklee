@@ -107,7 +107,7 @@ export function measureWordTables(flow: HTMLElement, origin: number, bands: Line
       clone.insertBefore(grid, clone.firstChild); clone.style.width = `${rect.width}px`; clone.style.tableLayout = "fixed";
     }
     clone.dataset.wordRepeatHeader = "true";
-    tables.push({ top, bottom, headerEnd, headerHeight: headerEnd - top, headerHtml: clone.outerHTML });
+    tables.push({ top, bottom, headerEnd, headerHeight: headerEnd - top, headerHtml: el.dataset.wordSpaceOnly ? "" : clone.outerHTML });
   }
   return tables;
 }

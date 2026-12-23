@@ -6,6 +6,11 @@ describe("Word page fields without reparsing complete page DOM", () => {
     const html = '<div style="color: red"><span><span data-word-page-number="true" data-word-number-format="upperRoman">1</span></span> / <span data-word-page-count="true">999</span><span data-word-section-page-count="true" data-word-section-index="1">1</span>固定123</div>';
     expect(resolveFieldHtml(html, values)).toBe(html.replace('upperRoman">1</span>', 'upperRoman">IX</span>').replace('>999</span>', '>32</span>').replace('index="1">1</span>', 'index="1">12</span>'));
   });
+  it("uses the last numbered page in a print sequence for a repeated formatted count", () => {
+    const html = '<span data-word-page-number data-ee-number-format="6">1</span>/<span data-word-page-number="last" data-ee-number-format="6">1</span>';
+    const result = resolveFieldHtml(html, { ...values, last: 14 });
+    expect(result).toBe(html.replace(">1<", ">IX<").replace(">1<", ">XIV<"));
+  });
   it("shows pending counts until final pagination, without substituting an incomplete total", () => {
     const html = '<span data-word-page-number>1</span>/<span data-word-page-count>1</span>/<span data-word-section-page-count>1</span>';
     const pending = resolveFieldHtml(html, { ...values, pending: true });

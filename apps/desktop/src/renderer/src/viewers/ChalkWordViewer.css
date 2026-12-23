@@ -21,6 +21,48 @@
 .chalk-word-image-placeholder { display: inline-block; box-sizing: border-box; max-width: 100%; overflow: hidden; vertical-align: middle; border: 1px dashed currentColor; font: var(--cm-font-size-small)/1.2 sans-serif; text-indent: 0; }
 .chalk-word-image-placeholder > span { display: block; max-height: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chalk-word-body math { font-family: "Cambria Math", math; }
+/* Only paint the fallback on the final sheet. Keep the original text,
+   its line breaks and the entire selectable cell in the document. */
+.chalk-word-page mo[data-ee-sign="prime"] {
+  transform-origin: 0 0;
+  transform: translateX(.05em) skewX(-6deg) var(--ee-ink-scale);
+}
+.chalk-word-page [data-ee-index] mo[data-ee-sign="prime"] {
+  transform: translateX(.12em) skewX(-6deg) var(--ee-ink-scale);
+}
+@media screen and (forced-colors: none) {
+  .chalk-word-page span[data-ee-sign] {
+    position: relative;
+    -webkit-text-fill-color: transparent;
+  }
+  .chalk-word-page span[data-ee-sign]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: currentColor;
+    clip-path: var(--ee-ink, none);
+  }
+  [data-ee-sign="minus"] { --ee-ink: inset(48% 8% 47%); }
+  [data-ee-sign="equal"] { --ee-ink: polygon(8% 37%, 92% 37%, 92% 42%, 8% 42%, 8% 58%, 92% 58%, 92% 63%, 8% 63%); }
+  [data-ee-sign="plus"] { --ee-ink: polygon(47% 17%, 53% 17%, 53% 48%, 91% 48%, 91% 53%, 53% 53%, 53% 83%, 47% 83%, 47% 53%, 9% 53%, 9% 48%, 47% 48%); }
+  [data-ee-sign="parallel"] { --ee-ink: polygon(46% 10%, 54% 10%, 18% 80%, 10% 80%, 46% 10%, 82% 10%, 90% 10%, 54% 80%, 46% 80%, 82% 10%); }
+  [data-ee-sign="lt"], [data-ee-sign="gt"] { --ee-ink: polygon(94% 20%, 6% 48%, 6% 53%, 94% 81%, 94% 76%, 15% 50.5%, 94% 25%); }
+  [data-ee-sign="le"], [data-ee-sign="ge"] { --ee-ink: polygon(94% 12%, 6% 36%, 6% 41%, 94% 66%, 94% 61%, 14% 38.5%, 94% 17%, 94% 12%, 94% 76%, 6% 51%, 6% 56%, 94% 81%, 94% 76%); }
+  .chalk-word-page span:is([data-ee-sign="gt"], [data-ee-sign="ge"])::after { transform: scaleX(-1); }
+  /* MathML tokens don't generate pseudo-elements. The slanted lower
+     stroke and the two sides meet at the same angle in both contexts. */
+  .chalk-word-page mo[data-ee-sign="le"] { --ee-up: to bottom right; --ee-down: to top right; }
+  .chalk-word-page mo[data-ee-sign="ge"] { --ee-up: to top right; --ee-down: to bottom right; }
+  .chalk-word-page mo:is([data-ee-sign="le"], [data-ee-sign="ge"]) {
+    -webkit-text-fill-color: transparent;
+    transform: translateY(-.05em) var(--ee-ink-scale);
+    --ee-stroke: transparent calc(50% - .06em), currentColor 50%, transparent calc(50% + .06em);
+    background: linear-gradient(var(--ee-up), var(--ee-stroke)) left top / 100% 41% no-repeat,
+                linear-gradient(var(--ee-down), var(--ee-stroke)) left 56% / 100% 41% no-repeat,
+                linear-gradient(var(--ee-down), var(--ee-stroke)) left bottom / 100% 41% no-repeat;
+  }
+}
 .chalk-word-body table { border-collapse: collapse; max-width: 100%; margin: 0; font: inherit; color: inherit; }
 .chalk-word-body td { border: 0; padding: 3px 5px; vertical-align: top; overflow-wrap: anywhere; }
 .chalk-word-cell-content { display: flow-root; flex-shrink: 0; min-width: 0; }
@@ -30,9 +72,29 @@
 .chalk-word-marker { white-space: pre; }
 .chalk-word-tab { display: inline-block; position: relative; width: 0; }
 .chalk-word-tab[data-word-leader]::after { content: ""; position: absolute; left: 0; right: 0; bottom: .12em; height: 2px; background: radial-gradient(circle, currentColor .65px, transparent .85px) left center / .25em 2px repeat-x; }
-[data-ee-leaders] .chalk-word-tab[data-word-leader="dot"]::after { bottom: -.014em; height: .11em; background: radial-gradient(circle, currentColor .05em, transparent .06em) left center / .25em 100% repeat-x; }
+[data-ee-tabs] .chalk-word-tab[data-word-leader="dot"]::after { bottom: -.014em; height: .11em; background: radial-gradient(circle, currentColor .05em, transparent .06em) left center / .25em 100% repeat-x; }
 [data-ee-leaders="bold"] .chalk-word-tab[data-word-leader="dot"]::after { height: .14em; background: radial-gradient(circle, currentColor .06em, transparent .07em) left center / .27em 100% repeat-x; }
+[data-ee-join]::before {
+  content: "\2060";
+  line-height: 0;
+  letter-spacing: 0;
+}
+/* Restore a hanging mark's advance within a line. A generated space
+   collapses at a soft wrap and stays out of copied text. */
+[data-ee-soft-hang]::after {
+  content: " ";
+  white-space: normal;
+  font-family: monospace;
+  line-height: 0;
+  letter-spacing: 0;
+  word-spacing: calc(var(--ee-hang) - 1ch);
+}
 .chalk-word-tab[data-word-leader="middleDot"]::after { bottom: .35em; }
+[data-ee-tabs] .chalk-word-tab[data-word-leader]::after { left: .1em; right: .1em; }
+[data-ee-tabs] .chalk-word-tab[data-word-leader="middleDot"]::after { bottom: .25em; height: .11em; background: radial-gradient(circle, currentColor .05em, transparent .06em) left center / .25em 100% repeat-x; }
+[data-ee-tabs] .chalk-word-tab[data-word-leader="hyphen"]::after { bottom: .255em; height: .046em; border: none; background: repeating-linear-gradient(to right, transparent 0 .041em, currentColor .041em .293em, transparent .293em .333em); }
+[data-ee-tabs] .chalk-word-tab[data-word-leader="underscore"]::after { bottom: -.216em; height: .041em; border: none; background: currentColor; }
+[data-ee-tabs] .chalk-word-tab[data-word-leader="line"]::after { bottom: .275em; height: .05em; background: currentColor; }
 .chalk-word-tab[data-word-leader="hyphen"]::after { background: none; height: 0; border-bottom: 1px dashed currentColor; }
 .chalk-word-tab[data-word-leader="underscore"]::after { background: none; height: 0; border-bottom: 1px solid currentColor; bottom: 0; }
 .chalk-word-tab[data-word-leader="heavy"]::after { background: none; height: 0; border-bottom: 2px solid currentColor; bottom: 0; }

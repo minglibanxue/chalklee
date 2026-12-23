@@ -82,6 +82,23 @@ describe("EMF pictures", () => {
     expect(box!.attrs).toMatchObject({ d: "M 10 10 L 20 10 L 20 30 L 10 30 Z", fill: "none", stroke: "#ff0000", "stroke-dasharray": "18 6", "vector-effect": "non-scaling-stroke" });
   });
 
+  it("uses a solid translucent polygon only for a matching pair of masked transfers", () => {
+    const polygon = record(70, Buffer.concat([ints(48, 0x2b464d45, 0x8000400c, 44, 32, 0x7f1266cc, 3),
+      floats(10, 10, 42.25, 12, 42, 40)]));
+    const mask = record(94, ints(2, 0, 32, 48, 80, 4, 40, 2, 1, 0x10001, 0, 4, 0, 0, 0, 0, 0, 0xffffff, 0x80));
+    const invert = blit(0x005a0049), brush = record(39, ints(1, 0, 0xcc6612, 0));
+    const first = [brush, select(1), polygon, invert, mask, select(2), select(0x80000008), record(20, ints(9))];
+    const shape = (x: number) => record(86, Buffer.concat([bounds, ints(3), shorts(10, 10, x, 12, 42, 40)]));
+    const tail = [record(20, ints(13)), select(1), invert];
+    const bytes = emf([...first, shape(42), ...tail]);
+    expect(paths(svgOf(bytes)).map(p => p.attrs)).toMatchObject([
+      { fill: "#1266cc", "fill-opacity": "0.498", d: "M 10 10 L 42.25 12 L 42 40 Z" }
+    ]);
+    expect(emfSvg(emf([...first, shape(37), ...tail]))).toBeUndefined();
+    expect(emfSvg(emf([polyline(0, 0, 5, 5), ...first, shape(42)]))).toBeUndefined();
+    expect(emfSvg(emf([...first, shape(42), shape(42), ...tail]))).toBeUndefined();
+  });
+
   it("rejects pictures it cannot reproduce: raster operations, bitmaps, opaque text, unsupported fills and broken files", () => {
     const line = polyline(0, 0, 10, 10);
     expect(emfSvg(emf([line, blit(0x00aa0029)]))).toBeDefined(); // A no-op transfer.

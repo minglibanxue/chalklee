@@ -1,8 +1,12 @@
-import { paragraph, type WordAsset, type WordBlock, type WordPaperLayer, type WordSection } from "../model";
+import { paragraph, type WordAsset, type WordBlock, type WordPaperLayer, type WordParagraph, type WordSection } from "../model";
+import { StyleReader } from "./styleReader";
+import { columnTrack } from "./columns";
 import { drawEdge, edgeStyles } from "./edge";
 import { defaultTextSize, paperScale } from "./metrics";
-import type { Binary } from "./binary";
-import { draw, isCanvas, masterLayers, type DrawingStyles, type Layer } from "./drawing";
+import { type Binary, isCanvas } from "./binary";
+import { draw, masterLayers, type DrawingStyles, type Layer, type PageArtwork } from "./drawing";
+import { collectArtwork, pageArtwork, type PageRecord } from "./pageRecords";
+import { reverseMargins } from "./paperGeometry";
 import { printColor, type paperSettings } from "./styles";
 
 /** Numbered text pages can have two empty canvases and a separate
@@ -10,32 +14,75 @@ import { printColor, type paperSettings } from "./styles";
  * Inside and outside numbering alternate by printed page number. */
 function plainFooter(data: Binary, start: number, end: number, styles: DrawingStyles) {
   const second = start + 82, pos = second + 55;
-  if (pos + 12 > end || data.int(start + 28) || !isCanvas(data, second) || data.int(second + 28)
-      || ![0x06, 0x26, 0x46, 0x66, 0x86].includes(data.word(pos)) || data.word(pos + 8) !== 0xfeff || data.byte(pos + 10) !== 255) return;
-  const length = data.byte(pos + 11);
-  if (length > 64 || pos + 12 + length * 2 > end) return;
+  if (pos + 12 > end || data.int(start + 28) || !isCanvas(data, second) || data.int(second + 28)) return;
+  return footerNumber(data, pos, end, styles);
+}
+
+function footerNumber(data: Binary, pos: number, end: number, styles: DrawingStyles) {
+  if (pos + 12 > end) return;
+  const flags = data.word(pos);
   let format: string;
-  try { format = data.text(pos + 12, length); } catch { return; }
-  if (!/^[^#\x00-\x1f]*#n[^#\x00-\x1f]*$/.test(format)) return;
-  const [prefix, suffix] = format.split("#n");
+  try { format = new StyleReader(data, pos + 8, end).string(4096); } catch { return; }
+  return numberBlock({ flags, format, font: styles.fonts.get(data.word(pos + 2)) ?? {} },
+    data.signedWord(pos + 6) * 40 * paperScale, data.signedWord(pos + 4) * 40 * paperScale);
+}
+
+function numberBlock({ flags, font, format }: NonNullable<PageRecord["legacyNumber"]>,
+  inset = 2000 * paperScale, distance = 2000 * paperScale) {
+  const vertical = flags >> 2 & 7, horizontal = flags >> 5 & 7;
+  if (flags & 1 || vertical > 4 || horizontal > 4 || !format || /[\x00-\x1f]/.test(format)) return;
   const block = paragraph("");
-  block.textStyle = { size: 12, ...styles.fonts.get(data.word(pos + 2)) };
-  block.inlines = [{ kind: "text", text: prefix, style: {} }, { kind: "page-number" }, { kind: "text", text: suffix, style: {} }];
-  const align = data.word(pos) >> 5;
-  const inset = data.signedWord(pos + 6) * 40 * paperScale;
-  if (align !== 1 && Math.abs(inset) > 500) return;
-  const side = (right: boolean): typeof block.style => right ? { align: "right", right: inset } : { align: "left", left: inset };
-  block.style = align === 1 ? { align: "center" } : side(align === 2 || align === 4);
-  const even = align >= 3 ? { ...block, style: side(align === 3) } : undefined;
-  return { block, even, offset: data.signedWord(pos + 4) * 40 * paperScale + (block.textStyle.size ?? 12) };
+  block.textStyle = { ...font, size: font.size ?? defaultTextSize };
+  const height = block.textStyle.size ?? defaultTextSize;
+  // The counter and the last page of this numbering sequence may occur
+  // more than once. A doubled number sign denotes a literal sign.
+  for (const part of format.split(/(#[nc#])/)) {
+    if (part === "#n") block.inlines.push({ kind: "page-number" });
+    else if (part === "#c") block.inlines.push({ kind: "page-number", reference: "last" });
+    else if (part) block.inlines.push({ kind: "text", text: part === "##" ? "#" : part, style: {} });
+  }
+  const variant = (even: boolean): WordParagraph => {
+    const edge = vertical === 2 ? "middle" : vertical === 1 || vertical >= 3 && (vertical === 4) === even ? "bottom" : "top";
+    const right = horizontal === 2 || horizontal >= 3 && (horizontal === 3) === even;
+    const side = horizontal === 1 ? { align: "center" as const }
+      : right ? { align: "right" as const, right: inset } : { align: "left" as const, left: inset };
+    return { ...block, style: { ...side, linePixels: height },
+      printFolio: { edge, distance, format: flags >> 8 & 15 } };
+  };
+  return { block: variant(false), even: horizontal >= 3 || vertical >= 3 ? variant(true) : undefined,
+    skipFirst: !(flags & 2), offset: distance + height };
+}
+
+export interface SectionMaster {
+  key: number;
+  page: WordSection["page"];
+  primary?: Layer;
+  cover?: Layer;
+  facing?: Layer;
+  mirror: boolean;
+  record?: PageRecord;
+  slides?: WordSection[];
+  empty?: boolean;
+  formRows?: { height: number; pageBreak: boolean; columnBreak?: boolean }[];
+  styles: DrawingStyles;
+  footer?: ReturnType<typeof footerNumber>;
+}
+
+export function boundMaster(data: Binary, record: PageRecord): SectionMaster {
+  return {
+    record, key: record.key, page: record.page, styles: record.styles, mirror: record.mirror,
+    primary: record.primary.layer, cover: record.cover?.layer, facing: record.facing?.layer,
+    footer: record.legacyNumber ? numberBlock(record.legacyNumber) : record.number < 0 ? undefined : footerNumber(data, record.number, record.start, record.styles)
+  };
 }
 
 /** Resolve paper variants and the document-local palette before decoding
  * inline pictures. The same palette is used for the stationery and figures. */
 export function sectionMasters(data: Binary, masters: ReturnType<typeof paperSettings>, starts: number[],
-  palettes: Map<number, string[]>, fallback: DrawingStyles) {
+  palettes: Map<number, string[]>, fallback: DrawingStyles, from?: number, pages?: PageRecord[]): SectionMaster[] | undefined {
+  if (pages) return pages.map(record => boundMaster(data, record));
   let layers: Layer[];
-  try { layers = masterLayers(data, starts[0]); } catch { return; }
+  try { layers = masterLayers(data, starts[0], from); } catch { return; }
   const byKey = new Map(masters.map((m, i) => {
     const end = masters[i + 1]?.start ?? starts[0];
     const primary = layers.find(l => l.start === m.start);
@@ -62,25 +109,105 @@ export function sectionMasters(data: Binary, masters: ReturnType<typeof paperSet
   return sections.every(m => m !== undefined) ? sections : undefined;
 }
 
-/** With no body to paginate, each visible master layer is a complete
- * sheet. Use its own paper origin and keep the paper margins inside the
- * image. Fall back to the ordinary layer reader on ambiguous references. */
-export function formSections(data: Binary, masters: NonNullable<ReturnType<typeof sectionMasters>>, layers: Layer[],
-  images: Map<number, WordAsset>, assets: WordAsset[], bytes: number, firstNumber: number, centered: ReadonlySet<number>) {
-  if (!layers.length) return;
-  const byLayer = new Map<number, typeof masters[number]>();
+interface FormPage {
+  master: SectionMaster;
+  page: WordSection["page"];
+  number: number;
+  layer?: Layer;
+  artwork?: PageArtwork;
+}
+
+/** Empty paragraphs in forms still advance to the next column or sheet.
+ * Only the referenced format participates. A paper library can contain
+ * many unrelated designs, including several with the same dimensions. */
+function boundForms(masters: SectionMaster[], firstNumber: number, title?: { block: WordParagraph; asset: WordAsset }) {
+  const sheets: FormPage[] = [];
+  let number = firstNumber;
+  for (const master of masters) {
+    const rec = master.record!;
+    const { page, formRows = [] } = master;
+    number = rec.firstNumber || number;
+    const capacity = page.height - page.top - page.bottom;
+    const count = rec.columns?.count ?? 1;
+    let used = 0, column = 0;
+    let heading: { sheet: number; image: NonNullable<PageArtwork["title"]> } | undefined;
+    const advance = (height: number, pageBreak = false, columnBreak = false) => {
+      if (pageBreak && (column || used)) { column += columnBreak ? 1 : count - column % count; used = 0; }
+      if (used && used + height > capacity + .01) { column++; used = 0; }
+      used += height;
+    };
+    if (title) {
+      const { block, asset } = title, image = block.inlines[0];
+      if (image.kind !== "image" || !image.width || !image.height || block.print?.anchor || masters.length !== 1) return;
+      const leading = block.print?.leading ?? 0;
+      const gap = block.print?.blankHeight ?? 0, lines = block.print?.blankLines ?? 0;
+      for (let i = 0; i < lines; i++) advance(gap / lines);
+      const track = () => rec.columns ? columnTrack(rec.columns, column % count) : { width: page.width - page.left - page.right, left: 0 };
+      const fit = () => Math.min(1, track().width / image.width!, capacity / image.height!);
+      if (used && used + image.height * fit() + leading > capacity + .01) { column++; used = 0; }
+      const scale = fit();
+      const w = image.width * scale, h = image.height * scale;
+      advance(h + leading);
+      heading = { sheet: Math.floor(column / count), image: { asset, width: w, height: h,
+        x: track().left + (track().width - w) / 2, y: used - h - leading / 2 } };
+    }
+    for (const row of formRows) advance(row.height, row.pageBreak, row.columnBreak);
+    for (let i = 0; i <= Math.floor(column / count); i++, number++) {
+      if (sheets.length >= 2000) throw new RangeError();
+      const even = number % 2 === 0;
+      const part = (!i && rec.cover || even && rec.facing) || rec.primary;
+      const artwork = pageArtwork(rec, part);
+      if (heading?.sheet === i) artwork.title = heading.image;
+      const bounds = even && rec.mirror ? { ...page, left: page.right, right: page.left } : page;
+      sheets.push({ master, page: bounds, number, artwork });
+    }
+  }
+  return sheets;
+}
+
+function legacyForms(masters: SectionMaster[], layers: Layer[], firstNumber: number) {
+  const byLayer = new Map<number, SectionMaster>();
   for (const m of masters) {
     for (const layer of [m.primary, m.cover, m.facing]) if (layer) byLayer.set(layer.start, m);
   }
   if (layers.some(l => !byLayer.has(l.start))) return;
+  return layers.map((layer, i): FormPage => {
+    const master = byLayer.get(layer.start)!;
+    const page = master.mirror && layer.start === master.facing?.start
+      ? { ...master.page, left: master.page.right, right: master.page.left } : master.page;
+    return { master, page, number: firstNumber + i, layer };
+  });
+}
 
+/** Keep the page margins inside a form image so the same registration
+ * coordinates survive conversion. Publish assets only after all sheets
+ * have been read, including an optional title from the first column. */
+export function formSections(data: Binary, masters: SectionMaster[], layers: Layer[],
+  images: Map<number, WordAsset>, assets: WordAsset[], bytes: number, firstNumber: number, centered: ReadonlySet<number>,
+  title?: WordParagraph) {
+  const bound = masters.every(m => m.record);
+  if (title && (!bound || assets.length !== 1 || title.inlines.length !== 1 || title.inlines[0].kind !== "image")) return;
+  const sheets = bound ? boundForms(masters, firstNumber, title && { block: title, asset: assets[0] })
+    : legacyForms(masters, layers, firstNumber);
+  if (!sheets?.length || bound && !sheets.some(s => s.artwork?.layers.length || s.artwork?.fills.length)) return;
   const sections: WordSection[] = [], rendered: WordAsset[] = [];
-  for (const [i, layer] of layers.entries()) {
-    const m = byLayer.get(layer.start)!;
-    const page = m.mirror && layer.start === m.facing?.start
-      ? { ...m.page, left: m.page.right, right: m.page.left } : m.page;
-    const art = draw(data, layer.start, layer.end, images, m.styles, undefined, undefined, undefined,
-      { page, number: firstNumber + i, centered });
+  const base = title ? 0 : assets.length;
+  let last = -1;
+  for (const [index, { master, layer, page, number, artwork }] of sheets.entries()) {
+    if (last < index) {
+      last = index;
+      while (last + 1 < sheets.length) {
+        const next = sheets[last + 1].master;
+        if (next !== sheets[last].master && next.record?.firstNumber) break;
+        last++;
+      }
+    }
+    // An explicitly blank side of a bound form still takes up a sheet.
+    // Do not substitute the primary design or shift the facing pages.
+    if (artwork && !artwork.layers.length && !artwork.fills.length && !artwork.title) {
+      artwork.fills.push({ brush: 0xffffffff, alpha: 1 });
+    }
+    const art = draw(data, layer?.start ?? 0, layer?.end ?? 0, images, master.styles, { artwork, master: { page, number, last: sheets[last].number, centered } });
     if (!art || art.incomplete) return;
     if ((bytes += art.asset.bytes.length) > 64 * 1024 * 1024) throw new RangeError();
     const { width, height } = page;
@@ -90,46 +217,132 @@ export function formSections(data: Binary, masters: NonNullable<ReturnType<typeo
         blocks: [], header: [], footer: [] };
       sections.push(section);
     }
-    const asset = assets.length + rendered.push(art.asset) - 1;
-    section.blocks.push({ ...paragraph("ee-" + (i + 1)), styleId: "ee-page", style: { after: 0 }, pageBreakBefore: i > 0,
+    const asset = base + rendered.push(art.asset) - 1;
+    section.blocks.push({ ...paragraph("ee-form-" + asset), styleId: "ee-page", style: { after: 0 }, pageBreakBefore: !!section.blocks.length,
       inlines: [{ kind: "image", asset, width: art.width, height: art.height, alt: "EE 图形页" }] });
   }
+  if (title) assets.length = 0;
   assets.push(...rendered);
   return sections;
 }
 
+function runningText(record: PageRecord | undefined, previous: PageRecord["header"], kind: "header" | "footer") {
+  if (!record || record.legacyNumber) return record?.[kind];
+  const source = record.flags >> (kind === "header" ? 7 : 10) & 3;
+  if (source === 0) return previous;
+  return source === 1 ? undefined : record[kind];
+}
+
 /** A master can occur several times. Render its artwork once, after the
  * body, so a damaged or oversize background cannot displace illustrations. */
-export function textSections(data: Binary, sections: NonNullable<ReturnType<typeof sectionMasters>>, starts: number[], offsets: number[],
+export function textSections(data: Binary, sections: SectionMaster[], starts: number[], offsets: number[],
   blocks: WordBlock[], images: Map<number, WordAsset>, assets: WordAsset[], bytes: number) {
-  const cache = new Map<number, WordSection["paperArt"]>();
-  const result: WordSection[] = [], used: typeof sections = [];
+  const cache = new Map<string, WordSection["paperArt"]>();
+  const pairs = new Map<string, WordSection["printPair"]>();
+  const result: WordSection[] = [], used: SectionMaster[] = [];
+  let head: PageRecord["header"], foot: PageRecord["footer"];
   for (const [index, master] of sections.entries()) {
     const body = blocks.slice(offsets[index], offsets[index + 1]);
-    if (!master || !body.length) continue;
-    const { page, key, primary, cover, facing, mirror, styles, footer } = master;
+    if (!master) continue;
+    head = runningText(master.record, head, "header");
+    foot = runningText(master.record, foot, "footer");
+    if (master.record?.graphic) {
+      const { width, height } = master.page;
+      if (body[0]?.kind === "paragraph") body[0].pageBreakBefore = false;
+      result.push({ blocks: body, page: { width, height, left: 0, right: 0, top: 0, bottom: 0 },
+        header: [], footer: [], fullPageImages: true });
+      used.push(master);
+      for (const slide of master.slides ?? []) { result.push(slide); used.push(master); }
+      continue;
+    }
+    if (!body.length && master.empty && master.record) {
+      const sheets = boundForms([master], master.record.firstNumber || 1);
+      if (sheets?.every(s => !s.artwork?.layers.length && !s.artwork?.fills.length)) {
+        // Keep the actual paper, margins, running text and page fields. An
+        // empty paragraph is sufficient and leaves no synthetic image asset.
+        for (let i = 0; i < sheets.length; i++) {
+          body.push({ ...paragraph(`ee-empty-${index}-${i}`), pageBreakBefore: i > 0 });
+        }
+      }
+    }
+    if (!body.length) {
+      if (master.record) {
+        const start = assets.length;
+        const centered = new Set([...(master.styles.paragraphs ?? [])].flatMap(([key, style]) => style.align === "center" ? [key] : []));
+        const forms = formSections(data, [master], [], images, assets, bytes, master.record.firstNumber || 1, centered);
+        for (const section of forms ?? []) { result.push(section); used.push(master); }
+        for (let i = start; i < assets.length; i++) bytes += assets[i].bytes.length;
+      }
+      continue;
+    }
+    const { page, primary, cover, facing, mirror, styles, footer, record } = master;
+    const key = [master.key, record && record.flags & 24, record?.fillKey, record?.local.layer?.start].join("/");
     if (!cache.has(key)) {
-      const render = (layer: Layer | undefined, flip = false): WordPaperLayer | undefined => {
-        if (!layer) return;
+      const pair = record?.pair;
+      const bounds = pair?.sheet ?? page;
+      const renderLayer = (pageBounds: WordSection["page"], artwork?: PageArtwork, layer?: Layer): WordPaperLayer | null | undefined => {
+        if (artwork && !artwork.layers.length && !artwork.fills.length) return null;
         const fields: WordPaperLayer["fields"] = [];
-        const bounds = flip ? { ...page, left: page.right, right: page.left } : page;
         let drawing;
         try {
-          drawing = draw(data, layer.start, layer.end, images, styles, undefined, undefined, undefined, { page: bounds, fields });
+          drawing = draw(data, layer?.start ?? 0, layer?.end ?? 0, images, styles, { artwork, master: { page: pageBounds, fields } });
         } catch { return; }
         if (!drawing || bytes + drawing.asset.bytes.length > 64 * 1024 * 1024) return;
         bytes += drawing.asset.bytes.length;
         return { asset: assets.push(drawing.asset) - 1, fields };
       };
-      const odd = render(primary);
-      cache.set(key, odd || footer ? { odd, first: render(cover), even: render(facing, mirror), mirror, theme: styles.theme } : undefined);
+      const render = (layer: Layer | undefined, part: "primary" | "cover" | "facing", flip = false) => {
+        const paper = record?.[part];
+        if (!layer && !paper) return;
+        const artwork = record && paper ? pair ? collectArtwork([{ layer: paper.layer }]) : pageArtwork(record, paper) : undefined;
+        return renderLayer(flip ? reverseMargins(bounds, record?.mirrorVertical) : bounds, artwork, layer);
+      };
+      if (pair && record) {
+        // Paper artwork spans the sheet. Format and page artwork start
+        // at the current leaf's text origin, including on a right page.
+        const parts = [record.design, record.local];
+        const overlay = renderLayer(bounds, collectArtwork(parts.map(({ layer }) => ({ layer })))) ?? undefined;
+        const ink = (part?: PageRecord["primary"]) => part && renderLayer(bounds,
+          collectArtwork([part, ...parts].map(({ fill }) => ({ fill }))));
+        pairs.set(key, { ...pair, overlay, fills: {
+          odd: ink(record.primary) ?? undefined, first: ink(record.cover), even: ink(record.facing)
+        } });
+      }
+      const odd = render(primary, "primary") ?? undefined;
+      // A plain master still governs text metrics, question spacing and
+      // anchors. A blank primary layer can also have a decorated verso.
+      const flip = pair?.mirror ?? mirror;
+      const even = pair?.mirror && record && !record.facing && primary ? render(primary, "primary", true) : render(facing, "facing", flip);
+      cache.set(key, { odd, first: render(cover, "cover"), even, mirror, mirrorVertical: record?.mirrorVertical, theme: styles.theme });
     }
     used.push(master);
-    const start = data.word(starts[index] - 71);
-    result.push({ blocks: body, page: footer ? { ...page, footer: Math.max(0, Math.min(page.bottom, page.bottom - footer.offset)) } : page,
-      header: [], footer: footer ? [footer.block] : [],
-      ...(footer?.even ? { evenAndOddHeaders: true, evenFooter: [footer.even] } : {}),
-      paperArt: cache.get(key), pageNumberStart: start || undefined });
+    const start = record?.firstNumber ?? data.word(starts[index] - 71);
+    const parity = (record?.flags ?? 0) & 3;
+    const printPageParity = parity === 1 ? "odd" : parity === 2 ? "even" : undefined;
+    const firstEven = printPageParity ? printPageParity === "even" : !!start && start % 2 === 0;
+    const oddHead = head?.regular ?? [];
+    const numbered = (blocks: WordBlock[] = [], even = false, first = false) => {
+      if (!footer || first && footer.skipFirst) return blocks;
+      return [...blocks, even ? footer.even ?? footer.block : footer.block];
+    };
+    const hideHeader = !!(record && record.flags & 0x40);
+    const hideFooter = !!(record && record.flags & 0x200);
+    const first = head?.first || foot?.first || footer?.skipFirst || hideHeader || hideFooter;
+    const opening = (even: boolean) => ({
+      header: hideHeader ? [] : head?.first ?? (even && head?.even || oddHead),
+      footer: numbered(hideFooter ? [] : foot?.first ?? (even && foot?.even || foot?.regular), even, true)
+    });
+    const initial = opening(firstEven);
+    const even = head?.even || foot?.even || footer?.even;
+    const standalone = footer?.block.printFolio?.edge === "bottom" && !foot?.regular?.length;
+    result.push({ blocks: body, page: standalone ? { ...page, footer: Math.max(0, Math.min(page.bottom, page.bottom - footer.offset)) } : page,
+      header: oddHead, footer: numbered(foot?.regular),
+      ...(first ? { titlePage: true, firstHeader: initial.header, firstFooter: initial.footer,
+        ...(!start && !printPageParity && even && { printEvenFirst: opening(true) }) } : {}),
+      ...(even ? { evenAndOddHeaders: true, evenHeader: head?.even ?? oddHead, evenFooter: numbered(foot?.even ?? foot?.regular, true) } : {}),
+      paperArt: cache.get(key), printPair: pairs.get(key), printColumns: record?.columns, printColumnRanges: record?.columnRanges,
+      ...(head || foot ? { printRunningGap: record?.runningGap ?? { header: 1200 * paperScale, footer: 1200 * paperScale } } : {}),
+      printInset: record?.inset, printPageParity, pageNumberStart: start || undefined });
   }
   return result.length ? { sections: result, masters: used } : undefined;
 }
@@ -137,9 +350,9 @@ export function textSections(data: Binary, sections: NonNullable<ReturnType<type
 /** Paragraph graphics belong to the document's style sheet, even when
  * no master matches. Add them after all illustrations and page layers. */
 export function decorateSections(data: Binary, sections: WordSection[], assets: WordAsset[],
-  sheet: { edgeStart: number; inks: Map<number, number> }, limit: number,
-  fallback: DrawingStyles, images: Map<number, WordAsset>, masters?: ReturnType<typeof sectionMasters>) {
-  const edges = edgeStyles(data, sheet.edgeStart, limit, images);
+  sheet: { edgeStart: number; inks: Map<number, number>; edges?: ReturnType<typeof edgeStyles> }, limit: number,
+  fallback: DrawingStyles, images: Map<number, WordAsset>, masters?: SectionMaster[]) {
+  const edges = sheet.edges ?? edgeStyles(data, sheet.edgeStart, limit, images);
   const { inks } = sheet;
   let bytes = assets.reduce((n, asset) => n + asset.bytes.length, 0);
   const decorations = new Map<number, number>();
@@ -177,6 +390,9 @@ export function decorateSections(data: Binary, sections: WordSection[], assets: 
       if (asset < 0) continue;
       enable();
       block.print.decoration = { asset, width, height, full: edge.full, labelX: edge.labelX * scale, labelY: edge.labelY * scale,
+        outset: edge.outset && { left: edge.outset.left * scale, top: edge.outset.top * scale,
+          right: edge.outset.right * scale, bottom: edge.outset.bottom * scale },
+        cuts: edge.cuts?.map(value => value * scale),
         start: edge.start * scale, end: edge.end * scale, baseline: edge.baseline * scale, align: edge.align,
         marker: font(edge.markerFont), body: font(edge.bodyFont) };
     }

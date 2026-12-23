@@ -62,24 +62,35 @@ export function ChalkWordViewer(props: ChalkWordViewerProps) {
   const [phase, setPhase] = useState(`正在读取 ${format} 原稿…`);
   /** Comparing with a converted document: the block marked, where the teacher is in the document, and its question's blocks. */
   useEffect(() => {
-    const controller = new AbortController(), urls: string[] = [];
+    const controller = new AbortController(), urls = new Map<number, string>();
     const measure = host.current; if (!measure) return;
     setLayout(null); setPaginating(false); setPhase(`正在读取 ${format} 原稿…`); onOutline([]);
     void (async () => {
       // A Markdown original shows its pictures from its folder, as the document converted from it does.
       const localImages = markdown ? await readMarkdownLocalImages(data, src => window.chalkLee.readMarkdownImage(filePath, src)) : undefined; controller.signal.throwIfAborted();
       const model = markdown ? parseMarkdownDocument(data, controller.signal, { localImages }) : await loadWord(data, controller.signal, format === "EE" ? "wsd" : "word"); controller.signal.throwIfAborted();
-      for (const asset of model.assets) urls.push(URL.createObjectURL(new Blob([Uint8Array.from(asset.bytes)], { type: asset.mime })));
+      // A long original can have hundreds of pictures. Create each URL on
+      // first use, sharing it across repeated headers and page fragments.
+      const picture = (index: number) => {
+        controller.signal.throwIfAborted();
+        const known = urls.get(index);
+        if (known) return known;
+        const asset = model.assets[index];
+        if (!asset) return;
+        const url = URL.createObjectURL(new Blob([asset.bytes.slice()], { type: asset.mime }));
+        urls.set(index, url);
+        return url;
+      };
       setPhase("正在排版…");
       setPaginating(true);
       const targetPage = Math.max(1, initial.current.anchor ? initial.current.anchor.pageIndex + 1 : initial.current.view.currentPage);
-      const result = await layoutWord(model, measure, urls, controller.signal, { onProgress: partial => {
+      const result = await layoutWord(model, measure, picture, controller.signal, { onProgress: partial => {
         if (controller.signal.aborted || partial.pages.length < targetPage) return;
         setLayout(partial); onOutline(partial.outline); onState({ pageCount: partial.pages.length });
       } }); controller.signal.throwIfAborted();
       setLayout(result); setPaginating(false); onOutline(result.outline); onState({ pageCount: result.pages.length });
     })().catch(error => { if (!controller.signal.aborted) { setPaginating(false); setPhase(`${format} 预览未能完成。`); onError(error instanceof Error ? error.message : `${format} 预览失败。`); } });
-    return () => { controller.abort(); measure.replaceChildren(); for (const url of urls) URL.revokeObjectURL(url); onController(null); };
+    return () => { controller.abort(); measure.replaceChildren(); for (const url of urls.values()) URL.revokeObjectURL(url); onController(null); };
   }, [data, filePath, markdown, format, layoutWord, onController, onError, onOutline, onState]);
 
   useEffect(() => {

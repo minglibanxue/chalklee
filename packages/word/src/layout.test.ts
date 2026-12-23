@@ -177,6 +177,34 @@ describe("independent Word layout", () => {
     expect(tabSpacing(200, { position: 590, align: "left" }, 28)).toBe(390);
   });
 
+  it("keeps an inline leader at a default stop and gives it precedence over the paragraph", () => {
+    const { document } = parseHTML('<html><body><p data-word-tabs="[]"><span data-word-tab="true" data-word-tab-leader="hyphen"></span></p></body></html>');
+    const p = document.querySelector<HTMLElement>("p")!, tab = p.firstElementChild as HTMLElement;
+    p.getBoundingClientRect = () => ({ left: 100, width: 300 } as DOMRect);
+    tab.getBoundingClientRect = () => ({ left: 112 } as DOMRect);
+    alignTabs(document.body);
+    expect(tab.dataset.wordLeader).toBe("hyphen");
+    expect(tab.style.width).toBe("36px");
+    p.dataset.wordTabStops = JSON.stringify([{ position: 50, align: "left", leader: "dot" }]);
+    alignTabs(document.body);
+    expect(tab.dataset.wordLeader).toBe("hyphen");
+    expect(tab.style.width).toBe("38px");
+  });
+
+  it("aligns a wrapped automatic right tab from the new line's indent", () => {
+    const { document } = parseHTML('<html><body><p data-word-tabs="[]"><span data-word-tab="true" data-word-right-tab=""></span></p></body></html>');
+    vi.stubGlobal("document", document);
+    const p = document.querySelector<HTMLElement>("p")!, tab = p.firstElementChild as HTMLElement;
+    p.getBoundingClientRect = () => ({ left: 100, width: 300 } as DOMRect);
+    tab.getBoundingClientRect = () => ({ left: 388, bottom: 30 } as DOMRect);
+    Object.defineProperty(document, "createRange", { value: () => ({
+      setStartAfter() {}, setEnd() {},
+      getClientRects() { return [{ left: 122, right: 182, top: 42, height: 16 }]; }
+    }) });
+    alignTabs(document.body);
+    expect(22 + parseFloat(tab.style.width) + 60).toBeCloseTo(299.5);
+  });
+
   it("places cover artwork at the paper edge and centers footer textboxes within margins", () => {
     const page = { ...defaultPage(), width: 794, height: 1122, left: 120, right: 120 };
     expect(drawingPosition({ relative: "column", offset: -120 }, 794, page, false, 120)).toBe(0);
@@ -198,6 +226,21 @@ describe("independent Word layout", () => {
       expect(body.textContent).toBe(`${i + 1} / 3`);
     });
   });
+  it("resolves the last printed number across sections until numbering restarts", () => {
+    const html = ["current", "next", "last"].map(key => `<span data-word-page-number="${key}">1</span>`).join("/");
+    const pages = [5, 6, 7, 1, 2].map((number, i) => ({
+      page: defaultPage(), number, sectionIndex: i < 2 ? 0 : i < 3 ? 1 : 2, restartsNumbering: i === 0 || i === 3,
+      html, header: "", footer: html, background: html, contentHeight: 200
+    }));
+    const plain = (s: string) => s.replace(/<[^>]*>/g, "");
+    resolvePageFields(pages, true);
+    expect(plain(pages[2].background)).toBe("7/8/…");
+    resolvePageFields(pages);
+    for (const part of ["html", "footer", "background"] as const) {
+      expect(pages.map(p => plain(p[part]))).toEqual(["5/6/7", "6/7/7", "7/8/7", "1/2/2", "2/3/2"]);
+    }
+  });
+
   it("keeps text inert and preserves merged table cells in rendered output", () => {
     const { document } = parseHTML("<html><body></body></html>"); vi.stubGlobal("document", document);
     const p = paragraph("one"); p.inlines.push({ kind: "text", text: '<img src="https://example.com/" onerror="alert(1)">', style: {} });

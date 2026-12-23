@@ -31,7 +31,7 @@ function slideNotes(data: Binary, at: number, slides: Slide[]) {
         items.push(slide);
         pos = slide.resume;
       }
-      if (/[\x05\x06]/.test(text)) throw new RangeError();
+      if (/[\x04-\x07]/.test(text)) throw new RangeError();
       if (text.trim()) items.push({ text });
       pos += data.controlBytes(text);
     }

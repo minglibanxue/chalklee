@@ -1,7 +1,12 @@
 import { formatWordNumber, wordNumberFormat } from "./format";
+import { formatWsdNumber } from "./wsd/numbering";
 import type { WordNumberFormat } from "./model";
 
-interface PageFields { number: number; total: number; section: number; sections: Map<number, number>; format?: WordNumberFormat; pending?: boolean }
+export function pageNumberValue(reference: string | undefined, number: number, last: number) {
+  return reference === "last" ? last : reference === "next" ? number + 1 : number;
+}
+
+interface PageFields { number: number; last?: number; total: number; section: number; sections: Map<number, number>; format?: WordNumberFormat; pending?: boolean }
 
 /** Only replace the text of our generated leaf field spans. Quoted attributes
  * are consumed as a unit, so a font name or literal source text cannot masquerade
@@ -18,8 +23,13 @@ export function resolveFieldHtml(html: string, fields: PageFields): string {
     for (const token of attributes.matchAll(tokens)) attrs.set(token[1]!, token[2] ?? token[3] ?? token[4] ?? "");
     const format = wordNumberFormat(attrs.get("data-word-number-format"));
     let text: string;
-    if (attrs.has("data-word-page-number")) text = formatWordNumber(fields.number, format ?? fields.format);
-    else if (attrs.has("data-word-page-count")) text = fields.pending ? "…" : formatWordNumber(fields.total, format);
+    if (attrs.has("data-word-page-number")) {
+      const reference = attrs.get("data-word-page-number");
+      const number = pageNumberValue(reference, fields.number, fields.last ?? fields.total);
+      const folio = attrs.get("data-ee-number-format");
+      text = fields.pending && reference === "last" ? "…" : folio !== undefined
+        ? formatWsdNumber(number, Number(folio)) : formatWordNumber(number, format ?? fields.format);
+    } else if (attrs.has("data-word-page-count")) text = fields.pending ? "…" : formatWordNumber(fields.total, format);
     else if (attrs.has("data-word-section-page-count")) {
       const index = attrs.has("data-word-section-index") ? Number(attrs.get("data-word-section-index")) : fields.section;
       text = fields.pending ? "…" : formatWordNumber(fields.sections.get(index) ?? 0, format);

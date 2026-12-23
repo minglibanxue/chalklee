@@ -5,9 +5,10 @@ import { formText } from "./formText";
 
 const word = (n: number) => [n & 255, n >> 8 & 255];
 function frame(text: string, runs: number[], width: number, height: number) {
-  const bytes = new Binary(Uint8Array.from([...runs, 1, 25, 100].flatMap(word)));
+  const header = [...Array(8).fill(0), 0x37, 8, 0, 2];
+  const bytes = new Binary(Uint8Array.from([...header, ...[...runs, 1, 25, 100].flatMap(word)]));
   const fonts = new Map([[1, { size: 12, color: "#d00000", bold: true }], [2, { size: 10, color: "#101010" }]]);
-  const labels = formText(bytes, [{ text, runs: 0, trailer: runs.length * 2, font: 1 }], [0, 0], [width, height], fonts, new Set([1]));
+  const labels = formText(bytes, [{ text, runs: header.length, trailer: header.length + runs.length * 2, font: 1 }], [0, 0], [width, height], fonts, new Set([1]));
   return [...new DOMParser().parseFromString(`<svg>${labels}</svg>`, "image/svg+xml").querySelectorAll("text")];
 }
 

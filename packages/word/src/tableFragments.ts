@@ -14,12 +14,16 @@ export interface TableFragmentGeometry {
  * paragraph of the adjacent cell with it. Nested tables get their own chains.
  * All geometry is measured once, before producing any page fragments.
  */
-export function measureTableFragments(flow: HTMLElement, origin: number, ink: Map<HTMLElement, LineBand[]>): Map<HTMLElement, TableFragmentGeometry> {
+export async function measureTableFragments(flow: HTMLElement, origin: number, ink: Map<HTMLElement, LineBand[]>,
+  { allowNested = false, checkpoint }: { allowNested?: boolean; checkpoint?: () => Promise<void> } = {}) {
   const result = new Map<HTMLElement, TableFragmentGeometry>();
   for (const table of Array.from(flow.children).filter((el): el is HTMLElement => el.tagName === "TABLE")) {
     const bounds = table.getBoundingClientRect(), edges = new Map<number, number>();
     let columns = 0;
-    const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tr[data-word-table-row]")).filter(row => row.closest("table") === table).map(row => {
+    const rows: RowGeometry[] = [];
+    for (const row of table.querySelectorAll<HTMLTableRowElement>("tr[data-word-table-row]")) {
+      if (row.closest("table") !== table) continue;
+      if (checkpoint && rows.length && rows.length % 128 === 0) await checkpoint();
       const r = row.getBoundingClientRect();
       const cells = Array.from(row.children).filter((el): el is HTMLTableCellElement => el.tagName === "TD" || el.tagName === "TH").map(cell => {
         const c = cell.getBoundingClientRect(), content = cell.querySelector<HTMLElement>(".chalk-word-cell-content")!;
@@ -51,8 +55,8 @@ export function measureTableFragments(flow: HTMLElement, origin: number, ink: Ma
         });
         return { element: cell, top: c.top - origin, bottom: c.bottom - origin, contentLeft: box.left - c.left, blocks, paragraphs };
       });
-      return { element: row, top: r.top - origin, bottom: r.bottom - origin, cells };
-    });
+      rows.push({ element: row, top: r.top - origin, bottom: r.bottom - origin, cells });
+    }
     if (!edges.has(0)) edges.set(0, 0); if (!edges.has(columns)) edges.set(columns, bounds.width);
     let first = 0;
     while (first < columns) {
@@ -60,9 +64,11 @@ export function measureTableFragments(flow: HTMLElement, origin: number, ink: Ma
       for (let i = first + 1; i < last; i++) edges.set(i, edges.get(first)! + (edges.get(last)! - edges.get(first)!) * (i - first) / (last - first));
       first = last;
     }
-    // Keep complex geometry on its established path until row-span/nested-table
-    // continuation has its own content cursor. Exact-height overflow stays clipped.
-    const canFragment = !table.querySelector('table, [data-word-exact-height="true"]') && rows.every(row => row.cells.every(cell => (cell.element.rowSpan || 1) === 1
+    // A nested EE table is a measured block in its cell. Keep that block
+    // intact on the pages it intersects, without cloning every outer row
+    // on every page. Merged rows and exact-height clipping need the full grid.
+    const canFragment = (allowNested || !table.querySelector("table")) && !table.querySelector('[data-word-exact-height="true"]')
+      && rows.every(row => row.cells.every(cell => (cell.element.rowSpan || 1) === 1
       && cell.blocks.every(block => block.paintTop >= cell.top - .5 && block.paintBottom <= cell.bottom + .5)));
     result.set(table, { element: table, canFragment, width: bounds.width, rows, rowWindow: createWordBandWindow(rows),
       columns: Array.from({ length: columns }, (_, i) => Math.max(0, edges.get(i + 1)! - edges.get(i)!)) });

@@ -1,4 +1,5 @@
-import type { WordDocument } from "./model";
+import type { WordBlock, WordDocument } from "./model";
+import type { PreviewReply } from "./previewTransfer";
 
 /** One worker per open preview, terminated on success, failure, cancellation or timeout. Source bytes stay owned by the tab. */
 export async function loadWord(data: ArrayBuffer, signal: AbortSignal, format: "word" | "wsd" = "word"): Promise<WordDocument> {
@@ -21,7 +22,29 @@ export async function loadWord(data: ArrayBuffer, signal: AbortSignal, format: "
     const abort = () => finish(undefined, new DOMException("已关闭预览", "AbortError"));
     const timer = setTimeout(() => finish(undefined, new Error(`${label} 解析超时，请关闭后重试。`)), 60_000);
     signal.addEventListener("abort", abort, { once: true });
-    worker.onmessage = event => event.data.ok ? finish(event.data.document) : finish(undefined, new Error(event.data.message));
+    const blocks: WordBlock[] = [];
+    const incomplete = () => finish(undefined, new Error(`${label} 解析结果不完整，请关闭后重试。`));
+    worker.onmessage = ({ data }: MessageEvent<PreviewReply>) => {
+      if (finished) return;
+      if ("offset" in data) {
+        if (format !== "wsd" || data.offset !== blocks.length) return incomplete();
+        blocks.push(...data.blocks);
+        return;
+      }
+      if (!data.ok) return finish(undefined, new Error(data.message));
+      const { document, counts } = data;
+      if (counts || blocks.length) {
+        if (!counts || counts.length !== document.sections.length ||
+            counts.some(n => !Number.isSafeInteger(n) || n < 0) ||
+            counts.reduce((n, count) => n + count, 0) !== blocks.length) return incomplete();
+        let offset = 0;
+        for (const [i, section] of document.sections.entries()) {
+          section.blocks = blocks.slice(offset, offset + counts[i]);
+          offset += counts[i];
+        }
+      }
+      finish(document);
+    };
     worker.onerror = () => finish(undefined, new Error(`${label} 解析进程意外退出，请关闭后重试。`));
     worker.onmessageerror = () => finish(undefined, new Error(`${label} 解析结果未能读取。`));
     try {
