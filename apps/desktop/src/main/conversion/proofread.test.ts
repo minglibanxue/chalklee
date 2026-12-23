@@ -100,6 +100,21 @@ describe("merging a proofread into the teacher's draft", () => {
     expect(merge).toMatchObject({ applied: 1, kept: ["q2"] });
   });
 
+  it("keeps the printed number of a question a new one without a number now stands before, but not one the teacher had moved on", () => {
+    const unnumbered = (id: string, text: string) => { const node = question(id, "1", text) as any; node.attrs.number = { mode: "none" }; return node; };
+    const draft = paper([question("q1", "1", "第一题"), question("q2", "2", "第二题"), question("q3", "3", "第三题")]);
+    const again = paper([question("t-q1", "1", "第一题"), unnumbered("t-n", "巧练 求最小值"), question("t-q2", "2", "第二题"), question("t-q3", "3", "第三题")]);
+    const teacher = structuredClone(draft);
+    for (const block of blocks(teacher)) block.attrs.number = { mode: "auto" };
+    const numbers = (merge: ReturnType<typeof mergeProofread>) => blocks(merge.document).map(block => block.attrs.number.label ?? block.attrs.number.mode);
+    expect(numbers(mergeProofread(side(draft), side(again), side(teacher)))).toEqual(["auto", "none", "2", "3"]);
+    // The teacher put a question of their own first: 第一题 had become 2, and what follows goes on being counted.
+    const own = question("mine", "1", "老师加的题") as any;
+    own.attrs.number = { mode: "auto" };
+    blocks(teacher).unshift(own);
+    expect(numbers(mergeProofread(side(draft), side(again), side(teacher)))).toEqual(["auto", "auto", "none", "auto", "auto"]);
+  });
+
   it("keeps the tags a teacher added when converting again tags the question too", () => {
     const part = (id: string, number: string, stem: string) => question(id, number, stem);
     const group = (id: string, stem: string) => ({ type: "questionGroup", attrs: { id, kind: "composite", number: { mode: "fixed", label: "3" } },

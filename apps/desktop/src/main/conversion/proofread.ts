@@ -3,14 +3,17 @@ import { readFile, realpath, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chalkLeeUsedAssets, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
 import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
-import type { ConvertedPageCount, ImportNotice, ImportPart, ImportRecord, ImportResult } from "../../shared/conversion/types";
+import type { ConvertedPageCount, ImportFollowUp, ImportFollowUpItem, ImportNotice, ImportPart, ImportRecord, ImportResult } from "../../shared/conversion/types";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { associateQuestionNotices } from "../../shared/conversion/questionReview";
 import type { AgentEditorBridge } from "../agent/editorBridge";
 import { dedupeImportNotices } from "./documentImport";
 import { composeConvertedPart, keepConvertedParts, mergePartRecord, renameFollowUp, separatePartAssets, type ComposedPages } from "./partMerge";
+import { importText } from "../../shared/conversion/importDocument";
+import { writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
+import { usableFormulaLatex } from "./formulaLatex";
 import { pageRangesText, partlyConverted } from "../../shared/conversion/parts";
-import { chalkLeeFixedNumbersFollowSequence } from "../../shared/document/numbering";
+import { chalkLeeFixedNumbersFollowSequence, chalkLeeQuestionPlaces } from "../../shared/document/numbering";
 import { withKnowledgeBlocksOf } from "../../shared/questionBank/knowledgeBlocks";
 import { readWorkspaceDocument, writeWorkspaceDocument } from "../workspace/files";
 import { workspaceStorageDirectory } from "../workspace/storage";
@@ -250,7 +253,19 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     walk(block, child => { if (child.attrs?.id) ids.set(child.attrs.id, child.attrs.id); });
     insertions.set(anchor, [...insertions.get(anchor) ?? [], block]); applied++;
   });
-  const content = [...insertions.get(null) ?? [], ...merged.flatMap(node => [node, ...completed.has(node.attrs?.id) ? [completed.get(node.attrs.id)!] : [], ...insertions.get(node.attrs?.id) ?? []])];
+  const placed = [...insertions.get(null) ?? [], ...merged.flatMap(node => [node, ...completed.has(node.attrs?.id) ? [completed.get(node.attrs.id)!] : [], ...insertions.get(node.attrs?.id) ?? []])];
+
+  // A question numbered 3 and saved as automatic still prints 3 with a new one before it that has no number of its own.
+  // One the teacher's own changes had moved to another number goes on being counted.
+  const before = chalkLeeQuestionPlaces(current, ours.document.appearance), after = chalkLeeQuestionPlaces(placed, ours.document.appearance), printed = new Map<string, string>();
+  proofread.forEach((node, index) => {
+    const entry = fate[index], number = isQuestion(node) ? node.attrs?.number : undefined;
+    if (entry.kind !== "added" && number?.mode === "fixed" && stable(number) === stable(entry.draft.attrs?.number)) printed.set(entry.draft.attrs.id, String(number.label));
+  });
+  const content = placed.map(node => {
+    const id = node.attrs?.id, label = isQuestion(node) && node.attrs?.number?.mode === "auto" ? printed.get(id) : undefined;
+    return label !== undefined && label === String(before.get(id)) && after.get(id) !== before.get(id) ? { ...node, attrs: { ...node.attrs, number: { mode: "fixed", label } } } : node;
+  });
 
   // Pictures of proofread blocks: new ones are added; a re-cropped one gets a new id rather than changing the teacher's.
   const fromProofread = [...replaced.values(), ...completed.values(), ...[...insertions.values()].flat()];
@@ -369,6 +384,38 @@ export async function applyProofread(target: ProofreadTarget, proofread: { docum
   } finally { await prepared?.release(); }
 }
 
+/**
+ * The conversion's own copy keeps letters and expressions as they were typed, where the paper delivered has them as
+ * formulas. Each block the paper still has just as that wrote it is taken so here too: it is not the teacher's change.
+ */
+function withFormulasWritten(base: { document: ChalkLeeDocument; assets: Record<string, Uint8Array> }, ours: { document: ChalkLeeDocument; assets: Record<string, Uint8Array> }): ChalkLeeDocument {
+  const written = structuredClone(base.document);
+  if (!writePlainMathAsFormulas(written, usableFormulaLatex)) return base.document;
+  const teacher = new Map((ours.document.content.content as Node[]).map(node => [node.attrs?.id, node])), blocks = written.content.content as Node[];
+  const words = (node: Node) => node.type === "question" || node.type === "questionGroup" ? { ...node, attrs: { ...node.attrs, number: undefined } } : node;
+  return { ...base.document, content: { ...base.document.content, content: (base.document.content.content as Node[]).map((node, index) => {
+    const own = teacher.get(node.attrs?.id), made = blocks[index];
+    // Its number may be saved otherwise, which the merge tells apart itself.
+    return own && covers(canonical(words(made), id => base.assets[id]), canonical(words(own), id => ours.assets[id])) ? made : node;
+  }) } };
+}
+
+/**
+ * Converted again by other markers, a place the teacher had changed may be divided otherwise now: the teacher's stays and
+ * the new reading stands beside it, so the same words can be there twice. Each is a place to check.
+ */
+function withKeptPlaces(followUp: ImportFollowUp | undefined, merge: ProofreadMerge): ImportFollowUp | undefined {
+  if (!merge.kept.length) return followUp;
+  const kept = new Set(merge.kept), items: ImportFollowUpItem[] = [];
+  walk(merge.document.content, node => {
+    if (!node.attrs?.id || !kept.has(node.attrs.id)) return;
+    const question = isQuestion(node) ? node.attrs.number?.label : undefined, words = importText(node).replace(/\s+/g, " ").trim().slice(0, 60);
+    items.push({ ...(question ? { question } : {}), ...(words ? { sourceText: words } : {}), nodeId: node.attrs.id, ...(isQuestion(node) ? { whole: true } : {}), reason: "你改过这里，保留了你的版本，请看看后面有没有重复的内容" });
+  });
+  if (!items.length) return followUp;
+  return { ...followUp, questions: [...new Set([...followUp?.questions ?? [], ...items.flatMap(item => item.question ?? [])])], pages: followUp?.pages ?? [], items: [...followUp?.items ?? [], ...items] };
+}
+
 /** Notes of the merged-in copy follow its blocks into the paper; a block the teacher kept is flagged with `keptMessage`. */
 function mergedNotices(merge: ProofreadMerge, incoming: ChalkLeeDocument, notices: ImportNotice[], keptMessage: string): ImportNotice[] {
   const resultIds = new Set<string>(), topOf = new Map<string, string>();
@@ -422,7 +469,7 @@ export async function applyConversion(root: string, targetPath: string, director
     const previous = await readFile(path.join(history, "import.json"), "utf8").then(text => JSON.parse(text) as ImportRecord).catch(() => null);
     const [theirs, initial] = await Promise.all([readChalkLeeArchive(conversion.delivered), readChalkLeeArchive(conversion.initial)]);
     const assetsOf = (archive: typeof base) => archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] }));
-    let from = base.document, to = theirs.document, made = initial.document, notices = conversion.notices;
+    let from = previous?.conversion?.plainMath ? withFormulasWritten(base, ours) : base.document, to = theirs.document, made = initial.document, notices = conversion.notices;
     let toAssets: ChalkLeeArchiveAssetInput[] = assetsOf(theirs), madeAssets: ChalkLeeArchiveAssetInput[] = assetsOf(initial);
     let composed: ComposedPages | undefined;
     const pictures = new Map<string, string>();
@@ -466,8 +513,10 @@ export async function applyConversion(root: string, targetPath: string, director
     await replaceFile(path.join(history, "initial.chalklee"), await (composed ? keepBase : keepBase.catch(() => conversion.initial)));
     const placed = (id: string) => { const own = composed?.renamed.get(id) ?? id; return merge.ids.get(own) ?? own; };
     const converted = conversion.record.conversion;
+    const listed = converted?.followUp && renameFollowUp(converted.followUp, placed, id => pictures.get(id) ?? id);
+    const followUp = converted?.strategy === "rules-v1" ? withKeptPlaces(listed, merge) : listed;
     const merged: ImportRecord = { ...conversion.record, documentId: document.id,
-      ...(converted?.followUp ? { conversion: { ...converted, followUp: renameFollowUp(converted.followUp, placed, id => pictures.get(id) ?? id) } } : {}),
+      ...(followUp ? { conversion: { ...converted!, followUp } } : {}),
       warnings: mergedNotices(merge, to, notices, part ? "这道题接到了新转换的页，因为你已经改过，保留了你的版本，完整的一份放在后面，请合并。"
         : `${action}对这里有不同结果，因为你已经改过，保留了你的版本，请对照原稿核对。`) };
     const record = part && composed ? mergePartRecord(previous!, merged, document, composed, part.range, merge.ids) : merged;
