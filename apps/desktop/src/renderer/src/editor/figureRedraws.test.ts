@@ -747,7 +747,8 @@ describe("changing a drawing by hand", () => {
     const now = current()!;
     // The letter on the line is where the teacher left it.
     expect([now.tikz, now.lineScale, now.fontSizePt, now.svg.slice(0, 120).match(/(?:width|height)="\d+"/g)]).toEqual([after, before.lineScale, before.fontSizePt, ['width="400"', 'height="300"']]);
-    expect([redraws.state("figure").change?.shown?.includes("#e5484d"), saved.at(-1)]).toMatchObject([true, { kind: "revise", said: "删除一处", redraw: { tikz: after } }]);
+    expect([redraws.state("figure").change?.shown, saved.at(-1)]).toMatchObject([null, { kind: "revise", said: "删除一处", redraw: { tikz: after } }]);
+    expect(redraws.state("figure").change?.text).toBe("已修改，请对照原图");
     redraws.undo("figure");
     expect([current(), redraws.state("figure").change?.text]).toEqual([before, "已撤销“删除一处”"]);
   });
