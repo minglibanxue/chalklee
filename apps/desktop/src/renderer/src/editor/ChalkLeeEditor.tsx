@@ -2129,6 +2129,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "numbers-restarted": "已从 1 重新编号；可撤销",
         "numbers-continued": "已接着前面编号；可撤销",
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
+        "words-to-questions": detail?.part,
         "manual-numbers-cleared": detail?.part === "1" ? "已取消手动编号；可撤销" : `已取消 ${detail?.part} 道题的手动编号；可撤销`,
         "pictures-aligned": `已对齐 ${detail?.part} 张图片；可撤销`,
         "tables-aligned": `已对齐 ${detail?.part} 张表格；可撤销`,

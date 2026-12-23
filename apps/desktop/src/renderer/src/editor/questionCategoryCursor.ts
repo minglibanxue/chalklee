@@ -139,6 +139,9 @@ export function chalkLeeCategoryStampTransaction(oldState: EditorState, newState
   return transaction.docChanged ? transaction : null;
 }
 
+/** 这一步造出的题属于哪一类是老师选定的（普通题也是选定的），不再跟着前面的题。 */
+export const CHALKLEE_QUESTION_KIND_CHOSEN = "chalkLeeQuestionKindChosen";
+
 /** 建一个题类游标插件；单独导出，测试和别处拼装编辑器时都能直接用。 */
 export function chalkLeeQuestionCategoryCursorPlugin() {
   return new Plugin({
@@ -146,6 +149,7 @@ export function chalkLeeQuestionCategoryCursorPlugin() {
     appendTransaction(transactions, oldState, newState) {
       // 撤销删题放回来的是原来那道题，不是新写下的。
       if (transactions.every(tr => changesOnlyPictures(tr) || placedPictureLine(tr)?.depth) || transactions.some(isHistoryTransaction)) return null;
+      if (transactions.some(tr => tr.getMeta(CHALKLEE_QUESTION_KIND_CHOSEN))) return null;
       return chalkLeeCategoryStampTransaction(oldState, newState);
     }
   });

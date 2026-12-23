@@ -56,6 +56,8 @@ export type ChalkLeeTypeOffers = {
   typeset?: ChalkLeeTypesetOffer | null;
   /** How the menu writes a shortcut, as ⌥⌘2. */
   shortcut?(level: number): string;
+  /** How it writes the key of a kind of question by its place, as ⌥1. */
+  kindShortcut?(digit: number): string;
 };
 
 /** The uses a paragraph can be written for, 副标题 first, as the menu lists them. */
@@ -158,16 +160,20 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     ...frameOptions(frames, more, "body", BODY),
     ...roleOptions(ROLES.filter(name => name !== "subtitle"), BODY),
     ...[{ value: "ordered", label: "有序列表", group: BODY }, { value: "bullet", label: "无序列表", group: BODY }].filter(option => list(option.value)),
-    // A selection is read as questions the way a pasted paper is; one line becomes one question, of any kind.
+    // A selection is read as questions the way a pasted paper is, and so is the question around the caret, of any kind.
     ...questionOptions(state, offers.questionKinds ?? [], category => category === CHALKLEE_ORDINARY_CATEGORY ? "question" : chalkLeeCategoryChoice(category),
-      category => category === CHALKLEE_ORDINARY_CATEGORY ? question?.kind === "make" || chalkLeeCanSetBlockStyle(state, "question") : chalkLeeCanSetCategory(state)),
-    ...question?.kind === "join" && question.name ? [{
-      value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group: QUESTIONS, action: true,
-      title: `把选中的选项、答案和解析放回${question.name}`
-    }] : [],
+      category => question?.kind === "make" || (category === CHALKLEE_ORDINARY_CATEGORY ? chalkLeeCanSetBlockStyle(state, "question") : chalkLeeCanSetCategory(state)), offers.kindShortcut),
+    ...joinOption(question, QUESTIONS),
     ...frames.length ? [...frameOptions(frames, more, "knowledge", KNOWLEDGE), newKind(CHALKLEE_KNOWLEDGE_KIND_VALUE, KNOWLEDGE, "如记忆口诀", CHALKLEE_KIND_NAME_LIMIT)] : [],
     ...moreOption(more, hidden)
   ];
+}
+
+/** 并入第 3 题: the options, answer and analysis selected after a question go back into it. */
+function joinOption(question: ChalkLeeTypeOffers["question"], group: string): AppSelectOption[] {
+  return question?.kind === "join" && question.name ? [{
+    value: CHALKLEE_TYPE_JOIN, label: `并入${question.name}`, group, action: true, title: `把选中的选项、答案和解析放回${question.name}`
+  }] : [];
 }
 
 export type ChalkLeeKindLookChoice = { label: string; spread: boolean };
@@ -188,12 +194,16 @@ export function chalkLeeQuestionTypeValue(category: unknown): string {
 }
 
 /** The choices for a whole question: each kind of question, and 正文 when it can go back to the words it was read from. */
-export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, look = null, typeset = null, kinds = [], shortcut }: {
-  unmarkable: boolean; look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null; kinds?: readonly string[];
+export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, join = null, look = null, typeset = null, kinds = [], shortcut }: {
+  unmarkable: boolean;
+  /** The question the selection starts in, by name, where the words selected after it can go into it. */
+  join?: string | null;
+  look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null; kinds?: readonly string[];
   /** How the menu writes the key of a kind by its place, as ⌥1. */
   shortcut?(digit: number): string;
 }): AppSelectOption[] {
   return [
+    ...joinOption(join === null ? null : { kind: "join", name: join }, ACTIONS),
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
     ...typesetOption(typeset),

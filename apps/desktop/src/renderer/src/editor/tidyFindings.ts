@@ -188,6 +188,9 @@ function kindsOf(doc: ProseMirrorNode, categories?: ReadonlyMap<string, string |
   return kinds;
 }
 
+/** The questions printed with a writing that names their kind, or might, on their own: what 整理 lists as 分类. */
+export const chalkLeeTidyKinds = (doc: ProseMirrorNode): ChalkLeeTidyKind[] => kindsOf(doc);
+
 /** A number after a writing, ended by its punctuation, a space or the words' end: 真题2． but not 解方程2x. */
 const WRITTEN_NUMBER = /^(?:\d{1,3}|[一二三四五六七八九十]{1,3})(?=[.．、:：)）\]】〕]|[ \t\u3000]|$)/;
 /** What closes a writing on the paper, whether or not the teacher typed it: 【真题再现】, 真题再现：. */

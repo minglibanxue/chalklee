@@ -73,6 +73,17 @@ describe("the type tag's menu for a paragraph", () => {
     expect(options.filter(option => option.removeLabel).map(option => option.label)).toEqual(["跟踪训练", "记忆口诀"]);
   });
 
+  it("writes the key of each kind of question, which words can be made with, and offers every kind for words read as questions", () => {
+    const state = paper([text("p", "【变式1】计算 1+1。"), text("a", "【答案】2")]);
+    const selected = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1)));
+    const kinds = (question: { kind: "make"; name: null } | null) => chalkLeeParagraphTypeOptions(selected, { question, kindShortcut: digit => `Alt+${digit}` })
+      .filter(option => option.group === "题目" && !option.input).map(option => [option.label, option.meta, Boolean(option.disabled)]);
+    expect(kinds({ kind: "make", name: null })).toEqual([["普通题", "Alt+0", false], ["例题", "Alt+1", false], ["练习", "Alt+2", false], ["变式", "Alt+3", false]]);
+    expect(kinds(null).every(([, , disabled]) => disabled)).toBe(true);
+    // The selection starts in a question: what follows it can go back into it from its own menu.
+    expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true, join: "第 3 题" })[0]).toMatchObject({ value: CHALKLEE_TYPE_JOIN, label: "并入第 3 题", action: true });
+  });
+
   it("offers what selected words can be made, and a look to give or take back", () => {
     const state = paper([text("p", "计算 1+1。")]);
     const options = chalkLeeParagraphTypeOptions(state, { question: { kind: "join", name: "第 3 题" }, look: { label: "标题 2", spread: true } });

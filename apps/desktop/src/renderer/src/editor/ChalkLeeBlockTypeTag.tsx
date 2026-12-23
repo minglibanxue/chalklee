@@ -22,7 +22,8 @@ import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import {
   CHALKLEE_QUESTION_KIND_VALUE, chalkLeeCategoryNameIn, chalkLeeClassKind, chalkLeeQuestionKindChoiceTransaction, chalkLeeQuestionKindName, chalkLeeSetCategoryTransaction, chalkLeeSetQuestionsCategoryTransaction
 } from "./questionCategories";
-import { chalkLeeCanUnmarkQuestion, chalkLeeMarkQuestionsTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
+import { chalkLeeCanUnmarkQuestion, chalkLeeJoinQuestionTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
+import { chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 import { chalkLeeLineInsertTarget } from "./lineInsert";
 import { chalkLeeFramedChoiceTransaction, chalkLeeFramedTypeOptions } from "./framedTypeChoice";
 
@@ -108,8 +109,8 @@ function pickOf(doc: ProseMirrorNode, at: number): ChalkLeeTypesetPick | null {
 type Block =
   /** A paragraph, heading or list item. */
   | { type: "paragraph"; at: number; offers: ChalkLeeTypeOffers }
-  /** A question; `look`, the caret's paragraph in it formatted by hand. */
-  | { type: "question"; at: number; look?: ChalkLeeKindLookChoice | null }
+  /** A question; `look`, the caret's paragraph in it formatted by hand; `join`, its name where words selected after it can go into it. */
+  | { type: "question"; at: number; look?: ChalkLeeKindLookChoice | null; join?: string | null }
   /** A framed block picked by its frame or title in 排版, or selected whole while writing. */
   | { type: "box"; at: number };
 
@@ -141,7 +142,10 @@ function writingBlock(state: EditorState, remembered: ChalkLeeRememberedKinds): 
   const hand = chalkLeeKindLookOffer(state);
   const look = hand ? { label: hand.label, spread: hand.spread } : null;
   const question = chalkLeeOutermostQuestionAt(doc, selection.from);
-  if (question !== null) return { type: "question", at: question, look };
+  if (question !== null) {
+    const offer = chalkLeeQuestionMarkOffer(state);
+    return { type: "question", at: question, look, join: offer?.kind === "join" ? offer.name : null };
+  }
   if (!(selection instanceof TextSelection)) return null;
   const { $from } = selection;
   for (let depth = 1; depth <= $from.depth; depth += 1) {
@@ -387,9 +391,9 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
         value: block.type === "question" ? chalkLeeQuestionTypeValue(node.attrs.category) : block.type === "box" ? chalkLeeBoxKindReader(editor.state.doc)(node.attrs).key
           : chalkLeeParagraphTypeValue(read),
         options: block.type === "question"
-          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: typesetting ? undefined : kindShortcutRef.current })
+          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), join: block.join, look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: typesetting ? undefined : kindShortcutRef.current })
           : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { remembered: rememberedRef.current, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
-          : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current }),
+          : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, kindShortcut: typesetting ? undefined : kindShortcutRef.current, typeset: typesetOfferRef.current }),
         middle,
         right: Math.round(textLeft - GAP + offsetLeft),
         ...line.column.side === "right" ? { left: Math.round(textRight + GAP + offsetLeft) } : {},
@@ -515,9 +519,15 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
     const result = chalkLeeKindLookTransaction(editor.state, offer.at);
     if (result && run(result.transaction)) onNotice(chalkLeeKindLookWords(result.label).done);
   };
+  /** 并入第 3 题: the words selected after a question go into it. */
+  const joinWords = () => {
+    const result = chalkLeeJoinQuestionTransaction(editor.state);
+    if (result && run(result.transaction)) onNotice(result.notice);
+  };
   const chooseQuestion = (at: number, choice: string) => {
     const question = editor.state.doc.nodeAt(at);
     if (!question) return;
+    if (choice === CHALKLEE_TYPE_JOIN) { joinWords(); return; }
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) { chooseLook(choice); return; }
     if (choice === "paragraph") {
       // Read as a question by mistake, it goes back to words, its number in them.
@@ -534,15 +544,14 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
     if (typesetting) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1)));
     const { state } = editor;
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) chooseLook(choice);
-    else if (choice === CHALKLEE_TYPE_JOIN || choice === "question" && !state.selection.empty && chalkLeeQuestionMarkOffer(state)?.kind === "make") {
-      // Selected words are read as questions, the way a pasted paper is; or as more of the question before them.
-      const result = chalkLeeMarkQuestionsTransaction(state);
-      if (result && run(result.transaction)) onNotice(result.notice);
-    } else {
-      const word = chalkLeeBoxWordOfChoice(choice);
-      if (run(word ? chalkLeeFrameAsTypeTransaction(state, word)
-        : choice === "question" ? chalkLeeSetBlockStyleTransaction(state, choice)
-        : chalkLeeQuestionKindChoiceTransaction(state, choice, (next, category) => chalkLeeSetCategoryTransaction(next, category)) ?? chalkLeeSetBlockStyleTransaction(state, choice))) remember(choice);
+    else if (choice === CHALKLEE_TYPE_JOIN) joinWords();
+    else {
+      // Words are read as questions the way a pasted paper is: those selected, or the question around the caret.
+      const word = chalkLeeBoxWordOfChoice(choice), questions = word ? null : chalkLeeWordsToQuestionsTransaction(state, choice);
+      if (run(word ? chalkLeeFrameAsTypeTransaction(state, word) : questions?.transaction ?? chalkLeeSetBlockStyleTransaction(state, choice))) {
+        remember(choice);
+        if (questions) onNotice(questions.notice);
+      }
     }
     if (typesetting) onRepick(pickOf(editor.state.doc, at));
   };

@@ -6,7 +6,10 @@ import { chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
 import type { ChalkLeeRememberedKinds } from "./kindMemory";
 import { chalkLeeSetBlockStyleTransaction } from "./numberedBlocks";
 import { chalkLeeQuestionKindChoiceTransaction, chalkLeeSetCategoryTransaction } from "./questionCategories";
-import { chalkLeeMarkQuestionsTransaction, chalkLeeQuestionMarkOffer } from "./questionMarking";
+import { CHALKLEE_QUESTION_KIND_CHOSEN } from "./questionCategoryCursor";
+import { CHALKLEE_PRINTED_NUMBERS_KEPT } from "./fixedNumberRuns";
+import { chalkLeeQuestionMarkOffer } from "./questionMarking";
+import { chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 
 /**
  * A framed block (知识要点, 方法, 学习目标) is one of the paragraph types, so its tag lists every type as any paragraph's
@@ -64,9 +67,8 @@ export function chalkLeeFramedChoiceTransaction(state: EditorState, at: number, 
   const probe = unwrapped(state, at);
   if (!probe) return null;
   const after = state.apply(probe);
-  let result: { transaction: Transaction; notice?: string } | null = null;
-  if (choice === "question" && chalkLeeQuestionMarkOffer(after)?.kind === "make") result = chalkLeeMarkQuestionsTransaction(after);
-  else {
+  let result: { transaction: Transaction; notice?: string } | null = chalkLeeWordsToQuestionsTransaction(after, choice);
+  if (!result) {
     const transaction = chalkLeeQuestionKindChoiceTransaction(after, choice, (next, category) => chalkLeeSetCategoryTransaction(next, category)) ?? chalkLeeSetBlockStyleTransaction(after, choice);
     result = transaction ? { transaction } : null;
   }
@@ -77,5 +79,6 @@ export function chalkLeeFramedChoiceTransaction(state: EditorState, at: number, 
 /** `first`, then the steps of `next` (made on the document `first` gives), as one transaction ending where `next` does. */
 function joined(first: Transaction, next: Transaction): Transaction {
   for (const step of next.steps) first.step(step);
+  for (const meta of [CHALKLEE_PRINTED_NUMBERS_KEPT, CHALKLEE_QUESTION_KIND_CHOSEN]) if (next.getMeta(meta)) first.setMeta(meta, true);
   return first.setSelection(Selection.fromJSON(first.doc, next.selection.toJSON()));
 }

@@ -105,7 +105,24 @@ describe("设题目种类的快捷键", () => {
     expect(chalkLeeDocumentCategories(page.state.doc)).toEqual([1, 2, 3, 4]);
   });
 
-  it("文档自己的种类接在后面；题外、没有这一种、小键盘和其他组合键照常输入", () => {
+  it("还是正文的内容先成题：光标在哪一行就是哪一行的题，选中的一起成题，各按一步撤销", () => {
+    const page = paper(paragraph("a_text", "1．计算"), paragraph("b_text", "【答案】2"), paragraph("c_text", "例2 证明"), question("q1", auto, { category: 3 }));
+    page.select("b");
+    expect(page.press("Digit0")).toBe(true);
+    expect(page.said).toEqual([{ state: "words-to-questions", part: "已设为第 1 题；可撤销" }]);
+    expect(page.state.doc.firstChild!.childCount).toBe(2);
+    page.undo();
+    expect(page.state.doc.firstChild!.type.name).toBe("paragraph");
+    // 选区里已经是题的不动；再按一次才一起换。
+    page.select("a", "q1");
+    page.press("Digit1");
+    expect(page.state.doc.content.content.map(node => node.attrs.category)).toEqual([2, 2, 3]);
+    page.undo();
+    page.select("a");
+    expect(page.press("Digit1", { repeat: true })).toBe(false);
+  });
+
+  it("文档自己的种类接在后面；没有这一种、小键盘和其他组合键照常输入", () => {
     const page = paper(paragraph("p_text"), question("q1", auto), question("q2", auto, { category: 7 }));
     page.select("q1");
     expect(page.press("Digit3")).toBe(true);
@@ -115,7 +132,7 @@ describe("设题目种类的快捷键", () => {
     for (const more of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }, { altKey: false }]) expect(page.press("Digit1", more)).toBe(false);
     expect(page.attrs("q1").category).toBe(7);
     page.select("p");
-    expect(page.press("Digit1")).toBe(false);
+    expect(page.press("Digit5")).toBe(false);
   });
 });
 

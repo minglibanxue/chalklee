@@ -5,7 +5,8 @@ import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { chalkLeeExtensions } from "./editorSchema";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
-import { chalkLeeMarkQuestionsTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
+import { chalkLeeJoinQuestionTransaction, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQuestionTransaction } from "./questionMarking";
+import { chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 
 const schema = getSchema(chalkLeeExtensions);
 type Inline = string | JSONContent;
@@ -22,7 +23,7 @@ const options = (id: string, ...labels: Array<[string, string]>): JSONContent =>
 const region = (type: string, id: string, ...blocks: JSONContent[]): JSONContent => ({ type, attrs: { id }, content: blocks });
 
 const state = (content: JSONContent[]) => EditorState.create({
-  doc: schema.nodeFromJSON({ type: "doc", content }),
+  doc: schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: {} }, content }),
   plugins: [history(), chalkLeeFixedNumberRunsPlugin()]
 });
 const at = (doc: ProseMirrorNode, text: string, end = false) => {
@@ -36,7 +37,7 @@ const at = (doc: ProseMirrorNode, text: string, end = false) => {
 const select = (current: EditorState, from: string, to: string) =>
   current.apply(current.tr.setSelection(TextSelection.create(current.doc, at(current.doc, from), at(current.doc, to, true))));
 const mark = (current: EditorState) => {
-  const result = chalkLeeMarkQuestionsTransaction(current);
+  const result = chalkLeeQuestionMarkOffer(current)?.kind === "join" ? chalkLeeJoinQuestionTransaction(current) : chalkLeeWordsToQuestionsTransaction(current, "question");
   if (!result) throw new Error("nothing to mark");
   return { state: current.applyTransaction(closeHistory(result.transaction)).state, notice: result.notice };
 };
@@ -154,6 +155,67 @@ describe("设为题目", () => {
   });
 });
 
+describe("一段讲义里没认出的题", () => {
+  // A handout's labels with a dot in them, 【变式▪17】, and 【练习▪19】, each with its answer and solution under it.
+  const handout = (...before: JSONContent[]) => state([
+    ...before,
+    p("s17", "【变式▪17】（2022•江苏苏州高一校考）已知 ", math("abc=1"), "，求证："), p("f17", math("x"), "。"),
+    p("a17", "【答案】证明见解析"), p("n17", "解析：因为 ", math("a>0")), p("m17", "1．先通分"), p("e17", "三式相加得证"),
+    p("s18", "【变式▪18】已知 a+b=1，求证：a>b"), p("blank", " "), p("a18", "【答案】略"),
+    p("s19", "【练习▪19】（1）已知 a>0"), p("t19", "（2）求证 b>0"), p("n19", "解析：（1）略"),
+    p("gap"), p("after", "下面讲一讲均值不等式的由来")
+  ]);
+  const caret = (current: EditorState, text: string) => current.apply(current.tr.setSelection(TextSelection.create(current.doc, at(current.doc, text) + 1)));
+  const kinds = (current: EditorState) => current.doc.content.content.map(block => block.type.name === "question" ? `${block.attrs.number.label ?? block.attrs.number.mode}` : block.textContent.trim().slice(0, 6));
+
+  it("reads every one of them at once, each number as printed", () => {
+    const { state: next, notice } = mark(select(handout(), "【变式▪17】", "（1）略"));
+    expect(notice).toBe("已设为 3 道题；可撤销");
+    expect(kinds(next)).toEqual(["【变式▪17】", "【变式▪18】", "【练习▪19】", "", "下面讲一讲均"]);
+    expect(parts(next.doc.child(0))).toEqual({ stem: "已知 $abc=1$，求证：/$x$。", answer: "证明见解析", analysis: "因为 $a>0$/1．先通分/三式相加得证" });
+    expect(next.doc.child(0).attrs.citation).toBe("2022•江苏苏州高一校考");
+    expect(parts(next.doc.child(2))).toEqual({ stem: "（1）已知 a>0/（2）求证 b>0", analysis: "（1）略" });
+  });
+
+  it("with only the caret there, takes the whole question it is in and nothing else", () => {
+    for (const text of ["已知 a+b", "略"]) {
+      const { state: next, notice } = mark(caret(handout(), text));
+      expect(notice).toBe("已设为【变式▪18】；可撤销");
+      expect(parts(next.doc.child(6))).toEqual({ stem: "已知 a+b=1，求证：a>b", answer: "略" });
+      expect(next.doc.content.content.filter(block => block.type.name === "question")).toHaveLength(1);
+      expect(undo(next, tr => { expect(next.apply(tr).doc.eq(handout().doc)).toBe(true); })).toBe(true);
+    }
+    // Words after a blank line that are no part of the question are a line of their own.
+    const { state: next } = mark(caret(handout(), "由来"));
+    expect(next.doc.lastChild!.type.name).toBe("question");
+    expect(parts(next.doc.lastChild!)).toEqual({ stem: "下面讲一讲均值不等式的由来" });
+  });
+
+  it("does not take a point of the text for the question a line under it is in", () => {
+    const { state: next } = mark(caret(state([p("k", "1．集合的概念"), p("t", "把研究对象统称为元素")]), "研究对象"));
+    expect(kinds(next)).toEqual(["1．集合的概", "auto"]);
+  });
+
+  it("makes them the kind chosen, or, among questions that have kinds, the one each is printed as", () => {
+    const chosen = chalkLeeWordsToQuestionsTransaction(select(handout(), "【变式▪17】", "【答案】略"), "kind:question:变式")!;
+    expect(chosen.notice).toBe("已设为 2 道变式；可撤销");
+    expect(chosen.transaction.doc.content.content.slice(0, 2).map(block => [block.attrs.category, block.attrs.number.mode])).toEqual([[4, "auto"], [4, "auto"]]);
+    const example = { ...question("q1", { mode: "auto" }, stem("q1s", p("q1p", "第一题"))) };
+    example.attrs = { ...example.attrs, category: 2 };
+    const { state: next } = mark(select(handout(example), "第一题", "（1）略"));
+    expect(next.doc.content.content.slice(0, 4).map(block => [block.attrs.category, block.attrs.number.label ?? block.attrs.number.mode]))
+      .toEqual([[2, "auto"], [4, "【变式▪17】"], [4, "【变式▪18】"], [null, "【练习▪19】"]]);
+  });
+
+  it("counts a list item from the items above it, and keeps a number that begins again as printed", () => {
+    const item = (id: string, text: string): JSONContent => ({ ...p(id, text), attrs: { id, listType: "ordered" } });
+    const listed = mark(caret(state([item("i1", "第一问"), item("i2", "计算下列各式"), p("i2a", "【答案】2")]), "计算下列")).state;
+    expect(listed.doc.lastChild!.attrs.number).toEqual({ mode: "fixed", label: "2" });
+    const again = mark(caret(state([question("q1", { mode: "auto" }, stem("q1s", p("q1p", "甲"))), p("t", "二、填空题"), p("s", "1．计算"), p("a", "【答案】2")]), "1．计算")).state;
+    expect(again.doc.lastChild!.attrs.number).toEqual({ mode: "fixed", label: "1" });
+  });
+});
+
 describe("并入第 N 题", () => {
   const strayed = () => state([
     question("q3", { mode: "fixed", label: "3" }, stem("q3s", p("q3p", "下列运算正确的是")), options("q3o", ["A", "a"], ["B", "b"])),
@@ -173,8 +235,14 @@ describe("并入第 N 题", () => {
     expect(next.doc.child(1).attrs.id).toBe("next");
   });
 
-  it("is not offered when the words after the question start a question of their own", () => {
-    expect(chalkLeeQuestionMarkOffer(select(strayed(), "下列", "4．下一题"))).toBeNull();
+  it("is not offered when the words after the question start a question of their own, which can be made one", () => {
+    const current = select(strayed(), "下列", "4．下一题");
+    expect(chalkLeeQuestionMarkOffer(current)?.kind).toBe("make");
+    const { state: next } = mark(current);
+    // The question selected with it and the words before the number stay as they were.
+    expect(next.doc.firstChild!.eq(current.doc.firstChild!)).toBe(true);
+    expect(next.doc.content.content.map(block => block.type.name)).toEqual(["question", "paragraph", "paragraph", "question"]);
+    expect(next.doc.lastChild!.attrs.number).toEqual({ mode: "fixed", label: "4" });
   });
 
   it("keeps the options and room a question has when only its answer is added", () => {
