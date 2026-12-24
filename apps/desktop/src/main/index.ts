@@ -147,7 +147,6 @@ import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
 import { installWindowControls, workspaceWindowOptions } from "./workspaceWindow";
 import { DesktopAi } from "./agent/desktopAi";
-import { ModelRelays } from "./agent/modelRelay";
 import { checkRemoteConnection, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
 import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
@@ -275,11 +274,7 @@ const trayClose = createTrayCloseGuard({
   hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); }
 });
 let localAgentServer: LocalAgentServer | undefined;
-const modelRelays = new ModelRelays();
-const desktopAi = new DesktopAi(() => Boolean(localAgentServer?.listening && localAgentServer.mcpAvailable), async () => ({
-  assistant: await getAiCredentials("assistant").catch(() => undefined),
-  conversion: await getAiCredentials("conversion").catch(() => undefined)
-}));
+const desktopAi = new DesktopAi(() => Boolean(localAgentServer?.listening && localAgentServer.mcpAvailable));
 let localAgentServerError: string | undefined;
 let remoteDevices: RemoteDeviceStore | undefined;
 let remoteAccessError: string | undefined;
@@ -2629,7 +2624,7 @@ async function startLocalAgentServer() {
         return windowToolApp(workspaceRoot);
       } });
     },
-    invoke: function invoke(channel, args, caller): Promise<unknown> {
+    invoke: (channel, args, caller) => {
       if (channel.startsWith("remote-ai:")) {
         const { page, root, remote } = caller;
         if (!remote || !page || !root) throw new WorkspaceUnavailable();
@@ -2639,7 +2634,7 @@ async function startLocalAgentServer() {
           const { remoteTool } = await import("./agent/remoteTools");
           return remoteTool(externalImports!, root, windowToolApp(root, page), args[0] as import("./agent/remoteTools").RemoteToolRequest);
         });
-        return modelRelays.handle(root, page, channel, args, (action, params) => invoke(action, params, caller));
+        throw new Error("不支持的浏览器操作。");
       }
       return runBrowserRequest(caller.root, channel, args, async () => {
         if (caller.remote && !caller.root && channel === "conversion:list") return [];

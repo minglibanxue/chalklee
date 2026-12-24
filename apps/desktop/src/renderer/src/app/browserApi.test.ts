@@ -146,37 +146,73 @@ it("binds remote edits and polling to the selected folder, switching only after 
   window.dispatchEvent(new Event("pagehide"));
 });
 
-it("uses the selected desktop for AI calls until the page successfully changes workspace", async () => {
-  const browser = new EventTarget();
-  const model = vi.fn(async () => ({ conversationId: "from-desktop" }));
-  const control = vi.fn(async () => ({ models: true, external: false, assistant: "chat", conversion: "paper" }));
-  vi.stubGlobal("window", Object.assign(browser, { chalkLeeRemoteWindow: { ai: { model, control } } }));
-  vi.stubGlobal("localStorage", { getItem: (key: string) => key === REMOTE_DEVICE_KEY ? "paired" : null, setItem: vi.fn() });
+it("uses the restored default workspace for desktop AI when the host did not list folders", async () => {
+  const control = vi.fn(async () => ({ external: true }));
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { chalkLeeRemoteWindow: { ai: { control } } }));
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === REMOTE_DEVICE_KEY ? "paired" : "/old" });
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
   vi.stubGlobal("location", { protocol: "http:", hash: "" });
   vi.stubGlobal("navigator", { platform: "MacIntel" });
   vi.stubGlobal("document", { querySelector: () => ({ getAttribute: () => "remote" }) });
+  const root = "/学校/当前";
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url.startsWith("/api/events")) return new Promise(() => {});
     const { channel } = JSON.parse(String(init.body));
+    if (channel === "workspace:remote-list") return { ok: false, json: async () => ({ error: "不支持的浏览器操作。" }) };
+    const value = { listing: JSON.stringify({ root: { path: root, children: [] } }), separator: "/" };
+    return { ok: true, json: async () => ({ value }) };
+  });
+  installBrowserApi();
+  const api = window.chalkLee;
+  await expect(api.setMcpEnabled(true)).rejects.toThrow("工作区");
+  expect(control).not.toHaveBeenCalled();
+  await api.restoreWorkspace();
+  await api.setMcpEnabled(true);
+  expect(control).toHaveBeenCalledWith(expect.objectContaining({ root }), "external", true);
+  window.dispatchEvent(new Event("pagehide"));
+  expect(control).toHaveBeenCalledWith(expect.objectContaining({ root }), "leave");
+});
+
+it("keeps ChalkLee AI settings, chat and conversions on the server when connecting a desktop's external apps", async () => {
+  const browser = new EventTarget();
+  const control = vi.fn(async () => ({ external: true }));
+  vi.stubGlobal("window", Object.assign(browser, { chalkLeeRemoteWindow: { ai: { control } } }));
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === REMOTE_DEVICE_KEY ? "paired" : null, setItem: vi.fn() });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("location", { protocol: "http:", hash: "" });
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  vi.stubGlobal("document", { querySelector: (selector: string) => ({ getAttribute: () => selector.includes("chalklee-server") ? "headless" : "remote" }) });
+  const calls: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.startsWith("/api/events")) return new Promise(() => {});
+    const { channel, args } = JSON.parse(String(init.body));
+    calls.push([(init.headers as Record<string, string>)["X-ChalkLee-Workspace"], channel, args]);
     const value = channel === "workspace:remote-list" ? [{ path: "/A" }, { path: "/B" }]
       : channel === "workspace:restore" ? { root: { path: "/B" } }
-      : channel === "assistant:status" ? { configured: true, model: "host" } : [];
+      : channel === "assistant:status" ? { configured: true, model: "host" }
+      : channel === "ai:settings" ? { ready: true, model: "paper" } : [];
     return { ok: true, json: async () => ({ value }) };
   });
   installBrowserApi();
   const api = window.chalkLee;
   expect(await api.assistant!.status()).toMatchObject({ model: "host" });
-  await api.browser!.localAi!.change("models", true);
+  await api.setMcpEnabled(true);
   expect(await api.getAiSettings()).toMatchObject({ ready: true, model: "paper" });
+  await api.selectAiModel("service", "chat");
+  await api.selectConversionModel("service", "paper");
   await api.assistant!.retry("id");
   await api.startConversion({ sourcePath: "/A/paper.pdf" });
-  expect(model.mock.calls).toEqual([
-    [expect.objectContaining({ root: "/A" }), "assistant:retry", ["id"]],
-    [expect.objectContaining({ root: "/A" }), "conversion:start", [{ sourcePath: "/A/paper.pdf" }]]
-  ]);
+  expect(calls).toEqual(expect.arrayContaining([
+    ["%2FA", "ai:select-model", ["service", "chat"]],
+    ["%2FA", "ai:select-conversion-model", ["service", "paper"]],
+    ["%2FA", "assistant:retry", ["id"]],
+    ["%2FA", "conversion:start", [{ sourcePath: "/A/paper.pdf" }]]
+  ]));
+  expect(control).toHaveBeenCalledTimes(1);
+  expect(control).toHaveBeenCalledWith(expect.objectContaining({ root: "/A" }), "external", true);
   await api.openWorkspaceFolder("/B");
   expect(control).toHaveBeenCalledWith(expect.objectContaining({ root: "/A" }), "leave");
   expect(await api.assistant!.status()).toMatchObject({ model: "host" });
+  expect(calls).toContainEqual(["%2FB", "assistant:status", []]);
   browser.dispatchEvent(new Event("pagehide"));
 });

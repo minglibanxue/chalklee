@@ -218,7 +218,8 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
 }) {
   const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; fallback?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
-  const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff) : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
+  const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff)
+    : window.chalkLee.browser?.server ? "这里设置的是远程电脑上的模型和服务，所有连接的设备共用。" : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
   // Each row opens its own form; a tag beside the name says what kind it is, the line below where it comes from.
   const added = [
     ...(ocr?.configs ?? []).map(config => {
@@ -511,7 +512,7 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
   const installedNote = (id: string) => conversionGuide && !aiConvertsOriginals(id) ? "不能转换原稿" : others.some(item => item.provider === id) ? "已添加" : undefined;
   const everyProvider = providerOptions("model");
   const providerChoices = [
-    ...everyProvider.filter(option => programs.has(option.value)).map(option => ({ ...option, group: "本机已安装", title: programs.get(option.value), meta: installedNote(option.value) })),
+    ...everyProvider.filter(option => programs.has(option.value)).map(option => ({ ...option, group: window.chalkLee.browser?.server ? "远程电脑已安装" : "本机已安装", title: programs.get(option.value), meta: installedNote(option.value) })),
     ...everyProvider.filter(option => !programs.has(option.value)).map(option => programs.size && isAiCliProvider(option.value) ? { ...option, group: "其他命令行工具" } : option)
   ];
   const chooseRegion = (regionId: "cn" | "global") => {
@@ -650,9 +651,9 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
   // A new model's form is where first-run tips point out the provider, the key and saving.
   return <div className="settings-form" data-tour={service ? undefined : "ai-new"}>
     <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
-    <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : undefined} />
+    <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : window.chalkLee.browser?.server ? "配置保存在远程电脑上。" : undefined} />
     <SettingsGroup footnote={form.provider === "doubao-cli"
-      ? "豆包可能保留对话和原稿内容，也可能读取工作区外的本机文件。"
+      ? window.chalkLee.browser?.server ? "豆包可能保留对话和原稿内容，也可能读取远程电脑上工作区外的文件。" : "豆包可能保留对话和原稿内容，也可能读取工作区外的本机文件。"
       : form.provider === "antigravity"
         ? "Antigravity 可能保留对话和原稿内容。"
         : !service && isDeepSeekService(form.baseUrl)

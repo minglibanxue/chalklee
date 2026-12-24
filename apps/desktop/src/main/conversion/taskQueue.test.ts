@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
-import { ModelRelays, modelSource } from "../agent/modelRelay";
 import { ConversionTaskQueue } from "./taskQueue";
 import { currentUsageMeter, usageBudget, type UsageMeter } from "./usageBudget";
 import { USAGE_PROBLEM } from "../../shared/conversion/failure";
@@ -58,27 +57,6 @@ async function setup(concurrency = 2, freshCache = false) {
 }
 
 describe("durable document conversion tasks", () => {
-  it("keeps the submitting desktop's model while waiting behind a host conversion and releases it for the next host task", async () => {
-    const { queue, options, wait, jobs } = await setup(1);
-    const relays = new ModelRelays(), used: string[] = [];
-    const key = await relays.handle("/workspace", "page", "remote-ai:connect", [null, { conversion: { model: "desktop" } }], vi.fn());
-    options.prepare.mockImplementation(async () => {
-      used.push(modelSource.getStore()?.credentials("conversion").model ?? "host");
-      return { units: [] } as unknown as PreparedImport;
-    });
-    try {
-      await queue.enqueue(source("before"));
-      await relays.handle("/workspace", "page", "remote-ai:run", [key, "conversion:start", []], () => queue.enqueue(source("remote")));
-      await queue.enqueue(source("after"));
-      for (const name of ["before", "remote", "after"]) {
-        await wait(name, "running");
-        const job = jobs.get(name)!;
-        job.resolve(result(job.task));
-      }
-      await wait("after", "completed");
-      expect(used).toEqual(["host", "desktop", "host"]);
-    } finally { await relays.handle("/workspace", "page", "remote-ai:close", [key], vi.fn()); }
-  });
   it("stops at a whole first draft until the teacher proofreads it, and proofreads into that result", async () => {
     const { queue, jobs, wait, convert, proofread, options } = await setup();
     const root = path.dirname(options.filePath);

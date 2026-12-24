@@ -1,4 +1,3 @@
-import { localModelActions, type RemoteAiControls, type RemoteAiState } from "../../../shared/remoteAi";
 import type { BrowserConnection, BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeAssistantApi, ChalkLeeDesktopApi, ChooseChalkLeeImageResult, RecentWorkspace } from "../../../shared/contracts";
 import type { AssistantEvent, AssistantUiRequest } from "../../../shared/agent/assistant";
 import { decodeBrowserWire, encodeBrowserWire } from "../../../shared/browserWire";
@@ -77,39 +76,33 @@ export function installBrowserApi(): BrowserAccess | undefined {
   };
   const shell = remote && window.chalkLeeRemoteWindow?.ai || undefined;
   const address = () => ({ root: selected ?? "", page: pageId, token: token! });
-  let localModels: RemoteAiState | undefined;
-  const localAi: RemoteAiControls | undefined = shell && {
-    status: async () => { await ready; return shell.control(address(), "status"); },
-    change: async (action, enabled) => {
-      await ready;
-      const started = generation;
-      const state = await shell.control(address(), action, enabled);
-      if (started !== generation) throw new Error("工作区已切换。");
-      if (action === "models") localModels = state.models ? state : undefined;
-      return state;
-    }
+  const externalConnection = async (enabled?: boolean) => {
+    await ready;
+    if (!shell || enabled && !selected) throw new Error("还未获取当前工作区，请刷新文件目录后重试。");
+    const started = generation;
+    const state = enabled === undefined ? await shell.control(address(), "status") : await shell.control(address(), "external", enabled);
+    if (started !== generation) throw new Error("工作区已切换。");
+    return {
+      enabled: state.external, running: state.external, url: "", launch: { command: "", args: [], env: {} },
+      activeAgentConversions: 0, platform: "browser"
+    };
   };
   const leave = async () => {
     if (shell && selected) await shell.control(address(), "leave");
-    localModels = undefined;
   };
-  const connectionView = (state: RemoteAiState) => ({
-    enabled: state.external, running: state.external, url: "", launch: { command: "", args: [], env: {} },
-    activeAgentConversions: 0, platform: "browser"
-  });
   const invoke = async (channel: string, ...args: unknown[]) => {
     if (remote) await ready;
     const started = generation;
-    if (localModels && shell) {
-      const { assistant, conversion } = localModels;
-      if (channel === "assistant:status") return { configured: !!assistant, model: assistant ? "本机 " + assistant : null };
-      if (channel === "ai:settings") return { ready: !!conversion, model: conversion ?? "", serviceName: conversion && "本机 " + conversion, baseUrl: "", hasApiKey: false };
-      if (channel === "ai:services" && args[0] !== "settings") return { services: [], current: null, conversion: null, reasoning: "default", reasoningLevels: [], conversionFallback: false, conversionRequirements: "" };
-      if (channel === "ai:select-model" || channel === "ai:set-reasoning") throw new Error("请在本机主窗口选择模型。");
-    }
-    const result = localModels && shell && localModelActions.has(channel)
-      ? await shell.model(address(), channel, args) : await request(selected, channel, args);
+    const result = await request(selected, channel, args);
     if (started !== generation) throw new Error("工作区已切换。");
+    // A host can restore its default folder even when the initial folder list was unavailable.
+    // Pin the returned path so the desktop can check that exact folder before enabling AI.
+    if (remote && !selected && result && (channel === "workspace:restore" || channel === "workspace:refresh")) {
+      const snapshot = readWorkspaceListing(result);
+      selected = snapshot.root.path;
+      sessionStorage.setItem(selectionKey, selected);
+      return snapshot;
+    }
     return result;
   };
   const download = async (request: BrowserDownloadRequest) => {
@@ -211,7 +204,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
   window.chalkLee = {
     platform: navigator.platform.toLowerCase().includes("mac") ? "darwin" : "browser",
     browser: {
-      remote, server, localAi,
+      remote, server, externalAi: !!shell,
       connection: () => connection,
       onConnectionChange: listener => { connectionListeners.add(listener); return () => { connectionListeners.delete(listener); }; },
       uploadFiles: async (files, directoryPath) => invoke("workspace:upload-entries", directoryPath, await uploadPayload(files)),
@@ -241,8 +234,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     acknowledgeUnfinishedConversion: id => invoke("conversion:acknowledge-unfinished", id),
     reviewConversionFollowUp: (id, key, checked) => invoke("conversion:review-follow-up", id, key, checked),
     reopenConversionFollowUp: id => invoke("conversion:reopen-follow-up", id),
-    copyConversionInstruction: localAi ? async (sourcePath, resume) => {
-      if (!(await localAi.status()).external) throw new Error("请先在设置的“外部 AI 连接”中连接这个远程工作区。");
+    copyConversionInstruction: shell ? async (sourcePath, resume) => {
+      if (!(await externalConnection()).enabled) throw new Error("请先在设置的“外部 AI 连接”中连接这个远程工作区。");
       await copyBrowserText(await invoke("remote-ai:instruction", sourcePath, resume));
     } : (sourcePath, resume) => invoke("conversion:copy-instruction", sourcePath, resume),
     dismissConversionTasks: workspaceRoot => invoke("conversion:dismiss", workspaceRoot), unfinishedConversionDocument: id => invoke("conversion:unfinished-document", id), deleteConversion: id => invoke("conversion:delete", id), openConversionTask: (id, target) => invoke("conversion:open", id, target),
@@ -268,8 +261,9 @@ export function installBrowserApi(): BrowserAccess | undefined {
     getOcrSettings: serverSetting("ocr:settings"), chooseOcr: serverSetting("ocr:choose"), chooseExternalOcr: serverSetting("ocr:choose-external"),
     setExternalOcrFallback: serverSetting("ocr:external-fallback"), onOcrSwitched: () => () => undefined, saveOcrConfig: serverSetting("ocr:save"),
     deleteOcrConfig: serverSetting("ocr:delete"), revealOcrKey: desktopOnly, testOcrConnection: serverSetting("ocr:test"),
-    testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), detectAiClis: serverSetting("ai:detect-clis"), getMcpSettings: localAi ? async () => connectionView(await localAi.status()) : desktopOnly,
-    setMcpEnabled: localAi ? async enabled => connectionView(await localAi.change("external", enabled)) : desktopOnly,
+    testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), detectAiClis: serverSetting("ai:detect-clis"),
+    getMcpSettings: shell ? () => externalConnection() : desktopOnly,
+    setMcpEnabled: shell ? enabled => externalConnection(enabled) : desktopOnly,
     // Without a window the server always listens; its devices are listed and removed here.
     getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, setRemoteWorkspaceShared: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
     onRemoteAccessChanged: listener => server ? on("settings:remote-changed", listener) : () => {},

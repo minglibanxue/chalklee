@@ -1,23 +1,19 @@
-import { aiModelLabel, aiProviderPreset } from "../../shared/settings/aiProviders";
 import type { RemoteAiAction, RemoteAiAddress, RemoteAiState } from "../../shared/remoteAi";
 import { decodeBrowserWire, encodeBrowserWire } from "../../shared/browserWire";
-import { DesktopModels, type Choices, type Send } from "./desktopModels";
 import { discardTransfer } from "./remoteFiles";
 import type { createChalkLeeMcp } from "./mcp";
+import type { RemoteToolReply, RemoteToolRequest } from "./remoteTools";
 
 type Forward = NonNullable<NonNullable<Parameters<typeof createChalkLeeMcp>[1]>["forward"]>;
+type Send = {
+  (channel: "remote-ai:check", args: [], signal?: AbortSignal): Promise<string>;
+  (channel: "remote-ai:tool", args: [RemoteToolRequest], signal?: AbortSignal): Promise<RemoteToolReply>;
+};
 interface Connection extends RemoteAiAddress {
   label: string;
   send: Send;
   controller: AbortController;
-  models?: DesktopModels;
   temporary: Set<string>;
-}
-
-function displayName(choice: Choices["assistant"]) {
-  if (!choice?.cli) return choice?.model;
-  const label = aiProviderPreset(choice.cli.provider).label;
-  return choice.model === "default" ? label : label + " " + aiModelLabel(choice.cli.provider, choice.model);
 }
 
 const unavailable = () => new Error("外部 AI 的远程工作区已断开。请在远程窗口重新连接，或在主窗口的“外部 AI 连接”中切回本地。");
@@ -40,7 +36,7 @@ export class DesktopAi {
   private connections = new Map<number, Connection>();
   // Keep a paused selection after disconnect. A later call must never silently run on the local folder.
   private target?: { label: string; connection?: Connection };
-  constructor(private enabled: () => boolean, private choices: () => Promise<Choices>) {}
+  constructor(private enabled: () => boolean) {}
   get label() { return this.target && (this.target.connection ? this.target.label : "已暂停，" + this.target.label); }
   local() { this.target = undefined; }
 
@@ -50,7 +46,6 @@ export class DesktopAi {
     this.connections.delete(window);
     if (this.target?.connection === connection) delete this.target.connection;
     connection.controller.abort();
-    connection.models?.close();
     for (const folder of connection.temporary) void discardTransfer(folder).catch(() => {});
   }
 
@@ -61,48 +56,26 @@ export class DesktopAi {
 
   async control(window: number, origin: string, address: RemoteAiAddress, action: RemoteAiAction, enabled: boolean, send: Send): Promise<RemoteAiState> {
     let current = this.lookup(window, address);
-    if (action === "pause" && current) {
-      if (this.target?.connection === current) delete this.target.connection;
-      current.models?.close();
+    if (action === "pause" && current && this.target?.connection === current) delete this.target.connection;
+    if (action === "leave" && current) {
+      this.leave(window);
+      current = undefined;
     }
-    if (action === "leave" && current) { this.leave(window); current = undefined; }
-    if (action === "models" || action === "external") {
-      if (enabled) {
-        if (!address.root || !address.page || !address.token) throw unavailable();
-        if (!current) {
-          this.leave(window);
-          current = { ...address, label: origin + "  " + address.root, send, controller: new AbortController(), temporary: new Set() };
-          this.connections.set(window, current);
-        }
-        const checked = await current.send("remote-ai:check", [], AbortSignal.any([current.controller.signal, AbortSignal.timeout(8000)]));
-        if (checked !== address.root || this.lookup(window, address) !== current) throw unavailable();
+    if (action === "external" && enabled) {
+      if (!address.root || !address.page || !address.token) throw unavailable();
+      if (!this.enabled()) throw new Error("请先在本机主窗口的“外部 AI 连接”中允许外部 AI 应用连接。");
+      if (!current) {
+        this.leave(window);
+        current = { ...address, label: origin + "  " + address.root, send, controller: new AbortController(), temporary: new Set() };
+        this.connections.set(window, current);
       }
-      if (action === "external") {
-        if (enabled && current) {
-          if (!this.enabled()) throw new Error("请先在本机主窗口的“外部 AI 连接”中允许外部 AI 应用连接。");
-          this.target = { label: current.label, connection: current };
-        } else if (current && this.target?.connection === current) this.local();
-      } else if (current) {
-        current.models?.close();
-        current.models = undefined;
-        if (enabled) {
-          const models = new DesktopModels(current.send, await this.choices());
-          if (this.lookup(window, address) !== current) { models.close(); throw unavailable(); }
-          current.models = models;
-        }
-      }
+      const checked = await current.send("remote-ai:check", [], AbortSignal.any([current.controller.signal, AbortSignal.timeout(8000)]));
+      if (checked !== address.root || this.lookup(window, address) !== current || !this.enabled()) throw unavailable();
+      this.target = { label: current.label, connection: current };
+    } else if (action === "external" && current && this.target?.connection === current) {
+      this.local();
     }
-    return {
-      external: !!current && this.target?.connection === current && this.enabled(), models: !!current?.models,
-      assistant: displayName(current?.models?.choices.assistant), conversion: displayName(current?.models?.choices.conversion),
-      disconnected: current?.models?.disconnected
-    };
-  }
-
-  async model(window: number, address: RemoteAiAddress, channel: string, args: unknown[]) {
-    const provider = this.lookup(window, address)?.models;
-    if (!provider) throw new Error("请重新开启本机模型。");
-    return provider.run(channel, args);
+    return { external: !!current && this.target?.connection === current && this.enabled() };
   }
 
   /** Capture the destination before any asynchronous work for this MCP exchange. */

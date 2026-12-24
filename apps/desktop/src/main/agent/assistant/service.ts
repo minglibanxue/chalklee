@@ -746,7 +746,6 @@ export class AssistantService {
       conversation.session?.clearQueue();
       void conversation.session?.abort();
     };
-    const disconnected = () => stop("本机模型已断开，重新连接后可继续。");
     let clock: ReturnType<typeof setTimeout> | undefined;
     const deadline = Date.now() + budget.minutes * 60_000;
     const watchClock = () => {
@@ -817,8 +816,6 @@ export class AssistantService {
     };
     try {
       credentials = await this.options.credentials();
-      credentials.relay?.signal.throwIfAborted();
-      credentials.relay?.signal.addEventListener("abort", disconnected, { once: true });
       if (this.options.root() !== conversation.root) throw new Error("工作区已切换，请回到原工作区或新建对话。");
       const runTools = assistantRunTools(stop);
       if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, count, flush, () => {
@@ -851,7 +848,6 @@ export class AssistantService {
     } finally {
       if (flushTimer) clearTimeout(flushTimer);
       clearTimeout(clock);
-      credentials?.relay?.signal.removeEventListener("abort", disconnected);
       if (spend.stopped) conversation.error = spend.stopped;
       conversation.spend = undefined;
       conversation.streaming = null;
@@ -913,7 +909,7 @@ export class AssistantService {
     const { runCliTurn, requestImages } = await import("../cli/run");
     const { cliSystemPrompt } = await import("../cli/prompt");
     const branch = manager.getBranch();
-    await (credentials.relay?.turn ?? runCliTurn)({
+    await runCliTurn({
       provider: cli.provider, model: credentials.model, ...(cli.command ? { command: cli.command } : {}),
       reasoning: cli.reasoning,
       systemPrompt: cliSystemPrompt(ASSISTANT_SYSTEM_PROMPT, aiProviderPreset(cli.provider).label, await this.options.memory.prompt() ?? "", skillsPrompt(await readSkills(conversation.root)) ?? ""),

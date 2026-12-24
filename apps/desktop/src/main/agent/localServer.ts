@@ -80,8 +80,7 @@ const browserChannels = new Set([
  * exports itself (chalklee:download) and cannot open things in this computer's apps.
  */
 const remoteBrowserChannels = new Set([
-  "remote-ai:check", "remote-ai:tool", "remote-ai:instruction", "remote-ai:connect", "remote-ai:poll",
-  "remote-ai:answer", "remote-ai:call", "remote-ai:run", "remote-ai:close",
+  "remote-ai:check", "remote-ai:tool", "remote-ai:instruction",
   ...[...browserChannels].filter(channel => ![
   "document:open-in-app", "workspace:reveal-entry", "workspace:copy-path", "conversion:copy-instruction",
   "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md"

@@ -1,4 +1,3 @@
-import { modelSource } from "../agent/modelRelay";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -202,7 +201,6 @@ export class ConversionTaskQueue {
     }
     const now = Date.now();
     const task: ConversionTask = { ...source, id: randomUUID(), createdAt: now, updatedAt: now, status: "queued", elapsedMs: 0, attempt: 1, attempts: [], ...(priority ? { priority: true, requested: true } : {}), ...(batchId ? { batchId } : {}), ...(this.options.freshCache ? { cacheScope: randomUUID() } : {}) };
-    this.modelSources.set(task, modelSource.getStore());
     this.tasks.push(task);
     try { await this.persist(); } catch (error) { this.tasks = this.tasks.filter(item => item !== task); throw error; }
     this.changed(); this.pump(); return structuredClone(task);
@@ -319,7 +317,6 @@ export class ConversionTaskQueue {
     delete task.rest;
   }
   private async requeue(task: ConversionTask, previous: ConversionTask, priority: boolean) {
-    this.modelSources.set(task, modelSource.getStore());
     // What was checked in earlier parts stays checked.
     if (!task.part) task.reviewed = undefined;
     delete task.paused;
@@ -569,8 +566,6 @@ export class ConversionTaskQueue {
       ...(["completed", "draft", "drafted"].includes(status) ? { result: task.result, pendingReviewCount: task.pendingReviewCount } : {}) });
   }
   private find(id: string) { const task = this.tasks.find(item => item.id === id); if (!task) throw new Error("转换任务不存在。"); return task; }
-  // pump can be called by another window's finishing task. Bind each attempt before it enters the queue.
-  private readonly modelSources = new WeakMap<ConversionTask, ReturnType<typeof modelSource.getStore>>();
   private pump() {
     if (this.closing) return;
     while (this.active.size < (this.options.concurrency ?? 2)) {
@@ -579,9 +574,7 @@ export class ConversionTaskQueue {
       if (!task) break;
       const running = { controller: new AbortController(), promise: Promise.resolve() };
       this.active.set(task.id, running);
-      const source = this.modelSources.get(task);
-      const signal = source ? AbortSignal.any([running.controller.signal, source.connection.signal]) : running.controller.signal;
-      running.promise = modelSource.run(source, () => this.run(task, signal));
+      running.promise = this.run(task, running.controller.signal);
     }
   }
   private async run(task: ConversionTask, signal: AbortSignal) {
@@ -636,7 +629,6 @@ export class ConversionTaskQueue {
       else if (!await this.goesOnWithAnotherModel(task)) this.continueWithRest(task);
       this.holdForModel(task);
       try { await this.persist(); } catch { task.error = "任务记录保存失败；已生成的文件仍保留在原目录。"; }
-      if (!conversionIsActive(task)) this.modelSources.delete(task);
       this.active.delete(task.id); this.changed(); this.pump();
     }
   }
@@ -650,7 +642,7 @@ export class ConversionTaskQueue {
     const service = serviceStop(task);
     // How much one conversion used says nothing of the others.
     if (!service || service === USAGE_PROBLEM) return;
-    for (const other of this.tasks) if (other !== task && this.modelSources.get(other) === this.modelSources.get(task) && other.status === "queued" && !this.active.has(other.id) && !other.agent) {
+    for (const other of this.tasks) if (other !== task && other.status === "queued" && !this.active.has(other.id) && !other.agent) {
       other.status = "stopped"; other.error = conversionHeldText(service); other.updatedAt = Date.now(); delete other.priority;
     }
   }
@@ -672,7 +664,7 @@ export class ConversionTaskQueue {
    */
   private async goesOnWithAnotherModel(task: ConversionTask) {
     const from = task.models?.at(-1);
-    if (modelSource.getStore() || this.closing || task.agent || task.method === "rules" || !from || conversionServiceProblem(serviceStop(task) ?? "") !== BALANCE_PROBLEM || !this.options.balanceFallback) return false;
+    if (this.closing || task.agent || task.method === "rules" || !from || conversionServiceProblem(serviceStop(task) ?? "") !== BALANCE_PROBLEM || !this.options.balanceFallback) return false;
     const next = await this.options.balanceFallback(from, task.balanceTried ?? []).catch(() => undefined);
     if (!next || this.closing) return false;
     task.balanceTried = [...new Set([...task.balanceTried ?? [], from.serviceId])];

@@ -298,7 +298,8 @@ export interface ChalkLeeDesktopApi {
   platform: string;
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
   browser?: {
-    localAi?: import("./remoteAi").RemoteAiControls;
+    /** A paired desktop window can direct this computer's external apps to its workspace. */
+    externalAi?: boolean;
     remote: boolean;
     /** ChalkLee runs without a window there (`--headless`): its models and devices are set up from this page. */
     server: boolean;

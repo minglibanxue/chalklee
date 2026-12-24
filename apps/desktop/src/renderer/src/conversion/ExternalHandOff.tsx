@@ -54,7 +54,7 @@ export function useExternalHandOff(actions: ExternalHandOffActions, onError: (me
     if (prompt) { closePrompt(true); return; }
     latest.current.onError("");
     // A failed check copies anyway: the instruction still helps once the connection works.
-    const connection = await latest.current.actions.onCheckConnection().catch((): ExternalConnection => window.chalkLee?.browser?.localAi ? "off" : "ready");
+    const connection = await latest.current.actions.onCheckConnection().catch((): ExternalConnection => window.chalkLee?.browser?.externalAi ? "off" : "ready");
     if (!mounted.current) return;
     if (connection === "ready") copy();
     // An earlier "已复制" would contradict the prompt.
@@ -124,10 +124,10 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
   const off = connection === "off", remote = connection === "remote";
   return <div ref={ref} className="source-conversion-prompt" role="alertdialog" aria-labelledby="source-conversion-prompt-title" aria-describedby="source-conversion-prompt-text"
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); } }}>
-    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{remote ? "让外部 AI 切回本地工作区？" : off && window.chalkLee?.browser?.localAi ? "让本机外部 AI 使用这个工作区？" : off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
+    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{remote ? "让外部 AI 切回本地工作区？" : off && window.chalkLee?.browser?.externalAi ? "让本机外部 AI 使用这个工作区？" : off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
     {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
     <p id="source-conversion-prompt-text">{remote ? "外部 AI 当前选择了远程工作区。切回本地后，所有已连接的应用都会改用本地工作区。"
-      : off && window.chalkLee?.browser?.localAi
+      : off && window.chalkLee?.browser?.externalAi
       ? "连接后，本机已接入的外部 AI 应用都将改用这个远程工作区。"
       : off
       ? <>连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>

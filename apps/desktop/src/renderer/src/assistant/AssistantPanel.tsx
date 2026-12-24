@@ -680,8 +680,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
         </div> : null}
         <AssistantComposer ref={composerRef} draft={activeDraft} onDraftChange={onActiveDraftChange} context={composerContext} running={running}
           modelPicker={configured && assistant.models?.current ? <AssistantModelPicker services={assistant.models} onSelect={assistant.selectModel}
-            onSelectReasoning={assistant.selectReasoning} onManage={() => onOpenSettings()} />
-            : configured && window.chalkLee.browser?.localAi && status?.model ? <button className="assistant-setup-link" type="button" onClick={() => onOpenSettings()}>{status.model}</button> : null}
+            onSelectReasoning={assistant.selectReasoning} onManage={() => onOpenSettings()} /> : null}
           handOff={configured || disabledReason ? undefined : composerHandOff}
           disabledReason={disabledReason} onSend={send} onStop={() => assistant.stop(activeTab.conversationId)} onNotice={assistant.showNotice} />
       </footer>

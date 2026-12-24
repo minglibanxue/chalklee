@@ -15,10 +15,9 @@ const windowControls: WindowControlsApi = {
 
 const ai: import("../shared/remoteAi").RemoteAiWindow = {
   control: (address, action, enabled) => {
-    if (enabled && !navigator.userActivation.isActive) return Promise.reject(new Error("请在设置中开启本机 AI。"));
+    if (enabled && !navigator.userActivation.isActive) return Promise.reject(new Error("请在设置中连接本机外部 AI。"));
     return ipcRenderer.invoke("remote-window:ai", address, action, enabled);
-  },
-  model: (address, channel, args) => ipcRenderer.invoke("remote-window:model", address, channel, args)
+  }
 };
 
 const appearance = process.argv.find(value => value.startsWith(APPEARANCE_ARGUMENT));

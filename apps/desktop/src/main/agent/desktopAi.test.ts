@@ -13,6 +13,17 @@ import type { AppToolHost } from "./tools/toolKit";
 import { unpackTransfer } from "./remoteFiles";
 
 describe("a desktop connected to a paired workspace", () => {
+  it("asks to update a host that can open its folder but lacks remote AI, keeping the current destination", async () => {
+    const desktop = new DesktopAi(() => true);
+    const address = { token: "paired", page: randomUUID(), root: "/学校/资料" };
+    const origin = "http://127.0.0.1:5275";
+    await desktop.control(1, origin, address, "external", true, pairedRequest(origin, address, async () => Response.json({ value: address.root })));
+    const other = { ...address, page: randomUUID(), root: "/学校/练习" };
+    const send = pairedRequest(origin, other, async () => Response.json({ error: "不支持的浏览器操作。" }, { status: 400 }));
+    await expect(desktop.control(2, origin, other, "external", true, send)).rejects.toThrow("更新远程电脑上的 ChalkLee");
+    expect((await desktop.control(1, origin, address, "status", false, send)).external).toBe(true);
+  });
+
   it("binds external edits to the chosen page, retains conflicts and never redirects a disconnected agent", async () => {
     const parent = await realpath(await mkdtemp(path.join(os.tmpdir(), "remote-ai-")));
     const local = await mkdtemp(path.join(parent, "local-")), remote = await mkdtemp(path.join(parent, "shared-"));
@@ -31,7 +42,7 @@ describe("a desktop connected to a paired workspace", () => {
         return remoteTool(service, remote, app, args[0] as RemoteToolRequest);
       }
     });
-    const desktop = new DesktopAi(() => true, async () => ({}));
+    const desktop = new DesktopAi(() => true);
     try {
       await host.startRemote(0);
       const origin = "http://127.0.0.1:" + host.remotePort, address = { token, page, root: remote };
@@ -53,7 +64,7 @@ describe("a desktop connected to a paired workspace", () => {
       await expect(call("document_create", { name: "练习", markdown: "覆盖" })).rejects.toThrow();
       expect(await readFile(path.join(remote, "练习.md"), "utf8")).toBe("远程");
       await expect(call("plugins", {})).rejects.toThrow("不支持");
-      await expect(send("remote-ai:tool", [{ name: "document_import", args: { sourcePath: path.join(local, "练习.md") } }])).rejects.toThrow("传送");
+      await expect(send("remote-ai:tool", [{ name: "document_import", agent: "Codex", args: { sourcePath: path.join(local, "练习.md") } }])).rejects.toThrow("传送");
       const imported = await call("document_import", { sourcePath: path.join(local, "练习.md") });
       expect(imported.name).not.toBe("练习.md");
       expect(await readFile(imported.path, "utf8")).toBe("本地");

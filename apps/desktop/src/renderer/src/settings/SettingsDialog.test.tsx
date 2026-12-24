@@ -150,18 +150,32 @@ async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "genera
 }
 
 describe("settings window", () => {
-  it("offers independent external access and model choices only in paired desktop settings", async () => {
-    const state = { models: false, external: false, assistant: "本机对话", conversion: "本机转换" };
-    const change = vi.fn(async (key: "models" | "external", enabled: boolean) => { state[key] = enabled; return { ...state }; });
-    const remote = { ...api(), browser: { remote: true, server: false, localAi: { status: async () => ({ ...state }), change } } };
+  it("manages server models separately from the connected desktop's external AI apps", async () => {
+    const base = api();
+    const settings = await base.getMcpSettings();
+    const remote = { ...base, browser: { remote: true, server: true, externalAi: true },
+      getMcpSettings: vi.fn(async () => ({ ...settings, enabled: false })),
+      setMcpEnabled: vi.fn(async (enabled: boolean) => ({ ...settings, enabled })) };
     await mount(remote);
-    await click(container.querySelector('[aria-label="用本机模型对话和转换原稿"]')!);
-    expect(container.textContent).toContain("本机转换");
+    expect(container.textContent).toContain("远程电脑");
+    expect(trigger("ai-chat-model").textContent).toBe("DeepSeek");
+    expect(trigger("ai-conversion-model").textContent).toBe("DeepSeek");
+    expect(container.querySelector('[data-setting-id="service-s1"]')).not.toBeNull();
     await click(button("外部 AI 连接"));
     expect(container.textContent).toContain("/math");
     await click(container.querySelector('[aria-label="让本机外部 AI 使用这个工作区"]')!);
-    expect(change.mock.calls).toEqual([["models", true], ["external", true]]);
+    expect(remote.setMcpEnabled).toHaveBeenCalledWith(true);
+    expect(remote.selectAiModel).not.toHaveBeenCalled();
+    expect(remote.selectConversionModel).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("环境变量");
+  });
+  it("directs paired users to the host for model management when it has its own desktop", async () => {
+    const remote = { ...api(), browser: { remote: true, server: false, externalAi: true } };
+    await mount(remote);
+    expect(container.textContent).toContain("远程电脑上的模型和服务");
+    expect(trigger("ai-chat-model")).toBeNull();
+    await click(button("外部 AI 连接"));
+    expect(container.textContent).toContain("让本机外部 AI 使用这个工作区");
   });
   it("lets the host share and revoke a recent workspace without opening it", async () => {
     const view = { enabled: true, running: true, addresses: [], devices: [], sharedWorkspaces: [] as string[] };

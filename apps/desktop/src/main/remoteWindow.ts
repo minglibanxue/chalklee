@@ -33,10 +33,6 @@ export function registerRemoteAi(ai: DesktopAi) {
     const send = pairedRequest(origin, address, (url, options) => net.fetch(url instanceof URL ? url.href : url, { ...options, bypassCustomProtocolHandlers: true }));
     return ai.control(event.sender.id, origin, address, action, enabled, send);
   });
-  ipcMain.handle("remote-window:model", (event, address: RemoteAiAddress, channel: string, args: unknown[]) => {
-    sender(event);
-    return ai.model(event.sender.id, address, channel, args);
-  });
 }
 
 function remoteSession() {
