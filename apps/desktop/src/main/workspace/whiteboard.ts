@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { WhiteboardBlobResult, WhiteboardData, WhiteboardItem, WhiteboardPage, WhiteboardQuestionLayout } from "../../shared/whiteboard/types";
-import { DEFAULT_WHITEBOARD_QUESTION_LAYOUT } from "../../shared/whiteboard/types";
+import type { WhiteboardBlobResult, WhiteboardData, WhiteboardFigureGuides, WhiteboardItem, WhiteboardPage, WhiteboardQuestionLayout } from "../../shared/whiteboard/types";
+import { DEFAULT_WHITEBOARD_QUESTION_LAYOUT, WHITEBOARD_GUIDE_LINES, WHITEBOARD_GUIDE_POINTS } from "../../shared/whiteboard/types";
 import { workspaceStorageDirectory } from "./storage";
 
 const BOARD_FILE = /^[a-f0-9]{24}\.json$/;
@@ -49,6 +49,28 @@ function sanitizeLayout(raw: unknown): WhiteboardQuestionLayout {
     width: finiteNumber(input.width, DEFAULT_WHITEBOARD_QUESTION_LAYOUT.width, 360, 1400),
     fontScale: finiteNumber(input.fontScale, DEFAULT_WHITEBOARD_QUESTION_LAYOUT.fontScale, 0.7, 2)
   };
+}
+
+/** Shares of a picture's width and height; labels may reach a little past its edges. */
+const shares = (value: unknown, count: number): number[] | null => {
+  if (!Array.isArray(value)) return null;
+  const numbers = value.slice(0, count);
+  return numbers.length === count && numbers.every(share => typeof share === "number" && share >= -1 && share <= 2) ? numbers : null;
+};
+
+function sanitizeGuides(raw: unknown): WhiteboardFigureGuides | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { points, lines } = raw as Record<string, unknown>;
+  const guides: WhiteboardFigureGuides = { points: [], lines: [] };
+  for (const point of Array.isArray(points) ? points.slice(0, WHITEBOARD_GUIDE_POINTS) : []) {
+    const at = shares(point, 2);
+    if (at) guides.points.push(point[2] === true ? [at[0], at[1], true] : [at[0], at[1]]);
+  }
+  for (const line of Array.isArray(lines) ? lines.slice(0, WHITEBOARD_GUIDE_LINES) : []) {
+    const at = shares(line, 4);
+    if (at) guides.lines.push(line[4] === true ? [at[0], at[1], at[2], at[3], true] : [at[0], at[1], at[2], at[3]]);
+  }
+  return guides.points.length || guides.lines.length ? guides : null;
 }
 
 function sanitizeItem(raw: unknown): WhiteboardItem | null {
@@ -110,6 +132,7 @@ function sanitizeItem(raw: unknown): WhiteboardItem | null {
     if (!assetId) return null;
     const blobId = typeof item.blobId === "string" && BLOB_FILE.test(item.blobId) ? item.blobId : undefined;
     const sha256 = typeof item.sha256 === "string" && /^[a-f0-9]{64}$/i.test(item.sha256) ? item.sha256.toLowerCase() : undefined;
+    const guides = sanitizeGuides(item.guides);
     return {
       id,
       kind: "image",
@@ -119,7 +142,8 @@ function sanitizeItem(raw: unknown): WhiteboardItem | null {
       height: finiteNumber(item.height, 200, 24, 4000),
       assetId,
       ...(blobId ? { blobId } : {}),
-      ...(sha256 ? { sha256 } : {})
+      ...(sha256 ? { sha256 } : {}),
+      ...(guides ? { guides } : {})
     };
   }
 

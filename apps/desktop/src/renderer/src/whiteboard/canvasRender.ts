@@ -7,7 +7,9 @@ import type {
   WhiteboardTextItem
 } from "../../../shared/whiteboard/types";
 import { base64 } from "../editor/imageDisplayUrls";
-import { buildStrokeOutline, itemBounds, unionBounds, type RectBounds } from "./geometry";
+import { chalkPicture } from "./chalkPicture";
+import { buildStrokeOutline, itemBounds, rectsIntersect, unionBounds, type RectBounds } from "./geometry";
+import type { LineMark } from "./lineUp";
 import { WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
@@ -39,6 +41,10 @@ export interface RenderWhiteboardOptions {
   selectedIds?: ReadonlySet<string>;
   marquee?: RectBounds | null;
   imageCache: ReadonlyMap<string, HTMLImageElement>;
+  /** Pictures of the question that keep their light background on a dark board. */
+  lightPictures?: readonly RectBounds[];
+  /** Where the line being drawn is lined up with a figure. */
+  lineMarks?: readonly LineMark[];
   editingTextId?: string | null;
   /** When true, text items are rendered by the DOM KaTeX overlay instead of Canvas. */
   skipCanvasText?: boolean;
@@ -46,8 +52,12 @@ export interface RenderWhiteboardOptions {
   exportMode?: boolean;
 }
 
-export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokeItem): void {
-  if (!stroke.points.length) return;
+/** How far the board's color reaches past chalk on a light picture, so that it can be seen there. */
+const CASING = 1.75;
+
+/** With `casing`, only the edge of that color around the stroke. */
+export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokeItem, casing?: string): void {
+  if (!stroke.points.length || casing && stroke.tool === "highlighter") return;
   ctx.save();
   if (stroke.tool === "highlighter") {
     ctx.globalAlpha = 0.34;
@@ -64,8 +74,8 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStro
   }
 
   if (stroke.dashed) {
-    ctx.strokeStyle = stroke.color;
-    ctx.lineWidth = stroke.width;
+    ctx.strokeStyle = casing ?? stroke.color;
+    ctx.lineWidth = stroke.width + (casing ? 2 * CASING : 0);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.setLineDash([Math.max(7, stroke.width * 2.8), Math.max(6, stroke.width * 2.2)]);
@@ -91,21 +101,27 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStro
 
   const outline = buildStrokeOutline(stroke.points, stroke.width);
   if (!outline.length) { ctx.restore(); return; }
-  ctx.fillStyle = stroke.color;
+  ctx.fillStyle = casing ?? stroke.color;
   ctx.beginPath();
   ctx.moveTo(outline[0][0], outline[0][1]);
   for (let i = 1; i < outline.length; i++) ctx.lineTo(outline[i][0], outline[i][1]);
   ctx.closePath();
   ctx.fill();
+  if (casing) {
+    ctx.strokeStyle = casing;
+    ctx.lineWidth = 2 * CASING;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
-export function drawShape(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeItem, forceDashed = false): void {
+export function drawShape(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeItem, forceDashed = false, casing?: string): void {
   if (shape.points.length < 2) return;
   const isDashed = Boolean(shape.dashed || forceDashed);
   ctx.save();
-  ctx.strokeStyle = shape.color;
-  ctx.lineWidth = shape.width;
+  ctx.strokeStyle = casing ?? shape.color;
+  ctx.lineWidth = shape.width + (casing ? 2 * CASING : 0);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   if (isDashed) ctx.setLineDash([Math.max(7, shape.width * 2.8), Math.max(6, shape.width * 2.2)]);
@@ -167,7 +183,7 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return result.length ? result : [""];
 }
 
-export function drawTextItem(ctx: CanvasRenderingContext2D, item: WhiteboardTextItem): void {
+export function drawTextItem(ctx: CanvasRenderingContext2D, item: WhiteboardTextItem, casing?: string): void {
   if (!item.text.trim()) return;
   ctx.save();
   ctx.fillStyle = item.color;
@@ -175,8 +191,14 @@ export function drawTextItem(ctx: CanvasRenderingContext2D, item: WhiteboardText
   ctx.textBaseline = "top";
   const lineHeight = item.fontSize * 1.45;
   const lines = wrapTextLines(ctx, item.text, Math.max(40, item.width - 8));
+  if (casing) {
+    ctx.strokeStyle = casing;
+    ctx.lineWidth = 2 * CASING;
+    ctx.lineJoin = "round";
+  }
   lines.forEach((line, index) => {
-    ctx.fillText(line, item.x + 4, item.y + 4 + index * lineHeight);
+    if (casing) ctx.strokeText(line, item.x + 4, item.y + 4 + index * lineHeight);
+    else ctx.fillText(line, item.x + 4, item.y + 4 + index * lineHeight);
   });
   ctx.restore();
 }
@@ -188,8 +210,14 @@ export function drawImageItem(
   isDark: boolean
 ): void {
   ctx.save();
-  const img = imageCache.get(item.assetId);
-  // Light paper backing keeps black-ink math diagrams readable even on dark chalkboard.
+  const img = imageCache.get(item.assetId), chalk = isDark && img ? chalkPicture(img) : null;
+  if (chalk) {
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(chalk, item.x, item.y, item.width, item.height);
+    ctx.restore();
+    return;
+  }
+  // Light paper keeps photographs and shaded pictures as they are on a dark chalkboard.
   if (isDark) {
     ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
     ctx.fillRect(item.x - 4, item.y - 4, item.width + 8, item.height + 8);
@@ -200,6 +228,46 @@ export function drawImageItem(
     ctx.strokeStyle = isDark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.2)";
     ctx.lineWidth = 1;
     ctx.strokeRect(item.x, item.y, item.width, item.height);
+  }
+  ctx.restore();
+}
+
+/** Pictures on the canvas that keep their light background on a dark board. */
+export function lightCanvasPictures(items: readonly WhiteboardItem[], imageCache: ReadonlyMap<string, HTMLImageElement>): RectBounds[] {
+  return items.filter(item => item.kind === "image" && !(imageCache.has(item.assetId) && chalkPicture(imageCache.get(item.assetId)!))).map(itemBounds);
+}
+
+/** Around the chalk that lies on light pictures, the board's color. It is drawn before all ink, so no line cuts another. */
+function drawCasings(ctx: CanvasRenderingContext2D, items: readonly WhiteboardItem[], light: readonly RectBounds[], color: string, withText: (item: WhiteboardTextItem) => boolean): void {
+  if (!light.length) return;
+  for (const item of items) {
+    if (item.kind === "image" || !light.some(picture => rectsIntersect(picture, itemBounds(item)))) continue;
+    if (item.kind === "stroke") drawStroke(ctx, item, color);
+    else if (item.kind === "shape") drawShape(ctx, item, false, color);
+    else if (withText(item)) drawTextItem(ctx, item, color);
+  }
+}
+
+/** Rings where a line is lined up with a figure, named where that is not plain to see. */
+function drawLineMarks(ctx: CanvasRenderingContext2D, marks: readonly LineMark[], zoom: number, color: string, board: string): void {
+  ctx.save();
+  ctx.lineJoin = "round";
+  ctx.font = `${12 / zoom}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.textBaseline = "bottom";
+  for (const { at: [x, y], name } of marks) {
+    ctx.beginPath();
+    ctx.arc(x, y, 6 / zoom, 0, Math.PI * 2);
+    for (const [style, width] of [[board, 4], [color, 1.5]] as const) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width / zoom;
+      ctx.stroke();
+    }
+    if (!name) continue;
+    ctx.strokeStyle = board;
+    ctx.lineWidth = 3 / zoom;
+    ctx.strokeText(name, x + 12 / zoom, y - 10 / zoom);
+    ctx.fillStyle = color;
+    ctx.fillText(name, x + 12 / zoom, y - 10 / zoom);
   }
   ctx.restore();
 }
@@ -237,7 +305,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   const {
     ctx, width, height, dpr, background, showGrid, viewport, items,
     activeStroke, previewShape, laserPoints, now = Date.now(),
-    selectedIds, marquee, imageCache, editingTextId, skipCanvasText, exportMode
+    selectedIds, marquee, imageCache, lightPictures = [], lineMarks, editingTextId, skipCanvasText, exportMode
   } = options;
   const surface = WHITEBOARD_SURFACES[background];
 
@@ -260,6 +328,10 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   for (const item of items) {
     if (item.kind === "image") drawImageItem(ctx, item, imageCache, surface.isDark);
   }
+  if (surface.isDark) {
+    const drawing = previewShape ?? activeStroke;
+    drawCasings(ctx, drawing ? [...items, drawing] : items, [...lightPictures, ...lightCanvasPictures(items, imageCache)], surface.background, () => false);
+  }
   for (const item of items) {
     if (item.kind === "stroke") drawStroke(ctx, item);
     else if (item.kind === "shape") drawShape(ctx, item);
@@ -268,6 +340,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
 
   if (previewShape) drawShape(ctx, previewShape, false);
   else if (activeStroke) drawStroke(ctx, activeStroke);
+  if (!exportMode && lineMarks?.length) drawLineMarks(ctx, lineMarks, viewport.zoom, surface.chromeSelectedFg, surface.background);
 
   // Laser pointer trail fades out over ~1 second.
   if (!exportMode && laserPoints && laserPoints.length >= 2) {
@@ -426,13 +499,14 @@ async function svgPicture(svg: string): Promise<HTMLImageElement> {
 }
 
 /** Captures a whiteboard text annotation containing KaTeX formulas into an Image for 2x export. */
-async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string): Promise<ContentPicture> {
+async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string, casing?: string): Promise<ContentPicture> {
   const host = document.createElement("div");
   Object.assign(host.style, {
     position: "fixed", left: "-99999px", top: "0", width: `${Math.max(80, item.width)}px`, padding: "4px 6px", boxSizing: "border-box",
     color: item.color, fontSize: `${item.fontSize}px`, lineHeight: "1.45", whiteSpace: "pre-wrap", wordBreak: "break-word",
     fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
   });
+  if (casing) host.setAttribute("style", `${host.getAttribute("style")}-webkit-text-stroke:${2 * CASING}px ${casing};paint-order:stroke fill;`);
   host.innerHTML = renderWhiteboardRichTextHtml(item.text);
   document.body.append(host);
   const width = Math.ceil(host.scrollWidth || item.width);
@@ -458,6 +532,12 @@ async function rasterizeQuestionElement(element: HTMLElement, cssText: string): 
   for (let i = 0; i < Math.min(origImgs.length, cloneImgs.length); i++) {
     const srcImg = origImgs[i];
     if (!srcImg.complete || !srcImg.naturalWidth) continue;
+    const chalk = srcImg.dataset.chalk === undefined ? null : chalkPicture(srcImg);
+    if (chalk) {
+      cloneImgs[i].setAttribute("src", chalk.toDataURL("image/png"));
+      Object.assign(cloneImgs[i].style, { content: "", width: `${srcImg.offsetWidth}px`, height: `${srcImg.offsetHeight}px`, aspectRatio: "auto" });
+      continue;
+    }
     try {
       const c = document.createElement("canvas");
       c.width = srcImg.naturalWidth;
@@ -485,6 +565,7 @@ export async function exportWhiteboardPageToPng(params: {
   viewport: WhiteboardViewport;
   items: readonly WhiteboardItem[];
   imageCache: ReadonlyMap<string, HTMLImageElement>;
+  lightPictures?: readonly RectBounds[];
   questionElement?: HTMLElement | null;
   questionLayout?: { x: number; y: number; fontScale: number } | null;
 }): Promise<ArrayBuffer> {
@@ -501,6 +582,8 @@ export async function exportWhiteboardPageToPng(params: {
   ctx.fillRect(0, 0, params.width, params.height);
   if (params.showGrid) drawWhiteboardGrid(ctx, params.width, params.height, params.viewport, surface.gridColor);
 
+  const light = surface.isDark ? [...params.lightPictures ?? [], ...lightCanvasPictures(params.items, params.imageCache)] : [];
+  const casingOf = (item: WhiteboardItem) => light.some(picture => rectsIntersect(picture, itemBounds(item))) ? surface.background : undefined;
   const needsCss = Boolean(params.questionElement && params.questionLayout) || params.items.some(item => item.kind === "text" && hasWhiteboardMath(item.text));
   const cssText = needsCss ? await collectDocumentCssText() : "";
 
@@ -526,7 +609,7 @@ export async function exportWhiteboardPageToPng(params: {
   const mathTextImages = new Map<string, ContentPicture>();
   for (const item of params.items) {
     if (item.kind === "text" && item.text.trim() && hasWhiteboardMath(item.text)) {
-      mathTextImages.set(item.id, await rasterizeMathTextItem(item, cssText));
+      mathTextImages.set(item.id, await rasterizeMathTextItem(item, cssText, casingOf(item)));
     }
   }
 
@@ -538,6 +621,7 @@ export async function exportWhiteboardPageToPng(params: {
   for (const item of params.items) {
     if (item.kind === "image") drawImageItem(ctx, item, params.imageCache, surface.isDark);
   }
+  drawCasings(ctx, params.items, light, surface.background, item => !mathTextImages.has(item.id));
   for (const item of params.items) {
     if (item.kind === "stroke") drawStroke(ctx, item);
     else if (item.kind === "shape") drawShape(ctx, item);

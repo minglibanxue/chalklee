@@ -33,6 +33,7 @@ import {
   type WhiteboardBackground,
   type WhiteboardData,
   type WhiteboardEraserMode,
+  type WhiteboardFigureGuides,
   type WhiteboardImageItem,
   type WhiteboardItem,
   type WhiteboardPage,
@@ -42,15 +43,24 @@ import {
   type WhiteboardTextItem,
   type WhiteboardTool
 } from "../../../shared/whiteboard/types";
-import { exportWhiteboardPageToPng, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
-import { hitTestItem, partialEraseStroke, recognizeHeldShape, rectsIntersect, scaleItem, snapLineEndpoint, translateItem, itemBounds, type RectBounds } from "./geometry";
+import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
+import { hitTestItem, partialEraseStroke, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, type RectBounds } from "./geometry";
+import { guidesOfRedraw } from "./figureGuides";
 import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
+import { guidesOnBoard, lineEnd, lineStart, lineUpShape, type BoardFigure, type LineMark } from "./lineUp";
+import { withInkOnPictures, type BoardPicture } from "./pictureInk";
 import { penSwatchesForBackground, resolveReadableInkColor, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
-import { inspectQuestionSolutions, WhiteboardQuestionView, type WhiteboardAssetBinary } from "./WhiteboardQuestionView";
+import { inspectQuestionSolutions, questionRedraws, WHITEBOARD_QUESTION_PICTURES, WhiteboardQuestionView, type WhiteboardAssetBinary, type WhiteboardExtractedImage } from "./WhiteboardQuestionView";
 
 const PREFS_STORAGE_KEY = "chalklee:whiteboard:prefs:v3";
 const HOLD_SHAPE_DELAY_MS = 750;
+/** How close, in screen pixels, a line must come to a figure's point or line to be put on it. */
+const LINE_UP_REACH = { mouse: 10, pen: 14 };
+/** How far the light paper behind a picture reaches past it, as in whiteboard.css. */
+const PAPER_EDGE = 5;
+/** How far the pen may tremble before it changes a shape that was just recognized. */
+const HELD_SHAPE_SLACK = 8;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
@@ -200,7 +210,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const previewShapeRef = useRef<WhiteboardShapeItem | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdAnchorRef = useRef<[number, number] | null>(null);
-  const shapeOriginRef = useRef<[number, number] | null>(null);
+  const heldShapeRef = useRef<{ shape: WhiteboardShapeItem; at: [number, number]; onFigure: boolean; marks: LineMark[] } | null>(null);
+  const lineMarksRef = useRef<LineMark[]>([]);
   const laserRef = useRef<LaserTrailPoint[]>([]);
   const marqueeRef = useRef<RectBounds | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -213,6 +224,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   activePageIndexRef.current = activePageIndex;
   const questionLayoutRef = useRef(questionLayout);
   questionLayoutRef.current = questionLayout;
+
+  /** What lines can be lined up with on the question's redrawn figures, by the figure's node. */
+  const [figureGuides, setFigureGuides] = useState<ReadonlyMap<string, WhiteboardFigureGuides>>(() => new Map());
+  /** The question's pictures that keep their light background on the dark board. */
+  const [lightPictures, setLightPictures] = useState<RectBounds[]>([]);
 
   const [renderTick, setRenderTick] = useState(0);
   const requestRedraw = useCallback(() => setRenderTick(t => t + 1), []);
@@ -381,6 +397,16 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     () => (loaded ? inspectQuestionSolutions(loaded.document, loaded.questionId) : { hasAnswer: false, hasAnalysis: false }),
     [loaded]
   );
+
+  useEffect(() => {
+    setFigureGuides(new Map());
+    if (!loaded) return;
+    let cancelled = false;
+    void Promise.all(questionRedraws(loaded.document, loaded.questionId).map(async ([id, redraw]) =>
+      [id, await guidesOfRedraw(redraw).catch(() => null)] as const
+    )).then(found => { if (!cancelled) setFigureGuides(new Map(found.flatMap(([id, guides]) => guides ? [[id, guides]] : []))); });
+    return () => { cancelled = true; };
+  }, [loaded]);
 
   const activePage = pages[activePageIndex] ?? pages[0];
   const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
@@ -558,6 +584,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         selectedIds,
         marquee: marqueeRef.current,
         imageCache: imageCacheRef.current,
+        lightPictures: activePageIndex === 0 ? lightPictures : [],
+        lineMarks: lineMarksRef.current,
         editingTextId,
         skipCanvasText: true
       });
@@ -567,7 +595,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const ro = new ResizeObserver(paint);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [activePage, editingTextId, effectiveBackground, prefs.showGrid, renderTick, selectedIds, viewport]);
+  }, [activePage, activePageIndex, editingTextId, effectiveBackground, lightPictures, prefs.showGrid, renderTick, selectedIds, viewport]);
 
   // Laser animation loop while laser trail has active points.
   useEffect(() => {
@@ -645,6 +673,33 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       (clientY - rect.top - viewport.y) / viewport.zoom
     ];
   }, [viewport]);
+
+  /** The question's pictures where they are on the board now. */
+  const questionPictures = useCallback((): (BoardPicture & { imageId?: string; chalk: boolean })[] => {
+    if (activePageIndexRef.current !== 0) return [];
+    return [...questionElRef.current?.querySelectorAll<HTMLImageElement>(WHITEBOARD_QUESTION_PICTURES) ?? []].flatMap(image => {
+      const rect = image.getBoundingClientRect();
+      if (!rect.width || !rect.height) return [];
+      const [x, y] = clientToWorld(rect.left, rect.top), [right, bottom] = clientToWorld(rect.right, rect.bottom);
+      return [{ x, y, width: right - x, height: bottom - y, imageId: image.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId, chalk: image.dataset.chalk !== undefined }];
+    });
+  }, [clientToWorld]);
+
+  const readLightPictures = useCallback(() => {
+    const light = questionPictures().filter(({ chalk }) => !chalk).map(({ x, y, width, height }) => ({ minX: x - PAPER_EDGE, minY: y - PAPER_EDGE, maxX: x + width + PAPER_EDGE, maxY: y + height + PAPER_EDGE }));
+    const same = (a: RectBounds, b?: RectBounds) => b && Math.max(Math.abs(a.minX - b.minX), Math.abs(a.minY - b.minY), Math.abs(a.maxX - b.maxX), Math.abs(a.maxY - b.maxY)) < 0.5;
+    setLightPictures(known => known.length === light.length && light.every((picture, i) => same(picture, known[i])) ? known : light);
+  }, [questionPictures]);
+  useEffect(readLightPictures, [readLightPictures, questionLayout, showAnswer, showAnalysis, activePageIndex, effectiveBackground, loaded]);
+
+  /** The figures on this page, with what may be drawn on each. */
+  const boardFigures = useCallback((): BoardFigure[] => {
+    const items = pagesRef.current[activePageIndexRef.current]?.items ?? [];
+    return [
+      ...questionPictures().map(picture => ({ ...picture, guides: figureGuides.get(picture.imageId ?? ""), ink: items })),
+      ...items.flatMap((item, i) => item.kind === "image" ? [{ x: item.x, y: item.y, width: item.width, height: item.height, guides: item.guides, ink: items.slice(i + 1) }] : [])
+    ];
+  }, [figureGuides, questionPictures]);
 
   const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -761,10 +816,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         flashNotice(checked.notice);
       }
 
+      // Lines go to the points and lines of a figure they come close to.
+      const guides = guidesOnBoard(tool === "pen" ? boardFigures() : []);
+      const reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
+      lineMarksRef.current = [];
+
       // Arrow mode or holding Shift with pen draws a crisp straight line/arrow immediately.
       if (tool === "pen" && (prefs.penArrow || event.shiftKey)) {
         const shapeType = prefs.penArrow ? "arrow" : "line";
-        const origin: [number, number] = [wx, wy];
+        const start = lineStart(guides, [wx, wy], reach), origin = start?.at ?? [wx, wy];
         const shape: WhiteboardShapeItem = {
           id: nextId("shape"),
           kind: "shape",
@@ -776,13 +836,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         };
         activeStrokeRef.current = null;
         previewShapeRef.current = shape;
-        shapeOriginRef.current = origin;
+        lineMarksRef.current = start ? [start] : [];
         requestRedraw();
 
         const onMove = (e: PointerEvent) => {
           const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-          const end = e.shiftKey ? snapLineEndpoint(origin, [nx, ny], 15) : [nx, ny] as [number, number];
+          const { end, mark } = lineEnd(guides, origin, [nx, ny], reach, { onFigure: Boolean(start), steps: e.shiftKey });
           previewShapeRef.current = { ...shape, points: [origin, end] };
+          lineMarksRef.current = [start, mark].flatMap(found => found ?? []);
           requestRedraw();
         };
         const onUp = () => {
@@ -790,6 +851,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           window.removeEventListener("pointerup", onUp);
           const finished = previewShapeRef.current;
           previewShapeRef.current = null;
+          lineMarksRef.current = [];
           if (finished) {
             const [a, b] = finished.points;
             if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 4 / viewport.zoom) {
@@ -815,7 +877,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       activeStrokeRef.current = stroke;
       previewShapeRef.current = null;
       holdAnchorRef.current = [wx, wy];
-      shapeOriginRef.current = null;
+      heldShapeRef.current = null;
       requestRedraw();
 
       const armHoldShape = () => {
@@ -824,9 +886,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         holdTimerRef.current = window.setTimeout(() => {
           const current = activeStrokeRef.current;
           if (!current) return;
-          const recognized = recognizeHeldShape(current.points);
-          if (!recognized) return;
-          previewShapeRef.current = {
+          const drawn = recognizeHeldShape(current.points);
+          if (!drawn) return;
+          const { shape: recognized, onFigure, marks } = lineUpShape(guides, drawn, reach);
+          const shape: WhiteboardShapeItem = {
             id: nextId("shape"),
             kind: "shape",
             shapeType: recognized.shapeType,
@@ -835,8 +898,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             ...(current.dashed ? { dashed: true } : {}),
             points: recognized.points
           };
-          const b = itemBounds(previewShapeRef.current);
-          shapeOriginRef.current = recognized.shapeType === "line" ? recognized.points[0] : [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
+          const [x, y] = current.points[current.points.length - 1];
+          previewShapeRef.current = shape;
+          heldShapeRef.current = { shape, at: [x, y], onFigure, marks };
+          lineMarksRef.current = marks;
           flashNotice("已修正形状，拖动可调整大小");
           requestRedraw();
         }, HOLD_SHAPE_DELAY_MS);
@@ -845,19 +910,22 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       const onMove = (e: PointerEvent) => {
         const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-        if (previewShapeRef.current && shapeOriginRef.current) {
-          // Once snapped, dragging scales or repositions the shape's end point cleanly.
-          const shape = previewShapeRef.current;
-          if (shape.shapeType === "line" || shape.shapeType === "arrow") {
-            const end = e.shiftKey ? snapLineEndpoint(shape.points[0], [nx, ny], 15) : [nx, ny] as [number, number];
+        const held = heldShapeRef.current;
+        if (held) {
+          // Once recognized, dragging moves a line's end or scales the shape. Trembling while letting go does neither.
+          const { shape, at, onFigure, marks } = held;
+          if (Math.hypot(nx - at[0], ny - at[1]) < HELD_SHAPE_SLACK / viewport.zoom) {
+            previewShapeRef.current = shape;
+            lineMarksRef.current = marks;
+          } else if (shape.shapeType === "line") {
+            const { end, mark } = lineEnd(guides, shape.points[0], [nx, ny], reach, { onFigure, steps: e.shiftKey });
             previewShapeRef.current = { ...shape, points: [shape.points[0], end] };
+            lineMarksRef.current = mark ? [mark] : [];
           } else {
-            const [cx, cy] = shapeOriginRef.current;
-            const prevB = itemBounds(shape);
-            const prevR = Math.max(12, Math.hypot(prevB.maxX - cx, prevB.maxY - cy));
-            const nextR = Math.max(12, Math.hypot(nx - cx, ny - cy));
-            const ratio = nextR / prevR;
+            const b = itemBounds(shape), cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+            const ratio = Math.max(12, Math.hypot(nx - cx, ny - cy)) / Math.max(12, Math.hypot(at[0] - cx, at[1] - cy));
             previewShapeRef.current = scaleItem(shape, cx, cy, ratio, ratio) as WhiteboardShapeItem;
+            lineMarksRef.current = [];
           }
           requestRedraw();
           return;
@@ -882,6 +950,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         const finished = activeStrokeRef.current;
         activeStrokeRef.current = null;
         previewShapeRef.current = null;
+        heldShapeRef.current = null;
+        lineMarksRef.current = [];
         if (snapped) {
           updateActivePageItems(items => [...items, snapped], true);
         } else if (finished && finished.points.length > 0) {
@@ -965,6 +1035,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         const corner = corners.find(c => Math.hypot(wx - c.x, wy - c.y) <= hitR);
         if (corner) {
           const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
+          const scaled = withInkOnPictures(selectedIds, snapshotItems);
           const origDx = corner.x - corner.oppX;
           const origDy = corner.y - corner.oppY;
           let pushed = false;
@@ -978,7 +1049,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             if (!pushed) { recordUndo(); pushed = true; }
             setPages(prev => {
               const copy = clonePages(prev);
-              copy[pageIdx].items = snapshotItems.map(item => (selectedIds.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
+              copy[pageIdx].items = snapshotItems.map(item => (scaled.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
               return copy;
             });
             scheduleSave();
@@ -1001,6 +1072,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         setSelectedIds(nextSelection);
 
         const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
+        const moved = withInkOnPictures(nextSelection, snapshotItems);
         let pushed = false;
         const onMove = (e: PointerEvent) => {
           const [nx, ny] = clientToWorld(e.clientX, e.clientY);
@@ -1009,7 +1081,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           if (!pushed) { recordUndo(); pushed = true; }
           setPages(prev => {
             const copy = clonePages(prev);
-            copy[pageIdx].items = snapshotItems.map(item => (nextSelection.has(item.id) ? translateItem(item, dx, dy) : item));
+            copy[pageIdx].items = snapshotItems.map(item => (moved.has(item.id) ? translateItem(item, dx, dy) : item));
             return copy;
           });
           scheduleSave();
@@ -1071,7 +1143,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return { image, item: { assetId, blobId: saved.blobId, sha256: saved.sha256 } };
   }, []);
 
-  const handleExtractImageToCanvas = useCallback(async (info: { assetId: string; sha256?: string; width: number; height: number; redrawn?: HTMLImageElement }) => {
+  const handleExtractImageToCanvas = useCallback(async (info: WhiteboardExtractedImage) => {
     let source: Pick<WhiteboardImageItem, "assetId" | "blobId" | "sha256"> = { assetId: info.assetId, ...(info.sha256 ? { sha256: info.sha256 } : {}) };
     if (info.redrawn) {
       // The document's asset is still the blurry original. Draw what is shown, sharp enough to enlarge.
@@ -1091,6 +1163,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     }
     const placeX = questionLayoutRef.current.x + questionLayoutRef.current.width * questionLayoutRef.current.fontScale + 32;
     const placeY = questionLayoutRef.current.y + 12;
+    const guides = info.redrawn && info.imageId ? figureGuides.get(info.imageId) : undefined;
     const item: WhiteboardImageItem = {
       id: nextId("img"),
       kind: "image",
@@ -1098,13 +1171,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       y: placeY,
       width: info.width,
       height: info.height,
-      ...source
+      ...source,
+      ...(guides ? { guides } : {})
     };
     updateActivePageItems(items => [...items, item], true);
     setTool("select");
     setSelectedIds(new Set([item.id]));
     flashNotice("已将图片放到画布，可拖动或缩放标注");
-  }, [flashNotice, storeCanvasPicture, updateActivePageItems]);
+  }, [figureGuides, flashNotice, storeCanvasPicture, updateActivePageItems]);
 
   // Paste clipboard image (Cmd/Ctrl+V) directly onto the whiteboard, stored as a workspace blob.
   useEffect(() => {
@@ -1178,6 +1252,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         viewport,
         items: activePage?.items ?? [],
         imageCache: imageCacheRef.current,
+        lightPictures: activePageIndex === 0 ? lightPictures : [],
         questionElement: activePageIndex === 0 ? questionElRef.current : null,
         questionLayout: activePageIndex === 0 ? questionLayout : null
       });
@@ -1194,7 +1269,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, prefs.showGrid, questionLayout, viewport]);
+  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, lightPictures, prefs.showGrid, questionLayout, viewport]);
 
   const handleExportPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
@@ -1210,6 +1285,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         viewport,
         items: activePage?.items ?? [],
         imageCache: imageCacheRef.current,
+        lightPictures: activePageIndex === 0 ? lightPictures : [],
         questionElement: activePageIndex === 0 ? questionElRef.current : null,
         questionLayout: activePageIndex === 0 ? questionLayout : null
       });
@@ -1222,7 +1298,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, loaded?.questionNumber, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, lightPictures, loaded?.questionNumber, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
 
   const handleExportPdf = useCallback(async () => {
     if (exporting || !stageRef.current) return;
@@ -1240,6 +1316,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           viewport,
           items: pages[i].items,
           imageCache: imageCacheRef.current,
+          lightPictures: i === 0 ? lightPictures : [],
           questionElement: i === 0 ? questionElRef.current : null,
           questionLayout: i === 0 ? questionLayout : null
         });
@@ -1254,12 +1331,16 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [effectiveBackground, exporting, flashNotice, loaded?.questionNumber, pages, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+  }, [effectiveBackground, exporting, flashNotice, lightPictures, loaded?.questionNumber, pages, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
 
   const editingTextItem = useMemo(
     () => (editingTextId ? (activePage?.items.find(item => item.id === editingTextId && item.kind === "text") as WhiteboardTextItem | undefined) : undefined),
     [activePage, editingTextId]
   );
+
+  // Text is not drawn on the canvas; on a light picture it needs the board's color around it as other chalk does.
+  const lightUnderText = surface.isDark && activePage?.items.some(item => item.kind === "text")
+    ? [...(activePageIndex === 0 ? lightPictures : []), ...lightCanvasPictures(activePage.items, imageCacheRef.current)] : [];
 
   const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
 
@@ -1275,6 +1356,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     "--wb-chrome-selected-fg": surface.chromeSelectedFg,
     "--wb-chrome-selected-border": surface.chromeSelectedBorder,
     "--wb-chrome-danger": surface.chromeDanger,
+    "--wb-board": surface.background,
     "--wb-question-accent": surface.questionAccentColor,
     "--wb-question-muted": surface.questionMutedColor
   } as React.CSSProperties;
@@ -1320,6 +1402,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
                 scheduleSave();
               }}
               onExtractImage={handleExtractImageToCanvas}
+              onPicturesChange={readLightPictures}
             />
           </div>
         ) : null}
@@ -1339,7 +1422,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             return (
               <div
                 key={item.id}
-                className="wb-text-item"
+                className={`wb-text-item${lightUnderText.some(picture => rectsIntersect(picture, itemBounds(item))) ? " is-on-picture" : ""}`}
                 style={{
                   left: `${item.x}px`,
                   top: `${item.y}px`,

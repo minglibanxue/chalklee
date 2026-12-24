@@ -42,6 +42,20 @@ describe("whiteboard workspace storage", () => {
     expect(readB?.pages[0].items.map(i => i.id)).toEqual(["t1"]);
   });
 
+  it("keeps what lines can be lined up with on a picture, without what is no share of it", async () => {
+    const root = await makeWorkspace(), file = path.join(root, "几何.chalklee");
+    await writeFile(file, "a");
+    const board = createEmptyWhiteboardData("几何.chalklee", "doc_1", "q_1"), picture = { kind: "image" as const, x: 10, y: 10, width: 300, height: 200, assetId: "asset_1" };
+    board.pages[0].items.push(
+      { ...picture, id: "new", guides: { points: [[0.25, 0.5], [0.5, 0.5, true], [Number.NaN, 0]], lines: [[0.25, 0.5, 0.75, 0.5], [0, 0, 0.1, 0.1, true], [0, 0, 40, 0]] } },
+      { ...picture, id: "old" }
+    );
+    await writeQuestionWhiteboard(root, file, board);
+    const [kept, old] = (await readQuestionWhiteboard(root, file, "doc_1", "q_1", { uniqueDocumentInWorkspace: true }))!.pages[0].items;
+    expect(kept).toEqual({ ...picture, id: "new", guides: { points: [[0.25, 0.5], [0.5, 0.5, true]], lines: [[0.25, 0.5, 0.75, 0.5], [0, 0, 0.1, 0.1, true]] } });
+    expect(old).toEqual({ ...picture, id: "old" });
+  });
+
   it("adopts board after an external rename/move when the documentId is unique and old path is gone", async () => {
     const root = await makeWorkspace();
     const oldPath = path.join(root, "旧名.chalklee");

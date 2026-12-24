@@ -1,6 +1,6 @@
 import type { JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { GripHorizontal, ImagePlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { WhiteboardBackground, WhiteboardQuestionLayout } from "../../../shared/whiteboard/types";
@@ -11,6 +11,7 @@ import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, create
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
 import { chalkLeeShownDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
+import { chalkPicture } from "./chalkPicture";
 import { WHITEBOARD_SURFACES } from "./palette";
 
 export interface WhiteboardAssetBinary {
@@ -36,8 +37,23 @@ export interface WhiteboardQuestionViewProps {
   paperElementRef?: (element: HTMLElement | null) => void;
   onChangeLayout(next: WhiteboardQuestionLayout): void;
   /** `redrawn` is the picture itself when it is not the one in the document's assets. */
-  onExtractImage(info: { assetId: string; sha256?: string; width: number; height: number; redrawn?: HTMLImageElement }): void;
+  onExtractImage(info: WhiteboardExtractedImage): void;
+  /** The question's pictures may have changed their place or look. */
+  onPicturesChange?(): void;
 }
+
+export interface WhiteboardExtractedImage {
+  /** The picture's node in the document. */
+  imageId?: string;
+  assetId: string;
+  sha256?: string;
+  width: number;
+  height: number;
+  redrawn?: HTMLImageElement;
+}
+
+/** The pictures of a question as shown on the board. */
+export const WHITEBOARD_QUESTION_PICTURES = "[data-chalklee-image] img, [data-chalklee-graphic] img";
 
 function findQuestionContentNode(document: ChalkLeeDocument, questionId: string): JSONContent | null {
   const prepared = prepareEditorContent(document);
@@ -53,6 +69,18 @@ function findQuestionContentNode(document: ChalkLeeDocument, questionId: string)
     return null;
   };
   return search(prepared.content);
+}
+
+/** The redrawn figures of a question, each with its node's id. */
+export function questionRedraws(document: ChalkLeeDocument, questionId: string): [id: string, redraw: ChalkLeeImageRedraw][] {
+  const found: [string, ChalkLeeImageRedraw][] = [];
+  const visit = (node: JSONContent) => {
+    if (node.attrs?.redraw && typeof node.attrs.id === "string") found.push([node.attrs.id, node.attrs.redraw as ChalkLeeImageRedraw]);
+    node.content?.forEach(visit);
+  };
+  const question = findQuestionContentNode(document, questionId);
+  if (question) visit(question);
+  return found;
 }
 
 export function inspectQuestionSolutions(document: ChalkLeeDocument, questionId: string): { hasAnswer: boolean; hasAnalysis: boolean } {
@@ -109,10 +137,11 @@ export function WhiteboardQuestionView({
   canvasInteractive,
   paperElementRef,
   onChangeLayout,
-  onExtractImage
+  onExtractImage,
+  onPicturesChange
 }: WhiteboardQuestionViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const [hoveredImage, setHoveredImage] = useState<{ assetId: string; top: number; left: number; width: number; height: number; redrawn?: HTMLImageElement } | null>(null);
+  const [hoveredImage, setHoveredImage] = useState<{ imageId?: string; assetId: string; top: number; left: number; width: number; height: number; redrawn?: HTMLImageElement } | null>(null);
 
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
@@ -135,7 +164,46 @@ export function WhiteboardQuestionView({
     editor.chain().setMeta("addToHistory", false).setContent(content, { emitUpdate: false }).run();
   }, [editor, content]);
 
-  const surface = WHITEBOARD_SURFACES[background];
+  const surface = WHITEBOARD_SURFACES[background], { isDark } = surface;
+  const picturesChange = useRef(onPicturesChange);
+  picturesChange.current = onPicturesChange;
+
+  // On the dark board, figures drawn in lines are shown as chalk. The picture itself stays what it is, as `放到画布` reads it.
+  const chalkUrls = useRef(new Map<HTMLCanvasElement, string>());
+  useEffect(() => () => { for (const url of chalkUrls.current.values()) URL.revokeObjectURL(url); chalkUrls.current.clear(); }, []);
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let current = true;
+    const show = async (image: HTMLImageElement) => {
+      const chalk = isDark ? chalkPicture(image) : null;
+      if (!chalk) {
+        image.style.removeProperty("content");
+        delete image.dataset.chalk;
+        return;
+      }
+      let url = chalkUrls.current.get(chalk);
+      if (!url) {
+        const blob = await new Promise<Blob | null>(resolve => chalk.toBlob(resolve, "image/png"));
+        if (!current || !blob || chalkPicture(image) !== chalk) return;
+        chalkUrls.current.set(chalk, url = URL.createObjectURL(blob));
+      }
+      image.style.setProperty("content", `image-set(url("${url}") ${chalk.width / image.naturalWidth}x)`);
+      image.dataset.chalk = "";
+    };
+    const changed = () => { if (current) picturesChange.current?.(); };
+    const showAll = (images: Iterable<HTMLImageElement>) => { void Promise.all(Array.from(images, show)).then(changed); };
+    const loaded = (event: Event) => { if (event.target instanceof HTMLImageElement && event.target.matches(WHITEBOARD_QUESTION_PICTURES)) showAll([event.target]); };
+    showAll(host.querySelectorAll<HTMLImageElement>(WHITEBOARD_QUESTION_PICTURES));
+    host.addEventListener("load", loaded, true);
+    const observer = new ResizeObserver(changed);
+    observer.observe(host);
+    return () => {
+      current = false;
+      host.removeEventListener("load", loaded, true);
+      observer.disconnect();
+    };
+  }, [isDark, editor, content]);
   const resolved = useMemo(() => chalkLeeEditorLayout(chalkDocument), [chalkDocument]);
   const numbering = useMemo(() => chalkLeeQuestionNumberPaperAttributes(resolved.questionNumbering), [resolved.questionNumbering]);
   // The question reads in its paper's fonts, the defaults of this computer's included, as on the paper and in the bank.
@@ -205,6 +273,7 @@ export function WhiteboardQuestionView({
     const targetRect = (imgEl ?? target).getBoundingClientRect();
     const scale = Math.max(0.1, zoom * layout.fontScale);
     setHoveredImage({
+      imageId: target.dataset.nodeId,
       assetId,
       left: (targetRect.right - hostRect.left) / scale - 84,
       top: (targetRect.top - hostRect.top) / scale + 6,
@@ -220,7 +289,7 @@ export function WhiteboardQuestionView({
         hostRef.current = node;
         paperElementRef?.(node);
       }}
-      className={`wb-question-box${unlocked ? " is-unlocked" : ""}${surface.isDark ? " is-dark-surface" : ""}`}
+      className={`wb-question-box${unlocked ? " is-unlocked" : ""}${isDark ? " is-dark-surface" : ""}`}
       style={{
         left: `${layout.x}px`,
         top: `${layout.y}px`,
@@ -270,6 +339,7 @@ export function WhiteboardQuestionView({
             const maxW = 360;
             const ratio = hoveredImage.width > maxW ? maxW / hoveredImage.width : 1;
             onExtractImage({
+              imageId: hoveredImage.imageId,
               assetId: hoveredImage.assetId,
               sha256: asset.sha256,
               width: Math.max(80, Math.round(hoveredImage.width * ratio)),

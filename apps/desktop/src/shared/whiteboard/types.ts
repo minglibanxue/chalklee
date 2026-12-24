@@ -48,6 +48,20 @@ export interface WhiteboardTextItem {
 }
 
 /**
+ * What drawn lines can be lined up with on a picture whose exact drawing is known. Places are shares of the
+ * picture's width and height, so they hold wherever it is moved and however it is enlarged.
+ */
+export interface WhiteboardFigureGuides {
+  /** Ends and corners, with `true` for the center of a circle. */
+  points: Array<[x: number, y: number, center?: true]>;
+  /** Straight lines, with `true` for a short piece of a curve. */
+  lines: Array<[x1: number, y1: number, x2: number, y2: number, curve?: true]>;
+}
+
+export const WHITEBOARD_GUIDE_POINTS = 300;
+export const WHITEBOARD_GUIDE_LINES = 800;
+
+/**
  * Reference to either an existing asset in the source ChalkLee document (`assetId`)
  * or a content-addressed image saved under `.chalklee/whiteboard/blobs/` (`blobId`).
  * Never embeds Base64 in JSON.
@@ -62,6 +76,7 @@ export interface WhiteboardImageItem {
   assetId: string;
   blobId?: string;
   sha256?: string;
+  guides?: WhiteboardFigureGuides;
 }
 
 export interface WhiteboardBlobResult {

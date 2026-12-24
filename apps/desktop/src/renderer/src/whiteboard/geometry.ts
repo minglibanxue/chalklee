@@ -250,6 +250,10 @@ export function itemBounds(item: WhiteboardItem): RectBounds {
   return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height };
 }
 
+export function unionRects(a: RectBounds, b: RectBounds): RectBounds {
+  return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) };
+}
+
 export function unionBounds(items: readonly WhiteboardItem[]): RectBounds | null {
   if (!items.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

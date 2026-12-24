@@ -111,12 +111,12 @@
   background-color: transparent !important;
 }
 
-.wb-question-box.is-dark-surface .wb-question-paper [data-chalklee-image] img {
+/* Line figures are shown in chalk on the board itself; photographs and shaded pictures keep light paper behind them.
+   The paper takes no room, so ink stays where it is when the board's surface changes. */
+.wb-question-box.is-dark-surface .wb-question-paper [data-chalklee-image] img:not([data-chalk]) {
   background: #fcfcfd;
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  border-radius: 6px;
-  padding: 6px 8px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  border-radius: 1px;
+  box-shadow: 0 0 0 5px #fcfcfd, 0 2px 10px 5px rgba(0, 0, 0, 0.22);
 }
 
 .wb-question-resize-handle {
@@ -188,6 +188,12 @@
   white-space: pre-wrap;
   word-break: break-word;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* Chalk text on a light picture. */
+.wb-text-item.is-on-picture {
+  -webkit-text-stroke: 3.5px var(--wb-board);
+  paint-order: stroke fill;
 }
 
 .wb-text-item .wb-math-display {
