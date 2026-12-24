@@ -12,7 +12,7 @@ import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBl
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
-import { chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
+import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
@@ -934,6 +934,13 @@ function measureChalkLeeFlowRects(
   }
 }
 
+/** Room left in a question's frame does not move the question to another page: it ends at the foot of its own. */
+function framedRoomHeight(question: HTMLElement) {
+  const room = question.dataset.questionFrame === undefined || !question.parentElement?.matches('[data-question-room="framed"]') ? null
+    : chalkLeeFramedRoom(question, question.offsetHeight ? question.getBoundingClientRect().height / question.offsetHeight : 1);
+  return room ? room.bottom - room.top : 0;
+}
+
 function measureChalkLeeAtom(
   editor: Editor,
   element: HTMLElement,
@@ -962,7 +969,7 @@ function measureChalkLeeAtom(
   // anchor to the next page and apply the same offset a second time.
   const anchor = element.hasAttribute("data-image-offset") && element.parentElement?.matches(".node-image") ? element.parentElement : null;
   const top = anchor ? Math.min(rect.top, anchor.getBoundingClientRect().top) : rect.top;
-  useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top, bottom: rect.bottom });
+  useAtom({ pos, image: element.matches("[data-chalklee-image]"), inline, top, bottom: rect.bottom - framedRoomHeight(element) });
 }
 
 function chalkLeeFlowItems(
@@ -1796,7 +1803,7 @@ export function syncQuestionPaginationLayout(content: HTMLElement, scale: number
       });
       return { question, split: true, keepTogether: false, keepBody: body > .5 && body <= contentHeight / 2, keptRegions: kept.map(region => region.dataset.chalkleeRegion).join(" ") };
     }
-    const authoredHeight = Math.max(0, rect.height - (gapHeights.get(question) ?? 0)) / safeScale;
+    const authoredHeight = Math.max(0, rect.height - framedRoomHeight(question) - (gapHeights.get(question) ?? 0)) / safeScale;
     // Long questions and solutions can continue on the next page. Keep a
     // short solution intact and let its label follow its opening lines otherwise.
     // A box longer than a quarter page continues too, rather than leave up to half a page blank: the questions in it

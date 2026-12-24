@@ -38,8 +38,8 @@ import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
 import { CHALKLEE_QUESTION_ROOM_SHOW_EVENT, chalkLeeAddRoomTransaction, chalkLeeQuestionOffersRoom } from "../questionRoom";
-import { chalkLeeFrameRoomPx } from "../questionRoomGeometry";
-import { chalkLeeRoomView } from "../questionRoomStyle";
+import { chalkLeeFramedRoomMaxPx, chalkLeeFrameRoomPx } from "../questionRoomGeometry";
+import { CHALKLEE_FRAMED_ROOM_CLASS, chalkLeeRoomView } from "../questionRoomStyle";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
@@ -299,13 +299,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     return () => { editor.off("transaction", measure); };
   }, [editor, framed, picking, inCard]);
   // The blank left under the question is its own: what is drawn around the question goes round it too.
-  const [frameRoom, setFrameRoom] = useState(0);
+  const [roomBelow, setRoomBelow] = useState(0);
   const surrounded = (framed || picked) && !inCard && (isGroup || node.attrs.roomPt != null || node.attrs.solvedRoomPt != null);
   useLayoutEffect(() => {
     const host = controlsRef.current?.closest<HTMLElement>(".react-renderer"), paper = host?.closest<HTMLElement>(".chalklee-paper");
-    if (!host || !paper || !surrounded) { setFrameRoom(0); return; }
+    if (!host || !paper || !surrounded) { setRoomBelow(0); return; }
     // Across columns the frame follows each piece of the question, and none goes round the blank.
-    const measure = () => setFrameRoom(host.getClientRects().length > 1 ? 0 : Math.round(chalkLeeFrameRoomPx(editor, node, host) * 4) / 4);
+    const measure = () => setRoomBelow(host.getClientRects().length > 1 ? 0 : Math.round(chalkLeeFrameRoomPx(editor, node, host) * 4) / 4);
     measure();
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     resize?.observe(host);
@@ -315,6 +315,17 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       paper.removeEventListener("chalklee:pagination-change", measure);
     };
   }, [editor, surrounded, node]);
+  // The room in a printed frame ends with its page, also under the paper's last question.
+  const [roomMax, setRoomMax] = useState<number | null>(null);
+  const roomInFrame = Boolean(frame) && !inCard && (node.attrs.roomPt != null || node.attrs.solvedRoomPt != null);
+  useLayoutEffect(() => {
+    const host = controlsRef.current?.closest<HTMLElement>(".react-renderer"), paper = host?.closest<HTMLElement>(".chalklee-paper");
+    if (!host || !paper || !roomInFrame) { setRoomMax(null); return; }
+    const measure = () => setRoomMax(chalkLeeFramedRoomMaxPx(node, host));
+    measure();
+    paper.addEventListener("chalklee:pagination-change", measure);
+    return () => paper.removeEventListener("chalklee:pagination-change", measure);
+  }, [roomInFrame, node]);
   // Pin the active question's top bar near the top of the scroll area while scrolling a tall question.
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -574,8 +585,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || isChalkLeeNumberedCategory(node.attrs.category) ? "true" : undefined}
       data-untitled={untitled ? "true" : undefined}
       data-number-hangs={numberHang ? "true" : undefined}
-      data-frame-room={frameRoom ? "true" : undefined}
-      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined, ...frameRoom ? { "--chalklee-frame-room": `${frameRoom}px` } : undefined }}
+      data-room-below={roomBelow ? "true" : undefined}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined, ...roomBelow ? { "--chalklee-room-below": `${roomBelow}px` } : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
         // A tap on the printed number comes here; a mouse's press on it was taken as the pointer went down.
@@ -594,6 +605,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       {/* Keep the editable text before its absolute-positioned controls in DOM order.
           Chromium can lose the first composition range after a leading noneditable header. */}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
+      {frame ? <div className={CHALKLEE_FRAMED_ROOM_CLASS} aria-hidden="true" contentEditable={false} style={roomMax === null ? undefined : { "--chalklee-room-most": `${roomMax}px` } as React.CSSProperties} /> : null}
       {frame ? <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} /> : null}
       {/* The title is the question's own (整体代入求值): clicking it takes the whole question. */}
       {frame ? <ChalkLeeFrameLabel editor={editor} frame={frame} onWidth={setLabelWidth} count={frameNumber?.title ? frameNumber.number : ""} brackets={Boolean(frameNumber?.title && frameNumber.brackets)} readOnly

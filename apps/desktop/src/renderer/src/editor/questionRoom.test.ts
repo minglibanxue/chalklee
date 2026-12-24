@@ -199,5 +199,10 @@ describe("room kept and paged", () => {
     expect(chalkLeeRoomGapFill(state.doc, { pos, fillPx: -100 }, 60, "room")).toEqual({ fillPx: -52, roomOverflow: { from: 0, to: pos, px: 48 } });
     expect(chalkLeeRoomGapFill(state.doc, { pos, fillPx: -300 }, 60, "room")).toMatchObject({ roomOverflow: { px: 120 } });
     expect(chalkLeeRoomGapFill(state.doc, { pos, fillPx: -100 }, 60, "off")).toEqual({ fillPx: -52 });
+    // A frame printed around the room closes on the page, not in its margin.
+    const framed = stateOf(question("q", { roomPt: 90, runtimeClassFrame: { name: "box.default" } }), question("next"));
+    expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: 30 }, 60, "room")).toEqual({ fillPx: 30 });
+    expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: -100 }, 60, "room")).toMatchObject({ fillPx: 0, roomOverflow: { from: 0, to: pos, px: 100 } });
+    expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: -140 }, 60, "room")).toMatchObject({ fillPx: -20, roomOverflow: { px: 120 } });
   });
 });

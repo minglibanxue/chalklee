@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeBlockAbove } from "./subquestionColumns";
 import { chalkLeeRoomAt, type ChalkLeeRoom, type ChalkLeeRoomTarget } from "./questionRoom";
-import { chalkLeeQuestionEndRows, chalkLeeRoomView, chalkLeeShownRoomPx } from "./questionRoomStyle";
+import { chalkLeeFramedRoom, chalkLeeQuestionEndRows, chalkLeeRoomView, chalkLeeShownRoomPx } from "./questionRoomStyle";
 import { chalkLeeElementScale } from "./viewport";
 
 /** Where a question's room is on the paper, and what is under the pointer there. All in screen pixels. */
@@ -102,7 +102,10 @@ export function chalkLeeRoomUnder(editor: Editor, element: Element, x: number, y
 
 /** Where the space below a question is pointed at: all of it, and a little to either side where it is hardly any. */
 function edgeOf(host: Element, scale: number, least = LEAST_PX) {
-  const { bottom } = host.getBoundingClientRect(), margin = parseFloat(getComputedStyle(host).marginBottom) || 0;
+  const { bottom } = host.getBoundingClientRect(), framed = chalkLeeFramedRoom(host, scale);
+  // In a frame it is the room there with the frame's lower edge, which moves with it.
+  if (framed) return { top: Math.min(framed.top, bottom - least * scale), bottom: bottom + LEAST_PX / 2 * scale };
+  const margin = parseFloat(getComputedStyle(host).marginBottom) || 0;
   const slack = Math.max(0, least - margin) / 2;
   return { top: bottom - slack * scale, bottom: bottom + (margin + slack) * scale };
 }
@@ -110,8 +113,18 @@ function edgeOf(host: Element, scale: number, least = LEAST_PX) {
 /** The space below a question to the next block or the foot of its page. */
 function blankUnder(host: HTMLElement, paper: HTMLElement, scale: number, page: RoomPage): RoomPiece {
   const rect = host.getBoundingClientRect(), edge = edgeOf(host, scale);
+  if (chalkLeeFramedRoom(host, scale)) return { left: rect.left, right: rect.right, ...edge };
   const foot = chalkLeePageFootAt(paper, rect.bottom - 1, scale, page);
   return { left: rect.left, right: rect.right, top: edge.top, bottom: Math.max(rect.bottom + LEAST_PX / 2 * scale, Math.min(foot, edge.bottom)) };
+}
+
+/** The space between a framed question and what follows it, where their margins run together. */
+function spaceAfterFrame(host: HTMLElement): number {
+  let next = host.nextElementSibling;
+  while (next?.matches(".chalklee-page-gap")) next = next.nextElementSibling;
+  const margin = (element: Element | null | undefined, side: "marginTop" | "marginBottom") => element ? parseFloat(getComputedStyle(element)[side]) || 0 : 0;
+  return Math.max(margin(host, "marginBottom"), margin(host.querySelector(":scope > .chalklee-question-object"), "marginBottom"),
+    margin(next, "marginTop"), next?.matches(".react-renderer") ? margin(next.firstElementChild, "marginTop") : 0);
 }
 
 export type RoomShape = {
@@ -150,7 +163,10 @@ export function chalkLeeRoomShape(editor: Editor, room: ChalkLeeRoom, paper: HTM
   }
   let blankMaxPt = Infinity;
   if (host instanceof HTMLElement) {
-    const blank = blankUnder(host, paper, scale, page), { bottom } = host.getBoundingClientRect(), foot = chalkLeePageFootAt(paper, bottom - 1, scale, page);
+    const framed = chalkLeeFramedRoom(host, scale), under = host.getBoundingClientRect().bottom;
+    // A frame keeps its lower edge and the space after it on the page below the room.
+    const bottom = framed ? framed.top + under - framed.bottom + spaceAfterFrame(host) * scale : under;
+    const blank = blankUnder(host, paper, scale, page), foot = chalkLeePageFootAt(paper, (framed ? framed.top : under) - 1, scale, page);
     if (pieces.length) blank.left = Math.max(blank.left, pieces[0].left);
     add(blank);
     top = Math.min(top, blank.top);
@@ -166,7 +182,7 @@ export function chalkLeeRoomShape(editor: Editor, room: ChalkLeeRoom, paper: HTM
  */
 export function chalkLeeFrameRoomPx(editor: Editor, question: ProseMirrorNode, host: HTMLElement): number {
   const view = chalkLeeRoomView(editor.view.dom), paper = host.closest<HTMLElement>(".chalklee-paper");
-  if (view === "off" || !paper) return 0;
+  if (view === "off" || !paper || chalkLeeFramedRoom(host, 1)) return 0;
   const { bottom } = host.getBoundingClientRect();
   let room = chalkLeeShownRoomPx(question, view);
   if (question.type.name === "questionGroup") {
@@ -176,9 +192,33 @@ export function chalkLeeFrameRoomPx(editor: Editor, question: ProseMirrorNode, h
     if (at && Math.abs(at.getBoundingClientRect().bottom - bottom) < 1) room = Math.max(room, lastRoom - ((parseFloat(getComputedStyle(host).marginBottom) || 0) - room));
   }
   if (!(room > 0)) return 0;
-  const style = getComputedStyle(paper), size = (name: string) => parseFloat(style.getPropertyValue(name)) || 0, scale = chalkLeeElementScale(paper);
-  const heightPx = size("--chalklee-page-height"), marginBottomPx = heightPx - size("--chalklee-page-top-margin") - size("--chalklee-page-content-height");
-  return heightPx ? Math.max(0, Math.min(room, (chalkLeePageFootAt(paper, bottom - 1, scale, { heightPx, marginBottomPx }) - bottom) / scale)) : room;
+  const scale = chalkLeeElementScale(paper), page = pageOf(paper);
+  return page ? Math.max(0, Math.min(room, (chalkLeePageFootAt(paper, bottom - 1, scale, page) - bottom) / scale)) : room;
+}
+
+/** The page as the paper's own style has it. */
+function pageOf(paper: HTMLElement): RoomPage & { marginTopPx: number } | null {
+  const style = getComputedStyle(paper), size = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+  const heightPx = size("--chalklee-page-height"), marginTopPx = size("--chalklee-page-top-margin"), marginBottomPx = heightPx - marginTopPx - size("--chalklee-page-content-height");
+  return heightPx ? { heightPx, marginTopPx, marginBottomPx } : null;
+}
+
+/**
+ * The most room a question's frame has on its page, where it would run past the foot, in the paper's own px. A page
+ * break after the question draws it back; at the end of the paper none does. In columns a question kept whole goes to
+ * the next one, which is as much as its frame has. Null where all of it fits.
+ */
+export function chalkLeeFramedRoomMaxPx(question: ProseMirrorNode, host: HTMLElement): number | null {
+  const paper = host.closest<HTMLElement>(".chalklee-paper"), page = paper && pageOf(paper);
+  const scale = paper ? chalkLeeElementScale(paper) : 1, framed = chalkLeeFramedRoom(host, scale);
+  if (!paper || !framed || !page) return null;
+  const { frame, top, bottom } = framed, around = frame.getBoundingClientRect(), columns = (paper.dataset.columnCount ?? "1") !== "1";
+  if (columns && frame.getClientRects().length > 1) return null;
+  const px = (element: Element, ...sides: ("paddingTop" | "marginTop" | "marginBottom")[]) => { const style = getComputedStyle(element); return sides.reduce((sum, side) => sum + (parseFloat(style[side]) || 0), 0); };
+  const most = Math.max(0, columns
+    ? page.heightPx - page.marginTopPx - page.marginBottomPx - px(host, "paddingTop") - px(frame, "marginTop", "marginBottom") - (around.height - bottom + top) / scale - 1
+    : (chalkLeePageFootAt(paper, top - 1, scale, page) - top - (around.bottom - bottom)) / scale);
+  return chalkLeeShownRoomPx(question, chalkLeeRoomView(host)) > most + .5 ? most : null;
 }
 
 /** The room pointed at as it is now, with its place; null once it is gone. */

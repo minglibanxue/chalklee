@@ -29,6 +29,18 @@ export function chalkLeeRoomView(content: Element): QuestionRoomView {
   return shown.contains("solutions-at-end") || shown.contains("hide-answers") && shown.contains("hide-analysis") ? "off" : "solved";
 }
 
+/** A question drawn in a printed frame has its room inside the frame, in an element of its own (QuestionNodeView). */
+export const CHALKLEE_FRAMED_ROOM_CLASS = "chalklee-framed-room";
+
+/** The room in a question's own frame, by the question or the element of its node, in screen pixels: down to the frame's padding. */
+export function chalkLeeFramedRoom(question: Element, scale: number): { frame: HTMLElement; top: number; bottom: number } | null {
+  const room = question.querySelector<HTMLElement>(`:scope > .${CHALKLEE_FRAMED_ROOM_CLASS}, :scope > .chalklee-question-object > .${CHALKLEE_FRAMED_ROOM_CLASS}`);
+  if (!room) return null;
+  const frame = room.parentElement!, style = getComputedStyle(frame), { top } = room.getBoundingClientRect();
+  const edge = (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+  return { frame, top, bottom: Math.max(top, frame.getBoundingClientRect().bottom - edge * scale) };
+}
+
 /** The blank height this paper leaves under a question. */
 export function chalkLeeShownRoomPx(question: ProseMirrorNode, view: QuestionRoomView): number {
   if (question.attrs.roomPt == null && question.attrs.solvedRoomPt == null) return 0;
@@ -41,19 +53,22 @@ export type ChalkLeeRoomOverflow = { from: number; to: number; px: number };
 
 /**
  * What a page break leaves blank at the foot of its page. Where the room under the question before it runs past the
- * foot, that much of it is drawn back, so the next page starts at its head however much room was left.
+ * foot, that much of it is drawn back, so the next page starts at its head however much room was left. A frame around
+ * the room closes on the page; blank without one may reach into the margin, where nothing shows of it.
  */
 export function chalkLeeRoomGapFill(doc: ProseMirrorNode, gap: { pos: number; fillPx: number }, marginBottomPx: number, view: QuestionRoomView): { fillPx: number; roomOverflow?: ChalkLeeRoomOverflow } {
   const least = 8 - marginBottomPx;
-  if (gap.fillPx >= least || view === "off") return { fillPx: Math.max(least, gap.fillPx) };
+  if (gap.fillPx >= Math.max(0, least) || view === "off") return { fillPx: Math.max(least, gap.fillPx) };
   let $pos = doc.resolve(Math.min(gap.pos, doc.content.size));
   while ($pos.depth > 0 && $pos.parentOffset === 0) $pos = doc.resolve($pos.before());
   // The room is the block's own, or that of the last question in it.
-  let question = $pos.nodeBefore, to = $pos.pos;
-  while (question && !chalkLeeShownRoomPx(question, view)) {
-    if (question.isTextblock) return { fillPx: least };
-    question = question.lastChild;
+  let question = $pos.nodeBefore, to = $pos.pos, framed = false;
+  while (question) {
+    framed ||= question.type.name === "box" || question.attrs.runtimeClassFrame != null;
+    if (chalkLeeShownRoomPx(question, view)) break;
+    question = question.isTextblock ? null : question.lastChild;
     to--;
   }
-  return question ? { fillPx: least, roomOverflow: { from: to - question.nodeSize, to, px: Math.min(chalkLeeShownRoomPx(question, view), least - gap.fillPx) } } : { fillPx: least };
+  const over = question ? Math.min(chalkLeeShownRoomPx(question, view), (framed ? 0 : least) - gap.fillPx) : 0;
+  return { fillPx: Math.max(least, gap.fillPx + over), ...(question && over > 0 ? { roomOverflow: { from: to - question.nodeSize, to, px: over } } : {}) };
 }

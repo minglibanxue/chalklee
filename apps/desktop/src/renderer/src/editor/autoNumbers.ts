@@ -125,7 +125,7 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         }
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
         const room = chalkLeeQuestionRoomStyle(child);
-        if (room) { attrs["data-question-room"] = ""; styles.push(room); }
+        if (room) { attrs["data-question-room"] = child.attrs.runtimeClassFrame ? "framed" : ""; styles.push(room); }
         if (styles.length) attrs.style = styles.join("; ");
         if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
       }
@@ -212,7 +212,7 @@ function mapFixedPaperSpacing(transaction: Transaction, previous: DecorationSet)
   const updated = mapped.remove(spacing), room = chalkLeeQuestionRoomStyle(preceding);
   const attrs = {
     ...(next?.type.name === "heading" && next.attrs.level <= 3 ? { "data-following-block": "heading" } : {}),
-    ...(room ? { "data-question-room": "", style: room } : {})
+    ...(room ? { "data-question-room": preceding.attrs.runtimeClassFrame ? "framed" : "", style: room } : {})
   };
   return Object.keys(attrs).length ? updated.add(doc, [Decoration.node(start, end, attrs, { autoNumber: undefined })]) : updated;
 }
