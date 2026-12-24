@@ -117,6 +117,9 @@ export function crossings(path: Path, others: readonly Path[], reach = 0.3): num
   return found.sort((a, b) => a - b).filter((one, i, all) => !i || one - all[i - 1] > 1e-3);
 }
 
+/** The same open path, from the end that is nearer to a place. */
+export const startingAt = (path: Path, spot: Place): Path => isClosed(path) || away(ends(path)[0], spot) <= away(ends(path)[1], spot) ? path : pathOf(stretches(path).reverse().map(({ from, to, c1, c2 }) => ({ from: to, to: from, c1: c2, c2: c1 })));
+
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 export function boxOf(places: readonly Place[]): Box {
   const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };

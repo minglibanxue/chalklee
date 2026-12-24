@@ -282,6 +282,25 @@ describe("changing the drawing by hand", () => {
     expect(tikzParts(tikz(redraws))).toHaveLength(all + 3);
   });
 
+  it("draws an arrow from where it begins and a box between two corners", async () => {
+    sized();
+    const redraws = await opened(), at = (type: string, x: number, y: number) => act(() => { $(".figure-editor-stage")!.dispatchEvent(Object.assign(new dom.window.Event(type, { bubbles: true, cancelable: true }), { clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "mouse", altKey: true, shiftKey: false })); });
+    const pull = (from: [number, number], to: [number, number]) => { at("pointerdown", ...from); at("pointermove", ...to); at("pointerup", ...to); };
+    act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("a");
+    pull([200, 40], [80, 40]);
+    press("r");
+    pull([200, 30], [500, 330]);
+    expect(dom.document.querySelectorAll(".figure-editor-overlay > .is-frame")).toHaveLength(1);
+    act(() => { $<HTMLButtonElement>(".figure-editor-done")!.click(); });
+    await settle();
+    const [arrow, ...box] = tikzParts(tikz(redraws)).slice(-5);
+    expect(arrow.arrows).toEqual({ start: false, end: true });
+    expect(arrow.path[0].to.x).toBeGreaterThan(arrow.path[1].to.x);
+    expect(new Set(box.map(({ shape }) => shape)).size).toBe(1);
+  });
+
   it("colors lines and words together, and is done with the colors once one is picked", async () => {
     sized();
     const redraws = await opened(), named = (name: string) => [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(one => one.getAttribute("aria-label") === name)!, colors = () => tikzParts(tikz(redraws)).map(({ color }) => color);

@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import { ArrowLeftRight, Minus, Plus, RotateCw, X } from "lucide-react";
 import { renderTikz, tikzWords, type TikzChange, type TikzOptions, type TikzPart } from "@chalklee/tikz";
 import type { FigureFinding, FigureLine } from "../../../../shared/redraw/figureFindings";
-import { away, boxOf, centerOf, circle, drawn, line, minus, sidesOf, type Box, type Path, type Place } from "./geometry";
+import { away, boxOf, centerOf, circle, drawn, left, line, minus, plus, polygon, sidesOf, startingAt, times, unit, type Box, type Path, type Place } from "./geometry";
 import { FigureDrawing, placed } from "./FigureDrawing";
 import { APP_MENU_OPEN_EVENT } from "../../ui/appSelectBehavior";
 import { barPlace, type BarSize } from "./barPlace";
@@ -12,11 +12,11 @@ import { curveThrough } from "./curves";
 import { holdsOf, mended, move, pull, pullCorner, type Drag, type Hold } from "./gestures";
 import { markAt, signOn, type Mark } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
-import { gripAt, gripBox, gripCursor, gripsOf, resize, type Grip, type Resized } from "./resizing";
+import { gripAt, gripBox, gripCursor, gripsOf, resize, wholeOf, type Grip, type Resized } from "./resizing";
 import { smoothed, trimmed } from "./reshaping";
 import { boxOfPart, partAt, partsBox, partsIn, sizeOf, type Sheet } from "./sheet";
 import { SNAP_NAMES, snapped, type Corner, type Snap } from "./snapping";
-import type { Tool, ToolLook } from "./tools";
+import { signOf, type Tool, type ToolLook } from "./tools";
 import { besides, followed, settled, traceOf } from "./tracing";
 import type { Original } from "./useOriginal";
 import type { Session } from "./useSession";
@@ -40,7 +40,7 @@ type Gesture =
   | { kind: "pan"; from: Place; view: View; /** Where the original was pressed, for as long as it may be a click. */ tap?: Place }
   | { kind: "pinch"; view: View; from: [Place, Place] }
   | { kind: "box"; from: Place; pressed: Place; kept: readonly string[]; line: FigureLine | null }
-  | { kind: "move"; from: Place; pressed: Place; parts: TikzPart[]; last?: Drag; to?: Place }
+  | { kind: "move"; from: Place; pressed: Place; parts: TikzPart[]; /** Selected by this press. */ fresh: boolean; last?: Drag; to?: Place }
   | { kind: "hold"; hold: Hold; part: TikzPart; pressed: Place; last?: Drag }
   | { kind: "corner"; corner: Corner; pressed: Place; last?: Drag }
   | { kind: "grip"; grip: Grip; box: Box; parts: TikzPart[]; from: Place; pressed: Place; last?: Resized }
@@ -55,6 +55,10 @@ export interface StageHandle {
 }
 
 const near = (path: Path, spot: Place) => Math.min(...sidesOf(path).map(({ a, b }) => { const v = minus(b, a), l = v.x * v.x + v.y * v.y, t = l ? Math.max(0, Math.min(1, ((spot.x - a.x) * v.x + (spot.y - a.y) * v.y) / l)) : 0; return away(spot, { x: a.x + v.x * t, y: a.y + v.y * t }); }));
+/** The upright rectangle between two corners. */
+const boxFrom = (a: Place, b: Place): Path => polygon([a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }]);
+/** An arrow head about as large as the one there will be. */
+const headOf = (from: Place, to: Place, text: number): Path => { const along = unit(from, to), back = minus(to, times(along, 0.55 * text)), out = times(left(along), 0.24 * text); return [{ type: "M", to: plus(back, out) }, { type: "L", to }, { type: "L", to: minus(back, out) }]; };
 const pathOfLine = ({ points, closed }: FigureLine): Path => [...points.map((to, i) => ({ type: i ? "L" as const : "M" as const, to })), ...(closed ? [{ type: "Z" as const, to: points[0] }] : [])];
 const middleOf = (path: Path): Place => { const sides = sidesOf(path), whole = sides.reduce((sum, { a, b }) => sum + away(a, b), 0); let left = whole / 2; for (const { a, b } of sides) { const length = away(a, b); if (left <= length && length) return { x: a.x + (b.x - a.x) * left / length, y: a.y + (b.y - a.y) * left / length }; left -= length; } return path[0]?.to ?? { x: 0, y: 0 }; };
 /** Places along everything drawn, a few px apart. */
@@ -149,6 +153,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   useEffect(() => { setHover(null); clear(); }, [sheet]);
 
   const reworded = (part: TikzPart) => { if (part.words !== null) { session.setSelected([part.key]); setWriting({ at: centerOf(boxOfPart(part)), initial: tikzWords(part.words), key: part.key }); } };
+  const twice = tool === "line" || tool === "arrow" || tool === "box" || tool === "circle";
   const add = (path: Path, said: string, own: Partial<Pick<ToolLook, "dash" | "arrow" | "color">> = look, select = true) => session.change([{ kind: "add", path, look: { dash: own.dash, color: own.color, width: width || undefined, ...(own.arrow && path.at(-1)?.type !== "Z" ? { arrows: { start: false, end: true } } : {}) } }], said, { select });
   /** Draws with a tool. Unless there is more to draw, what was drawn can be pulled at next. */
   const draws = (path: Path, said: string, own?: Partial<Pick<ToolLook, "dash" | "arrow" | "color">>): boolean => {
@@ -194,12 +199,13 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const cornerAt = (spot: Place) => sheet.corners.filter(({ at, held }) => held.length > 1 && away(at, spot) < reach && !held.some(({ key }) => session.selected.includes(key))).sort((a, b) => away(a.at, spot) - away(b.at, spot))[0] ?? null;
   const aimed = (spot: Place, free: boolean, from?: Place): Aim => {
     if (free) return spot;
-    const snap = snapped(guides, spot, reach, { from, directions: tool === "line" });
+    const snap = snapped(guides, spot, reach, { from: tool === "box" ? undefined : from, directions: tool === "line" || tool === "arrow" });
     // A circle goes through a point, not to whatever line is near.
     if (!snap || tool === "circle" && from && !["end", "crossing", "middle"].includes(snap.kind)) return spot;
     return { x: snap.x, y: snap.y, snap };
   };
-  const sign = (spot: Place, from?: Place): Mark | null => from ? signOn(look.sign, look.count, from, spot, spot, sheet.text) : markAt(look.sign, look.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
+  const putting = signOf(tool, look), wide = putting?.kind === "brace" || putting?.kind === "measure";
+  const sign = (spot: Place, from?: Place): Mark | null => !putting ? null : from ? signOn(putting.kind, putting.count, from, spot, spot, sheet.text) : markAt(putting.kind, putting.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
 
   /** What a place on the original beside the drawing stands for: that part of the drawing, or a line it lacks. */
   const onOriginal = (spot: Place): Extract<Hover, { kind: "part" | "line" }> | null => {
@@ -238,9 +244,9 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     const spot = onDrawing(view, pressed);
     pointed.current = spot;
     if (tool !== "select") {
-      const start = tool === "line" || tool === "circle" ? through[0] ?? aimed(spot, event.altKey) : tool === "sign" ? aimed(spot, event.altKey) : spot;
+      const start = twice ? through[0] ?? aimed(spot, event.altKey) : putting ? aimed(spot, event.altKey) : spot;
       gesture.current = { kind: "tool", pressed, from: start, first: through.length === 0, stroke: [spot] };
-      if ((tool === "line" || tool === "circle") && !through.length) { session.setSelected([]); setThrough([start]); setAim(start); }
+      if (twice && !through.length) { session.setSelected([]); setThrough([start]); setAim(start); }
       return;
     }
     const grip = event.shiftKey || !grips ? null : gripAt(grips, pressed, finger ? FINGER : REACH);
@@ -251,10 +257,10 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (corner) { gesture.current = { kind: "corner", corner, pressed }; return; }
     const part = partAt(parts, spot, reach);
     if (!part) { gesture.current = { kind: "box", from: spot, pressed, kept: event.shiftKey ? session.selected : [], line: event.shiftKey ? null : lineAt(spot) }; return; }
-    const already = session.selected.includes(part.key);
-    if (event.shiftKey) { session.setSelected(already ? session.selected.filter(key => key !== part.key) : [...session.selected, part.key]); if (already) return; }
-    else if (!already) { session.setSelected([part.key]); setHeld(true); }
-    gesture.current = { kind: "move", from: spot, pressed, parts: already || event.shiftKey ? parts.filter(({ key }) => key === part.key || session.selected.includes(key)) : [part] };
+    const already = session.selected.includes(part.key), whole = wholeOf(part, parts), keys = whole.map(({ key }) => key);
+    if (event.shiftKey) { session.setSelected(already ? session.selected.filter(key => key !== part.key) : [...new Set([...session.selected, ...keys])]); if (already) return; }
+    else if (!already) { session.setSelected(keys); setHeld(true); }
+    gesture.current = { kind: "move", from: spot, pressed, parts: already || event.shiftKey ? parts.filter(({ key }) => keys.includes(key) || session.selected.includes(key)) : [...whole], fresh: !already };
   };
 
   const track = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -268,7 +274,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
         if (grip) { setHover({ kind: "grip", grip }); return; }
         const hold = holdAt(spot), corner = hold ? null : cornerAt(spot), part = hold || corner ? null : partAt(parts, spot, reach), missing = hold || corner || part ? null : lineAt(spot);
         setHover(hold ? { kind: "hold" } : corner ? { kind: "corner", corner } : part ? { kind: "part", part } : missing ? { kind: "line", line: missing } : null);
-      } else setAim(tool === "line" || tool === "circle" ? aimed(spot, free, through[0]) : tool === "curve" && !through.length ? spot : tool === "curve" ? aimed(spot, free) : spot);
+      } else setAim(twice ? aimed(spot, free, through[0]) : tool === "curve" && !through.length ? spot : tool === "curve" ? aimed(spot, free) : spot);
       return;
     }
     if (going.kind === "pan") { if (going.tap && !moving.current && away(now, going.from) <= STILL) return; moving.current = true; moved.current = true; setView({ ...going.view, x: going.view.x + now.x - going.from.x, y: going.view.y + now.y - going.from.y }); return; }
@@ -283,12 +289,12 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     const strayed = away(now, going.pressed) > STILL;
     if (going.kind === "tool") {
       if (tool === "curve") { if (going.stroke.length > 1 || strayed) { going.stroke.push(spot); setStroke([...going.stroke]); } return; }
-      setAim(tool === "line" || tool === "circle" ? aimed(spot, free, going.from) : tool === "sign" && strayed ? aimed(spot, free) : spot);
+      setAim(twice ? aimed(spot, free, going.from) : putting && strayed ? aimed(spot, free) : spot);
       return;
     }
     if (going.kind === "box") { if (strayed || box) { const next = sidesBox(going.from, spot); setBox(next); session.setSelected([...new Set([...going.kept, ...partsIn(parts, next).map(({ key }) => key)])]); } return; }
     if (!strayed && !going.last) return;
-    if (going.kind === "grip") { going.last = resize(going.parts, going.box, going.grip, going.from, spot, free); show(going.last); return; }
+    if (going.kind === "grip") { going.last = resize(going.parts, going.box, going.grip, going.from, spot, free, place => snapped(guides, place, reach, { without: new Set(going.parts.map(({ key }) => key)) })); show(going.last); return; }
     if (going.kind === "move") { going.to = spot; going.last = move(sheet, going.parts, minus(spot, going.from), { reach, free }); }
     else going.last = going.kind === "hold" ? pull(sheet, going.part, going.hold, spot, { reach, free }) : pullCorner(sheet, going.corner, spot, { reach, free });
     show(going.last);
@@ -305,7 +311,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     pointed.current = going.kind === "pan" ? going.tap ?? pointed.current : spot;
     if (going.kind === "pan" && going.tap && !moving.current) {
       const there = onOriginal(going.tap);
-      if (there?.kind === "line") addLine(there.line); else session.setSelected(there ? [there.part.key] : []);
+      if (there?.kind === "line") addLine(there.line); else session.setSelected(there ? wholeOf(there.part, parts).map(({ key }) => key) : []);
     }
     if (going.kind === "pan" || going.kind === "pinch") return;
     const strayed = away(now, going.pressed) > STILL;
@@ -321,7 +327,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (!last) {
       // A press on a corner without moving means the line there.
       if (going.kind === "corner") { const part = partAt(parts, spot, reach); session.setSelected(part ? [part.key] : []); }
-      else if (going.kind === "move" && !event.shiftKey && session.selected.length > 1) { const part = partAt(parts, spot, reach); if (part) session.setSelected([part.key]); }
+      else if (going.kind === "move" && !going.fresh && !event.shiftKey && session.selected.length > 1) { const part = partAt(parts, spot, reach); if (part) session.setSelected([part.key]); }
       return;
     }
     if (going.kind === "grip") { session.change(going.last!.changes, `${going.last!.name} ${going.parts.length} 处`); return; }
@@ -338,7 +344,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
         setThrough([]);
         // Along a line of the original, that line is what is meant.
         const along = free || !under ? null : followed(going.stroke, lacking, Math.max(1.4 * reach, 0.03 * whole));
-        const path = along ? traceOf(along, guides, whole) : smoothed(going.stroke, 0.6 * reach);
+        const path = along ? startingAt(traceOf(along, guides, whole), going.stroke[0]) : smoothed(going.stroke, 0.6 * reach);
         if (path) draws(along || path.at(-1)?.type === "Z" || free ? path : settled(path, guides, 1.3 * reach), "添一条曲线", { ...look, dash: look.dash === "solid" && along?.dashed ? "dashed" : look.dash });
         return;
       }
@@ -348,7 +354,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       setThrough([...through, next]);
       return;
     }
-    if (tool === "line" || tool === "circle") {
+    if (twice) {
       // A press without moving puts down the first place only.
       if (going.first && !strayed) return;
       const from = going.from, to = aimed(spot, free, from);
@@ -356,8 +362,9 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       setAim(null);
       if (away(from, to) * view!.k < STILL) return;
       if (tool === "circle") { draws(circle(from, away(from, to)), "添一个圆"); return; }
+      if (tool === "box") { if (Math.min(Math.abs(to.x - from.x), Math.abs(to.y - from.y)) * view!.k >= STILL) draws(boxFrom(from, to), "添一个方框"); return; }
       const path = line(from, to), meant = free || !under || from.snap || to.snap ? null : besides(path, lacking, 1.5 * reach);
-      draws(meant ? traceOf(meant, guides, whole) : path, "添一条线");
+      draws(meant ? startingAt(traceOf(meant, guides, whole), from) : path, tool === "arrow" ? "添一个箭头" : "添一条线", { ...look, arrow: tool === "arrow" });
       return;
     }
     if (tool === "dot") { const at = aimed(spot, free); session.change([{ kind: "dot", at, color: look.color }], "添一个点", { select: false }); return; }
@@ -366,10 +373,10 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       if (label) reworded(label); else setWriting({ at: spot, initial: "" });
       return;
     }
-    if (tool === "sign") {
-      const wide = look.sign === "brace" || look.sign === "measure", to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot);
-      if (!mark) { session.setRefused(look.sign === "right" ? "这里没有直角，请点两条垂直的线中间" : look.sign === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
-      const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dash: "solid", color: look.color, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[look.sign]}`, { select: false });
+    if (putting) {
+      const to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot);
+      if (!mark) { session.setRefused(putting.kind === "right" ? "这里没有直角，请点两条垂直的线中间" : putting.kind === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
+      const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dash: "solid", color: look.color, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[putting.kind]}`, { select: false });
       if (made && mark.label) setWriting({ at: mark.label.at, initial: "", out: mark.label.out });
       return;
     }
@@ -401,13 +408,14 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const shown = live ?? sheet, busy = gesture.current !== null && drag !== null;
   /** What a click would do now. */
   const offer = useMemo((): { paths: Path[]; tone: "add" | "cut" | "area"; with: Path[] } | null => {
-    if (!aim || disabled) return null;
-    if (tool === "sign") { const mark = sign(aim, gesture.current?.kind === "tool" && away(gesture.current.from, aim) > reach && (look.sign === "brace" || look.sign === "measure") ? gesture.current.from : undefined); return mark && { paths: mark.paths.map(({ path }) => path), tone: "add", with: mark.with }; }
+    if (!aim || disabled || writing) return null;
+    if (putting) { const mark = sign(aim, gesture.current?.kind === "tool" && away(gesture.current.from, aim) > reach && wide ? gesture.current.from : undefined); return mark && { paths: mark.paths.map(({ path }) => path), tone: "add", with: mark.with }; }
     if (tool === "area") { const region = areaAt(aim); return region ? { paths: [region], tone: "area", with: [] } : null; }
     if (tool === "cut") { const cut = cutAt(aim); return cut && { paths: [cut.cut], tone: "cut", with: [] }; }
     if (!through.length) return null;
-    return { paths: [tool === "circle" ? circle(through[0], away(through[0], aim)) : tool === "line" ? line(through[0], aim) : curveThrough([...through, aim], false)], tone: "add", with: [] };
-  }, [aim, tool, look, through, nets, parts, disabled, reach]);
+    if (tool === "arrow") return { paths: [line(through[0], aim), headOf(through[0], aim, sheet.text)], tone: "add", with: [] };
+    return { paths: [tool === "circle" ? circle(through[0], away(through[0], aim)) : tool === "box" ? boxFrom(through[0], aim) : tool === "line" ? line(through[0], aim) : curveThrough([...through, aim], false)], tone: "add", with: [] };
+  }, [aim, tool, look, through, nets, parts, disabled, reach, writing]);
 
   // The same element from the first moment on, as its size is followed.
   if (!view || !size) return <>{null}<div key="stage" ref={stage} className="figure-editor-stage" data-pane="" /></>;
@@ -435,7 +443,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const cursor = tool === "select" ? hover?.kind === "part" ? "move" : hover?.kind === "grip" ? gripCursor(hover.grip) : hover ? "pointer" : "default" : "crosshair";
   const offered = hover?.kind === "line" ? <path className="is-offered" d={d(pathOfLine(hover.line))} /> : null, offeredAt = hover?.kind === "line" && !drag ? onScreen(view, middleOf(pathOfLine(hover.line))) : null;
   const offeredName = offeredAt ? <span className="figure-editor-snap" style={{ left: offeredAt.x, top: offeredAt.y }}>点一下补上</span> : null;
-  const hovered = hover?.kind === "part" && !drag ? lit(hover.part, "is-hovered") : null;
+  const hovered = hover?.kind === "part" && !drag ? (session.selected.includes(hover.part.key) ? [hover.part] : wholeOf(hover.part, parts)).map(part => lit(part, "is-hovered")) : null;
   const picture = original.box ? <img className="figure-editor-original" src={source} alt="" draggable={false} style={placed(original.box, view)} /> : null;
 
   return <>

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { changeTikz, tikzParts, tikzPoints, type TikzPart } from "@chalklee/tikz";
-import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, traced, type Path, type Place } from "./geometry";
+import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, startingAt, traced, type Path, type Place } from "./geometry";
 import { curveAlong, curveThrough, spread } from "./curves";
 import { mended, pullCorner } from "./gestures";
 import { barPlace } from "./barPlace";
 import { headsOf } from "./FigureSelectionBar";
-import { gripBox, gripsOf, resize, type Grip } from "./resizing";
+import { gripBox, gripsOf, isBox, resize, wholeOf, type Grip } from "./resizing";
 import { colorFor } from "./tools";
 import { markAt } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
@@ -302,5 +302,23 @@ describe("the bar beside what is selected", () => {
     expect(holds(arc)).toEqual([0, 0.5, 1]);
     expect(nearest(next, p(1, 2))!.away).toBeLessThan(0.01);
     expect(ends(next)).toEqual(ends(arc));
+  });
+
+  it("keeps a rectangle one, whatever its new width and height, and lines it up", () => {
+    const { tikz, parts: all, points } = sheet("\\draw (0,0) rectangle (4,2);\n\\draw (6,-1) -- (6,4);"), guides = guidesOf(all, points), four = wholeOf(all[0], all), box = gripBox(four)!;
+    const from = { x: box.x1, y: box.y0 }, pull = (by: Place, free = false) => resize(four, box, { x: 1, y: -1 }, from, { x: from.x + by.x, y: from.y + by.y }, free, spot => snapped(guides, spot, 6, { without: new Set(four.map(({ key }) => key)) }));
+    const size = ({ changes }: ReturnType<typeof resize>) => { const made = tikzParts(changeTikz(tikz, changes)!.source), { x0, y0, x1, y1 } = partsBox(made.slice(0, 4)); expect(isBox(made.slice(0, 4))).toBe(true); return [(x1 - x0) / CM, (y1 - y0) / CM].map(one => Math.round(one * 100) / 100); };
+    expect(size(pull({ x: CM, y: -CM }))).toEqual([5, 3]);
+    expect(size(pull({ x: 1.9 * CM, y: -CM }))).toEqual([6, 3]);
+    expect(size(pull({ x: 1.9 * CM, y: -CM }, true))).toEqual([5.9, 3]);
+    expect(pull({ x: CM, y: -CM }).said).toBe("宽 125%，高 150%");
+    expect([four.length, wholeOf(all[4], all).length, isBox(sheet("\\draw (0,0) -- (3,0) -- (4,2) -- (1,2) -- cycle;").parts)]).toEqual([4, 1, false]);
+  });
+
+  it("turns a line that was traced the way it was drawn", () => {
+    const arc = curveThrough([p(0, 0), p(2, 1), p(4, 0)], false);
+    expect(startingAt(arc, p(0, 0.2))).toBe(arc);
+    near(ends(startingAt(arc, p(4, 0.2)))[0], p(4, 0));
+    expect(nearest(startingAt(arc, p(4, 0.2)), p(2, 1))!.away).toBeLessThan(0.05);
   });
 });

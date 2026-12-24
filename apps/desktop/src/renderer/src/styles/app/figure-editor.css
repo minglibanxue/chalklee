@@ -36,9 +36,10 @@
 .figure-editor-body { flex: 1; display: flex; gap: 8px; min-height: 0; padding: 0 8px 8px; }
 .figure-editor-tools { display: flex; flex-direction: column; gap: 2px; flex: none; width: 52px; }
 .figure-editor-tools > button {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 46px; padding: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 0 1 46px; min-height: 35px; padding: 0;
   color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 9px; line-height: 16px;
 }
+.figure-editor-tools > [data-apart] { margin-top: 8px; }
 .figure-editor-tools > button[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 
 .figure-editor-stages {
@@ -107,6 +108,7 @@
 .figure-editor-color > i[data-several] { background: conic-gradient(#e5484d, #ffc53d, #30a46c, #0090ff, #8e4ec6, #e5484d); }
 .figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button:is([aria-pressed=true], [aria-expanded=true]) { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .figure-editor-hint { z-index: 1; top: 10px; left: 50%; padding-left: 12px; transform: translateX(-50%); }
+.figure-editor-hint > em { flex: none; margin: 0 2px 0 6px; color: var(--cm-ui-muted); font-style: normal; }
 .figure-editor-hint > span { display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; color: var(--cm-ui-muted); }
 .figure-editor-hint > span > i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-style: normal; line-height: 1; }
 .figure-editor-hint > span[data-now] { color: var(--cm-ui-text); }

@@ -52,7 +52,9 @@ export function FigureSelectionBar({ sheet, parts, originals, width, place, onCh
 
   const paths = parts.filter(({ kind }) => kind === "path"), isDot = ({ path }: TikzPart) => (roundOf(path)?.r ?? DOT) < DOT;
   const lines = paths.filter(part => part.width > 0 && !isDot(part)), areas = paths.filter(part => (part.fill !== "none" || isClosed(part.path)) && !isDot(part)), one = parts.length === 1 ? parts[0] : null;
-  const headed = lines.filter(({ arrows }) => arrows !== null), whole = sizeOf(sheet.frame);
+  // The sides of a triangle or a box have no ends to put arrow heads on.
+  const isAround = lines.length > 2 && lines.every(line => ends(line.path).every(spot => lines.some(other => other !== line && ends(other.path).some(end => away(end, spot) < 0.3))));
+  const headed = isAround ? [] : lines.filter(({ arrows }) => arrows !== null), whole = sizeOf(sheet.frame);
   const wide = lines.map(part => { const share = width ? part.width / width : 1; return share < 0.75 ? 0 : share > 1.4 ? 2 : 1; }), fill = same(areas.map(area => area.fill)) ?? "other";
   // A dot has the color of its fill, and of its line when it has one.
   const inked = parts.filter(part => part.kind === "label" ? part.words !== null : part.width > 0 || isDot(part)), isFull = (part: TikzPart) => part.kind === "path" && isDot(part) && part.fill === "solid" && (!part.width || part.fillColor === part.color);
