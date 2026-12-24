@@ -64,13 +64,14 @@ const FILLS: Record<TikzFill, string[]> = {
   "horizontal lines": ["pattern=horizontal lines"], "vertical lines": ["pattern=vertical lines"], crosshatch: ["pattern=crosshatch"], dots: ["pattern=dots"]
 };
 
-/** The options that `look` asks for, over the ones a line has already. */
-function dressed(options: readonly string[], look: TikzLook, { picture, source }: Sheet): string[] {
+/** The options that `look` asks for, over the ones a line has already. What the command itself shades would lie over another fill. */
+function dressed(options: readonly string[], look: TikzLook, { picture, source }: Sheet, command = "path"): string[] {
   const drop = (option: string) => look.dashed !== undefined && isDash(option) || look.arrows !== undefined && isArrow(option) || look.width !== undefined && isWidth(option) || look.fill !== undefined && isFill(option);
   return [
     ...options.filter(option => !drop(option)), ...(look.dashed === undefined ? [] : [look.dashed ? "dashed" : "solid"]),
     ...(look.arrows === undefined ? [] : [arrowOption(arrowHead(source), look.arrows)]),
-    ...(look.width === undefined ? [] : [`line width=${plain(look.width / picture.lineScale, 3)}pt`]), ...(look.fill ? FILLS[look.fill] : [])
+    ...(look.width === undefined ? [] : [`line width=${plain(look.width / picture.lineScale, 3)}pt`]), ...(look.fill ? FILLS[look.fill] : []),
+    ...(look.fill !== undefined && /^shade/.test(command) ? ["shade=none"] : [])
   ];
 }
 
@@ -82,7 +83,7 @@ function* written(sheet: Sheet, statement: Statement, group: Group, path: readon
   const wanted: TikzLook = { ...look, ...(look?.arrows || !arrows || whole ? {} : { arrows }) };
   const bare = wanted.arrows && !wanted.arrows.start && !wanted.arrows.end ? { ...wanted, arrows: undefined } : wanted;
   if (group.base.main && !["node", "coordinate", "pic"].includes(origin.name)) for (const own of [bare, wanted]) {
-    const kept = dressed(options.filter(option => !isTransform(option) && !(bare !== wanted && isArrow(option))), own, sheet).filter((option, _, all) => !(option === "solid" && !all.some(other => other !== option && isDash(other)) && !group.elements.some(element => element.type === "path" && element.stroke?.dash.length)));
+    const kept = dressed(options.filter(option => !isTransform(option) && !(bare !== wanted && isArrow(option))), own, sheet, origin.name).filter((option, _, all) => !(option === "solid" && !all.some(other => other !== option && isDash(other)) && !group.elements.some(element => element.type === "path" && element.stroke?.dash.length)));
     for (const named of names.length ? [true, false] : [false]) yield `${name}${bracketed(kept)} ${text(named)};`;
     if (own === wanted && bare === wanted) break;
   }
@@ -146,7 +147,8 @@ function rewritten(sheet: Sheet, piece: Extract<Piece, { kind: "path" }>, wanted
   // What the options say applies to all of the statement, so they can say it when there is nothing else.
   if (wanted?.look && !wanted.path && group.units.length === 1 && !others.length && group.base.main && origin.name !== "node") {
     const name = origin.from + 1 + origin.name.length, { options, end } = optionsAt(source, name);
-    for (const own of [dressed(options, wanted.look, sheet), dressed(options, wanted.look, sheet).filter(option => option !== "solid" && option !== "-")].reverse()) {
+    const dress = dressed(options, wanted.look, sheet, origin.name);
+    for (const own of [dress.filter(option => option !== "solid" && option !== "-"), dress]) {
       const next = `${source.slice(from, name)}${bracketed(own)}${source.slice(end, to)}`, found = check(source.slice(0, from) + next + source.slice(to), [from, from + next.length]);
       if (found) return found;
     }
@@ -202,7 +204,7 @@ function looksLike(drawn: readonly Extract<Piece, { kind: "path" }>[], before: E
     if (look.dashed === undefined && look.width === undefined && (stroke.dash.length !== old.dash.length || stroke.dash.some((part, i) => !close(part, old.dash[i])))) return false;
   } else if (!stroke !== !old) return false;
   const fill = (elements: readonly Element[]) => elements.flatMap(element => element.type === "path" && !element.tip && element.fill ? [element.fill] : []);
-  if (look.fill === undefined ? JSON.stringify(fill(now)) !== JSON.stringify(fill(before.elements)) : look.fill === "none" ? fill(now).length > 0 : !fill(now).length) return false;
+  if (look.fill === undefined ? JSON.stringify(fill(now)) !== JSON.stringify(fill(before.elements)) : look.fill === "none" ? fill(now).length > 0 : !fill(now).length || fill(now).some(({ shading }) => shading)) return false;
   const wanted = look.arrows ?? before.arrows;
   if (!wanted) return true;
   return drawn.some(({ arrows }) => (arrows?.start ?? false) === wanted.start) && drawn.some(({ arrows }) => (arrows?.end ?? false) === wanted.end);

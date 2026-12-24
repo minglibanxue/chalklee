@@ -63,6 +63,10 @@ describe("changing one part", () => {
     expect(change(shapes, { kind: "path", key: key(shapes, 1), path: [...line(p(0, 0), p(1, 0)), ...line(p(2, 0), p(3, 0))] })).toContain("\\draw (0,0) -- (1,0) (2,0) -- (3,0);");
     expect(change(shapes, { kind: "look", key: key(shapes, 2), look: { fill: "gray" } })).toContain("\\draw[fill=black!20] (1,1) circle (1);");
     expect(change(shapes, { kind: "look", key: key(shapes, 1), look: { width: 1.2 } })).toContain("\\draw[line width=1.2pt] (0,0)--(3,0);");
+    // Another fill takes the place of a shading, also when the command itself shades.
+    const shaded = picture("\\shade[top color=gray!20,bottom color=gray!70] (0,2)--(4,0)--(2,0)--cycle;\n\\shadedraw[ball color=gray] (1,4) circle (1);");
+    for (const at of [0, 1]) for (const fill of ["gray", "dots"] as const) { const made = changeTikz(shaded, [{ kind: "look", key: key(shaded, at), look: { fill } }])!; expect(tikzParts(made.source).find(part => part.key === made.keys[0])?.fill).toBe(fill); expect(made.source.match(/shade=none/g)).toHaveLength(1); }
+    expect(change(shaded, { kind: "look", key: key(shaded, 1), look: { fill: "none" } })).toContain("\\shadedraw[shade=none] (1,4) circle (1);");
   });
 
   it("reaches single lines of a loop, and leaves what others start from in its place", () => {
