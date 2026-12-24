@@ -397,11 +397,11 @@ export function ChalkLeePageDecorationLayer({ layout, page, title, headings, pag
       ...item.place === "page" ? { "--chalklee-decoration-margins": decorationMargins(item, chalkLeePageDecorationArea(page, "content", bodyPage(item.page, front))) } : {} } as CSSProperties} />)}</>;
 }
 
-/** The part of a whole-page drawing outside the page's body, the margins round it, as a clip on the drawing. */
+/** The part of a whole-page drawing in the margins above and below the page's body, as a clip on the drawing. */
 function decorationMargins(item: { x: number; y: number; width: number; height: number; shift: number }, body: { x: number; y: number; width: number; height: number }) {
   const px = (pt: number) => `${Math.round(pt * 4 / 3 * 100) / 100}px`;
-  const left = px(body.x + item.shift - item.x), top = px(body.y - item.y), right = px(body.x + item.shift + body.width - item.x), bottom = px(body.y + body.height - item.y);
-  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${left} ${bottom}, ${right} ${bottom}, ${right} ${top}, ${left} ${top})`;
+  const top = px(body.y - item.y), bottom = px(body.y + body.height - item.y);
+  return `polygon(0 0, 100% 0, 100% ${top}, 0 ${top}, 0 ${bottom}, 100% ${bottom}, 100% 100%, 0 100%)`;
 }
 
 /**

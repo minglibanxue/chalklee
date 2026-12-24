@@ -53,11 +53,12 @@ function difficultyMarker(difficulty: unknown) {
   // How far the bar fills, and the difficulty's own colours for a paper coloured by it.
   const step = chalkLeeDifficultyStep(difficulty);
   span.style.setProperty("--chalklee-difficulty-step", String(step));
+  // What is left of the five, for the looks that draw it paler beside the part reached.
+  if (step) Object.assign(span.dataset, { restStars: "★".repeat(5 - step), filledDots: "●".repeat(step), restDots: "●".repeat(5 - step) });
   const colors = CHALKLEE_DIFFICULTY_COLORS[difficulty as keyof typeof CHALKLEE_DIFFICULTY_COLORS];
   if (colors) {
     span.style.setProperty("--chalklee-difficulty-level-mark", colors.mark);
     span.style.setProperty("--chalklee-difficulty-level-ink", colors.ink);
-    span.style.setProperty("--chalklee-difficulty-level-on", colors.on);
   }
   return span;
 }

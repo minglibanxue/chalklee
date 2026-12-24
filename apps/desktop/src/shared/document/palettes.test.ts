@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { CHALKLEE_BOX_PRESETS } from "./boxPresets";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeePalettesForTemplate, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -15,7 +15,7 @@ describe("palettes", () => {
     const orange = palette("橙"), css = chalkLeeLookInPalette(layout("胶囊"), orange).design!.css;
     expect(chalkLeeDocumentPalette(css)?.id).toBe("orange");
     const drawn = chalkLeeShippedInPalette(card, chalkLeeDocumentPalette(css));
-    expect(drawn).toMatchObject({ border: { color: orange.primary.strong }, frame: { accentColor: orange.primary.strong }, backgroundColor: orange.primary.soft });
+    expect(drawn).toMatchObject({ border: { color: orange.primary.line }, frame: { accentColor: orange.primary.strong }, backgroundColor: orange.primary.faint });
     expect(drawn.name).toBe("知识卡");
     expect(chalkLeeDocumentPalette(undefined)).toBeNull();
     expect(chalkLeeShippedInPalette(card, null)).toBe(card);
@@ -23,24 +23,23 @@ describe("palettes", () => {
 
   it("gives every template the palette's colours, its title, boxes, numbers and running lines alike", () => {
     const look = chalkLeeLookInPalette(layout("胶囊"), palette("紫"));
-    expect(look.design!.css).toContain("--design-primary: #6550b9; --design-secondary: #107d98; --design-soft: #f4f0fe");
-    expect(look.questionNumbering?.color).toBe("#6550b9");
-    expect(look.headerFooter?.header?.style).toMatchObject({ color: "#6550b9", rule: { color: "#6550b9" } });
-    expect(look.boxStyles!["box.goal"]).toMatchObject({ border: { color: "#c2b5f5" }, backgroundColor: "#f4f0fe", frame: { label: "学习目标", accentColor: "#6550b9" } });
-    expect(look.boxStyles!["box.method"].frame?.accentColor).toBe("#107d98");
-    expect(JSON.stringify(look)).not.toMatch(/#0d74ce|#0090ff/);
+    expect(look.design!.css).toContain("--design-primary: #5c4996; --design-secondary: #24768a; --design-soft: #f2f0fa");
+    expect(look.questionNumbering?.color).toBe("#5c4996");
+    expect(look.headerFooter?.header?.style).toMatchObject({ color: "#5c4996", rule: { color: "#c0b5df" } });
+    expect(look.boxStyles!["box.goal"]).toMatchObject({ border: { color: "#c0b5df" }, backgroundColor: "#f8f7fd", frame: { label: "学习目标", accentColor: "#5c4996" } });
+    expect(look.boxStyles!["box.method"].frame?.accentColor).toBe("#24768a");
+    expect(JSON.stringify(look)).not.toMatch(/#1b6ec2|#157c7c/);
   });
 
   it("leaves what warns red, and the greys as they are", () => {
     const sky = layout("胶囊"), look = chalkLeeLookInPalette(sky, palette("青"));
     expect(look.boxStyles!["box.note"]).toEqual(sky.boxStyles!["box.note"]);
-    expect(look.design!.css).toContain("#ce2c31");
     expect(look.design!.css).toContain(`[data-role="subtitle"] { text-align: center; color: #4b5563;`);
     expect(chalkLeeLookInPalette(layout("端正"), palette("绿")).design!.css).toContain(`[data-role="subtitle"] { text-align: center; color: #4b5563;`);
     // Also in a look that is red itself and was changed since, so it is recoloured rule by rule.
     const red = chalkLeeLookInPalette(sky, palette("朱红"));
     const changed = { ...red, design: { css: chalkLeeDesignWithSolutionPreset(`${red.design!.css}\nh3 { letter-spacing: 1pt; }`, CHALKLEE_SOLUTION_PRESETS.find(item => item.id === "red")!) } };
-    expect(chalkLeeLookRecoloured(changed, palette("绿"), sky).design!.css).toContain("#ce2c31");
+    expect(chalkLeeLookRecoloured(changed, palette("绿"), sky).design!.css).toContain("#c43038");
   });
 
   it("sets 注意 apart from the rest in every template and palette", () => {
@@ -63,10 +62,10 @@ describe("palettes", () => {
   it("leaves no third colour of the template's own behind, and draws two shades of one colour in two shades of the new", () => {
     for (const name of ["色带", "胶囊"]) {
       const look = chalkLeeLookInPalette(layout(name), palette("玫红"));
-      expect(Object.values(look.styles!.categories!).map(kind => kind.color).filter(Boolean).pop()).toBe("#6550b9");
-      expect(look.boxStyles!["box.method"].frame!.accentColor).toBe("#6550b9");
+      expect(Object.values(look.styles!.categories!).map(kind => kind.color).filter(Boolean).pop()).toBe("#69468c");
+      expect(look.boxStyles!["box.method"].frame!.accentColor).toBe("#69468c");
     }
-    const band = chalkLeeLookInPalette(layout("色带"), palette("藏青")), goal = chalkLeeColorOf(band.boxStyles!["box.goal"].frame!.accentColor!), own = chalkLeeColorOf("#1f2d5c");
+    const band = chalkLeeLookInPalette(layout("色带"), palette("藏青")), goal = chalkLeeColorOf(band.boxStyles!["box.goal"].frame!.accentColor!), own = chalkLeeColorOf("#1d3557");
     expect(Math.abs(goal.hue - own.hue)).toBeLessThan(12);
     expect(goal.light).toBeGreaterThan(own.light + .1);
     expect(goal.light).toBeLessThan(.67);
@@ -102,13 +101,13 @@ describe("palettes", () => {
   it("keeps what the teacher changed since, in the new colours", () => {
     const sky = layout("胶囊");
     const changed: ChalkLeeLayout = { ...sky, boxStyles: { ...sky.boxStyles, "box.goal": { ...sky.boxStyles!["box.goal"], paddingPt: { top: 1, right: 1, bottom: 1, left: 1 } } },
-      styles: { version: 1, paragraphs: { "q.stem": { id: "q.stem", name: "题干", look: { color: "#0d74ce" } }, "q.option": { id: "q.option", name: "选项", look: { color: "#3a5bc7" } } } } };
+      styles: { version: 1, paragraphs: { "q.stem": { id: "q.stem", name: "题干", look: { color: "#1b6ec2" } }, "q.option": { id: "q.option", name: "选项", look: { color: "#3250a0" } } } } };
     const green = chalkLeeLookRecoloured(changed, palette("绿"), sky);
-    expect(green.boxStyles!["box.goal"]).toMatchObject({ paddingPt: { top: 1 }, backgroundColor: "#e9f6e9", frame: { accentColor: "#2a7e3b" } });
-    expect(green.styles!.paragraphs["q.stem"].look.color).toBe("#2a7e3b");
+    expect(green.boxStyles!["box.goal"]).toMatchObject({ paddingPt: { top: 1 }, backgroundColor: "#f5fbf8", frame: { accentColor: "#23704b" } });
+    expect(green.styles!.paragraphs["q.stem"].look.color).toBe("#23704b");
     // A colour of their own that the look never had stays theirs.
-    expect(green.styles!.paragraphs["q.option"].look.color).toBe("#3a5bc7");
-    expect(chalkLeeLookRecoloured(green, null, sky).boxStyles!["box.goal"]).toMatchObject({ paddingPt: { top: 1 }, frame: { accentColor: "#0d74ce" } });
+    expect(green.styles!.paragraphs["q.option"].look.color).toBe("#3250a0");
+    expect(chalkLeeLookRecoloured(green, null, sky).boxStyles!["box.goal"]).toMatchObject({ paddingPt: { top: 1 }, frame: { accentColor: "#1b6ec2" } });
   });
 
   it("draws a template saved in a palette in it, and in no other until chosen", () => {
@@ -162,6 +161,35 @@ describe("palettes", () => {
 
   it("recolours a look ChalkLee AI wrote without naming its colours", () => {
     const look = chalkLeeLookInPalette({ design: { css: "h1 { color: #1565c0; } h2 { color: #1565c0; border-color: rgba(21, 101, 192, .4); background: #e3f2fd; } p { color: #333333; }" } }, palette("绿"));
-    expect(look.design!.css).toContain("h1 { color: #2a7e3b; } h2 { color: #2a7e3b; border-color: rgba(42, 126, 59, .4); background: #e9f6e9; } p { color: #333333; }");
+    expect(look.design!.css).toContain("h1 { color: #23704b; } h2 { color: #23704b; border-color: rgba(35, 112, 75, .4); background: #ebf6f0; } p { color: #333333; }");
+  });
+
+  it("recolours inline SVG data-URL hex colours and page decorations on illustrated templates", () => {
+    const green = palette("绿");
+    const starlight = layout("星辉");
+    const painted = chalkLeeLookInPalette(starlight, green);
+    expect(painted.design!.css).toContain(green.primary.strong.replace("#", "%23"));
+    expect(painted.design!.css).not.toContain("%231b467a");
+    expect(painted.pageDecorations![0].svg).toContain(green.primary.strong);
+    expect(painted.pageDecorations![0].svg).not.toContain("#1b467a");
+  });
+
+  it("offers tailored curated palettes for illustrated and minimal templates and round-trips every one cleanly", () => {
+    for (const name of ["星辉", "青绿", "浮金", "森屿", "晴空", "紫藤"]) {
+      const item = layout(name);
+      const list = chalkLeePalettesForTemplate(name);
+      expect(list.length).toBe(5);
+      expect(list.at(-1)?.id).toBe("ink");
+      let look: Parameters<typeof chalkLeeLookRecoloured>[0] = item;
+      for (const next of list) {
+        expect(chalkLeePaletteById(next.id)).toEqual(next);
+        expect(chalkLeeColorOf(next.primary.strong).light, `${name} ${next.name}`).toBeLessThan(.66);
+        look = chalkLeeLookRecoloured(look, next, item);
+        expect(chalkLeePaletteOf(look.design!.css)?.id).toBe(next.id);
+      }
+      expect({ ...item, ...chalkLeeLookRecoloured(look, null, item) }).toEqual(item);
+    }
+    expect(chalkLeePalettesForTemplate("端正").map(item => item.id)).toEqual(["navy", "green", "red", "brown", "indigo"]);
+    expect(chalkLeePalettesForTemplate("胶囊")).toBe(CHALKLEE_PALETTES);
   });
 });

@@ -127,9 +127,9 @@ describe("a layout's sample paper", () => {
     };
     // Custom keyword matches 实验现象记录 -> labStyle
     expect(styleOf("b1").backgroundColor).toBe("#ecfeff");
-    // box.note cleared its keywords -> 易错提醒 falls back to default box (blue tint), while exact 注意 still matches orange
-    expect(styleOf("b2").backgroundColor).toBe("#eef4fb");
-    expect(styleOf("b3").backgroundColor).toBe("#fff5e9");
+    // box.note cleared its keywords -> 易错提醒 falls back to default box (blue), while exact 注意 still matches orange
+    expect(styleOf("b2").frame?.accentColor).toBe("#1b6ec2");
+    expect(styleOf("b3").frame?.accentColor).toBe("#cf5e22");
   });
 
   it("recognizes valid layout sample paths", () => {

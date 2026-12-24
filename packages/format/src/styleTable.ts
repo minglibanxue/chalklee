@@ -620,6 +620,8 @@ export function chalkLeeCategoryBadgeSplit(look: ChalkLeeCategoryNumberLook, pre
   return `calc(.3em + ${trimNumber(textWidthEm(prefix) + (two ? .25 : 0))}em)`;
 }
 
+/** Set in 黑体 a little smaller than the words, as the 答案 and 解析 labels are: 宋体 cut out of a colour loses its fine strokes. */
+const BADGE_FACE = ['font-family: "PingFang SC", "Microsoft YaHei", sans-serif', "font-size: .9em", "font-weight: 600", "line-height: 1.5"];
 const BADGE_PRIMARY = "var(--design-primary, var(--chalklee-number-color, #113264))";
 const BADGE_SECONDARY = "var(--design-secondary, var(--design-primary, #c2410c))";
 
@@ -632,16 +634,18 @@ export function chalkLeeCategoryBadgeDeclarations(look: ChalkLeeCategoryNumberLo
   if (!badge) return [];
   // 斜标 is in two colours of its own; the others take the number's colour for their words unless these have one.
   const words = look.labelColor ?? (badge === "slash" ? null : look.color) ?? BADGE_PRIMARY;
-  const number = look.color ?? (badge === "slash" ? BADGE_SECONDARY : BADGE_PRIMARY);
+  // With no words before it the number is the whole piece, in the main colour as the other pieces are.
+  const number = look.color ?? (badge === "slash" && look.label ? BADGE_SECONDARY : BADGE_PRIMARY);
   const split = "var(--chalklee-badge-split, 0px)";
-  const piece = ["width: auto", "min-width: 0", "padding: 0 .3em", "margin-right: .4em", "line-height: 1.35", "border-radius: 2pt", "background-origin: padding-box"];
+  const piece = ["width: auto", "min-width: 0", "padding: 0 .3em", "margin-right: .4em", "border-radius: 2.5pt", "background-origin: padding-box", ...BADGE_FACE];
   const white = ["color: #ffffff", "-webkit-text-fill-color: #ffffff", "border: 0"];
   switch (badge) {
     case "filled": return [...piece, ...white, `background: ${number}`];
     case "pill": return [...piece, ...white, "padding: 0 .55em", "border-radius: 999px", `background: ${number}`];
     // The words in white on their colour, the number in its colour on white (see chalkLeeCategoryNumberMarkerDeclarations).
     case "duo": return [...piece, ...TWO_COLOUR_NUMBER, "padding: 0 .4em 0 .2em", "border-radius: .3em", `color: ${number}`, `border: 1pt solid ${words}`,
-      `background: linear-gradient(90deg, ${words} 0 ${split}, #ffffff ${split})`];
+      // The words' ground is laid as a piece as wide as they are: one gradient across both parts comes out blurred on a PDF.
+      `background: linear-gradient(${words}, ${words}) left / ${split} 100% no-repeat #ffffff`];
     // The colours meet on a slant, which a gradient a little off upright draws about where the words end.
     case "slash": return [...piece, ...white, "border-radius: 0", "padding: 0 .5em 0 .3em", "clip-path: polygon(0 0, 100% 0, calc(100% - .3em) 100%, 0 100%)",
       `background: linear-gradient(100deg, ${words} 0 calc(${split} + .1em), ${number} calc(${split} + .1em))`];

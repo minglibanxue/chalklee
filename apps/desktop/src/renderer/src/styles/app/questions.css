@@ -748,7 +748,7 @@
 :is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-citation::before,
 :is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-citation::after { content: none; }
 [data-citation-look="tag"] .chalklee-question-citation { background: color-mix(in srgb, currentColor 12%, #fff); }
-[data-citation-look="outline"] .chalklee-question-citation { line-height: calc(1.5em - 1.2pt); border: 0.6pt solid currentColor; }
+[data-citation-look="outline"] .chalklee-question-citation { line-height: calc(1.5em - 1.2pt); border: 0.6pt solid color-mix(in srgb, currentColor 45%, #fff); }
 :is([data-citation-look="tag"], [data-citation-look="outline"]) .chalklee-question-difficulty + .chalklee-question-citation { margin-left: 0.3em; }
 .chalklee-paper.hide-citations .chalklee-question-citation { display: none; }
 /* 难度：版面打开“题目难度”时印在题号后、出处前，易一颗星到难五颗星；星号比字小一些，与题干隔开一点。题库卡片头部已有难度，卡片里不印。
@@ -766,18 +766,25 @@
   user-select: none;
 }
 .chalklee-question-difficulty::before { content: attr(data-stars); }
-[data-difficulty-look="rated"] .chalklee-question-difficulty::before { content: attr(data-rated); }
-[data-difficulty-look="dots"] .chalklee-question-difficulty::before { content: attr(data-dots); letter-spacing: 0.06em; }
-/* 色条：五个圆角小格，填到它的难度，空格是同一颜色的浅色。 */
-[data-difficulty-look="meter"] .chalklee-question-difficulty::before {
+/* 五星和圆点：没到的几格是同一形状的浅色，比空心的轻，一眼看得出到了几格。 */
+:is([data-difficulty-look="rated"], [data-difficulty-look="dots"]) .chalklee-question-difficulty::after { color: color-mix(in srgb, currentColor 22%, #fff); }
+[data-difficulty-look="rated"] .chalklee-question-difficulty::after { content: attr(data-rest-stars); }
+[data-difficulty-look="dots"] .chalklee-question-difficulty { font-size: 0.62em; letter-spacing: -0.08em; vertical-align: 0.14em; }
+[data-difficulty-look="dots"] .chalklee-question-difficulty::before { content: attr(data-filled-dots); }
+[data-difficulty-look="dots"] .chalklee-question-difficulty::after { content: attr(data-rest-dots); }
+/* 色条：五个小格，填到它的难度，空格是同一颜色的浅色。填满的和空的各画一段，格子之间露出纸面。 */
+[data-difficulty-look="meter"] .chalklee-question-difficulty::before,
+[data-difficulty-look="meter"] .chalklee-question-difficulty::after {
   content: "";
   display: inline-block;
-  width: 3.2em;
-  height: 0.5em;
-  vertical-align: 0.12em;
-  background: linear-gradient(to right, currentColor 0 calc(var(--chalklee-difficulty-step, 0) * 20%), color-mix(in srgb, currentColor 20%, #fff) 0);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10' preserveAspectRatio='none'%3E%3Crect width='16.4' height='10' rx='3'/%3E%3C/svg%3E") 0 0 / 20% 100% repeat-x;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 10' preserveAspectRatio='none'%3E%3Crect width='16.4' height='10' rx='3'/%3E%3C/svg%3E") 0 0 / 20% 100% repeat-x;
+  width: calc(var(--chalklee-difficulty-step, 0) * 0.72em);
+  height: 0.42em;
+  vertical-align: 0.16em;
+  background: repeating-linear-gradient(to right, transparent 0 0.14em, currentColor 0.14em 0.72em);
+}
+[data-difficulty-look="meter"] .chalklee-question-difficulty::after {
+  width: calc((5 - var(--chalklee-difficulty-step, 0)) * 0.72em);
+  color: color-mix(in srgb, currentColor 22%, #fff);
 }
 [data-difficulty-look="words"] .chalklee-question-difficulty { font-size: 0.86em; letter-spacing: 0; }
 [data-difficulty-look="words"] .chalklee-question-difficulty::before { content: attr(data-words); }
@@ -795,10 +802,10 @@
   vertical-align: 0.12em;
 }
 [data-difficulty-look="tag"] .chalklee-question-difficulty::before { content: attr(data-tag); }
-/* 按难度着色：星、圆点、色条和标签底用鲜明的颜色，文字用深一档的，标签上的字用与底相配的白或深色。 */
+/* 按难度着色：星、圆点和色条用鲜明的颜色，文字用深一档的，标签是浅底深字，满页的标签不抢题目。 */
 [data-difficulty-color-by="level"] .chalklee-question-difficulty { --chalklee-difficulty-color: var(--chalklee-difficulty-level-mark); }
 [data-difficulty-color-by="level"][data-difficulty-look="words"] .chalklee-question-difficulty { color: var(--chalklee-difficulty-level-ink); }
-[data-difficulty-color-by="level"][data-difficulty-look="tag"] .chalklee-question-difficulty { color: var(--chalklee-difficulty-level-on); }
+[data-difficulty-color-by="level"][data-difficulty-look="tag"] .chalklee-question-difficulty { background: color-mix(in srgb, var(--chalklee-difficulty-level-mark) 18%, #fff); color: var(--chalklee-difficulty-level-ink); }
 [data-difficulty-look="tag"] .chalklee-question-difficulty:has(+ .chalklee-question-citation) { margin-right: 0.2em; }
 /* 出处括号自带前空，后面接出处时不再另隔。 */
 .chalklee-question-difficulty:has(+ .chalklee-question-citation) { margin-right: 0; }

@@ -129,6 +129,8 @@
 /* Printed, they are drawn plainly: a copy under the text with the paper's sheets, and over the page breaks' blank only
    the margins round the body (see paginatedPrint.ts). */
 #chalklee-paginated-print-root .chalklee-page-decoration { mix-blend-mode: normal; }
+/* The copy with the sheets keeps to their level: raised as on the screen, it would be painted over the text. */
+#chalklee-paginated-print-root .chalklee-page-decoration[data-under] { z-index: auto; }
 #chalklee-paginated-print-root .chalklee-page-decoration[data-place="content"]:not([data-under]) { display: none; }
 #chalklee-paginated-print-root .chalklee-page-decoration[data-place="page"]:not([data-under]) { clip-path: var(--chalklee-decoration-margins, none); }
 

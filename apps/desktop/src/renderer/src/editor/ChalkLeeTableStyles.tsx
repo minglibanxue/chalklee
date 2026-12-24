@@ -161,8 +161,13 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle; main: string }
     if (drawn.headerColumn) line("side", xs[1], top, xs[1], bottom, .6);
     if (drawn.rowLine) for (let row = drawn.headerRow ? 2 : 1; row < rows; row++) line(`row${row}`, left, ys[row], right, ys[row], .6, drawn.rowLine);
   } else {
-    ys.forEach((y, index) => line(`h${index}`, left, y, right, y, drawn.look === "frame" && (index === 0 || index === rows) ? 1.6 : .6));
-    if (drawn.look !== "stripes") xs.forEach((x, index) => line(`v${index}`, x, top, x, bottom, drawn.look === "frame" && (index === 0 || index === columns.length) ? 1.6 : .6));
+    // 斑马 has lines round its header and at its foot only; a heavy frame is drawn over the paler lines inside it.
+    const stripes = drawn.look === "stripes", frame = drawn.look === "frame";
+    ys.forEach((y, index) => {
+      if (index === 0 || index === rows ? !frame : !stripes || (index === 1 && drawn.headerRow)) line(`h${index}`, left, y, right, y, .6, drawn.innerLine ?? undefined);
+    });
+    if (!stripes) xs.forEach((x, index) => { if (!frame || (index > 0 && index < columns.length)) line(`v${index}`, x, top, x, bottom, .6, drawn.innerLine ?? undefined); });
+    if (frame) lines.push(<rect key="frame" x={left} y={top} width={right - left} height={bottom - top} fill="none" stroke={drawn.line} strokeWidth={1.6} />);
   }
   const words: JSX.Element[] = [];
   for (let row = 0; row < rows; row++) {

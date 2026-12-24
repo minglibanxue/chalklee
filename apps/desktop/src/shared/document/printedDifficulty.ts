@@ -10,14 +10,14 @@ export const CHALKLEE_DIFFICULTY_LOOKS: ReadonlyArray<{ id: ChalkLeeDifficultyLo
 
 /**
  * Each difficulty's own colour where they are coloured by it, 易 blue through green, gold and orange to 难 red: `mark`
- * for stars, dots, the bar and a label's ground, `ink` darker for the words to read on white, `on` for a label's word.
+ * for stars, dots and the bar, `ink` darker for the words to read on white or on a label's pale ground of `mark`.
  */
-export const CHALKLEE_DIFFICULTY_COLORS: Record<ChalkLeeDifficulty, { mark: string; ink: string; on: string }> = {
-  "easy": { mark: "#0090ff", ink: "#0d74ce", on: "#ffffff" },
-  "fairly-easy": { mark: "#30a46c", ink: "#218358", on: "#ffffff" },
-  "medium": { mark: "#ffc53d", ink: "#ab6400", on: "#4f3422" },
-  "hard": { mark: "#f76b15", ink: "#cc4e00", on: "#ffffff" },
-  "very-hard": { mark: "#e5484d", ink: "#ce2c31", on: "#ffffff" }
+export const CHALKLEE_DIFFICULTY_COLORS: Record<ChalkLeeDifficulty, { mark: string; ink: string }> = {
+  "easy": { mark: "#0090ff", ink: "#0d74ce" },
+  "fairly-easy": { mark: "#30a46c", ink: "#218358" },
+  "medium": { mark: "#ffc53d", ink: "#ab6400" },
+  "hard": { mark: "#f76b15", ink: "#cc4e00" },
+  "very-hard": { mark: "#e5484d", ink: "#ce2c31" }
 };
 
 /** A difficulty style kept to what can be printed; nothing for the standard ★ in the words' colour. */

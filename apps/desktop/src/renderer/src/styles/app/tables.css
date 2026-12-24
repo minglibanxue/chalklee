@@ -31,7 +31,7 @@
   --chalklee-table-accent: var(--chalklee-table-color, var(--design-primary, #113264));
 }
 :is(.chalklee-paper[data-table-look="header"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="header"]):not([data-borderless="true"]) {
-  --chalklee-table-line: color-mix(in srgb, var(--chalklee-table-accent) 55%, #fff);
+  --chalklee-table-line: color-mix(in srgb, var(--chalklee-table-accent) 40%, #fff);
   --chalklee-table-head: color-mix(in srgb, var(--chalklee-table-accent) 14%, #fff);
 }
 :is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) {
@@ -47,10 +47,12 @@
 :is(.chalklee-paper[data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr > td:first-child { border-right: 0.75px solid var(--chalklee-table-ink); }
 /* 横线：三线的各行之间再加细线。表头下的线更重，写在前一行上，不会被它盖住。 */
 :is(.chalklee-paper[data-table-look="threeLine"][data-table-extra="ruled"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"][data-table-extra="ruled"]):not([data-borderless="true"]) > tbody > tr:not(:first-child, :nth-child(2), .chalklee-page-repeat-header, .chalklee-page-repeat-header + tr) > td { border-top: 0.75px solid color-mix(in srgb, var(--chalklee-table-ink) 35%, #fff); }
-/* 斑马：只有横线。 */
-:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr > td { border-width: 0 0 1px; }
-:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top-width: 1px; }
-/* 外框：粗外框，细内线。 */
+/* 斑马：隔行的浅底已经分开各行，线只画在表头上下和表尾；其余的线留着位置不画，行高不变。 */
+:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr > td { border-width: 0 0 1px; border-color: transparent; }
+:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top-width: 1px; border-color: var(--chalklee-table-line); }
+:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr:last-child > td { border-bottom-color: var(--chalklee-table-line); }
+/* 外框：粗外框，浅一些的细内线。 */
+:is(.chalklee-paper[data-table-look="frame"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="frame"]):not([data-borderless="true"]) { --chalklee-table-line: color-mix(in srgb, var(--chalklee-table-ink) 45%, #fff); }
 :is(.chalklee-paper[data-table-look="frame"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="frame"]):not([data-borderless="true"]) { border: 2px solid var(--chalklee-table-ink); }
 /* 表头和斑马的表头浅底、粗字。 */
 :where(:is(.chalklee-paper:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table]:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td),
@@ -73,6 +75,10 @@
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
+/* 斑马没有竖线，相邻两格的底色在 PDF 里会露出一道白缝：整行先铺同样的底色。 */
+:where(:is(.chalklee-paper[data-table-look="stripes"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header)) { background: var(--chalklee-table-head); }
+:where(:is(.chalklee-paper[data-table-look="stripes"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:nth-child(2n+3 of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header))),
+:where(:is(.chalklee-paper[data-table-look="stripes"]:is([data-table-header="column"], [data-table-header="none"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]:is([data-table-header="column"], [data-table-header="none"])):not([data-borderless="true"]) > tbody > tr:nth-child(even of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header))) { background: var(--chalklee-table-band); }
 
 [data-chalklee-table] td:where(:hover:not(:has(td:hover))) {
   background: var(--cm-theme-hover-bg);

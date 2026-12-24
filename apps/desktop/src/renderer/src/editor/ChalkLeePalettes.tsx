@@ -11,9 +11,11 @@ type Swatch = { primary: string; secondary: string };
  * colours a look uses; pointing at one shows the paper in it. The first is what the template came with. 主色 and 辅色
  * show the two the paper is in, and either can be any colour, the other staying as it is.
  */
-export function ChalkLeePalettes({ palette, native, current = null, onPreview, onPick }: {
+export function ChalkLeePalettes({ palette, palettes = CHALKLEE_PALETTES, native, current = null, onPreview, onPick }: {
   /** The colours chosen; null for the template's own. */
   palette: ChalkLeePalette | null;
+  /** The preset palettes tailored to the active template; defaults to the general editorial suite. */
+  palettes?: readonly ChalkLeePalette[];
   /** The template's own two colours; null for a look in no template, which has none to go back to. */
   native: Swatch | null;
   /** The two the paper is in, where it is in neither a palette nor a template's own. */
@@ -29,8 +31,7 @@ export function ChalkLeePalettes({ palette, native, current = null, onPreview, o
   useEffect(() => () => preview.current(undefined), []);
   // A template drawn in one of the palettes shows it once, as its own.
   const isNative = (item: ChalkLeePalette) => Boolean(native && item.primary.strong === native.primary && item.secondary.strong === native.secondary);
-  const custom = palette && !CHALKLEE_PALETTES.some(item => item.id === palette.id) ? palette : null;
-  const chosen = chalkLeeCustomPaletteColours(custom?.id);
+  const chosen = chalkLeeCustomPaletteColours(palette?.id);
   const shown = palette ? { primary: palette.primary.strong, secondary: palette.secondary.strong } : native ?? current;
   // One changed, the other kept: as chosen, as drawn, or, for a colour of the teacher's own alone, its deeper shade.
   const pickPrimary = (color: string | null) => {
@@ -63,7 +64,7 @@ export function ChalkLeePalettes({ palette, native, current = null, onPreview, o
     </div>
     <div className="chalklee-palettes-row">
       {native ? swatch("native", "模板原色", native, null, !palette || isNative(palette)) : null}
-      {CHALKLEE_PALETTES.filter(item => !isNative(item)).map(item => swatch(item.id, item.name, { primary: item.primary.strong, secondary: item.secondary.strong }, item, palette?.id === item.id))}
+      {palettes.filter(item => !isNative(item)).map(item => swatch(item.id, item.name, { primary: item.primary.strong, secondary: item.secondary.strong }, item, palette?.id === item.id))}
     </div>
   </div>;
 }

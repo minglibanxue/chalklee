@@ -217,16 +217,16 @@ const flows: Draw = (W, H, { p, s }) => {
   };
   const band = (h: number, a: number, flip: number, fill: string, opacity = 1) =>
     `<path d="${curve(h, a, flip)}V${r(H)}H0Z" fill="${fill}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ""}/>`;
-  return band(104, 16, 1, s.soft) + band(72, 13, -1, p.soft) + band(34, 9, 1, p.line, .3)
-    + `<path d="${curve(84, 13, -1)}" fill="none" stroke="${p.line}" stroke-width=".6"/>`;
+  return band(82, 13, 1, s.soft) + band(58, 11, -1, p.soft) + band(28, 8, 1, p.line, .3)
+    + `<path d="${curve(68, 11, -1)}" fill="none" stroke="${p.line}" stroke-width=".6"/>`;
 };
 
-/** Rings spreading from the bottom right corner, and a few smaller from the top left. */
+/** Rings spreading from the bottom right corner, and a few smaller from the top left, keeping mostly to the margins. */
 const rings: Draw = (W, H, { p, s }) => {
   const set = (cx: number, cy: number, count: number, from: number) => Array.from({ length: count }, (_, index) =>
-    `<circle cx="${r(cx)}" cy="${r(cy)}" r="${from + index * 22}" fill="none" stroke="${index % 2 ? s.line : p.line}" stroke-width=".8" stroke-opacity=".7"/>`).join("");
-  return `<circle cx="${r(W - 24)}" cy="${r(H - 30)}" r="34" fill="${p.soft}"/>${set(W - 24, H - 30, 9, 48)}`
-    + `<circle cx="6" cy="6" r="22" fill="${s.soft}"/>${set(6, 6, 4, 34)}`;
+    `<circle cx="${r(cx)}" cy="${r(cy)}" r="${from + index * 18}" fill="none" stroke="${index % 2 ? s.line : p.line}" stroke-width=".8" stroke-opacity=".7"/>`).join("");
+  return `<circle cx="${r(W - 24)}" cy="${r(H - 30)}" r="26" fill="${p.soft}"/>${set(W - 24, H - 30, 4, 38)}`
+    + `<circle cx="6" cy="6" r="18" fill="${s.soft}"/>${set(6, 6, 3, 30)}`;
 };
 
 /** Round bubbles of several sizes, gathered in the bottom right corner and a few in the top left, mostly in the margins. */

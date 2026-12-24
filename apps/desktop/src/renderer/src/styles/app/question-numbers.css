@@ -186,6 +186,8 @@
 }
 .chalklee-number-thumb-line { display: flex; align-items: center; min-width: 0; height: 16px; }
 .chalklee-number-thumb-line > .chalklee-question-number { flex: none; }
+/* 例题这类带字的题号画成一块时比题号位宽，横线从它右边起。 */
+.chalklee-class-number-thumb .chalklee-number-thumb-line > .chalklee-question-number { width: auto; min-width: var(--chalklee-number-slot); margin-right: 0; padding-right: .4em; }
 .chalklee-number-thumb-line > i,
 .chalklee-number-thumb > i {
   display: block;

@@ -15,37 +15,126 @@ export interface ChalkLeePalette {
   secondary: ChalkLeeColorRole;
 }
 
-// Radix Colors, light: step 11 (12 for 藏青, 棕 and 墨, 10 for the bright 橙) fills shapes and writes words, 7 draws
-// lines, 3 and 2 tint.
+// Editorial print palettes: refined pigment ink tones tuned for white paper, with delicate hairlines and airy washes.
 const role = (strong: string, line: string, soft: string, faint: string): ChalkLeeColorRole => ({ strong, line, soft, faint });
-const blue = role("#0d74ce", "#8ec8f6", "#e6f4fe", "#f4faff");
-const teal = role("#008573", "#83cdc1", "#e0f8f3", "#f3fbf9");
-const cyan = role("#107d98", "#7dcedc", "#def7f9", "#f2fafb");
-const orange = role("#cc4e00", "#f5ae73", "#ffefd6", "#fff7ed");
-const bright = role("#ef5f00", "#f5ae73", "#ffefd6", "#fff7ed");
-const violet = role("#6550b9", "#c2b5f5", "#f4f0fe", "#faf8ff");
-const navy = role("#1f2d5c", "#abbdf9", "#edf2fe", "#f7f9ff");
-const amber = role("#ab6400", "#e9c162", "#ffefd6", "#fff7ed");
-const red = role("#ce2c31", "#f4a9aa", "#feebec", "#fff7f7");
-const rose = role("#cb1d63", "#eaacc3", "#ffe9f0", "#fef7f9");
+const blue = role("#1b6ec2", "#9cc5ec", "#ecf4fc", "#f6fafe");
+const teal = role("#157c7c", "#96cbcb", "#e9f6f6", "#f5fbfb");
+const lake = role("#1480a0", "#99cddb", "#eaf6f9", "#f5fbfc");
+const navy = role("#1d3557", "#a0b6d4", "#edf1f7", "#f6f8fb");
+const ember = role("#c46522", "#e5b996", "#fdf2e8", "#fef9f5");
+const orange = role("#d96226", "#ebbda2", "#fcf1ea", "#fef8f5");
+const indigo = role("#3250a0", "#adbce3", "#eef1fa", "#f7f8fd");
+const plum = role("#9c406c", "#d8abc0", "#f9eff4", "#fdf7fa");
+const violet = role("#5c4996", "#c0b5df", "#f2f0fa", "#f8f7fd");
+const mist = role("#24768a", "#9cc8d2", "#ebf5f7", "#f5fafb");
+const rose = role("#bf2664", "#e6a6c0", "#fceef4", "#fef7fa");
+const twilight = role("#69468c", "#c3b0d7", "#f3eff8", "#faf8fc");
+const red = role("#b53332", "#e0a8a7", "#fbeeed", "#fdf7f7");
+const slateBlue = role("#2b486b", "#9eb8d4", "#edf2f7", "#f6f9fc");
+const pine = role("#1c7a74", "#98cbc7", "#eaf5f4", "#f5fbfa");
+const brown = role("#593a24", "#d4b89c", "#f6f0e9", "#fcf9f6");
+const sageTeal = role("#2e6e65", "#9cc6bf", "#eaf5f3", "#f5faf9");
+const green = role("#23704b", "#9fceba", "#ebf6f0", "#f5fbf8");
+const apricot = role("#c76f28", "#e6be9a", "#fdf3e9", "#fef9f5");
+const warnRed = role("#c43038", "#e8a8ab", "#fceeed", "#fef7f7");
+const warnOrange = role("#cf5e22", "#eab99d", "#fcf1ea", "#fef8f5");
+const warnAmber = role("#b06e14", "#e3c590", "#faf3e3", "#fdfbf5");
 
 export const CHALKLEE_PALETTES: readonly ChalkLeePalette[] = [
   { id: "sky", name: "天蓝", primary: blue, secondary: teal },
-  { id: "navy", name: "藏青", primary: navy, secondary: orange },
-  { id: "indigo", name: "靛蓝", primary: role("#3a5bc7", "#abbdf9", "#edf2fe", "#f7f9ff"), secondary: role("#c2298a", "#e7acd0", "#fee9f5", "#fef7fb") },
-  { id: "violet", name: "紫", primary: violet, secondary: cyan },
-  { id: "rose", name: "玫红", primary: rose, secondary: violet },
-  { id: "red", name: "朱红", primary: red, secondary: navy },
-  { id: "orange", name: "橙", primary: bright, secondary: teal },
-  { id: "brown", name: "棕", primary: role("#4f3422", "#dcbc9f", "#f6eee7", "#fcf9f6"), secondary: amber },
-  { id: "green", name: "绿", primary: role("#2a7e3b", "#94ce9a", "#e9f6e9", "#f5fbf5"), secondary: bright },
+  { id: "navy", name: "藏青", primary: navy, secondary: ember },
+  { id: "indigo", name: "靛蓝", primary: indigo, secondary: plum },
+  { id: "violet", name: "紫", primary: violet, secondary: mist },
+  { id: "rose", name: "玫红", primary: rose, secondary: twilight },
+  { id: "red", name: "朱红", primary: red, secondary: slateBlue },
+  { id: "orange", name: "橙", primary: orange, secondary: pine },
+  { id: "brown", name: "棕", primary: brown, secondary: sageTeal },
+  { id: "green", name: "绿", primary: green, secondary: apricot },
   { id: "teal", name: "青", primary: teal, secondary: blue },
-  { id: "lake", name: "湖蓝", primary: cyan, secondary: bright },
+  { id: "lake", name: "湖蓝", primary: lake, secondary: ember },
   // One ink, for a paper printed in black and white.
-  { id: "ink", name: "墨", primary: role("#1c2024", "#b9bbc6", "#f0f0f3", "#f9f9fb"), secondary: role("#60646c", "#cdced6", "#e8e8ec", "#fcfcfd") }
+  { id: "ink", name: "墨", primary: role("#1e2227", "#bec2ca", "#f2f2f4", "#f9f9fa"), secondary: role("#5a616d", "#cdd1d8", "#ededef", "#f8f8f9") }
 ];
 
+const inkPalette = CHALKLEE_PALETTES[CHALKLEE_PALETTES.length - 1];
+const curated = (id: string, name: string, primary: ChalkLeeColorRole, secondary: ChalkLeeColorRole): ChalkLeePalette => ({ id, name, primary, secondary });
+
+// Curated colour roles for themed collector-edition templates (精装), tuned for white-paper print harmony.
+const gold = role("#b8842c", "#dec082", "#fcf5e6", "#fdfaf2");
+const bronze = role("#b07b32", "#dcba84", "#fbf4e8", "#fefaf3");
+const roseGold = role("#b86d58", "#e0b3a4", "#fbf1ee", "#fdf8f6");
+const champagne = role("#b57d44", "#dfbe96", "#fcf4eb", "#fefaf5");
+
+const TEMPLATE_CURATED_PALETTES: Readonly<Record<string, readonly ChalkLeePalette[]>> = {
+  // 国风山水色组
+  青绿: [
+    curated("cinnabar-gold", "朱砂鎏金", role("#a8322c", "#dba09c", "#faeceb", "#fdf7f7"), gold),
+    curated("qinghua-bronze", "青花古铜", role("#234c82", "#9bb4d6", "#ecf2f9", "#f6f9fd"), bronze),
+    curated("pine-ochre", "松烟暖赭", role("#365947", "#a4beb0", "#eef5f1", "#f7faf8"), role("#a66a38", "#d9b492", "#faf2ea", "#fdf9f5")),
+    curated("tea-gold", "宣纸茶褐", role("#6b4a30", "#c9b098", "#f6efe8", "#fcf9f5"), gold),
+    inkPalette
+  ],
+  // 星象典藏色组
+  星辉: [
+    curated("amethyst-gold", "夜紫香槟", role("#4c3a7a", "#b4a8d2", "#f1eff8", "#f8f7fc"), gold),
+    curated("emerald-gold", "星森鎏金", role("#1d5c4c", "#95bfb3", "#eaf4f1", "#f5faf8"), gold),
+    curated("burgundy-gold", "酒红鎏金", role("#7d293e", "#d09aa8", "#f8edf0", "#fcf7f8"), gold),
+    curated("espresso-gold", "古铜星图", role("#543c2c", "#c6b0a0", "#f5efeb", "#fbf8f6"), bronze),
+    inkPalette
+  ],
+  // Art Deco 装饰艺术色组
+  浮金: [
+    curated("emerald-deco", "翡翠鎏金", role("#1a6350", "#95c2b6", "#eaf5f2", "#f5faf8"), gold),
+    curated("gatsby-navy", "午夜香槟", role("#1f3a60", "#9db0cc", "#edf1f7", "#f6f8fb"), gold),
+    curated("velvet-deco", "丝绒酒红", role("#8f2840", "#d498a6", "#f9edf0", "#fdf7f8"), navy),
+    curated("bronze-deco", "可可古铜", role("#7a4c28", "#cfa98a", "#f7efe8", "#fcf8f5"), slateBlue),
+    inkPalette
+  ],
+  // 博物植物手账色组
+  森屿: [
+    curated("sakura-moss", "山樱苔绿", role("#b84b6b", "#e0a9b9", "#faeff2", "#fdf7f9"), role("#447056", "#a4c2b0", "#edf5f0", "#f7faf8")),
+    curated("lavender-sage", "薰衣鼠尾", role("#655296", "#bfb5d9", "#f2f0f9", "#f9f8fd"), role("#3a7a62", "#9cc5b5", "#ebf5f1", "#f6faf8")),
+    curated("autumn-maple", "秋枫银杏", role("#b8522e", "#e2ad96", "#fbf0eb", "#fdf8f6"), role("#bd8524", "#e0c286", "#fcf5e6", "#fdfaf3")),
+    curated("mint-apricot", "晴湖薄荷", role("#1e7a78", "#96c9c8", "#e9f6f6", "#f5fbfb"), apricot),
+    inkPalette
+  ],
+  // 日系绘本水彩色组
+  晴空: [
+    curated("peach-sky", "蜜桃晴空", role("#cc5272", "#e8adc0", "#fceff3", "#fef7fa"), blue),
+    curated("mint-sun", "薄荷暖橙", role("#1d827a", "#96ccc7", "#e9f6f5", "#f5fbfa"), role("#d67c28", "#ebc096", "#fdf3ea", "#fef9f4")),
+    curated("taro-lemon", "香芋暖黄", role("#6b54a8", "#c2b6e0", "#f3f0fa", "#f9f8fd"), role("#c9891c", "#e6c684", "#fcf5e5", "#fefaf2")),
+    curated("coral-leaf", "暖橘青叶", role("#d4642a", "#ebb99d", "#fcf1ea", "#fef8f5"), green),
+    inkPalette
+  ],
+  // 复古学院色组
+  紫藤: [
+    curated("rose-champagne", "玫瑰茶粉", role("#a84468", "#dba6b9", "#faeff3", "#fdf7f9"), champagne),
+    curated("ivy-bronze", "常春藤绿", role("#2b6652", "#9dc2b5", "#ecf5f2", "#f6faf8"), roseGold),
+    curated("claret-gold", "英伦酒红", role("#872b42", "#d29aa8", "#f9edf0", "#fdf7f8"), gold),
+    curated("cornflower-rose", "矢车菊蓝", role("#36599c", "#a6b8db", "#eef2fa", "#f7f9fd"), roseGold),
+    inkPalette
+  ]
+};
+
+const MINIMAL_PALETTE_IDS = ["navy", "green", "red", "brown", "indigo"] as const;
+const MINIMAL_PALETTES: readonly ChalkLeePalette[] = MINIMAL_PALETTE_IDS.map(id => CHALKLEE_PALETTES.find(item => item.id === id)!);
+const MINIMAL_TEMPLATES = new Set(["端正", "线框", "素雅", "作业单"]);
+
+const ALL_CURATED_PALETTES: readonly ChalkLeePalette[] = [
+  ...CHALKLEE_PALETTES,
+  ...Object.values(TEMPLATE_CURATED_PALETTES).flat().filter(item => item.id !== "ink")
+];
+
+/** The curated palette swatches offered for a template: bespoke harmonious sets for themed/minimal looks, full editorial suite for modern layouts. */
+export function chalkLeePalettesForTemplate(name?: string | null): readonly ChalkLeePalette[] {
+  if (!name) return CHALKLEE_PALETTES;
+  if (TEMPLATE_CURATED_PALETTES[name]) return TEMPLATE_CURATED_PALETTES[name];
+  if (MINIMAL_TEMPLATES.has(name)) return MINIMAL_PALETTES;
+  return CHALKLEE_PALETTES;
+}
+
 const HEX = /#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/gi;
+const ENCODED_HEX = /%23([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/gi;
 const RGB = /rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(,\s*[\d.]+%?\s*)?\)/gi;
 /** How answers and analyses are marked is chosen for itself (红字): it takes the look's colours by name, or has its own. */
 const SOLUTIONS = /(\/\* chalklee-solutions(?:-class-\d+)?: [\s\S]*?\/\* end chalklee-solutions(?:-class-\d+)? \*\/)/;
@@ -107,11 +196,11 @@ export function chalkLeePaletteNamed(name: string): ChalkLeePalette | null {
   const colours = said.match(/#[0-9a-f]{6}(?![0-9a-f])/gi) ?? [];
   // One colour of their own, or two: "#8a1538 和 #cc4e00".
   const own = colours.length && colours.length <= 2 && !said.replace(/#[0-9a-f]{6}/gi, "").replace(/[\s,，、和与\-]/g, "") ? chalkLeeCustomPalette(colours.join("-")) : null;
-  return CHALKLEE_PALETTES.find(palette => palette.name === said || palette.name === said.replace(/色$/, "")) ?? own;
+  return ALL_CURATED_PALETTES.find(palette => palette.name === said || palette.name === said.replace(/色$/, "")) ?? own;
 }
 
 export const chalkLeePaletteById = (id: string | null | undefined): ChalkLeePalette | null =>
-  id ? CHALKLEE_PALETTES.find(palette => palette.id === id) ?? chalkLeeCustomPalette(id) : null;
+  id ? ALL_CURATED_PALETTES.find(palette => palette.id === id) ?? chalkLeeCustomPalette(id) : null;
 
 const MARK = /\/\* chalklee-palette: ([#\w-]+) \*\/\n?/;
 
@@ -221,6 +310,7 @@ function painted<T>(value: T, colours: LookColours, paint: Paint, all = false, o
   const write = (text: string) => text.split(SOLUTIONS).map((part, index) => index % 2 ? part : part
     // An address such as url(#shape) is no colour.
     .replace(HEX, (found, at: number) => /url\(["']?$/.test(part.slice(Math.max(0, at - 6), at)) ? found : other(full(found)) ?? found)
+    .replace(ENCODED_HEX, (found, digits: string, at: number) => /url(?:\(|%28)(?:["']|%22|%27)?$/i.test(part.slice(Math.max(0, at - 12), at)) ? found : (other(full(`#${digits}`))?.replace("#", "%23") ?? found))
     .replace(RGB, (found, r: string, g: string, b: string, alpha?: string) => {
       const next = other(hexOf([r, g, b].map(Number)));
       return next ? `${alpha ? "rgba" : "rgb"}(${channels(next).join(", ")}${alpha ?? ""})` : found;
@@ -240,7 +330,7 @@ function isWarning(style: ChalkLeeBoxStyle): boolean {
 }
 
 /** The colours a warning can be in, the first that fits chosen. */
-const WARNINGS: readonly ChalkLeeColorRole[] = [red, orange, amber, rose];
+const WARNINGS: readonly ChalkLeeColorRole[] = [warnRed, warnOrange, warnAmber, rose];
 /** How unlike two colours are, apart from how light: red and orange are .06, red and amber .12. */
 const unlike = (left: string, right: string) => {
   const [a, b] = [left, right].map(hex => { const { chroma, hue } = chalkLeeColorOf(hex), at = hue * Math.PI / 180; return [chroma * Math.cos(at), chroma * Math.sin(at)]; });

@@ -63,7 +63,7 @@ function lengthPt(value: string | undefined, emPt: number): number | undefined {
   return found[2] === "pt" ? number : found[2] === "px" ? number * .75 : found[2] === "%" ? number / 100 * emPt : number * emPt;
 }
 
-/** The colour a background paints a whole paragraph in: its own, or where a band starts; none for a drawing placed in it. */
+/** The colour a background paints a whole paragraph in: its own, or where a band starts; none for a drawing placed in it or a stroke. */
 function backgroundFill(value: string | undefined): string | null {
   if (!value) return null;
   const plain = docxColor(value) ?? docxColor(value.split(/\s+/)[0]);
@@ -78,7 +78,9 @@ function backgroundFill(value: string | undefined): string | null {
   const under = last ? docxColor(value.slice(last).trim()) : null;
   if (under) return under;
   if (!/^linear-gradient\(/i.test(value.trim()) || /no-repeat|url\(|\)\s*,\s*\w+-gradient/i.test(value)) return null;
-  return (value.match(/#[\da-f]{3,8}\b|rgba?\([^)]*\)/gi) ?? []).map(color => docxColor(color)).find(Boolean) ?? null;
+  // One that starts see-through is a stroke under the words (荧光笔), no ground they stand on.
+  const [first] = value.match(/#[\da-f]{3,8}\b|rgba?\([^)]*\)/gi) ?? [];
+  return docxColor(first);
 }
 
 function borderOf(value: string | undefined, spacePt: number, emPt: number): DocxBorder | undefined {

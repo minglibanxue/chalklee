@@ -251,6 +251,15 @@
   container-type: inline-size;
   pointer-events: none;
 }
+.chalklee-look-sheet-decoration {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+  display: block;
+  pointer-events: none;
+}
 .chalklee-look-sheet {
   --look-scale: .2;
   position: absolute;
@@ -264,8 +273,14 @@
   transform: scale(var(--look-scale));
   transform-origin: left top;
 }
+.chalklee-look-sheet[data-wide-right="true"] { padding-right: 118pt; }
+.chalklee-look-sheet[data-columns="2"] { padding-inline: 28pt; }
+.chalklee-look-sheet[data-columns="2"] .chalklee-look-sheet-content > h1 { column-span: all; }
 .chalklee-look-sheet-header { display: flex; gap: 12pt; margin: -14pt 0 16pt; padding-bottom: 3pt; white-space: nowrap; }
+.chalklee-look-sheet[data-wide-right="true"] > .chalklee-look-sheet-header { margin-right: -82pt; }
 .chalklee-look-sheet-content { display: block; min-height: 0; }
+/* The hidden mark after a number set as a block takes no height either, so the block keeps its shape. */
+.chalklee-look-sheet .chalklee-heading-number-mark { line-height: 0; }
 .chalklee-look-sheet-content > .chalklee-box { margin-inline: 0; }
 .chalklee-look-sheet .chalklee-number-thumb-line { height: auto; align-items: baseline; gap: 4pt; margin: 5pt 0; }
 .chalklee-heading-sheet-frame { aspect-ratio: 210 / 150; }

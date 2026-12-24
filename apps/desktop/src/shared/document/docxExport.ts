@@ -719,8 +719,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const tableBorders = (tableLook: TableLook): Record<string, string> => {
     const thin = tableEdge(tableLook, 4), heavy = (size: number) => tableEdge(tableLook, size), none = 'w:val="nil"';
     if (tableLook.look === "threeLine") return { top: heavy(12), left: none, bottom: heavy(12), right: none, insideH: tableLook.rowLine ? `w:val="single" w:sz="4" w:space="0" w:color="${color(tableLook.rowLine)}"` : none, insideV: none };
-    if (tableLook.look === "stripes") return { top: thin, left: none, bottom: thin, right: none, insideH: thin, insideV: none };
-    if (tableLook.look === "frame") return { top: heavy(16), left: heavy(16), bottom: heavy(16), right: heavy(16), insideH: thin, insideV: thin };
+    if (tableLook.look === "stripes") return { top: thin, left: none, bottom: thin, right: none, insideH: none, insideV: none };
+    if (tableLook.look === "frame") {
+      const fine = `w:val="single" w:sz="4" w:space="0" w:color="${color(tableLook.innerLine ?? tableLook.line)}"`;
+      return { top: heavy(16), left: heavy(16), bottom: heavy(16), right: heavy(16), insideH: fine, insideV: fine };
+    }
     return { top: thin, left: thin, bottom: thin, right: thin, insideH: thin, insideV: thin };
   };
   // The table styles that set a header's words: bold, and white where the header is filled. Each written if used.
@@ -730,11 +733,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return `<w:style w:type="table" w:styleId="${id}"><w:name w:val="${id === "ChalkLeeTableFilledHeader" ? "ChalkLee Table Filled Header" : "ChalkLee Table Header"}"/><w:basedOn w:val="TableNormal"/><w:tblPr/>`
       + `<w:tblStylePr w:type="firstRow">${words}</w:tblStylePr><w:tblStylePr w:type="firstCol">${words}</w:tblStylePr></w:style>`;
   };
-  /** A cell's own lines and shade in the look: three-line's thin rule under its header, a header's or band's ground. */
+  /** A cell's own lines and shade in the look: the thin rule under three-line's and 斑马's header, a header's or band's ground. */
   const tableCell = (tableLook: TableLook, row: number, column: number) => {
     const head = (tableLook.headerRow && row === 0) || (tableLook.headerColumn && column === 0);
     const band = tableLook.stripeFill && !head && (tableLook.headerRow ? row >= 2 && row % 2 === 0 : row % 2 === 1);
-    const sides = tableLook.look === "threeLine"
+    const sides = tableLook.look === "stripes" ? (tableLook.headerRow && row === 0 ? [`<w:bottom ${tableEdge(tableLook, 4)}/>`] : []) : tableLook.look === "threeLine"
       ? [...tableLook.headerRow && row === 0 ? [`<w:bottom ${tableEdge(tableLook, 6)}/>`] : [], ...tableLook.headerColumn && column === 0 ? [`<w:right ${tableEdge(tableLook, 6)}/>`] : []]
       : [];
     const fill = head ? tableLook.headerFill : band ? tableLook.stripeFill : null;
@@ -885,7 +888,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return place === undefined ? "" : chalkLeeQuestionNumberText(style, place);
   };
   // The difficulty in its look: in its colour, or its difficulty's own, smaller than the words; a label white on its
-  // colour or the template's main one; the bar as five squares, the empty ones a light shade of the filled.
+  // colour or the template's main one, or its difficulty's dark on pale; the bar as five squares, the empty ones a light shade of the filled.
   const difficultyStyle = document.appearance.difficultyStyle;
   const difficultyRun = (value: unknown, text: string) => {
     const look = difficultyStyle?.look;
@@ -899,8 +902,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         + (step < 5 ? run("■".repeat(5 - step), [], [size, ...ink(chalkLeeTint(own ?? "#1c2024", .2))]) : "");
     }
     if (look !== "tag") return run(text, [], [size, ...ink(own)]);
-    const fill = color(own, docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264");
-    return run(`\u00a0${text}\u00a0`, [], [size, `<w:color w:val="${color(level?.on, "FFFFFF").toUpperCase()}"/>`, `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`]);
+    const fill = level ? color(chalkLeeTint(level.mark, .18)) : color(own, docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264");
+    return run(`\u00a0${text}\u00a0`, [], [size, `<w:color w:val="${color(level?.ink, "FFFFFF").toUpperCase()}"/>`, `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`]);
   };
   // The citation in its look: in brackets in its colour, smaller and grey, or on a pale label or in a thin outline of
   // its colour, the template's main one where it has none.
@@ -915,7 +918,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const main = citationStyle?.color ?? `#${docxColor(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")) ?? "113264"}`;
     const frame = look === "tag"
       ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(chalkLeeTint(main, .12))}"/>`
-      : `<w:bdr w:val="single" w:sz="4" w:space="0" w:color="${color(main)}"/>`;
+      : `<w:bdr w:val="single" w:sz="4" w:space="0" w:color="${color(chalkLeeTint(main, .45))}"/>`;
     return run(`\u00a0${text}\u00a0`, [], [`<w:sz w:val="${Math.round(fontPt * 1.56)}"/>`, `<w:color w:val="${color(main)}"/>`, frame]) + run(" ");
   };
   /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */

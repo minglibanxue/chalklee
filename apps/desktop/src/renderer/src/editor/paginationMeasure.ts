@@ -601,17 +601,28 @@ export function chalkLeeGapPlacement(editor: Editor, content: HTMLElement, pos: 
   const frames = boxes.map((box, index): ChalkLeePageGapFrame => {
     const { style: boxStyle } = insets[index], inner = insets.slice(index);
     const boxRect = box.getBoundingClientRect();
-    const edge = (side: "Top" | "Right" | "Bottom" | "Left") =>
-      `${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-width`)} ${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-style`)} ${boxStyle.getPropertyValue(`border-${side.toLowerCase()}-color`)}`;
+    const borders = (of: CSSStyleDeclaration): ChalkLeePageGapFrame["border"] => {
+      const edge = (side: string) => ["width", "style", "color"].map(part => of.getPropertyValue(`border-${side}-${part}`)).join(" ");
+      return { top: edge("top"), right: edge("right"), bottom: edge("bottom"), left: edge("left") };
+    };
+    const corners = (of: CSSStyleDeclaration): ChalkLeePageGapFrame["radius"] =>
+      ({ topLeft: of.borderTopLeftRadius, topRight: of.borderTopRightRadius, bottomRight: of.borderBottomRightRadius, bottomLeft: of.borderBottomLeftRadius });
+    // A frame within the frame (双线): one line all round, set in from the edges.
+    const decoration = box.querySelector<HTMLElement>(":scope > .chalklee-frame-decoration"), drawn = decoration ? getComputedStyle(decoration) : null;
+    const framed = drawn !== null && (["Top", "Right", "Bottom", "Left"] as const).every(side => drawn[`border${side}Style`] !== "none" && cssPx(drawn[`border${side}Width`]) > 0);
     return {
       leftPx: layoutPx((boxRect.left - textLeft) / scale + marginLeftPx),
       widthPx: layoutPx(boxRect.width / scale),
       closingPx: layoutPx(inner.reduce((sum, item) => sum + item.bottom, 0)),
       openingPx: layoutPx(inner.reduce((sum, item) => sum + item.top, 0)),
       outsidePx: layoutPx(insets.slice(0, index).reduce((sum, item) => sum + item.bottom, 0)),
-      border: { top: edge("Top"), right: edge("Right"), bottom: edge("Bottom"), left: edge("Left") },
-      radius: { topLeft: boxStyle.borderTopLeftRadius, topRight: boxStyle.borderTopRightRadius, bottomRight: boxStyle.borderBottomRightRadius, bottomLeft: boxStyle.borderBottomLeftRadius },
-      background: boxStyle.backgroundColor
+      border: borders(boxStyle),
+      radius: corners(boxStyle),
+      background: boxStyle.backgroundColor,
+      ...(framed ? { inner: {
+        insetPx: { top: layoutPx(cssPx(drawn.top)), right: layoutPx(cssPx(drawn.right)), bottom: layoutPx(cssPx(drawn.bottom)), left: layoutPx(cssPx(drawn.left)) },
+        border: borders(drawn), radius: corners(drawn)
+      } } : {})
     };
   });
   return { insetLeftPx, insetRightPx, ...(frames.length ? { frames } : {}) };

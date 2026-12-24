@@ -69,7 +69,9 @@ export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, 
     look, header, accent,
     headerRow: header === "row" || header === "both",
     headerColumn: header === "column" || header === "both",
-    line: look === "header" ? chalkLeeTint(accent, .55) : look === "stripes" ? chalkLeeTint(accent, .35) : accent,
+    line: look === "header" ? chalkLeeTint(accent, .4) : look === "stripes" ? chalkLeeTint(accent, .35) : accent,
+    /** The lines inside a heavy frame, paler than it. */
+    innerLine: look === "frame" ? chalkLeeTint(accent, .45) : null,
     /** White words on the colour itself. */
     filled: tinted && style?.filled === true,
     /** The fine lines between a three-line table's rows. */

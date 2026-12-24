@@ -61,7 +61,7 @@ describe("answer and analysis looks of a box style", () => {
 
   it("put back the application's look for what a preset leaves out, so the document's preset does not show through", () => {
     const tint = chalkLeeBoxCssWithSolutionPreset("", CHALKLEE_SOLUTION_PRESETS.find(preset => preset.id === "tint")!);
-    expect(tint).toContain("--design-solution-background: var(--design-soft, #f1f7fd);");
+    expect(tint).toContain("--design-solution-background: var(--design-soft, #ecf4fc);");
     expect(tint).toContain("--design-solution-label-background: initial;");
     expect(tint.match(/chalklee-solutions:/g)).toHaveLength(1);
   });

@@ -1,7 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
-import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
+import { chalkLeeLookSwatch, chalkLeePalettesForTemplate } from "../../../shared/document/palettes";
 import { ChalkLeeLookSheet, useChalkLeeTemplateLibrary, useLookHover, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeLookStrip } from "./ChalkLeeLookStrip";
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
@@ -51,7 +51,7 @@ export function ChalkLeeTypesetLooks({ looks, onOpenGallery }: { looks: ChalkLee
           </button>;
         })}
       </ChalkLeeLookStrip>
-      {looks.coloured ? <ChalkLeePalettes palette={palette} native={native} current={current}
+      {looks.coloured ? <ChalkLeePalettes palette={palette} palettes={chalkLeePalettesForTemplate(template?.name)} native={native} current={current}
         onPreview={chosen => previewPalette(chosen, template)} onPick={chosen => applyPalette(chosen, template)} /> : null}
       {canSave ? <div className="chalklee-property-row chalklee-typeset-look-keep">
         <span>{template && template.name !== CHALKLEE_NO_LAYOUT && (changed || palette) ? `${chalkLeeTemplateCalled(template.name)}${changed ? "已修改" : "换了配色"}` : "当前样子"}</span>

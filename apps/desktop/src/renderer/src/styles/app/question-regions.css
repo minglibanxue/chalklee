@@ -85,7 +85,10 @@
 [data-frame-design="double"] > .chalklee-question-frame-label { padding-top: 4pt; padding-bottom: 4pt; }
 
 /* 折角：标题收进框内左上角，折角保持唯一的角部装饰。 */
-[data-frame-design="fold"] > .chalklee-frame-decoration::after { content: ""; position: absolute; top: 0; right: 0; width: calc(20 * var(--chalklee-frame-unit)); height: calc(20 * var(--chalklee-frame-unit)); border-radius: 0 var(--chalklee-frame-radius) 0 calc(3 * var(--chalklee-frame-unit)); background: linear-gradient(45deg, color-mix(in srgb, var(--chalklee-frame-accent) 22%, var(--chalklee-frame-surface)) 48%, var(--chalklee-frame-border) 49%, var(--chalklee-frame-border) 52%, var(--chalklee-frame-surface) 53%); box-shadow: calc(-1 * var(--chalklee-frame-unit)) var(--chalklee-frame-unit) calc(2 * var(--chalklee-frame-unit)) rgb(0 0 0 / .05); }
+[data-frame-design="fold"] > .chalklee-frame-decoration::before,
+[data-frame-design="fold"] > .chalklee-frame-decoration::after { content: ""; position: absolute; top: calc(-1 * var(--chalklee-frame-width)); right: calc(-1 * var(--chalklee-frame-width)); width: calc(17 * var(--chalklee-frame-unit)); height: calc(17 * var(--chalklee-frame-unit)); }
+[data-frame-design="fold"] > .chalklee-frame-decoration::before { background: var(--chalklee-page-background, #fff); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+[data-frame-design="fold"] > .chalklee-frame-decoration::after { background: color-mix(in srgb, var(--chalklee-frame-border) 45%, var(--chalklee-frame-surface)); clip-path: polygon(0 0, 0 100%, 100% 100%); }
 [data-frame-design="fold"] > .chalklee-question-frame-label {
   top: calc(5 * var(--chalklee-frame-unit));
   left: calc(11 * var(--chalklee-frame-unit));
@@ -124,11 +127,11 @@
 }
 [data-frame-design="band"][data-question-frame="top-center"] > .chalklee-question-frame-label { padding-inline: 9pt; text-align: center; }
 
-/* 书签：丝带尾巴配一点投影。 */
-[data-frame-design="ribbon"] > .chalklee-question-frame-label[data-label-style="filled"] { padding-inline: calc(9 * var(--chalklee-frame-unit)) calc(16 * var(--chalklee-frame-unit)); clip-path: polygon(0 0, 100% 0, calc(100% - 6 * var(--chalklee-frame-unit)) 50%, 100% 100%, 0 100%); border-radius: calc(2.5 * var(--chalklee-frame-unit)) 0 0 calc(2.5 * var(--chalklee-frame-unit)); filter: drop-shadow(0 var(--chalklee-frame-unit) var(--chalklee-frame-unit) rgb(0 0 0 / .16)); }
+/* 书签：丝带尾巴剪出燕尾。 */
+[data-frame-design="ribbon"] > .chalklee-question-frame-label[data-label-style="filled"] { padding-inline: calc(9 * var(--chalklee-frame-unit)) calc(16 * var(--chalklee-frame-unit)); clip-path: polygon(0 0, 100% 0, calc(100% - 6 * var(--chalklee-frame-unit)) 50%, 100% 100%, 0 100%); border-radius: calc(2.5 * var(--chalklee-frame-unit)) 0 0 calc(2.5 * var(--chalklee-frame-unit)); }
 
-/* 信笺：胶囊标题用纸面色托底，从虚线上浮起。 */
-[data-frame-design="dashed"] > .chalklee-question-frame-label[data-label-style="filled"] { border-radius: calc(20 * var(--chalklee-frame-unit)); padding-inline: calc(11 * var(--chalklee-frame-unit)); box-shadow: 0 0 0 calc(1.5 * var(--chalklee-frame-unit)) var(--chalklee-frame-surface), 0 var(--chalklee-frame-unit) calc(2 * var(--chalklee-frame-unit)) rgb(0 0 0 / .1); }
+/* 信笺：胶囊标题用纸面色托底，与虚线隔开。 */
+[data-frame-design="dashed"] > .chalklee-question-frame-label[data-label-style="filled"] { border-radius: calc(20 * var(--chalklee-frame-unit)); padding-inline: calc(11 * var(--chalklee-frame-unit)); box-shadow: 0 0 0 calc(1.5 * var(--chalklee-frame-unit)) var(--chalklee-frame-surface); }
 
 /* 素线：标题字距略开，保持克制。 */
 [data-frame-design="line"] > .chalklee-question-frame-label { letter-spacing: .05em; }
@@ -251,6 +254,10 @@
   --chalklee-solution-surface: var(--design-solution-background, transparent);
   --chalklee-solution-rule: var(--design-solution-border, #d9d9e0);
   --chalklee-solution-corner: 4px;
+  /* 框线到标签的距离；没有框线和底色的样子设成 0，标签与题干左对齐。 */
+  --chalklee-solution-gutter: var(--design-solution-gutter, 8px);
+  /* 标签占的宽度，正文从它右边起；标签只有文字时窄一些。 */
+  --chalklee-solution-label-room: var(--design-solution-label-room, 3.2em);
 }
 
 /* 答案与解析的文字默认同正文；设计可以给它们单独的颜色，如红字解析。 */
@@ -270,7 +277,7 @@
   --chalklee-solution-line: 1lh;
   --chalklee-solution-pad: 3px;
   margin-top: 8px;
-  padding: var(--chalklee-solution-pad) 0 var(--chalklee-solution-pad) 3.2em;
+  padding: var(--chalklee-solution-pad) 0 var(--chalklee-solution-pad) var(--chalklee-solution-label-room);
   border: 0;
   border-radius: 0;
   background: var(--chalklee-solution-surface);
@@ -330,23 +337,23 @@
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   --chalklee-solution-pad-bottom: 3px;
-  --chalklee-solution-inset-left: calc(8px + 3.2em);
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + var(--chalklee-solution-label-room));
   margin-left: var(--chalklee-number-slot, 18pt);
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-label=""] {
-  --chalklee-solution-inset-left: 8px;
+  --chalklee-solution-inset-left: var(--chalklee-solution-gutter);
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])::before {
-  top: calc(var(--chalklee-solution-pad) + .5px + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
-  left: 8.5px;
+  top: calc(var(--chalklee-solution-pad) + 1.25px + (var(--chalklee-solution-line) - var(--chalklee-solution-label-height)) / 2);
+  left: calc(var(--chalklee-solution-gutter) + .5px);
 }
 
 /* ChalkLee AI 补写、老师还没核对的答案和解析，标签写作“答案（AI）”，更宽；这道题的答案和解析一起让出位置，正文仍然对齐。
    卷面关掉“AI 标记”（.hide-ai-marks）时照普通标签排。 */
 .chalklee-question-object:not(.hide-ai-marks *):has(> .chalklee-question-object-content > [data-node-view-content-react] > [data-origin="ai"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):not([data-label=""]) {
-  --chalklee-solution-inset-left: calc(8px + 5.9em);
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + 5.9em);
 }
 
 /* 题干从页边起排的题目（行内题号、不编号的书面表达），框也从页边起。 */
@@ -414,8 +421,8 @@
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution {
   --chalklee-solution-pad: 2px;
   --chalklee-solution-pad-bottom: 2px;
-  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent));
-  --chalklee-group-solution-label-left: 8.5px;
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + var(--chalklee-group-solution-indent));
+  --chalklee-group-solution-label-left: calc(var(--chalklee-solution-gutter) + .5px);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not([data-heading=""]) {
@@ -653,11 +660,11 @@
 /* 屏幕上分页占位盖住了框的左右边：在本页末尾收口、下一页开头开框，与打印时每页闭合一致。
    占位可能落在段落中间，宽度从所在段落起算；字号为 0，框的内距按换算好的长度取。 */
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution > [data-chalklee-region] {
-  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent) + 2em);
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + var(--chalklee-group-solution-indent) + 2em);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-label=""] > [data-chalklee-region] {
-  --chalklee-solution-inset-left: calc(8px + var(--chalklee-group-solution-indent));
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + var(--chalklee-group-solution-indent));
 }
 
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) .chalklee-page-gap:not(.chalklee-page-gap-table)::before,
@@ -985,7 +992,7 @@
    left of the first line with the same divider, and every item of that kind lines up after it. */
 .chalklee-group-solution {
   --chalklee-solution-line: 1lh;
-  --chalklee-group-solution-indent: 3.2em;
+  --chalklee-group-solution-indent: var(--chalklee-solution-label-room);
   --chalklee-group-solution-label-left: 0px;
   grid-column: 1 / -1; position: relative; min-width: 0; margin-top: 8pt; padding: 2px 0 2px var(--chalklee-group-solution-indent); clear: both; break-inside: avoid; background: var(--chalklee-solution-surface);
 }
@@ -1007,7 +1014,7 @@
   position: absolute;
   left: var(--chalklee-group-solution-label-left);
   display: block;
-  margin: calc((var(--chalklee-solution-line) - 1.4em - 1px) / 2) 0 0;
+  margin: calc((var(--chalklee-solution-line) - 1.4em - 1px) / 2 + .75px) 0 0;
   padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
   border: .5px solid var(--chalklee-solution-divider);
   border-radius: var(--design-solution-label-radius, 3px);

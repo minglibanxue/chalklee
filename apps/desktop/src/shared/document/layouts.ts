@@ -44,7 +44,7 @@ export type ChalkLeeLayout = {
    */
   content?: ChalkLeeRootNode;
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
-  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeeSpacing> };
+  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "columnRule" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   /**
    * The body text's fonts, size, line height and space after paragraphs, all together: no space after when absent,
    * and the computer's default fonts when it has none of its own. A layout without it leaves the document's, as the
@@ -436,13 +436,18 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   // 无 leaves no name: the document is in no template, as one that never took any.
   else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };
   else delete appearance.design;
-  // A book's margins and facing pages are its template's: what the last one set and is still so goes back to the
-  // standard, as its body text does, so a workbook's wide outer margin does not stay on in the next look.
-  if (previous?.page?.marginsPt || previous?.page?.differentOddEven) {
-    const was = previous.page, standard = CHALKLEE_STANDARD_APPEARANCE.page.marginsPt, marginsPt = { ...appearance.page.marginsPt };
-    for (const side of ["top", "right", "bottom", "left"] as const) if (was.marginsPt?.[side] !== undefined && marginsPt[side] === was.marginsPt[side]) marginsPt[side] = standard[side];
+  // A template's own paper geometry (facing-page margins, columns, broadsheet size) returns to standard when switching
+  // away, unless the teacher changed it since, so a workbook or two-column broadsheet does not stick onto the next look.
+  if (previous?.page) {
+    const was = previous.page, standard = CHALKLEE_STANDARD_APPEARANCE.page, marginsPt = { ...appearance.page.marginsPt };
+    if (was.marginsPt) for (const side of ["top", "right", "bottom", "left"] as const) if (was.marginsPt[side] !== undefined && marginsPt[side] === was.marginsPt[side]) marginsPt[side] = standard.marginsPt[side];
     appearance.page = { ...appearance.page, marginsPt };
     if (was.differentOddEven && appearance.page.differentOddEven) delete appearance.page.differentOddEven;
+    if (was.columnCount !== undefined && appearance.page.columnCount === was.columnCount) delete appearance.page.columnCount;
+    if (was.columnGapPt !== undefined && appearance.page.columnGapPt === was.columnGapPt) delete appearance.page.columnGapPt;
+    if (was.columnRule !== undefined && sameChalkLeeValue(appearance.page.columnRule, was.columnRule)) delete appearance.page.columnRule;
+    if (was.size !== undefined && appearance.page.size === was.size) appearance.page.size = standard.size;
+    if (was.orientation !== undefined && appearance.page.orientation === was.orientation) appearance.page.orientation = standard.orientation;
   }
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
   appearance.body = chalkLeeLayoutAppliedBody(appearance.body, layout, previous);
@@ -605,4 +610,4 @@ function numberedCopy(styles: Record<string, ChalkLeeBoxStyle>, ref: string | un
 /** A template by its name where nothing beside it says it is one: 斜标模板; 我的模板 says so itself. */
 export const chalkLeeTemplateCalled = (name: string) => /模板\s*$/.test(name) ? name : `${name}模板`;
 
-export { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_FORMER_LAYOUT_NAMES, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";
+export { CHALKLEE_BUILTIN_LAYOUT_GROUPS, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_FORMER_LAYOUT_NAMES, CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeBuiltinLayoutGroup, chalkLeeLayoutNameNow, type ChalkLeeBuiltinLayoutGroup } from "./builtinLayouts";

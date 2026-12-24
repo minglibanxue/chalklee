@@ -48,6 +48,8 @@ export type ChalkLeePageGapFrame = {
   border: { top: string; right: string; bottom: string; left: string };
   radius: { topLeft: string; topRight: string; bottomRight: string; bottomLeft: string };
   background: string;
+  /** A finer frame drawn inside it (双线), this far in from its edges: it closes and opens with it. */
+  inner?: { insetPx: { top: number; right: number; bottom: number; left: number }; border: ChalkLeePageGapFrame["border"]; radius: ChalkLeePageGapFrame["radius"] };
 };
 
 /** Visual page gaps map through edits but never become part of the ChalkLee document. */
@@ -305,6 +307,21 @@ function gapFrameEdge(frame: ChalkLeePageGapFrame, side: "closing" | "opening") 
     [closing ? "borderBottom" : "borderTop"]: closing ? frame.border.bottom : frame.border.top,
     borderRadius: closing ? `0 0 ${frame.radius.bottomRight} ${frame.radius.bottomLeft}` : `${frame.radius.topLeft} ${frame.radius.topRight} 0 0`
   });
+  if (frame.inner) {
+    const line = document.createElement("span"), { insetPx, border, radius } = frame.inner;
+    line.className = "chalklee-page-gap-frame-line";
+    Object.assign(line.style, {
+      left: `${insetPx.left}px`,
+      right: `${insetPx.right}px`,
+      top: closing ? "0" : `${insetPx.top}px`,
+      bottom: closing ? `${insetPx.bottom}px` : "0",
+      borderLeft: border.left,
+      borderRight: border.right,
+      [closing ? "borderBottom" : "borderTop"]: closing ? border.bottom : border.top,
+      borderRadius: closing ? `0 0 ${radius.bottomRight} ${radius.bottomLeft}` : `${radius.topLeft} ${radius.topRight} 0 0`
+    });
+    edge.append(line);
+  }
   return edge;
 }
 

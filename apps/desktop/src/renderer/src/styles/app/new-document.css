@@ -13,9 +13,12 @@
 .chalklee-new-document-close:hover { color: var(--cm-ui-text); background: var(--cm-ui-fill); }
 
 .chalklee-new-document-choices {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 10px;
-  align-content: start; overflow: auto; max-height: min(44vh, 320px); padding: 2px;
+  display: flex; flex-direction: column; gap: 12px;
+  overflow: auto; max-height: min(52vh, 380px); padding: 2px;
 }
+.chalklee-new-document-group { display: flex; flex-direction: column; gap: 6px; }
+.chalklee-new-document-group > small { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); padding-inline: 4px; }
+.chalklee-new-document-group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 10px; align-content: start; }
 .chalklee-new-document-choice { position: relative; }
 .chalklee-new-document-choice[aria-checked="true"] { outline: 2px solid var(--cm-theme-accent); outline-offset: -1px; }
 .chalklee-new-document-choice[aria-checked="true"] > small { color: var(--cm-ui-heading); }

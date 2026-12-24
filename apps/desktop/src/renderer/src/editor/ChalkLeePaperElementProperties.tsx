@@ -599,17 +599,18 @@ function DifficultyThumb({ look, colour }: { look: ChalkLeeDifficultyLook; colou
   const W = 110, H = 76;
   const line = (y: number, number: string, level: "medium" | "fairly-easy", width: number) => {
     const text = printedDifficulty(level, look) ?? "";
-    const colors = colour ? { mark: colour, ink: colour, on: "#ffffff" } : CHALKLEE_DIFFICULTY_COLORS[level];
+    const colors = colour ? { mark: colour, ink: colour } : CHALKLEE_DIFFICULTY_COLORS[level];
     const tag = look === "tag", meter = look === "meter", at = 19;
     const wide = meter ? 26 : tag ? text.length * 7 + 6 : [...text].length * (look === "words" ? 7.4 : 7.6);
     const filled = chalkLeeDifficultyStep(level);
     return <g key={y}>
       <text x={8} y={y + 3.4} fontSize={9.5} fontWeight={700} fill="#1c2024" fontFamily="'Times New Roman', serif">{number}</text>
-      {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colors.mark} /> : null}
-      {meter ? [0, 1, 2, 3, 4].map(cell => <rect key={cell} x={at + cell * 5.2} y={y - 2} width={4.3} height={4.4} rx={1.3}
+      {tag ? <rect x={at} y={y - 4.6} width={wide} height={9.4} rx={2.2} fill={colour ?? chalkLeeTint(colors.mark, .18)} /> : null}
+      {meter ? [0, 1, 2, 3, 4].map(cell => <rect key={cell} x={at + cell * 5.2} y={y - 2} width={4.3} height={3.6}
         fill={cell < filled ? colors.mark : chalkLeeTint(colors.mark, .2)} />)
-        : <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? colors.on : look === "words" ? colors.ink : colors.mark}
-          letterSpacing={look === "dots" ? .6 : 0}>{text}</text>}
+        : <text x={tag ? at + 3 : at} y={y + 3} fontSize={tag ? 6.6 : look === "words" ? 7.2 : 8} fill={tag ? (colour ? "#ffffff" : colors.ink) : look === "words" ? colors.ink : colors.mark}>
+          {look === "rated" || look === "dots" ? [...text].map((mark, index) => <tspan key={index} fill={index < filled ? colors.mark : chalkLeeTint(colors.mark, .22)}>{index < filled ? mark : text[0]}</tspan>) : text}
+        </text>}
       <rect x={at + wide + 4} y={y - 1.4} width={Math.max(8, width - wide)} height={2.8} rx={1.2} fill="#d9d9e0" />
     </g>;
   };

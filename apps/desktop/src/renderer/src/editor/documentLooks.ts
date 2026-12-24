@@ -11,9 +11,10 @@ import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentDocumentTransaction, r
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, type ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeBoxStyleName, chalkLeeEditorLayout, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
-/** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the paper parts, every box and the body text. */
+/** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the page geometry, the paper parts, every box and the body text. */
 export interface ChalkLeeLookPreview {
   css: string;
+  page?: ChalkLeePageAppearance;
   body?: ChalkLeeTextAppearance;
   layout?: ChalkLeeEditorLayout;
   boxes?: ChalkLeeBoxStylePreview;
@@ -31,11 +32,19 @@ export const chalkLeeLayoutLookPreview = (document: ChalkLeeDocument, layout: Ch
  * the template's way over them. The paper's own title is 16pt on lines 1.95 high.
  */
 function withTitleLook(preview: ChalkLeeLookPreview, document: ChalkLeeDocument): ChalkLeeLookPreview {
+  const first = document.content.content[0];
+  const look = chalkLeeCssDeclarations(preview.css, ["h1"]);
+  const extra: string[] = [];
   const title = chalkLeePlainTitle(document);
-  if (!title) return preview;
-  const look = chalkLeeCssDeclarations(preview.css, ["h1"]), at = `h1[data-node-id="${String(title.attrs?.id)}"]`;
-  const rule = (property: string, plain: string) => `${property}: ${look.get(property) ?? plain} !important;`;
-  return { ...preview, css: `${preview.css}\n${at} { ${rule("font-size", "16pt")} ${rule("line-height", "1.95")} ${rule("margin-top", "0")} ${rule("margin-bottom", "0")} } ${at} span { font-size: inherit !important; }` };
+  if (title) {
+    const at = `h1[data-node-id="${String(title.attrs?.id)}"]`;
+    const rule = (property: string, plain: string) => `${property}: ${look.get(property) ?? plain} !important;`;
+    extra.push(`${at} { ${rule("font-size", "16pt")} ${rule("line-height", "1.95")} ${rule("margin-top", "0")} ${rule("margin-bottom", "0")} } ${at} span { font-size: inherit !important; }`);
+  }
+  if (first?.type === "heading" && Number(first.attrs?.level) === 1 && first.attrs?.textAlign === "center" && look.get("text-align") === "left") {
+    extra.push(`h1[data-node-id="${String(first.attrs?.id)}"] { text-align: left !important; }`);
+  }
+  return extra.length ? { ...preview, css: `${preview.css}\n${extra.join("\n")}` } : preview;
 }
 
 export const chalkLeePaletteLookPreview = (document: ChalkLeeDocument, palette: ChalkLeePalette | null, template?: ChalkLeeLayout): ChalkLeeLookPreview =>
@@ -55,6 +64,7 @@ function lookPreviewOf(document: ChalkLeeDocument, applied: ChalkLeeDocument): C
     boxes[String(node.attrs.id)] = { name, style, label: typeof node.attrs.label === "string" ? node.attrs.label : style.frame?.label ?? "" };
   }
   return { css: applied.appearance.design?.css ?? "", layout, boxes,
+    ...(JSON.stringify(applied.appearance.page) !== JSON.stringify(document.appearance.page) ? { page: applied.appearance.page } : {}),
     ...(JSON.stringify(applied.appearance.body) !== JSON.stringify(document.appearance.body) ? { body: applied.appearance.body } : {}) };
 }
 

@@ -122,7 +122,7 @@ describe("editable Word export", () => {
     expect(rows[0]).toContain('<w:tcBorders><w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/></w:tcBorders>');
     expect(rows[1]).not.toContain("<w:tcBorders>");
     expect(plain).toContain('<w:top w:val="nil"/>');
-    // Stripes in red: lines across only, the header and every other row after it on paler shades, header words bold.
+    // Stripes in red: a line above and under the header and at the foot only, the header and every other row after it on paler shades, header words bold.
     document.appearance.tableStyle = { look: "stripes", color: "#e5484d" };
     ({ drawn, plain, rows, styles } = await files());
     expect(drawn).toContain('<w:insideV w:val="nil"/>');
@@ -130,6 +130,8 @@ describe("editable Word export", () => {
     expect(drawn).toContain('w:firstRow="1"');
     expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/></w:rPr></w:tblStylePr>');
     expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1] ?? null)).toEqual(["fadedf", null, "fdf2f3", null]);
+    expect(drawn).toContain('<w:insideH w:val="nil"/>');
+    expect(rows.map(row => row.includes("<w:tcBorders><w:bottom "))).toEqual([true, false, false, false]);
     expect(plain).not.toContain("<w:shd");
     // The header filled: white bold words on the colour itself. Three lines with fine ones between the rows.
     document.appearance.tableStyle = { look: "header", color: "#e5484d", filled: true };
@@ -141,14 +143,14 @@ describe("editable Word export", () => {
     document.appearance.tableStyle = { look: "threeLine", ruled: true };
     ({ drawn } = await files());
     expect(drawn).toMatch(/<w:insideH w:val="single" w:sz="4"/);
-    // Headed by the first column instead; a heavy frame round thin lines.
+    // Headed by the first column instead; a heavy frame round thin, paler lines.
     document.appearance.tableStyle = { look: "header", header: "column" };
     ({ rows } = await files());
     expect(rows.every(row => /<w:tc><w:tcPr>[^]*?<w:shd/.test(row.split("</w:tc>")[0]) && !row.split("</w:tc>")[1].includes("<w:shd"))).toBe(true);
     document.appearance.tableStyle = { look: "frame" };
     ({ drawn } = await files());
     expect(drawn).toContain('<w:left w:val="single" w:sz="16" w:space="0" w:color="000000"/>');
-    expect(drawn).toContain('<w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/>');
+    expect(drawn).toContain('<w:insideH w:val="single" w:sz="4" w:space="0" w:color="a1a3a5"/>');
     // A table drawn its own way keeps it whatever the document's: three lines among framed tables.
     (document.content.content.find(node => node.attrs?.id === "drawn") as any).attrs.style = { look: "threeLine", header: "row" };
     ({ drawn } = await files());
@@ -332,7 +334,7 @@ describe("editable Word export", () => {
       return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>|<w:tab\/>/g)].map(match => match[1] ?? "\t").join("");
     };
     expect(await text()).toContain("1.\t（2018 蛟川二模）选择正确的结果");
-    // In its look: square brackets; a label on a pale shade of its colour; an outline in it.
+    // In its look: square brackets; a label on a pale shade of its colour; an outline in a paler one.
     document.appearance.citationStyle = { look: "bracket" };
     expect(await text()).toContain("1.\t【2018 蛟川二模】选择正确的结果");
     document.appearance.citationStyle = { look: "tag", color: "#B91C1C" };
@@ -340,7 +342,7 @@ describe("editable Word export", () => {
     expect(await text()).toContain("1.\t\u00a02018 蛟川二模\u00a0 选择正确的结果");
     expect(await xml()).toMatch(/<w:color w:val="B91C1C"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="f7e4e4"\/>/);
     document.appearance.citationStyle = { look: "outline", color: "#B91C1C" };
-    expect(await xml()).toContain('<w:bdr w:val="single" w:sz="4" w:space="0" w:color="B91C1C"/>');
+    expect(await xml()).toContain('<w:bdr w:val="single" w:sz="4" w:space="0" w:color="e09999"/>');
     document.appearance.hideCitations = true;
     expect(await text()).not.toContain("蛟川");
   });
@@ -399,10 +401,10 @@ describe("editable Word export", () => {
     expect(await text()).toContain("1.\t\u00a0较难\u00a0 选择正确的结果");
     const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
     expect(xml).toMatch(/<w:color w:val="FFFFFF"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="B91C1C"\/>/);
-    // Coloured by difficulty: 较难 on orange; the bar four orange squares and one pale.
+    // Coloured by difficulty: 较难 in dark orange on pale; the bar four orange squares and one pale.
     document.appearance.difficultyStyle = { look: "tag", colorBy: "level" };
     expect(await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string"))
-      .toMatch(/<w:color w:val="FFFFFF"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="f76b15"\/>/);
+      .toMatch(/<w:color w:val="CC4E00"\/>.*<w:shd w:val="clear" w:color="auto" w:fill="fee4d5"\/>/);
     document.appearance.difficultyStyle = { look: "meter", colorBy: "level" };
     expect(await text()).toContain("1.\t■■■■■ 选择正确的结果");
     const bar = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
@@ -769,10 +771,10 @@ describe("editable Word export", () => {
     expect(XMLValidator.validate(body)).toBe(true);
     const style = (id: string) => new RegExp(`<w:style [^>]*w:styleId="${id}">[\\s\\S]*?</w:style>`).exec(styles)?.[0] ?? "";
     // White words on a dark tag, over a rule in the template's colour, in the template's own face and size.
-    expect(style("Heading2")).toContain('<w:pBdr><w:bottom w:val="single" w:sz="10" w:space="0" w:color="1F2D5C"/></w:pBdr>');
+    expect(style("Heading2")).toContain('<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="0" w:color="1D3557"/></w:pBdr>');
     expect(style("Heading2")).toContain('w:eastAsia="微软雅黑"');
-    expect(style("Heading2")).toContain('<w:color w:val="FFFFFF"/><w:sz w:val="24"/><w:szCs w:val="24"/>');
-    expect(style("Heading2")).toContain('w:fill="1F2D5C"');
+    expect(style("Heading2")).toContain('<w:color w:val="FFFFFF"/><w:sz w:val="23"/><w:szCs w:val="23"/>');
+    expect(style("Heading2")).toContain('w:fill="1D3557"');
     expect(style("ChalkLeeBody")).toContain('w:firstLine="440"');
     expect(style("ChalkLeeRole-note")).toContain('<w:name w:val="说明"/>');
     expect(style("ChalkLeeStem2")).toContain('<w:name w:val="典例题干"/><w:basedOn w:val="ChalkLeeQuestion"/>');
@@ -781,8 +783,8 @@ describe("editable Word export", () => {
     const styleOf = (words: string) => style(new RegExp(`<w:rStyle w:val="(\\w+)"/>(?:<w:b/>)?</w:rPr><w:t xml:space="preserve">\u00a0${words}\u00a0</w:t>`).exec(body)![1]);
     // 斜标's words on the template's main colour and its number on the second.
     expect(styleOf("典例")).toContain('<w:name w:val="题号前缀"/>');
-    expect(styleOf("典例")).toContain('w:fill="1F2D5C"');
-    expect(styleOf("1")).toContain('w:fill="CC4E00"');
+    expect(styleOf("典例")).toContain('w:fill="1D3557"');
+    expect(styleOf("1")).toContain('w:fill="C46522"');
     expect(body.replace(/<w:pPr>.*?<\/w:pPr>/gs, "")).not.toMatch(/<w:(color|shd) /);
     expect(body).not.toContain("【典例1】");
     // The badge opens the stem's own first line, as on the paper.

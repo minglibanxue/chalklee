@@ -86,6 +86,22 @@ describe("printing the editor's sheets", () => {
     expect(drawn.querySelector<HTMLElement>(".chalklee-print-sheet > .chalklee-paper")!.style.transform).toBe("scale(0.5)");
   });
 
+  it("leaves a page break's blank clear over a page drawing, but not where a box runs through it", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper">
+      <div class="chalklee-paper-sheets">${[0, 1154, 2308].map(top => `<div class="chalklee-paper-sheet" style="top:${top}px"></div>`).join("")}</div>
+      ${[0, 1154, 2308].map(top => `<div class="chalklee-page-decoration" data-place="page" style="top:${top}px"></div>`).join("")}
+      <div class="chalklee-editor-content"><p>第一页</p><span class="chalklee-page-gap" data-page="2"></span><p>第二页</p>
+        <div class="chalklee-box"><p>盒子</p><span class="chalklee-page-gap" data-page="3"></span><p>第三页</p></div></div>
+    </article>`);
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("试卷").appearance.page)!;
+    const sheet = root.querySelector<HTMLElement>(".chalklee-print-sheet > .chalklee-paper")!;
+    expect(Array.from(sheet.querySelectorAll<HTMLElement>(".chalklee-page-gap")).map(gap => gap.style.background ?? "")).toEqual(["none", ""]);
+    // Every page has the drawing under its text; only the two the box runs between have it over their margins too.
+    expect(sheet.querySelectorAll(".chalklee-page-decoration[data-under]").length).toBe(3);
+    expect(Array.from(sheet.querySelectorAll<HTMLElement>(".chalklee-page-decoration:not([data-under])")).map(drawing => drawing.style.top)).toEqual(["1154px", "2308px"]);
+  });
+
   it.each([
     { mode: "single column", columns: 1, trimColumnFlow: false, authored: false, trim: true },
     { mode: "multiple columns for preview", columns: 2, trimColumnFlow: false, authored: false, trim: false },

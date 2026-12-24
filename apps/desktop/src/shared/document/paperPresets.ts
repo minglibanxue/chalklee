@@ -65,7 +65,7 @@ const wave = (y: number, color: string, width: number) =>
 const lattice = '<path d="M4 120V4H120M16 96V16H96M16 40H40V16M4 64H28V28H64V4" fill="none" stroke="#8b2c2c" stroke-width="2"/>';
 /** Pieces of coloured paper falling down the two sides, thinning towards the middle where the words are. */
 const confetti = [[40, 60, 0], [110, 34, 1], [70, 130, 2], [180, 78, 3], [30, 210, 4], [130, 190, 0], [540, 44, 2], [470, 88, 4], [566, 140, 0], [500, 176, 1], [420, 36, 3], [300, 48, 0], [358, 96, 2], [240, 30, 4], [572, 238, 3],
-  [44, 640, 1], [120, 700, 3], [60, 760, 0], [170, 790, 4], [552, 620, 4], [480, 690, 0], [560, 742, 1], [430, 782, 2], [330, 806, 3], [24, 560, 2], [576, 540, 2], [420, 716, 4]].map(([x, y, kind], index) => {
+  [44, 640, 1], [120, 700, 3], [60, 760, 0], [170, 790, 4], [552, 620, 4], [480, 690, 0], [560, 742, 1], [430, 782, 2], [330, 806, 3], [24, 560, 2], [576, 540, 2], [446, 706, 4]].map(([x, y, kind], index) => {
   const color = ["#f76b15", "#0090ff", "#ffc53d", "#30a46c", "#e93d82"][(index * 2 + kind) % 5], turn = (index * 47) % 180;
   return kind === 0 ? `<circle cx="${x}" cy="${y}" r="8" fill="${color}"/>`
     : kind === 1 ? `<rect x="${x - 10}" y="${y - 4}" width="20" height="8" rx="2" fill="${color}" transform="rotate(${turn} ${x} ${y})"/>`
@@ -78,10 +78,10 @@ const KAITI = ["Kaiti SC", "KaiTi", "STKaiti", "serif"];
 export const CHALKLEE_COVER_PRESETS: readonly ChalkLeeCoverPreset[] = [
   { id: "standard", name: "标准", tags: ["黑白清楚"], style: {} },
   { id: "left", name: "左对齐", tags: ["黑白清楚"], style: {
-    align: "left", titleTop: .3, svg: svg('<line x1="0" y1="27%" x2="100%" y2="27%" stroke="#1c2024" stroke-width=".75"/>')
+    align: "left", titleTop: .3, titleSizePt: 36, svg: svg('<rect y="27%" width="23%" height="3" fill="#1c2024"/>')
   } },
   { id: "frame", name: "细框", tags: ["黑白清楚"], style: {
-    svg: svg('<rect x="7%" y="5%" width="86%" height="90%" fill="none" stroke="#1c2024" stroke-width="1"/><rect x="8%" y="5.7%" width="84%" height="88.6%" fill="none" stroke="#1c2024" stroke-width=".4"/>')
+    svg: svg('<rect x="7%" y="5%" width="86%" height="90%" fill="none" stroke="#1c2024" stroke-width="1.25"/><rect x="8%" y="5.7%" width="84%" height="88.6%" fill="none" stroke="#1c2024" stroke-width=".4"/>')
   } },
   { id: "bar", name: "题线", tags: ["黑白清楚"], style: {
     titleTop: .36, svg: svg('<rect x="45%" y="31.5%" width="10%" height="3" fill="#1c2024"/>')
@@ -90,7 +90,8 @@ export const CHALKLEE_COVER_PRESETS: readonly ChalkLeeCoverPreset[] = [
     svg: svg('<line x1="10%" y1="6%" x2="90%" y2="6%" stroke="#1c2024" stroke-width="1.5"/><line x1="10%" y1="6.6%" x2="90%" y2="6.6%" stroke="#1c2024" stroke-width=".5"/><line x1="10%" y1="93.4%" x2="90%" y2="93.4%" stroke="#1c2024" stroke-width=".5"/><line x1="10%" y1="94%" x2="90%" y2="94%" stroke="#1c2024" stroke-width="1.5"/>')
   } },
   { id: "grid", name: "方格", tags: ["省墨"], style: {
-    svg: svg('<defs><pattern id="cover-grid" width="14" height="14" patternUnits="userSpaceOnUse"><path d="M14 0H0V14" fill="none" stroke="#d9d9e0" stroke-width=".5"/></pattern></defs><rect width="100%" height="100%" fill="url(#cover-grid)"/>')
+    titleTop: .4, titleSizePt: 34,
+    svg: svg('<defs><pattern id="cover-grid" width="17" height="17" patternUnits="userSpaceOnUse"><path d="M17 0H0V17" fill="none" stroke="#b9bbc6" stroke-width=".5"/></pattern></defs><rect width="100%" height="33%" fill="url(#cover-grid)"/><rect y="33%" width="100%" height="1.5" fill="#1c2024"/>')
   } },
   { id: "plate", name: "标牌", tags: ["黑白清楚"], style: {
     titleTop: .32, svg: svg('<rect x="14%" y="26%" width="72%" height="23%" rx="6" fill="none" stroke="#1c2024" stroke-width="1.75"/><rect x="15.2%" y="26.9%" width="69.6%" height="21.2%" rx="3" fill="none" stroke="#1c2024" stroke-width=".5"/>')
@@ -106,21 +107,22 @@ export const CHALKLEE_COVER_PRESETS: readonly ChalkLeeCoverPreset[] = [
   { id: "axes", name: "坐标", tags: ["省墨"], style: {
     titleTop: .2, titleColor: "#113264", color: "#60646c",
     svg: svg('<defs><pattern id="cover-axes" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M18 0H0V18" fill="none" stroke="#e1f0ff" stroke-width=".75"/></pattern></defs><rect width="100%" height="100%" fill="url(#cover-axes)"/>'
-      + part('x="12%" y="40%" width="76%" height="40%"', [400, 300], '<g fill="none" stroke="#0d74ce" stroke-width="1.5"><path d="M10 220H390M130 292V8"/><path d="M382 215L392 220L382 225M125 16L130 6L135 16" stroke-linejoin="round"/></g>'
-        + '<path d="M62 30Q170 410 278 30" fill="none" stroke="#113264" stroke-width="2.5"/><circle cx="292" cy="150" r="62" fill="#0090ff" fill-opacity=".07" stroke="#0d74ce" stroke-width="2"/><path d="M130 220L338 108" stroke="#f76b15" stroke-width="2"/>'
-        + '<g fill="#f76b15"><circle cx="130" cy="220" r="4"/><circle cx="238" cy="162" r="4"/><circle cx="347" cy="121" r="0"/></g>'))
+      + part('x="12%" y="40%" width="76%" height="40%"', [400, 300], '<g fill="none" stroke="#0d74ce" stroke-width="1.5"><path d="M10 220H390M200 292V8"/><path d="M382 215L392 220L382 225M195 16L200 6L205 16" stroke-linejoin="round"/></g>'
+        // A parabola and its tangent at one point.
+        + '<path d="M90 30Q200 410 310 30" fill="none" stroke="#113264" stroke-width="2.5"/><path d="M215 241.6L335 34.3" stroke="#f76b15" stroke-width="2"/>'
+        + '<circle cx="255" cy="172.5" r="4.5" fill="#f76b15"/>'))
   } },
   { id: "blue", name: "浅蓝", tags: ["需彩印"], style: {
     titleColor: "#113264", color: "#0d74ce",
-    svg: svg('<rect width="100%" height="100%" fill="#e6f4fe"/><circle cx="100%" cy="100%" r="62%" fill="#d5efff"/><circle cx="100%" cy="100%" r="46%" fill="#c2e5ff"/><circle cx="100%" cy="100%" r="30%" fill="#acd8fc"/><circle cx="0" cy="0" r="22%" fill="none" stroke="#8ec8f6" stroke-width="1"/><circle cx="0" cy="0" r="26%" fill="none" stroke="#acd8fc" stroke-width=".75"/>')
+    svg: svg('<rect width="100%" height="100%" fill="#e6f4fe"/><circle cx="100%" cy="100%" r="62%" fill="#d5efff"/><circle cx="100%" cy="100%" r="46%" fill="#c2e5ff"/><circle cx="100%" cy="100%" r="30%" fill="#acd8fc"/>')
   } },
   { id: "band", name: "横带", tags: ["需彩印"], style: {
     titleTop: .335, titleColor: "#1f2d5c", color: "#3a5bc7",
-    svg: svg('<rect y="28%" width="100%" height="22%" fill="#edf2fe"/><rect y="28%" width="100%" height="4" fill="#3a5bc7"/><rect y="50%" width="100%" height="1.25" fill="#3a5bc7"/><rect y="28%" width="5%" height="22%" fill="#3a5bc7"/>')
+    svg: svg('<rect y="28%" width="100%" height="22%" fill="#edf2fe"/><rect y="28%" width="100%" height="4" fill="#3a5bc7"/><rect y="50%" width="100%" height="1" fill="#3a5bc7"/>')
   } },
   { id: "side", name: "侧带", tags: ["需彩印"], style: {
-    align: "left", titleTop: .3, titleColor: "#0d3d38", color: "#008573",
-    svg: svg('<rect width="4%" height="100%" fill="#008573"/><rect x="4%" width="1%" height="100%" fill="#83cdc1"/><circle cx="100%" cy="100%" r="30%" fill="#e0f8f3"/><circle cx="100%" cy="100%" r="20%" fill="#ccf3ea"/>')
+    align: "left", titleTop: .3, titleSizePt: 36, titleColor: "#0d3d38", color: "#008573",
+    svg: svg('<rect width="5.5%" height="100%" fill="#008573"/><rect x="5.5%" width="1.25%" height="100%" fill="#83cdc1"/>')
   } },
   { id: "folds", name: "折角", tags: ["需彩印"], style: {
     titleColor: "#582d1d", color: "#cc4e00",

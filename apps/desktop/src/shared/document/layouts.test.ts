@@ -3,7 +3,7 @@ import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, validateChalkLeeSem
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { chalkLeeDecorationPresetDrawn, chalkLeeDecorationPresetOf } from "./decorationPresets";
 import { CHALKLEE_PALETTES } from "./palettes";
-import { CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeDocumentBoxStyle, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
+import { CHALKLEE_BUILTIN_LAYOUT_GROUPS, CHALKLEE_BUILTIN_LAYOUTS, applyChalkLeeLayout, chalkLeeBuiltinLayoutGroup, chalkLeeDocumentBoxStyle, chalkLeeHandNumberLength, chalkLeeHeadingNumberer, chalkLeeLayoutFramesAsBoxes, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "./layouts";
 
 const text = (id: string, value: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text: value }] });
 const box = (id: string, attrs: Partial<ChalkLeeBoxNode["attrs"]>, line: string): ChalkLeeBoxNode => ({ type: "box", attrs: { id, ...attrs }, content: [text(`${id}_p`, line)] });
@@ -442,5 +442,20 @@ describe("ChalkLee layouts", () => {
     expect(chalkLeeDocumentBoxStyle(taken.appearance, a.attrs.styleRef).border?.color).toBe("#aa0000");
     expect(b.attrs).toMatchObject({ styleRef: "box.method", label: "方法" });
     expect(valid(taken)).toEqual([]);
+  });
+
+  it("organises built-in layouts into five categories and restores two-column and broadsheet paper geometry when switching away", () => {
+    for (const group of CHALKLEE_BUILTIN_LAYOUT_GROUPS) {
+      expect(CHALKLEE_BUILTIN_LAYOUTS.some(layout => chalkLeeBuiltinLayoutGroup(layout.name) === group), group).toBe(true);
+    }
+    const broadsheet = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "大卷")!;
+    const capsule = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "胶囊")!;
+    const inBroadsheet = applyChalkLeeLayout(createEmptyChalkLeeDocument("期中试卷"), broadsheet);
+    expect(inBroadsheet.appearance.page).toMatchObject({ size: "A3", orientation: "landscape", columnCount: 2, columnRule: { style: "dashed" } });
+    const back = applyChalkLeeLayout(inBroadsheet, capsule, broadsheet);
+    expect(back.appearance.page.size).toBe("A4");
+    expect(back.appearance.page.orientation).toBe("portrait");
+    expect(back.appearance.page.columnCount).toBeUndefined();
+    expect(back.appearance.page.columnRule).toBeUndefined();
   });
 });

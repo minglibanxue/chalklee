@@ -17,223 +17,293 @@ export interface ChalkLeeHeadingPreset {
   numbered?: boolean;
 }
 
-const PRIMARY = "var(--design-primary, #1d4f91)";
-const SECONDARY = "var(--design-secondary, #1d4f91)";
-const SOFT = "var(--design-soft, #eef4fb)";
-const SANS = `font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700;`;
-/** The layout's colour at a quarter, for a shadow that still shows on paper. */
-const SHADE = `color-mix(in srgb, ${PRIMARY} 26%, #ffffff)`;
+const PRIMARY = "var(--design-primary, #1b6ec2)";
+const SECONDARY = "var(--design-secondary, #157c7c)";
+const SOFT = "var(--design-soft, #ecf4fc)";
+const SANS = `font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-weight: 700;`;
+/** A delicate tint of the layout's colour, for refined hairlines and subtle offset shadows. */
+const LINE = `color-mix(in srgb, ${PRIMARY} 32%, #ffffff)`;
+/** A highlighter's stroke under the words, in the second colour or in the first. */
+const MARKER = `color-mix(in srgb, ${SECONDARY} 28%, #ffffff)`;
+const MARKER_FIRST = `color-mix(in srgb, ${PRIMARY} 20%, #ffffff)`;
+const highlighted = (color: string) => `background: linear-gradient(rgba(255, 255, 255, 0) 58%, ${color} 58%, ${color} 92%, rgba(255, 255, 255, 0) 92%); box-decoration-break: clone; -webkit-box-decoration-break: clone;`;
 /** The paper behind the words, to break a line running under them. */
 const PAPER = "var(--chalklee-page-background, #ffffff)";
-/** A ring in the layout's colour, drawn as a background. */
-const RING = `radial-gradient(circle, rgba(255, 255, 255, 0) 3.4pt, ${PRIMARY} 3.6pt, ${PRIMARY} 5pt, rgba(255, 255, 255, 0) 5.2pt)`;
-/** A larger ring, its line as heavy, for a title of more weight. */
-const RING_WIDE = `radial-gradient(circle, rgba(255, 255, 255, 0) 5.4pt, ${PRIMARY} 5.6pt, ${PRIMARY} 7pt, rgba(255, 255, 255, 0) 7.2pt)`;
+/** A subtitle under a title set from the left edge starts there too. */
+const LEFT_SUBTITLE = `[data-role="subtitle"], [data-role="byline"] { text-align: left; }`;
+/** A ring in the layout's colour, `size` pt across, as declarations of an empty part of its own. */
+const ring = (size: number, thick: number, color = PRIMARY) =>
+  `content: ""; position: absolute; box-sizing: border-box; width: ${size}pt; height: ${size}pt; border: ${thick}pt solid ${color}; border-radius: 50%;`;
+/** A hairline from the words to the edge of the column, cut off there by the heading. */
+const sideLine = (side: "left" | "right") =>
+  `content: ""; position: absolute; top: 50%; ${side === "left" ? "right" : "left"}: 100%; width: 1200pt; margin-${side === "left" ? "right" : "left"}: 12pt; border-top: .75pt solid ${LINE};`;
+
+/**
+ * Two strokes on the slant, each `thick` wide, as declarations of an empty part of its own. They are cut out of a flat
+ * ground: a slanted gradient is drawn in dots on a PDF, and its edges show it. The colours meet between the strokes.
+ */
+export const chalkLeeSlantedStrokes = (first: string, second: string, height: number, thick: number, gap: number) => {
+  const slant = Math.round(height * 45) / 100, next = thick + gap, pt = (x: number) => `${Math.round(x * 100) / 100}pt`;
+  const stroke = (at: number) => `${pt(at + slant)} 0, ${pt(at + slant + thick)} 0, ${pt(at + thick)} 100%, ${pt(at)} 100%, ${pt(at + slant)} 0`;
+  return `content: ""; position: absolute; width: ${pt(next + thick + slant)}; height: ${pt(height)}; background: ${first === second ? first : `linear-gradient(114.2deg, ${first} 50%, ${second} 50%)`}; clip-path: polygon(${stroke(0)}, ${stroke(next)});`;
+};
 
 /** The title of the document, centred and set apart. Numbering, when on, writes into ::before, so looks use borders, backgrounds and ::after. */
 const title = (color = "inherit", size = 20) =>
-  `h1 { font-size: ${size}pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${color}; margin: 0 0 10pt; }`;
-const part = (color = "inherit") => `h3 { font-size: 11pt; line-height: 1.5; color: ${color}; margin: 10pt 0 4pt; }`;
+  `h1 { font-size: ${size}pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${color}; margin: 0 0 11pt; }`;
+const part = (color = "inherit") => `h3 { font-size: 11pt; line-height: 1.5; color: ${color}; margin: 11pt 0 4pt; }`;
+/** The same in 黑体, for looks whose titles are. */
+const sub = (color: string) => `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${color}; margin: 11pt 0 4pt; }`;
 /** The level below, apart from the words round it as the others are. */
 const minor = (color = "inherit") => `h4 { font-size: 10.5pt; line-height: 1.5; color: ${color}; margin: 8pt 0 3pt; }`;
-const KAI = `font-family: "Kaiti SC", "KaiTi", "STKaiti", serif; font-weight: 700;`;
+/** The same in 黑体. */
+const small = (color = "inherit") => `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${color}; margin: 8pt 0 3pt; }`;
+const KAI = `font-family: "LXGW WenKai Lite", "Kaiti SC", "KaiTi", "STKaiti", serif; font-weight: 700;`;
 
 export const CHALKLEE_HEADING_PRESETS: readonly ChalkLeeHeadingPreset[] = [
   { id: "standard", name: "标准", css: "" },
   {
     id: "centered", name: "居中",
-    css: [title("inherit", 20), "h2 { font-size: 12pt; line-height: 1.5; margin: 14pt 0 6pt; }", part(), minor()].join("\n")
+    css: [`h1 { font-size: 20pt; line-height: 1.45; letter-spacing: .12em; text-align: center; color: inherit; margin: 0 0 12pt; }`,
+      `h2 { font-size: 12pt; line-height: 1.5; letter-spacing: .04em; margin: 15pt 0 6pt; }`, part(), minor()].join("\n")
   },
   {
     // Small and close to the words, for papers meant to fit on fewer sheets.
     id: "slim", name: "紧凑",
-    css: [`h1 { ${SANS} font-size: 15pt; line-height: 1.35; letter-spacing: .04em; text-align: center; color: ${PRIMARY}; margin: 0 0 6pt; }`,
-      `h2 { ${SANS} font-size: 11pt; line-height: 1.4; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: 1.25pt solid ${PRIMARY}; margin: 9pt 0 4pt; }`,
+    css: [`h1 { ${SANS} font-size: 15pt; line-height: 1.35; letter-spacing: .05em; text-align: center; color: ${PRIMARY}; margin: 0 0 6pt; }`,
+      `h2 { ${SANS} font-size: 11pt; line-height: 1.4; color: ${PRIMARY}; padding-bottom: 2pt; border-bottom: 1pt solid ${PRIMARY}; margin: 10pt 0 4pt; }`,
       `h3 { ${SANS} font-size: 10pt; line-height: 1.4; color: ${PRIMARY}; margin: 6pt 0 2pt; }`,
       `h4 { font-size: 9.5pt; line-height: 1.4; font-weight: 700; color: inherit; margin: 4pt 0 1pt; }`].join("\n")
   },
   {
-    // An exam paper's headings: black, in the sans-serif bold, told apart by size alone, close to what follows them.
+    // An exam paper's headings: crisp ink in sans-serif bold, clear hierarchy by size and rhythm alone.
     id: "exam", name: "黑体",
-    css: [`h1 { ${SANS} font-size: 18pt; line-height: 1.4; letter-spacing: .04em; text-align: center; color: inherit; margin: 0 0 10pt; }`,
-      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.5; color: inherit; margin: 14pt 0 5pt; }`,
+    css: [`h1 { ${SANS} font-size: 18.5pt; line-height: 1.4; letter-spacing: .06em; text-align: center; color: inherit; margin: 0 0 10pt; }`,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.5; letter-spacing: .02em; color: inherit; margin: 14pt 0 5pt; }`,
       `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; margin: 9pt 0 4pt; }`,
-      `h4 { font-family: "Kaiti SC", "KaiTi", "STKaiti", serif; font-size: 11pt; font-weight: 700; line-height: 1.5; color: inherit; margin: 7pt 0 3pt; }`].join("\n")
+      `h4 { font-family: "LXGW WenKai Lite", "Kaiti SC", "KaiTi", "STKaiti", serif; font-size: 11pt; font-weight: 700; line-height: 1.5; color: inherit; margin: 7pt 0 3pt; }`].join("\n")
   },
   {
-    // Chinese and history: 楷体 throughout, sections numbered in a small square like a seal.
+    // Literary and humanities: LXGW WenKai throughout, sections numbered in a refined seal square.
     id: "kaiti", name: "楷书", numbered: true,
-    css: [`h1 { ${KAI} font-size: 24pt; line-height: 1.45; letter-spacing: .16em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h2 { ${KAI} font-size: 15pt; line-height: 1.5; letter-spacing: .06em; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 2.25pt double ${PRIMARY}; margin: 17pt 0 9pt; }`,
-      `h2::before { display: inline-block; min-width: 1.35em; margin-right: .45em !important; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
-      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.35em; margin-right: .45em; color: ${SECONDARY}; border: 1pt solid ${SECONDARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .9em; line-height: 1.3em; letter-spacing: 0; }`,
-      `h3 { ${KAI} font-size: 13pt; line-height: 1.5; color: ${SECONDARY}; margin: 11pt 0 4pt; }`,
+    css: [`h1 { ${KAI} font-size: 23pt; line-height: 1.45; letter-spacing: .18em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
+      `h2 { ${KAI} font-size: 14.5pt; line-height: 1.5; letter-spacing: .08em; color: ${PRIMARY}; padding-bottom: 3.5pt; border-bottom: 1.75pt double ${LINE}; margin: 18pt 0 9pt; }`,
+      `h2::before { display: inline-block; min-width: 1.35em; margin-right: .5em !important; color: ${PRIMARY}; border: .85pt solid ${PRIMARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .85em; line-height: 1.3em; letter-spacing: 0; }`,
+      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.35em; margin-right: .5em; color: ${PRIMARY}; border: .85pt solid ${PRIMARY}; border-radius: 1.5pt; box-sizing: border-box; text-align: center; font-size: .85em; line-height: 1.3em; letter-spacing: 0; }`,
+      `h3 { ${KAI} font-size: 12.5pt; line-height: 1.5; letter-spacing: .04em; color: ${SECONDARY}; margin: 11pt 0 4pt; }`,
       `h4 { ${KAI} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 8pt 0 3pt; }`].join("\n")
   },
   {
+    // Clean editorial underline: crisp two-weight section rule without heavy ink.
     id: "underline", name: "下划线",
-    css: [title(PRIMARY), `h2 { font-size: 12.5pt; line-height: 1.45; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 1pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { ${SANS} font-size: 19.5pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; padding-bottom: 6pt; border-bottom: .75pt solid ${LINE}; margin: 0 0 12pt; }`,
+      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .75pt solid ${LINE}; margin: 16pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; padding-bottom: 3pt; border-bottom: 2pt solid ${PRIMARY}; }`,
+      `h2::before { display: inline-block; margin-right: 0 !important; padding: 0 .35em 3pt 0; border-bottom: 2pt solid ${PRIMARY}; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${SECONDARY}; margin: 11pt 0 4pt; }`, small(PRIMARY)].join("\n")
   },
   {
     id: "accent", name: "短线",
-    css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
-      `h2::after { content: ""; display: block; width: 2.4em; height: 1.75pt; margin: 3pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
+    css: [title(PRIMARY, 21), `h2 { font-size: 12.5pt; line-height: 1.5; letter-spacing: .1em; text-align: center; color: ${PRIMARY}; margin: 18pt 0 9pt; }`,
+      `h2::after { content: ""; display: block; width: 2.2em; height: 1.75pt; margin: 4pt auto 0; background: ${SECONDARY}; border-radius: 1pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
   },
   {
     id: "double", name: "双线",
-    css: [title(), "h2 { font-size: 11.5pt; line-height: 1.5; padding: 3pt 0 2.5pt; border-top: 1.25pt solid #111111; border-bottom: .5pt solid #111111; margin: 16pt 0 8pt; }", part(), minor()].join("\n")
+    css: [`h1 { ${SANS} font-size: 19pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 11pt; }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; letter-spacing: .04em; color: ${PRIMARY}; padding: 3.5pt 0 3pt; border-top: 1.25pt solid ${PRIMARY}; border-bottom: .5pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, sub("inherit"), small()].join("\n")
   },
   {
     // A heavy line under the words on a fine one across the column: all lines, so it prints clearly on any printer.
     id: "weights", name: "粗细线",
-    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h1 > .chalklee-heading-text { display: inline-block; padding: 0 12pt 5pt; border-bottom: 2.75pt solid ${PRIMARY}; }`,
-      `h2 { font-size: 13pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
-      `h2 > .chalklee-heading-text { display: inline-block; padding: 0 6pt 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
-      `h2::before { display: inline-block; margin-right: 0 !important; padding: 0 .4em 2pt 0; border-bottom: 2.5pt solid ${PRIMARY}; }`,
+    css: [`h1 { font-size: 20.5pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; border-bottom: .6pt solid ${LINE}; margin: 0 0 13pt; }`,
+      `h1 > .chalklee-heading-text { display: inline-block; padding: 0 14pt 5pt; border-bottom: 2.25pt solid ${PRIMARY}; }`,
+      `h2 { font-size: 12.5pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .6pt solid ${LINE}; margin: 16pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; padding: 0 8pt 2.5pt 0; border-bottom: 2pt solid ${PRIMARY}; }`,
+      `h2::before { display: inline-block; margin-right: 0 !important; padding: 0 .4em 2.5pt 0; border-bottom: 2pt solid ${PRIMARY}; }`,
       part(SECONDARY), minor(PRIMARY)].join("\n")
   },
   {
     id: "bar", name: "竖条",
-    css: [`h1 { display: table; font-size: 20pt; line-height: 1.3; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; padding: 0 16pt; border-left: 4.5pt solid ${PRIMARY}; border-right: 4.5pt solid ${PRIMARY}; margin: 2pt auto 13pt; }`,
-      `h2 { font-size: 12.5pt; line-height: 1.4; color: ${PRIMARY}; padding: 1pt 0 1pt 8pt; border-left: 4.5pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { display: table; font-size: 20pt; line-height: 1.35; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; padding: 0 16pt; border-left: 3pt solid ${PRIMARY}; border-right: 3pt solid ${PRIMARY}; margin: 2pt auto 13pt; }`,
+      `h2 { font-size: 12.5pt; line-height: 1.45; color: ${PRIMARY}; padding: 1pt 0 1pt 9pt; border-left: 3pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`, part(SECONDARY), minor(PRIMARY)].join("\n")
   },
   {
-    // Sections in the middle of the column with a line running out on both sides, the paper's own colour behind the words.
-    id: "flank", name: "侧线", needsBackground: true,
-    css: [`h1 { font-size: 21pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 13pt; }`,
-      `h1::after { content: ""; display: block; width: 150pt; height: 3pt; margin: 6pt auto 0; border-top: 1.5pt solid ${PRIMARY}; border-bottom: .5pt solid ${PRIMARY}; box-sizing: border-box; }`,
-      `h2 { font-size: 13pt; line-height: 1.5; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: linear-gradient(90deg, rgba(255, 255, 255, 0), ${PRIMARY} 30%, ${PRIMARY} 70%, rgba(255, 255, 255, 0)) center / 100% .75pt no-repeat; margin: 18pt 0 9pt; }`,
-      `h2 > .chalklee-heading-text { background: ${PAPER}; padding: 0 14pt; }`,
-      `h2::before { margin-right: -14pt !important; padding: 0 14pt; background: ${PAPER}; }`,
-      part(SECONDARY), minor(PRIMARY)].join("\n")
+    // The words with a hairline beside them: on both sides of the title, and from a section's to the edge of the column.
+    id: "flank", name: "侧线",
+    css: [`h1 { overflow: hidden; ${SANS} font-size: 20pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 12pt; }`,
+      `h1 > .chalklee-heading-text { position: relative; display: inline-block; max-width: 80%; }`,
+      `h1 > .chalklee-heading-text::before { ${sideLine("left")} }`,
+      `h1 > .chalklee-heading-text::after { ${sideLine("right")} }`,
+      `h2 { overflow: hidden; ${SANS} font-size: 12.5pt; line-height: 1.5; letter-spacing: .02em; color: ${PRIMARY}; margin: 17pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { position: relative; display: inline-block; max-width: 90%; }`,
+      `h2 > .chalklee-heading-text::after { ${sideLine("right")} }`,
+      sub(SECONDARY), small(PRIMARY)].join("\n")
   },
   {
-    // Everything from the left in the sans-serif bold, a block of colour before each section.
+    // Everything from the left edge: a short heavy rule over the title, and again, on a hairline, over each section.
     id: "left", name: "左齐", needsBackground: true,
-    css: [`h1 { ${SANS} font-size: 23pt; line-height: 1.35; letter-spacing: .02em; text-align: left; color: inherit; margin: 0 0 10pt; }`,
-      `h1 > .chalklee-heading-text { display: inline-block; padding-top: 10pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left top / 42pt 4pt no-repeat; }`,
-      `h2 { ${SANS} font-size: 13.5pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left center / 8pt 8pt no-repeat; margin: 18pt 0 7pt; }`,
-      `h3 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: inherit; margin: 12pt 0 4pt; }`,
+    css: [`h1 { ${SANS} font-size: 23pt; line-height: 1.35; letter-spacing: .03em; text-align: left; color: inherit; margin: 0 0 9pt; }`, LEFT_SUBTITLE,
+      `h1 > .chalklee-heading-text { display: inline-block; padding-top: 11pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left top / 30pt 3pt no-repeat; }`,
+      `h2 { ${SANS} font-size: 13pt; line-height: 1.5; color: ${PRIMARY}; padding-top: 6pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left top / 30pt 1.75pt no-repeat, linear-gradient(${LINE}, ${LINE}) left top / 100% .5pt no-repeat; margin: 19pt 0 7pt; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; margin: 12pt 0 4pt; }`,
       `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
   },
   {
     id: "soft", name: "浅底", needsBackground: true,
-    css: [`h1 { display: table; font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; background: ${SOFT}; padding: 4pt 26pt; border-radius: 5pt; margin: 0 auto 13pt; }`,
-      `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: ${SOFT}; padding: 3pt 10pt; border-left: 3pt solid ${PRIMARY}; border-radius: 0 3pt 3pt 0; margin: 16pt 0 8pt; }`, part(PRIMARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { display: table; ${SANS} font-size: 19pt; line-height: 1.5; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; background: ${SOFT}; padding: 5pt 28pt; border-radius: 6pt; margin: 0 auto 13pt; }`,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.55; color: ${PRIMARY}; background: ${SOFT}; padding: 3pt 12pt; border-radius: 4pt; margin: 16pt 0 8pt; }`,
+      sub(PRIMARY), small(PRIMARY)].join("\n")
   },
   {
     id: "band", name: "色带", needsBackground: true,
-    css: [`h1 { font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; padding: 6pt 0 5pt; border-top: 2.5pt solid ${PRIMARY}; border-bottom: .75pt solid ${PRIMARY}; margin: 0 0 12pt; }`,
-      `h2 { font-size: 12pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 3pt 10pt; border-radius: 2pt; margin: 16pt 0 8pt; }`,
-      `h3 { font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: .75pt dashed ${PRIMARY}; margin: 10pt 0 5pt; }`, minor(PRIMARY)].join("\n")
+    css: [`h1 { ${SANS} font-size: 19.5pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; padding: 6pt 0 5pt; border-top: 2pt solid ${PRIMARY}; border-bottom: .6pt solid ${LINE}; margin: 0 0 12pt; }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.55; letter-spacing: .04em; color: #ffffff; background: ${PRIMARY}; padding: 3pt 11pt; border-radius: 3pt; margin: 16pt 0 8pt; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 11pt 0 4pt; }`, small(PRIMARY)].join("\n")
   },
   {
-    // A table shrinks to a short heading and still wraps a long one at the column's width.
+    // An index tab standing on a hairline across the column, and a flat one under the title.
     id: "tag", name: "标签", needsBackground: true,
-    css: [`h1 { position: relative; display: table; max-width: 78%; font-size: 20pt; line-height: 1.45; letter-spacing: .06em; text-align: center; color: ${PRIMARY}; padding: 0 14pt; margin: 0 auto 11pt; }`,
-      `h1::after { content: ""; position: absolute; top: 50%; left: -38pt; right: -38pt; height: 3pt; margin-top: -1.5pt; background: linear-gradient(90deg, rgba(255, 255, 255, 0), ${PRIMARY}) left center / 38pt 1.5pt no-repeat, linear-gradient(270deg, rgba(255, 255, 255, 0), ${PRIMARY}) right center / 38pt 1.5pt no-repeat; }`,
-      `h2 { display: table; font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt 2.5pt 10pt; border-radius: 3pt 12pt 12pt 3pt; margin: 16pt 0 8pt; }`, part(PRIMARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; padding-bottom: 7pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) center bottom / 46pt 3pt no-repeat, linear-gradient(${LINE}, ${LINE}) center bottom / 100% .75pt no-repeat; margin: 0 0 11pt; }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; background-clip: text !important; border-bottom: 1.25pt solid ${PRIMARY}; margin: 17pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; vertical-align: bottom; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 14pt 2pt; border-radius: 5pt 5pt 0 0; }`,
+      `h2::before { display: inline-block; vertical-align: bottom; margin-right: 0 !important; padding: 2.5pt 4pt 2pt 12pt; color: #ffffff; background: ${PRIMARY}; border-radius: 5pt 0 0 0; }`,
+      sub(PRIMARY), small(PRIMARY)].join("\n")
   },
   {
-    // Workbook headings: the title in a capsule between two rings, sections as a tag on a rule across the column,
-    // their parts on a band that fades out. The tags hold just the words (.chalklee-heading-text), in a sans-serif bold.
+    // One shape at three sizes: a filled capsule in a fine outline, a smaller one on a hairline, a pale one.
     id: "capsule", name: "胶囊", needsBackground: true,
-    css: [`h1 { position: relative; display: table; ${SANS} font-size: 17pt; line-height: 1.5; letter-spacing: .08em; color: #ffffff; background: ${PRIMARY}; padding: 3pt 24pt; border-radius: 999pt; margin: 2pt auto 14pt; }`,
-      `h1::after { content: ""; position: absolute; top: 50%; left: -22pt; right: -22pt; height: 11pt; margin-top: -5.5pt; background: ${RING} left center / 11pt 11pt no-repeat, ${RING} right center / 11pt 11pt no-repeat; }`,
-      // The section's fill is its tag's: a colour the teacher gives the heading goes there, not along the whole rule.
-      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; background-clip: text !important; padding: 2pt 0 5pt; border-bottom: 1.75pt solid ${PRIMARY}; margin: 16pt 0 8pt; }`,
-      `h2 > .chalklee-heading-text { color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 12pt; border-radius: 3pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; box-decoration-break: clone; -webkit-box-decoration-break: clone; }`,
-      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 35%, rgba(255, 255, 255, 0)); padding: 1.5pt 10pt 1.5pt 8pt; border-left: 3.5pt solid ${PRIMARY}; margin: 12pt 0 6pt; }`, minor(PRIMARY)].join("\n")
+    css: [`h1 { display: table; ${SANS} font-size: 17pt; line-height: 1.5; letter-spacing: .1em; color: #ffffff; background: ${PRIMARY}; padding: 4pt 30pt; border-radius: 999pt; outline: .75pt solid ${LINE}; outline-offset: 2.5pt; margin: 4pt auto 14pt; }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; background-clip: text !important; padding-bottom: 4pt; border-bottom: .75pt solid ${LINE}; margin: 17pt 0 8pt; }`,
+      `h2 > .chalklee-heading-text { color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 13pt; border-radius: 999pt; box-decoration-break: clone; -webkit-box-decoration-break: clone; }`,
+      `h3 { display: table; ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; background: ${SOFT}; padding: 1.5pt 11pt; border-radius: 999pt; margin: 12pt 0 5pt; }`, small(PRIMARY)].join("\n")
   },
   {
-    // A workbook's headings. The lesson's title on a capsule between two rings, its number (第1讲, 专题1) in a white
-    // capsule at the start and a white dot at the end; a section as a tab, its number in a block of its own pointing
-    // at words on a bar that fades out; the parts (例题精讲) as a dashed tag on a heavy rounded rule across the column.
+    // Rings: one at each end of the title's capsule and one before a level's words, with a section's number joined to them.
     id: "buckle", name: "环扣", needsBackground: true, numbered: true,
-    css: [`h1 { position: relative; display: table; ${SANS} font-size: 16pt; line-height: 1.55; letter-spacing: .04em; color: #ffffff; background: radial-gradient(circle at calc(100% - 15.5pt) 50%, #ffffff 0 9.5pt, ${PRIMARY} 9.9pt); padding: 3pt 40pt 3pt 22pt; border-radius: 999pt; margin: 4pt auto 16pt; }`,
-      `h1::after { content: ""; position: absolute; top: 50%; left: -28pt; right: -28pt; height: 15pt; margin-top: -7.5pt; background: ${RING_WIDE} left center / 15pt 15pt no-repeat, ${RING_WIDE} right center / 15pt 15pt no-repeat; pointer-events: none; }`,
-      `h1::before { display: inline-block; margin: 0 12pt 0 -17pt !important; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
-      `h1 .chalklee-heading-number { display: inline-block; margin: 0 12pt 0 -17pt; padding: 0 13pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
-      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.65; color: #ffffff; padding: 0 46pt 0 10pt; border-radius: 3pt 0 0 3pt; background: linear-gradient(90deg, ${PRIMARY} 0, ${PRIMARY} calc(100% - 56pt), rgba(255, 255, 255, 0)); margin: 16pt 0 8pt; }`,
-      `h2::before { position: relative; display: inline-block; margin: 0 15pt 0 -10pt !important; padding: 0 8pt 0 10pt; border-radius: 3pt 0 0 3pt; background: ${PRIMARY}; }`,
-      `h2 .chalklee-heading-number { position: relative; display: inline-block; margin: 0 15pt 0 -10pt; padding: 0 8pt 0 10pt; border-radius: 3pt 0 0 3pt; background: ${PRIMARY}; }`,
-      // The arrow from the number to the words: white, cut into the start of the bar.
-      `h2 .chalklee-heading-number::after { content: ""; position: absolute; top: 0; bottom: 0; right: -11pt; width: 9pt; background: #ffffff; clip-path: polygon(0 0, 38% 0, 100% 50%, 38% 100%, 0 100%); }`,
-      `h3 { position: relative; ${SANS} font-size: 11pt; font-weight: 500; line-height: 1.6; color: ${PRIMARY}; padding-bottom: 6pt; margin: 12pt 0 8pt; }`,
-      `h3::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3pt; border-radius: 1.5pt; background: ${PRIMARY}; }`,
-      `h3 > .chalklee-heading-text { display: inline-block; color: #ffffff; background: ${PRIMARY}; padding: 0 14pt; border-radius: 4pt; outline: .75pt dashed rgba(255, 255, 255, .9); outline-offset: -2.5pt; }`,
-      minor(PRIMARY)].join("\n")
+    css: [`h1 { position: relative; display: table; ${SANS} font-size: 17pt; line-height: 1.5; letter-spacing: .08em; color: #ffffff; background: ${PRIMARY}; padding: 3.5pt 26pt; border-radius: 999pt; margin: 4pt auto 15pt; }`,
+      `h1 > .chalklee-heading-text::before { ${ring(9, 1.5)} top: 50%; left: -16pt; margin-top: -4.5pt; }`,
+      `h1 > .chalklee-heading-text::after { ${ring(9, 1.5)} top: 50%; right: -16pt; margin-top: -4.5pt; }`,
+      `h1::before { display: inline-block; margin: 0 10pt 0 -20pt !important; padding: 0 11pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
+      `h1 .chalklee-heading-number { display: inline-block; margin: 0 10pt 0 -20pt; padding: 0 11pt; border-radius: 999pt; color: ${PRIMARY}; background: #ffffff; }`,
+      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.65; color: ${PRIMARY}; background: ${SOFT}; padding: 1pt 15pt 1pt 12pt; border-radius: 999pt; margin: 17pt 0 8pt; }`,
+      `h2::before { display: inline-block; margin: -1pt 8pt -1pt -12pt !important; padding: 1pt 10pt 1pt 12pt; border-radius: 999pt; color: #ffffff; background: ${PRIMARY}; }`,
+      `h2 .chalklee-heading-number { display: inline-block; margin: -1pt 8pt -1pt -12pt; padding: 1pt 10pt 1pt 12pt; border-radius: 999pt; color: #ffffff; background: ${PRIMARY}; }`,
+      `h3 { position: relative; ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 12pt; margin: 12pt 0 4pt; }`,
+      `h3::after { ${ring(7, 1.5, SECONDARY)} top: calc(.75em - 3.5pt); left: 0; }`,
+      small(PRIMARY)].join("\n")
   },
   {
-    // A lesson's headings: the title over a two-coloured rule, sections as a slanted block at the head of a line that
-    // ends in the other colour, their parts marked by two strokes. An automatic number is a slanted tag of its own.
+    // Academic review handout headings: razor-sharp slanted two-tone flag on a delicate hairline, twin diagonal strokes on h3.
     id: "slash", name: "斜标", needsBackground: true,
     css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.4; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 14pt; }`,
-      `h1::after { content: ""; display: block; width: 132pt; height: 4pt; margin: 7pt auto 0; background: linear-gradient(90deg, ${PRIMARY} 0 68%, rgba(255, 255, 255, 0) 68% 71%, ${SECONDARY} 71%); clip-path: polygon(4pt 0, 100% 0, calc(100% - 4pt) 100%, 0 100%); }`,
-      `h2 { ${SANS} font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: 1.25pt solid ${PRIMARY}; background-clip: text !important; position: relative; margin: 18pt 0 9pt; }`,
-      `h2::after { content: ""; position: absolute; right: 0; bottom: 0; width: 34pt; height: 3pt; background: ${SECONDARY}; }`,
-      `h2 > .chalklee-heading-text { display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 2.5pt 20pt 2.5pt 10pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
-      `h2::before { display: inline-block; vertical-align: bottom; margin-right: -6pt !important; padding: 2.5pt 13pt 2.5pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
-      `h2 > .chalklee-heading-text > .chalklee-heading-number { display: inline-block; vertical-align: bottom; margin: -2.5pt 8pt -2.5pt -10pt; padding: 2.5pt 13pt 2.5pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 10pt) 100%, 0 100%); }`,
-      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-left: 15pt; background: linear-gradient(112deg, rgba(255, 255, 255, 0) 0 2.2pt, ${SECONDARY} 2.4pt 5pt, rgba(255, 255, 255, 0) 5.2pt 7pt, ${SECONDARY} 7.2pt 9.8pt, rgba(255, 255, 255, 0) 10pt) left center / 14pt 9pt no-repeat; margin: 12pt 0 5pt; }`,
+      `h1::after { content: ""; display: block; width: 120pt; height: 3pt; margin: 7pt auto 0; background: linear-gradient(90deg, ${PRIMARY} 0 68%, rgba(255, 255, 255, 0) 68% 72%, ${SECONDARY} 72%); clip-path: polygon(3pt 0, 100% 0, calc(100% - 3pt) 100%, 0 100%); }`,
+      `h2 { ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; border-bottom: .75pt solid ${LINE}; background-clip: text !important; position: relative; margin: 18pt 0 9pt; }`,
+      `h2 > .chalklee-heading-text { display: inline-block; vertical-align: bottom; max-width: 100%; box-sizing: border-box; padding: 2pt 18pt 2pt 10pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 9pt) 100%, 0 100%); }`,
+      `h2::before { display: inline-block; vertical-align: bottom; margin-right: -6pt !important; padding: 2pt 12pt 2pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 9pt) 100%, 0 100%); }`,
+      `h2 > .chalklee-heading-text > .chalklee-heading-number { display: inline-block; vertical-align: bottom; margin: -2pt 8pt -2pt -10pt; padding: 2pt 12pt 2pt 9pt; color: #ffffff; background: ${SECONDARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 9pt) 100%, 0 100%); }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; position: relative; padding-left: 14pt; margin: 12pt 0 5pt; }`,
+      `h3::after { ${chalkLeeSlantedStrokes(SECONDARY, SECONDARY, 8.5, 2.2, 1.8)} top: calc(.75em - 4.25pt); left: 0; }`,
       `h4 { ${SANS} font-size: 10.5pt; line-height: 1.5; color: ${SECONDARY}; margin: 8pt 0 3pt; }`].join("\n")
   },
   // Looks for chapters and sections that set the number apart, like the coloured title blocks of printed workbooks.
-  // The number is the automatic one in ::before; its content and spacing stay the numbering's.
   {
     id: "slant", name: "斜块", needsBackground: true, numbered: true,
-    css: [title(PRIMARY),
-      `h2 { font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: linear-gradient(90deg, ${SOFT} 0, ${SOFT} 60%, rgba(255, 255, 255, 0)); padding: 2.5pt 10pt 2.5pt 8pt; margin: 16pt 0 8pt; }`,
-      `h2::before { display: inline-block; margin: -2.5pt 0 -2.5pt -8pt; padding: 2.5pt 10pt 2.5pt 8pt; color: #ffffff; background: ${PRIMARY}; font-style: italic; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
-      `h2 .chalklee-heading-number { display: inline-block; margin: -2.5pt .4em -2.5pt -8pt; padding: 2.5pt 10pt 2.5pt 8pt; color: #ffffff; background: ${PRIMARY}; font-style: italic; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
-      part(PRIMARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 11pt; }`,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; background: ${SOFT}; padding: 2.5pt 10pt 2.5pt 8pt; margin: 16pt 0 8pt; }`,
+      `h2::before { display: inline-block; margin: -2.5pt 0 -2.5pt -8pt; padding: 2.5pt 11pt 2.5pt 9pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
+      `h2 .chalklee-heading-number { display: inline-block; margin: -2.5pt .4em -2.5pt -8pt; padding: 2.5pt 11pt 2.5pt 9pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, 100% 0, calc(100% - 5pt) 100%, 0 100%); }`,
+      sub(PRIMARY), small(PRIMARY)].join("\n")
   },
   {
-    // A table shrinks to a short heading; the clipped end points into the section.
+    // A crisp pennant tab sitting cleanly over a fine hairline rule.
     id: "arrow", name: "箭头", needsBackground: true, numbered: true,
-    css: [title(PRIMARY),
-      `h2 { display: table; font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 18pt 2.5pt 9pt; margin: 16pt 0 8pt; clip-path: polygon(0 0, calc(100% - 9pt) 0, 100% 50%, calc(100% - 9pt) 100%, 0 100%); }`,
-      `h2::before { padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .7); }`,
-      `h2 .chalklee-heading-number { margin-right: .5em; padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .7); }`,
-      `h3 { font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 10pt 0 4pt; }`, minor(PRIMARY)].join("\n")
+    css: [`h1 { ${SANS} font-size: 19.5pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 0 0 12pt; }`,
+      `h1::after { content: ""; display: block; width: 80pt; height: 2pt; margin: 6pt auto 0; background: linear-gradient(90deg, ${PRIMARY} 0 55%, ${SECONDARY} 55%); border-radius: 1pt; }`,
+      `h2 { display: table; ${SANS} font-size: 11.5pt; line-height: 1.55; color: #ffffff; background: ${PRIMARY}; padding: 2.5pt 18pt 2.5pt 10pt; margin: 16pt 0 8pt; clip-path: polygon(0 0, calc(100% - 8pt) 0, 100% 50%, calc(100% - 8pt) 100%, 0 100%); }`,
+      `h2::before { padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .65); }`,
+      `h2 .chalklee-heading-number { margin-right: .5em; padding-right: 7pt; border-right: .75pt solid rgba(255, 255, 255, .65); }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 11pt 0 4pt; }`, small(PRIMARY)].join("\n")
   },
   {
+    // Refined double-outlined pill title (zero fill, crisp in print) paired with circular section badges.
     id: "round", name: "圆号", needsBackground: true, numbered: true,
-    css: [`h1 { display: table; font-size: 18pt; line-height: 1.45; letter-spacing: .06em; color: ${PRIMARY}; padding: 3pt 22pt; border: 1.5pt solid ${PRIMARY}; border-radius: 20pt; margin: 0 auto 12pt; }`,
-      `h2 { font-size: 12.5pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: .75pt solid ${SOFT}; margin: 16pt 0 8pt; }`,
-      `h2::before { display: inline-block; min-width: 1.5em; padding: 0 .3em; color: #ffffff; background: ${PRIMARY}; border-radius: .75em; text-align: center; font-size: .9em; line-height: 1.5em; }`,
-      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.5em; margin-right: .4em; padding: 0 .3em; color: #ffffff; background: ${PRIMARY}; border-radius: .75em; text-align: center; font-size: .9em; line-height: 1.5em; }`,
-      part(SECONDARY), minor(PRIMARY)].join("\n")
+    css: [`h1 { display: table; ${SANS} font-size: 17.5pt; line-height: 1.45; letter-spacing: .08em; color: ${PRIMARY}; padding: 3.5pt 24pt; border: 1pt solid ${PRIMARY}; outline: .5pt solid ${LINE}; outline-offset: 2.5pt; border-radius: 999pt; margin: 3pt auto 14pt; }`,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.55; color: ${PRIMARY}; padding-bottom: 3.5pt; border-bottom: .75pt solid ${LINE}; margin: 16pt 0 8pt; }`,
+      `h2::before { display: inline-block; box-sizing: border-box; min-width: 1.8em; padding: 0 .4em; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; font-size: .8em; line-height: 1.8em; }`,
+      `h2 .chalklee-heading-number { display: inline-block; box-sizing: border-box; min-width: 1.8em; margin-right: .5em; padding: 0 .4em; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; font-size: .8em; line-height: 1.8em; }`,
+      sub(SECONDARY), small(PRIMARY)].join("\n")
   },
   {
     // A lecture's title in two blocks: its number (第1讲) on a dark block cut on the slant, its words on a light band
     // over a rule; its sections as a tag of the other colour in the middle of the column.
     id: "duo", name: "双块", needsBackground: true,
-    css: [`h1 { display: table; ${SANS} font-size: 16pt; line-height: 1.6; letter-spacing: .04em; color: ${PRIMARY}; background: ${SOFT}; padding: 0 16pt 0 12pt; border-bottom: 1.5pt solid ${PRIMARY}; margin: 0 auto 14pt; }`,
+    css: [`h1 { display: table; ${SANS} font-size: 16pt; line-height: 1.6; letter-spacing: .06em; color: ${PRIMARY}; background: ${SOFT}; padding: 0 16pt 0 12pt; border-bottom: 1.25pt solid ${PRIMARY}; margin: 0 auto 14pt; }`,
       `h1::before { display: inline-block; margin: 0 6pt 0 -12pt !important; padding: 0 20pt 0 12pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, calc(100% - 12pt) 0, 100% 100%, 0 100%); }`,
       `h1 .chalklee-heading-number { display: inline-block; margin: 0 6pt 0 -12pt; padding: 0 20pt 0 12pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(0 0, calc(100% - 12pt) 0, 100% 100%, 0 100%); }`,
-      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.5; color: #ffffff; background: ${SECONDARY}; padding: 2.5pt 14pt; border-radius: 4pt; outline: .75pt dashed rgba(255, 255, 255, .85); outline-offset: -3pt; margin: 14pt auto 8pt; }`,
-      part(PRIMARY), minor(PRIMARY)].join("\n")
+      `h2 { display: table; ${SANS} font-size: 11.5pt; line-height: 1.5; color: #ffffff; background: ${SECONDARY}; padding: 2.5pt 14pt; border-radius: 3.5pt; margin: 15pt auto 8pt; }`,
+      sub(PRIMARY), small(PRIMARY)].join("\n")
   },
   {
-    // Outlined and drop-shadowed in the pale colour: lively with little ink.
+    // A fine frame round the title, and the same smaller round each section's.
     id: "outline", name: "描边", needsBackground: true,
-    css: [`h1 { display: table; ${SANS} font-size: 19pt; line-height: 1.5; letter-spacing: .08em; color: ${PRIMARY}; padding: 4pt 26pt; border: 1.75pt solid ${PRIMARY}; border-radius: 4pt; box-shadow: 3pt 3pt 0 ${SHADE}; margin: 2pt auto 15pt; }`,
-      `h2 { display: table; ${SANS} font-size: 12pt; line-height: 1.5; color: ${PRIMARY}; padding: 2pt 12pt; border: 1.25pt solid ${PRIMARY}; border-radius: 3pt; box-shadow: 2pt 2pt 0 ${SHADE}; margin: 16pt 0 9pt; }`,
-      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; padding-bottom: 1.5pt; border-bottom: 1pt dotted ${PRIMARY}; margin: 11pt 0 5pt; }`,
-      minor(PRIMARY)].join("\n")
+    css: [`h1 { display: table; ${SANS} font-size: 18.5pt; line-height: 1.5; letter-spacing: .08em; color: ${PRIMARY}; padding: 4pt 26pt; border: 1.25pt solid ${PRIMARY}; border-radius: 5pt; margin: 2pt auto 15pt; }`,
+      `h2 { display: table; ${SANS} font-size: 11.5pt; line-height: 1.5; color: ${PRIMARY}; padding: 2pt 12pt; border: 1pt solid ${PRIMARY}; border-radius: 3.5pt; margin: 16pt 0 9pt; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: ${PRIMARY}; margin: 11pt 0 4pt; }`,
+      small(PRIMARY)].join("\n")
   },
   {
-    // For younger children: rounded tags with the number in a disc, a wavy line under the title.
+    // Picture-book elegance for younger grades: crisp rounded title with twin-tone geometric accent, airy pill sections.
     id: "playful", name: "童趣", needsBackground: true, numbered: true,
-    css: [`h1 { ${SANS} font-size: 22pt; line-height: 1.6; letter-spacing: .1em; text-align: center; color: ${PRIMARY}; margin: 0 0 14pt; }`,
-      `h1 > .chalklee-heading-text { text-decoration: underline wavy 1.5pt ${SECONDARY}; text-underline-offset: 6pt; }`,
-      `h2 { display: table; ${SANS} font-size: 13pt; line-height: 1.6; letter-spacing: .04em; color: ${PRIMARY}; background: ${SOFT}; padding: 2pt 18pt 2pt 12pt; border-radius: 999pt; margin: 17pt 0 9pt; }`,
-      `h2::before { display: inline-block; min-width: 1.65em; margin: 0 .5em 0 -8pt !important; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; line-height: 1.65em; }`,
-      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.65em; margin: 0 .5em 0 -8pt; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; line-height: 1.65em; }`,
-      `h3 { ${SANS} font-size: 12pt; line-height: 1.6; color: ${SECONDARY}; margin: 12pt 0 5pt; }`,
+    css: [`h1 { ${SANS} font-size: 21pt; line-height: 1.55; letter-spacing: .1em; text-align: center; color: ${PRIMARY}; margin: 0 0 14pt; }`,
+      `h1::after { content: ""; display: block; width: 64pt; height: 3pt; margin: 5pt auto 0; background: linear-gradient(90deg, ${PRIMARY} 0 42pt, rgba(255, 255, 255, 0) 42pt 46pt, ${SECONDARY} 46pt 56pt, rgba(255, 255, 255, 0) 56pt 60pt, ${SECONDARY} 60pt 64pt); border-radius: 999pt; }`,
+      `h2 { display: table; ${SANS} font-size: 12.5pt; line-height: 1.6; letter-spacing: .04em; color: ${PRIMARY}; background: ${SOFT}; padding: 2pt 16pt 2pt 11pt; border-radius: 999pt; margin: 17pt 0 9pt; }`,
+      `h2::before { display: inline-block; box-sizing: border-box; min-width: 1.8em; padding: 0 .4em; margin: 0 .5em 0 -7pt !important; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; font-size: .88em; line-height: 1.8em; }`,
+      `h2 .chalklee-heading-number { display: inline-block; box-sizing: border-box; min-width: 1.8em; padding: 0 .4em; margin: 0 .5em 0 -7pt; color: #ffffff; background: ${PRIMARY}; border-radius: 999pt; text-align: center; font-size: .88em; line-height: 1.8em; }`,
+      `h3 { ${SANS} font-size: 11.5pt; line-height: 1.6; color: ${SECONDARY}; margin: 12pt 0 5pt; }`,
       `h4 { ${SANS} font-size: 11pt; line-height: 1.6; color: ${PRIMARY}; margin: 8pt 0 3pt; }`].join("\n")
+  },
+  {
+    // Flat bands across the column: the title's in the full colour, a section's pale behind its number.
+    id: "banner", name: "通栏", needsBackground: true, numbered: true,
+    css: [`h1 { ${SANS} font-size: 18pt; line-height: 1.4; letter-spacing: .06em; text-align: left; color: #ffffff; background: linear-gradient(${SECONDARY}, ${SECONDARY}) right center / 26pt 100% no-repeat, ${PRIMARY}; padding: 8pt 40pt 8pt 16pt; margin: 0 0 10pt; }`, LEFT_SUBTITLE,
+      `h2 { ${SANS} font-size: 12pt; line-height: 1.6; color: ${PRIMARY}; background: ${SOFT}; padding: 2pt 10pt 2pt 14pt; margin: 17pt 0 8pt; }`,
+      `h2::before { display: inline-block; box-sizing: border-box; min-width: 1.4em; margin: -2pt 10pt -2pt -14pt !important; padding: 2pt 7pt; color: #ffffff; background: ${PRIMARY}; text-align: center; }`,
+      `h2 .chalklee-heading-number { display: inline-block; box-sizing: border-box; min-width: 1.4em; margin: -2pt 10pt -2pt -14pt; padding: 2pt 7pt; color: #ffffff; background: ${PRIMARY}; text-align: center; }`,
+      sub(SECONDARY),
+      small(PRIMARY)].join("\n")
+  },
+  {
+    // Squares, for paper ruled in them: four before the title, one round a section's number, a small one before the level below.
+    id: "square", name: "方块", needsBackground: true, numbered: true,
+    css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.4; letter-spacing: .04em; text-align: left; color: inherit; padding-left: 27pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) 0 5pt / 8pt 8pt no-repeat, linear-gradient(${LINE}, ${LINE}) 9.5pt 5pt / 8pt 8pt no-repeat, linear-gradient(${LINE}, ${LINE}) 0 14.5pt / 8pt 8pt no-repeat, linear-gradient(${SECONDARY}, ${SECONDARY}) 9.5pt 14.5pt / 8pt 8pt no-repeat; margin: 0 0 8pt; }`, LEFT_SUBTITLE,
+      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.6; color: ${PRIMARY}; border-bottom: 1pt solid ${PRIMARY}; margin: 17pt 0 8pt; }`,
+      `h2::before { display: inline-block; min-width: 1.6em; margin-right: .6em !important; padding: 0 .3em; box-sizing: border-box; color: #ffffff; background: ${PRIMARY}; text-align: center; }`,
+      `h2 .chalklee-heading-number { display: inline-block; min-width: 1.6em; margin-right: .6em; padding: 0 .3em; box-sizing: border-box; color: #ffffff; background: ${PRIMARY}; text-align: center; }`,
+      `h3 { ${SANS} font-size: 11pt; line-height: 1.5; color: inherit; padding-left: 11pt; background: linear-gradient(${PRIMARY}, ${PRIMARY}) left center / 5pt 5pt no-repeat; margin: 12pt 0 4pt; }`,
+      small(PRIMARY)].join("\n")
+  },
+  {
+    // A notebook gone over with a highlighter: a stroke under the title's words and under each section's.
+    id: "marker", name: "荧光笔", needsBackground: true,
+    css: [`h1 { ${SANS} font-size: 21pt; line-height: 1.5; letter-spacing: .05em; text-align: left; color: inherit; margin: 0 0 7pt; }`, LEFT_SUBTITLE,
+      `h1 > .chalklee-heading-text { padding: 0 5pt 0 2pt; ${highlighted(MARKER)} }`,
+      `h2 { ${SANS} font-size: 13pt; line-height: 1.55; color: ${PRIMARY}; margin: 18pt 0 7pt; }`,
+      `h2 > .chalklee-heading-text { padding: 0 5pt 0 2pt; ${highlighted(MARKER_FIRST)} }`,
+      sub(SECONDARY),
+      small(PRIMARY)].join("\n")
+  },
+  {
+    // Strokes on the slant: a pair on each side of the title, a section's number cut on both sides over a double rule.
+    id: "stripe", name: "斜条", needsBackground: true, numbered: true,
+    css: [`h1 { ${SANS} font-size: 20pt; line-height: 1.45; letter-spacing: .08em; text-align: center; color: ${PRIMARY}; margin: 5pt 0 11pt; }`,
+      `h1 > .chalklee-heading-text { position: relative; display: inline-block; padding: 0 30pt; }`,
+      `h1 > .chalklee-heading-text::before { ${chalkLeeSlantedStrokes(PRIMARY, SECONDARY, 13, 3.8, 2.4)} top: 50%; left: 0; margin-top: -6.5pt; }`,
+      `h1 > .chalklee-heading-text::after { ${chalkLeeSlantedStrokes(PRIMARY, SECONDARY, 13, 3.8, 2.4)} top: 50%; right: 0; margin-top: -6.5pt; }`,
+      `h2 { ${SANS} font-size: 12.5pt; line-height: 1.55; color: ${PRIMARY}; padding-bottom: 3pt; border-bottom: 2.25pt double ${PRIMARY}; margin: 17pt 0 8pt; }`,
+      `h2::before { display: inline-block; margin-right: 7pt !important; padding: 0 14pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(7pt 0, 100% 0, calc(100% - 7pt) 100%, 0 100%); }`,
+      `h2 .chalklee-heading-number { display: inline-block; margin-right: 7pt; padding: 0 14pt; color: #ffffff; background: ${PRIMARY}; clip-path: polygon(7pt 0, 100% 0, calc(100% - 7pt) 100%, 0 100%); }`,
+      sub(SECONDARY),
+      small(PRIMARY)].join("\n")
   }
 ];
 
@@ -273,16 +343,19 @@ export interface ChalkLeeHeadingLevelPreset {
  * presets give in the layout's colour is 彩色, not 下划线. Levels the presets leave alone have none.
  */
 const LEVEL_LOOKS: Record<number, ReadonlyArray<readonly [id: string, name: string, alike?: readonly string[]]>> = {
-  1: [["standard", "标准"], ["centered", "居中"], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "彩色", ["accent"]], ["weights", "粗细线"], ["bar", "竖条"], ["flank", "双线"],
-    ["left", "左齐"], ["soft", "浅底"], ["band", "上下线"], ["tag", "侧线"], ["capsule", "胶囊"], ["buckle", "环扣"], ["slash", "斜标"], ["round", "圆框"], ["duo", "双块"], ["outline", "描边"], ["playful", "波浪"]],
-  2: [["standard", "标准", ["centered"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "下划线"], ["accent", "短线"], ["double", "双线"], ["weights", "粗细线"], ["bar", "竖条"],
-    ["flank", "侧线"], ["left", "方块"], ["soft", "浅底"], ["band", "色带"], ["tag", "标签"], ["capsule", "胶囊"], ["buckle", "渐变条"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"],
-    ["duo", "居中标签"], ["outline", "描边"], ["playful", "圆标签"]],
-  3: [["standard", "标准", ["centered", "double"]], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["left", "左齐"],
-    ["soft", "彩色", ["underline", "bar", "accent", "round", "duo", "flank", "weights"]], ["band", "虚线"], ["capsule", "浅底"], ["buckle", "标签横线"], ["slash", "斜标"], ["outline", "点线"], ["playful", "圆润"]],
-  4: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["kaiti", "楷书"], ["underline", "主色"], ["left", "黑体"], ["playful", "圆润"]],
-  5: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]],
-  6: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["underline", "主色"], ["left", "黑体"]]
+  1: [["standard", "标准"], ["centered", "居中"], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["slant", "彩色", ["accent"]], ["double", "简黑"], ["underline", "底线"], ["weights", "粗细线"], ["bar", "竖条"], ["flank", "侧线"],
+    ["left", "左齐"], ["soft", "浅底"], ["band", "上下线"], ["tag", "短粗线"], ["capsule", "胶囊"], ["buckle", "环扣"], ["slash", "斜标"], ["arrow", "双色线"], ["round", "圆框"], ["duo", "双块"], ["outline", "描边"], ["playful", "点线"],
+    ["banner", "通栏"], ["square", "方块"], ["marker", "荧光笔"], ["stripe", "斜条"]],
+  2: [["standard", "标准"], ["centered", "疏朗"], ["slim", "紧凑"], ["exam", "黑体"], ["kaiti", "楷书"], ["underline", "下划线"], ["accent", "短线"], ["double", "双线"], ["weights", "粗细线"], ["bar", "竖条"],
+    ["flank", "侧线"], ["left", "顶线"], ["soft", "浅底"], ["band", "色带"], ["tag", "标签"], ["capsule", "胶囊"], ["buckle", "圆头号"], ["slash", "斜标"], ["slant", "斜块"], ["arrow", "箭头"], ["round", "圆号"],
+    ["duo", "居中标签"], ["outline", "描边"], ["playful", "圆标签"], ["banner", "通栏"], ["square", "方块"], ["marker", "荧光笔"], ["stripe", "斜条"]],
+  3: [["standard", "标准", ["centered"]], ["slim", "紧凑"], ["exam", "黑体", ["double"]], ["kaiti", "楷书"], ["left", "左齐"], ["bar", "辅色", ["accent", "weights"]],
+    ["underline", "黑体辅色", ["flank", "round", "banner", "marker", "stripe"]], ["arrow", "黑体主色", ["soft", "band", "tag", "slant", "duo", "outline"]],
+    ["capsule", "浅底"], ["buckle", "圆环"], ["slash", "斜标"], ["playful", "圆润"], ["square", "方点"]],
+  4: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["kaiti", "楷书"], ["bar", "主色", ["accent", "weights"]], ["double", "黑体"],
+    ["underline", "黑体主色", ["flank", "soft", "band", "tag", "capsule", "buckle", "slant", "arrow", "round", "duo", "outline", "banner", "square", "marker", "stripe"]], ["left", "黑体辅色", ["slash"]], ["playful", "圆润"]],
+  5: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["double", "黑体"], ["underline", "黑体主色"], ["left", "黑体辅色"]],
+  6: [["standard", "标准"], ["centered", "宽松"], ["slim", "紧凑"], ["exam", "楷体"], ["double", "黑体"], ["underline", "黑体主色"], ["left", "黑体辅色"]]
 };
 /** The two lowest levels, which no preset draws, take 标题 3's looks a little smaller. */
 const LOWER_SIZES: Readonly<Record<number, string>> = { 5: "10.5pt", 6: "10pt" };

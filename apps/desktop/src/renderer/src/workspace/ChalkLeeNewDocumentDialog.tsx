@@ -2,7 +2,7 @@ import { CHALKLEE_STANDARD_APPEARANCE } from "@chalklee/format";
 import { Check, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUT_GROUPS, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeBuiltinLayoutGroup, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { ChalkLeeLookSheet } from "../editor/ChalkLeeLayoutGallery";
 
 /**
@@ -17,10 +17,18 @@ export function ChalkLeeNewDocumentDialog({ name, layouts, onPick, onClose }: {
   onPick(layout: ChalkLeeLayout): void;
   onClose(): void;
 }) {
-  const choices = useMemo(() => {
+  const { choices, sections } = useMemo(() => {
     const usable = layouts.filter(layout => layout.name !== CHALKLEE_NO_LAYOUT);
     const builtIn = new Set(CHALKLEE_BUILTIN_LAYOUTS.map(layout => layout.name));
-    return [...usable.filter(layout => !builtIn.has(layout.name)).reverse(), ...usable.filter(layout => builtIn.has(layout.name))];
+    const mine = usable.filter(layout => !builtIn.has(layout.name)).reverse();
+    const shipped = usable.filter(layout => builtIn.has(layout.name));
+    const groups: { title: string; items: ChalkLeeLayout[] }[] = [];
+    if (mine.length) groups.push({ title: "我的模板", items: mine });
+    for (const group of CHALKLEE_BUILTIN_LAYOUT_GROUPS) {
+      const items = shipped.filter(layout => chalkLeeBuiltinLayoutGroup(layout.name) === group);
+      if (items.length) groups.push({ title: group, items });
+    }
+    return { choices: groups.flatMap(group => group.items), sections: groups };
   }, [layouts]);
   const [picked, setPicked] = useState<string | undefined>(() => choices[0]?.name);
   const panel = useRef<HTMLDivElement>(null);
@@ -43,17 +51,24 @@ export function ChalkLeeNewDocumentDialog({ name, layouts, onPick, onClose }: {
         <button type="button" className="chalklee-new-document-close" aria-label="关闭" title="关闭" onClick={onClose}><X size={15} /></button>
       </header>
       <div className="chalklee-new-document-choices" role="radiogroup" aria-label="模板">
-        {choices.map(layout => {
-          const active = layout.name === chosen?.name;
-          return <button key={layout.name} type="button" role="radio" aria-checked={active}
-            className="chalklee-box-style-thumb chalklee-layout-thumb chalklee-new-document-choice"
-            aria-label={layout.content ? `${layout.name}，带内容` : layout.name}
-            onClick={() => setPicked(layout.name)} onDoubleClick={() => onPick(layout)}>
-            <ChalkLeeLookSheet layout={layout} body={CHALKLEE_STANDARD_APPEARANCE.body} />
-            <small>{layout.name}{layout.content ? <span className="chalklee-layout-default-badge">带内容</span> : null}</small>
-            {active ? <span className="chalklee-new-document-check" aria-hidden="true"><Check size={12} strokeWidth={3} /></span> : null}
-          </button>;
-        })}
+        {sections.map(section => (
+          <div key={section.title} className="chalklee-new-document-group">
+            {sections.length > 1 ? <small>{section.title}</small> : null}
+            <div className="chalklee-new-document-group-grid">
+              {section.items.map(layout => {
+                const active = layout.name === chosen?.name;
+                return <button key={layout.name} type="button" role="radio" aria-checked={active}
+                  className="chalklee-box-style-thumb chalklee-layout-thumb chalklee-new-document-choice"
+                  aria-label={layout.content ? `${layout.name}，带内容` : layout.name}
+                  onClick={() => setPicked(layout.name)} onDoubleClick={() => onPick(layout)}>
+                  <ChalkLeeLookSheet layout={layout} body={CHALKLEE_STANDARD_APPEARANCE.body} />
+                  <small>{layout.name}{layout.content ? <span className="chalklee-layout-default-badge">带内容</span> : null}</small>
+                  {active ? <span className="chalklee-new-document-check" aria-hidden="true"><Check size={12} strokeWidth={3} /></span> : null}
+                </button>;
+              })}
+            </div>
+          </div>
+        ))}
       </div>
       <footer>
         <button type="button" onClick={onClose}>取消</button>

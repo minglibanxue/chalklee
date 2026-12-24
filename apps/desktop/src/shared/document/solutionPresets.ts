@@ -16,10 +16,11 @@ export interface ChalkLeeSolutionPreset {
   needsBackground?: boolean;
 }
 
-const PRIMARY = "var(--design-primary, #0d74ce)";
-const SOFT = "var(--design-soft, #f1f7fd)";
-const RED = "#ce2c31";
-const BARE = { "--design-solution-divider": "transparent", "--design-solution-label-padding": "0" };
+const PRIMARY = "var(--design-primary, #1b6ec2)";
+const SOFT = "var(--design-soft, #ecf4fc)";
+const RED = "#c43038";
+/** No frame and no outline: the label starts where the stem's words do. */
+const BARE = { "--design-solution-divider": "transparent", "--design-solution-label-padding": "0", "--design-solution-border": "transparent", "--design-solution-gutter": "0px", "--design-solution-label-room": "2.7em" };
 const TAG = {
   "--design-solution-label-background": PRIMARY,
   "--design-solution-label-text": "#fff",
@@ -31,14 +32,14 @@ const TAG = {
 export const CHALKLEE_SOLUTION_PRESETS: readonly ChalkLeeSolutionPreset[] = [
   { id: "standard", name: "标准", variables: {} },
   { id: "mono", name: "黑白", variables: { "--design-solution-color": "#1c2024", "--design-solution-text": "#1c2024", "--design-solution-divider": "#b9bbc6", "--design-solution-border": "#b9bbc6" } },
-  // Bare labels, their text where an outlined label's frame would start.
-  { id: "plain", name: "简洁", variables: { ...BARE, "--design-solution-border": "transparent" } },
+  // Bare labels in line with the stem.
+  { id: "plain", name: "简洁", variables: BARE },
   // Labels and text in the template's colour: no frame, no outline.
-  { id: "coloured", name: "彩字", variables: { "--design-solution-text": PRIMARY, ...BARE, "--design-solution-border": "transparent" } },
+  { id: "coloured", name: "彩字", variables: { "--design-solution-text": PRIMARY, ...BARE } },
   // The same in red, as answers are marked by hand.
-  { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, ...BARE, "--design-solution-border": "transparent" } },
+  { id: "red", name: "红字", variables: { "--design-solution-color": RED, "--design-solution-text": RED, ...BARE } },
   { id: "tag", name: "标签", needsBackground: true, variables: TAG },
-  { id: "pill", name: "胶囊", needsBackground: true, variables: { ...TAG, "--design-solution-label-radius": "999pt", "--design-solution-label-padding": "0 .65em", "--design-solution-border": "transparent" } },
+  { id: "pill", name: "胶囊", needsBackground: true, variables: { ...TAG, "--design-solution-label-radius": "999pt", "--design-solution-label-padding": "0 .55em", "--design-solution-border": "transparent", "--design-solution-gutter": "0px" } },
   { id: "tint", name: "底色", needsBackground: true, variables: { "--design-solution-background": SOFT, "--design-solution-border": "transparent" } },
   // Grey behind black, which copies cleanly in black and white.
   { id: "grey", name: "灰底", needsBackground: true, variables: { "--design-solution-color": "#1c2024", "--design-solution-text": "#1c2024", "--design-solution-divider": "#8b8d98", "--design-solution-background": "#f0f0f3", "--design-solution-border": "transparent" } },
@@ -102,7 +103,7 @@ export function chalkLeeDesignWithClassSolutionPreset(css: string | undefined, c
 const SOLUTION_VARIABLES = [
   "--design-solution-color", "--design-solution-analysis-color", "--design-solution-text", "--design-solution-divider",
   "--design-solution-background", "--design-solution-border", "--design-solution-label-background",
-  "--design-solution-label-text", "--design-solution-label-radius", "--design-solution-label-padding"
+  "--design-solution-label-text", "--design-solution-label-radius", "--design-solution-label-padding", "--design-solution-gutter", "--design-solution-label-room"
 ];
 
 /**

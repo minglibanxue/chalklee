@@ -113,6 +113,8 @@ describe("whether a document still looks like its template", () => {
       for (const css of [preview.css, applied.appearance.design?.css ?? ""])
         expect(compileChalkLeeDesignStyles(css, "paper").measurementCss, layout.name).not.toBeNull();
       expect(preview.layout?.boxStyles).toEqual(applied.appearance.boxStyles ?? {});
+      expect(preview.page ?? document.appearance.page, layout.name).toEqual(applied.appearance.page);
+      expect(preview.body ?? document.appearance.body, layout.name).toEqual(applied.appearance.body);
     }
     expect(document).toEqual(original);
   });

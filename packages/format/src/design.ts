@@ -185,7 +185,7 @@ function localHeadingDecoration({ prop, value }: Declaration, pseudo: boolean) {
   if (prop === "position") return value === "relative" || pseudo && value === "absolute";
   if (prop === "display") return /^(block|inline|inline-block|table)$/.test(value);
   if (prop === "content") return pseudo && /^(?:"[^"]*"|'[^']*')$/.test(value);
-  return /^(?:min-width|max-width|width|box-sizing|vertical-align|clip-path|background-clip|box-shadow|outline|outline-offset|(?:-webkit-)?box-decoration-break|text-decoration|text-underline-offset)$/.test(prop)
+  return /^(?:min-width|max-width|width|box-sizing|vertical-align|overflow|clip-path|background-clip|box-shadow|outline|outline-offset|(?:-webkit-)?box-decoration-break|text-decoration|text-underline-offset)$/.test(prop)
     || pseudo && /^(height|top|right|bottom|left|pointer-events)$/.test(prop);
 }
 

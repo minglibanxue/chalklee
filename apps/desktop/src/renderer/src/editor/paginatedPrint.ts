@@ -62,6 +62,31 @@ export function createChalkLeePaginatedPrintRoot(
   }
 }
 
+/**
+ * On the screen a page break's blank covers what runs through it: a box's frame, an answer's ground, a table's lines. With
+ * nothing behind it but the sheet, it is left clear, so a drawing under the text is whole to the foot of the page. Only
+ * a page whose blank does cover something has the drawing over its margins as well.
+ */
+function clearPlainPageGaps(paper: HTMLElement, copy: HTMLElement, sheets: HTMLElement[]) {
+  const covering = ".chalklee-box, .chalklee-question-object, [data-chalklee-region], .chalklee-group-solution, table";
+  const copied = copy.querySelectorAll<HTMLElement>(".chalklee-page-gap"), covered = new Set<string>();
+  paper.querySelectorAll<HTMLElement>(".chalklee-page-gap").forEach((gap, index) => {
+    for (let around = gap.parentElement; around && !around.matches(".chalklee-editor-content"); around = around.parentElement) {
+      if (!around.matches(covering)) continue;
+      const question = around.matches(".chalklee-question-object:not([data-question-frame])") ? getComputedStyle(around) : null;
+      if (question?.backgroundColor === "rgba(0, 0, 0, 0)" && question.backgroundImage === "none") continue;
+      // The blank between two pages, numbered for the second: the foot of one and the head of the next.
+      const number = Number(gap.dataset.page);
+      for (const sheet of [sheets[number - 2], sheets[number - 1]]) if (sheet) covered.add(sheet.style.top);
+      return;
+    }
+    copied[index].style.background = "none";
+  });
+  for (const drawing of copy.querySelectorAll<HTMLElement>('.chalklee-page-decoration[data-place="page"]:not([data-under])')) {
+    if (!covered.has(drawing.style.top)) drawing.remove();
+  }
+}
+
 /** How much the PDF printer shrinks a root made with `printerScales`; 1 for any other. */
 export const printScaleOf = (root: HTMLElement) => Number(root.dataset.printScale) || 1;
 
@@ -92,6 +117,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     copied.dataset.under = "true";
     under?.append(copied);
   }
+  if (under?.querySelector("[data-under]")) clearPlainPageGaps(paper, copy, sheets);
   // Chromium lays out printed pages at a device scale of one. Reuse the screen's
   // layout grid (including fractional borders), then paint at the physical paper size.
   const density = Number(paper.dataset.layoutDensity) || paper.ownerDocument.defaultView?.devicePixelRatio || 1;

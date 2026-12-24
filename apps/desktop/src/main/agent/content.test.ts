@@ -312,9 +312,9 @@ describe("AgentWorkspaceService content edits", () => {
     const styled = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, layouts });
     await expect(styled.updateStyle("期中试卷.chalklee", undefined, { palette: "绿" })).rejects.toThrow("先用 layout");
     await styled.updateStyle("期中试卷.chalklee", undefined, { palette: "绿色" }, { name: "胶囊" });
-    expect((await saved()).appearance.design).toMatchObject({ name: "胶囊", css: expect.stringContaining("#2a7e3b") });
+    expect((await saved()).appearance.design).toMatchObject({ name: "胶囊", css: expect.stringContaining("#23704b") });
     await styled.updateStyle("期中试卷.chalklee", undefined, { sealLine: true, watermark: "育才中学" }, { name: "斜标" });
-    expect((await saved()).appearance.design).toMatchObject({ name: "斜标", css: expect.stringContaining("#2a7e3b") });
+    expect((await saved()).appearance.design).toMatchObject({ name: "斜标", css: expect.stringContaining("#23704b") });
     expect(await styled.readStyle("期中试卷.chalklee")).toMatchObject({ palette: "绿", sealLine: true, watermark: "育才中学" });
     await styled.updateStyle("期中试卷.chalklee", undefined, { palette: null });
     const back = (await saved()).appearance;

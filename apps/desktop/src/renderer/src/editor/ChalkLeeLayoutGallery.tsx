@@ -1,10 +1,13 @@
-import { compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import {
+  CHALKLEE_STANDARD_APPEARANCE, compileChalkLeeDesign, chalkLeeHeaderFooter, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeePageSize, chalkLeeRunningGapPt,
+  chalkLeeRunningLineVisible, chalkLeeRunningLook, type ChalkLeeBoxStyle, type ChalkLeeRunningValues, type ChalkLeeTextAppearance
+} from "@chalklee/format";
 import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
-import { CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { CHALKLEE_BUILTIN_LAYOUT_GROUPS, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeBuiltinLayoutGroup, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeePaletteOver, chalkLeeTemplateNamed, useChalkLeeSavedLayouts } from "./savedLayouts";
-import { chalkLeeLookSwatch, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
+import { chalkLeeLookSwatch, chalkLeePalettesForTemplate, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
@@ -107,23 +110,51 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
   const header = chalkLeeRunningLineVisible(headerFooter.header) ? chalkLeeRunningLook(headerFooter, headerFooter.header) : null;
   const numbers = chalkLeeQuestionNumberPaperAttributes(layout.questionNumbering);
-  const words = (text?: string) => text?.replace(/\{title\}/g, title).replace(/\{pages?\}/g, "1");
+  // The fields as the first page would fill them, the headings being the thumbnail's own.
+  const values = useMemo<ChalkLeeRunningValues>(() => ({ title, page: 1, pages: 1, chapter: title, section: "一、知识梳理" }), [title]);
+  const words = (text?: string) => text?.replace(/\{(title|page|pages|chapter|section)\}/g, (_, field: keyof ChalkLeeRunningValues) => String(values[field] ?? ""));
   const ruleWidth = header?.rule ? Math.max(.75, header.rule.widthPt) : 0;
+  // Page decorations as the paper draws them, and the margins they were drawn around, in proportion to the page.
+  const decorated = useMemo(() => {
+    const shown = (layout.pageDecorations ?? []).filter(item => item.place === "page" && chalkLeePageDecorationShows(item, 1));
+    if (!shown.length) return null;
+    const paper = CHALKLEE_STANDARD_APPEARANCE.page, sheet = chalkLeePageSize({ ...paper, ...layout.page }), m = { ...paper.marginsPt, ...layout.page?.marginsPt };
+    const at = (pt: number) => `calc(${Math.round(pt / sheet.width * 1e4) / 100}cqw / var(--look-scale))`;
+    return {
+      picture: chalkLeePageDecorationPicture(shown, sheet, values),
+      padding: `${at(m.top)} ${at(m.right)} 0 ${at(m.left)}`,
+      header: { position: "absolute", top: at(m.top - chalkLeeRunningGapPt(m.top)), left: at(m.left), right: at(m.right), margin: 0, lineHeight: 1.35, transform: "translateY(-100%)" } satisfies React.CSSProperties
+    };
+  }, [layout.pageDecorations, layout.page, values]);
+  const columns = layout.page?.columnCount && layout.page.columnCount >= 2 ? 2 : 1;
+  const columnRule = layout.page?.columnRule;
+  const wideRight = (layout.page?.marginsPt?.right ?? 0) >= 95;
+  const headerLeft = words(headerFooter.header?.left || (!headerFooter.header?.outer ? headerFooter.header?.center : undefined));
+  const headerRight = words(headerFooter.header?.right || headerFooter.header?.outer);
+  const headerJustify = headerFooter.header?.center && !headerFooter.header.left && !headerFooter.header.right && !headerFooter.header.outer
+    ? "center" : !headerLeft && headerRight ? "flex-end" : "space-between";
+  const contentStyle: React.CSSProperties | undefined = columns >= 2 ? {
+    columnCount: columns,
+    columnGap: "18pt",
+    columnRule: columnRule ? `${columnRule.widthPt ?? .6}pt ${columnRule.style} ${columnRule.color ?? "#bec2ca"}` : undefined
+  } : undefined;
   return (
     <span className="chalklee-look-sheet-frame" aria-hidden="true">
       <style>{css.design}{css.boxes}</style>
-      <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} data-heading-apart={chalkLeeHeadingLevelsNumberedApart(layout.design?.css)} {...numbers.attributes}
+      {decorated?.picture ? <img className="chalklee-look-sheet-decoration" src={decorated.picture} alt="" /> : null}
+      <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} data-heading-apart={chalkLeeHeadingLevelsNumberedApart(layout.design?.css)}
+        data-columns={columns > 1 ? columns : undefined} data-wide-right={!decorated && wideRight || undefined} {...numbers.attributes}
         style={{ ...numbers.style, ...chalkLeePaperFontStyle(body.fontFamilies),
-          fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color } as React.CSSProperties}>
+          fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color, padding: decorated?.padding } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{
           fontFamily: chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", "), color: header.color, fontSize: `${header.fontSizePt}pt`, fontWeight: header.fontWeight, letterSpacing: `${header.letterSpacingEm}em`,
           borderBottom: header.rule ? `${ruleWidth}pt ${header.rule.style} ${header.rule.color}` : undefined,
-          justifyContent: headerFooter.header?.center && !headerFooter.header.left ? "center" : "space-between"
+          justifyContent: headerJustify, paddingBottom: header.rule ? undefined : 0, ...decorated?.header
         }}>
-          <span>{words(headerFooter.header?.left || headerFooter.header?.center)}</span>
-          {headerFooter.header?.right ? <span>{words(headerFooter.header.right)}</span> : null}
+          {headerLeft ? <span>{headerLeft}</span> : null}
+          {headerRight ? <span>{headerRight}</span> : null}
         </span> : null}
-        <span className="chalklee-editor-content chalklee-look-sheet-content">
+        <span className="chalklee-editor-content chalklee-look-sheet-content" style={contentStyle}>
           <h1><span className="chalklee-heading-text">{title}</span></h1>
           <SheetBox styleKey="look-goal" title="学习目标" style={css.goal} lines={["会判断同类二次根式，掌握加减的一般步骤。", "能进行二次根式的混合运算。"]} />
           <h2><span className="chalklee-heading-text"><ChalkLeeThumbNumber text="一、" />知识梳理</span></h2>
@@ -173,8 +204,10 @@ export function useChalkLeeTemplateLibrary(looks: ChalkLeeDocumentLooks, onSaveC
   // The template the document took, and whether it has been changed since: a heading or answer style, a frame.
   const template = useMemo(() => chalkLeeTemplateNamed(looks.current, saved), [looks.current, saved]);
   const palette = chalkLeePaletteOver(template, looks.palette);
-  const shown = useCallback((layout: ChalkLeeLayout) => chalkLeeTemplateInPalette(layout, palette), [palette]);
-  const taken = useMemo(() => template && shown(template), [template, shown]);
+  const taken = useMemo(() => template && chalkLeeTemplateInPalette(template, palette), [template, palette]);
+  // Every template in the strip and gallery shows and applies in its own native colours; only the active template keeps
+  // any palette chosen over it, so browsing templates stays WYSIWYG and switching templates resets to the new native palette.
+  const shown = useCallback((layout: ChalkLeeLayout) => layout === template ? taken ?? layout : layout, [template, taken]);
   const changed = useMemo(() => Boolean(taken && !looks.looksLike(taken)), [taken, looks]);
   const own = Boolean(taken && (saved ?? []).some(layout => layout.name === taken.name));
   // A look not in the gallery as it is, or in other colours, can be kept for later papers.
@@ -286,9 +319,9 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   return (
     <div className="chalklee-layout-gallery">
       {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
-      {/* The colours, as on 排版's first page: every template below shows in them. */}
+      {/* Tailored palette swatches for the active template, plus custom primary/secondary pickers. */}
       {looks.coloured ? <div className="chalklee-property-card chalklee-layout-gallery-palettes">
-        <ChalkLeePalettes palette={palette} native={native} current={current}
+        <ChalkLeePalettes palette={palette} palettes={chalkLeePalettesForTemplate(template?.name)} native={native} current={current}
           onPreview={chosen => looks.previewPalette(chosen, template)} onPick={chosen => looks.applyPalette(chosen, template)} />
       </div> : null}
       <div className="chalklee-box-style-gallery">
@@ -303,12 +336,15 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
             {mine.map(layout => tile({ layout, saved: true }))}
           </div>
         </div> : null}
-        <div className="chalklee-box-style-group" role="group" aria-label="内置模板">
-          {mine.length || canSave ? <small>内置模板</small> : null}
-          <div className="chalklee-box-style-thumbs chalklee-layout-thumbs">
-            {CHALKLEE_BUILTIN_LAYOUTS.map(layout => tile({ layout, saved: false }))}
-          </div>
-        </div>
+        {CHALKLEE_BUILTIN_LAYOUT_GROUPS.map(group => {
+          const items = CHALKLEE_BUILTIN_LAYOUTS.filter(layout => chalkLeeBuiltinLayoutGroup(layout.name) === group);
+          return items.length ? <div key={group} className="chalklee-box-style-group" role="group" aria-label={group}>
+            <small>{group}</small>
+            <div className="chalklee-box-style-thumbs chalklee-layout-thumbs">
+              {items.map(layout => tile({ layout, saved: false }))}
+            </div>
+          </div> : null;
+        })}
       </div>
       {menu}
       {dialog}

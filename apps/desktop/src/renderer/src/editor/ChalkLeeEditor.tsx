@@ -701,15 +701,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   })], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
-  // A template pointed at in the gallery shows its body text on the paper too.
+  // A template pointed at in the gallery shows its page geometry (columns, facing margins, paper size) and body text too.
+  const shownPageAppearance = lookPreview?.page ?? pageAppearance;
   const shownBodyAppearance = lookPreview?.body ?? bodyAppearance;
   // Whether the paper has formulas now, for the Latin face under “自动”: a blank document goes to Computer Modern once
   // a formula is typed or questions with formulas are inserted, as it would on opening again.
   const [contentHasMath, setContentHasMath] = useState(() => chalkLeeContentHasMath(archive.document.content));
   const layoutDocument = useMemo<ChalkLeeDocument>(() => chalkLeeShownDocument({
     ...archive.document,
-    appearance: { ...archive.document.appearance, page: pageAppearance, body: shownBodyAppearance }
-  }, latinFont, chineseFont, contentHasMath), [archive.document, pageAppearance, shownBodyAppearance, latinFont, chineseFont, contentHasMath]);
+    appearance: { ...archive.document.appearance, page: shownPageAppearance, body: shownBodyAppearance }
+  }, latinFont, chineseFont, contentHasMath), [archive.document, shownPageAppearance, shownBodyAppearance, latinFont, chineseFont, contentHasMath]);
   const shownBodyFor = useCallback((body: ChalkLeeTextAppearance) => ({ ...body,
     fontFamilies: chalkLeeShownFontFamilies(body.fontFamilies, latinFont, chineseFont, latinFont === "auto" && contentHasMath) }), [latinFont, chineseFont, contentHasMath]);
   // The document's own body text as shown, not a template's pointed at, for the gallery's thumbnails.
@@ -1049,7 +1050,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }), [isSample, updatePaperView])
   });
 
-  const background = pageAppearance.background;
+  const background = shownPageAppearance.background;
   const backgroundUrl = editor && background.type === "image" ? imageDisplayUrls.getAsset(background.assetId) : undefined;
   const waitForPageBackground = useCallback(async () => {
     if (!backgroundUrl) return;
@@ -1288,7 +1289,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     };
   }, [editor, updatePaperView]);
   const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
-  const frontPages = chalkLeeFrontPageCount({ page: pageAppearance, cover: layout.cover, tableOfContents: layout.tableOfContents }, tocEntries.length);
+  const frontPages = chalkLeeFrontPageCount({ page: shownPageAppearance, cover: shownLayout.cover, tableOfContents: shownLayout.tableOfContents }, tocEntries.length);
   // How far a book's left-hand sheets stand aside from its right-hand ones; the paper is as wide as both together.
   const sheetsAsidePx = pageMetrics.pageCount - frontPages > 1 ? chalkLeeSheetShiftPx(layoutDocument.appearance.page, frontPages + 1, frontPages) : 0;
   // A contents entry clicked on the paper puts the caret at the start of its heading.
@@ -5017,9 +5018,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pageFontFamilies = useMemo(() => chalkLeePaperFontFamilies(documentBody.fontFamilies, design?.css), [documentBody.fontFamilies, design?.css]);
   // The header, footer and contents follow a :root font that takes effect, as the body text does.
   const runningBody = useMemo(() => {
-    const body = layoutDocument.appearance.body, fontFamilies = chalkLeePaperFontFamilies(body.fontFamilies, design?.css);
+    const body = layoutDocument.appearance.body, fontFamilies = chalkLeePaperFontFamilies(body.fontFamilies, designSource);
     return fontFamilies === body.fontFamilies ? body : { ...body, fontFamilies: [...fontFamilies] };
-  }, [layoutDocument.appearance.body, design?.css]);
+  }, [layoutDocument.appearance.body, designSource]);
   // Thumbnails in the properties, of box styles and question numbers, draw their words in the paper's faces.
   useEffect(() => {
     if (!active) return;
