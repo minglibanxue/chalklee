@@ -1,6 +1,6 @@
 import { getSchema } from "@tiptap/core";
 import { closeHistory, history, undo } from "@tiptap/pm/history";
-import { EditorState, type Transaction } from "@tiptap/pm/state";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors } from "@chalklee/format";
 import { patchAgentQuestions } from "../../../shared/agent/editing";
@@ -8,7 +8,7 @@ import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeArrangedRoomsTransaction, chalkLeeRoomAt, chalkLeeRoomPreviewTransaction, chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomsTransaction, chalkLeeSameRooms, chalkLeeSetRoomHeight } from "./questionRoom";
-import { chalkLeeArrangedWith, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction } from "./subquestionColumns";
+import { chalkLeeArrangedWith, chalkLeeStemLineKeyTransaction, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction } from "./subquestionColumns";
 
 const schema = getSchema(chalkLeeExtensions);
 const date = "2026-12-24T00:00:00.000Z";
@@ -56,6 +56,24 @@ describe("小题排列", () => {
     expect(undone(below).doc.eq(beside.doc)).toBe(true);
     // One under another there is no row to put beside it.
     expect(chalkLeeSubquestionsBesideStem(at(arrange(beside, 1)).node)).toBeNull();
+  });
+
+  it("goes to a line of its own on Enter after the stem, and back up on Backspace before the first", () => {
+    const beside = arrange(stateOf(written), 2), start = (state: EditorState, id: string) => { let found = -1; state.doc.descendants((node, position) => { if (node.attrs.id === id) found = position + 2; }); return found; };
+    const caret = (state: EditorState, position: number) => state.apply(state.tr.setSelection(TextSelection.create(state.doc, position)));
+    const material = start(beside, String(at(beside).node.child(0).attrs.id)), first = start(beside, partIds(beside)[0]) + 1;
+    const after = caret(beside, material + 3), key = (state: EditorState, name: "Enter" | "Backspace", shown = true) => chalkLeeStemLineKeyTransaction(state, name, () => shown);
+    const below = applied(after, key(after, "Enter"));
+    expect(chalkLeeSubquestionsBesideStem(at(below).node)).toBe(false);
+    expect(at(below).node.child(0).eq(at(beside).node.child(0))).toBe(true);
+    expect(below.selection.from).toBe(first);
+    expect(undone(below).doc.eq(beside.doc)).toBe(true);
+    expect(applied(below, key(below, "Backspace")).doc.eq(beside.doc)).toBe(true);
+    expect(key(caret(beside, first), "Enter")).not.toBeNull();
+    // Elsewhere, and where the stem has its own line already, the keys are what they are in any text.
+    expect([key(caret(beside, material + 1), "Enter"), key(after, "Enter", false), key(after, "Backspace"), key(caret(beside, first + 1), "Enter"), key(below, "Enter")]).toEqual([null, null, null, null, null]);
+    const emptied = caret(below.apply(below.tr.delete(first, below.doc.resolve(first).end())), first);
+    expect(key(emptied, "Backspace")).toBeNull();
   });
 
   it("gives subquestions side by side one height of room, dragged, ruled or taken away", () => {

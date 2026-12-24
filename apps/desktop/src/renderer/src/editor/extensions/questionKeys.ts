@@ -7,6 +7,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeListKeyTransaction, chalkLeeLiteralNumberSource, undoChalkLeeNumberAutoformat } from "../numberedBlocks";
 import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction } from "../regionExit";
 import { matchChalkLeeQuestionNumberMarkerInput, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodeIdOccursOnce, dispatchChalkLeeFreeAuthoringStatus, chalkLeeQuestionVisibleInteger, chalkLeeNodeById, chalkLeeQuestionIsFinalTopLevelBlock, chalkLeeStableNodeId } from "./authoringShared";
+import { chalkLeeStemLineKeyTransaction, chalkLeeSubquestionsShownBesideStem } from "../subquestionColumns";
 import { chalkLeeDeleteQuestionInTransaction } from "./questionCommands";
 import type { ChalkLeeQuestionRegionNavigationSeparatorEvidence } from "./regionMarkers";
 import { chalkLeeIsPlainQuestion } from "../questionTypeMarks";
@@ -197,10 +198,13 @@ export function handleChalkLeeQuestionFlowKeyDown(
     && event.keyCode !== 229
     && !view.composing;
   if (plainEnter) {
-    const listTransaction = chalkLeeListKeyTransaction(view.state, "Enter");
-    if (listTransaction) {
+    const lineTransaction = chalkLeeListKeyTransaction(view.state, "Enter") ?? chalkLeeStemLineKeyTransaction(view.state, "Enter", list => {
+      const dom = view.nodeDOM?.(list);
+      return typeof HTMLElement === "undefined" || !(dom instanceof HTMLElement) || chalkLeeSubquestionsShownBesideStem(dom);
+    });
+    if (lineTransaction) {
       event.preventDefault?.();
-      view.dispatch(listTransaction);
+      view.dispatch(lineTransaction);
       view.dispatch(closeHistory(view.state.tr));
       return true;
     }
@@ -255,6 +259,7 @@ export function handleChalkLeeQuestionFlowKeyDown(
       return typeof HTMLElement !== "undefined" && dom instanceof HTMLElement ? dom.getClientRects().length > 0 : true;
     };
     const partTransaction = chalkLeeRegionIndentBackspaceTransaction(view.state)
+      ?? chalkLeeStemLineKeyTransaction(view.state, "Backspace", () => false)
       ?? chalkLeeRegionStartBackspaceTransaction(view.state)
       ?? chalkLeeAfterQuestionBackspaceTransaction(view.state, visible);
     if (partTransaction) {

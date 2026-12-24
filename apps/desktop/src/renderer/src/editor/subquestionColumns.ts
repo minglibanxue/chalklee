@@ -32,6 +32,29 @@ export function chalkLeeSubquestionStemTransaction(state: EditorState, position:
   return state.tr.setNodeAttribute(list, "besideStem", beside || null);
 }
 
+/**
+ * Enter between a stem and the first subquestion on its line starts the subquestions on a line of their own, and
+ * Backspace before the first takes them back up, as between any words and the next. An empty first subquestion stays
+ * where it is, or clearing one would move the row. `shown` tells of a list whether it is on the stem's line now: where
+ * the stem already has its own, Enter adds a line to it as elsewhere.
+ */
+export function chalkLeeStemLineKeyTransaction(state: EditorState, key: "Enter" | "Backspace", shown: (list: number) => boolean): Transaction | null {
+  const { selection } = state, caret = selection.$from;
+  if (!(selection instanceof TextSelection) || !selection.empty) return null;
+  let depth = caret.depth;
+  while (depth > 0 && caret.node(depth).type.name !== "questionGroup") depth--;
+  if (!depth || chalkLeeSubquestionsBesideStem(caret.node(depth)) !== (key === "Enter")) return null;
+  let list = -1;
+  caret.node(depth).forEach((child, offset) => { if (child.type.name === "subQuestionList") list = caret.start(depth) + offset; });
+  const first = TextSelection.findFrom(state.doc.resolve(list + 1), 1, true);
+  if (!first) return null;
+  const before = caret.pos === first.from;
+  const after = caret.node(depth + 1).type.name === "questionMaterial" && caret.parentOffset === caret.parent.content.size;
+  if (key === "Enter" ? !(before || after) || !shown(list) : !before || !caret.parent.content.size) return null;
+  const transaction = chalkLeeSubquestionStemTransaction(state, caret.before(depth), key === "Backspace");
+  return transaction && transaction.setSelection(TextSelection.create(transaction.doc, first.from));
+}
+
 const newId = () => `node_${crypto.randomUUID()}`;
 
 /** Sets how many subquestions of the question at `position` go to a row, as one undoable step; null when nothing changes. */
