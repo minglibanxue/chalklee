@@ -5,6 +5,7 @@ import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Tra
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockDecorationSet, blockDecorationView } from "../blockDecorations";
 import type { ChalkLeeRepeatedTableHeader } from "../pagination";
+import type { ChalkLeeRoomOverflow } from "../questionRoomStyle";
 
 type ChalkLeePaginationGapsState = {
   decorations: DecorationSet;
@@ -20,6 +21,8 @@ export type ChalkLeePageGapSpec = {
   tableHeader?: ChalkLeeRepeatedTableHeader;
   startPx: number;
   fillPx: number;
+  /** Room under the question before the gap (留白) that runs past the page's foot. */
+  roomOverflow?: ChalkLeeRoomOverflow;
   marginTopPx: number;
   marginBottomPx: number;
   marginLeftPx: number;
@@ -155,6 +158,7 @@ function pageGapGeometry(spec: ChalkLeePageGapSpec) {
     spec.tableColumns ?? 0,
     spec.tableHeader?.signature ?? "no-header",
     roundedMetric(spec.fillPx),
+    ...(spec.roomOverflow ? [`${spec.roomOverflow.from}-${roundedMetric(spec.roomOverflow.px)}`] : []),
     roundedMetric(spec.marginTopPx),
     roundedMetric(spec.marginBottomPx),
     roundedMetric(spec.marginLeftPx),
@@ -194,7 +198,9 @@ export function chalkLeePageGapTransaction(editor: Editor, specs: ChalkLeePageGa
       Decoration.widget(spec.pos, () => row.cloneNode(true) as HTMLTableRowElement, {
         side: 0, key: `chalklee-page-repeat-header-${spec.page}-${index}-${spec.tableHeader?.signature}`
       })) : [];
-    return [spacer, ...headers];
+    const { roomOverflow: room } = spec;
+    return [spacer, ...headers, ...(room ? [Decoration.node(room.from, room.to,
+      { "data-room-overflow": "", style: `--chalklee-room-overflow: ${room.px}px` }, { key: `chalklee-room-overflow-${roundedMetric(room.px)}` })] : [])];
   });
   const decorations = blockDecorationSet(editor.state.doc, widgets);
   // Earlier pages can change the number and flow offset of a break without moving its

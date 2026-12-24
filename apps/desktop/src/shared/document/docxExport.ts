@@ -8,6 +8,7 @@ import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
+import { outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
@@ -1073,7 +1074,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return p(pictures.map(picture => TAB + inlineDrawing(picture)).join(""), { tabs, keepNext: named || undefined, beforePt: 6, afterPt: named ? 0 : 6 })
       + (named ? p(pair.labels.map(label => TAB + run(label, [], ['<w:sz w:val="18"/>', '<w:szCs w:val="18"/>'])).join(""), { tabs, afterPt: 6 }) : "");
   };
-  const solutionsAfter = options.solutionPlacement !== "end";
+  const solutionsAfter = options.solutionPlacement !== "end", roomView = outputQuestionRoomView(options);
   const bracketPlace = isChalkLeeAnswerBracketPlace(document.appearance.answerBracket) ? document.appearance.answerBracket : null;
   const bracketWidth = document.appearance.answerBracketWidth;
   const types = bracketPlace || bracketWidth || inStem ? toldQuestionTypes(document, "") : null;
@@ -1190,6 +1191,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (afterQuestion.has(node.attrs.id)) await anchorPictures(node.attrs.id, width, afterQuestion);
     if (!inGroup && options.notes !== false) parts.push(noteParagraphs(node, node.type === "questionGroup" ? 0 : leftPt));
     parts.push(flushFloats());
+    // Room under the question is space after a line of no height: Word drops what runs past the foot of a page.
+    const roomPt = savedQuestionRoomPt(node as never, roomView);
+    if (roomPt) parts.push(p("", { lineExactPt: 1, beforePt: 0, afterPt: roomPt }));
     return parts.join("");
   };
 

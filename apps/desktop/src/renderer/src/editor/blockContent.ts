@@ -38,6 +38,7 @@ export function blockContentKinds(node: ProseMirrorNode): number {
   let kinds = node.type.name === "answerLines" ? ANSWER_SPACE : 0;
   if (node.type.name === "question" || node.type.name === "questionGroup") {
     kinds |= QUESTION;
+    if (node.attrs.roomPt) kinds |= ANSWER_SPACE;
     if (typeof node.attrs.note === "string" && node.attrs.note.trim()) kinds |= QUESTION_NOTE;
   }
   if (node.type.name === "question" && node.attrs.sourceBlankId) kinds |= LINKED_QUESTION;

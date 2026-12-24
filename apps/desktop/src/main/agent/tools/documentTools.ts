@@ -200,8 +200,8 @@ const StyleUpdate = Type.Object({
   answerBracket: Type.Optional(Type.Union(CHALKLEE_ANSWER_BRACKET_PLACES.map(({ id }) => Type.Literal(id)), { description: "选择题、判断题的作答括号印在哪里，全文一起变，题干文字不改：stem 题干里原来的地方（默认）；right 题干末行靠右；beforeNumber 题号前，写作“（　　）1.”，题干没写括号的选择题、判断题也印上，用横线代替括号的中文题除外。句子中间的括号不动" })),
   answerBracketWidth: Type.Optional(Type.Union([Type.Number({ minimum: 1, maximum: 8 }), Type.Null()], { description: "作答括号里留几个字宽（老师说“括号宽一点”“窄一点”“统一括号宽度”），全文一起变，题干文字不改；null 按题干里各自的空格，题号前为 2" })),
   answersInStem: Type.Optional(Type.Union([Type.Object({ color: Type.Optional(Color) }, strict), Type.Null()], { description: "教师版答案填进题中（老师说“答案写在括号里”“红色答案”“教师用书那样”）：选择题、判断题的字母印进作答括号，填空题的答案印在横线上，默认红色，题下的【答案】就不再印，解析照常；学生版和答案放在文档末尾时不显示。只填得进的才填：括号里是字母或√×，横线数与答案份数对得上，其余照常印在题下。题干文字不改。{} 打开，null 关闭" })),
-  answerSpaceStyle: Type.Optional(Type.Union([Type.Literal("lines"), Type.Literal("blank"), Type.Null()], { description: "学生版和不印答案解析时，解答题下自动留出的作答区画成 lines 横线或 blank 空白，全文一起变；null 照文档里多数作答区，没有时语文、英语、历史、地理、政治用横线，其他学科空白" })),
-  answerSpaceAmount: Type.Optional(Type.Union([Type.Literal("less"), Type.Literal("normal"), Type.Literal("more")], { description: "自动留出的作答区多少（老师说“作答区太多”“行数太多”“卷子页数太多”用 less，“不够写”用 more）：less 少、normal 适中（默认）、more 多，全文一起变；题目自己的作答区不变，要去掉某道题的作答区用 content_delete。改完用 document_preview 看学生版页数" })),
+  answerSpaceStyle: Type.Optional(Type.Union([Type.Literal("lines"), Type.Literal("blank"), Type.Null()], { description: "学生版和不印答案解析时，解答题下自动留出的留白画成 lines 横线或 blank 空白，全文一起变；null 照文档里多数留白，没有时语文、英语、历史、地理、政治用横线，其他学科空白" })),
+  answerSpaceAmount: Type.Optional(Type.Union([Type.Literal("less"), Type.Literal("normal"), Type.Literal("more")], { description: "自动留白多少（老师说“留白太多”“作答区太多”“行数太多”“卷子页数太多”用 less，“不够写”用 more）：less 少、normal 适中（默认）、more 多，全文一起变；题目自己的留白不变，只改某几道题用 question_update 的 roomCm。改完用 document_preview 看学生版页数" })),
   tableStyle: Type.Optional(Type.Union([Type.Object({
     look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
@@ -569,6 +569,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           ])),
           styleRef: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "题目样式名（questionStyles 中的，管题内间距和换页，如课件一页一题）；null 恢复文档默认样式。题目的外框和题号由 category（种类）定，不要把一道题单独放进框" })),
           note: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_NOTE_MAX_LENGTH }), Type.Null()], { description: "老师给整道题（或题组）写的备注，纯文字，显示在题目下方，如“3 班错得多，讲评时多讲符号”；只在老师要求时写，null 或空字符串删除；小题不能单独加" })),
+          roomCm: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 50 }), Type.Null()], { description: "题目下方的留白，厘米（老师说“选择题后面留点演算的地方”“这题多留几行”“这题不用留”），是总高度，含已有的作答横线，写了字的行不会删；0 不留，null 恢复自动。选择题也可以留。学生版和不印答案时显示，答案印在题后的教师版不留；全卷题目之间统一疏密用 document_style_update 的题间距" })),
           category: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "题目的种类，写名称：例题、练习、变式、典例、跟踪训练等，文档里没有的按这个名称新增（例题、练习改过名的，仍是原来那一种）；null 或“普通题”是普通题，按全卷编号，其他种类各自编号（例1、练习1），手动题号随之取消，要保留就同时写 number。题号前缀和外框由文档里这一种题定，换模板时按名称对应；同一种题用同一个名称；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
           title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这种题的外框上，例题、练习等跟在题号后面（例1　整体代入求值），这种题没有外框时不显示；null 或空字符串删除；小题没有" }))
@@ -833,12 +834,12 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
-    description: "把 ChalkLee 导出为 PDF、Word（format:docx）或 EE（format:wsd），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出作答区（空白作答区和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出作答区且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有作答区的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。",
+    description: "把 ChalkLee 导出为 PDF、Word（format:docx）或 EE（format:wsd），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出题目下方的留白（空白和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出留白且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有留白的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。",
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
       format: Type.Optional(Type.Union([Type.Literal("pdf"), Type.Literal("docx"), Type.Literal("wsd")], { default: "pdf" })),
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
-      answerSpace: Type.Optional(Type.Boolean({ description: "留出作答区；不填时题后有答案或解析就不留" })),
+      answerSpace: Type.Optional(Type.Boolean({ description: "留出题目下方的留白；不填时题后有答案或解析就不留" })),
       notes: Type.Optional(Type.Boolean({ default: false, description: "带上题目备注" })),
       aiMarks: Type.Optional(Type.Boolean({ default: true, description: "AI 写、还没核对的答案解析标为“答案（AI）”" })),
       pages: Type.Optional(Type.String({ minLength: 1, maxLength: 180, description: "仅导出 PDF 时有效：要导出的页码或范围，如 \"1-3\"、\"1-3, 5\"；省略则导出全部页" })),

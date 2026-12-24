@@ -7,6 +7,7 @@ import {
 } from "@chalklee/format";
 import { writeWsd, type WsdInline, type WsdPaper, type WsdParagraph, type WsdTable, type WsdText } from "@chalklee/word";
 import { studentAnswerSpace } from "./answerSpace";
+import { ANSWER_ROW_PT, outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
 import { chalkLeeBlanksWithOwnAnswers } from "./answersInStem";
 import { printedCitation, questionCitation } from "./citation";
 import type { DocxImage } from "./docxExport";
@@ -254,6 +255,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
     return rows;
   }
 
+  const roomView = outputQuestionRoomView(options);
   async function question(q: Question, sub: boolean): Promise<WsdParagraph[]> {
     const rows = await blocks(q.content[0].content);
     if (!rows.length || rows[0].parts.some(p => "table" in p)) rows.unshift(paragraph(""));
@@ -290,6 +292,9 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
     if (!atEnd) rows.push(...await solutions(q));
     const note = options.notes !== false && questionNote(q.attrs.note);
     if (note) rows.push(paragraph("备注：" + note));
+    // Room under the question, as empty lines.
+    for (let line = Math.round(savedQuestionRoomPt(q as never, roomView) / ANSWER_ROW_PT); line > 0; line--)
+      rows.push({ parts: [], pitch: Math.round(100 * ANSWER_ROW_PT / paper.size) });
     return rows;
   }
 

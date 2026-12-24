@@ -12,6 +12,7 @@ import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBl
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
+import { chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
@@ -549,6 +550,7 @@ export function measureChalkLeePagination(
     });
     rootBoundaries = positions;
   }
+  const roomView = chalkLeeRoomView(content);
   const gaps: ChalkLeePageGapSpec[] = breaks.map((pageBreak, index) => ({
       ...(singleColumn && pageBreak.kind !== "table" && !rootBoundaries?.has(pageBreak.pos)
         ? chalkLeeGapPlacement(editor, content, pageBreak.pos, safeScale, marginLeftPx) : {}),
@@ -558,7 +560,7 @@ export function measureChalkLeePagination(
       tableColumns: pageBreak.tableColumns,
       tableHeader: pageBreak.tableHeader,
       startPx: pageBreak.startPx,
-      fillPx: Math.max(8 - marginBottomPx, pageBreak.fillPx),
+      ...chalkLeeRoomGapFill(doc, pageBreak, marginBottomPx, roomView),
       marginTopPx,
       marginBottomPx,
       marginLeftPx,

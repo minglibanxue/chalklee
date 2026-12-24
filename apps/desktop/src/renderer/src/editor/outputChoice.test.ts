@@ -96,7 +96,7 @@ describe("output dialog choice", () => {
     expect(outputChoiceVersion(initialOutputChoice(changePaperView(view, { version: "student" }, both), true, true), both)).toBe("student");
   });
 
-  it("only offers 作答区 under the teacher's paper when solutions are at the end or the document has its own", () => {
+  it("only offers 留白 under the teacher's paper when solutions are at the end or the document has its own", () => {
     const teacher = initialPaperView(both);
     expect(paperViewOffersAnswerSpace(teacher, both, false)).toBe(false);
     expect(paperViewOffersAnswerSpace(teacher, both, true)).toBe(true);

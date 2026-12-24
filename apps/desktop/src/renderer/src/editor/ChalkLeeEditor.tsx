@@ -49,7 +49,8 @@ import { chalkLeeCategoryCounts,
 } from "./questionCategories";
 import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, chalkLeeContentForLayout, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import type { ChalkLeeInsertCommandId } from "./insertCommands";
-import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT } from "./answerSpaceInsert";
+import { CHALKLEE_QUESTION_ROOM_SHOW_EVENT } from "./questionRoom";
+import { ChalkLeeQuestionRoomLayer } from "./ChalkLeeQuestionRoomLayer";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
 import { ChalkLeeKnowledgeKindPicker } from "./ChalkLeeKnowledgeKindPicker";
 import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
@@ -1242,7 +1243,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor) return;
     const dom = editor.view.dom;
     const show = () => updatePaperView((view, present) => revealPaperView(view, "notes", present));
-    // An answer area added beside its question shows, also while the paper hides the empty ones.
+    // Room given to a question shows, also while the paper leaves it out.
     const showSpace = () => updatePaperView((view, present) => changePaperView(view, view.version === "student" ? { studentAnswerSpace: true } : { answerSpace: true }, present));
     const notifyAppendixReadOnly = () => setEditorNotice("文末汇总仅供查看；点题号旁的“去原题修改”回到原题编辑");
     const editAppendixQuestion = (event: Event) => {
@@ -1275,12 +1276,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       });
     };
     dom.addEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
-    dom.addEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+    dom.addEventListener(CHALKLEE_QUESTION_ROOM_SHOW_EVENT, showSpace);
     dom.addEventListener(CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, notifyAppendixReadOnly);
     dom.addEventListener(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, editAppendixQuestion);
     return () => {
       dom.removeEventListener(CHALKLEE_QUESTION_NOTE_OPEN_EVENT, show);
-      dom.removeEventListener(CHALKLEE_ANSWER_SPACE_SHOW_EVENT, showSpace);
+      dom.removeEventListener(CHALKLEE_QUESTION_ROOM_SHOW_EVENT, showSpace);
       dom.removeEventListener(CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, notifyAppendixReadOnly);
       dom.removeEventListener(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, editAppendixQuestion);
     };
@@ -2138,8 +2139,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "choice-created": "已整理为选择题；可直接输入当前选项",
         "next-question-created": "已新建下一题；可直接输入题干",
         "options-added": "已添加选项；Tab 到下一个选项，回车在选项内换行",
-        "answer-space-added": "已添加作答区；回车加一行，退格减一行",
-        "answer-space-styled": `自动留出的作答区都已改为${detail?.part ?? ""}；可撤销`,
+        "answer-space-added": "已添加留白；上下拖动可调整高度",
+        "answer-space-styled": `自动留白都已改为${detail?.part ?? ""}；可撤销`,
         "answer-created": "已添加答案；回车在答案内换行，Tab 到下一部分",
         "analysis-entered": "已添加解析；回车在解析内换行，Tab 到下一部分",
         "answer-preserved": "已保留原答案；新输入会另起一段，也可直接点击原答案修改",
@@ -2334,6 +2335,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pickContext = useContext(QuestionPickContext);
   const pickControls = layoutSample ? null : pickContext;
   const pickAnchorRef = useRef<string | null>(null);
+  const tickedWith = useCallback((questionId: string) => pickControls?.has(filePath, questionId) && editor && !editor.isDestroyed
+    ? chalkLeePickableQuestions(editor.state.doc).filter(question => question.id !== questionId && pickControls.has(filePath, question.id)).map(question => question.id) : [],
+  [pickControls, filePath, editor]);
   const pickBinding = useMemo<ChalkLeeQuestionPickBinding | null>(() => pickControls && editor ? {
     picking: pickControls.picking,
     has: questionId => pickControls.has(filePath, questionId),
@@ -5003,6 +5007,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
   }, [active, editor, columnCount, replaceTargetId]);
   const pageMarginTop = layoutDocument.appearance.page.marginsPt.top * 4 / 3;
+  const pageMarginBottom = layoutDocument.appearance.page.marginsPt.bottom * 4 / 3;
+  const roomPage = useMemo(() => ({ heightPx: pageHeight, marginBottomPx: pageMarginBottom }), [pageHeight, pageMarginBottom]);
   // Changing the page count updates the surface without invalidating inherited
   // styles for every text run and formula in the editor.
   const sheetRange = usePaperPageRange(editor);
@@ -5988,6 +5994,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               }}><span>{sampleHover.label}</span></div> : null}
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={visible}
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
+              {editor && !isSample && !typesetting ? <ChalkLeeQuestionRoomLayer editor={editor} active={visible && editor.isEditable} paperRef={paperRef}
+                page={roomPage} ticked={tickedWith} onNotice={setEditorNotice} /> : null}
               {/* A watermark over the body or the whole page is printed into the paper: multiplied over the text, the page
                   breaks' blank and the margins, it reads as under them all, and stays under the header and footer. */}
               <ChalkLeePageDecorationLayer range={sheetRange} layout={inkLayout} page={layoutDocument.appearance.page} title={paperTitle} headings={runningHeadings}

@@ -73,7 +73,7 @@ export function trackChalkLeeQuestionSelection(
   const questionFor = (element: Element) => content.contains(element) ? chalkLeeQuestionAt(element, content) : null;
   const isControl = (element: Element) => Boolean(
     inspectorHost()?.closest(".workspace-inspector")?.contains(element)
-    || element.closest(".assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")
+    || element.closest(".chalklee-question-room, .assistant-sidebar, .right-tool-sidebar, .workspace-pane-toggle, .workspace-pane-resizer, .question-bank-beside-frame")
     || (pane?.contains(element) && (
       !element.closest(".chalklee-editor-scroll-shell") || Boolean(element.closest(".chalklee-line-insert, .chalklee-question-merge, .chalklee-block-type-tag, .question-rail-depth"))
     ))

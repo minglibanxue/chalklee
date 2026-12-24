@@ -524,8 +524,7 @@
 .question-card-paper .chalklee-front-spacer { display: none; }
 /* Blank lines for writing belong to the page; words written on a line stay. */
 .question-card-paper .chalklee-answer-line:empty,
-.question-card-paper .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child),
-.question-card-paper .chalklee-answer-lines-controls { display: none !important; }
+.question-card-paper .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child) { display: none !important; }
 .question-card-paper [data-chalklee-answer-lines] { padding-block: 0; }
 /* Repeated or trailing empty paragraphs used as handwriting space belong to the page; editing keeps them intact. Of
    empty paragraphs in a row the last stays. */

@@ -12,13 +12,13 @@ const usePopoverLayoutEffect = typeof window === "undefined" ? useEffect : useLa
 
 function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean; aiMarks?: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
   if (!customized) return "显示设置";
-  if (view.version === "student") return "显示设置（学生版不含作答区）";
+  if (view.version === "student") return "显示设置（学生版不含留白）";
   const hasSolutions = outputSolutionsShown(present);
-  if (!hasSolutions) return "显示设置（教师版不含作答区）";
+  if (!hasSolutions) return "显示设置（教师版不含留白）";
   const parts: string[] = [];
   if (present.answers && view.answers) parts.push("答案");
   if (present.analysis && view.analysis) parts.push("解析");
-  if (teacherOffersAnswerSpace(view, present, ownAnswerSpace) && view.answerSpace) parts.push("作答区");
+  if (teacherOffersAnswerSpace(view, present, ownAnswerSpace) && view.answerSpace) parts.push("留白");
   if (notes && view.notes) parts.push("备注");
   if (present.aiMarks && view.aiMarks) parts.push("AI 标记");
   parts.push(view.placement === "end" ? "文档末尾" : "每道题后");
@@ -133,8 +133,8 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
     present.analysis ? chip("analysis", "解析", view.analysis, () => onChange({ version: "teacher", analysis: !view.analysis }), {
       disabled: view.analysis && changePaperView(view, { analysis: false }, fullPresent) === view
     }) : null,
-    showTeacherRoom ? chip("answerSpace", "作答区", view.answerSpace, () => onChange({ version: "teacher", answerSpace: !view.answerSpace }), {
-      title: !hasSolutions || view.placement === "end" ? "解答题等要写过程的题没有作答区的，自动留出空白" : "显示文档中已有的作答区"
+    showTeacherRoom ? chip("answerSpace", "留白", view.answerSpace, () => onChange({ version: "teacher", answerSpace: !view.answerSpace }), {
+      title: !hasSolutions || view.placement === "end" ? "显示题目下方的留白；解答题等要写过程的题自动留出" : "显示每道题的留白"
     }) : null,
     notes ? chip("notes", "备注", view.notes, () => onChange({ version: "teacher", notes: !view.notes }), {
       disabled: view.notes && changePaperView(view, { notes: false }, fullPresent) === view
@@ -182,8 +182,8 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
                 {view.version === "student" ? <i className="chalklee-view-settings-dot" aria-hidden="true" /> : null}
               </button>
               <div className="chalklee-view-settings-chips">
-                {chip("student-room", "作答区", view.studentAnswerSpace, () => onChange({ version: "student", studentAnswerSpace: !view.studentAnswerSpace }), {
-                  title: "解答题等要写过程的题没有作答区的，自动留出空白", full: true
+                {chip("student-room", "留白", view.studentAnswerSpace, () => onChange({ version: "student", studentAnswerSpace: !view.studentAnswerSpace }), {
+                  title: "显示题目下方的留白；解答题等要写过程的题自动留出", full: true
                 })}
               </div>
             </section>
@@ -229,7 +229,7 @@ function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disa
         <PaperViewSettingsPopover view={view} present={present} notes={notes} ownAnswerSpace={ownAnswerSpace}
           customized={customized} disabled={disabled} onChange={onChange} />
       </> : <>
-        {toggle("answerSpace", "作答区", "显示作答区（解答题等自动留白）", "隐藏作答区")}
+        {toggle("answerSpace", "留白", "显示题目下方的留白", "隐藏留白")}
         {notes ? toggle("notes", "备注", "显示备注", "隐藏备注") : null}
       </>}
       {typeof stripes === "boolean" ? <>

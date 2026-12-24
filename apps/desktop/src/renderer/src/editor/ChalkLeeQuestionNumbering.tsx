@@ -136,7 +136,7 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { ed
   </>;
 }
 
-const ANSWER_SPACE_STYLES = [{ value: "lines", label: "横线" }, { value: "blank", label: "空白" }] as const;
+const ANSWER_SPACE_STYLES = [{ value: "blank", label: "空白" }, { value: "lines", label: "画横线" }] as const;
 const ANSWER_SPACE_AMOUNTS = [{ value: "less", label: "少" }, { value: "normal", label: "适中" }, { value: "more", label: "多" }] as const;
 
 /**
@@ -153,13 +153,13 @@ export function ChalkLeeAnswerSpaceRows({ editor, amount }: { editor: Editor; am
   };
   return <>
     <div className="chalklee-property-row">
-      <span>自动作答区</span>
-      <AppSelect className="chalklee-property-select" label="自动作答区" menuWidth="fit" menuAlign="end" value={chalkLeeAutoAnswerSpaceStyle(editor.state)}
+      <span>自动留白</span>
+      <AppSelect className="chalklee-property-select" label="自动留白" menuWidth="fit" menuAlign="end" value={chalkLeeAutoAnswerSpaceStyle(editor.state)}
         options={ANSWER_SPACE_STYLES} onChange={value => chalkLeeApplyStyle(editor, chalkLeeAutoAnswerSpaceStyleTransaction(editor.state, value === "lines" ? "lines" : "blank"))} />
     </div>
     <div className="chalklee-property-row">
-      <span>自动作答区行数</span>
-      <AppSelect className="chalklee-property-select" label="自动作答区行数" menuWidth="fit" menuAlign="end" value={amount ?? "normal"} options={ANSWER_SPACE_AMOUNTS} onChange={setAmount} />
+      <span>自动留白多少</span>
+      <AppSelect className="chalklee-property-select" label="自动留白多少" menuWidth="fit" menuAlign="end" value={amount ?? "normal"} options={ANSWER_SPACE_AMOUNTS} onChange={setAmount} />
     </div>
   </>;
 }

@@ -26,7 +26,6 @@ import { formulaPlainText } from "../../../../shared/document/mathLatex";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 import { chalkLeeIsInSelection } from "../selectedObjects";
 import { imageTextFind } from "../imageText";
-import { CHALKLEE_MAX_ANSWER_LINES, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesRemoveTransaction } from "../answerLineKeys";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
 
@@ -420,6 +419,8 @@ export const ChalkLeeAnswerLinesNode = Node.create({
     ...commonIdAttribute,
     // Rows the paper gave a worked question while it shows no answers: the editor's alone (see transientAnswerSpace.ts).
     runtimeAuto: { default: null, rendered: false, parseHTML: () => null },
+    // Lines drawn over the whole room under the question, following its height (questionRoom.ts).
+    fill: { default: null, rendered: false },
     spacingPt: { default: null, parseHTML: (element: HTMLElement) => element.hasAttribute("data-spacing") ? answerLineSpacing(element.getAttribute("data-spacing")) : null },
     style: { default: null, parseHTML: (element: HTMLElement) => answerLinesBlank(element.getAttribute("data-style")) ? "blank" : null }
   }),
@@ -441,82 +442,20 @@ export const ChalkLeeAnswerLinesNode = Node.create({
   })
 });
 
-/** Set while the selection is in the lines (see `chalkLeeAnswerLinesCaretDecorations`), so their buttons show without the pointer. */
+/** Set while the selection is in the lines (see `chalkLeeAnswerLinesCaretDecorations`), so blank rows show their edge without the pointer. */
 const answerLinesCaret = (decorations: readonly Decoration[]) =>
   decorations.some(decoration => (decoration.spec as { chalkLeeAnswerLinesCaret?: boolean }).chalkLeeAnswerLinesCaret === true);
 
-function AnswerLinesNodeView({ editor, node, getPos, updateAttributes, decorations }: NodeViewProps) {
-  const [deletePreview, setDeletePreview] = useState(false);
+/** The lines as drawn; what is done to them from the paper is in ChalkLeeQuestionRoomLayer. */
+function AnswerLinesNodeView({ editor, node, getPos, decorations }: NodeViewProps) {
   const spacing = answerLineSpacing(node.attrs.spacingPt);
   const blank = answerLinesBlank(node.attrs.style);
-  const caret = answerLinesCaret(decorations);
-  const [hovered, setHovered] = useState(false);
-  const cancelHover = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => () => cancelHover.current?.(), []);
-  const tools = useRef<HTMLSpanElement>(null);
-  const showTools = editor.isEditable && (caret || hovered);
-  usePaperToolScale(editor, tools, showTools);
-  const rowCount = node.childCount;
-  const hasRemovableRow = rowCount > 1 && node.content.content.some(child => child.type.name === "answerLine" && child.content.size === 0);
-  const space = (delta: number) => { const next = answerLineSpacing(spacing + delta); updateAttributes({ spacingPt: next === ANSWER_LINE_SPACING ? null : next }); };
-  const adjustRows = (delta: -1 | 1) => {
-    const pos = typeof getPos === "function" ? getPos() : undefined;
-    if (typeof pos !== "number") return;
-    const transaction = chalkLeeAnswerLinesAdjustRowsTransaction(editor.state, pos, delta);
-    if (transaction) editor.view.dispatch(transaction);
-  };
-  const removeLines = () => {
-    const pos = typeof getPos === "function" ? getPos() : undefined;
-    if (typeof pos !== "number") return;
-    const transaction = chalkLeeAnswerLinesRemoveTransaction(editor.state, pos);
-    if (!transaction) return;
-    editor.view.dispatch(transaction);
-    dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "作答区");
-  };
-  const restyle = (style: "blank" | "lines") => {
-    if (!isChalkLeeTransientRoom(node)) {
-      updateAttributes({ style: style === "blank" ? "blank" : null });
-      return;
-    }
-    // The room the paper gives looks the same throughout: chosen on one, it all follows.
-    const transaction = chalkLeeAutoAnswerSpaceStyleTransaction(editor.state, style);
-    if (!transaction) return;
-    editor.view.dispatch(transaction);
-    dispatchChalkLeeFreeAuthoringStatus(editor.view, "answer-space-styled", style === "lines" ? "横线" : "空白");
-  };
-  const keep = (event: ReactMouseEvent) => event.preventDefault();
   return (
-    <NodeViewWrapper as="div" className={deletePreview ? "is-delete-preview" : undefined} data-chalklee-answer-lines="" data-node-id={node.attrs.id}
-      onMouseEnter={(event: ReactMouseEvent<HTMLDivElement>) => {
-        cancelHover.current?.();
-        cancelHover.current = afterPaperScroll(event.currentTarget, () => setHovered(true));
-      }}
-      onMouseLeave={() => { cancelHover.current?.(); setHovered(false); }}
+    <NodeViewWrapper as="div" data-chalklee-answer-lines="" data-node-id={node.attrs.id}
       data-spacing={node.attrs.spacingPt == null ? undefined : spacing}
-      data-style={blank ? "blank" : undefined} data-caret={caret || undefined} style={answerLineStyle(spacing)}
-      aria-label={`${blank ? "作答区，空白" : "作答区，横线"} ${rowCount} 行，行距 ${spacing} 磅`}>
+      data-style={blank ? "blank" : undefined} data-caret={answerLinesCaret(decorations) || undefined} style={answerLineStyle(spacing)}
+      aria-label={blank ? `留白 ${node.childCount} 行` : `留白，画横线 ${node.childCount} 行，行距 ${spacing} 磅`}>
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} />
-      {showTools ? (
-        <span ref={tools} className="chalklee-answer-lines-controls" contentEditable={false}>
-          <span className="chalklee-answer-lines-styles" role="group" aria-label="作答区样式">
-            <button type="button" aria-pressed={!blank} onMouseDown={keep} onClick={() => restyle("lines")}>横线</button>
-            <button type="button" aria-pressed={blank} onMouseDown={keep} onClick={() => restyle("blank")}>空白</button>
-          </span>
-          <i aria-hidden="true" />
-          <button type="button" aria-label="减少一行" title="减少一行" disabled={!hasRemovableRow} onMouseDown={keep} onClick={() => adjustRows(-1)}><Minus size={15} strokeWidth={1.9} /></button>
-          <span>{rowCount} 行</span>
-          <button type="button" aria-label="增加一行" title="增加一行" disabled={rowCount >= CHALKLEE_MAX_ANSWER_LINES} onMouseDown={keep} onClick={() => adjustRows(1)}><Plus size={15} strokeWidth={1.9} /></button>
-          <i aria-hidden="true" />
-          <button type="button" aria-label="缩小行距" title="缩小行距" disabled={spacing <= 16} onMouseDown={keep} onClick={() => space(-4)}><Minus size={15} strokeWidth={1.9} /></button>
-          <span title={`行距 ${spacing} 磅`}>行距 {spacing}</span>
-          <button type="button" aria-label="加大行距" title="加大行距" disabled={spacing >= 40} onMouseDown={keep} onClick={() => space(4)}><Plus size={15} strokeWidth={1.9} /></button>
-          <i aria-hidden="true" />
-          <button type="button" className="chalklee-answer-lines-delete" aria-label="删除作答区" title="删除作答区（可撤销）" onMouseDown={keep}
-            onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
-            onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
-            onClick={() => { setDeletePreview(false); removeLines(); }}><Trash2 size={15} strokeWidth={1.9} /></button>
-        </span>
-      ) : null}
     </NodeViewWrapper>
   );
 }

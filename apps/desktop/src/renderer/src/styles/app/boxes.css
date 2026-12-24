@@ -26,7 +26,7 @@
 }
 
 .chalklee-box-content > [data-node-view-content-react] > :first-child { margin-top: 0; }
-.chalklee-box-content > [data-node-view-content-react] > :last-child { margin-bottom: 0; }
+.chalklee-box-content > [data-node-view-content-react] > :last-child:not([data-question-room]) { margin-bottom: 0; }
 
 /* A whole-box selection, as for an image or formula. */
 .chalklee-box.ProseMirror-selectednode,
@@ -415,6 +415,7 @@
   .chalklee-table-row-resize-layer,
   .chalklee-table-column-resize-layer,
   .chalklee-knowledge-layer,
+  .chalklee-question-room,
   .chalklee-question-add,
   .chalklee-image-tools,
   .chalklee-image-resize-controls,

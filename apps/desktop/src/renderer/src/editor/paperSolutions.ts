@@ -103,6 +103,7 @@ export function chalkLeeOwnAnswerSpacePresent(doc: ProseMirrorNode): boolean {
       if (!isChalkLeeTransientRoom(node)) found = true;
       return false;
     }
+    if (node.attrs.roomPt) found = true;
     return !(node.isTextblock || name === "table" || name === "optionGroup" || name === "outputAppendix");
   });
   return found;

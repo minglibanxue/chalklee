@@ -68,11 +68,11 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
       onChange={event => change({ [kind]: event.target.checked })} />{label}</label> : null;
   const studentOnly = version === "student";
   const room = action !== "md" && paperViewOffersAnswerSpace(shown, present, withAnswerSpace)
-    ? <label key="room" title={hasSolutions && shown.version === "teacher" && shown.placement === "after-question" ? "显示文档中已有的作答区" : "解答题等要写过程的题没有作答区的，自动留出空白"}><input type="checkbox"
+    ? <label key="room" title={hasSolutions && shown.version === "teacher" && shown.placement === "after-question" ? "留出每道题的留白" : "留出题目下方的留白；解答题等要写过程的题自动留出"}><input type="checkbox"
       checked={studentOnly ? shown.studentAnswerSpace : shown.answerSpace}
-      onChange={event => change(studentOnly ? { studentAnswerSpace: event.target.checked } : { answerSpace: event.target.checked })} />作答区</label> : null;
+      onChange={event => change(studentOnly ? { studentAnswerSpace: event.target.checked } : { answerSpace: event.target.checked })} />留白</label> : null;
   const studentRoom = action !== "md"
-    ? <label key="student-room" title="解答题等要写过程的题没有作答区的，自动留出空白"><input type="checkbox" checked={shown.studentAnswerSpace} onChange={event => change({ studentAnswerSpace: event.target.checked })} />作答区</label> : null;
+    ? <label key="student-room" title="留出题目下方的留白；解答题等要写过程的题自动留出"><input type="checkbox" checked={shown.studentAnswerSpace} onChange={event => change({ studentAnswerSpace: event.target.checked })} />留白</label> : null;
   const notes = withNotes && version !== "student"
     ? <label key="notes"><input type="checkbox" checked={shown.notes}
       disabled={shown.notes && changePaperView(shown, { notes: false }, present) === shown}

@@ -195,7 +195,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     sheet.querySelectorAll("[data-empty]").forEach(element => element.remove());
     surface?.before(sheet);
   }
-  clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-text, .chalklee-image-resize-controls, .chalklee-question-bar, .chalklee-question-basket-mark, .chalklee-box-head, .chalklee-knowledge-layer, .chalklee-answer-lines-controls").forEach(element => element.remove());
+  clone.querySelectorAll(".chalklee-image-tools, .chalklee-image-text, .chalklee-image-resize-controls, .chalklee-question-bar, .chalklee-question-basket-mark, .chalklee-box-head, .chalklee-knowledge-layer, .chalklee-question-room").forEach(element => element.remove());
   let pairedQuestions: ReturnType<typeof elementsByNodeId> | undefined;
   for (const row of clone.querySelectorAll<HTMLElement>('.chalklee-image-pair-row:not([data-suspended="true"])')) {
     const [firstId, secondId] = Array.from(row.querySelectorAll<HTMLElement>("[data-pair-question]"), cell => cell.dataset.pairQuestion);

@@ -799,12 +799,12 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
       // 普通题's alone: the paper's stays what the rest follow.
       const own = chalkLeeClassSpacePt(table, category);
       if (own !== null) rules.push(`${CHALKLEE_ORDINARY_QUESTION} { --chalklee-question-spacing: ${own}pt; }`,
-        `[data-following-block="question"]:not([data-following-category]) { margin-bottom: ${own}pt; }`);
+        `[data-following-block="question"]:not([data-following-category]) { --chalklee-following-space: ${own}pt; }`);
       continue;
     }
     if (space === null) continue;
     rules.push(`[data-chalklee-category="${category}"] { --chalklee-question-spacing: ${space}pt; }`);
-    rules.push(`[data-following-block="question"][data-following-category="${category}"] { margin-bottom: ${space}pt; }`);
+    rules.push(`[data-following-block="question"][data-following-category="${category}"] { --chalklee-following-space: ${space}pt; }`);
   }
   const ordinary = chalkLeeOrdinaryNumbering(table);
   if (ordinary) rules.push(...ordinaryNumberDrawing(ordinary, ORDINARY_WITH_THEIR_NUMBERS, chalkLeeNumberBeforeSelectors(CHALKLEE_ORDINARY_CATEGORY, true)));

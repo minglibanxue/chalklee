@@ -4,7 +4,7 @@ import { chalkLeeElementScale, paperDisplayStyle } from "./viewport";
 
 /** Controls and helpers that belong to editing, never to the pages shown to a class. */
 const EDITING_CONTROLS = [
-  ".chalklee-question-object-head > :not([data-number-mode])", ".chalklee-box-head", ".chalklee-knowledge-layer", ".chalklee-question-settings", ".chalklee-image-tools", ".chalklee-image-resize-controls",
+  ".chalklee-question-object-head > :not([data-number-mode])", ".chalklee-box-head", ".chalklee-knowledge-layer", ".chalklee-question-room", ".chalklee-question-settings", ".chalklee-image-tools", ".chalklee-image-resize-controls",
   ".chalklee-table-tools", ".chalklee-math-tools", ".chalklee-option-empty-hint", ".ProseMirror-gapcursor", ".chalklee-page-number-label"
 ].join(", ");
 

@@ -1,5 +1,6 @@
 import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
+import { setSavedQuestionRoom } from "../document/questionRoom";
 import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
@@ -36,6 +37,8 @@ export interface AgentQuestionPatch {
     tags?: string[] | null;
     /** `start` begins the numbers again here, null counts on from the questions before; left out, that stays as it is. */
     number?: ({ mode: "auto" | "none" | "continue" } | { mode: "fixed"; label: string }) & { start?: number | null };
+    /** Room left under the question (留白) in centimetres, lines to write on included; null leaves what the paper gives by itself. */
+    roomCm?: number | null;
     /** A question style from appearance.questionStyles, for its spacing and page breaks; null returns to the document's default. */
     styleRef?: string | null;
     /** The teacher's note under a whole question; null or blank removes it. */
@@ -244,6 +247,10 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       const { start, ...number } = attrs.number;
       if (matches[0].parentId && start != null) throw new Error("题组的小题不能重新编号，请写在所在题组上。");
       attrs.number = start === undefined ? chalkLeeNumberKeepingStart(number, question.attrs.number) : start === null ? number : { ...number, start };
+    }
+    if (attrs.roomCm !== undefined) {
+      setSavedQuestionRoom(question as never, attrs.roomCm === null ? null : attrs.roomCm / 2.54 * 72);
+      delete attrs.roomCm;
     }
     for (const [key, value] of Object.entries(attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)

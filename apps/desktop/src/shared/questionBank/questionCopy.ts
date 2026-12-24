@@ -160,8 +160,8 @@ export function prepareBasketInsertion(
     }
     const snapshot = item.snapshot;
     const [copy] = copier.copy([snapshot.node as QuestionCopyNode], snapshot.assets, "题目");
-    // It looks as its kind does here, whatever look it alone had where it was.
-    const { ownLook: _own, ...attrs } = copy.attrs ?? {};
+    // It looks as its kind does here, whatever look or room it alone had where it was.
+    const { ownLook: _own, roomPt: _room, solvedRoomPt: _solvedRoom, ...attrs } = copy.attrs ?? {};
     copy.attrs = { ...attrs, number: { mode: "auto" } };
     parts.push({ kind: "question", node: copy });
     const questionId = String(copy.attrs.id);

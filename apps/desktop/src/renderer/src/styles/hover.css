@@ -173,7 +173,7 @@
   }
 
   :root[data-appearance] body :is(
-    .chalklee-answer-lines-controls .chalklee-answer-lines-delete,
+    .chalklee-question-room-tools .chalklee-question-room-delete,
     .chalklee-question-bar-delete,
     .chalklee-box-bar-delete,
     .chalklee-knowledge-bar-delete,
@@ -284,7 +284,7 @@
   }
 }
 
-.chalklee-answer-lines-controls button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--cm-theme-hover-bg); }
+.chalklee-question-room-tools > button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--cm-theme-hover-bg); }
 .chalklee-question-note-remove:hover { background: var(--cm-theme-hover-bg); }
 .ProseMirror .chalklee-math-tools > button:not(.danger):hover { color: var(--cm-theme-hover-fg); background: var(--cm-theme-hover-bg); }
 

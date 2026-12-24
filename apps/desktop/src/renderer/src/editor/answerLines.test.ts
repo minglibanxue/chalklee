@@ -6,8 +6,7 @@ import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeAnswerLineNode, ChalkLeeAnswerLinesNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
-import { chalkLeeAnswerLineBackspaceTransaction, chalkLeeAnswerLineEnterTransaction, chalkLeeAnswerLineLeaveTransaction, chalkLeeAnswerLinesAdjustRowsTransaction, chalkLeeAnswerLinesCaretDecorations, chalkLeeAnswerLinesRemoveTransaction } from "./answerLineKeys";
-import { chalkLeeNewAnswerSpace } from "./answerSpaceInsert";
+import { chalkLeeAnswerLineBackspaceTransaction, chalkLeeAnswerLineEnterTransaction, chalkLeeAnswerLineLeaveTransaction, chalkLeeAnswerLinesCaretDecorations } from "./answerLineKeys";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false, heading: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeAnswerLinesNode, ChalkLeeAnswerLineNode]);
 const line = (text?: string) => ({ type: "answerLine", ...(text ? { content: [{ type: "text", text }] } : {}) });
@@ -92,44 +91,11 @@ describe("ChalkLee answer lines", () => {
     expect(moved.selection.$from.parent.attrs.id).toBe("after");
   });
 
-  it("makes a new area like the nearest one on the paper, else like the room the paper gives, four rows to write on", () => {
-    const paragraph = (id: string) => ({ type: "paragraph", attrs: { id } });
-    const lines = (attrs: Record<string, unknown>) => ({ type: "answerLines", attrs, content: [line()] });
-    const doc = schema.nodeFromJSON({ type: "doc", content: [lines({ id: "a", style: "blank", spacingPt: 32 }), paragraph("p"), lines({ id: "b", spacingPt: 20 }), paragraph("q")] });
-    const made = (position: number) => schema.nodeFromJSON(chalkLeeNewAnswerSpace(EditorState.create({ schema, doc }), position));
-    const afterFirst = doc.child(0).nodeSize, afterSecond = afterFirst + doc.child(1).nodeSize + doc.child(2).nodeSize;
-    expect(made(afterFirst).attrs).toMatchObject({ style: "blank", spacingPt: 32 });
-    expect(made(afterSecond).attrs).toMatchObject({ style: null, spacingPt: 20 });
-    expect(made(0).attrs).toMatchObject({ style: "blank", spacingPt: 32 });
-    const fresh = schema.nodeFromJSON(chalkLeeNewAnswerSpace(EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content: [paragraph("p")] }) }), 0));
-    expect(fresh.attrs).toMatchObject({ style: "blank", spacingPt: null });
-    expect(fresh.childCount).toBe(4);
-    const ruledDoc = schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: { answerSpaceStyle: "lines" } }, content: [paragraph("p")] });
-    expect(schema.nodeFromJSON(chalkLeeNewAnswerSpace(EditorState.create({ schema, doc: ruledDoc }), 0)).attrs).toMatchObject({ style: null, spacingPt: null });
-  });
-
   it("marks the lines the caret is in, and none once the selection reaches past them", () => {
     const marked = (state: EditorState) => chalkLeeAnswerLinesCaretDecorations(state)?.find().map(decoration => decoration.from) ?? [];
     expect(marked(at(page(line(), line()), 1))).toEqual([17]);
     const doc = page(line());
     expect(marked(EditorState.create({ doc, selection: TextSelection.create(doc, 3) }))).toEqual([]);
     expect(marked(EditorState.create({ doc, selection: TextSelection.create(doc, 3, 19) }))).toEqual([]);
-  });
-
-  it("adds and removes empty rows and removes the whole block from its controls without erasing typed words", () => {
-    let state = at(page(line("Dear Chris,"), line(), line("Yours,")), 0);
-    const linesPos = state.doc.child(0).nodeSize;
-    state = state.apply(chalkLeeAnswerLinesAdjustRowsTransaction(state, linesPos, 1)!);
-    expect(shape(state)).toBe("|Dear Chris, /  / Yours, / ");
-    // Removing a row drops the last empty line and leaves written lines intact.
-    state = state.apply(chalkLeeAnswerLinesAdjustRowsTransaction(state, linesPos, -1)!);
-    expect(shape(state)).toBe("|Dear Chris, /  / Yours,");
-    state = state.apply(chalkLeeAnswerLinesAdjustRowsTransaction(state, linesPos, -1)!);
-    expect(shape(state)).toBe("|Dear Chris, / Yours,");
-    expect(chalkLeeAnswerLinesAdjustRowsTransaction(state, linesPos, -1)).toBeNull();
-    // Removing the whole block deletes it and moves the caret back to the text above.
-    const removed = state.apply(chalkLeeAnswerLinesRemoveTransaction(state, linesPos)!);
-    expect(shape(removed)).toBe("none");
-    expect(removed.selection.$from.parent.textContent).toBe("Write a letter.");
   });
 });

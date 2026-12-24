@@ -20,6 +20,9 @@ import { placedPictureLine } from "./paragraphEdits";
 /** Marks a transaction that puts in or takes away the paper's room: not an edit of the document. */
 export const CHALKLEE_TRANSIENT_ROOMS_META = "chalkLeeTransientRooms";
 
+/** Marks rows the teacher gave up for the paper's own: the question does not say it has no room. */
+export const CHALKLEE_ROOM_GIVEN_AGAIN_META = "chalkLeeRoomGivenAgain";
+
 /** Where the paper gives room, by stem, in a document as the editor holds it. */
 export type ChalkLeeTransientRooms = (doc: ProseMirrorNode) => readonly { stemId: string; rows: number }[];
 type TransientRoomsState = { rooms: ChalkLeeTransientRooms | null; leftover: boolean; subject: string | null };
@@ -66,6 +69,12 @@ function roomStyle(doc: ProseMirrorNode, subject: string | null) {
   const own = paperOwnRoom(doc);
   return autoAnswerSpaceStyle((doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.answerSpaceStyle,
     answerSpaceStyleOfCount(own.lines, own.blank), subject);
+}
+
+/** Whether the paper would give this question room in a document as it would be. */
+export function chalkLeeGivesTransientRoom(state: EditorState, doc: ProseMirrorNode, question: ProseMirrorNode): boolean {
+  const stem = question.firstChild, rooms = transientRoomsKey.getState(state)?.rooms;
+  return stem?.type.name === "questionStem" && Boolean(rooms?.(doc).some(room => room.stemId === stem.attrs.id));
 }
 
 /** The node's `style` for a style. */
@@ -216,7 +225,7 @@ function settleTeacherEdits(transactions: readonly Transaction[], _old: EditorSt
       const changed = (from: number, to: number) => ranges.push([later(rest.map(from, -1), -1), later(rest.map(to, 1), 1)]);
       if (step instanceof AttrStep) changed(step.pos, step.pos + 1);
       else step.getMap().forEach((_oldStart, _oldEnd, newStart, newEnd) => changed(newStart, newEnd));
-      if (!rooms || !(step instanceof ReplaceStep) || step.slice.size) return;
+      if (!rooms || !(step instanceof ReplaceStep) || step.slice.size || transaction.getMeta(CHALKLEE_ROOM_GIVEN_AGAIN_META)) return;
       const before = transaction.docs[stepIndex];
       before.nodesBetween(step.from, step.to, (node, pos) => {
         if (node.type.name !== "questionStem") return !node.isTextblock;

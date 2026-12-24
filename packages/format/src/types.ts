@@ -359,6 +359,8 @@ export type ChalkLeeAnswerLinesNode = {
    */
   attrs: {
     id: ChalkLeeId; spacingPt?: number; style?: "blank";
+    /** The lines fill the room under their question: as the teacher makes it taller or shorter, it gains or loses rows. */
+    fill?: true;
     /** @deprecated How files before 2026-10-24 gave the lines; read as that many empty lines and never written. */
     count?: number;
   };
@@ -494,6 +496,14 @@ export type ChalkLeeQuestionAttrs = {
    * Omitted, a worked question with no room of its own gets blank rows when a paper is shown or put out without answers.
    */
   answerSpace?: "none";
+  /**
+   * Blank room left under the question, below its lines to write on, on a paper that prints no answers under its
+   * questions. Room at the foot of a page is not carried on to the next. When absent, the question has at least the
+   * height of `solvedRoomPt`, its lines counted in; 0 keeps none.
+   */
+  roomPt?: number;
+  /** The same on a paper that prints the answers under the questions, below them. */
+  solvedRoomPt?: number;
   /** What this question alone looks like, over its class's; what it leaves out follows the class. */
   ownLook?: ChalkLeeQuestionOwnLook;
 };

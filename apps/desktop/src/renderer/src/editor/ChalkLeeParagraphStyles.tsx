@@ -474,7 +474,8 @@ function OneQuestionLook({ editor, body, css, category, name, look: templateLook
     </div> : null}
     {templateLook ? <ChalkLeeQuestionKindStyles editor={editor} category={category} name={name} template={templateLook} question={question} /> : null}
     <ChalkLeeStyleParts label={templateLook ? "分项调整" : null} parts={settings} ask={false}>
-      {spacingRow({ value: own?.spaceBeforePt ?? null, shown: kindSpace, onValue: value => patch({ spaceBeforePt: value }) }, `class.${category}`)}
+      {/* Space for one question alone is dragged under it on the paper (留白); one set here before can still be changed. */}
+      {own?.spaceBeforePt != null ? spacingRow({ value: own.spaceBeforePt, shown: kindSpace, onValue: value => patch({ spaceBeforePt: value }) }, `class.${category}`) : null}
       <ChalkLeeOptionLayoutRow editor={editor} scope={{ id: question.id }} />
     </ChalkLeeStyleParts>
   </>;

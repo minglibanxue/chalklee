@@ -86,7 +86,7 @@ describe("ChalkLee style table", () => {
     styles = chalkLeeCategoryNumberingWith(styles, 2, { spaceBeforePt: 24 });
     const css = chalkLeeStyleTableCss(styles);
     expect(css).toContain(":root { --chalklee-question-spacing: 14pt; }");
-    expect(css).toContain('[data-following-block="question"][data-following-category="2"] { margin-bottom: 24pt; }');
+    expect(css).toContain('[data-following-block="question"][data-following-category="2"] { --chalklee-following-space: 24pt; }');
     // The sheet compiles under a document's scope, :root included.
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
     expect(chalkLeeCategorySpacePt(styles, 3)).toBeNull();
@@ -330,7 +330,7 @@ describe("ChalkLee style table", () => {
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
     expect(rules).toContain(`${CHALKLEE_ORDINARY_QUESTION} [data-chalklee-region="stem"] p, ${[..."auto fixed".split(" ")].map(mode => `${CHALKLEE_ORDINARY_QUESTION}.group[data-question-number-mode="${mode}"] [data-chalklee-region="material"] p`).join(", ")} { color: #aa0000; }`);
     expect(rules).toContain(":root { --chalklee-question-spacing: 8pt; }");
-    expect(rules).toContain('[data-following-block="question"]:not([data-following-category]) { margin-bottom: 16pt; }');
+    expect(rules).toContain('[data-following-block="question"]:not([data-following-category]) { --chalklee-following-space: 16pt; }');
     // In a colour alone the number is written as the paper writes it.
     const coloured = chalkLeeStyleTableCss({ ...table({}), categories: { 1: { color: "#3b5b92" } } });
     expect(coloured).toContain("--chalklee-number-color: #3b5b92");

@@ -1,0 +1,145 @@
+import type { Editor } from "@tiptap/core";
+import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeRoomAt, type ChalkLeeRoom, type ChalkLeeRoomTarget } from "./questionRoom";
+import { chalkLeeQuestionEndRows, chalkLeeRoomView } from "./questionRoomStyle";
+
+/** Where a question's room is on the paper, and what is under the pointer there. All in screen pixels. */
+
+export type RoomPage = { heightPx: number; marginBottomPx: number };
+export type RoomPiece = { left: number; top: number; right: number; bottom: number };
+export type RoomPointed = { target: ChalkLeeRoomTarget; apart: boolean };
+
+/** Least height that can be pointed at, where a question leaves hardly any room. */
+const LEAST_PX = 8, FINGER_PX = 24;
+const QUESTION_HOSTS = [".node-question", ".node-questionGroup"];
+/** The questions a blank place can be under: the paper's own blocks, or any in the box or group it is in. */
+const hosts = (container: Element, content: Element) => container === content
+  ? Array.from(container.children).filter((child): child is HTMLElement => child.matches(QUESTION_HOSTS.join(", ")))
+  : Array.from(container.querySelectorAll<HTMLElement>(QUESTION_HOSTS.join(", ")));
+const shown = (element: Element) => element.getClientRects().length > 0;
+
+/** The foot of the text area of the page this height is on. */
+export function chalkLeePageFootAt(paper: Element, y: number, scale: number, page: RoomPage): number {
+  const top = paper.getBoundingClientRect().top, pitch = (page.heightPx + DOCUMENT_PAGE_GAP_PX) * scale;
+  return top + Math.max(0, Math.floor((y - top) / pitch)) * pitch + (page.heightPx - page.marginBottomPx) * scale;
+}
+
+/** Whether something is printed between a question's lines and the blank under it. */
+const partsUnderRows = (host: Element) =>
+  Array.from(host.querySelectorAll('[data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-question-note')).some(shown);
+
+/** A question's room, or lines of their own, from the position of answer lines. */
+export function chalkLeeRoomOfLines(editor: Editor, pos: number): RoomPointed | null {
+  const { doc } = editor.state, lines = doc.nodeAt(pos);
+  if (lines?.type.name !== "answerLines" || !lines.attrs.id) return null;
+  const $pos = doc.resolve(pos);
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const question = $pos.node(depth);
+    if (question.type.name !== "question") continue;
+    const start = $pos.before(depth), end = chalkLeeQuestionEndRows(question), host = editor.view.nodeDOM(start);
+    if (end && start + 1 + end.offset === pos && question.attrs.id && chalkLeeRoomView(editor.view.dom) === "room"
+      && host instanceof HTMLElement && !partsUnderRows(host)) return { target: { kind: "question", id: String(question.attrs.id) }, apart: false };
+    break;
+  }
+  return { target: { kind: "rows", id: String(lines.attrs.id) }, apart: false };
+}
+
+function questionOfHost(editor: Editor, host: HTMLElement): RoomPointed | null {
+  const id = host.querySelector<HTMLElement>(".chalklee-question-object[data-node-id]")?.dataset.nodeId;
+  if (!id) return null;
+  return { target: { kind: "question", id }, apart: chalkLeeRoomView(editor.view.dom) === "room" && partsUnderRows(host) };
+}
+
+/** The room under the pointer: answer lines, or the space below a question, which a finger finds from further off. */
+export function chalkLeeRoomUnder(editor: Editor, element: Element, x: number, y: number, paper: HTMLElement, scale: number, page: RoomPage, finger = false): RoomPointed | null {
+  const least = finger ? FINGER_PX : LEAST_PX;
+  const content = editor.view.dom;
+  if (!content.contains(element)) return null;
+  const lines = element.closest("[data-chalklee-answer-lines]");
+  if (lines) {
+    try { return chalkLeeRoomOfLines(editor, editor.view.posAtDOM(lines, 0) - 1); } catch { return null; }
+  }
+  if (chalkLeeRoomView(content) === "off") return null;
+  const beside = element.closest(".chalklee-question-outside-gap-target")?.closest<HTMLElement>(QUESTION_HOSTS.join(", "));
+  let host: HTMLElement | null = beside ?? null, bottom = -Infinity;
+  // Where blocks stand close together, the edge between them is pointed at from either side.
+  for (let block: Element | null = element; !host && block && block !== content; block = block.parentElement) {
+    const above = block.previousElementSibling;
+    if (block.matches(QUESTION_HOSTS.join(", ")) && y >= edgeOf(block, scale, least).top) host = block as HTMLElement;
+    else if (above?.matches(QUESTION_HOSTS.join(", ")) && shown(above) && y <= edgeOf(above, scale, least).bottom) host = above as HTMLElement;
+  }
+  // Between two blocks the pointer is on what holds them: the paper, a box or a group's subquestions.
+  if (!host) for (const candidate of hosts(element, content)) {
+    const rect = candidate.getBoundingClientRect();
+    if (rect.height > 0 && rect.bottom <= y + 2 && rect.bottom > bottom && x >= rect.left - 24 && x <= rect.right + 24) { host = candidate; bottom = rect.bottom; }
+  }
+  if (!host) return null;
+  return y <= Math.max(blankUnder(host, paper, scale, page).bottom, edgeOf(host, scale, least).bottom) ? questionOfHost(editor, host) : null;
+}
+
+/** Where the space below a question is pointed at: all of it, and a little to either side where it is hardly any. */
+function edgeOf(host: Element, scale: number, least = LEAST_PX) {
+  const { bottom } = host.getBoundingClientRect(), margin = parseFloat(getComputedStyle(host).marginBottom) || 0;
+  const slack = Math.max(0, least - margin) / 2;
+  return { top: bottom - slack * scale, bottom: bottom + (margin + slack) * scale };
+}
+
+/** The space below a question to the next block or the foot of its page. */
+function blankUnder(host: HTMLElement, paper: HTMLElement, scale: number, page: RoomPage): RoomPiece {
+  const rect = host.getBoundingClientRect(), edge = edgeOf(host, scale);
+  const foot = chalkLeePageFootAt(paper, rect.bottom - 1, scale, page);
+  return { left: rect.left, right: rect.right, top: edge.top, bottom: Math.max(rect.bottom + LEAST_PX / 2 * scale, Math.min(foot, edge.bottom)) };
+}
+
+export type RoomShape = {
+  /** Where the room can be taken hold of, one piece per page it is on. */
+  pieces: RoomPiece[];
+  /** Its lines, and rows written on: not taken hold of, but part of it. */
+  written: RoomPiece[];
+  /** Where its tools stand: at the top of the whole room, its lines included. */
+  top: number;
+  right: number;
+  /** Blank height that still fits under the question on its page, in pt. */
+  blankMaxPt: number;
+};
+
+export function chalkLeeRoomShape(editor: Editor, room: ChalkLeeRoom, paper: HTMLElement, scale: number, page: RoomPage): RoomShape | null {
+  const host = room.question ? editor.view.nodeDOM(room.question.pos) : null;
+  const lines = room.rows ? editor.view.nodeDOM(room.rows.pos) : null;
+  if (room.question && !(host instanceof HTMLElement) || room.rows && !(lines instanceof HTMLElement)) return null;
+  const pieces: RoomPiece[] = [], written: RoomPiece[] = [];
+  const add = (piece: RoomPiece, to = pieces) => {
+    const last = to.at(-1);
+    if (last && piece.top - last.bottom < 10 * scale) last.bottom = Math.max(last.bottom, piece.bottom);
+    else to.push({ ...piece });
+  };
+  let top = Infinity, right = 0;
+  if (room.rows && lines instanceof HTMLElement) {
+    const rect = lines.getBoundingClientRect();
+    top = rect.top; right = rect.right;
+    const kept = room.rows.ruled ? room.rows.count : room.rows.written;
+    Array.from(lines.querySelectorAll<HTMLElement>(".chalklee-answer-line")).forEach((row, index) => {
+      const at = row.getBoundingClientRect();
+      if (at.height > 0) add({ left: rect.left, right: rect.right, top: at.top, bottom: at.bottom }, index < kept ? written : pieces);
+    });
+    // Lines are written on: only their lower edge is taken hold of.
+    if (!room.question && !pieces.length) add({ left: rect.left, right: rect.right, top: rect.bottom - 3 * scale, bottom: rect.bottom + 5 * scale });
+  }
+  let blankMaxPt = Infinity;
+  if (host instanceof HTMLElement) {
+    const blank = blankUnder(host, paper, scale, page), { bottom } = host.getBoundingClientRect(), foot = chalkLeePageFootAt(paper, bottom - 1, scale, page);
+    if (pieces.length) blank.left = Math.max(blank.left, pieces[0].left);
+    add(blank);
+    top = Math.min(top, blank.top);
+    right ||= blank.right;
+    blankMaxPt = Math.max(0, (foot - bottom) / scale * .75);
+  }
+  return pieces.length ? { pieces, written, top, right, blankMaxPt } : null;
+}
+
+/** The room pointed at as it is now, with its place; null once it is gone. */
+export function chalkLeePointedRoom(editor: Editor, pointed: RoomPointed): ChalkLeeRoom | null {
+  const view = chalkLeeRoomView(editor.view.dom);
+  if (view === "off" && pointed.target.kind === "question") return null;
+  return chalkLeeRoomAt(editor.state.doc, pointed.target, view, pointed.apart);
+}

@@ -37,7 +37,8 @@ import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
 import { chalkLeeCanSplitGroupNode, chalkLeeSplitQuestionGroupTransaction } from "../questionMerging";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../ChalkLeeQuestionNote";
-import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT, chalkLeeAddAnswerSpaceTransaction, chalkLeeQuestionOffersAnswerSpace } from "../answerSpaceInsert";
+import { CHALKLEE_QUESTION_ROOM_SHOW_EVENT, chalkLeeAddRoomTransaction, chalkLeeQuestionOffersRoom } from "../questionRoom";
+import { chalkLeeRoomView } from "../questionRoomStyle";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
@@ -421,8 +422,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const [noteOpen, setNoteOpen] = useState(false);
   useEffect(() => { if (hasNote) setNoteOpen(false); }, [hasNote]);
   const noteOffered = offering && !hasNote && !noteOpen && wholeQuestion;
-  // Room to write in goes under the options, or at the end of the stem.
-  const spaceOffered = offering && chalkLeeQuestionOffersAnswerSpace(node);
+  // Room under the question, which any question without it can be given.
+  const spaceOffered = offering && chalkLeeQuestionOffersRoom(editor.state.doc, String(node.attrs.id), chalkLeeRoomView(editor.view.dom));
   const nextOption = String.fromCharCode(65 + optionCount);
   // The label says what is added ("选项 A–D", "选项 E"), so the buttons need no tooltip.
   const addLabel = (part: (typeof missingParts)[number][0], label: string) => part !== "optionGroup" ? label
@@ -434,24 +435,25 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
   // The add button names what this question can take, as its menu lists it.
   const addTitle = (() => {
-    const names = [...missingParts.map(([, label]) => label), ...spaceOffered ? ["作答区"] : [], ...noteOffered ? ["备注"] : [], ...captionOffered ? ["小标题"] : []];
+    const names = [...missingParts.map(([, label]) => label), ...spaceOffered ? ["留白"] : [], ...noteOffered ? ["备注"] : [], ...captionOffered ? ["小标题"] : []];
     return `添加${names.length > 1 ? `${names.slice(0, -1).join("、")}或${names.at(-1)}` : names[0] ?? ""}`;
   })();
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
   const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
-  const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
+  const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "room") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
   };
   const addSpace = () => {
     setAddPreview(null);
-    const transaction = chalkLeeAddAnswerSpaceTransaction(editor.state, String(node.attrs.id));
+    const id = String(node.attrs.id);
+    const transaction = chalkLeeAddRoomTransaction(editor.state, id, chalkLeeRoomView(editor.view.dom));
     if (!transaction) return;
     editor.view.dispatch(transaction);
     editor.view.dispatch(closeHistory(editor.state.tr));
-    editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_ANSWER_SPACE_SHOW_EVENT));
+    editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_QUESTION_ROOM_SHOW_EVENT, { detail: { questionId: id } }));
     editor.view.focus();
     dispatchChalkLeeFreeAuthoringStatus(editor.view, "answer-space-added");
   };
@@ -739,10 +741,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
               onClick={run(() => addPart(part))}><Plus size={15} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
           ))}
-          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
+          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加留白"
             onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => previewAdd("answerSpace")} onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
-            onClick={run(addSpace)}><Plus size={15} strokeWidth={1.9} /><span>作答区</span></button> : null}
+            onMouseEnter={() => previewAdd("room")} onFocus={() => previewAdd("room")} onBlur={() => setAddPreview(null)}
+            onClick={run(addSpace)}><Plus size={15} strokeWidth={1.9} /><span>留白</span></button> : null}
           {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
@@ -762,11 +764,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
               onClick={run(() => { setAddOpen(false); addPart(part); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
           ))}
-          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加作答区"
+          {spaceOffered ? <button type="button" className="chalklee-question-add-extra" aria-label="添加留白"
             onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => previewAdd("answerSpace")} onMouseLeave={() => setAddPreview(null)}
-            onFocus={() => previewAdd("answerSpace")} onBlur={() => setAddPreview(null)}
-            onClick={run(() => { setAddOpen(false); addSpace(); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>作答区</span></button> : null}
+            onMouseEnter={() => previewAdd("room")} onMouseLeave={() => setAddPreview(null)}
+            onFocus={() => previewAdd("room")} onBlur={() => setAddPreview(null)}
+            onClick={run(() => { setAddOpen(false); addSpace(); }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>留白</span></button> : null}
           {noteOffered ? <button type="button" className="chalklee-question-add-note chalklee-question-add-extra" aria-label="添加备注"
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onMouseLeave={() => setAddPreview(null)}
@@ -1188,11 +1190,10 @@ function questionNumberMode(number: unknown, isGroup: boolean): "auto" | "fixed"
 
 /**
  * Where a part added from the margin will appear, in the question's own (unzoomed) pixels: options
- * after the stem or the last option, room to write in under the options or at the end of the stem, an answer before the
- * analysis, otherwise the end of the question. Answers kept elsewhere (at the end of the paper, or in
+ * after the stem or the last option, an answer before the analysis, a note or room under everything, otherwise the end of the question. Answers kept elsewhere (at the end of the paper, or in
  * a group's summary) have no preview.
  */
-function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note" | "answerSpace", solutionElsewhere: boolean) {
+function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note" | "room", solutionElsewhere: boolean) {
   const content = question?.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
   if (!question || !content || solutionElsewhere || question.parentElement?.closest(".chalklee-question-object")) return null;
   const box = question.getBoundingClientRect();
@@ -1204,10 +1205,8 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const below = (element: HTMLElement | undefined) => element ? offset(element.getBoundingClientRect().bottom) + 4 : null;
   const options = own.find(child => child.matches("[data-chalklee-options]"));
   if (part === "optionGroup") return below(options ?? own[0]);
-  // Room goes under the options a question has, or else at the end of its stem.
-  if (part === "answerSpace") return below(options ?? own.find(child => child.dataset.chalkleeRegion === "stem") ?? own[0]);
-  // A note goes under everything the question shows, its answers included.
-  if (part === "note") return below(visible.at(-1));
+  // A note and room go under everything the question shows, its answers included.
+  if (part === "note" || part === "room") return below(visible.at(-1));
   const analysis = part === "questionAnswer" ? own.find(child => child.dataset.chalkleeRegion === "analysis") : undefined;
   const before = analysis ?? summary;
   if (before) return offset(before.getBoundingClientRect().top) - 4;

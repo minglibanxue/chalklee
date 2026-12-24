@@ -18,6 +18,7 @@ import { yieldToEditorInput } from "./editing";
 import { unchangedPaperBlocks } from "./imageTargets";
 import { measuredPictureSlots, settleMeasuredPictures } from "./imageAnchors";
 import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 
 /** `measured` also has the breaks between empty lines at the end, which `breaks` leaves out (see trailingBlankPages.ts). */
 type Geometry = { doc: Node; offsets: number[]; through: number; breaks: ChalkLeePaginationBreak[]; measured: ChalkLeePaginationBreak[] };
@@ -196,11 +197,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
     const margins = layout.appearance.page.marginsPt;
     const marginTopPx = margins.top * 4 / 3, marginBottomPx = margins.bottom * 4 / 3;
     const marginLeftPx = margins.left * 4 / 3, marginRightPx = margins.right * 4 / 3;
+    const roomView = chalkLeeRoomView(content);
     function gapsInRange(start: number, end: number, scale?: number) {
       const gaps = [];
       for (let i = findPage(breaks, start - 1); i < breaks.length && breaks[i].pos < end; i++) {
         const gap = breaks[i];
-        gaps.push({ ...gap, page: i + 2, fillPx: Math.max(8 - marginBottomPx, gap.fillPx),
+        gaps.push({ ...gap, page: i + 2, ...chalkLeeRoomGapFill(doc, gap, marginBottomPx, roomView),
           ...(scale && gap.kind !== "table" ? chalkLeeGapPlacement(editor, content, gap.pos, scale, marginLeftPx) : {}),
           marginTopPx, marginBottomPx, marginLeftPx, marginRightPx, bandPx: DOCUMENT_PAGE_GAP_PX });
       }

@@ -33,7 +33,7 @@ export const outputSolutionsShown = (present: TeacherContentPresent) => present.
 export const outputHasVersions = (present: TeacherContentPresent) => present.answers || present.analysis || Boolean(present.notes);
 
 /**
- * Whether toggling 作答区 can change what this version shows: always when the paper leaves room for worked questions
+ * Whether toggling 留白 can change what this version shows: always when the paper leaves room for worked questions
  * (student version, solutions at the end, or no solutions in the document), and under the teacher's paper with
  * solutions under each question only when the document itself already holds an answer area.
  */
@@ -41,7 +41,7 @@ export function paperViewOffersAnswerSpace(view: PaperView, present: TeacherCont
   return ownAnswerSpace || outputAnswerSpaceByDefault(present, paperViewOptions(view, present));
 }
 
-/** Whether toggling the teacher version's 作答区 can change what the teacher's paper shows. */
+/** Whether toggling the teacher version's 留白 can change what the teacher's paper shows. */
 export function teacherOffersAnswerSpace(view: PaperView, present: TeacherContentPresent, ownAnswerSpace: boolean): boolean {
   return ownAnswerSpace || view.placement === "end" || !outputSolutionsShown(present);
 }

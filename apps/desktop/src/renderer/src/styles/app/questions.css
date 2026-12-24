@@ -11,7 +11,7 @@
   .chalklee-editor-scroll .chalklee-paper[data-long-columns][data-column-blocks]:not([data-column-layout-pending])
     .chalklee-editor-content:not(.chalklee-column-measuring) > .react-renderer
     > .chalklee-question-object:not(:focus-within, .is-editing, .menu-open, .selected, .is-replace-target,
-      :has(.ProseMirror-selectednode, .menu-open, .chalklee-answer-lines-controls, [data-image-offset]))
+      :has(.ProseMirror-selectednode, .menu-open, [data-image-offset]))
     > .chalklee-question-object-content {
     clip-path: inset(-400vh -400vw);
   }

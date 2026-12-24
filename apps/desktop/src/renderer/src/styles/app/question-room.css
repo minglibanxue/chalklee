@@ -1,0 +1,92 @@
+/* 留白, the room under a question: shown and dragged where the pointer rests on it, with its tools at its top right.
+   Drawn over the paper in its own unscaled pixels; never printed. */
+.chalklee-question-room { position: absolute; top: 0; left: 0; z-index: 4; width: 0; height: 0; pointer-events: none; user-select: none; }
+.chalklee-question-room-area {
+  position: absolute;
+  border-radius: 4px;
+  background: rgb(var(--cm-theme-accent-rgb) / .07);
+  pointer-events: auto;
+  cursor: ns-resize;
+}
+.chalklee-question-room-area[data-bare] { background: transparent; }
+/* Lines are written on where they stand: they are marked only to show what goes with the room. */
+.chalklee-question-room-area[data-written] { background: transparent; pointer-events: none; }
+.chalklee-question-room[data-removing] .chalklee-question-room-area {
+  background: color-mix(in srgb, var(--cm-ui-danger-solid) 8%, transparent);
+  box-shadow: 0 0 0 1px var(--cm-ui-danger-border);
+}
+.chalklee-question-room-grip {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 12px;
+  margin: -6px 0 0 -28px;
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1)));
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ns-resize;
+}
+.chalklee-question-room-grip > i { width: 32px; height: 4px; border-radius: 2px; background: var(--cm-theme-accent); }
+.chalklee-question-room-label {
+  position: absolute;
+  z-index: 1;
+  padding: 5px 8px;
+  color: var(--cm-ui-text);
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 6px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-ui-float-shadow);
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1))) translate(24px, -50%);
+  transform-origin: left top;
+}
+.chalklee-question-room-tools {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  color: var(--cm-ui-text);
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-small);
+  line-height: 1;
+  white-space: nowrap;
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 8px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-ui-float-shadow);
+  transform: scale(calc(1 / var(--chalklee-paper-zoom, 1))) translate(-100%, -50%);
+  transform-origin: left top;
+  pointer-events: auto;
+}
+.chalklee-question-room-tools[data-inside] { transform: scale(calc(1 / var(--chalklee-paper-zoom, 1))) translate(calc(-100% - 6px), 6px); }
+.chalklee-question-room-tools > span { padding: 0 4px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
+.chalklee-question-room-tools > i { align-self: stretch; width: 0.5px; margin: 4px 1px; background: var(--cm-ui-border); }
+.chalklee-question-room-tools > button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--cm-ui-muted);
+  font: inherit;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+.chalklee-question-room-tools > button:disabled { opacity: .45; cursor: default; }
+.chalklee-question-room-tools > .chalklee-question-room-word { width: auto; padding: 0 7px; color: var(--cm-ui-text); }
+.chalklee-question-room-tools > button[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-question-room-tools > .chalklee-question-room-delete:hover,
+.chalklee-question-room-tools > .chalklee-question-room-delete:focus-visible { color: var(--cm-ui-danger); background: var(--cm-ui-danger-surface); }
+/* Holds the pointer's shape over whatever a drag passes. */
+.chalklee-question-room-dragging { position: fixed; inset: 0; z-index: 2147483000; cursor: ns-resize; }
+#chalklee-print-root .chalklee-question-room, .chalklee-print-sheet .chalklee-question-room { display: none; }
+@media print { .chalklee-question-room, .chalklee-question-room-dragging { display: none !important; } }

@@ -10,6 +10,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeQuestionRoomStyle } from "./questionRoomStyle";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
 
@@ -120,9 +121,11 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           const followingClass = chalkLeeQuestionCategoryOf(following.attrs.category);
           if (isChalkLeeNumberedCategory(followingClass)) attrs["data-following-category"] = String(followingClass);
           const space = (following.attrs.ownLook as ChalkLeeQuestionOwnLook | null)?.spaceBeforePt;
-          if (space !== undefined) styles.push(`margin-bottom: ${space}pt`);
+          if (space !== undefined) styles.push(`--chalklee-following-space: ${space}pt`);
         }
         if (parent.type.name === "doc" && following?.type.name === "heading" && following.attrs.level <= 3) attrs["data-following-block"] = "heading";
+        const room = chalkLeeQuestionRoomStyle(child);
+        if (room) { attrs["data-question-room"] = ""; styles.push(room); }
         if (styles.length) attrs.style = styles.join("; ");
         if (Object.keys(attrs).length) add(position, position + child.nodeSize, attrs, { autoNumber });
       }
@@ -206,10 +209,12 @@ function mapFixedPaperSpacing(transaction: Transaction, previous: DecorationSet)
   if (preceding?.type.name !== "question" || next?.type.name === "question") return mapped;
   const end = deletion.from, start = end - preceding.nodeSize;
   const spacing = mapped.find(start, end).filter(mark => mark.from === start && mark.to === end);
-  const updated = mapped.remove(spacing);
-  return next?.type.name === "heading" && next.attrs.level <= 3
-    ? updated.add(doc, [Decoration.node(start, end, { "data-following-block": "heading" }, { autoNumber: undefined })])
-    : updated;
+  const updated = mapped.remove(spacing), room = chalkLeeQuestionRoomStyle(preceding);
+  const attrs = {
+    ...(next?.type.name === "heading" && next.attrs.level <= 3 ? { "data-following-block": "heading" } : {}),
+    ...(room ? { "data-question-room": "", style: room } : {})
+  };
+  return Object.keys(attrs).length ? updated.add(doc, [Decoration.node(start, end, attrs, { autoNumber: undefined })]) : updated;
 }
 
 /**
