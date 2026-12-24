@@ -39,7 +39,7 @@ const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>(".qu
 const button = (label: string) => buttons().find(item => item.textContent === label);
 const press = (element: Element | undefined) => act(() => { (element as HTMLElement).click(); });
 
-function show(overrides: Partial<ReturnType<typeof props> & { categories: ReadonlyArray<{ category: number; name: string; meta?: string }> }> = {}) {
+function show(overrides: Partial<ReturnType<typeof props> & { categories: ReadonlyArray<{ category: number; name: string; meta?: string }>; onColumns: (count: number) => void }> = {}) {
   const merged = { ...props(), ...overrides };
   act(() => root.render(<QuestionPickBar {...merged} />));
   return merged;
@@ -79,6 +79,19 @@ describe("选题条", () => {
     expect(options.map(option => option.textContent)).toEqual(["一类题1.", "二类题例1", "四类题变式1-1"]);
     press(options.find(option => option.textContent?.startsWith("四类题")));
     expect(bar.onCategory).toHaveBeenLastCalledWith({ category: 4, name: "四类题" });
+  });
+
+  it("sets ticked questions of the open document in columns, and offers it only there", () => {
+    show();
+    const trigger = () => document.body.querySelector<HTMLButtonElement>('.question-pick-bar .app-select-trigger[aria-label^="分栏"]');
+    expect(trigger()).toBeNull();
+    const onColumns = vi.fn();
+    show({ onColumns });
+    press(trigger() ?? undefined);
+    const options = [...document.body.querySelectorAll<HTMLButtonElement>(".app-select-menu .app-select-option")];
+    expect(options.map(option => option.textContent)).toEqual(["一栏", "两栏", "三栏", "四栏"]);
+    press(options[1]);
+    expect(onColumns).toHaveBeenLastCalledWith(2);
   });
 
   it("leaves 题类 out where the questions cannot be written", () => {

@@ -198,6 +198,7 @@
     .question-library-match > button[aria-pressed="true"],
     .question-library-kind > button[aria-checked="true"],
     .settings-segmented button.active,
+    .chalklee-segmented > button:is([aria-checked="true"], [aria-pressed="true"]),
     .chalklee-output-version button[aria-checked="true"],
     .chalklee-paper-version > button[aria-checked="true"],
     .chalklee-view-settings-segment > button[aria-checked="true"],

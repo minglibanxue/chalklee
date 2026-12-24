@@ -482,6 +482,8 @@
   display: block;
   column-span: all;
 }
+/* A run of the paper in columns is no box: its columns begin and end with the text above and below it. */
+.chalklee-box[data-columns-run] { padding: 0; --chalklee-question-padding-top: 0pt; --chalklee-question-padding-left: 0pt; --chalklee-question-padding-right: 0pt; --chalklee-question-padding-bottom: 0pt; }
 /* A question pagination keeps whole stays whole in its column, over a question style that lets questions break
    across pages, written on the question itself. */
 .chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] :is([data-chalklee-image], [data-chalklee-block-math], [data-chalklee-table] tr, .chalklee-question-object[data-pagination-keep-together="true"]) {

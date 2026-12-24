@@ -30,11 +30,18 @@ export function chalkLeeIsColumnsRun(document: Pick<ChalkLeeDocument, "appearanc
 
 /**
  * The top-level blocks from index `first` to `last` set in columns, in a saved document: each run between headings,
- * page breaks and boxes goes into a block of 分栏, in the template's look for it or one without a frame. Returns how many
- * runs there are.
+ * page breaks and boxes goes into a block of 分栏, in the template's look for it or one without a frame; blocks already
+ * set in columns among them become part of it, and empty lines at its ends stay outside. Returns how many runs there are.
  */
 export function chalkLeeSetColumnsRuns(document: ChalkLeeDocument, first: number, last: number, columns: ChalkLeeColumns, createId: () => string): number {
   const nodes = document.content.content as unknown as JsonNode[];
+  for (let index = last; index >= first; index--) {
+    const node = nodes[index];
+    if (!chalkLeeIsColumnsRun(document, node)) continue;
+    nodes.splice(index, 1, ...node.content ?? []);
+    last += (node.content?.length ?? 0) - 1;
+  }
+  const blank = (node: JsonNode) => node.type === "paragraph" && !node.content?.length;
   const runs: Array<{ from: number; to: number }> = [];
   for (let index = first; index <= last; index++) {
     if (!CHALKLEE_COLUMNS_HELD.has(nodes[index].type)) continue;
@@ -42,7 +49,11 @@ export function chalkLeeSetColumnsRuns(document: ChalkLeeDocument, first: number
     if (open && open.to === index - 1) open.to = index;
     else runs.push({ from: index, to: index });
   }
-  const kept = runs.filter(run => nodes.slice(run.from, run.to + 1).some(node => node.type !== "paragraph" || node.content?.length));
+  for (const run of runs) {
+    while (run.from <= run.to && blank(nodes[run.from])) run.from++;
+    while (run.to >= run.from && blank(nodes[run.to])) run.to--;
+  }
+  const kept = runs.filter(run => run.from <= run.to);
   if (!kept.length) return 0;
   const appearance = document.appearance;
   let styleRef = chalkLeeBoxStyleForKind(appearance.boxStyles ?? {}, appearance.defaults?.boxStyleRef, CHALKLEE_COLUMNS_KIND);

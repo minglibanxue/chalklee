@@ -63,7 +63,7 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
     {columns.count > 1 ? <div className="chalklee-property-row">
       <span>分隔线</span>
       <AppSelect className="chalklee-property-select" label="分隔线" menuWidth="fit" menuAlign="end" value={page.columnRule?.style ?? "none"} disabled={!onChange}
-        options={[{ value: "none", label: "无" }, { value: "solid", label: "细线" }, { value: "dashed", label: "虚线" }, { value: "dotted", label: "点线" }]}
+        options={[{ value: "none", label: "无" }, { value: "solid", label: "实线" }, { value: "dashed", label: "虚线" }, { value: "dotted", label: "点线" }]}
         onChange={value => onChange?.({ columnRule: value === "none" ? undefined : { ...page.columnRule, style: value as ChalkLeeColumnRule["style"] } })} />
     </div> : null}
     <div className="chalklee-margin-settings">
@@ -97,7 +97,7 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
   </fieldset>;
 }
 
-function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onChange }: { label?: string; ariaLabel?: string; value: number; min?: number; max: number; onChange(value: number): void }) {
+export function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onChange }: { label?: string; ariaLabel?: string; value: number; min?: number; max: number; onChange(value: number): void }) {
   const [draft, setDraft] = useState(String(mm(value)));
   const cancel = useRef(false);
   useEffect(() => setDraft(String(mm(value))), [value]);

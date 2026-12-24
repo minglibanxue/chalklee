@@ -6,59 +6,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactM
 import { useChalkLeeInspector, useChalkLeePropertiesToggle } from "./inspectorContext";
 import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeSelectKnowledgeTransaction, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { ChalkLeeBoxWrapButtons } from "./ChalkLeeBoxWrapButtons";
+import { chalkLeePaperFrames, type ChalkLeePaperFrame as Box } from "./paperFrames";
 
-type Box = { top: number; left: number; width: number; height: number };
 type Drawn = { id: string; frames: Box[]; whole: boolean } | null;
 type Mark = { id: string; top: number; left: number } | null;
 
-/** Room between the paper's text and the frame, as a question's editing frame has it. */
-const FRAME_X = 10, FRAME_Y = 4;
-
-/**
- * The fragments a piece of knowledge shows as on the paper, in the paper's own unscaled pixels: one per page and column
- * it runs over, split where a page ends.
- */
+/** The frames of a piece of knowledge, one per page and column it runs over. */
 function framesOf(editor: Editor, span: ChalkLeeKnowledgePiece, paper: HTMLElement, scale: number): Box[] {
-  const { view, state } = editor;
-  const bounds = chalkLeeKnowledgeBounds(state.doc, span);
-  if (!bounds) return [];
-  const parts: Array<{ top: number; bottom: number; left: number; right: number }> = [];
-  let position = bounds.from;
-  for (let at = span.from; at <= span.to; at++) {
-    const dom = view.nodeDOM(position);
-    position += state.doc.child(at).nodeSize;
-    if (!(dom instanceof HTMLElement)) continue;
-    for (const rect of Array.from(dom.getClientRects())) if (rect.height > 0 && rect.width > 0) parts.push({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
-  }
-  if (!parts.length) return [];
-  const first = parts[0].top, last = Math.max(...parts.map(part => part.bottom));
-  const gaps = Array.from(view.dom.querySelectorAll<HTMLElement>(".chalklee-page-gap")).map(gap => gap.getBoundingClientRect())
-    .filter(gap => gap.height > 0 && gap.bottom > first && gap.top < last);
-  const across = (a: { left: number; right: number }, b: { left: number; right: number }) => a.left < b.right && b.left < a.right;
-  // A block running on to the next page is cut where the page ends.
-  const pieces = parts.flatMap(part => {
-    let cut = [part];
-    for (const gap of gaps) {
-      cut = cut.flatMap(piece => !across(piece, gap) || gap.top >= piece.bottom || gap.bottom <= piece.top ? [piece]
-        : [{ ...piece, bottom: gap.top }, { ...piece, top: gap.bottom }].filter(half => half.bottom - half.top > 2));
-    }
-    return cut;
-  });
-  const merged: typeof pieces = [];
-  for (const piece of pieces) {
-    const previous = merged[merged.length - 1];
-    const pageBetween = previous && gaps.some(gap => across(gap, piece) && gap.top >= previous.bottom - 1 && gap.bottom <= piece.top + 1);
-    if (previous && across(previous, piece) && piece.top >= previous.top && !pageBetween) {
-      Object.assign(previous, { bottom: Math.max(previous.bottom, piece.bottom), left: Math.min(previous.left, piece.left), right: Math.max(previous.right, piece.right) });
-    } else merged.push({ ...piece });
-  }
-  const origin = paper.getBoundingClientRect();
-  return merged.map(piece => ({
-    top: (piece.top - origin.top) / scale - FRAME_Y,
-    left: (piece.left - origin.left) / scale - FRAME_X,
-    width: (piece.right - piece.left) / scale + FRAME_X * 2,
-    height: (piece.bottom - piece.top) / scale + FRAME_Y * 2
-  }));
+  const bounds = chalkLeeKnowledgeBounds(editor.state.doc, span);
+  return bounds ? chalkLeePaperFrames(editor.view, [{ from: bounds.from, to: bounds.to }], paper, scale) : [];
 }
 
 /**

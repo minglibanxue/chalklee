@@ -176,6 +176,8 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
   const showStyleButton = isTemplate ? properties.propertiesAvailable !== false : Boolean(inspector.typesetBox);
   const columns = chalkLeeBoxColumns(node.attrs.columns);
   const wrap = columns ? null : chalkLeeBoxWrap(node.attrs);
+  // A run of the paper in columns is no box to the teacher: it takes no title, whose place would cover its first line.
+  const columnsRun = Boolean(columns) && isChalkLeeColumnsRun(editor.state, node);
   return (
     <NodeViewWrapper
       as="section"
@@ -188,6 +190,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
       data-frame-design={frame.design}
       data-untitled={untitled ? "true" : undefined}
       data-box-columns={columns?.count}
+      data-columns-run={columnsRun ? "" : undefined}
       data-box-layout={wrap?.layout}
       // Set beside the text, the block moves to a page whole, with the lines beside it.
       data-pagination-keep-together={wrap ? "true" : undefined}
@@ -205,10 +208,10 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
     >
       {/* A box always has the decoration layer, so a style's own CSS can draw on it. */}
       <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} />
-      <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets} onWidth={setLabelWidth} readOnly={isTemplate || boxNumber?.label !== undefined}
+      {columnsRun && untitled ? null : <ChalkLeeFrameLabel editor={editor} frame={frame} count={count} brackets={brackets} onWidth={setLabelWidth} readOnly={isTemplate || boxNumber?.label !== undefined}
         labelTransaction={(state, value, done) => chalkLeeBoxLabelTransaction(state, id, value, done)}
         bodyTransaction={state => chalkLeeBoxBodyTransaction(state, id)}
-        focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />
+        focusTransaction={state => chalkLeeSelectBoxTransaction(state, id)} />}
       {editor.isEditable && !knowledge ? <div className="chalklee-box-head" contentEditable={false} onKeyDown={(event) => {
         if ((event.key === "Backspace" || event.key === "Delete")
           && !event.nativeEvent.isComposing
@@ -234,10 +237,10 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
             {showStyleButton ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
             {columns ? null : <><ChalkLeeBoxWrapButtons editor={editor} boxId={id} /><i className="chalklee-question-bar-divider" aria-hidden="true" /></>}
             {/* Columns set on a run of the paper are taken off as they were put on, its content back across the page. */}
-            {columns && isChalkLeeColumnsRun(editor.state, node) ? <button type="button" className="selected" title="取消分栏，排回一栏" aria-label="取消分栏" aria-pressed="true"
+            {columnsRun ? <button type="button" className="selected" title="取消分栏，排回一栏" aria-label="取消分栏" aria-pressed="true"
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => {
-                const at = position(), transaction = at === null ? null : chalkLeeBoxColumnsTransaction(editor.state, at, 1);
+                const at = position(), transaction = at === null ? null : chalkLeeBoxColumnsTransaction(editor.state, at, null);
                 if (transaction) editor.view.dispatch(transaction.scrollIntoView());
               })}><TextColumns size={15} strokeWidth={1.9} /></button>
             : <button type="button" className="chalklee-box-bar-delete" title="删除这一块和其中的内容（可撤销）" aria-label={`删除${kindName}`}

@@ -547,15 +547,59 @@
 .chalklee-number-prefix > p { margin: 6px 6px 2px; color: var(--cm-ui-danger); }
 .chalklee-number-prefix > .chalklee-number-prefix-join { display: block; width: 100%; margin-top: 6px; }
 
-/* 分栏: what it sets the columns of, then the columns and the line between them. */
-.chalklee-columns-popover-title {
-  padding: 4px 10px 6px;
-  color: var(--cm-ui-text-muted);
-  font-size: var(--cm-font-size-small);
+/* 分栏: what it is set for, then its columns, the line between them and their gap. In the top layer, so it stays whole
+   where the toolbar is folded or the pane is narrow. */
+.chalklee-columns-panel {
+  position: fixed;
+  inset: auto;
+  width: 268px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px;
+  overflow: visible;
+  color: var(--cm-ui-text);
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 12px;
+  background: var(--cm-ui-surface-raised);
+  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
+  font-family: var(--cm-ui-font);
+  font-size: var(--cm-font-size-body);
 }
-.chalklee-columns-popover-divider {
-  display: block;
-  height: 0.5px;
-  margin: 4px 6px;
-  background: var(--cm-ui-border);
+.chalklee-columns-scopes { display: grid; gap: 2px; }
+.chalklee-editor-toolbar .chalklee-columns-scopes > button {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--cm-ui-text);
+  font-size: var(--cm-font-size-body);
 }
+.chalklee-columns-scopes > button > .chalklee-menu-check { flex: none; opacity: 0; }
+.chalklee-columns-scopes > button[aria-checked="true"] > .chalklee-menu-check { opacity: 1; }
+.chalklee-columns-scopes > button > span { flex: 1; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-columns-scopes > button > small { flex: none; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-columns-divider { display: block; height: .5px; margin: 6px 10px; background: var(--cm-ui-border); }
+.chalklee-columns-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 0 10px; font-size: var(--cm-font-size-small); }
+.chalklee-columns-row > span:first-child { flex: none; color: var(--cm-ui-text); }
+.chalklee-editor-toolbar .chalklee-columns-row .chalklee-segmented > button { width: auto; min-width: 0; height: 24px; padding: 0 9px; border-radius: 5px; }
+.chalklee-columns-row .chalklee-segmented > button:disabled { opacity: .4; cursor: default; }
+.chalklee-columns-row .chalklee-paper-number-input { width: 84px; }
+.chalklee-columns-row .app-select { flex: none; width: auto; margin-right: -4px; }
+.chalklee-columns-row .chalklee-property-select > .app-select-trigger { height: 28px; gap: 4px; padding: 0 4px 0 6px; border-color: transparent; border-radius: 6px; background: transparent; color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); }
+.chalklee-columns-rule-sample { display: block; width: 16px; background: currentColor; }
+.chalklee-columns-note { display: block; padding: 0 10px 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); text-align: right; }
+
+/* What 分栏 is set for, framed on the paper while its menu is open. */
+.chalklee-columns-scope-layer { position: absolute; top: 0; left: 0; z-index: 5; width: 0; height: 0; pointer-events: none; }
+.chalklee-columns-scope-layer > span {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed rgb(var(--cm-theme-accent-rgb) / .7);
+  border-radius: 10px;
+  background: rgb(var(--cm-theme-accent-rgb) / .04);
+}
+#chalklee-print-root .chalklee-columns-scope-layer { display: none; }
+@media print { .chalklee-columns-scope-layer { display: none !important; } }

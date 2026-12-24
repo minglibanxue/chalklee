@@ -76,6 +76,7 @@ import { onPress } from "./press";
 import { useTouchWriting } from "./touchWriting";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
 import { ChalkLeeColumnsMenu } from "./ChalkLeeColumnsMenu";
+import { chalkLeeBlocksColumnsTransaction, chalkLeeColumnsOfScope, chalkLeePaperInColumns, chalkLeeTickedRanges } from "./columnRegions";
 import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
 import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
@@ -4561,6 +4562,18 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       editor.view.dispatch(closeHistory(editor.state.tr));
       return set.changed;
     },
+    canSetQuestionColumns: () => Boolean(editor && !editor.isDestroyed && editor.isEditable && !chalkLeePaperInColumns(editor.state)),
+    setQuestionColumns: (ids, count) => {
+      if (!editor || editor.isDestroyed) return { ids: [], changed: false };
+      const picked = new Set(ids), { ranges, ids: together } = chalkLeeTickedRanges(editor.state, id => picked.has(id), count === 1);
+      const now = chalkLeeColumnsOfScope(editor.state, { kind: "blocks", ranges, label: "" }).columns;
+      const transaction = chalkLeeBlocksColumnsTransaction(editor.state, ranges, count > 1 ? { ...now, count } : null);
+      if (transaction) {
+        editor.view.dispatch(transaction);
+        editor.view.dispatch(closeHistory(editor.state.tr));
+      }
+      return { ids: together, changed: Boolean(transaction) };
+    },
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
     waitForPrintLayout,
@@ -5661,7 +5674,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             ))}
           </ToolbarSplitMenu>
           ), false)}
-          {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} onPageChange={changePage} />)}
+          {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} scale={zoom / 100} onPageChange={changePage} ticked={pickBinding?.picking ? pickBinding.has : undefined} />)}
         </div>
         <span className="chalklee-toolbar-spacer" />
         <div className="chalklee-toolbar-overflow-menu">

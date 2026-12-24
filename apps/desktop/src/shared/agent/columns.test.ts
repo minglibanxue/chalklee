@@ -37,6 +37,15 @@ describe("columns for ChalkLee AI", () => {
     expect(back.content.content.at(-1).attrs.columns).toBeUndefined();
   });
 
+  it("joins blocks already in columns into the run set over them", () => {
+    const apart = updateAgentBlocks(paper(), [{ columns: { count: 2 }, from: "q1" }, { columns: { count: 2 }, from: "q2" }]).document as any;
+    expect(kinds(apart)).toEqual(["intro", "h1", "分栏:q1", "blank", "分栏:q2", "h2", "q3", "知识要点:k1,k2"]);
+    const ids = apart.content.content.filter((node: any) => node.attrs.kind === "分栏").map((node: any) => node.attrs.id);
+    const joined = updateAgentBlocks(apart, [{ columns: { count: 3 }, from: ids[0], to: ids[1] }]);
+    expect(joined.replaced).toBe(1);
+    expect(kinds(joined.document)).toEqual(["intro", "h1", "分栏:q1,blank,q2", "h2", "q3", "知识要点:k1,k2"]);
+  });
+
   it("refuses columns that cannot be", () => {
     expect(() => updateAgentBlocks(paper(), [{ columns: { count: 5 }, from: "q1" }])).toThrow("2 到 4 栏");
     expect(() => updateAgentBlocks(paper(), [{ columns: { count: 2 }, from: "h1" }])).toThrow("标题和框不分栏");

@@ -72,7 +72,7 @@ function sourcePart(source: string, offset: number, limit: number) {
 const Color = Type.String({ pattern: "^#[0-9A-Fa-f]{6}$" });
 /** The line between columns. */
 const ColumnRule = Type.Object({
-  style: Type.Union([Type.Literal("solid"), Type.Literal("dashed"), Type.Literal("dotted")], { description: "solid 细线、dashed 虚线、dotted 点线" }),
+  style: Type.Union([Type.Literal("solid"), Type.Literal("dashed"), Type.Literal("dotted")], { description: "solid 实线、dashed 虚线、dotted 点线" }),
   widthPt: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 6, description: "默认 0.5pt" })),
   color: Type.Optional(Color)
 }, strict);
@@ -654,7 +654,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             rule: Type.Optional(Type.Union([ColumnRule, Type.Null()]))
           }, strict), Type.Null()], { description: "分几栏；null 改回一栏" }),
           id: Type.Optional(Type.String({ minLength: 1, description: "框的 id：只改这一块（如一块知识要点排成两栏）；分栏块写 null 时内容回到正文" })),
-          from: Type.Optional(Type.String({ minLength: 1, description: "正文最外层要分栏的第一块的 id" })),
+          from: Type.Optional(Type.String({ minLength: 1, description: "正文最外层要分栏的第一块的 id；其中已经分栏的会合成一块" })),
           to: Type.Optional(Type.String({ minLength: 1, description: "最后一块的 id，省略时只有 from 这一块" })) }, strict),
         Type.Object({ knowledge: Type.Array(Type.Object({
           start: Type.String({ minLength: 1, description: "这条知识第一块的 id：正文顶层的标题、段落或不含题目的框" }),

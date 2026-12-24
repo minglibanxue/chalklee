@@ -2,6 +2,7 @@ import { ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePl
 import { useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
+import { TextColumns } from "../ui/lucideBackports";
 
 export interface QuestionPickBarProps {
   count: number;
@@ -29,6 +30,8 @@ export interface QuestionPickBarProps {
   onCategory: ((choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) => void) | null;
   /** The kinds offered: the open document's, each with its first number (例1); the common ones where there is none to go by. */
   categories?: ReadonlyArray<{ category: ChalkLeeQuestionCategory; name: string; meta?: string }>;
+  /** 分栏 for the ticked questions of the open paper, 1 taking it off; absent where they are not on it or it is in columns as a whole. */
+  onColumns?: ((count: number) => void) | null;
   onAsk(): void;
   onBasket(): void;
   onInsert(): void;
@@ -41,7 +44,7 @@ export interface QuestionPickBarProps {
 const MARGIN = 32;
 
 /** What to do with the ticked questions or knowledge, floating over the middle wherever they are being picked. */
-export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
+export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, onColumns = null, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Where the middle is too narrow for every label, the other actions keep only their icons, named in their
   // tooltips; the main one keeps its words. The width with every label is measured, not guessed.
@@ -54,7 +57,7 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
   const countText = onlyKnowledge ? `已选 ${knowledgeCount} 条知识`
     : hasKnowledge ? `已选 ${knowledgeCount} 条知识和 ${questionCount} 题`
     : `已选 ${questionCount} 题`;
-  const content = `${questionCount}\u0000${knowledgeCount}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${invertible > 0 ? 1 : 0}\u0000${onCategory ? 1 : 0}\u0000${insertInto ?? ""}\u0000${removal ?? ""}`;
+  const content = `${questionCount}\u0000${knowledgeCount}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${invertible > 0 ? 1 : 0}\u0000${onCategory ? 1 : 0}\u0000${onColumns ? 1 : 0}\u0000${insertInto ?? ""}\u0000${removal ?? ""}`;
   useLayoutEffect(() => { setCompact(false); }, [content]);
   useLayoutEffect(() => {
     const bar = ref.current, host = bar?.parentElement;
@@ -102,6 +105,11 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
           if (!isChalkLeeNumberedCategory(category)) { onCategory(null); return; }
           onCategory({ category, name: item?.name ?? chalkLeeCategoryName(undefined, category) });
         }} /> : null}
+      {onColumns ? <AppSelect className="question-pick-category" label="分栏" value="" placeholder="分栏" title="把已选的、挨在一起的题排成几栏"
+        menuWidth="fit" menuAlign="end" disabled={busy}
+        triggerIcon={<><TextColumns size={15} aria-hidden="true" /><span>分栏</span><ChevronDown size={12} aria-hidden="true" /></>}
+        options={["一栏", "两栏", "三栏", "四栏"].map((label, index) => ({ value: String(index + 1), label }))}
+        onChange={value => onColumns(Number(value))} /> : null}
       <button type="button" title={askTitle} aria-label="问 ChalkLee AI" onClick={onAsk}>
         <Sparkles size={15} aria-hidden="true" /><span>问 ChalkLee AI</span>
       </button>
