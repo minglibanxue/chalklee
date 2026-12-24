@@ -50,4 +50,6 @@ export function modelColor(model: string, values: string): Rgb {
   return color as unknown as Rgb;
 }
 
+/** The parts of a color such as `#e5484d`, or nothing when it is not one. */
+export const parseHex = (text: string): Rgb | undefined => /^#[0-9a-f]{6}$/i.test(text) ? [1, 3, 5].map(i => parseInt(text.slice(i, i + 2), 16) / 255) as unknown as Rgb : undefined;
 export const hex = (color: Rgb) => `#${color.map(value => Math.round(value * 255).toString(16).padStart(2, "0")).join("")}`;

@@ -1,22 +1,25 @@
-import { ChevronDown, Copy, Trash2 } from "lucide-react";
+import { Copy, Trash2 } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { TikzChange, TikzFill, TikzPart } from "@chalklee/tikz";
+import type { TikzChange, TikzPart } from "@chalklee/tikz";
 import type { FigureLine } from "../../../../shared/redraw/figureFindings";
-import { AppSelect } from "../../ui/AppSelect";
 import type { BarSize } from "./barPlace";
+import { FigureColor } from "./FigureColor";
 import { at, away, ends, isClosed, minus, roundOf, sidesOf, times, type Path, type Place } from "./geometry";
 import { mended } from "./gestures";
 import { endMoved, joined, looseEnds } from "./reshaping";
-import { ArrowSample, FillSample, WidthSample } from "./samples";
+import { ArrowSample, DashSample, WidthSample } from "./samples";
 import { sizeOf, type Sheet } from "./sheet";
 import { DOT } from "./snapping";
-import { FILLS } from "./tools";
+import { colorFor, DASHES, FILLS } from "./tools";
 import { besides } from "./tracing";
 
 /** How wide a line is beside most others, and what shows it. */
 const WIDTHS = [{ name: "细线", share: 0.5, sample: 0.9 }, { name: "普通粗细", share: 1, sample: 1.7 }, { name: "粗线", share: 1.8, sample: 3.2 }] as const;
 /** An end this near to another line, in letter heights, was probably meant to be on it. */
 export const LOOSE = 1.3;
+
+/** What all of them are, or nothing when they differ. */
+const same = <T,>(all: readonly T[]): T | undefined => all.every(one => one === all[0]) ? all[0] : undefined;
 
 interface Action { name: string; title: string; run: () => void }
 
@@ -37,18 +40,20 @@ export function headsOf(lines: readonly TikzPart[]): { name: string; turn: numbe
 }
 
 /** What can be done with what is selected, beside it. */
-export function FigureSelectionBar({ sheet, parts, originals, width, place, onChange, onCopy, onReword, onSelect, onFocus }: {
+export function FigureSelectionBar({ sheet, parts, originals, width, place, onChange, onCopy, onReword, onSelect }: {
   sheet: Sheet; parts: readonly TikzPart[]; /** Lines of the original that no line lies on. */ originals: readonly FigureLine[]; /** How wide most lines were to begin with. */ width: number;
   /** Where it goes, with the room it takes. */ place: (size: BarSize) => Place;
-  onChange: (changes: TikzChange[], said: string) => void; onCopy: () => void; onReword: (part: TikzPart) => void; onSelect: (keys: string[]) => void; /** Gives the keys back to the drawing. */ onFocus: () => void;
+  onChange: (changes: TikzChange[], said: string) => void; onCopy: () => void; onReword: (part: TikzPart) => void; onSelect: (keys: string[]) => void;
 }) {
   const bar = useRef<HTMLDivElement>(null), [size, setSize] = useState<BarSize | null>(null);
   useLayoutEffect(() => { const { offsetWidth, offsetHeight } = bar.current!; if (offsetWidth !== size?.width || offsetHeight !== size.height) setSize({ width: offsetWidth, height: offsetHeight }); });
 
   const paths = parts.filter(({ kind }) => kind === "path"), isDot = ({ path }: TikzPart) => (roundOf(path)?.r ?? DOT) < DOT;
   const lines = paths.filter(part => part.width > 0 && !isDot(part)), areas = paths.filter(part => (part.fill !== "none" || isClosed(part.path)) && !isDot(part)), one = parts.length === 1 ? parts[0] : null;
-  const headed = lines.filter(({ arrows }) => arrows !== null), dashed = lines.length > 0 && lines.every(part => part.dashed), whole = sizeOf(sheet.frame);
-  const wide = lines.map(part => { const share = width ? part.width / width : 1; return share < 0.75 ? 0 : share > 1.4 ? 2 : 1; }), fill = areas.every(area => area.fill === areas[0].fill) ? areas[0]?.fill : "other";
+  const headed = lines.filter(({ arrows }) => arrows !== null), whole = sizeOf(sheet.frame);
+  const wide = lines.map(part => { const share = width ? part.width / width : 1; return share < 0.75 ? 0 : share > 1.4 ? 2 : 1; }), fill = same(areas.map(area => area.fill)) ?? "other";
+  // A dot has the color of its fill, and of its line when it has one.
+  const inked = parts.filter(part => part.kind === "label" ? part.words !== null : part.width > 0 || isDot(part)), isFull = (part: TikzPart) => part.kind === "path" && isDot(part) && part.fill === "solid" && (!part.width || part.fillColor === part.color);
   const each = (some: readonly TikzPart[], make: (part: TikzPart, i: number) => TikzChange) => some.map(make);
   const straight = parts.length === 2 && lines.length === 2 ? joined(lines[0].path, lines[1].path) : null;
   const actions: Action[] = [];
@@ -68,16 +73,22 @@ export function FigureSelectionBar({ sheet, parts, originals, width, place, onCh
   const groups: ReactNode[] = [];
   if (actions.length) groups.push(actions.map(({ name, title, run }) => <button key={name} type="button" title={title} onClick={run}>{name}</button>));
   if (lines.length) groups.push(<>
-    <button type="button" aria-pressed={dashed} title={dashed ? "改成实线" : "改成虚线"} onClick={() => onChange(each(lines, ({ key }) => ({ kind: "look", key, look: { dashed: !dashed } })), dashed ? "改成实线" : "改成虚线")}>虚线</button>
+    {DASHES.map(({ dash, name }) => { const on = lines.every(part => part.dash === dash), next = on ? "实线" : name; return <button key={dash} type="button" className="icon" aria-pressed={on} aria-label={name} title={on ? "改成实线" : name}
+      onClick={() => onChange(each(lines, ({ key }) => ({ kind: "look", key, look: { dash: on ? "solid" : dash } })), `改成${next}`)}><DashSample dash={dash} /></button>; })}
     {headed.length ? headsOf(headed).map(({ name, turn, on, ends: which }, i) => <button key={i} type="button" className="icon" aria-pressed={on} aria-label={`${name}箭头`} title={on ? `去掉${name}的箭头` : `${name}加箭头`}
       onClick={() => onChange(each(headed, ({ key, arrows }, k) => ({ kind: "look", key, look: { arrows: { ...arrows!, [which[k]]: !on } } })), on ? `去掉${name}的箭头` : `${name}加箭头`)}><ArrowSample turn={turn} /></button>) : null}
   </>, WIDTHS.map(({ name, share, sample }, i) => {
     const on = wide.every(one => one === i);
     return <button key={name} type="button" className="icon" aria-pressed={on} aria-label={name} title={name} onClick={() => { if (!on) onChange(each(lines, ({ key }) => ({ kind: "look", key, look: { width: (width || 0.6) * share } })), `改成${name}`); }}><WidthSample width={sample} /></button>;
   }));
-  if (areas.length && areas.length === paths.length) groups.push(<AppSelect className="figure-editor-choice" label="填充" title="填充" menuWidth={132} triggerIcon={<><FillSample fill={fill} /><span>填充</span><ChevronDown size={12} aria-hidden="true" /></>} value={fill}
-    options={[...FILLS.map(({ fill, name }) => ({ value: fill as string, label: name })), ...(areas.every(area => area.width > 0) ? [{ value: "none", label: "不填充" }] : [])]} renderOptionIcon={({ value }) => <FillSample fill={value as TikzFill} />}
-    onChange={value => { onChange(each(areas, ({ key }) => ({ kind: "look", key, look: { fill: value as TikzFill } })), value === "none" ? "去掉填充" : `填充改成${FILLS.find(({ fill }) => fill === value)!.name}`); onFocus(); }} />);
+  const isArea = areas.length > 0 && areas.length === paths.length, fillColor = same(areas.map(area => area.fillColor)) ?? null;
+  if (inked.length || isArea) groups.push(<>
+    {inked.length ? <FigureColor name="颜色" color={same(inked.map(part => part.width || part.kind === "label" ? part.color : part.fillColor)) ?? null}
+      onColor={color => onChange(each(inked, part => ({ kind: "look", key: part.key, look: { ...(part.width || part.kind === "label" ? { color } : {}), ...(isFull(part) ? { fill: "solid", fillColor: color } : {}) } })), "改颜色")} /> : null}
+    {isArea ? <FigureColor name="填充" color={fillColor} fill={fill} noFill={areas.every(area => area.width > 0)}
+      onColor={color => onChange(each(areas, ({ key, fill }) => ({ kind: "look", key, look: { fill: fill === "none" || fill === "other" ? "solid" : fill, fillColor: color } })), "改填充的颜色")}
+      onFill={next => onChange(each(areas, ({ key, fill, fillColor }) => ({ kind: "look", key, look: { fill: next, ...(next === "none" ? {} : { fillColor: colorFor(next, fill, fillColor) }) } })), next === "none" ? "去掉填充" : `填充改成${FILLS.find(({ fill }) => fill === next)!.name}`)} /> : null}
+  </>);
   groups.push(<>
     <button type="button" className="icon" title="复制一份（⌘D）" aria-label="复制一份" onClick={onCopy}><Copy size={14} /></button>
     <button type="button" className="icon" title="删除（Delete）" aria-label="删除" onClick={() => onChange(parts.map(({ key }) => ({ kind: "remove", key })), parts.length > 1 ? `删除 ${parts.length} 处` : one?.words ? `删除文字 ${one.words.slice(0, 12)}` : "删除一处")}><Trash2 size={14} /></button>

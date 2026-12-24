@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeTikz, tikzChanges, tikzLineWidth, tikzParts, tikzPoints, type TikzChange, type TikzOptions, type TikzPlace, type TikzSegment } from "./index";
+import { changeTikz, tikzChanges, tikzLineWidth, tikzParts, tikzPoints, type TikzChange, type TikzLook, type TikzOptions, type TikzPlace, type TikzSegment } from "./index";
 
 const CM = 72.27 / 2.54;
 const picture = (body: string, options = "") => `\\begin{tikzpicture}${options}\n${body}\n\\end{tikzpicture}`;
@@ -39,7 +39,7 @@ describe("changing one part", () => {
   });
 
   it("gives a side its own look, and new ends by the names of points", () => {
-    expect(change(triangle, { kind: "look", key: key(triangle, 1), look: { dashed: true } })).toBe(written(NAMES, "\\draw[thick] (C) -- (A) -- (B);", "\\draw[thick,dashed] (B) -- (C);", LETTER));
+    expect(change(triangle, { kind: "look", key: key(triangle, 1), look: { dash: "dashed" } })).toBe(written(NAMES, "\\draw[thick] (C) -- (A) -- (B);", "\\draw[thick,dashed] (B) -- (C);", LETTER));
     expect(change(triangle, { kind: "look", key: key(triangle, 0), look: { arrows: { start: false, end: true } } })).toContain("\\draw[thick,-Stealth] (A) -- (B);");
     expect(change(triangle, { kind: "path", key: key(triangle, 0), path: line(p(0, 0), p(3, 0)) })).toContain("\\draw[thick] (A) -- (3,0);");
   });
@@ -61,12 +61,31 @@ describe("changing one part", () => {
     const shapes = picture("\\draw (0,0) .. controls (1,2) and (2,2) .. (3,0);\\draw (0,0)--(3,0);\\draw (1,1) circle (1);");
     expect(change(shapes, { kind: "path", key: key(shapes, 0), path: [{ type: "M", to: p(0, 0) }, { type: "C", c1: p(1, 3), c2: p(2, 3), to: p(3, 0) }] })).toContain("\\draw (0,0) .. controls (1,3) and (2,3) .. (3,0);");
     expect(change(shapes, { kind: "path", key: key(shapes, 1), path: [...line(p(0, 0), p(1, 0)), ...line(p(2, 0), p(3, 0))] })).toContain("\\draw (0,0) -- (1,0) (2,0) -- (3,0);");
-    expect(change(shapes, { kind: "look", key: key(shapes, 2), look: { fill: "gray" } })).toContain("\\draw[fill=black!20] (1,1) circle (1);");
+    expect(change(shapes, { kind: "look", key: key(shapes, 2), look: { fill: "solid" } })).toContain("\\draw[fill=black!20] (1,1) circle (1);");
     expect(change(shapes, { kind: "look", key: key(shapes, 1), look: { width: 1.2 } })).toContain("\\draw[line width=1.2pt] (0,0)--(3,0);");
     // Another fill takes the place of a shading, also when the command itself shades.
     const shaded = picture("\\shade[top color=gray!20,bottom color=gray!70] (0,2)--(4,0)--(2,0)--cycle;\n\\shadedraw[ball color=gray] (1,4) circle (1);");
-    for (const at of [0, 1]) for (const fill of ["gray", "dots"] as const) { const made = changeTikz(shaded, [{ kind: "look", key: key(shaded, at), look: { fill } }])!; expect(tikzParts(made.source).find(part => part.key === made.keys[0])?.fill).toBe(fill); expect(made.source.match(/shade=none/g)).toHaveLength(1); }
+    for (const at of [0, 1]) for (const fill of ["solid", "dots"] as const) { const made = changeTikz(shaded, [{ kind: "look", key: key(shaded, at), look: { fill } }])!; expect(tikzParts(made.source).find(part => part.key === made.keys[0])?.fill).toBe(fill); expect(made.source.match(/shade=none/g)).toHaveLength(1); }
     expect(change(shaded, { kind: "look", key: key(shaded, 1), look: { fill: "none" } })).toContain("\\shadedraw[shade=none] (1,4) circle (1);");
+  });
+
+  it("colors lines with their heads, words and fills, and nothing beside them", () => {
+    const RED = "#e5484d", INK = "{rgb,255:red,229;green,72;blue,77}", look = (source: string, at: number, wanted: TikzLook) => change(source, { kind: "look", key: key(source, at), look: wanted });
+    expect(look(triangle, 1, { color: RED })).toBe(written(NAMES, "\\draw[thick] (C) -- (A) -- (B);", `\\draw[thick,draw=${INK}] (B) -- (C);`, LETTER));
+    expect(look(triangle, 3, { color: RED })).toBe(written(NAMES, SHAPE, `\\node[below left,text=${INK}] at (A) {$A$};`));
+    // A name that colors all there is goes, unless something else is in that color as well.
+    const several = picture("\\draw[red,->] (0,0)--(3,0);\n\\draw[blue] (0,1)--(3,1) node[right] {$x$};\n\\filldraw[fill=yellow,draw=red] (1,3) circle (1);\n\\node[draw,red] at (5,5) {$P$};");
+    const parts = tikzParts(several), at = (kind: string, words: string | null = null, n = 0) => parts.indexOf(parts.filter(part => part.kind === kind && part.words === words)[n]);
+    expect(parts.map(({ color, fillColor }) => [color, fillColor])).toEqual([["#ff0000", null], ["#0000ff", null], ["#0000ff", null], ["#ff0000", "#ffff00"], ["#ff0000", null]]);
+    expect(look(several, 0, { color: "#000000" })).toContain("\\draw[->] (0,0)--(3,0);");
+    expect(look(several, 1, { color: RED })).toContain(`\\draw[blue,draw=${INK}] (0,1)--(3,1) node[right] {$x$};`);
+    expect(look(several, at("label", "$x$"), { color: "#000000" })).toContain("\\draw[blue] (0,1)--(3,1) node[right,text=black] {$x$};");
+    expect(look(several, at("label", "$P$"), { color: "#000000" })).toContain("\\node[draw,red,text=black] at (5,5) {$P$};");
+    expect(look(several, 3, { fill: "north east lines", fillColor: RED })).toContain(`\\filldraw[draw=red,pattern=north east lines,pattern color=${INK}] (1,3) circle (1);`);
+    expect(look(several, 3, { fill: "solid", fillColor: "#ffffff" })).toContain("\\filldraw[draw=red,fill=white] (1,3) circle (1);");
+    const dash = changeTikz(triangle, [{ kind: "look", key: key(triangle, 0), look: { dash: "dash dot", color: RED } }])!;
+    expect(tikzParts(dash.source).find(part => part.key === dash.keys[0])).toMatchObject({ dash: "dash dot", dashed: true, color: RED });
+    expect(tikzParts(picture("\\draw[dashed,line width=3pt] (0,0)--(3,0);\\draw[dotted,line width=3pt] (0,1)--(3,1);\\draw[dotted] (0,2)--(3,2);")).map(part => part.dash)).toEqual(["dashed", "dotted", "dotted"]);
   });
 
   it("reaches single lines of a loop, and leaves what others start from in its place", () => {
@@ -89,10 +108,17 @@ describe("adding to a drawing", () => {
 
   it("draws lines like those that are there, ending at points by name", () => {
     expect(last(triangle, { kind: "add", path: line(p(1, 3), p(2, 0)) })).toBe("\\draw[line width=0.8pt] (C) -- (2,0);");
-    expect(last(triangle, { kind: "add", path: line(p(1, 3), p(2, 0.5)), look: { dashed: true, arrows: { start: false, end: true } } })).toBe("\\draw[line width=0.8pt,dashed,-Stealth] (C) -- (2,0.5);");
+    expect(last(triangle, { kind: "add", path: line(p(1, 3), p(2, 0.5)), look: { dash: "dashed", arrows: { start: false, end: true } } })).toBe("\\draw[line width=0.8pt,dashed,-Stealth] (C) -- (2,0.5);");
     // Widened lines are written as wide as they were before that.
     expect(last(triangle, { kind: "add", path: line(p(1, 3), p(2, 0)) }, { lineScale: 1.5 })).toBe("\\draw[line width=0.8pt] (C) -- (2,0);");
     expect(last(picture("\\draw (0,0)--(10,0);\\draw (0,0)--(0,8);", "[scale=0.5]"), { kind: "add", path: line(p(1, 1), p(2, 0)) })).toBe("\\draw (2,2) -- (4,0);");
+  });
+
+  it("draws in another color when told", () => {
+    const INK = "{rgb,255:red,229;green,72;blue,77}", color = "#e5484d";
+    expect(last(triangle, { kind: "add", path: line(p(1, 3), p(2, 0)), look: { color, dash: "dotted" } })).toBe(`\\draw[line width=0.8pt,dotted,draw=${INK}] (C) -- (2,0);`);
+    expect(last(triangle, { kind: "dot", at: p(0, 0), color })).toBe(`\\fill[fill=${INK}] (A) circle (1.2pt);`);
+    expect(last(triangle, { kind: "label", at: p(2, 1), words: "D1", color })).toBe(`\\node[text=${INK}] at (2,1) {$D_{1}$};`);
   });
 
   it("puts dots and words, as large as the others", () => {

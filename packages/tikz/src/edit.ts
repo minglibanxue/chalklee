@@ -1,17 +1,24 @@
+import { hex, parseHex } from "./color";
 import { nudged, nudgedFirst, outlinesOf, tried } from "./clear";
 import { Bounds, distance, point, type Point, type Segment } from "./geometry";
+import { TikzError } from "./error";
 import { mainLineWidth } from "./lines";
 import { environmentEnd, type Element, type Picture, type Stroke } from "./picture";
 import { atomsOf, centerOf, piecesOf, sameAtoms, sameIn, seen, statementsOf, type Group, type Piece, type Statement } from "./pieces";
 import { readGroup } from "./read";
 import { circleOf, flatten, subpaths } from "./trace";
-import { arrowHead, arrowOption, blanked, bracketed, fillOptions, isArrow, isDash, isFill, isPaint, isTransform, isWidth, optionsAt, pathText, plain, SAME, strokeOptions, type TikzArrows } from "./write";
+import { arrowHead, arrowOption, blanked, bracketed, color, fillOptions, isArrow, isDash, isFill, isPaint, isTransform, isWidth, optionsAt, pathText, plain, SAME, strokeOptions, type TikzArrows } from "./write";
 import { labelHabits, labelSource } from "./wording";
 
 /** What an area is filled with. */
-export type TikzFill = "none" | "gray" | "north east lines" | "north west lines" | "horizontal lines" | "vertical lines" | "crosshatch" | "dots" | "black" | "white";
-/** What is not given stays as it is, or looks like the rest of the drawing when it is new. `width` is in pt, as drawn. */
-export interface TikzLook { dashed?: boolean; arrows?: TikzArrows; width?: number; fill?: TikzFill }
+export type TikzFill = "none" | "solid" | "north east lines" | "north west lines" | "horizontal lines" | "vertical lines" | "crosshatch" | "dots";
+export type TikzDash = "solid" | "dashed" | "dotted" | "dash dot";
+/**
+ * What is not given stays as it is, or looks like the rest of the drawing when it is new. `width` is in pt, as drawn, and
+ * colors are written `#rrggbb`. `color` is that of a line with its heads, or of words; `fillColor` goes with `fill`, which
+ * without it is light gray, or black for a pattern.
+ */
+export interface TikzLook { dash?: TikzDash; arrows?: TikzArrows; width?: number; color?: string; fill?: TikzFill; fillColor?: string }
 
 /** One change to a drawing. Paths and places are on the picture, with y pointing up. */
 export type Change =
@@ -23,8 +30,8 @@ export type Change =
   | { kind: "copy"; key: string; by: Point }
   | { kind: "words"; key: string; words: string }
   | { kind: "add"; path: Segment[]; look?: TikzLook; behind?: boolean }
-  | { kind: "label"; at: Point; words: string }
-  | { kind: "dot"; at: Point };
+  | { kind: "label"; at: Point; words: string; color?: string }
+  | { kind: "dot"; at: Point; color?: string };
 
 type Draw = (source: string) => Picture;
 /** A source, and which stretches of it say what was changed or added. */
@@ -59,21 +66,32 @@ function cutOff(picture: Picture, elements: readonly Element[]): boolean {
   return !box.empty && (box.minX < bounds.minX - slack || box.maxX > bounds.maxX + slack || box.minY < bounds.minY - slack || box.maxY > bounds.maxY + slack);
 }
 
-const FILLS: Record<TikzFill, string[]> = {
-  none: [], gray: ["fill=black!20"], black: ["fill=black"], white: ["fill=white"], "north east lines": ["pattern=north east lines"], "north west lines": ["pattern=north west lines"],
-  "horizontal lines": ["pattern=horizontal lines"], "vertical lines": ["pattern=vertical lines"], crosshatch: ["pattern=crosshatch"], dots: ["pattern=dots"]
-};
+const LIGHT = "#cccccc", BLACK = "#000000";
+/** A color as an option says it. */
+const inkOf = (text: string) => { const parts = parseHex(text); if (!parts) throw new TikzError(`没有颜色“${text}”。`); return text.toLowerCase() === LIGHT ? "black!20" : color(parts); };
+const isInk = (parts: Stroke["color"], text: string) => hex(parts) === text.toLowerCase();
+function fillsOf({ fill = "none", fillColor }: TikzLook): string[] {
+  if (fill === "none") return [];
+  if (fill === "solid") return [`fill=${inkOf(fillColor ?? LIGHT)}`];
+  return [`pattern=${fill}`, ...(fillColor && fillColor !== BLACK ? [`pattern color=${inkOf(fillColor)}`] : [])];
+}
+
+/** Ways to give something a color: in place of the one its options name, which may color more than that, or over it. */
+type Coloring = "plain" | "named" | "over";
+const coloringsOf = (color: string | undefined): readonly Coloring[] => color === undefined ? ["over"] : color === BLACK ? ["plain", "named", "over"] : ["named", "over"];
 
 /** The options that `look` asks for, over the ones a line has already. What the command itself shades would lie over another fill. */
-function dressed(options: readonly string[], look: TikzLook, { picture, source }: Sheet, command = "path"): string[] {
-  const drop = (option: string) => look.dashed !== undefined && isDash(option) || look.arrows !== undefined && isArrow(option) || look.width !== undefined && isWidth(option) || look.fill !== undefined && isFill(option);
+function dressed(options: readonly string[], look: TikzLook, { picture, source }: Sheet, coloring: Coloring, command = "path"): string[] {
+  const drop = (option: string) => look.dash !== undefined && isDash(option) || look.arrows !== undefined && isArrow(option) || look.width !== undefined && isWidth(option) || look.fill !== undefined && isFill(option)
+    || look.color !== undefined && (/^draw\s*=/.test(option) || coloring !== "over" && namesColor(option, picture));
   return [
-    ...options.filter(option => !drop(option)), ...(look.dashed === undefined ? [] : [look.dashed ? "dashed" : "solid"]),
+    ...options.filter(option => !drop(option)), ...(look.dash === undefined ? [] : [look.dash]),
     ...(look.arrows === undefined ? [] : [arrowOption(arrowHead(source), look.arrows)]),
-    ...(look.width === undefined ? [] : [`line width=${plain(look.width / picture.lineScale, 3)}pt`]), ...(look.fill ? FILLS[look.fill] : []),
+    ...(look.width === undefined ? [] : [`line width=${plain(look.width / picture.lineScale, 3)}pt`]), ...(look.color === undefined || coloring === "plain" ? [] : [`draw=${inkOf(look.color)}`]), ...fillsOf(look),
     ...(look.fill !== undefined && /^shade/.test(command) ? ["shade=none"] : [])
   ];
 }
+const namesColor = (option: string, picture: Picture) => /^color\s*=/.test(option) || picture.isColor(option);
 
 /** The ways to write a line as a statement of its own, the plainest first. */
 function* written(sheet: Sheet, statement: Statement, group: Group, path: readonly Segment[], look: TikzLook | null, arrows: TikzArrows | null): Generator<string> {
@@ -82,9 +100,12 @@ function* written(sheet: Sheet, statement: Statement, group: Group, path: readon
   const text = (named: boolean) => pathText(path, picture, origin.frame, named ? names : []);
   const wanted: TikzLook = { ...look, ...(look?.arrows || !arrows || whole ? {} : { arrows }) };
   const bare = wanted.arrows && !wanted.arrows.start && !wanted.arrows.end ? { ...wanted, arrows: undefined } : wanted;
+  const colorings = coloringsOf(wanted.color);
   if (group.base.main && !["node", "coordinate", "pic"].includes(origin.name)) for (const own of [bare, wanted]) {
-    const kept = dressed(options.filter(option => !isTransform(option) && !(bare !== wanted && isArrow(option))), own, sheet, origin.name).filter((option, _, all) => !(option === "solid" && !all.some(other => other !== option && isDash(other)) && !group.elements.some(element => element.type === "path" && element.stroke?.dash.length)));
-    for (const named of names.length ? [true, false] : [false]) yield `${name}${bracketed(kept)} ${text(named)};`;
+    for (const coloring of colorings) {
+      const kept = dressed(options.filter(option => !isTransform(option) && !(bare !== wanted && isArrow(option))), own, sheet, coloring, origin.name).filter((option, _, all) => !(option === "solid" && !all.some(other => other !== option && isDash(other)) && !group.elements.some(element => element.type === "path" && element.stroke?.dash.length)));
+      for (const named of names.length ? [true, false] : [false]) yield `${name}${bracketed(kept)} ${text(named)};`;
+    }
     if (own === wanted && bare === wanted) break;
   }
   // Spelled out, it looks the same wherever its options came from.
@@ -92,7 +113,7 @@ function* written(sheet: Sheet, statement: Statement, group: Group, path: readon
   const fill = line && fillOptions(line), drawn = strokeOf(group.elements);
   if (!line || !fill || group.base.decorated) return;
   const heads = wanted.arrows ?? arrows, spelled = [...(drawn ? [...(drawn.color.some(Boolean) ? [] : ["draw"]), ...strokeOptions(drawn, picture.lineScale, picture.spacingScale)] : []), ...fill, ...(heads && (heads.start || heads.end) ? [arrowOption(arrowHead(source), heads)] : ["-"])];
-  yield `\\path${bracketed(dressed(spelled, wanted, sheet))} ${text(false)};`;
+  for (const coloring of colorings) yield `\\path${bracketed(dressed(spelled, wanted, sheet, coloring))} ${text(false)};`;
 }
 
 /** The statement without what its path draws, so the places and labels on it stay. */
@@ -147,8 +168,7 @@ function rewritten(sheet: Sheet, piece: Extract<Piece, { kind: "path" }>, wanted
   // What the options say applies to all of the statement, so they can say it when there is nothing else.
   if (wanted?.look && !wanted.path && group.units.length === 1 && !others.length && group.base.main && origin.name !== "node") {
     const name = origin.from + 1 + origin.name.length, { options, end } = optionsAt(source, name);
-    const dress = dressed(options, wanted.look, sheet, origin.name);
-    for (const own of [dress.filter(option => option !== "solid" && option !== "-"), dress]) {
+    for (const own of coloringsOf(wanted.look.color).flatMap(coloring => { const dress = dressed(options, wanted.look!, sheet, coloring, origin.name); return [dress.filter(option => option !== "solid" && option !== "-"), dress]; })) {
       const next = `${source.slice(from, name)}${bracketed(own)}${source.slice(end, to)}`, found = check(source.slice(0, from) + next + source.slice(to), [from, from + next.length]);
       if (found) return found;
     }
@@ -195,16 +215,20 @@ function samePath(drawn: readonly Segment[], path: readonly Segment[]): boolean 
   return one.length > 0 && other.every(spot => one.some(near => distance(near, spot) < 2 * SAME)) && one.every(spot => other.some(near => distance(near, spot) < 2 * SAME));
 }
 
+/** Of how many dashes and gaps a kind of line is made. */
+const PARTS: Record<TikzDash, number> = { solid: 0, dashed: 2, dotted: 2, "dash dot": 4 };
 /** Whether what is drawn now looks as the piece did, but for what was asked for. */
 function looksLike(drawn: readonly Extract<Piece, { kind: "path" }>[], before: Extract<Piece, { kind: "path" }>, look: TikzLook = {}): boolean {
   const now = drawn.flatMap(({ group }) => group.elements), stroke = strokeOf(now), old = strokeOf(before.elements);
   if (stroke && old) {
     const close = (a: number, b: number) => Math.abs(a - b) < 0.02 + 0.02 * b;
-    if (look.width === undefined && !close(stroke.width, old.width) || JSON.stringify(stroke.color) !== JSON.stringify(old.color) || (stroke.dash.length > 0) !== (look.dashed ?? old.dash.length > 0)) return false;
-    if (look.dashed === undefined && look.width === undefined && (stroke.dash.length !== old.dash.length || stroke.dash.some((part, i) => !close(part, old.dash[i])))) return false;
+    if (look.width === undefined && !close(stroke.width, old.width) || (look.color ? !isInk(stroke.color, look.color) : JSON.stringify(stroke.color) !== JSON.stringify(old.color))) return false;
+    if (look.dash && stroke.dash.length !== PARTS[look.dash]) return false;
+    if (look.dash === undefined && (stroke.dash.length > 0) !== (old.dash.length > 0)) return false;
+    if (look.dash === undefined && look.width === undefined && (stroke.dash.length !== old.dash.length || stroke.dash.some((part, i) => !close(part, old.dash[i])))) return false;
   } else if (!stroke !== !old) return false;
   const fill = (elements: readonly Element[]) => elements.flatMap(element => element.type === "path" && !element.tip && element.fill ? [element.fill] : []);
-  if (look.fill === undefined ? JSON.stringify(fill(now)) !== JSON.stringify(fill(before.elements)) : look.fill === "none" ? fill(now).length > 0 : !fill(now).length || fill(now).some(({ shading }) => shading)) return false;
+  if (look.fill === undefined ? JSON.stringify(fill(now)) !== JSON.stringify(fill(before.elements)) : look.fill === "none" ? fill(now).length > 0 : !fill(now).length || fill(now).some(({ shading, color: ink }) => shading || look.fillColor && !isInk(ink, look.fillColor))) return false;
   const wanted = look.arrows ?? before.arrows;
   if (!wanted) return true;
   return drawn.some(({ arrows }) => (arrows?.start ?? false) === wanted.start) && drawn.some(({ arrows }) => (arrows?.end ?? false) === wanted.end);
@@ -263,6 +287,21 @@ function movedLabel(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, by: 
   return (attempt(point(2 * wanted.x - first.center.x, 2 * wanted.y - first.center.y)) ?? first).edit;
 }
 
+/** The source with the words of a label in another color, and all else about it as it was. */
+function recolored(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, ink: string, draw: Draw): Edit | null {
+  const { source, picture } = sheet, { node, statement: { origin } } = piece, rest = atomsWithout(picture, piece);
+  if (!node || !piece.label) return null;
+  const { options, end } = optionsAt(source, node.head), others = options.filter(option => !/^text\s*=/.test(option));
+  const plainly = (elements: readonly Element[]) => atomsOf(elements.map(element => element.type === "label" ? { ...element, inks: element.inks.map(one => ({ ...one, color: [0, 0, 0] as const })) } : element));
+  for (const coloring of coloringsOf(ink)) {
+    const own = [...(coloring === "over" ? others : others.filter(option => !namesColor(option, picture))), ...(coloring === "plain" ? [] : [`text=${inkOf(ink)}`])];
+    const next = source.slice(0, node.head) + bracketed(own) + source.slice(end), after = tried(() => sheetOf(next, draw)), mine = after?.pieces.find(one => one.kind === "label" && one.key === piece.key);
+    if (!after || !mine || !sameAtoms(plainly(piece.elements), plainly(mine.elements)) || !sameAtoms(rest, atomsWithout(after.picture, mine))) continue;
+    if (mine.elements.every(element => element.type !== "label" || element.inks.every(one => isInk(one.color, ink)))) return { source: next, own: [[origin.from, origin.to + next.length - source.length]] };
+  }
+  return null;
+}
+
 /** The source with other words in a label. Characters that cannot be drawn throw. */
 function reworded(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, words: string, draw: Draw): Edit | null {
   const { source, text, picture } = sheet, { label, statement: { origin } } = piece;
@@ -314,9 +353,9 @@ function added(sheet: Sheet, change: Extract<Change, { kind: "add" | "label" | "
   };
 
   if (change.kind === "label") {
-    const label = labelSource(change.words, labelHabits(picture.labels.map(one => one.text)));
-    const place = (options: string) => attempt(`\\node${options && `[${options}]`} at ${at(change.at)} {${label}};`);
-    const first = place(""), wanted = middle(picture.labels.map(({ element }) => typeSize(element)).filter(Boolean)), own = first?.drawn.length === 1 ? typeSize(first.drawn[0]) : 0;
+    const label = labelSource(change.words, labelHabits(picture.labels.map(one => one.text))), ink = change.color ? [`text=${inkOf(change.color)}`] : [];
+    const place = (...options: string[]) => attempt(`\\node${bracketed([...ink, ...options])} at ${at(change.at)} {${label}};`);
+    const first = place(), wanted = middle(picture.labels.map(({ element }) => typeSize(element)).filter(Boolean)), own = first?.drawn.length === 1 ? typeSize(first.drawn[0]) : 0;
     if (!first || !wanted || !own || Math.abs(wanted / own - 1) < 0.03) return first?.edit ?? null;
     // The size of a formula's indexes says nothing, so sizes are compared by the largest character.
     const size = wanted / own * nodeSize(first.drawn[0]);
@@ -326,23 +365,23 @@ function added(sheet: Sheet, change: Extract<Change, { kind: "add" | "label" | "
   if (change.kind === "dot") {
     const sizes = [...text.matchAll(/\\(?:fill|filldraw)(?![A-Za-z])[^;]*?circle\s*(\([^()]*\)|\[radius\s*=[^\]]*\])/g)].map(match => match[1]);
     for (const size of [...new Set(sizes), `(${DOT}pt)`]) {
-      const found = tried(() => attempt(`\\fill ${at(change.at)} circle ${size};`)), [dot] = found?.drawn ?? [], circle = dot?.type === "path" ? circleOf(dot.path) : null;
+      const found = tried(() => attempt(`\\fill${bracketed(change.color ? [`fill=${inkOf(change.color)}`] : [])} ${at(change.at)} circle ${size};`)), [dot] = found?.drawn ?? [], circle = dot?.type === "path" ? circleOf(dot.path) : null;
       if (found && circle && (circle.radius <= LARGEST_DOT || size === `(${DOT}pt)`)) return found.edit;
     }
     return null;
   }
 
-  const { look = {}, behind = false } = change, path = pathText(change.path, picture, frame, names), fills = look.fill && look.fill !== "none" ? FILLS[look.fill] : [];
+  const { look = {}, behind = false } = change, path = pathText(change.path, picture, frame, names), fills = fillsOf(look);
   // An area has no border of its own, as the lines around it are there already.
   // Behind all of the rest, points have no names yet.
   if (fills.length) return ((behind ? attempt(`\\path${bracketed(fills)} ${pathText(change.path, picture, frame)};`, true) : null) ?? attempt(`\\path${bracketed(fills)} ${path};`))?.edit ?? null;
-  const heads = look.arrows && (look.arrows.start || look.arrows.end) ? [arrowOption(arrowHead(source), look.arrows)] : [], dashes = look.dashed ? ["dashed"] : [];
-  const first = attempt(`\\draw${bracketed([...dashes, ...heads])} ${path};`), line = first && strokeOf(first.drawn);
+  const heads = look.arrows && (look.arrows.start || look.arrows.end) ? [arrowOption(arrowHead(source), look.arrows)] : [], own = [...(look.dash && look.dash !== "solid" ? [look.dash] : []), ...heads, ...(look.color ? [`draw=${inkOf(look.color)}`] : [])];
+  const first = attempt(`\\draw${bracketed(own)} ${path};`), line = first && strokeOf(first.drawn);
   if (!first || !line) return first?.edit ?? null;
   // What the whole picture is set to, such as dashed lines, is not meant here.
   const wanted = look.width ?? (usual || line.width), tips = first.drawn.some(element => element.type === "path" && element.tip);
-  const more = [...(Math.abs(wanted / line.width - 1) > 0.05 ? [`line width=${plain(wanted / picture.lineScale)}pt`] : []), ...(line.dash.length && !look.dashed ? ["solid"] : []), ...(tips && !heads.length ? ["-"] : [])];
-  return (more.length ? attempt(`\\draw${bracketed([...more, ...dashes, ...heads])} ${path};`) ?? first : first).edit;
+  const more = [...(Math.abs(wanted / line.width - 1) > 0.05 ? [`line width=${plain(wanted / picture.lineScale)}pt`] : []), ...(line.dash.length && (look.dash ?? "solid") === "solid" ? ["solid"] : []), ...(tips && !heads.length ? ["-"] : [])];
+  return (more.length ? attempt(`\\draw${bracketed([...more, ...own])} ${path};`) ?? first : first).edit;
 }
 
 const shifted = (path: readonly Segment[], by: Point): Segment[] => { const move = (spot: Point) => point(spot.x + by.x, spot.y + by.y); return path.map(segment => segment.type === "C" ? { type: "C", c1: move(segment.c1), c2: move(segment.c2), to: move(segment.to) } : { ...segment, to: move(segment.to) }); };
@@ -385,7 +424,7 @@ function changeOne(sheet: Sheet, change: Change, piece: Piece | undefined, draw:
     case "add": case "label": case "dot": return added(sheet, change, draw, usual);
     case "remove": return piece!.kind === "label" ? withoutLabel(sheet, piece!, draw) : rewritten(sheet, piece!, null, draw);
     case "path": return piece!.kind === "path" ? rewritten(sheet, piece!, { path: change.path }, draw) : null;
-    case "look": return piece!.kind === "path" ? rewritten(sheet, piece!, { look: change.look }, draw) : null;
+    case "look": return piece!.kind === "path" ? rewritten(sheet, piece!, { look: change.look }, draw) : change.look.color ? recolored(sheet, piece!, change.look.color, draw) : null;
     case "move": case "copy": {
       if (!Number.isFinite(change.by.x) || !Number.isFinite(change.by.y)) return null;
       return piece!.kind === "label" ? movedLabel(sheet, piece!, change.by, change.kind === "copy", draw) : rewritten(sheet, piece!, { path: shifted(piece!.path, change.by), also: change.kind === "copy" }, draw);

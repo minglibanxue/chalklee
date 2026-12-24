@@ -376,6 +376,8 @@ export class Picture {
     this.options(state.styles.get(`every ${name}`) ?? "", state, node, scope);
   }
 
+  /** Whether an option is the name of a color, which colors all there is. */
+  isColor(option: string): boolean { return findColor(unbrace(option), this.colors) !== undefined; }
   private color(text: string): Rgb {
     const color = findColor(text, this.colors);
     if (!color) throw new TikzError(`没有颜色“${text}”。`);

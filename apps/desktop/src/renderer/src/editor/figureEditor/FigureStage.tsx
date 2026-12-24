@@ -145,7 +145,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   useEffect(() => { setHover(null); clear(); }, [sheet]);
 
   const reworded = (part: TikzPart) => { if (part.words !== null) { session.setSelected([part.key]); setWriting({ at: centerOf(boxOfPart(part)), initial: part.words.replace(/^\$([^$]*)\$$/, "$1").replace(/[{}]/g, ""), key: part.key }); } };
-  const add = (path: Path, said: string, own: { dashed?: boolean; arrow?: boolean } = look, select = true) => session.change([{ kind: "add", path, look: { dashed: own.dashed, width: width || undefined, ...(own.arrow && path.at(-1)?.type !== "Z" ? { arrows: { start: false, end: true } } : {}) } }], said, { select });
+  const add = (path: Path, said: string, own: Partial<Pick<ToolLook, "dash" | "arrow" | "color">> = look, select = true) => session.change([{ kind: "add", path, look: { dash: own.dash, color: own.color, width: width || undefined, ...(own.arrow && path.at(-1)?.type !== "Z" ? { arrows: { start: false, end: true } } : {}) } }], said, { select });
   const endCurve = (closed = false): boolean => {
     const spots = through.filter((spot, i) => !i || away(spot, through[i - 1]) > 0.5);
     setThrough([]);
@@ -320,7 +320,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
         // Along a line of the original, that line is what is meant.
         const along = free || !under ? null : followed(going.stroke, lacking, Math.max(1.4 * reach, 0.03 * whole));
         const path = along ? traceOf(along, guides, whole) : smoothed(going.stroke, 0.6 * reach);
-        if (path) add(along || path.at(-1)?.type === "Z" || free ? path : settled(path, guides, 1.3 * reach), "添一条曲线", { ...look, dashed: look.dashed || Boolean(along?.dashed) });
+        if (path) add(along || path.at(-1)?.type === "Z" || free ? path : settled(path, guides, 1.3 * reach), "添一条曲线", { ...look, dash: look.dash === "solid" && along?.dashed ? "dashed" : look.dash });
         return;
       }
       const next = aimed(spot, free);
@@ -341,7 +341,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       add(meant ? traceOf(meant, guides, whole) : path, "添一条线");
       return;
     }
-    if (tool === "dot") { const at = aimed(spot, free); session.change([{ kind: "dot", at }], "添一个点", { select: false }); return; }
+    if (tool === "dot") { const at = aimed(spot, free); session.change([{ kind: "dot", at, color: look.color }], "添一个点", { select: false }); return; }
     if (tool === "label") {
       const label = partAt(parts.filter(({ kind }) => kind === "label"), spot, reach);
       if (label) reworded(label); else setWriting({ at: spot, initial: "" });
@@ -350,14 +350,14 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (tool === "sign") {
       const wide = look.sign === "brace" || look.sign === "measure", to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot);
       if (!mark) { session.setRefused(look.sign === "right" ? "这里没有直角，请点两条垂直的线中间" : look.sign === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
-      const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dashed: false, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[look.sign]}`, { select: false });
+      const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dash: "solid", color: look.color, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[look.sign]}`, { select: false });
       if (made && mark.label) setWriting({ at: mark.label.at, initial: "", out: mark.label.out });
       return;
     }
     if (tool === "area") {
       const region = areaAt(spot);
       if (!region) { session.setRefused("这里没有围成一块，请先把边接好"); return; }
-      session.change([{ kind: "add", path: region, look: { fill: look.fill }, behind: true }], "涂阴影", { select: false });
+      session.change([{ kind: "add", path: region, look: { fill: look.fill, fillColor: look.fillColor }, behind: true }], "涂阴影", { select: false });
       return;
     }
     const cut = cutAt(spot);
@@ -371,11 +371,11 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     return { x: at.x + out.x * half, y: at.y + out.y * half };
   };
   const cutAt = (spot: Place) => { const part = partAt(parts.filter(({ kind, width: wide }) => kind === "path" && wide > 0), spot, reach), found = part && trimmed(part, parts, spot); return found ? { part, ...found } : null; };
-  const addLine = (one: FigureLine) => add(traceOf(one, guides, whole), "补上原图的一条线", { dashed: one.dashed }, false);
+  const addLine = (one: FigureLine) => add(traceOf(one, guides, whole), "补上原图的一条线", { dash: one.dashed ? "dashed" : "solid" }, false);
   const mend = (finding: FigureFinding) => {
     if (finding.kind === "missing") addLine(finding.line);
     else if (finding.kind === "extra") session.change([{ kind: "remove", key: finding.key }], "删掉多出的一条线", { select: false });
-    else if (finding.kind === "dashes") session.change([{ kind: "look", key: finding.key, look: { dashed: finding.dashed } }], finding.dashed ? "改成虚线" : "改成实线", { select: false });
+    else if (finding.kind === "dashes") session.change([{ kind: "look", key: finding.key, look: { dash: finding.dashed ? "dashed" : "solid" } }], finding.dashed ? "改成虚线" : "改成实线", { select: false });
     else session.change(mended(sheet, parts.find(({ key }) => key === finding.key)!, finding.line), "移到原图的位置", { select: false });
   };
 
@@ -439,6 +439,10 @@ export function FigureStage({ session, sheet, options, source, original, under, 
         else if (part) session.setSelected(parts.filter(({ shape }) => shape === part.shape).map(({ key }) => key));
       }}>
       {under && picture ? <div className="figure-editor-under">{picture}</div> : null}
+      {/* Under the drawing, so that what is selected keeps its color. */}
+      <svg className="figure-editor-overlay" width={size.width} height={size.height} aria-hidden="true">
+        {!drag ? chosen.map(part => lit(part, "is-selected")) : live ? drag.paths.map((path, i) => <path key={i} className="is-selected" d={d(path)} />) : null}
+      </svg>
       <FigureDrawing svg={shown.svg} frame={shown.frame} view={view} />
       <svg className="figure-editor-overlay" width={size.width} height={size.height} aria-hidden="true">
         {tool === "select" && !busy ? found.map(({ finding, path }, i) => <path key={i} className={finding.kind === "extra" ? "is-extra" : "is-missing"} d={d(path)} />) : null}
@@ -447,8 +451,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
           {hover.corner.held.map(({ key, end }) => { const part = parts.find(one => one.key === key); return part ? <path key={key + end} className="is-hovered" d={d(part.path)} /> : null; })}
           <circle className="is-held" cx={onScreen(view, hover.corner.at).x} cy={onScreen(view, hover.corner.at).y} r={6} />
         </> : null}
-        {!drag ? chosen.map(part => lit(part, "is-selected")) : null}
-        {drag && !live ? drag.paths.map((path, i) => <path key={i} className="is-new" d={d(path)} />) : drag ? drag.paths.map((path, i) => <path key={i} className="is-selected" d={d(path)} />) : null}
+        {drag && !live ? drag.paths.map((path, i) => <path key={i} className="is-new" d={d(path)} />) : null}
         {[...(snap?.with ?? []), ...(offer?.with ?? [])].map((path, i) => <path key={i} className="is-lit" d={d(path)} />)}
         {offer?.paths.map((path, i) => <path key={i} className={offer.tone === "cut" ? "is-cut" : offer.tone === "area" ? "is-area" : "is-new"} d={d(path)} />)}
         {stroke.length > 1 ? <path className="is-new" d={d(stroke.map((to, i) => ({ type: i ? "L" : "M", to })))} /> : null}
@@ -466,11 +469,11 @@ export function FigureStage({ session, sheet, options, source, original, under, 
           <button type="button" className="dismiss" title="这里没有错" aria-label="这里没有错" onClick={() => onDismiss(at)}><X size={11} strokeWidth={2.4} /></button>
         </span>;
       }) : null}
-      {barBox ? <FigureSelectionBar sheet={sheet} parts={chosen} originals={under ? [...lacking, ...shifted] : []} width={width} onChange={(changes, said) => session.change(changes, said)} onReword={reworded} onSelect={keys => session.setSelected(keys)} onFocus={onFocus} place={bar => barFor(barBox, bar)}
+      {barBox ? <FigureSelectionBar sheet={sheet} parts={chosen} originals={under ? [...lacking, ...shifted] : []} width={width} onChange={(changes, said) => session.change(changes, said)} onReword={reworded} onSelect={keys => session.setSelected(keys)} place={bar => barFor(barBox, bar)}
         onCopy={() => session.change(chosen.map(({ key }) => ({ kind: "copy", key, by: { x: 1.2 * sheet.text, y: 1.2 * sheet.text } })), "复制一份")} /> : null}
       {writing ? <FigureWordsField key={`${writing.at.x},${writing.at.y}`} at={onScreen(view, writing.at)} size={sheet.text * view.k} initial={writing.initial} placeholder="文字"
         onDone={() => { setWriting(null); onFocus(); }}
-        onSubmit={words => writing.key ? session.change([{ kind: "words", key: writing.key, words }], `改文字 ${words.slice(0, 12)}`) : session.change([{ kind: "label", at: besideOf(writing, words), words }], `添文字 ${words.slice(0, 12)}`, { select: tool === "label" })} /> : null}
+        onSubmit={words => writing.key ? session.change([{ kind: "words", key: writing.key, words }], `改文字 ${words.slice(0, 12)}`) : session.change([{ kind: "label", at: besideOf(writing, words), words, color: look.color }], `添文字 ${words.slice(0, 12)}`, { select: tool === "label" })} /> : null}
     </div>
   </>;
 }

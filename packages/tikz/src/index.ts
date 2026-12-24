@@ -85,7 +85,7 @@ export function crowdedTikzLabels(source: string, options: TikzOptions = {}): st
 }
 
 export type { TikzChange, TikzChanged, TikzPart, TikzPlace, TikzSegment } from "./sheet";
-export type { TikzFill, TikzLook } from "./edit";
+export type { TikzDash, TikzFill, TikzLook } from "./edit";
 export type { TikzArrows } from "./write";
 
 /**

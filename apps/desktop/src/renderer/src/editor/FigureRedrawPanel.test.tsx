@@ -4,7 +4,7 @@ import { getSchema, type Editor } from "@tiptap/core";
 import { history } from "@tiptap/pm/history";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { parseHTML } from "linkedom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { chalkLeeRedrawSvg, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { renderTikz, tikzParts } from "@chalklee/tikz";
 import type { FigureStep } from "../../../shared/redraw/figureHistory";
@@ -253,6 +253,23 @@ describe("changing the drawing by hand", () => {
     expect(redraws.opened()).toBeNull();
     redraws.undo("fig-1");
     expect(tikz(redraws)).toBe(source);
+  });
+
+  it("colors lines and words together, and is done with the colors once one is picked", async () => {
+    // The bar needs a stage with a size, and one of its own.
+    const sides = ["clientWidth", "clientHeight", "offsetWidth", "offsetHeight"], { prototype } = dom.window.HTMLElement;
+    for (const side of sides) Object.defineProperty(prototype, side, { configurable: true, get: () => 600 });
+    onTestFinished(() => { for (const side of sides) Reflect.deleteProperty(prototype, side); });
+    const redraws = await opened(), named = (name: string) => [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(one => one.getAttribute("aria-label") === name)!, colors = () => tikzParts(tikz(redraws)).map(({ color }) => color);
+    act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("a", { metaKey: true });
+    act(() => { named("颜色").click(); });
+    act(() => { named("标准颜色 #C00000").click(); });
+    expect($(".figure-editor-palette")).toBeNull();
+    act(() => { $<HTMLButtonElement>(".figure-editor-done")!.click(); });
+    await settle();
+    expect(colors()).toEqual(Array.from({ length: all }, () => "#c00000"));
   });
 
   it("shows and hides the original with its own button, and keeps where it goes", async () => {

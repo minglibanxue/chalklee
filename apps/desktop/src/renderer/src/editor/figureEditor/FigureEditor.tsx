@@ -9,9 +9,10 @@ import { holdFigureEdit } from "../figureEdits";
 import type { Place } from "./geometry";
 import { FigureStage, type StageHandle } from "./FigureStage";
 import { countable } from "./marks";
-import { FillSample } from "./samples";
+import { FigureColor } from "./FigureColor";
+import { DashSample, FillSample } from "./samples";
 import { pageOf, partsBox } from "./sheet";
-import { FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
+import { BLACK, colorFor, DASHES, FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
 import { useOriginal } from "./useOriginal";
 import { useSession } from "./useSession";
 
@@ -164,13 +165,15 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
           dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} onFound={setFound} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
         {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
           {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}
-          {tool === "dot" || tool === "label" || tool === "cut" ? null : <b />}
-          {tool === "line" || tool === "curve" || tool === "circle" ? <button type="button" aria-pressed={look.dashed} onClick={() => setLook({ ...look, dashed: !look.dashed })}>虚线</button> : null}
+          {tool === "cut" ? null : <b />}
+          {tool === "line" || tool === "curve" || tool === "circle" ? DASHES.map(({ dash, name }) => <button key={dash} type="button" className="icon" aria-pressed={look.dash === dash} aria-label={name} title={name} onClick={() => setLook({ ...look, dash: look.dash === dash ? "solid" : dash })}><DashSample dash={dash} /></button>) : null}
           {tool === "line" || tool === "curve" ? <button type="button" aria-pressed={look.arrow} onClick={() => setLook({ ...look, arrow: !look.arrow })}>箭头</button> : null}
           {tool === "sign" ? SIGNS.map(({ kind, name }) => <button key={kind} type="button" aria-pressed={look.sign === kind} onClick={() => setLook({ ...look, sign: kind })}>{name}</button>) : null}
           {count ? <b /> : null}
           {count ? [1, 2, 3].map(n => <button key={n} type="button" aria-pressed={look.count === n} title={look.sign === "angle" ? `${n} 道弧` : `${n} 道短线`} onClick={() => setLook({ ...look, count: n })}>{n}</button>) : null}
-          {tool === "area" ? FILLS.filter(({ fill }) => fill !== "black" && fill !== "white").map(({ fill, name }) => <button key={fill} type="button" className="icon" aria-pressed={look.fill === fill} aria-label={name} title={name} onClick={() => setLook({ ...look, fill })}><FillSample fill={fill} /></button>) : null}
+          {tool === "sign" ? <b /> : null}
+          {tool === "area" ? <>{FILLS.map(({ fill, name }) => { const color = colorFor(fill, look.fill, look.fillColor); return <button key={fill} type="button" className="icon" aria-pressed={look.fill === fill} aria-label={name} title={name} onClick={() => setLook({ ...look, fill, fillColor: color })}><FillSample fill={fill} color={color} /></button>; })}<b /><FigureColor name="颜色" color={look.fillColor} onColor={fillColor => setLook({ ...look, fillColor })} /></>
+            : tool === "cut" ? null : <FigureColor name="颜色" color={look.color ?? BLACK} onColor={color => setLook({ ...look, color })} />}
         </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>和原图有 {found} 处不同，点标记就能改</span></div> : null}
         <div className="figure-editor-foot">
           {note ? <p role="alert">{note}{failed ? <button type="button" onClick={leave}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}

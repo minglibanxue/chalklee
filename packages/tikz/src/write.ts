@@ -47,7 +47,8 @@ export const isTransform = (option: string) => /^(?:[xy]?shift|[xy]?scale|[xy]sl
 export const isPaint = (option: string) => /^(?:draw|fill|pattern|shade|shading|(?:top|bottom|left|right|middle|inner|outer|ball) color|decorate|decoration|postaction|preaction|double|double distance)\s*(?:=|$)/.test(option);
 export const isFill = (option: string) => /^(?:fill|pattern|pattern color|shade|shading|(?:top|bottom|left|right|middle|inner|outer|ball) color)\s*(?:=|$)/.test(option);
 
-const color = (parts: readonly number[]) => parts.every(part => part === 0) ? "black" : `{rgb,255:red,${Math.round(parts[0] * 255)};green,${Math.round(parts[1] * 255)};blue,${Math.round(parts[2] * 255)}}`;
+/** A color as an option says it. */
+export const color = (parts: readonly number[]) => parts.every(part => part === 0) ? "black" : parts.every(part => part === 1) ? "white" : `{rgb,255:red,${Math.round(parts[0] * 255)};green,${Math.round(parts[1] * 255)};blue,${Math.round(parts[2] * 255)}}`;
 
 /** Options that make a line look like this one, whatever its statement says. */
 export function strokeOptions({ color: ink, width, opacity, dash, cap, join }: Stroke, lineScale: number, spacing: number): string[] {

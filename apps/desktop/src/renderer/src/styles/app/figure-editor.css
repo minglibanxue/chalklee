@@ -56,7 +56,7 @@
 .figure-editor-overlay { position: absolute; inset: 0; pointer-events: none; }
 .figure-editor-overlay > * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .figure-editor-overlay > .is-hovered { stroke: #0090ff; stroke-opacity: .3; stroke-width: 7px; }
-.figure-editor-overlay > .is-selected { stroke: #0090ff; stroke-opacity: .55; stroke-width: 4px; }
+.figure-editor-overlay > .is-selected { stroke: #0090ff; stroke-opacity: .24; stroke-width: 11px; }
 .figure-editor-overlay > .is-words { stroke-width: 1px; stroke-opacity: .7; }
 .figure-editor-overlay > .is-words.is-hovered { fill: rgb(0 144 255 / .08); stroke-opacity: .35; }
 .figure-editor-overlay > .is-words.is-selected { fill: rgb(0 144 255 / .14); }
@@ -94,23 +94,28 @@
   box-shadow: 0 6px 18px rgb(var(--cm-theme-shadow-rgb) / .12), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
 }
 .figure-editor-bar { z-index: 2; flex-wrap: wrap; width: max-content; max-width: calc(100% - 24px); height: auto; min-height: 34px; cursor: default; }
-/* Only its own buttons: the options of a menu lie inside the bar as well. */
-.figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button, .figure-editor-bar > .figure-editor-choice > .app-select-trigger {
+.figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button {
   display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: none; height: 26px; min-width: 26px; box-sizing: border-box; padding: 0 8px;
   color: inherit; background: transparent; border: 0; border-radius: 6px;
 }
 .figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button.icon { width: 26px; padding: 0; }
-.figure-editor-bar > .figure-editor-choice { width: auto; }
-.figure-editor-bar > .figure-editor-choice > .app-select-trigger { gap: 5px; }
-.figure-editor-fill { flex: none; border-radius: 3px; box-shadow: 0 0 0 0.5px #8b8d98; }
-button[aria-pressed=true] > .figure-editor-fill { box-shadow: 0 0 0 1.5px var(--cm-theme-accent); }
-.figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button[aria-pressed=true], .figure-editor-bar > .figure-editor-choice > .app-select-trigger[aria-expanded=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.figure-editor :is(.figure-editor-bar, .figure-editor-hint) > .figure-editor-color { gap: 5px; }
+.figure-editor-fill, .figure-editor-color > i { flex: none; width: 14px; height: 14px; border-radius: 3px; box-shadow: 0 0 0 0.5px #8b8d98; }
+.figure-editor-color > i[data-several] { background: conic-gradient(#e5484d, #ffc53d, #30a46c, #0090ff, #8e4ec6, #e5484d); }
+.figure-editor :is(.figure-editor-bar, .figure-editor-hint) > button:is([aria-pressed=true], [aria-expanded=true]) { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .figure-editor-hint { z-index: 1; top: 10px; left: 50%; padding-left: 12px; transform: translateX(-50%); }
 .figure-editor-hint > span { display: inline-flex; align-items: center; gap: 5px; margin-right: 8px; color: var(--cm-ui-muted); }
-.figure-editor-hint i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-style: normal; line-height: 1; }
+.figure-editor-hint > span > i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--cm-ui-fill); font-size: var(--cm-font-size-small); font-style: normal; line-height: 1; }
 .figure-editor-hint > span[data-now] { color: var(--cm-ui-text); }
 .figure-editor-hint > span[data-now] i { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent); }
 :is(.figure-editor-bar, .figure-editor-hint) > b { flex: none; width: 0.5px; height: 16px; margin: 0 4px; background: var(--cm-ui-border); }
+
+/* The ways to fill an area, over the colors of the toolbar. */
+.figure-editor-palette:has(> .figure-editor-fills) { width: 244px; box-sizing: border-box; color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); border: 0.5px solid var(--cm-ui-border); border-radius: 12px; box-shadow: 0 12px 32px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08); }
+.figure-editor-palette > .figure-editor-fills + .chalklee-toolbar-color-popover { width: auto; border: 0; box-shadow: none; background: transparent; }
+.figure-editor-fills { display: flex; justify-content: space-between; padding: 8px 8px 0; }
+.figure-editor-palette > .figure-editor-fills > button { justify-content: center; width: 26px; height: 26px; padding: 0; }
+.figure-editor-fills > button[aria-pressed=true] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 
 .figure-editor-words {
   position: absolute; z-index: 3; box-sizing: border-box; min-width: 64px; max-width: 320px; margin: 0; padding: 2px 8px; resize: none; field-sizing: content;

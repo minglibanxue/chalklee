@@ -5,6 +5,7 @@ import { curveAlong, curveThrough, spread } from "./curves";
 import { mended, pullCorner } from "./gestures";
 import { barPlace } from "./barPlace";
 import { headsOf } from "./FigureSelectionBar";
+import { colorFor } from "./tools";
 import { markAt } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { endMoved, holds, joined, looseEnds, pulled, smoothed, trimmed } from "./reshaping";
@@ -267,5 +268,14 @@ describe("the bar beside what is selected", () => {
     expect(barPlace(bar, { ...around, last: below })).toEqual(below);
     const cornered = barPlace(bar, { ...around, at: { x: 2000, y: -50 } });
     expect([cornered.x + bar.width <= 900, cornered.y >= 0]).toEqual([true, true]);
+  });
+
+  it("keeps the color of a fill from one pattern to the next, where it can be seen", () => {
+    expect(colorFor("dots", "solid", "#cccccc")).toBe("#000000");
+    expect(colorFor("solid", "dots", "#000000")).toBe("#cccccc");
+    expect(colorFor("dots", "north east lines", "#c00000")).toBe("#c00000");
+    expect(colorFor("dots", "solid", "#fce4d6")).toBe("#000000");
+    expect(colorFor("dots", "dots", "#fce4d6")).toBe("#fce4d6");
+    expect(colorFor("north east lines", "none", null)).toBe("#000000");
   });
 });
