@@ -262,8 +262,9 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
   text-indent: 0;
   border-bottom: 0.75pt solid currentColor;
 }
-/* Blank rows: the space under a question for working it out. On screen its edge shows around the caret; paper shows nothing. */
+/* Blank rows: the space under a question for working it out, not written in. On screen its edge shows around the caret on words kept there; paper shows nothing. */
 [data-chalklee-answer-lines][data-style="blank"] .chalklee-answer-line { border-bottom-color: transparent; }
+[data-chalklee-answer-lines][data-style="blank"] .chalklee-answer-line:has(> br.ProseMirror-trailingBreak:only-child) { cursor: default; }
 @media screen {
   .chalklee-editor-content.ProseMirror-focused [data-chalklee-answer-lines][data-style="blank"][data-caret] { outline: 0.5px dashed var(--cm-ui-border-strong); outline-offset: 0; }
 }

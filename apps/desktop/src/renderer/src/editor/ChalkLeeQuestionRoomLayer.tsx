@@ -5,10 +5,9 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_MAX_ANSWER_LINES } from "./answerLineKeys";
+import { chalkLeeCaretBesideRoom } from "./blankRoomCaret";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
-import { questionOutsideGapPosition, selectQuestionOutsideGap } from "./extensions/questionCommands";
 import { isFinger } from "./press";
-import { chalkLeeBlankPaperCaret } from "./questionSelection";
 import {
   CHALKLEE_ROW_SPACING, chalkLeeArrangedRoomsTransaction, chalkLeePreviousRoomPt, chalkLeeRoomAt, chalkLeeRoomDefaultTransaction, chalkLeeRoomFillTransaction, chalkLeeRoomOfHeight, chalkLeeRoomPreviewTransaction,
   chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomSpacingTransaction, chalkLeeRoomsTransaction, chalkLeeSameRooms,
@@ -230,8 +229,8 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     return room ? dispatch(chalkLeeArrangedRoomsTransaction(editor.state, room, make)) : false;
   };
 
-  /** A press that moved nothing places the caret, as anywhere else on the paper; twice, the room goes back to its own height. */
-  const press = (room: ChalkLeeRoom, x: number, y: number) => {
+  /** A press that moved nothing places the caret, on the line pressed or beside blank room; twice, the room goes back to its own height. */
+  const press = (room: ChalkLeeRoom, y: number) => {
     const now = performance.now(), again = clickRef.current.id === room.target.id && now - clickRef.current.at < 400;
     clickRef.current = again ? { at: 0, id: "" } : { at: now, id: room.target.id };
     if (again) { change(chalkLeeRoomDefaultTransaction); return; }
@@ -241,15 +240,13 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
       const rows = Array.from(lines.querySelectorAll(".chalklee-answer-line")), index = Math.max(0, rows.findIndex(row => row.getBoundingClientRect().bottom >= y));
       let at = room.rows.pos + 1;
       for (let row = 0; row < index; row++) at += room.rows.node.child(row).nodeSize;
-      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at + 1)));
-      view.focus();
-      return;
+      if (room.rows.ruled || room.rows.node.maybeChild(index)?.content.size) {
+        view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at + 1)));
+        view.focus();
+        return;
+      }
     }
-    const gap = room.question && questionOutsideGapPosition(editor, room.question.pos, room.question.node.nodeSize);
-    if (typeof gap === "number") { selectQuestionOutsideGap(editor, gap); return; }
-    const caret = chalkLeeBlankPaperCaret(editor, x, y);
-    if (caret) view.dispatch(state.tr.setSelection(caret));
-    view.focus();
+    chalkLeeCaretBesideRoom(editor, room);
   };
 
   const nameHeight = (room: ChalkLeeRoom, totalPt: number, foot: boolean, previous: boolean) => {
@@ -310,7 +307,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const up = (next: PointerEvent) => {
       if (drag.moved) { window.cancelAnimationFrame(drag.frame); drag.lastY = next.clientY; step(); }
       finish(true);
-      if (!drag.moved) press(room, next.clientX, next.clientY);
+      if (!drag.moved) press(room, next.clientY);
     };
     const cancel = () => finish(false);
     const key = (next: KeyboardEvent) => { if (next.key === "Escape") { next.preventDefault(); next.stopPropagation(); finish(false); } };
