@@ -29,8 +29,6 @@ export interface ChalkLeeTopLevelBlockPosition {
 
 export interface ChalkLeeQuestionRegionPosition extends ChalkLeeTopLevelBlockPosition {
   children: readonly ChalkLeeTopLevelBlockPosition[];
-  /** The schema group accepted by this nested container. Older callers default to questionBlock. */
-  contentGroup?: "questionBlock" | "cellBlock";
 }
 
 export type ChalkLeeBlockInsertionDestination =
@@ -42,10 +40,7 @@ export type ChalkLeeBlockInsertionDestination =
       childId: string | null;
       childType: string;
     }
-  | { scope: "top-level"; position: number }
-  | { scope: "unsupported"; reason: "table-inside-cell"; containerType: string };
-
-export type ChalkLeeResolvedBlockInsertionDestination = Exclude<ChalkLeeBlockInsertionDestination, { scope: "unsupported" }>;
+  | { scope: "top-level"; position: number };
 
 export type ChalkLeeBlockInsertionBookmark =
   | {
@@ -65,7 +60,7 @@ export type ChalkLeeBlockInsertionBookmark =
   | { kind: "top-level"; bookmark: ChalkLeeTopLevelInsertionBookmark };
 
 export type ChalkLeeBlockBookmarkResolution =
-  | { ok: true; destination: ChalkLeeResolvedBlockInsertionDestination }
+  | { ok: true; destination: ChalkLeeBlockInsertionDestination }
   | { ok: false; reason: "document-changed" | "target-missing" | "target-ambiguous" };
 
 export type ChalkLeeTopLevelInsertionBookmark =
@@ -350,17 +345,13 @@ export function resolveChalkLeeTopLevelInsertionBookmark(
 export function chalkLeeBlockInsertionDestination(
   blocks: readonly ChalkLeeTopLevelBlockPosition[],
   regions: readonly ChalkLeeQuestionRegionPosition[],
-  selectionEnd: number,
-  allowCellContainer = true
+  selectionEnd: number
 ): ChalkLeeBlockInsertionDestination {
   const region = regions
     .filter((candidate) => selectionEnd > candidate.from && selectionEnd < candidate.to)
     .sort((left, right) => (left.to - left.from) - (right.to - right.from))[0];
   const child = region?.children.find((candidate) => selectionEnd > candidate.from && selectionEnd <= candidate.to);
   if (region && child) {
-    if (!allowCellContainer && region.contentGroup === "cellBlock") {
-      return { scope: "unsupported", reason: "table-inside-cell", containerType: region.type };
-    }
     return {
       scope: "question-region",
       position: child.to,
@@ -382,11 +373,6 @@ export function captureChalkLeeBlockInsertionBookmark(
   revision: number
 ): ChalkLeeBlockInsertionBookmark {
   const destination = chalkLeeBlockInsertionDestination(blocks, regions, selectionEnd);
-  // Media bookmarks always allow every supported nested container, so this is
-  // only a defensive fallback for malformed position inventories.
-  if (destination.scope === "unsupported") {
-    return { kind: "top-level", bookmark: captureChalkLeeTopLevelInsertionBookmark(blocks, selectionEnd, revision) };
-  }
   if (destination.scope === "top-level") {
     return { kind: "top-level", bookmark: captureChalkLeeTopLevelInsertionBookmark(blocks, selectionEnd, revision) };
   }

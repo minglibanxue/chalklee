@@ -576,7 +576,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     const open = (event: MouseEvent) => {
       // On a cell's border the click lands on the handle for dragging the line; the menu is for the cell beneath.
       const cell = (event.target as Element | null)?.closest?.("td") ?? chalkLeeTableCellElementAt(editor, event.clientX, event.clientY);
-      if (!cell || !grid.contains(cell) || !editor.isEditable) return;
+      if (!cell || cell.closest(".chalklee-table-grid") !== grid || !editor.isEditable) return;
       event.preventDefault();
       // Right-clicking outside the selected cells first puts the caret where the click was, as Word does.
       if (!cell.classList.contains("selectedCell") && !cell.hasAttribute("data-chalklee-active-cell")) {
@@ -615,7 +615,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   return (
     <NodeViewWrapper as="figure" className={`chalklee-table-node${selected ? " selected" : ""}${deletePreview ? " is-delete-preview" : ""}`} data-node-id={node.attrs.id}>
       <div ref={tableToolsAnchorRef} className="chalklee-table-tools-anchor" contentEditable={false} data-chalklee-table-controls="" style={toolsOffsetPx ? { top: toolsOffsetPx } : undefined}>
-        <div ref={tableToolsRef} className="chalklee-table-tools" role="toolbar" aria-label="表格操作" contentEditable={false}>
+        <div ref={tableToolsRef} className="chalklee-table-tools" data-active={toolsShown || undefined} role="toolbar" aria-label="表格操作" contentEditable={false}>
         <span className="chalklee-table-tools-status" role="status" aria-live="polite">{selectionStatus}</span>
         <div className="chalklee-table-tool-group row-menu">
           <button

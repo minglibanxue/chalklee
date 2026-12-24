@@ -10,7 +10,7 @@ import { tableLogicalColumnCount, tableColumnPercentages, parseTableColumnWidths
 
 export const ChalkLeeTableNode = Node.create({
   name: "table",
-  group: "block questionBlock",
+  group: "block questionBlock cellBlock",
   content: "tableRow+",
   isolating: true,
   extendNodeSchema: (extension) => extension.name === "table" ? { tableRole: "table" } : {},

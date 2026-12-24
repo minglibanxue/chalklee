@@ -9,8 +9,7 @@ export interface CaretInsertion { inserted: boolean; notice: string | null }
 
 /** A table after the caret's block, or on the empty line given, with the caret in its first cell. */
 export function insertTableAtCaret(editor: Editor, rows: number, columns: number, lineTarget?: ChalkLeeLineInsertTarget): CaretInsertion {
-  const destination = editorBlockInsertionDestination(editor, false);
-  if (destination.scope === "unsupported") return { inserted: false, notice: "表格不能嵌套在单元格内；请将光标移到题干、选项、答案或解析的普通内容块后再试" };
+  const destination = editorBlockInsertionDestination(editor);
   const table = createTableTemplate(rows, columns);
   if (!insertContentsAt(editor, lineTarget?.paragraphFrom ?? destination.position, [table], 0, "node", lineTarget?.paragraphTo)) return { inserted: false, notice: null };
   let tablePosition: number | null = null;

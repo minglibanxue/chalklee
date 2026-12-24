@@ -32,8 +32,13 @@ export const CHALKLEE_QUESTION_NUMBER_START = "question-number-start";
 /** A reader must apply the text of each placement instead of showing the SVG's original labels. */
 export const CHALKLEE_IMAGE_TEXT = "image-text";
 
+/** A cell can contain a grid of its own, including merged cells. */
+export const CHALKLEE_NESTED_TABLES = "nested-tables";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
-const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT]);
+const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([
+  CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES
+]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
 export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string[] {
@@ -59,6 +64,7 @@ function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, 
     if (!Array.isArray(node?.content)) return;
     const parts = node.content as Part[];
     if (node.type === "question" && parts.some(part => part?.type === "answerLines")) used.add(CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS);
+    if (node.type === "tableCell" && parts.some(part => part?.type === "table")) used.add(CHALKLEE_NESTED_TABLES);
     for (const child of parts) visit(child);
   };
   visit(document.content);

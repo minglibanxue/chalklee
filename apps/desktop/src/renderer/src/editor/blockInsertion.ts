@@ -82,12 +82,11 @@ export function topLevelInsertPosition(editor: Editor) {
   return $to.depth >= 1 ? $to.after(1) : editor.state.selection.to;
 }
 
-export function editorBlockInsertionDestination(editor: Editor, allowCellContainer = true) {
+export function editorBlockInsertionDestination(editor: Editor) {
   return chalkLeeBlockInsertionDestination(
     chalkLeeTopLevelBlockPositions(editor),
     chalkLeeQuestionRegionPositions(editor),
-    editor.state.selection.to,
-    allowCellContainer
+    editor.state.selection.to
   );
 }
 
@@ -123,11 +122,10 @@ function chalkLeeTopLevelBlockPositions(editor: Editor): ChalkLeeTopLevelBlockPo
 }
 
 function chalkLeeQuestionRegionPositions(editor: Editor): ChalkLeeQuestionRegionPosition[] {
-  const questionBlockContainers = new Set(["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis", "option"]);
-  const cellBlockContainers = new Set(["tableCell", "tableHeader"]);
+  const containers = new Set(["questionStem", "questionMaterial", "questionAnswer", "questionAnalysis", "option", "tableCell", "tableHeader"]);
   const regions: ChalkLeeQuestionRegionPosition[] = [];
   editor.state.doc.descendants((node, position) => {
-    if (!questionBlockContainers.has(node.type.name) && !cellBlockContainers.has(node.type.name)) return;
+    if (!containers.has(node.type.name)) return;
     const children: ChalkLeeTopLevelBlockPosition[] = [];
     node.forEach((child, offset) => {
       const from = position + 1 + offset;
@@ -143,7 +141,6 @@ function chalkLeeQuestionRegionPositions(editor: Editor): ChalkLeeQuestionRegion
       type: node.type.name,
       from: position,
       to: position + node.nodeSize,
-      contentGroup: cellBlockContainers.has(node.type.name) ? "cellBlock" : "questionBlock",
       children
     });
   });
@@ -152,7 +149,6 @@ function chalkLeeQuestionRegionPositions(editor: Editor): ChalkLeeQuestionRegion
 
 /** Where an insertion landed, as the teacher sees it on the paper. */
 export function blockInsertionLocationLabel(destination: ChalkLeeBlockInsertionDestination) {
-  if (destination.scope === "unsupported") return "不支持的位置";
   if (destination.scope === "top-level") return "光标处";
   if (destination.regionType === "questionStem") return "题干中";
   if (destination.regionType === "questionMaterial") return "题组材料中";

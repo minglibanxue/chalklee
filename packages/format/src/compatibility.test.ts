@@ -52,6 +52,23 @@ describe("the format's own vocabulary", () => {
   });
 });
 
+it("requires nested tables only when a cell holds a grid and keeps both grids on reopening", async () => {
+  const table = (id: string, ...content: unknown[]) => ({
+    type: "table", attrs: { id }, content: [{ type: "tableRow", attrs: { id: id + "-row" },
+      content: [{ type: "tableCell", attrs: { id: id + "-cell" }, content }] }]
+  });
+  const inner = table("inner", paragraph("value"));
+  const outer = table("outer", paragraph("before"), inner, paragraph("after"));
+  const doc = paper([outer]);
+  const bytes = await createChalkLeeArchive(doc);
+  const { manifest, document } = await readChalkLeeArchive(bytes);
+  expect(manifest.requires).toEqual(["nested-tables"]);
+  expect(document.content.content).toMatchObject([outer]);
+  expect(validateChalkLeeSemantics(document, manifest)).toEqual([]);
+  const own = await readChalkLeeArchive(await createChalkLeeArchive(paper([inner])));
+  expect(own.manifest.requires).toBeUndefined();
+});
+
 describe("image text in archived papers", () => {
   const svg = '<svg viewBox="0 0 20 10"><text>甲</text><text>乙</text></svg>';
   const asset = { id: "a", data: new TextEncoder().encode(svg), path: "assets/a.svg", mediaType: "image/svg+xml" };

@@ -17,6 +17,26 @@ import { chalkLeeSelectsLettersOnly, setTextAlignment, setTextFontFamily, setTex
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlockMathNode, ChalkLeeInlineMathNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode, ...chalkLeeStructuralExtensions]);
 
 describe("table cells", () => {
+  it("edits and extends an inner grid without changing its containing row", () => {
+    const inner = schema.nodeFromJSON(createTableTemplate(1, 2));
+    const { table, tableRow, tableCell, paragraph, doc } = schema.nodes;
+    const before = paragraph.create(null, schema.text("表前")), after = paragraph.create(null, schema.text("表后"));
+    const outer = table.create(null, tableRow.create(null, tableCell.create(null, [before, inner, after])));
+    const paper = doc.create(null, outer);
+    paper.check();
+    let at = 0;
+    paper.descendants((node, pos) => { if (node === inner) at = pos; });
+    let state = EditorState.create({ doc: paper, selection: TextSelection.create(paper, at + 4), plugins: [tableEditing()] });
+    state = state.apply(state.tr.insertText("甲"));
+    expect(addRowAfter(state, tr => { state = state.apply(tr); })).toBe(true);
+    const reopened = schema.nodeFromJSON(state.doc.toJSON());
+    reopened.check();
+    const first = reopened.firstChild!, cell = first.firstChild!.firstChild!;
+    expect(TableMap.get(first)).toMatchObject({ height: 1, width: 1 });
+    expect(TableMap.get(cell.child(1))).toMatchObject({ height: 2, width: 2 });
+    expect(cell.textContent).toBe("表前甲表后");
+  });
+
   it("new rows and columns get empty paragraphs to type into, not empty formulas", () => {
     const doc = schema.nodeFromJSON({ type: "doc", content: [createTableTemplate(1, 1)] });
     let state = EditorState.create({ schema, doc, selection: TextSelection.create(doc, 4) });

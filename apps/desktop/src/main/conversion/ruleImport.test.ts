@@ -73,6 +73,27 @@ describe("EE native paragraph roles", () => {
     ...paragraph(text), styleId, marker, inlines: [{ kind: "text", text, style: {} }]
   });
 
+  it("preserves a grid between two paragraphs of a cell, including its spans and column proportions", async () => {
+    const inner: WordBlock = { kind: "table", id: "details", width: 400, widths: [100, 300], headerRows: 0, rows: [
+      [{ span: 1, merge: "start", blocks: [row("合并")] }, { span: 1, blocks: [row("上")] }],
+      [{ span: 1, merge: "continue", blocks: [] }, { span: 1, blocks: [row("下")] }],
+      [{ span: 2, blocks: [row("合计")] }]
+    ] };
+    const [table] = await readEe([{ kind: "table", id: "outer", width: 360, widths: [200, 160], headerRows: 0,
+      rows: [[{ span: 1, blocks: [row("表前"), inner, row("表后")] }, { span: 1, blocks: [row("说明")] }]] }]);
+    if (table?.type !== "table") throw new Error("Expected a table");
+    const cell = (text: string) => ({ content: [{ type: "paragraph", content: [{ text }] }] });
+    expect(table.content[0].content[0].content).toMatchObject([
+      { type: "paragraph", content: [{ text: "表前" }] },
+      { type: "table", attrs: { widthPt: 150, columnWidthsPt: [37.5, 112.5] }, content: [
+        { content: [{ ...cell("合并"), attrs: { rowspan: 2 } }, cell("上")] },
+        { content: [cell("下")] },
+        { content: [{ ...cell("合计"), attrs: { colspan: 2 } }] }
+      ] },
+      { type: "paragraph", content: [{ text: "表后" }] }
+    ]);
+  });
+
   it.each([
     ["练习", "1", "2", "B", 2], ["另一套练习", "1", "2", "B", 3], ["练习", "3", "4", "B", 3],
     ["练习", "1", "2", "统计", 3]

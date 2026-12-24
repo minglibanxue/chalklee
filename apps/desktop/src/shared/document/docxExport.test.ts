@@ -28,6 +28,24 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("keeps an editable table at the end of a cell", async () => {
+    const document = createEmptyChalkLeeDocument("数据");
+    document.content.content.push({ type: "table", attrs: { id: "outer" }, content: [
+      { type: "tableRow", attrs: { id: "r" }, content: [
+        { type: "tableCell", attrs: { id: "c" }, content: [paragraph("intro", "说明"),
+          { type: "table", attrs: { id: "inner" }, content: [
+            { type: "tableRow", attrs: { id: "r1" }, content: ["甲", "乙"].map(value => ({
+              type: "tableCell", attrs: { id: "c" + value }, content: [paragraph("p" + value, value)]
+            })) }
+          ] }
+        ] }
+      ] }
+    ] });
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toMatch(/<w:tbl>.*说明.*<w:tbl>.*甲.*乙.*<\/w:tbl><w:p\/><\/w:tc>.*<\/w:tbl>/s);
+  });
+
   it("draws each placement with its own labels and leaves the original vector picture unchanged", async () => {
     const document = createEmptyChalkLeeDocument("表单");
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><path d="M1 1L2 2"/><text>甲</text></svg>';

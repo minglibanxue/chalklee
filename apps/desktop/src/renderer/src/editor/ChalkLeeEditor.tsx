@@ -195,7 +195,7 @@ import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPape
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
 import { chalkLeeExistingPictureEdit } from "./paragraphEdits";
 import { nextQuestionAmong, sameQuestionStats, type ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
-import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition, editorBlockInsertionDestination } from "./blockInsertion";
+import { questionTemplateLabel, insertTopLevelContent, insertQuestionContent, chalkLeeBoxQuestionRange, insertContentsAt, topLevelInsertPosition } from "./blockInsertion";
 import { isTextAligned, activeTextAlignment, alignmentLabel, alignmentIcon, normalizeToolbarColor, setTextAlignment, currentTextBlock, chalkLeeEmphasisActive, chalkLeeUnderlineActive, toggleChalkLeeEmphasis, toggleChalkLeeWavyUnderline, setTextFontFamily, chalkLeeSelectsLettersOnly, setTextStyleAttribute, activeListType, toggleSelectedListType, adjustSelectedBlockIndent } from "./textFormatting";
 import { type ChalkLeeImageData, chalkLeeImageFiles } from "./imageFiles";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
@@ -4107,7 +4107,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return selection.node.attrs.id === lastCaptureRef.current ? { mode: "insert", label: "插入到上一张后面" } : { mode: "replace", label: "替换所选图片" };
     }
     if (!editorFocusedRef.current && editor.isEditable) return { mode: "insert", label: "插入到文档末尾", atEnd: true };
-    if (editorFocusedRef.current && !(selection instanceof NodeSelection) && editorBlockInsertionDestination(editor).scope !== "unsupported") {
+    if (editorFocusedRef.current && !(selection instanceof NodeSelection)) {
       return { mode: "insert", label: "插入到光标处" };
     }
     return { mode: "copy", label: "复制" };

@@ -81,12 +81,13 @@ it("applies the document's node restrictions at every depth in a table", () => {
   const malformed = [null, false, [], {}, { type: 4 }, { type: "unknown" }, { type: "text", text: 2 }];
   const valid = paper(cell(paragraph(text)));
   const invalid = [
-    paper(cell(cell(paragraph(text)))), paper(cell(text)), paper(text), paper(paragraph(paragraph(text))),
+    paper(cell(cell(text))), paper(cell(text)), paper(text), paper(paragraph(paragraph(text))),
     ...malformed.flatMap(value => [paper(value), paper(cell(value)), paper(cell(paragraph(value)))])
   ];
   for (const fragment of [false, true]) {
     const check = (value: unknown) => chalkLeeSchemaErrors(value, { fragment });
     expect(check(valid)).toEqual([]);
+    expect(check(paper(cell(cell(paragraph(text)))))).toEqual([]);
     for (const value of invalid) expect(check(value).length).toBeGreaterThan(0);
     expect(check(paper(cell(paragraph({ type: "text", text: 2 })))).join()).toContain(
       "/content/content/0/content/0/content/0/content/0/content/0/text");

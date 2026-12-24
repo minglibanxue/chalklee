@@ -8,12 +8,19 @@
 }
 
 /* Borderless layout grids keep a faint guide while editing and print with no lines. */
-[data-chalklee-table][data-borderless="true"] td {
+[data-chalklee-table][data-borderless="true"] > tbody > tr > td {
   border: 1px dashed var(--cm-theme-border-subtle, rgb(0 0 0 / .14));
 }
 
-:is(#chalklee-print-root, #chalklee-paginated-print-root) [data-chalklee-table][data-borderless="true"] td {
+:is(#chalklee-print-root, #chalklee-paginated-print-root) [data-chalklee-table][data-borderless="true"] > tbody > tr > td {
   border: 0;
+}
+
+/* Each table starts from the paper's defaults, including tables inside a styled cell. */
+.chalklee-paper { --chalklee-paper-table-color: var(--chalklee-table-color); }
+:where(.chalklee-paper [data-chalklee-table] [data-chalklee-table]) {
+  --chalklee-table-color: var(--chalklee-paper-table-color);
+  --chalklee-table-line: initial;
 }
 
 /* 表格的样子：单独设过的表格看它自己的 data-table-look、data-table-header 和 --chalklee-table-color，其余看卷面上全文的（卷面上
@@ -33,21 +40,21 @@
   --chalklee-table-band: color-mix(in srgb, var(--chalklee-table-accent) 7%, #fff);
 }
 /* 三线：上下两条粗线，表头下（或首列右）一条细线，没有竖线。 */
-:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) td { border: 0; }
-:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top: 1.5px solid var(--chalklee-table-ink); }
-:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) tr:last-child > td { border-bottom: 1.5px solid var(--chalklee-table-ink); }
-:is(.chalklee-paper[data-table-look="threeLine"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) tr:is(:first-child, .chalklee-page-repeat-header) > td { border-bottom: 0.75px solid var(--chalklee-table-ink); }
-:is(.chalklee-paper[data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) td:first-child { border-right: 0.75px solid var(--chalklee-table-ink); }
+:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) > tbody > tr > td { border: 0; }
+:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top: 1.5px solid var(--chalklee-table-ink); }
+:is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) > tbody > tr:last-child > td { border-bottom: 1.5px solid var(--chalklee-table-ink); }
+:is(.chalklee-paper[data-table-look="threeLine"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-bottom: 0.75px solid var(--chalklee-table-ink); }
+:is(.chalklee-paper[data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]:is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr > td:first-child { border-right: 0.75px solid var(--chalklee-table-ink); }
 /* 横线：三线的各行之间再加细线。表头下的线更重，写在前一行上，不会被它盖住。 */
-:is(.chalklee-paper[data-table-look="threeLine"][data-table-extra="ruled"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"][data-table-extra="ruled"]):not([data-borderless="true"]) tr:not(:first-child, :nth-child(2), .chalklee-page-repeat-header, .chalklee-page-repeat-header + tr) > td { border-top: 0.75px solid color-mix(in srgb, var(--chalklee-table-ink) 35%, #fff); }
+:is(.chalklee-paper[data-table-look="threeLine"][data-table-extra="ruled"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"][data-table-extra="ruled"]):not([data-borderless="true"]) > tbody > tr:not(:first-child, :nth-child(2), .chalklee-page-repeat-header, .chalklee-page-repeat-header + tr) > td { border-top: 0.75px solid color-mix(in srgb, var(--chalklee-table-ink) 35%, #fff); }
 /* 斑马：只有横线。 */
-:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) td { border-width: 0 0 1px; }
-:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top-width: 1px; }
+:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr > td { border-width: 0 0 1px; }
+:is(.chalklee-paper[data-table-look="stripes"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"]):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top-width: 1px; }
 /* 外框：粗外框，细内线。 */
 :is(.chalklee-paper[data-table-look="frame"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="frame"]):not([data-borderless="true"]) { border: 2px solid var(--chalklee-table-ink); }
 /* 表头和斑马的表头浅底、粗字。 */
-:where(:is(.chalklee-paper:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table]:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) tr:is(:first-child, .chalklee-page-repeat-header) > td),
-:where(:is(.chalklee-paper:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table]:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) td:first-child) {
+:where(:is(.chalklee-paper:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table]:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td),
+:where(:is(.chalklee-paper:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table]:is([data-table-look="header"], [data-table-look="stripes"]):is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr > td:first-child) {
   background: var(--chalklee-table-head);
   font-weight: bold;
   -webkit-print-color-adjust: exact;
@@ -55,19 +62,19 @@
 }
 /* 色块表头：颜色本身作底，白字。 */
 :is(.chalklee-paper[data-table-extra="filled"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-extra="filled"]):not([data-borderless="true"]) { --chalklee-table-head: var(--chalklee-table-accent); }
-:where(:is(.chalklee-paper[data-table-extra="filled"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-extra="filled"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) tr:is(:first-child, .chalklee-page-repeat-header) > td),
-:where(:is(.chalklee-paper[data-table-extra="filled"]:is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-extra="filled"]:is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) td:first-child) { color: #fff; }
+:where(:is(.chalklee-paper[data-table-extra="filled"]:is([data-table-header="row"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-extra="filled"]:is([data-table-header="row"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td),
+:where(:is(.chalklee-paper[data-table-extra="filled"]:is([data-table-header="column"], [data-table-header="both"]) [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-extra="filled"]:is([data-table-header="column"], [data-table-header="both"])):not([data-borderless="true"]) > tbody > tr > td:first-child) { color: #fff; }
 /* 斑马隔行浅底：有表头行时从表头后的第二行起，首列是表头时首列不算。 */
-:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="row"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="row"]):not([data-borderless="true"]) tr:nth-child(2n+3 of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td),
-:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="both"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="both"]):not([data-borderless="true"]) tr:nth-child(2n+3 of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td:not(:first-child)),
-:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="column"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="column"]):not([data-borderless="true"]) tr:nth-child(even of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td:not(:first-child)),
-:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="none"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="none"]):not([data-borderless="true"]) tr:nth-child(even of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td) {
+:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="row"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="row"]):not([data-borderless="true"]) > tbody > tr:nth-child(2n+3 of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td),
+:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="both"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="both"]):not([data-borderless="true"]) > tbody > tr:nth-child(2n+3 of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td:not(:first-child)),
+:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="column"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="column"]):not([data-borderless="true"]) > tbody > tr:nth-child(even of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td:not(:first-child)),
+:where(:is(.chalklee-paper[data-table-look="stripes"][data-table-header="none"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="stripes"][data-table-header="none"]):not([data-borderless="true"]) > tbody > tr:nth-child(even of :not(.chalklee-page-gap-table, .chalklee-page-repeat-header)) > td) {
   background: var(--chalklee-table-band);
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
 
-[data-chalklee-table] td:hover {
+[data-chalklee-table] td:where(:hover:not(:has(td:hover))) {
   background: var(--cm-theme-hover-bg);
 }
 
@@ -168,8 +175,8 @@
   transition: opacity 100ms ease, color 100ms ease, background-color 100ms ease;
 }
 
-.chalklee-table-node:hover .chalklee-table-select-all,
-.chalklee-table-node:focus-within .chalklee-table-select-all,
+:where(.chalklee-table-node:hover:not(:has(.chalklee-table-node:hover)) > .chalklee-table-grid) > .chalklee-table-select-all,
+.chalklee-table-select-all:focus-visible,
 .chalklee-table-select-all.active {
   opacity: 1;
 }
@@ -250,8 +257,8 @@
   transition: opacity 100ms ease, background-color 100ms ease;
 }
 
-.chalklee-table-node:hover .chalklee-table-column-selector::before,
-.chalklee-table-node:hover .chalklee-table-row-selector::before,
+:where(.chalklee-table-node:hover:not(:has(.chalklee-table-node:hover)) > .chalklee-table-grid > .chalklee-table-column-selector-layer) > .chalklee-table-column-selector::before,
+:where(.chalklee-table-node:hover:not(:has(.chalklee-table-node:hover)) > .chalklee-table-grid > .chalklee-table-row-selector-layer) > .chalklee-table-row-selector::before,
 .chalklee-table-column-selector:focus-visible::before,
 .chalklee-table-row-selector:focus-visible::before { opacity: .48; }
 
@@ -374,11 +381,11 @@
   transition: opacity 100ms ease;
 }
 
-.chalklee-table-node:hover .chalklee-table-corner-resize-handle::before,
-.chalklee-table-grid.resizing-corner .chalklee-table-corner-resize-handle::before { opacity: 1; }
+:where(.chalklee-table-node:hover:not(:has(.chalklee-table-node:hover)) > .chalklee-table-grid) > .chalklee-table-corner-resize-handle::before,
+.chalklee-table-grid.resizing-corner > .chalklee-table-corner-resize-handle::before { opacity: 1; }
 
 .chalklee-table-corner-resize-handle:hover::before,
-.chalklee-table-grid.resizing-corner .chalklee-table-corner-resize-handle::before { background: var(--cm-theme-accent); }
+.chalklee-table-grid.resizing-corner > .chalklee-table-corner-resize-handle::before { background: var(--cm-theme-accent); }
 
 .chalklee-table-grid.resizing-corner,
 .chalklee-table-grid.resizing-corner * {
@@ -425,10 +432,8 @@
 }
 
 /* Only while working in the table (caret or selected cells), so passing the mouse over it never covers the line above. */
-.chalklee-table-node:has(td[data-chalklee-active-cell]) .chalklee-table-tools,
-.chalklee-table-node:has(td.selectedCell) .chalklee-table-tools,
-.chalklee-table-node.selected .chalklee-table-tools,
-.chalklee-table-node:focus-within .chalklee-table-tools {
+.chalklee-table-tools[data-active],
+.chalklee-table-tools:focus-within {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(calc(1 / var(--chalklee-paper-zoom, 1)));

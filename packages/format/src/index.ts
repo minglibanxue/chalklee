@@ -1,4 +1,4 @@
-export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, setChalkLeeDocumentUpgrade, chalkLeeRequiredCapabilities, CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, type ChalkLeeArchiveReader, type EditableChalkLeeArchive } from "./archive";
+export { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveMetadata, setChalkLeeDocumentUpgrade, chalkLeeRequiredCapabilities, CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES, type ChalkLeeArchiveReader, type EditableChalkLeeArchive } from "./archive";
 export { validateChalkLeeSemantics, type ChalkLeeValidationIssue } from "./validate";
 export { pruneChalkLeeProvenance } from "./provenance";
 export { mergeChalkLeeTextRuns, normalizeChalkLeeDocument } from "./normalize";

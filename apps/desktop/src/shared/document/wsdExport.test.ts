@@ -33,6 +33,28 @@ function text(blocks: WordBlock[]): string {
 }
 
 describe("EE export", () => {
+  it("reads back a table and the text on both sides of it inside the same cell", async () => {
+    const doc = createEmptyChalkLeeDocument("数据");
+    doc.content.content.push({ type: "table", attrs: { id: "outer" }, content: [
+      { type: "tableRow", attrs: { id: "row" }, content: [
+        { type: "tableCell", attrs: { id: "holder" }, content: [
+          paragraph("before", "表前"),
+          { type: "table", attrs: { id: "inner" }, content: [
+            { type: "tableRow", attrs: { id: "details" }, content: ["甲", "乙"].map(value => ({
+              type: "tableCell", attrs: { id: "cell" + value }, content: [paragraph("p" + value, value)]
+            })) }
+          ] },
+          paragraph("after", "表后")
+        ] }
+      ] }
+    ] });
+    const { blocks } = read(await createChalkLeeWsd(await archive(doc), {}, readImage));
+    const outer = blocks.find(block => block.kind === "table")!;
+    const cell = outer.rows[0][0].blocks;
+    expect(cell.map(block => block.kind)).toEqual(["paragraph", "table", "paragraph"]);
+    expect(text(cell)).toBe("表前\n甲|乙\n表后");
+  });
+
   it("reads back editable questions, choices, nested equations and teacher-only images", async () => {
     const doc = createEmptyChalkLeeDocument("代数");
     doc.content.content.push(question(), paragraph("tail", "结束"));

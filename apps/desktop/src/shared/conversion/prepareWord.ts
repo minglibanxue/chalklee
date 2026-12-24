@@ -196,7 +196,10 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     let start = 0;
     for (const cell of row) { if (start === column) return cell; start += cell.span; }
   };
-  async function table(model: WordTable): Promise<ChalkLeeTableNode> {
+  async function table(model: WordTable, availableWidthPt: number): Promise<ChalkLeeTableNode> {
+    const width = document.format === "wsd" && model.widths.length ? model.width : undefined;
+    const widthPt = width ? Math.min(availableWidthPt, width * .75) : undefined;
+    const columnWidthsPt = widthPt && width ? model.widths.map(value => value * widthPt / width) : undefined;
     const rows: ChalkLeeTableNode["content"] = [];
     for (const [rowIndex, row] of model.rows.entries()) {
       const cells: ChalkLeeTableNode["content"][number]["content"] = [];
@@ -212,16 +215,15 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
             rowspan++;
           }
         }
-        const content = (await blocks(cell.blocks)).flatMap(cellContent);
+        const cellWidthPt = columnWidthsPt?.slice(start, column).reduce((sum, value) => sum + value, 0);
+        const content = (await blocks(cell.blocks, cellWidthPt || availableWidthPt)).flatMap(cellContent);
         cells.push({ type: "tableCell", attrs: { id: id(), ...(cell.span > 1 ? { colspan: cell.span } : {}), ...(rowspan > 1 ? { rowspan } : {}) },
           content: content.length ? content : [{ type: "paragraph", attrs: { id: id() }, content: [] }] });
       }
       const height = document.format === "wsd" && model.rowProperties?.[rowIndex]?.height;
       rows.push({ type: "tableRow", attrs: { id: id(), ...(height ? { heightPt: height * .75 } : {}) }, content: cells });
     }
-    if (document.format === "wsd" && model.width && model.widths.length) {
-      const widthPt = Math.min(contentWidthPt, model.width * .75);
-      const columnWidthsPt = model.widths.map(width => width * widthPt / model.width!);
+    if (widthPt && columnWidthsPt) {
       return { type: "table", attrs: { id: id(), widthPt, columnWidthsPt }, content: rows };
     }
     return { type: "table", attrs: { id: id() }, content: rows };
@@ -233,6 +235,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       return [{ type: "paragraph", attrs, content: block.content }];
     }
     if (block.type === "table") {
+      if (document.format === "wsd") return [block];
       warnings.add("表格内的嵌套表格已按单元格顺序保留内容，请对照原稿检查。");
       return block.content.flatMap(row => row.content.flatMap(cell => cell.content));
     }
@@ -242,7 +245,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     throw new Error("表格中有无法转换的内容，请对照原稿检查。");
   }
   const emptyCell = (cell: WordCell): boolean => cell.blocks.every(b => b.kind === "paragraph" && !b.drawings?.length && !b.marker && b.inlines.every(i => i.kind === "text" && !i.text.trim()));
-  async function blocks(input: WordBlock[]): Promise<ChalkLeeBlockNode[]> {
+  async function blocks(input: WordBlock[], availableWidthPt = contentWidthPt): Promise<ChalkLeeBlockNode[]> {
     const output: ChalkLeeBlockNode[] = [];
     for (const block of input) {
       signal.throwIfAborted();
@@ -251,7 +254,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         if (!textSource && !preserve && block.rows.length && block.rows.length <= 40 && block.rows.every(row => row.every(emptyCell)))
           output.push({ type: "answerLines", attrs: { id: id() }, content: block.rows.map(() => ({ type: "answerLine", attrs: { id: id() } })) });
         else {
-          const result = await table(block);
+          const result = await table(block, availableWidthPt);
           if (preserve) prose.add(result.attrs.id);
           else if (document.format === "wsd" && block.exerciseRole) eeStyles.set(result.attrs.id, block.exerciseRole);
           output.push(result);
@@ -323,7 +326,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         output.push(block.heading && !answerLabelLine(content) ? { type: "heading", attrs: { ...attrs, level: Math.min(6, block.heading) as 1 | 2 | 3 | 4 | 5 | 6 }, content }
           : { type: "paragraph", attrs, content });
       for (const drawing of block.drawings ?? []) {
-        if (drawing.content.kind === "textbox") output.push(...await blocks(drawing.content.blocks));
+        if (drawing.content.kind === "textbox") output.push(...await blocks(drawing.content.blocks, availableWidthPt));
         else {
           const content = await inlines([{ ...drawing.content, width: drawing.width, height: drawing.height }]);
           if (content.length) output.push({ type: "paragraph", attrs: { id: id() }, content });

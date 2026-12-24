@@ -47,7 +47,6 @@ const nestedQuestionContainers: ChalkLeeQuestionRegionPosition[] = [
     type: "option",
     from: 61,
     to: 78,
-    contentGroup: "questionBlock",
     children: [{ id: "option-a-p1", type: "paragraph", from: 62, to: 77 }]
   },
   {
@@ -55,7 +54,6 @@ const nestedQuestionContainers: ChalkLeeQuestionRegionPosition[] = [
     type: "tableCell",
     from: 10,
     to: 30,
-    contentGroup: "cellBlock",
     children: [{ id: "cell-a1-p1", type: "paragraph", from: 11, to: 29 }]
   }
 ];
@@ -111,7 +109,7 @@ describe("ChalkLee editor workflow", () => {
     });
   });
 
-  it("keeps media inside options and table cells, but rejects nested tables in cells", () => {
+  it("inserts blocks inside the innermost option or table cell", () => {
     expect(chalkLeeBlockInsertionDestination(questionBlocks, nestedQuestionContainers, 70)).toMatchObject({
       scope: "question-region",
       position: 77,
@@ -122,10 +120,12 @@ describe("ChalkLee editor workflow", () => {
       position: 29,
       regionId: "cell-a1"
     });
-    expect(chalkLeeBlockInsertionDestination(questionBlocks, nestedQuestionContainers, 20, false)).toEqual({
-      scope: "unsupported",
-      reason: "table-inside-cell",
-      containerType: "tableCell"
+    const inner = { id: "inner", type: "tableCell", from: 13, to: 26,
+      children: [{ id: "inside", type: "paragraph", from: 14, to: 25 }] };
+    expect(chalkLeeBlockInsertionDestination(questionBlocks, [...nestedQuestionContainers, inner], 20)).toMatchObject({
+      scope: "question-region",
+      position: 25,
+      regionId: "inner"
     });
   });
 

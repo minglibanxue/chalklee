@@ -140,7 +140,7 @@ export type ChalkLeeQuestionContentBlock =
   | ChalkLeeTableNode
   | ChalkLeeAnswerLinesNode;
 
-export type ChalkLeeCellContentBlock = ChalkLeeParagraphNode | ChalkLeeImageNode | ChalkLeeBlockMathNode;
+export type ChalkLeeCellContentBlock = ChalkLeeParagraphNode | ChalkLeeImageNode | ChalkLeeBlockMathNode | ChalkLeeTableNode;
 
 export type ChalkLeeParagraphNode = {
   type: "paragraph";
