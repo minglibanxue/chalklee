@@ -616,17 +616,22 @@
 .chalklee-style-color-popover > .chalklee-toolbar-color-popover { position: static; }
 /* The toolbar's palette outside the toolbar: its buttons start from the toolbar's plain button. */
 .chalklee-style-color-popover button { display: inline-flex; align-items: center; border: 0; border-radius: 6px; background: transparent; font: inherit; cursor: pointer; }
-/* 待整理, on 整理's page of 排版: counts that switch a kind in or out, one place at a time, and the one action for all. */
+/* 待整理, on 整理's page of 排版: which kind is looked at, one place at a time, and the one action for all of them. */
 .chalklee-tidy-body { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
-.chalklee-tidy-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Filters as the library's are: 全部 marked by weight alone, a kind picked by the selected tint. */
+.chalklee-tidy-groups { display: flex; flex-wrap: wrap; gap: 3px 5px; margin-inline: -4px; }
 .chalklee-tidy-groups > button {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: .5px solid var(--cm-ui-border); border-radius: 13px;
-  background: transparent; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--cm-ui-text); font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
-.chalklee-tidy-groups > button > span { color: var(--cm-ui-subtle); font-variant-numeric: tabular-nums; }
-.chalklee-tidy-groups > button[aria-pressed="true"] { border-color: transparent; background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
-.chalklee-tidy-groups > button[aria-pressed="true"] > span { color: inherit; opacity: .72; }
-.chalklee-tidy-step { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: .5px solid var(--cm-ui-divider); }
+.chalklee-tidy-groups > button > span { color: var(--cm-ui-subtle); font-weight: 400; font-variant-numeric: tabular-nums; }
+.chalklee-tidy-groups > button[aria-pressed="true"] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
+.chalklee-tidy-groups > button[aria-pressed="true"] > span { color: inherit; }
+.chalklee-tidy-groups > button.is-all[aria-pressed="true"] { background: transparent; box-shadow: none; color: var(--cm-ui-text); font-weight: 600; }
+.chalklee-tidy-groups > button.is-all[aria-pressed="true"] > span { color: var(--cm-ui-subtle); }
+.chalklee-tidy-groups > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+.chalklee-tidy-step { display: flex; flex-direction: column; gap: 6px; }
+.chalklee-tidy-groups + .chalklee-tidy-step { padding-top: 10px; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-tidy-step-head { display: flex; align-items: center; gap: 2px; min-height: 24px; margin-right: -5px; color: var(--cm-ui-heading); font-weight: 600; }
 .chalklee-tidy-step-head > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-tidy-count { margin: 0 4px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -646,7 +651,8 @@
 .chalklee-tidy-select > .app-select-trigger { height: 28px; }
 /* Offered, never urged: the template and its colours lead the pane. */
 .chalklee-tidy-all { width: 100%; }
-.chalklee-tidy-unsettled { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; color: var(--cm-ui-heading); }
+.chalklee-tidy-unsettled { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; border-top: 0; color: var(--cm-ui-heading); }
+.chalklee-tidy-step + .chalklee-tidy-unsettled { padding-top: 10px; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-tidy-unsettled > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A picked heading level's word on paragraphs that read as it but are still body text. */
 .chalklee-typeset-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--cm-theme-hover-bg); color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); }

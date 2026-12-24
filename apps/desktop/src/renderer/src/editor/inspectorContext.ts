@@ -168,6 +168,9 @@ export const ChalkLeeInspectorContext = createContext<{
   /** Where 排版 puts its 整理, first on its pane: spaces, paragraph types and question kinds to tidy. */
   tidyHost?: HTMLDivElement | null;
   setTidyHost?(host: HTMLDivElement | null): void;
+  /** Whether 排版 is turned to 整理: its marks are on the paper only while it is. */
+  tidyShown?: boolean;
+  setTidyShown?(shown: boolean): void;
   /** Where 按规则识别题目 goes, in the right pane while it is open; absent where the pane cannot hold it. */
   rulesHost?: HTMLDivElement | null;
   openRules?(): void;

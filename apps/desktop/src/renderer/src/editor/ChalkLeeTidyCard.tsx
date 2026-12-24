@@ -26,23 +26,24 @@ const placeOf = (item: Pick<ChalkLeeTidyItem, "group" | "from">) => `${item.grou
 const showSpaces = (text: string) => text.replace(/\t/g, "⇥").replace(/　/g, "□").replace(/ /g, "␣");
 
 type Snapshot = { items: readonly ChalkLeeTidyItem[]; current: number };
+const NOTHING: Snapshot = { items: [], current: -1 };
 
 /**
  * 待整理, first on 整理's page of 排版: what a paper typed by hand, pasted in or converted leaves behind — questions still
  * in plain words, extra spaces and blank lines, paragraphs that read as headings but are still body text, and questions printed with 例1． that do not yet say
- * their kind. Each kind is counted and can be left out; 全部整理 does the rest in one undoable step, and 逐处看 marks
- * them on the paper to go through one at a time, any one kept as it is.
+ * their kind. They are marked on the paper and gone through one at a time, any one kept as it is, or all done in one
+ * undoable step; one kind picked, the marks, the steps and the button are of that kind alone.
  */
-export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
+export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
   editor: Editor;
-  /** While a kind is picked for restyling, the paper shows that kind alone. */
-  paused?: boolean;
+  /** Whether the teacher is on 整理's page: the marks are on the paper only then. */
+  shown: boolean;
   onNotice(text: string): void;
 }) {
   const [found, setFound] = useState<readonly ChalkLeeTidyItem[] | null>(null);
-  const [snapshot, setSnapshot] = useState<Snapshot>({ items: [], current: -1 });
-  const [stepping, setStepping] = useState(false);
-  const [excluded, setExcluded] = useState<ReadonlySet<ChalkLeeTidyGroup>>(() => new Set());
+  const [snapshot, setSnapshot] = useState<Snapshot>(NOTHING);
+  /** The one kind looked at, or null for all of them. */
+  const [group, setGroup] = useState<ChalkLeeTidyGroup | null>(null);
   const [categories, setCategories] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   /** ChalkLee AI's word on each heading-like paragraph, by the paragraph's id: a level, or null for not a heading. */
   const [review, setReview] = useState<ReadonlyMap<string, number | null>>(() => new Map());
@@ -53,7 +54,7 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   useEffect(() => {
     const follow = ({ transaction }: { transaction: Transaction }) => {
       const tidy = chalkLeeTidyKey.getState(editor.state);
-      setSnapshot({ items: tidy?.items ?? [], current: tidy?.current ?? -1 });
+      setSnapshot(tidy?.items.length ? { items: tidy.items, current: tidy.current } : NOTHING);
       if (!transaction.docChanged || !kept.current.size) return;
       kept.current = new Set([...kept.current].map(place => {
         const [group, from] = place.split(":");
@@ -76,7 +77,19 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     return () => { live = false; };
   }, []);
 
-  /** Reads the paper afresh; while going through it, the marks stay on the place they were on. */
+  /** The first place in view, or else below it: where the steps start, so that the paper moves no more than it has to. */
+  const firstInView = useCallback((items: readonly ChalkLeeTidyItem[]) => {
+    const scroller = editor.view.dom.closest(".chalklee-editor-scroll");
+    if (!scroller) return 0;
+    const top = scroller.getBoundingClientRect().top, viewport = paperViewport(editor);
+    const index = items.findIndex(item => {
+      if (viewport && item.from < viewport.start) return false;
+      return viewport && item.from >= viewport.end || editor.view.coordsAtPos(item.from).bottom > top;
+    });
+    return index < 0 ? items.length - 1 : index;
+  }, [editor]);
+
+  /** Reads the paper afresh; the marks stay on the place they were on. */
   const scan = useCallback(() => {
     if (editor.isDestroyed) return;
     const all = chalkLeeTidyFindings(editor.state.doc, { categories }).flatMap(item => {
@@ -86,21 +99,25 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
       return level ? [{ ...item, level }] : [];
     });
     setFound(all);
-    const items = stepping && !paused ? all.filter(item => !excluded.has(item.group)) : [];
+    // The kind looked at is done with: back to all of them.
+    const only = group && all.some(item => item.group === group) ? group : null;
+    setGroup(only);
+    if (!shown) return;
+    const items = only ? all.filter(item => item.group === only) : all;
     const before = chalkLeeTidyKey.getState(editor.state);
     if (!items.length) {
       if (before?.items.length) editor.view.dispatch(chalkLeeTidyClear(editor.state));
       return;
     }
-    const was = before?.items[before.current];
-    let current = was ? items.findIndex(item => item.group === was.group && item.from === was.from) : -1;
+    // Another kind picked is looked for from what is in view, not from where the last one was.
+    const last = before?.items[before.current], was = last && (!only || last.group === only) ? last : undefined;
+    let current = was ? items.findIndex(item => item.group === was.group && item.from === was.from) : firstInView(items);
     if (current < 0) {
-      const from = was?.from ?? 0;
-      current = items.findIndex(item => item.from >= from);
+      current = items.findIndex(item => item.from >= was!.from);
       if (current < 0) current = items.length - 1;
     }
     editor.view.dispatch(chalkLeeTidyShow(editor.state, items, current));
-  }, [editor, categories, review, excluded, stepping, paused]);
+  }, [editor, categories, review, group, shown, firstInView]);
 
   useEffect(() => { scan(); }, [scan]);
   // The paper is read again a moment after it changes, never on every step of a change.
@@ -110,7 +127,10 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     editor.on("update", later);
     return () => { window.clearTimeout(timer); editor.off("update", later); };
   }, [editor, scan]);
-  useEffect(() => () => { if (!editor.isDestroyed) editor.view.dispatch(chalkLeeTidyClear(editor.state)); }, [editor]);
+  useEffect(() => {
+    if (!shown) return;
+    return () => { if (!editor.isDestroyed) editor.view.dispatch(chalkLeeTidyClear(editor.state)); };
+  }, [editor, shown]);
 
   const reveal = useCallback((item: ChalkLeeTidyItem, how: "near" | "center") => {
     const root = editor.view.dom;
@@ -137,10 +157,10 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
   const going = useRef<"near" | "center" | null>(null);
   useEffect(() => {
     const item = snapshot.items[snapshot.current], how = going.current;
-    if (!stepping || !item || !how) return;
+    if (!shown || !item || !how) return;
     going.current = null;
     reveal(item, how);
-  }, [stepping, snapshot, reveal]);
+  }, [shown, snapshot, reveal]);
 
   const goTo = (index: number) => {
     const { items } = snapshot;
@@ -156,9 +176,20 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     editor.view.dispatch(closeHistory(editor.state.tr));
     // Conversion reads the writings set here from now on.
     chalkLeeRememberWritings(items);
-    going.current = "near";
     scan();
     return true;
+  };
+
+  /** One place done, on to the next; many done at once, the paper stays where the teacher sees them done. */
+  const settle = (item: ChalkLeeTidyItem) => {
+    going.current = "near";
+    if (!tidy([item])) going.current = null;
+  };
+
+  const look = (next: ChalkLeeTidyGroup | null) => {
+    if (next === group) return;
+    if (shown) going.current = "near";
+    setGroup(next);
   };
 
   const keep = (item: ChalkLeeTidyItem) => {
@@ -167,14 +198,15 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     scan();
   };
 
-  // What 全部整理 would do, kind by kind: the numbers on the kinds add up to the one on it. A writing that does not
-  // say which class it is (A1．) counts once the teacher has said so, in a line of its own.
-  const settled = (found ?? []).filter(item => item.group !== "kind" || item.category);
   const counts: Partial<Record<ChalkLeeTidyGroup, number>> = {};
-  for (const item of settled) counts[item.group] = (counts[item.group] ?? 0) + 1;
+  for (const item of found ?? []) counts[item.group] = (counts[item.group] ?? 0) + 1;
+  const groups = CHALKLEE_TIDY_GROUPS.filter(name => counts[name]);
+  const looked = (found ?? []).filter(item => !group || item.group === group);
+  // What the one button does: a writing that does not say which class it is (A1．) waits for the teacher to say so, in a
+  // line of its own.
+  const ready = looked.filter(item => item.group !== "kind" || item.category);
   const unsettled = new Map<string, number>();
-  for (const item of found ?? []) if (item.group === "kind" && !item.category) unsettled.set(item.writing, (unsettled.get(item.writing) ?? 0) + 1);
-  const ready = settled.filter(item => !excluded.has(item.group));
+  for (const item of looked) if (item.group === "kind" && !item.category) unsettled.set(item.writing, (unsettled.get(item.writing) ?? 0) + 1);
   // The document's kinds of question by name, and the one the writing says where the document has none of it yet.
   const classOptions = (chosen?: string | null) => {
     const listed = chalkLeeDocumentCategories(editor.state.doc).map(category => chalkLeeCategoryNameIn(editor.state.doc, category));
@@ -215,32 +247,18 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
     <header><strong>待整理</strong></header>
     <div className="chalklee-property-card"><div className="chalklee-property-row chalklee-property-none">暂无</div></div>
   </section>;
-  const item = stepping ? snapshot.items[snapshot.current] : undefined;
+  const item = shown ? snapshot.items[snapshot.current] : undefined;
   const sameWriting = item?.group === "kind" ? snapshot.items.filter(other => other.group === "kind" && other.writing === item.writing).length : 0;
 
   return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="待整理">
-    <header>
-      <strong>待整理</strong>
-      <button type="button" className="chalklee-property-action" aria-pressed={stepping}
-        onClick={() => { going.current = "near"; setStepping(now => !now); }}>{stepping ? "收起" : "逐处看"}</button>
-    </header>
+    <header><strong>待整理</strong></header>
     <div className="chalklee-property-card chalklee-tidy-body">
-      {settled.length ? <div className="chalklee-tidy-groups" role="group" aria-label="整理哪几类">
-        {CHALKLEE_TIDY_GROUPS.filter(group => counts[group]).map(group => <button key={group} type="button" aria-pressed={!excluded.has(group)}
-          title={excluded.has(group) ? `也整理${chalkLeeTidyGroupName(group)}` : `不整理${chalkLeeTidyGroupName(group)}`}
-          onClick={() => {
-            // Leaving out the kind being looked at brings up another place.
-            if (item?.group === group) going.current = "near";
-            setExcluded(now => { const next = new Set(now); if (!next.delete(group)) next.add(group); return next; });
-          }}>
-          {chalkLeeTidyGroupName(group)}<span>{counts[group]}</span>
+      {groups.length > 1 ? <div className="chalklee-tidy-groups" role="group" aria-label="看哪一类">
+        <button type="button" className="is-all" aria-pressed={!group} onClick={() => look(null)}>全部<span>{found.length}</span></button>
+        {groups.map(name => <button key={name} type="button" aria-pressed={group === name} onClick={() => look(group === name ? null : name)}>
+          {chalkLeeTidyGroupName(name)}<span>{counts[name]}</span>
         </button>)}
       </div> : null}
-      {item ? null : [...unsettled].map(([writing, count]) => <div key={writing} className="chalklee-tidy-unsettled">
-        <span title={`${count} 道题前写着“${writing}”`}>“{writing}”{count} 道</span>
-        <AppSelect className="chalklee-tidy-select" label={`“${writing}”是哪种题`} placeholder="选择种类" value="" menuWidth="fit"
-          options={classOptions()} onChange={value => setCategories(now => new Map(now).set(writing, value))} />
-      </div>)}
       {item ? <div className="chalklee-tidy-step">
         <div className="chalklee-tidy-step-head">
           <span title={itemName(item)}>{itemName(item)}</span>
@@ -252,26 +270,31 @@ export function ChalkLeeTidyCard({ editor, paused = false, onNotice }: {
         {itemWords(item, sameWriting) ? <p className="chalklee-tidy-said" title={item.group === "heading" ? item.reason : undefined}>{itemWords(item, sameWriting)}</p> : null}
         <div className="chalklee-tidy-actions">
           {item.group === "heading" ? <>
-            <button type="button" className="is-primary" onClick={() => tidy([item])}>设为标题 {item.level}</button>
+            <button type="button" className="is-primary" onClick={() => settle(item)}>设为标题 {item.level}</button>
             <AppSelect className="chalklee-tidy-select" label="设为其他级别的标题" placeholder="其他级别" value="" menuWidth="fit"
               options={LEVELS.filter(level => level !== item.level).map(level => ({ value: String(level), label: chalkLeeHeadingLevelName(level) }))}
-              onChange={value => tidy([{ ...item, level: Number(value) }])} />
+              onChange={value => settle({ ...item, level: Number(value) })} />
           </> : item.group === "kind" ? <>
             <AppSelect className="chalklee-tidy-select" label={`“${item.writing}”是哪种题`} placeholder="选择" value={item.category ?? ""} menuWidth="fit"
               options={classOptions(item.category)}
               onChange={value => setCategories(now => new Map(now).set(item.writing, value))} />
-            <button type="button" className="is-primary" disabled={!item.category} onClick={() => tidy([item])}>
+            <button type="button" className="is-primary" disabled={!item.category} onClick={() => settle(item)}>
               {item.category ? `设为${item.category}` : "设为…"}
             </button>
-          </> : <button type="button" className="is-primary" onClick={() => tidy([item])}>{item.group === "question" ? "设为题目" : item.group === "blank" ? "删掉" : "清掉"}</button>}
+          </> : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>
           {item.group === "heading" ? <button type="button" className="chalklee-tidy-ai" disabled={asking} onClick={() => void askAi()}>
             {asking ? "正在核对…" : "ChalkLee AI 核对"}
           </button> : null}
         </div>
       </div> : null}
-      {settled.length ? <button type="button" className="chalklee-tidy-all" disabled={!ready.length} onClick={tidyAll}>
-        {ready.length ? `全部整理（${ready.length} 处）` : "全部整理"}
+      {[...unsettled].map(([writing, count]) => item?.group === "kind" && item.writing === writing ? null : <div key={writing} className="chalklee-tidy-unsettled">
+        <span title={`${count} 道题前写着“${writing}”`}>“{writing}”{count} 道</span>
+        <AppSelect className="chalklee-tidy-select" label={`“${writing}”是哪种题`} placeholder="选择种类" value="" menuWidth="fit"
+          options={classOptions()} onChange={value => setCategories(now => new Map(now).set(writing, value))} />
+      </div>)}
+      {ready.length && looked.length > 1 ? <button type="button" className="chalklee-tidy-all" onClick={tidyAll}>
+        {`${group ? `整理${chalkLeeTidyGroupName(group)}` : "全部整理"}（${ready.length} 处）`}
       </button> : null}
     </div>
   </section>;

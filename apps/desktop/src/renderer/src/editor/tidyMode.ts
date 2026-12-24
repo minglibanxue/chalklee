@@ -81,13 +81,13 @@ export const ChalkLeeTidyExtension = Extension.create({
           const kept: ChalkLeeTidyItem[] = [];
           let current = -1;
           previous.items.forEach((item, index) => {
-            const moved = mapItem(item, transaction);
-            if (!moved) return;
+            // The one looked at gone, the next takes its turn.
             if (index === previous.current) current = kept.length;
-            kept.push(moved);
+            const moved = mapItem(item, transaction);
+            if (moved) kept.push(moved);
           });
           if (!kept.length) return EMPTY;
-          return { items: kept, current, decorations: previous.decorations.map(transaction.mapping, transaction.doc) };
+          return { items: kept, current: Math.min(current, kept.length - 1), decorations: previous.decorations.map(transaction.mapping, transaction.doc) };
         }
       },
       props: {

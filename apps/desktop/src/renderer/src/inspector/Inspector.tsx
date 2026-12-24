@@ -84,6 +84,12 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
   const layPage = opened ?? chosenLayPage;
   useLayoutEffect(() => setChosenLayPage("styles"), [file?.path, laid]);
   useLayoutEffect(() => { if (opened) setChosenLayPage(opened); }, [opened]);
+  const tidyShown = laid && layPage === "tidy", setTidyShown = questionInspector.setTidyShown;
+  useLayoutEffect(() => {
+    if (!tidyShown || !setTidyShown) return;
+    setTidyShown(true);
+    return () => setTidyShown(false);
+  }, [tidyShown, setTidyShown]);
   const shownPage = chalkLeeInspectorPane(shownTab);
   const questionStepsShown = shownTab === "question" && heldQuestion ? questionSteps(outline, heldQuestion.id) : null;
   // A box and a piece of knowledge step through the paper's others of their kind.

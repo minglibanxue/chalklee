@@ -5190,7 +5190,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
         <>
-          <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} />
+          <ChalkLeeTidyCard editor={editor} shown={Boolean(inspector.tidyShown) && !inspector.rulesHost} onNotice={setEditorNotice} />
           <ChalkLeeTidyQuestions editor={editor} course={typeCourse} knowledge={knowledgeSpans} onOpenRules={inspector.openRules} onNotice={setEditorNotice} />
         </>, inspector.tidyHost
       ) : null}

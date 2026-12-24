@@ -243,6 +243,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const [questionSettingsHost, setQuestionSettingsHost] = useState<HTMLDivElement | null>(null);
   const [documentStylesHost, setDocumentStylesHost] = useState<HTMLDivElement | null>(null);
   const [documentTidyHost, setDocumentTidyHost] = useState<HTMLDivElement | null>(null);
+  const [tidyShown, setTidyShown] = useState(false);
   const [subpageHosts, setSubpageHostsState] = useState<Record<ChalkLeeInspectorPage, HTMLDivElement | null>>({ document: null, selection: null });
   const setSubpageHosts = useMemo(() => {
     const set = (page: ChalkLeeInspectorPage) => (host: HTMLDivElement | null) => setSubpageHostsState(current => current[page] === host ? current : { ...current, [page]: host });
@@ -764,6 +765,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setStylesHost: setDocumentStylesHost,
     tidyHost: documentTidyHost,
     setTidyHost: setDocumentTidyHost,
+    tidyShown,
+    setTidyShown,
     subpageHosts,
     setSubpageHosts,
     updateTarget: updateInspectorTarget,
@@ -776,7 +779,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     typesetSide,
     showKnowledgeInBank: !documentOnly && workspace ? (title: string) => showKnowledgeInBankRef.current(title) : undefined,
     askAssistant: documentOnly ? undefined : askAssistant
-  }), [rulesHost, openDocumentRules, closeDocumentRules, documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
+  }), [rulesHost, openDocumentRules, closeDocumentRules, documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, tidyShown, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
