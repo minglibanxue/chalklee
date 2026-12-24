@@ -1,8 +1,10 @@
 import type { Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeBlockAbove } from "./subquestionColumns";
 import { chalkLeeRoomAt, type ChalkLeeRoom, type ChalkLeeRoomTarget } from "./questionRoom";
-import { chalkLeeQuestionEndRows, chalkLeeRoomView } from "./questionRoomStyle";
+import { chalkLeeQuestionEndRows, chalkLeeRoomView, chalkLeeShownRoomPx } from "./questionRoomStyle";
+import { chalkLeeElementScale } from "./viewport";
 
 /** Where a question's room is on the paper, and what is under the pointer there. All in screen pixels. */
 
@@ -156,6 +158,27 @@ export function chalkLeeRoomShape(editor: Editor, room: ChalkLeeRoom, paper: HTM
     blankMaxPt = Math.max(0, (foot - bottom) / scale * .75);
   }
   return pieces.length ? { pieces, written, top, right, blankMaxPt } : null;
+}
+
+/**
+ * How far the frame of a question being worked on goes down around the blank left under it, in the paper's own px: to
+ * the foot of the page at most. Rows are in the question already. A group's frame takes in what its last question leaves.
+ */
+export function chalkLeeFrameRoomPx(editor: Editor, question: ProseMirrorNode, host: HTMLElement): number {
+  const view = chalkLeeRoomView(editor.view.dom), paper = host.closest<HTMLElement>(".chalklee-paper");
+  if (view === "off" || !paper) return 0;
+  const { bottom } = host.getBoundingClientRect();
+  let room = chalkLeeShownRoomPx(question, view);
+  if (question.type.name === "questionGroup") {
+    const last = question.children.find(part => part.type.name === "subQuestionList")?.lastChild, lastRoom = last ? chalkLeeShownRoomPx(last, view) : 0;
+    const at = lastRoom ? host.querySelector(`[data-node-id="${CSS.escape(String(last!.attrs.id))}"]`)?.closest(".react-renderer") : null;
+    // At the very end of the group its blank runs together with the group's own and the space to the next question.
+    if (at && Math.abs(at.getBoundingClientRect().bottom - bottom) < 1) room = Math.max(room, lastRoom - ((parseFloat(getComputedStyle(host).marginBottom) || 0) - room));
+  }
+  if (!(room > 0)) return 0;
+  const style = getComputedStyle(paper), size = (name: string) => parseFloat(style.getPropertyValue(name)) || 0, scale = chalkLeeElementScale(paper);
+  const heightPx = size("--chalklee-page-height"), marginBottomPx = heightPx - size("--chalklee-page-top-margin") - size("--chalklee-page-content-height");
+  return heightPx ? Math.max(0, Math.min(room, (chalkLeePageFootAt(paper, bottom - 1, scale, { heightPx, marginBottomPx }) - bottom) / scale)) : room;
 }
 
 /** The room pointed at as it is now, with its place; null once it is gone. */

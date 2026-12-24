@@ -29,7 +29,8 @@ export function chalkLeeRoomView(content: Element): QuestionRoomView {
   return shown.contains("solutions-at-end") || shown.contains("hide-answers") && shown.contains("hide-analysis") ? "off" : "solved";
 }
 
-function shownRoomPx(question: ProseMirrorNode, view: QuestionRoomView): number {
+/** The blank height this paper leaves under a question. */
+export function chalkLeeShownRoomPx(question: ProseMirrorNode, view: QuestionRoomView): number {
   if (question.attrs.roomPt == null && question.attrs.solvedRoomPt == null) return 0;
   const rows = chalkLeeQuestionEndRows(question)?.node;
   return questionRoomPt(question.attrs, rows ? answerRowsHeightPt(rows.childCount, rows.attrs.spacingPt) : 0, view) * 4 / 3;
@@ -49,10 +50,10 @@ export function chalkLeeRoomGapFill(doc: ProseMirrorNode, gap: { pos: number; fi
   while ($pos.depth > 0 && $pos.parentOffset === 0) $pos = doc.resolve($pos.before());
   // The room is the block's own, or that of the last question in it.
   let question = $pos.nodeBefore, to = $pos.pos;
-  while (question && !shownRoomPx(question, view)) {
+  while (question && !chalkLeeShownRoomPx(question, view)) {
     if (question.isTextblock) return { fillPx: least };
     question = question.lastChild;
     to--;
   }
-  return question ? { fillPx: least, roomOverflow: { from: to - question.nodeSize, to, px: Math.min(shownRoomPx(question, view), least - gap.fillPx) } } : { fillPx: least };
+  return question ? { fillPx: least, roomOverflow: { from: to - question.nodeSize, to, px: Math.min(chalkLeeShownRoomPx(question, view), least - gap.fillPx) } } : { fillPx: least };
 }
