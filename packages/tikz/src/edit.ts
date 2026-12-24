@@ -29,6 +29,7 @@ export type Change =
   | { kind: "move"; key: string; by: Point }
   | { kind: "copy"; key: string; by: Point }
   | { kind: "words"; key: string; words: string }
+  | { kind: "size"; key: string; by: number }
   | { kind: "add"; path: Segment[]; look?: TikzLook; behind?: boolean }
   | { kind: "label"; at: Point; words: string; color?: string }
   | { kind: "dot"; at: Point; color?: string };
@@ -60,8 +61,8 @@ export function sheetOf(source: string, draw: Draw): Sheet {
 }
 
 /** Whether something lies outside of a frame that does not grow with it. */
-function cutOff(picture: Picture, elements: readonly Element[]): boolean {
-  const box = new Bounds(), { bounds } = picture, slack = 1;
+function cutOff(picture: Picture, elements: readonly Element[], slack = 1): boolean {
+  const box = new Bounds(), { bounds } = picture;
   for (const element of elements) if (element.type === "label") for (const spot of outlinesOf(element).flat()) box.add(spot); else if (element.type === "path") box.addPath(element.path);
   return !box.empty && (box.minX < bounds.minX - slack || box.maxX > bounds.maxX + slack || box.minY < bounds.minY - slack || box.maxY > bounds.maxY + slack);
 }
@@ -302,6 +303,32 @@ function recolored(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, ink: 
   return null;
 }
 
+/** Anything in a `font=` option that sets a size. */
+const SIZES = /\\(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|selectfont)(?![A-Za-z])\s*|\\fontsize\s*\{[^{}]*\}\s*\{[^{}]*\}\s*/g;
+/** The smallest and the largest words, in pt, that are any use in a drawing. */
+const SMALLEST = 4, LARGEST = 60;
+
+/** The source with the words of a label `by` times as large, and all else about it as it was. */
+function resized(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, by: number, draw: Draw): Edit | null {
+  const { source, picture } = sheet, { node, label, statement: { origin } } = piece, own = Math.max(...piece.elements.map(typeSize)), wanted = Math.max(SMALLEST, Math.min(LARGEST, own * by)), times = wanted / own;
+  if (!node || !label || !own || !(by > 0)) return null;
+  const { options, end } = optionsAt(source, node.head), rest = atomsWithout(picture, piece), wasCut = cutOff(picture, piece.elements), size = Math.max(...piece.elements.map(nodeSize)) * times;
+  const without = (name: RegExp) => ({ others: options.filter(option => !name.test(option)), old: options.filter(option => name.test(option)).map(option => option.replace(/^[^=]*=\s*/, "").replace(/^\{([\s\S]*)\}$/, "$1")) });
+  const font = without(/^font\s*=/), scale = without(/^scale\s*=/);
+  // A size among the words themselves is stronger than the font of the node.
+  const ways = [
+    [...font.others, `font=${font.old.join("").replace(SIZES, "").trim()}\\fontsize{${plain(size)}}{${plain(size * 1.2)}}\\selectfont`],
+    [...scale.others, `scale=${plain(scale.old.reduce((all, one) => all * Number(one), 1) * times, 3)}`]
+  ];
+  for (const way of ways) {
+    const next = source.slice(0, node.head) + bracketed(way) + source.slice(end), after = tried(() => sheetOf(next, draw)), mine = after?.pieces.find((one): one is typeof piece => one.kind === "label" && one.key === piece.key);
+    if (!after || !mine || mine.label?.text !== label.text || Math.abs(Math.max(...mine.elements.map(typeSize)) / wanted - 1) > 0.02) continue;
+    // The empty half of a wide sign, such as a quotation mark, may lie outside.
+    if ((wasCut || !cutOff(after.picture, mine.elements, 0.6 * wanted)) && sameAtoms(rest, atomsWithout(after.picture, mine))) return { source: next, own: [[origin.from, origin.to + next.length - source.length]] };
+  }
+  return null;
+}
+
 /** The source with other words in a label. Characters that cannot be drawn throw. */
 function reworded(sheet: Sheet, piece: Extract<Piece, { kind: "label" }>, words: string, draw: Draw): Edit | null {
   const { source, text, picture } = sheet, { label, statement: { origin } } = piece;
@@ -430,5 +457,6 @@ function changeOne(sheet: Sheet, change: Change, piece: Piece | undefined, draw:
       return piece!.kind === "label" ? movedLabel(sheet, piece!, change.by, change.kind === "copy", draw) : rewritten(sheet, piece!, { path: shifted(piece!.path, change.by), also: change.kind === "copy" }, draw);
     }
     case "words": return piece!.kind === "label" ? reworded(sheet, piece!, change.words, draw) : null;
+    case "size": return piece!.kind === "label" ? resized(sheet, piece!, change.by, draw) : null;
   }
 }

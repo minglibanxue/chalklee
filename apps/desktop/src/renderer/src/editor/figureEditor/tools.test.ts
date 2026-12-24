@@ -1,21 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { tikzParts, tikzPoints } from "@chalklee/tikz";
-import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, traced, type Path } from "./geometry";
+import { changeTikz, tikzParts, tikzPoints, type TikzPart } from "@chalklee/tikz";
+import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, traced, type Path, type Place } from "./geometry";
 import { curveAlong, curveThrough, spread } from "./curves";
 import { mended, pullCorner } from "./gestures";
 import { barPlace } from "./barPlace";
 import { headsOf } from "./FigureSelectionBar";
+import { gripBox, gripsOf, resize, type Grip } from "./resizing";
 import { colorFor } from "./tools";
 import { markAt } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { endMoved, holds, joined, looseEnds, pulled, smoothed, trimmed } from "./reshaping";
-import { clearOf, letterAt, partAt, sheetOf } from "./sheet";
+import { clearOf, letterAt, partAt, partsBox, sheetOf } from "./sheet";
 import { cornersOf, guidesOf, snapped } from "./snapping";
 import { besides, followed, traceOf } from "./tracing";
 
 const CM = 28.45274;
 const p = (x: number, y: number) => at(x * CM, -y * CM);
-const sheet = (body: string) => { const source = `\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`; return { parts: tikzParts(source), points: tikzPoints(source) }; };
+const sheet = (body: string) => { const source = `\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`; return { tikz: source, parts: tikzParts(source), points: tikzPoints(source) }; };
 const area = (path: Path) => parts(path).map(one => { const spots = traced(one).map(({ place }) => place); return Math.abs(spots.reduce((sum, a, i) => { const b = spots[(i + 1) % spots.length]; return sum + a.x * b.y - a.y * b.x; }, 0) / 2) / CM ** 2; });
 const near = (a: { x: number; y: number }, b: { x: number; y: number }, off = 0.05) => expect(away(a, b)).toBeLessThan(off);
 
@@ -277,5 +278,29 @@ describe("the bar beside what is selected", () => {
     expect(colorFor("dots", "solid", "#fce4d6")).toBe("#000000");
     expect(colorFor("dots", "dots", "#fce4d6")).toBe("#fce4d6");
     expect(colorFor("north east lines", "none", null)).toBe("#000000");
+  });
+
+  it("makes what is selected larger, wider and turned, while words and dots keep their size", () => {
+    const { parts: all, tikz } = sheet("\\draw (0,0) rectangle (4,2);\n\\fill (1,0.5) circle (1pt);\n\\draw (3,1) circle (0.5);\n\\node at (3,1) {A};"), box = gripBox(all)!, cm = 72.27 / 2.54;
+    const after = (grip: Grip, to: Place) => { const { x, y } = gripsOf(box).find(({ grip: one }) => one === grip || one !== "turn" && grip !== "turn" && one.x === grip.x && one.y === grip.y)!.at, { changes, said } = resize(all, box, grip, { x, y }, { x: x + to.x, y: y + to.y }, false), made = changeTikz(tikz, changes)!; return { said, parts: tikzParts(made.source) }; };
+    const spans = (some: readonly TikzPart[]) => { const { x0, y0, x1, y1 } = partsBox(some.filter(({ kind, path }) => kind === "path" && path.length < 4)); return [(x1 - x0) / cm, (y1 - y0) / cm].map(one => Math.round(one * 10) / 10); }, width = box.x1 - box.x0, height = box.y1 - box.y0;
+    const larger = after({ x: 1, y: 1 }, { x: width / 2, y: height / 2 }), wider = after({ x: 1, y: 0 }, { x: width, y: 40 }), turned = after("turn", { x: (box.y1 - box.y0) / 2 + 26, y: (box.y1 - box.y0) / 2 + 26 });
+    expect([larger.said, spans(larger.parts)]).toEqual(["150%", [6, 3]]);
+    expect([wider.said, spans(wider.parts)]).toEqual(["200%", [8, 2]]);
+    expect([turned.said, spans(turned.parts)]).toEqual(["顺时针 90°", [2, 4]]);
+    const size = (some: readonly TikzPart[], kind: TikzPart["kind"]) => { const { x0, x1 } = partsBox(some.filter(part => part.kind === kind && (kind === "label" || (roundOf(part.path)?.r ?? 9) < 2))); return Math.round((x1 - x0) * 10); };
+    for (const { parts: now } of [larger, wider, turned]) expect([size(now, "label"), size(now, "path")]).toEqual([size(all, "label"), size(all, "path")]);
+  });
+
+  it("has a box for several parts and for an ellipse, and none for words or a line", () => {
+    const { parts: all } = sheet("\\draw (0,0) ellipse (2 and 1);\n\\draw (0,3) -- (3,3);\n\\node at (5,5) {A};\n\\node at (6,5) {B};\n\\draw (8,0) circle (1);");
+    expect([[0], [1], [2], [2, 3], [4], [1, 2]].map(some => Boolean(gripBox(some.map(i => all[i]))))).toEqual([true, false, false, false, false, true]);
+  });
+
+  it("bends a single arc by its middle", () => {
+    const arc = curveThrough([p(0, 0), p(2, 1), p(4, 0)], false).slice(0, 2), [, middle] = holds(arc), next = pulled(arc, middle, p(1, 2));
+    expect(holds(arc)).toEqual([0, 0.5, 1]);
+    expect(nearest(next, p(1, 2))!.away).toBeLessThan(0.01);
+    expect(ends(next)).toEqual(ends(arc));
   });
 });

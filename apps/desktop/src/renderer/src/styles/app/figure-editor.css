@@ -68,6 +68,9 @@
 .figure-editor-overlay > .is-cut { stroke: #e5484d; stroke-width: 4px; }
 .figure-editor-overlay > .is-area { fill: rgb(0 144 255 / .18); fill-rule: evenodd; stroke: #0090ff; stroke-width: 1.5px; }
 .figure-editor-overlay > .is-box { fill: rgb(0 144 255 / .08); stroke: #0090ff; stroke-width: 1px; }
+.figure-editor-overlay > .is-turn { color: #0588f0; }
+.figure-editor-overlay > .is-turn > circle { fill: #fff; stroke: #0588f0; stroke-width: 1.5px; }
+.figure-editor-overlay > .is-frame { stroke: #0588f0; stroke-width: 1px; }
 .figure-editor-overlay > .is-hold { fill: #fff; stroke: #0588f0; stroke-width: 2px; }
 .figure-editor-overlay > .is-hold[data-kind="center"] { fill: #0588f0; }
 /* An arrow head stays in sight inside its hold. */

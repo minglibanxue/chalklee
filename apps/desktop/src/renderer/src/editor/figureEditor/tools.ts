@@ -37,6 +37,12 @@ export const colorFor = (fill: TikzFill, before: TikzFill | "other", color: stri
 
 export const DASHES: readonly { dash: Exclude<TikzDash, "solid">; name: string }[] = [{ dash: "dashed", name: "虚线" }, { dash: "dotted", name: "点线" }, { dash: "dash dot", name: "点划线" }];
 
+/**
+ * Tools whose work is likely to be changed right after, so it is selected and they give way, and what asks them to stay.
+ * With the others a click is all there is to it, and there is often another one to come.
+ */
+export const KEEPS: Partial<Record<Tool, string>> = { line: "连着画", curve: "连着画", circle: "连着画", label: "连着写" };
+
 /** What to do with a tool, one step after the other. */
 export function stepsOf(tool: Tool, look: ToolLook): readonly string[] {
   switch (tool) {

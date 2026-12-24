@@ -1,6 +1,6 @@
-import { Copy, Trash2 } from "lucide-react";
+import { AArrowDown, AArrowUp, Copy, Trash2 } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { TikzChange, TikzPart } from "@chalklee/tikz";
+import { tikzWords, type TikzChange, type TikzPart } from "@chalklee/tikz";
 import type { FigureLine } from "../../../../shared/redraw/figureFindings";
 import type { BarSize } from "./barPlace";
 import { FigureColor } from "./FigureColor";
@@ -15,6 +15,8 @@ import { besides } from "./tracing";
 
 /** How wide a line is beside most others, and what shows it. */
 const WIDTHS = [{ name: "细线", share: 0.5, sample: 0.9 }, { name: "普通粗细", share: 1, sample: 1.7 }, { name: "粗线", share: 1.8, sample: 3.2 }] as const;
+/** Words one step smaller or larger. */
+const SIZES = [{ name: "字小一点", by: 1 / 1.1, Icon: AArrowDown }, { name: "字大一点", by: 1.1, Icon: AArrowUp }];
 /** An end this near to another line, in letter heights, was probably meant to be on it. */
 export const LOOSE = 1.3;
 
@@ -57,7 +59,9 @@ export function FigureSelectionBar({ sheet, parts, originals, width, place, onCh
   const each = (some: readonly TikzPart[], make: (part: TikzPart, i: number) => TikzChange) => some.map(make);
   const straight = parts.length === 2 && lines.length === 2 ? joined(lines[0].path, lines[1].path) : null;
   const actions: Action[] = [];
-  if (one?.kind === "label" && one.words !== null) actions.push({ name: "改字", title: "改文字（双击也可以）", run: () => onReword(one) });
+  if (one?.kind === "label" && one.words !== null) actions.push({ name: "改字", title: "改文字（双击或按回车也可以）", run: () => onReword(one) });
+  const words = sheet.parts.filter(part => part.kind === "label" && part.words !== null), said = parts.filter(part => part.kind === "label" && part.words !== null);
+  if (said.length && said.length === parts.length && words.length > said.length) actions.push({ name: "选所有文字", title: "选中图里所有的文字，可以一起改大小和颜色", run: () => onSelect(words.map(({ key }) => key)) });
   if (straight && straight.paths.some((path, i) => ends(path).some((spot, k) => away(spot, ends(lines[i].path)[k]) > 0.3))) actions.push({
     name: "接成角", title: "两条线延长或缩短到相交的地方", run: () => onChange(straight.paths.map((path, i) => ({ kind: "path", key: lines[i].key, path })), "把两条线接成角")
   });
@@ -81,6 +85,7 @@ export function FigureSelectionBar({ sheet, parts, originals, width, place, onCh
     const on = wide.every(one => one === i);
     return <button key={name} type="button" className="icon" aria-pressed={on} aria-label={name} title={name} onClick={() => { if (!on) onChange(each(lines, ({ key }) => ({ kind: "look", key, look: { width: (width || 0.6) * share } })), `改成${name}`); }}><WidthSample width={sample} /></button>;
   }));
+  if (said.length) groups.push(SIZES.map(({ name, by, Icon }) => <button key={name} type="button" className="icon" aria-label={name} title={name} onClick={() => onChange(each(said, ({ key }) => ({ kind: "size", key, by })), name)}><Icon size={16} /></button>));
   const isArea = areas.length > 0 && areas.length === paths.length, fillColor = same(areas.map(area => area.fillColor)) ?? null;
   if (inked.length || isArea) groups.push(<>
     {inked.length ? <FigureColor name="颜色" color={same(inked.map(part => part.width || part.kind === "label" ? part.color : part.fillColor)) ?? null}
@@ -91,7 +96,7 @@ export function FigureSelectionBar({ sheet, parts, originals, width, place, onCh
   </>);
   groups.push(<>
     <button type="button" className="icon" title="复制一份（⌘D）" aria-label="复制一份" onClick={onCopy}><Copy size={14} /></button>
-    <button type="button" className="icon" title="删除（Delete）" aria-label="删除" onClick={() => onChange(parts.map(({ key }) => ({ kind: "remove", key })), parts.length > 1 ? `删除 ${parts.length} 处` : one?.words ? `删除文字 ${one.words.slice(0, 12)}` : "删除一处")}><Trash2 size={14} /></button>
+    <button type="button" className="icon" title="删除（Delete）" aria-label="删除" onClick={() => onChange(parts.map(({ key }) => ({ kind: "remove", key })), parts.length > 1 ? `删除 ${parts.length} 处` : one?.words ? `删除文字 ${tikzWords(one.words).slice(0, 12)}` : "删除一处")}><Trash2 size={14} /></button>
   </>);
 
   const spot = size && place(size);

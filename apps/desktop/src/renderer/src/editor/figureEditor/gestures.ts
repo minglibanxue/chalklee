@@ -1,6 +1,6 @@
 import type { TikzChange, TikzPart } from "@chalklee/tikz";
 import type { FigureLine } from "../../../../shared/redraw/figureFindings";
-import { away, circle, cross, ends, isClosed, isLine, minus, mix, moved, nearestOnSide, plus, roundOf, stretches, unit, type Path, type Place } from "./geometry";
+import { away, circle, cross, ends, isClosed, isLine, minus, mix, moved, nearestOnSide, on, plus, roundOf, stretches, unit, type Path, type Place } from "./geometry";
 import { endMoved, holds, pulled } from "./reshaping";
 import { clearOf, letterAt, sizeOf, type Sheet } from "./sheet";
 import { DOT, snapped, type Corner, type Snap } from "./snapping";
@@ -14,7 +14,7 @@ export function holdsOf({ key, kind, path }: TikzPart, rim?: Place): Hold[] {
   const round = roundOf(path);
   if (round) return round.r < DOT ? [] : [{ key, kind: "rim", at: rim ?? { x: round.center.x + round.r, y: round.center.y } }, { key, kind: "center", at: round.center }];
   if (isLine(path)) return ends(path).map((at, i) => ({ key, kind: "end", end: i ? "end" : "start", at }));
-  const all = stretches(path), closed = isClosed(path), places = holds(path), at = (k: number) => k < all.length ? all[k].from : all[all.length - 1].to;
+  const all = stretches(path), closed = isClosed(path), places = holds(path), at = (k: number) => k % 1 ? on(all[Math.floor(k)], k % 1) : k < all.length ? all[k].from : all[all.length - 1].to;
   return places.filter((_, i) => !(closed && i === places.length - 1)).map((k, i): Hold => !closed && (i === 0 || i === places.length - 1) ? { key, kind: "end", end: i ? "end" : "start", at: at(k) } : { key, kind: "along", along: k, at: at(k) });
 }
 

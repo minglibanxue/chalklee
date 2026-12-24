@@ -255,11 +255,35 @@ describe("changing the drawing by hand", () => {
     expect(tikz(redraws)).toBe(source);
   });
 
-  it("colors lines and words together, and is done with the colors once one is picked", async () => {
-    // The bar needs a stage with a size, and one of its own.
+  /** Gives the stage and its bar a size for one test. */
+  const sized = () => {
     const sides = ["clientWidth", "clientHeight", "offsetWidth", "offsetHeight"], { prototype } = dom.window.HTMLElement;
     for (const side of sides) Object.defineProperty(prototype, side, { configurable: true, get: () => 600 });
-    onTestFinished(() => { for (const side of sides) Reflect.deleteProperty(prototype, side); });
+    prototype.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 600, width: 600, height: 600, x: 0, y: 0 }) as DOMRect;
+    onTestFinished(() => { for (const side of [...sides, "getBoundingClientRect"]) Reflect.deleteProperty(prototype, side); });
+  };
+
+  it("goes back to selecting once a curve is drawn, unless there is more to draw", async () => {
+    sized();
+    const redraws = await opened(), tool = () => $(".figure-editor-tools [aria-pressed=true]")!.textContent, point = (type: string, x: number, y: number) => act(() => { $(".figure-editor-stage")!.dispatchEvent(Object.assign(new dom.window.Event(type, { bubbles: true, cancelable: true }), { clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "mouse", altKey: false, shiftKey: false })); });
+    const stroke = (from: number) => { point("pointerdown", from, 60); for (let i = 1; i <= 12; i++) point("pointermove", from + 12 * i, 60 - 40 * Math.sin(i / 12 * Math.PI)); point("pointerup", from + 144, 60); };
+    act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
+    await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
+    press("c");
+    stroke(60);
+    expect([tool(), dom.document.querySelectorAll(".figure-editor-overlay > .is-hold").length]).toEqual(["选择", 3]);
+    press("c");
+    act(() => { [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(one => one.textContent === "连着画")!.click(); });
+    stroke(240);
+    stroke(420);
+    expect(tool()).toBe("曲线");
+    act(() => { $<HTMLButtonElement>(".figure-editor-done")!.click(); });
+    await settle();
+    expect(tikzParts(tikz(redraws))).toHaveLength(all + 3);
+  });
+
+  it("colors lines and words together, and is done with the colors once one is picked", async () => {
+    sized();
     const redraws = await opened(), named = (name: string) => [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find(one => one.getAttribute("aria-label") === name)!, colors = () => tikzParts(tikz(redraws)).map(({ color }) => color);
     act(() => { $<HTMLButtonElement>(".figure-redraw-by-hand")!.click(); });
     await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });

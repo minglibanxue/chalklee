@@ -87,6 +87,7 @@ export function crowdedTikzLabels(source: string, options: TikzOptions = {}): st
 export type { TikzChange, TikzChanged, TikzPart, TikzPlace, TikzSegment } from "./sheet";
 export type { TikzDash, TikzFill, TikzLook } from "./edit";
 export type { TikzArrows } from "./write";
+export { labelWords as tikzWords } from "./wording";
 
 /**
  * Everything in the drawing that can be changed on its own, in the order it is drawn: what one statement draws, each side

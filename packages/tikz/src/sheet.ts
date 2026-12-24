@@ -42,6 +42,8 @@ export type TikzChange =
   | { kind: "look"; key: string; look: TikzLook }
   | { kind: "move" | "copy"; key: string; by: TikzPlace }
   | { kind: "words"; key: string; words: string }
+  /** Words `by` times as large. */
+  | { kind: "size"; key: string; by: number }
   /** `behind` puts it below everything else, as an area that must not cover lines. */
   | { kind: "add"; path: TikzSegment[]; look?: TikzLook; behind?: boolean }
   | { kind: "label"; at: TikzPlace; words: string; color?: string }

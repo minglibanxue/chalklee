@@ -12,7 +12,7 @@ import { countable } from "./marks";
 import { FigureColor } from "./FigureColor";
 import { DashSample, FillSample } from "./samples";
 import { pageOf, partsBox } from "./sheet";
-import { BLACK, colorFor, DASHES, FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
+import { BLACK, colorFor, DASHES, FILLS, FIRST_LOOK, KEEPS, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
 import { useOriginal } from "./useOriginal";
 import { useSession } from "./useSession";
 
@@ -46,6 +46,8 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
   const original = useOriginal(sheet, ratio, align, pixels);
   const [tool, setTool] = useState<Tool>("select");
   const [look, setLook] = useState<ToolLook>(FIRST_LOOK);
+  /** Whether a tool that draws one thing at a time stays for the next. */
+  const [again, setAgain] = useState(false);
   const [where, setWhere] = useState<Where>("under"), [shown, setShown] = useState(true);
   const [dismissed, setDismissed] = useState<readonly Place[]>([]);
   const [said, setSaid] = useState("");
@@ -123,7 +125,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
     if (command && key === "a") { act(() => { setTool("select"); session.setSelected(sheet?.parts.map(part => part.key) ?? []); }); return; }
     if (command && key === "d" && session.selected.length) { act(() => { const by = 1.2 * (sheet?.text ?? 10); session.change(session.selected.map(one => ({ kind: "copy", key: one, by: { x: by, y: by } })), "复制一份"); }); return; }
     if (command || event.altKey) return;
-    if (event.key === "Enter") { if (stage.current?.finish()) event.preventDefault(); return; }
+    if (event.key === "Enter") { const words = sheet?.parts.find(part => part.key === session.selected[0] && part.words !== null); if (stage.current?.finish()) event.preventDefault(); else if (words && session.selected.length === 1) act(() => stage.current?.reword(words)); return; }
     if (event.key === "Delete" || event.key === "Backspace") { act(() => { if (!stage.current?.back() && session.selected.length) session.change(session.selected.map(one => ({ kind: "remove", key: one })), session.selected.length > 1 ? `删除 ${session.selected.length} 处` : "删除一处"); }); return; }
     const way = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
     if (way && session.selected.length) { act(() => nudge(way[0], way[1], event.shiftKey)); return; }
@@ -161,8 +163,8 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         {TOOLS.map(({ tool: one, name, key, icon: Icon }) => <button key={one} type="button" aria-pressed={tool === one} disabled={locked} title={`${name}（${key}）`} onClick={() => { setTool(one); focus(); }}><Icon size={17} /><span>{name}</span></button>)}
       </div>
       <div className="figure-editor-stages" data-busy={busy || undefined}>
-        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={shown && where === "under"} beside={shown && where === "beside"} tool={tool} look={look} width={width.current} disabled={locked}
-          dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} onFound={setFound} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
+        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={shown && where === "under"} beside={shown && where === "beside"} tool={tool} look={look} again={again} width={width.current} disabled={locked}
+          dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} onFound={setFound} handle={stage} onStep={setStep} onDrawn={() => setTool("select")} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
         {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
           {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}
           {tool === "cut" ? null : <b />}
@@ -174,6 +176,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
           {tool === "sign" ? <b /> : null}
           {tool === "area" ? <>{FILLS.map(({ fill, name }) => { const color = colorFor(fill, look.fill, look.fillColor); return <button key={fill} type="button" className="icon" aria-pressed={look.fill === fill} aria-label={name} title={name} onClick={() => setLook({ ...look, fill, fillColor: color })}><FillSample fill={fill} color={color} /></button>; })}<b /><FigureColor name="颜色" color={look.fillColor} onColor={fillColor => setLook({ ...look, fillColor })} /></>
             : tool === "cut" ? null : <FigureColor name="颜色" color={look.color ?? BLACK} onColor={color => setLook({ ...look, color })} />}
+          {KEEPS[tool] ? <><b /><button type="button" aria-pressed={again} title={again ? "画完一个就回到选择" : "画完一个，接着画下一个"} onClick={() => setAgain(!again)}>{KEEPS[tool]}</button></> : null}
         </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>和原图有 {found} 处不同，点标记就能改</span></div> : null}
         <div className="figure-editor-foot">
           {note ? <p role="alert">{note}{failed ? <button type="button" onClick={leave}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}

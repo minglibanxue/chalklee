@@ -55,6 +55,18 @@ describe("changing one part", () => {
     expect(() => words("\\node at (1,1) {A};", "א")).toThrow("标注里的“א”还画不了。");
   });
 
+  it("makes words larger or smaller where they are, whatever set their size before", () => {
+    const larger = (node: string, by = 1.2, other = "") => { const source = picture(`\\draw (0,0)--(5,0);\n${node}\n${other}`), label = tikzParts(source).find(({ kind }) => kind === "label")!, made = changeTikz(source, [{ kind: "size", key: label.key, by }]); return made && made.source.split("\n")[2]; };
+    expect(larger("\\node[above] at (1,1) {$A$};")).toBe("\\node[above,font=\\fontsize{12.65}{15.18}\\selectfont] at (1,1) {$A$};");
+    expect(larger("\\node[font=\\small\\bfseries] at (1,1) {甲};", 1.5)).toMatch(/^\\node\[font=\\bfseries\\fontsize\{[\d.]+\}\{[\d.]+\}\\selectfont\] at \(1,1\) \{甲\};$/);
+    expect(larger("\\node at (1,1) {\\small 甲};", 0.8)).toBe("\\node[scale=0.8] at (1,1) {\\small 甲};");
+    expect(larger("\\node[scale=2] at (1,1) {\\small 甲};", 0.8)).toBe("\\node[scale=1.6] at (1,1) {\\small 甲};");
+    const big = picture("\\node[font=\\fontsize{32}{38}\\selectfont] at (4,2.65) {5’-AGCT-3’};\n\\node[font=\\fontsize{32}{38}\\selectfont] at (4,1.5) {3’-TCGA-5’};");
+    expect(change(big, ...tikzParts(big).map((part): TikzChange => ({ kind: "size", key: part.key, by: 1.15 })))!.match(/fontsize\{36.8\}/g)).toHaveLength(2);
+    // A line that ends at its frame would end elsewhere.
+    expect(larger("\\node[draw] (a) at (1,1) {甲};", 1.5, "\\draw (0,3) -- (a);")).toBeNull();
+  });
+
   it("writes places in the axes of the statement, and bends, cuts and fills", () => {
     const turned = picture("\\begin{scope}[rotate=90]\\draw (0,0)--(2,0);\\end{scope}\\draw (0,0)--(3,0);");
     expect(change(turned, { kind: "path", key: key(turned, 0), path: line(p(0, 0), p(1, 2)) })).toContain("\\draw (0,0) -- (2,-1);");

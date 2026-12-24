@@ -1,5 +1,5 @@
 import type { TikzPart } from "@chalklee/tikz";
-import { away, circle, cross, crossings, dot, ends, isClosed, isLine, lengthOf, line, meeting, minus, nearest, nearestOnSide, plus, roundOf, slice, stretches, times, unit, type Path, type Place } from "./geometry";
+import { away, circle, cross, crossings, dot, ends, isClosed, isLine, lengthOf, line, meeting, minus, nearest, nearestOnSide, on, pathOf, plus, roundOf, slice, stretches, times, unit, type Path, type Place } from "./geometry";
 import { curveAlong, steadied } from "./curves";
 import { DOT } from "./snapping";
 
@@ -38,12 +38,20 @@ export function endMoved(path: Path, end: "start" | "end", to: Place): Path {
 /** The places to hold a curve by, as numbers of stretches from its start: where it was drawn through, or some of them. */
 export function holds(path: Path): number[] {
   const n = stretches(path).length;
+  // One that is a single arc is bent by its middle.
+  if (n === 1 && stretches(path)[0].c1) return [0, 0.5, 1];
   if (n <= 6) return Array.from({ length: n + 1 }, (_, i) => i);
   return Array.from({ length: 6 }, (_, i) => Math.round(i * n / 5));
 }
 /** Pulls a curve at one of its holds; it gives way up to the holds beside it and stays smooth. */
 export function pulled(path: Path, hold: number, to: Place): Path {
-  const all = stretches(path), by = minus(to, hold < all.length ? all[hold].from : all[hold - 1].to), spots = holds(path), i = spots.indexOf(hold), n = all.length, closed = isClosed(path);
+  const all = stretches(path);
+  if (hold % 1) {
+    // Both control points move the middle by three quarters of what they move.
+    const k = Math.floor(hold), by = times(minus(to, on(all[k], hold % 1)), 4 / 3);
+    return pathOf(all.map((stretch, i) => i === k && stretch.c1 && stretch.c2 ? { ...stretch, c1: plus(stretch.c1, by), c2: plus(stretch.c2, by) } : stretch));
+  }
+  const by = minus(to, hold < all.length ? all[hold].from : all[hold - 1].to), spots = holds(path), i = spots.indexOf(hold), n = all.length, closed = isClosed(path);
   const before = i > 0 ? spots[i - 1] : hold, after = i < spots.length - 1 ? spots[i + 1] : hold;
   const share = (along: number) => {
     const inside = (x: number) => x === hold ? 1 : x < hold ? before < hold && x > before ? (1 + Math.cos(Math.PI * (hold - x) / (hold - before))) / 2 : 0 : after > hold && x < after ? (1 + Math.cos(Math.PI * (x - hold) / (after - hold))) / 2 : 0;
