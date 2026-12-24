@@ -6,6 +6,7 @@ import type { ImportAnswerReport, ImportNotice, ImportPendingAnswer, PartialOrig
 import { answerFitsScope, answerScopes } from "./answerScopes";
 import { importSectionLabel, isImportAnswerHeading, isImportSubsectionHeading, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { expandImportAnswerRanges } from "../../shared/conversion/answerText";
+import { waitingAnswerPath, waitingAnswerTitle } from "../../shared/conversion/waitingAnswer";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { splitImportSubquestions } from "./structuredContent";
 import { printedFormula } from "./repeatedQuestions";
@@ -170,9 +171,7 @@ export function settleRepeatedAnswers(document: ChalkLeeDocument): { settledIds:
   return { settledIds, doubts };
 }
 
-/** The line over an answer left where it was printed, its question not found. */
-const unmatchedAnswerTitle = (path: string[]) => `第 ${path.join(" · ")} 题答案（待关联）`;
-export const isUnmatchedAnswerTitle = (text: string) => /^第 .+ 题答案（待关联）$/.test(text.trim());
+export const isUnmatchedAnswerTitle = (text: string) => waitingAnswerPath(text) !== null;
 
 /** Resolve after all units: printed numbers alone never select between duplicates.
  * Keep ambiguous/conflicting entries in their source position as ordinary prose.
@@ -321,7 +320,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     if (!regions.length || !regions.some(meaningful)) {
       report.unmatched++;
       notices.push({ message: `第 ${path.join(" · ")} 题答案没有内容，已保留在原位置待核对。`, nodeId: node.attrs.id, questionIds: [], ...(page ? { page } : {}) });
-      replacements.set(node.attrs.id, [paragraph(unmatchedAnswerTitle(path), node.attrs.id), ...node.content.flatMap(region => (region.content ?? []) as ChalkLeeBlockNode[])]);
+      replacements.set(node.attrs.id, [paragraph(waitingAnswerTitle(path), node.attrs.id), ...node.content.flatMap(region => (region.content ?? []) as ChalkLeeBlockNode[])]);
       last = undefined;
       continue;
     }
@@ -340,7 +339,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
         ...(page ? { page } : {}) });
       pending.push({ nodeId: node.attrs.id, number: path.at(-1)!, parents, ...(entry.rootOnly && !ofParts.has(node.attrs.id) ? { rootOnly: true } : {}),
         regions: regions.map(region => ({ type: region.type as "questionAnswer" | "questionAnalysis", id: region.attrs.id, blocks: region.content.length })) });
-      replacements.set(node.attrs.id, [paragraph(unmatchedAnswerTitle(path), node.attrs.id), ...regions.flatMap(region => [paragraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id), ...region.content])]);
+      replacements.set(node.attrs.id, [paragraph(waitingAnswerTitle(path), node.attrs.id), ...regions.flatMap(region => [paragraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id), ...region.content])]);
       last = undefined;
       continue;
     }

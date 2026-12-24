@@ -7,10 +7,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, CHALKLEE_TYPE_TYPESET, chalkLeeAnswerChoice,
   chalkLeeParagraphTypeOptions, chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue,
   type ChalkLeeKindLookChoice, type ChalkLeeTypeOffers
 } from "./blockTypeMenu";
+import { chalkLeeAnswerOffer, chalkLeeGiveAnswerTransaction, type ChalkLeeAnswerOffer } from "./answerPlacing";
 import { ChalkLeeHeadingSplitHandle } from "./ChalkLeeHeadingSplitHandle";
 import { chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords } from "./kindLook";
 import { CHALKLEE_KNOWLEDGE_KIND_VALUE, chalkLeeBoxKindChoices, chalkLeeBoxKindReader, chalkLeeBoxPick, chalkLeeBoxWordOfChoice } from "./boxKinds";
@@ -110,7 +111,7 @@ type Block =
   /** A paragraph, heading or list item. */
   | { type: "paragraph"; at: number; offers: ChalkLeeTypeOffers }
   /** A question; `look`, the caret's paragraph in it formatted by hand; `join`, its name where words selected after it can go into it. */
-  | { type: "question"; at: number; look?: ChalkLeeKindLookChoice | null; join?: string | null }
+  | { type: "question"; at: number; look?: ChalkLeeKindLookChoice | null; join?: string | null; answer?: ChalkLeeAnswerOffer | null }
   /** A framed block picked by its frame or title in 排版, or selected whole while writing. */
   | { type: "box"; at: number };
 
@@ -144,7 +145,7 @@ function writingBlock(state: EditorState, remembered: ChalkLeeRememberedKinds): 
   const question = chalkLeeOutermostQuestionAt(doc, selection.from);
   if (question !== null) {
     const offer = chalkLeeQuestionMarkOffer(state);
-    return { type: "question", at: question, look, join: offer?.kind === "join" ? offer.name : null };
+    return { type: "question", at: question, look, join: offer?.kind === "join" ? offer.name : null, answer: chalkLeeAnswerOffer(state) };
   }
   if (!(selection instanceof TextSelection)) return null;
   const { $from } = selection;
@@ -154,7 +155,7 @@ function writingBlock(state: EditorState, remembered: ChalkLeeRememberedKinds): 
   if (!$from.parent.isTextblock || $from.depth < 1) return null;
   const offer = chalkLeeQuestionMarkOffer(state);
   return { type: "paragraph", at: $from.before($from.depth), offers: {
-    question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null,
+    question: offer ? { kind: offer.kind, name: offer.kind === "join" ? offer.name : null } : null, answer: chalkLeeAnswerOffer(state),
     frames: frameChoices(state, remembered), questionKinds: remembered.question, look
   } };
 }
@@ -188,7 +189,7 @@ type Shown = {
  * one for a block in the last of two or three columns): beside the first line of the paragraph or question the caret
  * is in while writing, and of the block picked in 排版. A paragraph says 正文, 标题 2 or a list; a question its kind,
  * 普通题 or 例题; a framed block its own, 方法, beside its title. Selected words can be made 题目, 并入 the question before
- * them, or any kind of knowledge from the paragraph's tag. They step aside while the teacher types or drags, and come
+ * them, a question's answer or analysis, or any kind of knowledge from the paragraph's tag. They step aside while the teacher types or drags, and come
  * back when the pointer moves.
  */
 export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortcut, kindShortcut, typesetKey, onTypeset, onRepick, onNotice }: {
@@ -391,7 +392,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
         value: block.type === "question" ? chalkLeeQuestionTypeValue(node.attrs.category) : block.type === "box" ? chalkLeeBoxKindReader(editor.state.doc)(node.attrs).key
           : chalkLeeParagraphTypeValue(read),
         options: block.type === "question"
-          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), join: block.join, look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: typesetting ? undefined : kindShortcutRef.current })
+          ? chalkLeeQuestionTypeOptions(editor.state, { unmarkable: chalkLeeCanUnmarkQuestion(editor.state, block.at), join: block.join, answer: block.answer, look: block.look, typeset: typesetOfferRef.current, kinds: rememberedRef.current.question, shortcut: typesetting ? undefined : kindShortcutRef.current })
           : block.type === "box" ? chalkLeeFramedTypeOptions(editor.state, block.at, { remembered: rememberedRef.current, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
           : chalkLeeParagraphTypeOptions(read, { ...block.offers, more: moreRef.current, shortcut: shortcutRef.current, kindShortcut: typesetting ? undefined : kindShortcutRef.current, typeset: typesetOfferRef.current }),
         middle,
@@ -524,9 +525,15 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
     const result = chalkLeeJoinQuestionTransaction(editor.state);
     if (result && run(result.transaction)) onNotice(result.notice);
   };
+  /** 第 3 题的答案: the words selected go into that question. */
+  const giveAnswer = (choice: string) => {
+    const asked = chalkLeeAnswerChoice(choice), result = asked && chalkLeeGiveAnswerTransaction(editor.state, asked.part, asked.typed);
+    if (result && run(result.transaction)) onNotice(result.notice);
+    return asked !== null;
+  };
   const chooseQuestion = (at: number, choice: string) => {
     const question = editor.state.doc.nodeAt(at);
-    if (!question) return;
+    if (!question || giveAnswer(choice)) return;
     if (choice === CHALKLEE_TYPE_JOIN) { joinWords(); return; }
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) { chooseLook(choice); return; }
     if (choice === "paragraph") {
@@ -543,6 +550,7 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
     // In 排版 done as it is while writing, with the caret in the block picked.
     if (typesetting) editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, at + 1)));
     const { state } = editor;
+    if (giveAnswer(choice)) return;
     if (choice === CHALKLEE_TYPE_LOOK_SPREAD || choice === CHALKLEE_TYPE_LOOK_RESTORE) chooseLook(choice);
     else if (choice === CHALKLEE_TYPE_JOIN) joinWords();
     else {

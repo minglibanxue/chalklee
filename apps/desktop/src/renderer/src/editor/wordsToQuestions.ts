@@ -13,6 +13,7 @@ import { CHALKLEE_QUESTION_KIND_CHOSEN } from "./questionCategoryCursor";
 import {
   chalkLeeJoinQuestionTransaction, chalkLeeMakeMissedQuestions, chalkLeeMakeQuestionsTransaction, chalkLeeMissedQuestions, chalkLeeQuestionMarkOffer, chalkLeeWordsAt
 } from "./questionMarking";
+import { chalkLeePlaceAnswersOfMade } from "./answerPlacing";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { chalkLeeTidyKinds, chalkLeeTidyTransaction, chalkLeeWritingKinds, chalkLeeWritingWordLines, type ChalkLeeTidyKind } from "./tidyFindings";
 
@@ -61,13 +62,18 @@ export function kindsNamed(before: ProseMirrorNode, after: EditorState, ids: Rea
 
 type MadeQuestions = { transaction: Transaction; notice: string };
 
+/** What was made, and that the answers a conversion left waiting for them went in with them. */
+const madeNotice = (doc: ProseMirrorNode, made: readonly string[], answered: number) =>
+  `已设为${made.length > 1 ? " " : ""}${madeWords(doc, made)}${answered ? "，答案也已放进去" : ""}，可撤销`;
+
 /** These places made questions, as printed, in one undoable step; null where none of them can be. */
 function placesToQuestions(state: EditorState, places: readonly { from: number; to: number }[]): MadeQuestions | null {
   const transaction = state.tr, made = chalkLeeMakeMissedQuestions(transaction, places);
   if (!made.length) return null;
+  const answered = chalkLeePlaceAnswersOfMade(transaction, made);
   const after = EditorState.create({ doc: transaction.doc, selection: transaction.selection });
   followedBy(transaction, kindsNamed(state.doc, after, new Set(made))).setMeta(CHALKLEE_QUESTION_KIND_CHOSEN, true);
-  return { transaction, notice: `已设为${made.length > 1 ? " " : ""}${madeWords(transaction.doc, made)}，可撤销` };
+  return { transaction, notice: madeNotice(transaction.doc, made, answered) };
 }
 
 /** Every question printed in the document that is still words, made one: the rest, once the teacher has made one. */
@@ -133,7 +139,7 @@ export function chalkLeeWordsToQuestionsTransaction(state: EditorState, choice: 
   if (!chalkLeeIsQuestionChoice(choice)) return null;
   const read = chalkLeeMakeQuestionsTransaction(state);
   if (read) {
-    const ids = new Set(read.made);
+    const ids = new Set(read.made), answered = chalkLeePlaceAnswersOfMade(read.transaction, read.made);
     const after = EditorState.create({ doc: read.transaction.doc, selection: read.transaction.selection });
     let next: Transaction | null;
     if (choice === "question") {
@@ -143,14 +149,15 @@ export function chalkLeeWordsToQuestionsTransaction(state: EditorState, choice: 
       if (!next) return null;
     }
     const transaction = followedBy(read.transaction, next).setMeta(CHALKLEE_QUESTION_KIND_CHOSEN, true).scrollIntoView();
-    return { transaction, notice: `已设为${read.made.length > 1 ? " " : ""}${madeWords(transaction.doc, read.made)}，可撤销` };
+    return { transaction, notice: madeNotice(transaction.doc, read.made, answered) };
   }
   if (chalkLeeSelectedTopQuestions(state).length) return null;
   const line = choice === "question" ? chalkLeeSetBlockStyleTransaction(state, choice)
     : chalkLeeQuestionKindChoiceTransaction(state, choice, (current, category) => chalkLeeSetCategoryTransaction(current, category));
   if (!line) return null;
   const made = chalkLeeSelectedTopQuestions(EditorState.create({ doc: line.doc, selection: line.selection })).map(({ node }) => String(node.attrs.id));
-  return { transaction: line.setMeta(CHALKLEE_QUESTION_KIND_CHOSEN, true), notice: `已设为${madeWords(line.doc, made)}，可撤销` };
+  const answered = chalkLeePlaceAnswersOfMade(line, made);
+  return { transaction: line.setMeta(CHALKLEE_QUESTION_KIND_CHOSEN, true), notice: madeNotice(line.doc, made, answered) };
 }
 
 /** Makes the words a kind of question as one step to undo, and says what they are now; false where there are none. */

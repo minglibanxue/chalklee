@@ -6,7 +6,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD,
+  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, chalkLeeAnswerChoice,
   chalkLeeParagraphTypeOptions,
   chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue
 } from "./blockTypeMenu";
@@ -97,6 +97,31 @@ describe("the type tag's menu for a paragraph", () => {
     // Words in a question cannot be framed: 知识 is not offered, nor is joining without a question before.
     expect(menuOf(chalkLeeParagraphTypeOptions(state))["知识"]).toBeUndefined();
     expect(chalkLeeParagraphTypeOptions(state).some(option => option.value === CHALKLEE_TYPE_JOIN)).toBe(false);
+  });
+});
+
+describe("答案和解析 in the type tag's menu", () => {
+  const accepts = (typed: string) => typed === "12";
+
+  it("gives the lines selected to the question before them, or to another by its number, ahead of the kinds", () => {
+    const state = paper([question("a"), text("p", "因为 2 是偶数。")]);
+    const options = chalkLeeParagraphTypeOptions(state, { answer: { name: "第 3 题", labelled: false, inside: null, accepts } });
+    expect(options.slice(0, 4).map(({ label, group }) => [label, group])).toEqual(["第 3 题的答案", "第 3 题的解析", "其他题的答案", "其他题的解析"].map(label => [label, "答案和解析"]));
+    expect(options[2].input?.accept?.("12")).toBe(true);
+    expect(options[2].input?.accept?.("13")).toBe(false);
+    expect(options.slice(0, 4).map(({ value }) => chalkLeeAnswerChoice(value.endsWith(":") ? `${value}12` : value))).toEqual([
+      { part: "questionAnswer" }, { part: "questionAnalysis" }, { part: "questionAnswer", typed: "12" }, { part: "questionAnalysis", typed: "12" }]);
+    expect(chalkLeeAnswerChoice("question")).toBeNull();
+  });
+
+  it("leaves out the part the lines are in, asks for nothing the words say, and has none for a caret", () => {
+    const state = paper([question("a")], 3);
+    const inside = chalkLeeQuestionTypeOptions(state, { unmarkable: true, answer: { name: "第 1 题", labelled: false, inside: "questionAnswer", accepts } });
+    expect(menuOf(inside)["答案和解析"]).toEqual(["第 1 题的解析", "其他题的答案", "其他题的解析"]);
+    const labelled = chalkLeeQuestionTypeOptions(state, { unmarkable: true, answer: { name: "第 1 题", labelled: true, inside: null, accepts } });
+    expect(menuOf(labelled)["答案和解析"]).toEqual(["放进第 1 题", "放进其他题"]);
+    expect(chalkLeeAnswerChoice(labelled[0].value)).toEqual({ part: null });
+    expect(menuOf(chalkLeeQuestionTypeOptions(state, { unmarkable: true }))["答案和解析"]).toBeUndefined();
   });
 });
 

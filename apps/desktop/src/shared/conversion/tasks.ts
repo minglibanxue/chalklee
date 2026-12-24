@@ -262,6 +262,9 @@ export function followUpItemLocation(item: ImportFollowUpItem) {
 /** Said of words left out of any question, which one press on the document can make a question. */
 const LEFT_AS_WORDS = /留作了普通段落|留在了题外/, LEFT_THROUGH = /^从这里到第 (\d+) 题/;
 export const followUpItemLeftAsWords = (item: Pick<ImportFollowUpItem, "reason">) => LEFT_AS_WORDS.test(item.reason);
+/** Said of an answer left waiting for its question; put into it on the document, there is nothing left to check. */
+const ANSWER_WAITING = /^(?:答案没有归到题目里|文档里没有这道题，原稿上的题目可能没有转换出来)$/;
+export const followUpItemAnswerWaiting = (item: Pick<ImportFollowUpItem, "reason">) => ANSWER_WAITING.test(item.reason);
 /** The last question of a run of them left as words together. */
 export const followUpItemThrough = (item: Pick<ImportFollowUpItem, "reason">) => Number(LEFT_THROUGH.exec(item.reason)?.[1]) || undefined;
 export const followUpItemText = (item: ImportFollowUpItem) => `${followUpItemLocation(item)}：${item.reason}`;

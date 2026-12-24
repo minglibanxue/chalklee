@@ -4,6 +4,7 @@ import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { markerMatch, type MarkerRuleSet, type RuleLine, type RuleLineKind } from "../../../shared/conversion/markerRules";
 import { knowledgeKindOf } from "../../../shared/questionBank/knowledge";
+import { CHALKLEE_ANSWERS_PLACED, chalkLeePlaceAnswersOfMade, chalkLeePlacedAnswers } from "./answerPlacing";
 import { CHALKLEE_PRINTED_NUMBERS_KEPT } from "./fixedNumberRuns";
 import { CHALKLEE_QUESTION_KIND_CHOSEN } from "./questionCategoryCursor";
 import {
@@ -250,6 +251,12 @@ export function chalkLeeRulesTransaction(state: EditorState, set: MarkerRuleSet)
   const reading = now(), making = reading.tr;
   const made = chalkLeeMakeMissedQuestions(making, chalkLeeMissedQuestions(reading.doc, undefined, marks), undefined, marks);
   then(making);
+  // An answer the conversion left waiting for one of them goes into it.
+  const placing = now().tr;
+  if (chalkLeePlaceAnswersOfMade(placing, made)) {
+    then(placing);
+    transaction.setMeta(CHALKLEE_ANSWERS_PLACED, chalkLeePlacedAnswers(placing));
+  }
   // The words after a question just made can be its solution as well.
   if (made.length && set.rules.length) then(solutionsJoined(now(), marks));
   if (made.length && frames.size) then(questionsUnframed(now(), frames));

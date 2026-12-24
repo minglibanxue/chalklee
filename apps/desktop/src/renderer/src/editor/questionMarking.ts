@@ -6,6 +6,7 @@ import {
   importAnswerBracket, importInstructionPoints, importPrintedExampleLabel, importQuestionAnchors, importQuestionLabel, importWrittenExampleLabel
 } from "../../../shared/conversion/questionAnchors";
 import { wordAnalysisLabel, wordAnalysisRegionLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
+import { waitingAnswerPart, waitingAnswerPath } from "../../../shared/conversion/waitingAnswer";
 import { liftLeadingCitations, printedCitation, questionCitation } from "../../../shared/document/citation";
 import { parseChalkLeeInlineOptionSequence } from "./editing";
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
@@ -56,7 +57,7 @@ export interface ChalkLeeLineMark {
 }
 export type ChalkLeeLineMarks = (text: string) => ChalkLeeLineMark | null;
 
-interface Line {
+export interface ChalkLeeWordLine {
   node: ProseMirrorNode;
   /** Its words, one character for each position its content takes; null for a picture, table or other block. */
   text: string | null;
@@ -65,10 +66,17 @@ interface Line {
   /** The number an ordered list draws before it, which its words do not hold. */
   listNumber: number | null;
   mark?: ChalkLeeLineMark | null;
+  /** 第 3 题答案（待关联）: the question whose answer stands below, waiting for it. */
+  waiting?: string[] | null;
+  /** The "答案" or "解析" standing alone under such a line. */
+  waitingPart?: "answer" | "analysis";
 }
+type Line = ChalkLeeWordLine;
 
 /** Part of a line: its words from `from` to `to`, or the whole block. */
-interface Piece { line: number; from?: number; to?: number }
+export interface ChalkLeeWordPiece { line: number; from?: number; to?: number }
+
+type Piece = ChalkLeeWordPiece;
 
 interface ReadOption { label: string; pieces: Piece[]; /** Already the question's, with nothing in it when empty. */ existing?: { empty: boolean } }
 
@@ -90,7 +98,7 @@ const LABEL_STOP = /[.．、:：\s]+$/u;
 
 /** Where a question starts on a line: its printed number ("5．", "（ ）5．") or label (例1, 【变式1-2】, 练习4), and how long it is. */
 function questionStart(line: Line): Start | null {
-  if (line.text === null || line.mark?.kind === "heading" || line.mark?.kind === "ignore") return null;
+  if (line.text === null || line.waiting || line.mark?.kind === "heading" || line.mark?.kind === "ignore") return null;
   if (line.listNumber !== null) return { value: line.listNumber, label: String(line.listNumber), length: 0 };
   const text = line.text;
   const named = importQuestionLabel(text), example = named && importPrintedExampleLabel(named.label);
@@ -117,7 +125,7 @@ const analysisLabel = (text: string) => wordAnalysisLabel.exec(text);
 const labelLine = (line: Line) => line.text !== null && Boolean(line.mark?.kind === "answer" || line.mark?.kind === "analysis" || answerLabel(line.text) || analysisLabel(line.text));
 const optionLine = (line: Line) => line.text !== null && (OPTION_START.test(line.text)
   || (parseChalkLeeInlineOptionSequence(line.text, "A")?.options.length ?? 0) >= 2);
-const isEmpty = (line: Line) => line.text !== null && !line.text.replace(/\s/gu, "");
+export const isEmptyLine = (line: Line) => line.text !== null && !line.text.replace(/\s/gu, "");
 
 /** The words of a paragraph or heading, one character for each position: formulas and pictures are placeholders. */
 export function chalkLeeLineText(node: ProseMirrorNode) {
@@ -136,29 +144,32 @@ function listedBefore(parent: ProseMirrorNode, index: number) {
 }
 
 /** The lines of blocks, with the number each ordered list item draws, as the paper shows it: the first counts on from `listed`. */
-function readLines(blocks: readonly ProseMirrorNode[], listed = 0, marks?: ChalkLeeLineMarks): Line[] {
+export function readLines(blocks: readonly ProseMirrorNode[], listed = 0, marks?: ChalkLeeLineMarks): Line[] {
+  let below = false;
   return blocks.map(node => {
     const words = node.isTextblock;
     const ordered = words && node.attrs.listType === "ordered";
     listed = ordered ? (typeof node.attrs.listStart === "number" ? node.attrs.listStart : listed + 1) : 0;
     const text = words ? chalkLeeLineText(node) : null;
     const mark = text === null ? null : marks?.(text);
+    const waiting = text === null ? null : waitingAnswerPath(text), part = below && text !== null ? waitingAnswerPart(text) : null;
+    below = waiting !== null || below && node.type.name !== "heading";
     return {
-      node, text, listNumber: ordered ? listed : null, ...(mark ? { mark } : {}),
-      title: node.type.name === "heading" || mark?.kind === "heading" || (text !== null && SECTION_TITLE.test(text) && text.length <= 60)
+      node, text, listNumber: ordered ? listed : null, ...(mark ? { mark } : {}), ...(waiting ? { waiting } : {}), ...(part ? { waitingPart: part } : {}),
+      title: waiting !== null || node.type.name === "heading" || mark?.kind === "heading" || (text !== null && SECTION_TITLE.test(text) && text.length <= 60)
     };
   });
 }
 
 /** The question before some lines: its number, and whether an answer or analysis ends it. */
-type Before = { value: number | null; solved: boolean };
+export type Before = { value: number | null; solved: boolean };
 
 /**
  * Which lines start a question, in order, as 整卷粘贴 reads numbers: a number that goes back or a numbered step does
  * not, nor, after an answer or analysis, a number other than the next with no options or labels of its own to show it
- * is a question.
+ * is a question. An answer waiting for its question is an answer to that number.
  */
-function questionStarts(lines: readonly Line[], from: number, before?: Before, opens?: Opens) {
+export function questionStarts(lines: readonly Line[], from: number, before?: Before, opens?: Opens) {
   const candidates = lines.flatMap((line, index) => {
     if (index < from) return [];
     const start = startOf(line, opens);
@@ -167,14 +178,22 @@ function questionStarts(lines: readonly Line[], from: number, before?: Before, o
   const accepted: Array<{ index: number; start: Start }> = [];
   let last = before?.value ?? null, previous = from, solved = before?.solved ?? false;
   candidates.forEach(({ index, start }, at) => {
-    const between = lines.slice(previous, index);
-    const titled = between.some(line => line.title);
+    const between = lines.slice(previous, index), title = between.findLast(line => line.title);
+    const titled = Boolean(title && !title.waiting);
     solved ||= between.some(labelLine);
+    // Under it, the next number is a question, unless numbers came before it there: those are the answer's steps.
+    let steps = false;
+    if (title?.waiting) {
+      solved = true;
+      last = chalkLeeQuestionLabelValue(title.waiting[0]) ?? last;
+      const from = lines.lastIndexOf(title, index);
+      steps = candidates.slice(0, at).some(other => other.index > from && other.start.value !== null);
+    }
     const rest = lines[index].text!.slice(start.length);
     if (start.value !== null && !titled && (NUMBERED_STEP.test(rest) || (last !== null && start.value <= last))) return;
     // The next number of the paper, or a label (例2, 【变式▪18】), is a question even right after a solution; another
     // number there is a step of it.
-    if (solved && !titled && !start.named && !(start.value !== null && last !== null && start.value === last + 1)) {
+    if (solved && !titled && !start.named && (steps || !(start.value !== null && last !== null && start.value === last + 1))) {
       const next = candidates[at + 1]?.index ?? lines.length;
       const own = lines.slice(index, next);
       if (!own.some(line => optionLine(line) || labelLine(line))) return;
@@ -199,7 +218,7 @@ function trimmedPiece(line: number, text: string, from: number, to = text.length
  * an answer and an analysis, each opened by its label. A picture after an option goes with it when another option
  * follows or the option has nothing else; after the last option it is the question's own, at the end of its stem.
  */
-function readQuestion(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }, allowOptions: boolean): Reading {
+export function readQuestion(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }, allowOptions: boolean): Reading {
   const reading: Reading = { stem: [...state.stem], options: state.options.map(option => ({ ...option, pieces: [...option.pieces] })), answer: state.answer && [...state.answer], analysis: state.analysis && [...state.analysis] };
   let section = state.section;
   let pending: Piece[] = [];
@@ -227,7 +246,7 @@ function readQuestion(lines: readonly Line[], indexes: readonly number[], skip: 
       else add({ line: index });
       return;
     }
-    if (isEmpty(line)) return;
+    if (isEmptyLine(line)) return;
     const text = line.text, from = at === 0 ? skip : 0, rest = text.slice(from);
     const answer = answerLabel(rest);
     if (answer) {
@@ -307,7 +326,7 @@ function pastOptions(lines: readonly Line[], from: number, to: number) {
     const line = lines[index];
     if (index > from && labelLine(line)) return to;
     const more = optionsOn(line, options);
-    if (index > from && !more && options >= 3 && line.text !== null && !isEmpty(line) && !CARRIES_ON.test(line.text)) return index;
+    if (index > from && !more && options >= 3 && line.text !== null && !isEmptyLine(line) && !CARRIES_ON.test(line.text)) return index;
     options += more;
   }
   return to;
@@ -333,9 +352,9 @@ function planQuestions(lines: readonly Line[], among?: { before?: Before }): Pla
   const plan: Plan = [];
   let at = 0;
   // A title or blank line the selection starts on stays a line of its own.
-  while (at < lines.length && (isEmpty(lines[at]) || (lines[at].title && !questionStart(lines[at])))) plan.push({ keep: at++ });
+  while (at < lines.length && (isEmptyLine(lines[at]) || (lines[at].title && !questionStart(lines[at])))) plan.push({ keep: at++ });
   let end = lines.length;
-  while (end > at && isEmpty(lines[end - 1])) end--;
+  while (end > at && isEmptyLine(lines[end - 1])) end--;
   if (at >= end) return null;
   const starts = questionStarts(lines.slice(0, end), at, among?.before);
   if (among && !starts.length) return null;
@@ -361,7 +380,7 @@ function planQuestions(lines: readonly Line[], among?: { before?: Before }): Pla
   return plan;
 }
 
-interface Run {
+export interface Run {
   from: number;
   to: number;
   blocks: Array<{ node: ProseMirrorNode; position: number }>;
@@ -371,11 +390,11 @@ interface Run {
   after: ProseMirrorNode | null;
 }
 
-const isPlain = (node: ProseMirrorNode) => PLAIN_BLOCKS.has(node.type.name);
+export const isPlain = (node: ProseMirrorNode) => PLAIN_BLOCKS.has(node.type.name);
 const isQuestion = (node: ProseMirrorNode | null | undefined) => Boolean(node && QUESTIONS.has(node.type.name));
 
 /** The blocks of `parent` from one index to another, both in, as a run; `contentStart` is where its content starts. */
-function runOf(parent: ProseMirrorNode, contentStart: number, fromIndex: number, toIndex: number): Run {
+export function runOf(parent: ProseMirrorNode, contentStart: number, fromIndex: number, toIndex: number): Run {
   let position = contentStart;
   for (let child = 0; child < fromIndex; child++) position += parent.child(child).nodeSize;
   const from = position, blocks: Run["blocks"] = [];
@@ -391,7 +410,7 @@ function runOf(parent: ProseMirrorNode, contentStart: number, fromIndex: number,
  * The blocks a selection covers in the body or a box, from the first it reaches into to the last, leaving out one it
  * only touches at its edge. One block counts only when all its words are selected.
  */
-function selectedRun(state: EditorState): Run | null {
+export function selectedRun(state: EditorState): Run | null {
   const { selection, doc } = state;
   if (selection.empty) return null;
   const { $from, $to } = selection;
@@ -425,7 +444,7 @@ function selectedRun(state: EditorState): Run | null {
 
 
 /** The question before a run of blocks, for reading the numbers after it. */
-function beforeOf(doc: ProseMirrorNode, question: ProseMirrorNode | null): Before | undefined {
+export function beforeOf(doc: ProseMirrorNode, question: ProseMirrorNode | null): Before | undefined {
   if (!question) return undefined;
   const labels = chalkLeeQuestionShownLabels(doc);
   let last = question, solved = false;
@@ -447,7 +466,7 @@ function questionEnd(lines: readonly Line[], from: number, next: number) {
   const past = pastOptions(lines, from, next);
   for (let index = from + 1; index < past && !lines[index].title; index++) {
     const line = lines[index];
-    if (isEmpty(line)) continue;
+    if (isEmptyLine(line)) continue;
     if (index > end && line.text !== null && !labelLine(line) && !optionLine(line) && !PART_START.test(line.text)) break;
     end = index + 1;
   }
@@ -480,14 +499,14 @@ function caretRun(state: EditorState): Run | null {
 }
 
 /** The question the selection's words follow on from, and those words: what 并入 adds to it. */
-function joinTarget(run: Run) {
+export function joinTarget(run: Run) {
   const [first, ...rest] = run.blocks;
   if (first.node.type.name !== "question" || !rest.length || !rest.every(({ node }) => PLAIN_BLOCKS.has(node.type.name))) return null;
   return { question: first, rest };
 }
 
 /** A part with nothing in it but empty lines. */
-function emptyPart(node: ProseMirrorNode) {
+export function emptyPart(node: ProseMirrorNode) {
   let empty = true;
   node.forEach(child => { if (child.type.name !== "paragraph" || child.content.size) empty = false; });
   return empty;
@@ -514,7 +533,7 @@ function existingState(question: ProseMirrorNode): Reading & { section: Section 
 /** The reading of the words after a question, as more of it, or null when they hold a question of their own. */
 function joinReading(state: EditorState, target: NonNullable<ReturnType<typeof joinTarget>>) {
   const lines = readLines(target.rest.map(({ node }) => node));
-  if (!lines.some(line => line.text !== null && !isEmpty(line)) || lines.some(line => line.title && !isEmpty(line))) return null;
+  if (!lines.some(line => line.text !== null && !isEmptyLine(line)) || lines.some(line => line.title && !isEmptyLine(line))) return null;
   const question = target.question.node;
   const label = chalkLeeQuestionShownLabels(state.doc).get(String(question.attrs.id)) ?? null;
   const value = label === null ? null : chalkLeeQuestionLabelValue(label);
@@ -583,12 +602,12 @@ function readOffer(state: EditorState): ChalkLeeQuestionMarkOffer | null {
     const name = chalkLeeQuestionNames(state.doc).get(String(join.question.node.attrs.id)) ?? "题目";
     return { kind: "join", from: run.from, lastFrom, name: name === "题目" ? "这道题" : name };
   }
-  return rereadRun(state, run).some(({ lines }) => lines.some(line => line.text !== null && !isEmpty(line) && !line.title) || lines.some(line => questionStart(line)))
+  return rereadRun(state, run).some(({ lines }) => lines.some(line => line.text !== null && !isEmptyLine(line) && !line.title) || lines.some(line => questionStart(line)))
     ? { kind: "make", from: run.from, lastFrom } : null;
 }
 
 /** Builds the blocks of pieces: words cut from their paragraph, which keeps its id on its first piece. */
-function pieceBuilder(schema: Schema, lines: readonly Line[]) {
+export function pieceBuilder(schema: Schema, lines: readonly Line[]) {
   const used = new Set<number>();
   return (pieces: readonly Piece[]) => pieces.map(({ line, from, to }) => {
     const { node } = lines[line];
@@ -764,7 +783,8 @@ export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOp
     const starts = lines.some(line => startOf(line, opens)) ? questionStarts(lines, 0, beforeOf(doc, previous), opens) : [];
     let which = 0;
     lines.forEach((line, index) => {
-      if (line.text !== null && !isEmpty(line) && line.text.length <= 40) {
+      if (line.text !== null && !isEmptyLine(line) && line.text.length <= 40) {
+        if (line.waiting || line.waitingPart) return;
         if (KEY_TITLE.test(line.text)) key = true;
         else if (line.title) { title = line.text; if (line.node.type.name === "heading") key = false; }
       }
@@ -778,7 +798,9 @@ export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOp
       // A marker on a line of its own, with nothing below it before the next question, is a title.
       if (marked ? !line.text!.slice(line.mark!.length).trim() && reading.stem.length < 2 && !reading.options.length : SOLUTION_WORDS.test(words) || !reading.options.length && (!reading.stem.length || KEY_WORDS.test(words))) return;
       // A number alone asks something on its own line or in a part, "（1）…"; what a point of knowledge shows below does not.
-      if (!opens && !marked && start.value !== null && !reading.options.length && !reading.answer && !reading.analysis
+      // Its own answer waiting right under it says as much.
+      const under = lines.slice(end).find(item => !isEmptyLine(item)), answered = under?.waiting != null && chalkLeeQuestionLabelValue(under.waiting[0]) === start.value;
+      if (!opens && !marked && !answered && start.value !== null && !reading.options.length && !reading.answer && !reading.analysis
         && (NOTES_TITLE.test(title) || own.some(item => item.text !== null && NOTES_EXAMPLE.test(item.text))
           || !own.some((item, row) => asks(row ? item : { ...item, text: item.text!.slice(start.length) }) && (!row || PART_START.test(item.text!)))
           || opensWithBlank(line, start.length) && ![at - 1, at + 1].some(near => Math.abs((starts[near]?.start.value ?? NaN) - start.value!) === 1))) return;
@@ -881,7 +903,7 @@ export function chalkLeeJoinMarkedSolution(transaction: Transaction, position: n
   while (last < parent.childCount && isPlain(parent.child(last))) last++;
   if (last === first) return false;
   const run = runOf(parent, $place.start(), first, last - 1), lines = readLines(run.blocks.map(block => block.node), 0, marks);
-  const from = lines.findIndex(line => !isEmpty(line));
+  const from = lines.findIndex(line => !isEmptyLine(line));
   if (from < 0 || lines[from].mark?.kind !== "answer" && lines[from].mark?.kind !== "analysis") return false;
   const next = questionStarts(lines, from, beforeOf(doc, question)).find(start => start.index > from)?.index ?? lines.length;
   const end = questionEnd(lines, from, next), own = lines.slice(from, end), to = run.blocks[end - 1];

@@ -83,7 +83,7 @@ import { DocumentVersionsControls } from "../workspace/DocumentVersions";
 import { documentKindLabel, isConvertibleKind, isOriginalKind, isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
-import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
+import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpItemAnswerWaiting, followUpItemKey, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
 import { createChalkLeeDocumentFromLayout } from "../../../shared/document/newDocument";
 import { ChalkLeeNewDocumentDialog } from "../workspace/ChalkLeeNewDocumentDialog";
@@ -327,6 +327,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const viewerController = activePreview?.controller ?? null;
   const viewerOwnerId = activePreview?.fileId ?? null;
   const conversionPlaceMissing = useConversionPlaceMissing(viewerController);
+  // An answer put into its question by hand, wherever on the paper that was done, is a place checked.
+  const answersPlacedRef = useRef<(settles: (place: ImportFollowUpItem) => boolean) => void>(() => undefined);
+  answersPlacedRef.current = settles => {
+    const task = activeTab && unfinishedConversionFor(conversionTasks, activeTab.file.path), followUp = task && conversionFollowUp(task);
+    if (!task || !followUp) return;
+    for (const item of conversionFollowUpItems(followUp)) if (followUpItemAnswerWaiting(item) && settles(item)) void window.chalkLee.reviewConversionFollowUp(task.id, followUpItemKey(item), true).catch(() => undefined);
+  };
+  useEffect(() => {
+    if (!viewerController?.setAnswersPlacedListener) return;
+    viewerController.setAnswersPlacedListener(settles => answersPlacedRef.current(settles));
+    return () => viewerController.setAnswersPlacedListener?.(null);
+  }, [viewerController]);
   const conversionPlaceFix = useCallback((place: ImportFollowUpItem) => viewerController?.conversionPlaceFix?.(place) ?? null, [viewerController]);
   const [toast, setToast] = useState<{ message: string; icon: "check" | "alert" | "download" } | null>(null);
   useEffect(() => {

@@ -124,8 +124,10 @@ import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } f
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
-import { followUpItemLeftAsWords, followUpItemThrough } from "../../../shared/conversion/tasks";
+import { followUpItemAnswerWaiting, followUpItemLeftAsWords, followUpItemThrough } from "../../../shared/conversion/tasks";
 import { chalkLeeMissedQuestions } from "./questionMarking";
+import { chalkLeePlacedAnswers, chalkLeeSureAnswers, chalkLeeWaitingAnswers, chalkLeeWaitingOf } from "./answerPlacing";
+import { chalkLeePlaceWaiting } from "./waitingAnswerActions";
 import { chalkLeeMakeMissedWords, chalkLeeMakePlaceQuestion, chalkLeePlaceToQuestion } from "./wordsToQuestions";
 import { chalkLeeHighlightShown, chalkLeeNodeHighlightTransaction, chalkLeeNodesHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
 import { inSourceSight, missingQuestionArea, questionPartOf, questionParts, sourceInsertionAfter, sourceNodeAt, sourcePlaceOf, sourcePlacesByNode, sourceQuestionRegion, withFigurePlaces, type QuestionPart, type SourceBox, type SourcePlace, type SourceRegionPart } from "./sourceLinks";
@@ -314,6 +316,8 @@ const LONG_COLUMN_PAGES = 32;
 const NOTICE_UNDO = /，可撤销(?:恢复)?$/;
 /** Said by 设为题目 of the words made questions. */
 const NOTICE_WORDS_MADE = /^已设为/;
+/** Said after an answer left waiting went into its question. */
+const NOTICE_ANSWER_PLACED = /^已放(?:进|好)|，答案也已放进去/;
 /** What 排版's first page asks ChalkLee AI about: the whole paper. */
 const TYPESET_ASK_PLACEHOLDERS = ["描述整份文档想要的样子，如简洁的讲义风格", "描述想要的样子"];
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
@@ -2085,11 +2089,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [noticeUndo, setNoticeUndo] = useState(false);
   /** After words were made a question: how many others printed as questions are still words, to make at once. */
   const [noticeMissed, setNoticeMissed] = useState(0);
+  /** After an answer went into its question: the others waiting that have one to go into, to place at once. */
+  const [noticeWaiting, setNoticeWaiting] = useState<readonly string[]>([]);
   useEffect(() => {
     setNoticeMissed(0);
+    setNoticeWaiting([]);
     if (!editor || editor.isDestroyed || !editorNotice || !NOTICE_UNDO.test(editorNotice) || !editor.can().undo()) { setNoticeUndo(false); return; }
     setNoticeUndo(true);
     if (NOTICE_WORDS_MADE.test(editorNotice)) setNoticeMissed(chalkLeeMissedQuestions(editor.state.doc).length);
+    if (NOTICE_ANSWER_PLACED.test(editorNotice)) setNoticeWaiting(chalkLeeSureAnswers(editor.state.doc).map(({ id }) => id));
     // Told by the history, which numbering and pagination settling after the step do not touch.
     const depth = undoDepth(editor.state);
     const follow = () => { if (undoDepth(editor.state) !== depth) setNoticeUndo(false); };
@@ -2145,6 +2153,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "numbers-continued": "已接着前面编号；可撤销",
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
         "words-to-questions": detail?.part,
+        "answers-placed": detail?.part,
         "manual-numbers-cleared": detail?.part === "1" ? "已取消手动编号；可撤销" : `已取消 ${detail?.part} 道题的手动编号；可撤销`,
         "pictures-aligned": `已对齐 ${detail?.part} 张图片；可撤销`,
         "tables-aligned": `已对齐 ${detail?.part} 张表格；可撤销`,
@@ -4166,6 +4175,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
    * question, else the question with its number converted from its page. Null where the document has none of these, as a
    * question that was not converted.
    */
+  const answersPlacedListenerRef = useRef<Parameters<NonNullable<PreviewController["setAnswersPlacedListener"]>>[0]>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const tell = ({ transaction }: { transaction: Transaction }) => {
+      const placed = chalkLeePlacedAnswers(transaction);
+      if (!placed.length || !answersPlacedListenerRef.current) return;
+      const ids = new Set(placed.map(({ id }) => id)), left = new Set(chalkLeeWaitingAnswers(editor.state.doc).map(({ path }) => path[0]));
+      const numbers = new Set(placed.map(({ number }) => number).filter(number => !left.has(number)));
+      answersPlacedListenerRef.current(place => Boolean(place.nodeId && ids.has(place.nodeId) || place.question && numbers.has(place.question)));
+    };
+    editor.on("transaction", tell);
+    return () => { editor.off("transaction", tell); };
+  }, [editor]);
+
   const conversionPlacePosition = useCallback((place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): number | null => {
     if (!editor || editor.isDestroyed) return null;
     const { doc } = editor.state;
@@ -4180,6 +4203,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const ids = buildChalkLeeOutline(doc).flatMap(item => item.kind === "question" && item.number === place.question ? [item.id] : []);
       const id = ids.find(candidate => place.page !== undefined && pages.get(candidate) === place.page) ?? ids[0];
       if (id) doc.descendants((node, at) => { if (position === null && node.attrs.id === id) position = at; return position === null; });
+      // Still words, it is known by its answer waiting under it.
+      if (position === null) position = chalkLeeWaitingOf(doc, place)?.place.words?.from ?? null;
     }
     return position;
   }, [editor]);
@@ -4635,8 +4660,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }
     },
     conversionPlaceFound: place => conversionPlacePosition(place) !== null,
+    setAnswersPlacedListener: listener => { answersPlacedListenerRef.current = listener; },
     conversionPlaceFix: place => {
-      if (!editor || editor.isDestroyed || !editor.isEditable || !place.nodeId || !followUpItemLeftAsWords(place)) return null;
+      if (!editor || editor.isDestroyed || !editor.isEditable) return null;
+      const waiting = followUpItemAnswerWaiting(place) ? chalkLeeWaitingOf(editor.state.doc, place) : null;
+      if (waiting) return {
+        ...waiting.place.words ? { label: "设为题目并放进答案", reason: "这道题还是正文，答案也没有放进去" } : { label: `放进${waiting.place.name}` },
+        apply: () => { const now = chalkLeeWaitingOf(editor.state.doc, place); return now !== null && chalkLeePlaceWaiting(editor.view, now.ids); }
+      };
+      if (!place.nodeId || !followUpItemLeftAsWords(place)) return null;
       const through = followUpItemThrough(place), at = () => findChalkLeeConversionPlace(editor.state.doc, { nodeId: place.nodeId });
       const position = at(), fix = position === null ? null : chalkLeePlaceToQuestion(editor.state, position, through);
       return fix && { label: fix.label, apply: () => { const now = at(); return now !== null && chalkLeeMakePlaceQuestion(editor.view, now, through); } };
@@ -5732,6 +5764,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onClick={() => { setEditorNotice(null); if (editorNotice === noticeOriginal?.notice) setShownOriginal(null); editor?.commands.undo(); }}>撤销</button> : null}
         {!saveFailed && noticeUndo && noticeMissed && editor ? <button type="button" className="chalklee-status-retry" title={`文档里还有 ${noticeMissed} 道题是正文`}
           onClick={() => chalkLeeMakeMissedWords(editor.view)}>其余 {noticeMissed} 道也设为题目</button> : null}
+        {!saveFailed && noticeUndo && noticeWaiting.length && !noticeMissed && editor ? <button type="button" className="chalklee-status-retry" title={`文档里还有 ${noticeWaiting.length} 处答案没放进题目`}
+          onClick={() => chalkLeePlaceWaiting(editor.view, noticeWaiting)}>其余 {noticeWaiting.length} 处也放好</button> : null}
         {!saveFailed && onOpenAiSettings && editorNotice?.includes("设置的“ChalkLee AI”") ? <button type="button" className="chalklee-status-retry"
           onClick={() => { setEditorNotice(null); onOpenAiSettings(); }}>打开设置</button> : null}
         {saveFailed ? <button type="button" className="chalklee-status-retry" disabled={saving} onClick={() => void save("manual")}>重试保存</button>

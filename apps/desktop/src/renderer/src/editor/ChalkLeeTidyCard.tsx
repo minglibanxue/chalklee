@@ -281,7 +281,7 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
             <button type="button" className="is-primary" disabled={!item.category} onClick={() => settle(item)}>
               {item.category ? `设为${item.category}` : "设为…"}
             </button>
-          </> : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "blank" ? "删掉" : "清掉"}</button>}
+          </> : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "answer" ? `放进${item.name}` : item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>
           {item.group === "heading" ? <button type="button" className="chalklee-tidy-ai" disabled={asking} onClick={() => void askAi()}>
             {asking ? "正在核对…" : "ChalkLee AI 核对"}
@@ -331,6 +331,7 @@ export function ChalkLeeTypesetHint({ editor, kind }: { editor: Editor; kind: st
 
 function itemName(item: ChalkLeeTidyItem) {
   if (item.group === "question") return "像题目的段落";
+  if (item.group === "answer") return `${item.name}的答案`;
   if (item.group === "space") return chalkLeeCleanupKindName(item.kind);
   if (item.group === "blank") return "多余空行";
   if (item.group === "heading") return "像标题的段落";
@@ -341,6 +342,6 @@ function itemWords(item: ChalkLeeTidyItem, sameWriting: number) {
   if (item.group === "space") return `${showSpaces(item.before)} → ${showSpaces(item.after)}`;
   if (item.group === "blank") return "";
   if (item.group === "question") return [item.label, item.words].filter(Boolean).join("　");
-  if (item.group === "heading") return item.words;
+  if (item.group === "heading" || item.group === "answer") return item.words;
   return sameWriting > 1 ? `题前写着“${item.writing}”，共 ${sameWriting} 道` : `题前写着“${item.writing}”`;
 }

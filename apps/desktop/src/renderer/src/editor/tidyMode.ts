@@ -17,8 +17,8 @@ function decorationsOf(doc: ProseMirrorNode, items: readonly ChalkLeeTidyItem[],
   items.forEach((item, index) => {
     const now = index === current ? " current" : "";
     if (item.group === "space") decorations.push(Decoration.inline(item.from, item.to, { class: `chalklee-tidy-hit is-space${now}` }));
-    // Each paragraph of the question, which is no one block yet.
-    else if (item.group === "question") doc.nodesBetween(item.from, item.to, (node, position) => {
+    // Each paragraph of the question or answer, which is no one block yet.
+    else if (item.group === "question" || item.group === "answer") doc.nodesBetween(item.from, item.to, (node, position) => {
       decorations.push(Decoration.node(position, position + node.nodeSize, { class: `chalklee-tidy-hit is-question${position === item.from ? " is-first" : ""}${now}` }));
       return false;
     });

@@ -3,6 +3,7 @@ import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { CHALKLEE_ROLE_VALUE, chalkLeeActiveBlockStyle, chalkLeeCanSetBlockStyle } from "./numberedBlocks";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import type { ChalkLeeAnswerOffer, ChalkLeeSolutionPart } from "./answerPlacing";
 import { CHALKLEE_KNOWLEDGE_KIND_VALUE, type ChalkLeeBoxKindChoice } from "./boxKinds";
 import { CHALKLEE_COMMON_QUESTION_KINDS, CHALKLEE_KIND_NAME_LIMIT } from "../../../shared/document/blockKinds";
 import { chalkLeeKindLookWords } from "./kindLook";
@@ -18,6 +19,14 @@ import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagr
  * kind by its name. What is seldom wanted waits under 更多.
  */
 export const CHALKLEE_TYPE_JOIN = "join";
+/** The selected words as a question's answer or analysis, or each as its label says; after `:to:`, of the question numbered so. */
+const ANSWER = "answer-of:";
+const ANSWER_PARTS = { answer: "questionAnswer", analysis: "questionAnalysis", labelled: null } as const;
+/** What such a choice asks: the part, or null for what the words say, and the number typed; null for any other choice. */
+export function chalkLeeAnswerChoice(choice: string): { part: ChalkLeeSolutionPart | null; typed?: string } | null {
+  const [, name, , typed] = /^answer-of:(answer|analysis|labelled)(:to:(.*))?$/su.exec(choice) ?? [];
+  return name ? { part: ANSWER_PARTS[name as keyof typeof ANSWER_PARTS], ...(typed === undefined ? {} : { typed }) } : null;
+}
 /** 更多: the menu shows every type, not only those the document uses and the common ones. */
 export const CHALKLEE_TYPE_MORE = "more";
 /** 所有标题 2 都改成这样: the paragraph's hand formatting becomes its kind's look; and back to the kind's look. */
@@ -36,7 +45,7 @@ const typesetOption = (offer: ChalkLeeTypesetOffer | null | undefined): AppSelec
 }] : [];
 
 /** The groups of the menu, named as they are in 排版 and in a template. */
-const HEADINGS = "标题", BODY = "正文和其他", QUESTIONS = "题目", KNOWLEDGE = "知识";
+const HEADINGS = "标题", BODY = "正文和其他", QUESTIONS = "题目", ANSWERS = "答案和解析", KNOWLEDGE = "知识";
 /** How a kind only remembered, which no block of the document is, is taken off the menu. */
 const FORGET = "不再列出";
 
@@ -44,6 +53,8 @@ const FORGET = "不再列出";
 export type ChalkLeeTypeOffers = {
   /** The selected words read as questions (make), or as more of the question before them (join, with its name). */
   question?: { kind: "make" | "join"; name: string | null } | null;
+  /** The question whose answer or analysis the selected words can be made. */
+  answer?: ChalkLeeAnswerOffer | null;
   /** The framed kinds the paragraph, or the paragraphs selected, can be made; none for words in a question. */
   frames?: ChalkLeeBoxKindChoice[] | null;
   /** The kinds of question the teacher added before, in this document or another. */
@@ -148,8 +159,9 @@ export function chalkLeeParagraphTypeOptions(state: EditorState, offers: ChalkLe
     || ["ordered", "bullet"].some(value => !list(value));
   return [
     // First what can be done to the paragraph here, nearest the tag: where a menu opened on a paragraph formatted by
-    // hand is likeliest to be for, and 排版.
+    // hand is likeliest to be for, and 排版. Lines selected after a question are first of all its answer.
     ...lookOptions(offers.look),
+    ...answerOptions(offers.answer),
     ...typesetOption(offers.typeset),
     // 大标题 and 副标题 under it, then the sections: 标题 1 is ⌥⌘1.
     ...[1, 2, 3, 4, 5, 6].filter(level).flatMap(value => [{
@@ -176,6 +188,21 @@ function joinOption(question: ChalkLeeTypeOffers["question"], group: string): Ap
   }] : [];
 }
 
+/** 第 3 题的答案, 第 3 题的解析: of the question the words follow, or of another by the number the teacher types. */
+function answerOptions(offer: ChalkLeeAnswerOffer | null | undefined): AppSelectOption[] {
+  if (!offer) return [];
+  const typed = { placeholder: "题号，如 12", maxLength: 12, accept: offer.accepts };
+  if (offer.labelled) return [
+    ...offer.name ? [{ value: `${ANSWER}labelled`, label: `放进${offer.name}`, group: ANSWERS, action: true, title: "按写着的“答案”“解析”分别放好" }] : [],
+    { value: `${ANSWER}labelled:to:`, label: "放进其他题", group: ANSWERS, action: true, input: typed }
+  ];
+  const parts = [["answer", "答案"], ["analysis", "解析"]].filter(([key]) => ANSWER_PARTS[key as "answer"] !== offer.inside);
+  return [
+    ...offer.name ? parts.map(([key, name]) => ({ value: `${ANSWER}${key}`, label: `${offer.name}的${name}`, group: ANSWERS, action: true })) : [],
+    ...[["answer", "答案"], ["analysis", "解析"]].map(([key, name]) => ({ value: `${ANSWER}${key}:to:`, label: `其他题的${name}`, group: ANSWERS, action: true, input: typed }))
+  ];
+}
+
 export type ChalkLeeKindLookChoice = { label: string; spread: boolean };
 
 /** A section of the menu for a paragraph formatted by hand: give its look to its kind, or take its kind's back. */
@@ -194,16 +221,19 @@ export function chalkLeeQuestionTypeValue(category: unknown): string {
 }
 
 /** The choices for a whole question: each kind of question, and 正文 when it can go back to the words it was read from. */
-export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, join = null, look = null, typeset = null, kinds = [], shortcut }: {
+export function chalkLeeQuestionTypeOptions(state: EditorState, { unmarkable, join = null, answer = null, look = null, typeset = null, kinds = [], shortcut }: {
   unmarkable: boolean;
   /** The question the selection starts in, by name, where the words selected after it can go into it. */
   join?: string | null;
+  /** The lines selected in it, or after it, that can be made an answer or analysis. */
+  answer?: ChalkLeeAnswerOffer | null;
   look?: ChalkLeeKindLookChoice | null; typeset?: ChalkLeeTypesetOffer | null; kinds?: readonly string[];
   /** How the menu writes the key of a kind by its place, as ⌥1. */
   shortcut?(digit: number): string;
 }): AppSelectOption[] {
   return [
     ...joinOption(join === null ? null : { kind: "join", name: join }, ACTIONS),
+    ...answerOptions(answer),
     // The paragraph of the question the caret is in, formatted by hand: its part (题干, 答案…) can take its look.
     ...lookOptions(look),
     ...typesetOption(typeset),

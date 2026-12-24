@@ -15,21 +15,24 @@ import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
 import { chalkLeeBasisCandidates, chalkLeeBasisReader } from "./formatBases";
 import { chalkLeeCategoryFromHeading, chalkLeePrintedCategories } from "./questionCategoryCursor";
 import { chalkLeeTypeCoverage } from "./typeCoverage";
+import { chalkLeePlaceAnswersOfMade, chalkLeePlaceWaitingIn, chalkLeeWaitingAnswers, chalkLeeWaitingIsSure, chalkLeeWaitingPlace, chalkLeeWaitingWords } from "./answerPlacing";
 import { chalkLeeMakeMissedQuestions, chalkLeeMissedQuestions, type ChalkLeeMissedQuestion, type ChalkLeeOpensQuestion } from "./questionMarking";
 
 /**
- * 整理：手打、粘贴或转换来的文档留下的几类毛病，各自落在纸上的一处——印着题号却还是正文的题、像标题却还是正文的
+ * 整理：手打、粘贴或转换来的文档留下的几类毛病，各自落在纸上的一处——印着题号却还是正文的题、没放进题目的答案、像标题却还是正文的
  * 段落、题前印着“例1．”却还没定题类的题、多余的空格、多余的空行。整理模式把它们标在卷面上，可以一处一处改，也可以一次全改。
  */
-export type ChalkLeeTidyGroup = "question" | "space" | "blank" | "heading" | "kind";
+export type ChalkLeeTidyGroup = "question" | "answer" | "space" | "blank" | "heading" | "kind";
 
-export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["question", "space", "blank", "heading", "kind"];
+export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["question", "answer", "space", "blank", "heading", "kind"];
 
-const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { question: "题目", space: "空格", blank: "空行", heading: "标题", kind: "分类" };
+const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { question: "题目", answer: "答案", space: "空格", blank: "空行", heading: "标题", kind: "分类" };
 export const chalkLeeTidyGroupName = (group: ChalkLeeTidyGroup) => GROUP_NAMES[group];
 
 /** A question printed on the paper that is still words: `from`/`to` are its blocks'. */
 export type ChalkLeeTidyQuestion = { group: "question" } & ChalkLeeMissedQuestion;
+/** An answer a conversion left waiting, whose question is there with none: `name` is the question's. */
+export type ChalkLeeTidyAnswer = { group: "answer"; from: number; to: number; id: string; name: string; words: string };
 /** A run of spaces to clear, or to fold into one. */
 export type ChalkLeeTidySpace = {
   group: "space"; kind: Exclude<ChalkLeeCleanupKind, "blank">;
@@ -65,7 +68,7 @@ export type ChalkLeeTidyKind = {
    */
   printed?: ImportPrintedLabel;
 };
-export type ChalkLeeTidyItem = ChalkLeeTidyQuestion | ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
+export type ChalkLeeTidyItem = ChalkLeeTidyQuestion | ChalkLeeTidyAnswer | ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
 
 /** What the paper is tidied by: each writing's kind, as the teacher or the workspace says it, before any guess. */
 export type ChalkLeeTidyChoices = { categories?: ReadonlyMap<string, string | null> };
@@ -86,6 +89,12 @@ export function chalkLeeTidyRule(writing: string, category: string): MarkerRule 
 export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidyChoices = {}): ChalkLeeTidyItem[] {
   const questions = chalkLeeMissedQuestions(doc);
   const items: ChalkLeeTidyItem[] = questions.map(item => ({ group: "question", ...item }));
+  const waiting = chalkLeeWaitingAnswers(doc);
+  // One whose question is still words goes in with that question, listed above.
+  for (const answer of waiting) {
+    const place = chalkLeeWaitingPlace(doc, answer);
+    if (place && !place.words && chalkLeeWaitingIsSure(doc, answer)) items.push({ group: "answer", from: answer.from, to: answer.to, id: answer.id, name: place.name, words: chalkLeeWaitingWords(answer) });
+  }
   for (const item of chalkLeeCleanupScan(doc).items) {
     if (item.kind === "blank") items.push({ group: "blank", from: item.from, to: item.to });
     else items.push({ group: "space", kind: item.kind, from: item.from, to: item.to, keep: item.keep, before: item.before, after: item.after });
@@ -94,7 +103,7 @@ export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidy
     const node = doc.nodeAt(suggestion.position);
     const level = Number(/^heading-([1-6])$/.exec(suggestion.value)?.[1]);
     // A line that opens a question is no heading.
-    if (!node || !level || questions.some(({ from, to }) => suggestion.position >= from && suggestion.position < to)) continue;
+    if (!node || !level || [...questions, ...waiting].some(({ from, to }) => suggestion.position >= from && suggestion.position < to)) continue;
     items.push({
       group: "heading", from: suggestion.position, to: suggestion.position + node.nodeSize,
       id: suggestion.id, words: suggestion.words, level, reason: suggestion.reason
@@ -297,7 +306,7 @@ function numbersItself(doc: ProseMirrorNode, styles: ChalkLeeStyleTable | undefi
 export function chalkLeeTidyTransaction(state: EditorState, items: readonly ChalkLeeTidyItem[]): Transaction | null {
   const transaction = state.tr;
   const { schema } = state;
-  const ordered = [...items].sort((left, right) => right.from - left.from || right.to - left.to).filter(item => item.group !== "question");
+  const ordered = [...items].sort((left, right) => right.from - left.from || right.to - left.to).filter(item => item.group !== "question" && item.group !== "answer");
   // Each 题类 a writing is set to, with the prefix and brackets the original prints it with: 练1． makes 练习 print 练1.
   const printedAs = new Map<ChalkLeeQuestionCategory, Map<string, { count: number; brackets: number; sub: boolean }>>();
   // The questions printed with a label of their own, which stays theirs unless the class prints the same.
@@ -407,7 +416,11 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
     for (const { position, node } of places) transaction.setNodeMarkup(position, undefined, { ...node.attrs, number: { mode: "auto" } });
   }
   // What is still words becomes questions last, with the spaces in them tidied.
-  chalkLeeMakeMissedQuestions(transaction, items.filter(item => item.group === "question"));
+  // The answers a conversion left waiting for them go in with them, and those whose question is there already.
+  const made = chalkLeeMakeMissedQuestions(transaction, items.filter(item => item.group === "question"));
+  chalkLeePlaceAnswersOfMade(transaction, made);
+  const answers = new Set(items.flatMap(item => item.group === "answer" ? [item.id] : []));
+  if (answers.size) chalkLeePlaceWaitingIn(transaction, answers);
   if (!transaction.docChanged) return null;
   if (state.selection.from <= transaction.doc.content.size) transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));
   // Its own step: undo takes back this tidying alone, never the typing just before it.

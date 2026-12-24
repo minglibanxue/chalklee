@@ -88,8 +88,11 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   fixing?: readonly string[];
   /** Whether the document has nothing of a place, as a question that was not converted, whatever the check first said. */
   missing?(place: ImportFollowUpItem): boolean;
-  /** What one press makes of a place left as words, without ChalkLee AI: 设为题目, 并入第 3 题. */
-  wordsFix?(place: ImportFollowUpItem): { label: string; apply(): boolean } | null;
+  /**
+   * What one press makes of a place without ChalkLee AI: 设为题目 or 并入第 3 题 of words, 放进第 3 题 of an answer left
+   * waiting; `reason`, what the document has there where that is not what the check said.
+   */
+  wordsFix?(place: ImportFollowUpItem): { label: string; reason?: string; apply(): boolean } | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -127,9 +130,9 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   // answer found no question: said so, it is what is put right.
   const absent = useMemo(() => !!current?.question && !!missing?.(current), [current, missing]);
   // Read again as places leave the list, as making one a question can change what another is.
-  const words = useMemo(() => current && !absent ? wordsFix?.(current) ?? null : null, [current, absent, wordsFix, items.length]);
+  const words = useMemo(() => current ? wordsFix?.(current) ?? null : null, [current, wordsFix, items.length]);
   const makeOfWords = () => run(async () => { if (words!.apply()) await onReview(task.id, currentKey!); });
-  const told = current && absent ? { ...current, reason: "文档里没有这道题，原稿上的题目可能没有转换出来" } : current;
+  const told = current && words?.reason ? { ...current, reason: words.reason } : current && absent ? { ...current, reason: "文档里没有这道题，原稿上的题目可能没有转换出来" } : current;
   useEffect(() => {
     onCurrentPlace?.(current);
     return () => { onCurrentPlace?.(undefined); };
