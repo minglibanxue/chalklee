@@ -2261,12 +2261,15 @@ function registerIpc(): void {
     const { restored, kept = [] } = await undoTagEdit({ surface: "assistant", root, documents: libraryDocuments(root) }, id, "backfill");
     return { restored, kept } satisfies QuestionAttributeUndoResult;
   }));
-  handleDesktop("question-tagging:read", () => workspaceRoot ? readWorkspaceTaggingPreferences(workspaceRoot).then(withLegacyTagPreference) : DEFAULT_TAGGING_PREFERENCES);
+  handleDesktop("question-tagging:read", () => {
+    const { root } = currentWorkspace();
+    return root ? readWorkspaceTaggingPreferences(root).then(withLegacyTagPreference) : DEFAULT_TAGGING_PREFERENCES;
+  });
   handleDesktop("question-tagging:update", (_event, change: unknown, root: unknown) => {
-    if (root !== workspaceRoot) throw new Error("工作区已切换。");
-    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const current = requireRoot();
+    if (root !== current) throw new Error("工作区已切换。");
     const value = change && typeof change === "object" ? change as Record<string, unknown> : {};
-    return updateWorkspaceTaggingPreferences(workspaceRoot, {
+    return updateWorkspaceTaggingPreferences(current, {
       ...(typeof value.supplementKnowledge === "boolean" ? { supplementKnowledge: value.supplementKnowledge } : {}),
       ...(value.choices && typeof value.choices === "object" ? { choices: value.choices as Record<string, Record<string, boolean>> } : {}),
       ...(Array.isArray(value.addPresets) ? { addPresets: value.addPresets.filter((id): id is string => typeof id === "string") } : {}),
