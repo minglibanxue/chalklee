@@ -150,6 +150,19 @@ async function mount(chalkLee = api(), onClose = vi.fn(), initialTarget: "genera
 }
 
 describe("settings window", () => {
+  it("offers independent external access and model choices only in paired desktop settings", async () => {
+    const state = { models: false, external: false, assistant: "本机对话", conversion: "本机转换" };
+    const change = vi.fn(async (key: "models" | "external", enabled: boolean) => { state[key] = enabled; return { ...state }; });
+    const remote = { ...api(), browser: { remote: true, server: false, localAi: { status: async () => ({ ...state }), change } } };
+    await mount(remote);
+    await click(container.querySelector('[aria-label="用本机模型对话和转换原稿"]')!);
+    expect(container.textContent).toContain("本机转换");
+    await click(button("外部 AI 连接"));
+    expect(container.textContent).toContain("/math");
+    await click(container.querySelector('[aria-label="让本机外部 AI 使用这个工作区"]')!);
+    expect(change.mock.calls).toEqual([["models", true], ["external", true]]);
+    expect(container.textContent).not.toContain("环境变量");
+  });
   it("lets the host share and revoke a recent workspace without opening it", async () => {
     const view = { enabled: true, running: true, addresses: [], devices: [], sharedWorkspaces: [] as string[] };
     const share = vi.fn(async (path: string, enabled: boolean) => ({ ...view, sharedWorkspaces: enabled ? [path] : [] }));

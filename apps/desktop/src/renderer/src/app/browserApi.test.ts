@@ -145,3 +145,38 @@ it("binds remote edits and polling to the selected folder, switching only after 
   expect(await window.chalkLee.restoreWorkspace()).toMatchObject({ root: { path: folders[1].path } });
   window.dispatchEvent(new Event("pagehide"));
 });
+
+it("uses the selected desktop for AI calls until the page successfully changes workspace", async () => {
+  const browser = new EventTarget();
+  const model = vi.fn(async () => ({ conversationId: "from-desktop" }));
+  const control = vi.fn(async () => ({ models: true, external: false, assistant: "chat", conversion: "paper" }));
+  vi.stubGlobal("window", Object.assign(browser, { chalkLeeRemoteWindow: { ai: { model, control } } }));
+  vi.stubGlobal("localStorage", { getItem: (key: string) => key === REMOTE_DEVICE_KEY ? "paired" : null, setItem: vi.fn() });
+  vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+  vi.stubGlobal("location", { protocol: "http:", hash: "" });
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  vi.stubGlobal("document", { querySelector: () => ({ getAttribute: () => "remote" }) });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.startsWith("/api/events")) return new Promise(() => {});
+    const { channel } = JSON.parse(String(init.body));
+    const value = channel === "workspace:remote-list" ? [{ path: "/A" }, { path: "/B" }]
+      : channel === "workspace:restore" ? { root: { path: "/B" } }
+      : channel === "assistant:status" ? { configured: true, model: "host" } : [];
+    return { ok: true, json: async () => ({ value }) };
+  });
+  installBrowserApi();
+  const api = window.chalkLee;
+  expect(await api.assistant!.status()).toMatchObject({ model: "host" });
+  await api.browser!.localAi!.change("models", true);
+  expect(await api.getAiSettings()).toMatchObject({ ready: true, model: "paper" });
+  await api.assistant!.retry("id");
+  await api.startConversion({ sourcePath: "/A/paper.pdf" });
+  expect(model.mock.calls).toEqual([
+    [expect.objectContaining({ root: "/A" }), "assistant:retry", ["id"]],
+    [expect.objectContaining({ root: "/A" }), "conversion:start", [{ sourcePath: "/A/paper.pdf" }]]
+  ]);
+  await api.openWorkspaceFolder("/B");
+  expect(control).toHaveBeenCalledWith(expect.objectContaining({ root: "/A" }), "leave");
+  expect(await api.assistant!.status()).toMatchObject({ model: "host" });
+  browser.dispatchEvent(new Event("pagehide"));
+});

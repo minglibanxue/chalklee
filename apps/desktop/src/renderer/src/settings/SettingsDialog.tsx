@@ -5,6 +5,7 @@ import { hasUnseenAppUpdate, type AboutInfo, type AppUpdateState, type McpSettin
 import { highlightText } from "../ui/highlightText";
 import { useTextInputContextMenu } from "../ui/TextInputContextMenu";
 import { AiModelSettings, type AiRoute, type LeaveGuard } from "./AiModelSettings";
+import { RemoteAiSettings } from "./RemoteAiSettings";
 import { McpSettings } from "./McpSettings";
 import { RemoteAccessSettings } from "./RemoteAccessSettings";
 import { AboutSettings } from "./AboutSettings";
@@ -29,6 +30,7 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 function browserPages(): readonly SettingsPage[] | null {
   const browser = window.chalkLee.browser;
   if (!browser) return null;
+  if (browser.localAi) return browser.server ? ["general", "ai", "mcp", "remote"] : ["general", "ai", "mcp"];
   return browser.server ? ["general", "ai", "remote"] : ["general"];
 }
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
@@ -53,6 +55,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   const offered = useMemo(browserPages, []);
   // A server has no window to come back to: pages it lacks are left out instead of pointing there.
   const server = Boolean(window.chalkLee.browser?.server);
+  const localAi = window.chalkLee.browser?.localAi;
   const pages = server && offered ? SETTINGS_PAGES.filter(item => offered.includes(item.id)) : SETTINGS_PAGES;
   const [page, setPage] = useState<SettingsPage>(server && offered && !offered.includes(initialPage) ? "general" : initialPage);
   const [query, setQuery] = useState("");
@@ -87,7 +90,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   useEffect(() => {
     let current = true;
     const fail = (key: SettingsPage) => (error: unknown) => { if (current) setErrors(value => ({ ...value, [key]: settingsErrorMessage(error) })); };
-    window.chalkLee.listAiServices().then(value => { if (current) setServices(value); }).catch(fail("ai"));
+    window.chalkLee.listAiServices("settings").then(value => { if (current) setServices(value); }).catch(fail("ai"));
     window.chalkLee.getAboutInfo().then(value => { if (current) setAbout(value); }).catch(fail("about"));
     if (updateState === undefined && window.chalkLee.getAppUpdateState) {
       window.chalkLee.getAppUpdateState().then(value => { if (current) setLocalUpdate(value); }).catch(() => undefined);
@@ -97,7 +100,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   }, [updateState === undefined]);
   // Running agent conversions change while the window is open; read MCP state whenever its page is shown.
   useEffect(() => {
-    if (page !== "mcp") return;
+    if (page !== "mcp" || localAi) return;
     let current = true;
     window.chalkLee.getMcpSettings().then(value => { if (current) setMcp(value); })
       .catch(error => { if (current) setErrors(value => ({ ...value, mcp: settingsErrorMessage(error) })); });
@@ -192,16 +195,21 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     setFocus({ anchor: target.anchor, fallback: FALLBACK_ANCHOR[target.page], nonce: Date.now() });
   });
 
-  const searchItems = useMemo(() => [
+  const searchItems = useMemo<SettingsSearchItem[]>(() => [
+    ...localAi ? [
+      { id: "ai-local", title: "用本机模型对话和转换原稿", description: "使用本机选定的模型和额度", keywords: ["本地", "远程"], target: { page: "ai" as const, anchor: "ai-local" } },
+      { id: "mcp-local", title: "让本机外部 AI 使用这个工作区", description: "连接本机的外部 AI 应用", keywords: ["本地", "远程", "WorkBuddy", "Codex"], target: { page: "mcp" as const, anchor: "mcp-enabled" } }
+    ] : [],
     ...SETTINGS_SEARCH_ITEMS.filter(item => {
+      if (localAi && (item.target.page === "mcp" || !server && item.target.page === "ai")) return false;
       if (server && offered && !offered.includes(item.target.page)) return false;
       if (item.id === "remote-workspaces") return !window.chalkLee.browser;
       if (item.id === "general-close-to-tray") return closeToTrayOffered();
       if (item.id === "ai-conversion-knowledge") return !!services?.services.length;
       return true;
     }),
-    ...serviceSearchItems(services?.services ?? [])
-  ], [services]);
+    ...serviceSearchItems(localAi && !server ? [] : services?.services ?? [])
+  ], [services, localAi, server, offered]);
   const trimmed = query.trim();
   const results = useMemo(() => searchSettings(trimmed, searchItems), [trimmed, searchItems]);
   const words = trimmed.split(/\s+/).filter(Boolean);
@@ -220,11 +228,15 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
   // A browser on another device changes only how this page looks; the rest is this computer's to change.
+  else if (localAi && (page === "mcp" || page === "ai" && !server)) content =
+    <RemoteAiSettings key={page} controls={localAi} root={workspaceRoot} external={page === "mcp"} server={server} />;
   else if (offered && !offered.includes(page)) content = <>
     <SettingsPageHeader title={settingsPageLabel(page)} />
     <p className="settings-loading"><Monitor size={15} aria-hidden="true" />请在这台电脑的 ChalkLee 中修改这项设置。</p>
   </>;
-  else if (page === "ai") content = <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={server ? undefined : () => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
+  else if (page === "ai") content = <>
+    {localAi && aiRoute.view === "list" ? <RemoteAiSettings controls={localAi} root={workspaceRoot} external={false} server /> : null}
+    <AiModelSettings workspaceRoot={workspaceRoot} services={services} loadError={errors.ai} route={aiRoute} conversionGuide={conversionGuide} onReady={onReady} onExternalApps={server ? undefined : () => go("mcp")} conversionHandOff={conversionHandOff} onRoute={route} onServices={setServices}
     onSaved={(view, savedId) => {
       setServices(view);
       if (onReady && view.conversion) {
@@ -234,7 +246,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
       }
       setAiRoute({ view: "list" }); setFocus({ anchor: `service-${savedId}`, fallback: "ai-services", nonce: Date.now() });
     }}
-    leaveGuard={leaveGuard} />;
+    leaveGuard={leaveGuard} /></>;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
     workspaceRoot={workspaceRoot} requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;

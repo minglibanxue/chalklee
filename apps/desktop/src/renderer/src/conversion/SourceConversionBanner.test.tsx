@@ -426,6 +426,17 @@ describe("source conversion banner", () => {
     render(undefined, handlers(), file);
     expect(labels()).toEqual(["用 ChalkLee AI 转换"]);
   });
+  it("keeps a local handoff from targeting a remote folder until the teacher switches back", async () => {
+    const switchBack = vi.fn(async () => ({ enabled: true }));
+    Object.assign(window, { chalkLee: { useLocalWorkspaceForMcp: switchBack } });
+    const callbacks = { ...handlers(), onCheckConnection: vi.fn(async () => externalConnectionOf({ enabled: true, remoteTarget: "远程资料" })) };
+    render(undefined, callbacks, file);
+    await chooseMethod("交给外部 AI 应用");
+    expect(callbacks.onCopyInstruction).not.toHaveBeenCalled();
+    await press("切回本地并复制");
+    expect(switchBack).toHaveBeenCalledOnce();
+    expect(callbacks.onCopyInstruction).toHaveBeenCalledOnce();
+  });
   it("stops and asks before copying while outside apps cannot connect", async () => {
     const callbacks = { ...handlers(), onCheckConnection: vi.fn(async (): Promise<ExternalConnection> => "off") };
     render(undefined, callbacks, file);

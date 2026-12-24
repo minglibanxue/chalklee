@@ -2,7 +2,7 @@
 
 WorkBuddy、豆包工作、千问办公、Codex、Antigravity、Claude Code、Cursor 等支持 MCP 的 AI 应用可以连接 ChalkLee，用它们自己的模型查找、修改、组卷和转换资料文件夹里的文档。
 
-- AI 应用操作的是 ChalkLee 当前打开的资料文件夹。ChalkLee 没有打开时，AI 应用用到它会自动打开；ChalkLee 重新打开后，AI 应用不用重新连接（通过 HTTP 连接的除外）。
+- AI 应用默认操作主窗口的资料文件夹，也可以[指定一个已配对的远程工作区](remote-access.md#在远程工作区使用本机-ai)。ChalkLee 没有打开时，AI 应用用到它会自动打开；ChalkLee 重新打开后，AI 应用不用重新连接（通过 HTTP 连接的除外）。
 - AI 应用可以直接修改资料文件夹里的 Markdown 和网页，ChalkLee 中已打开的会自动更新；已转换为 ChalkLee 的 Markdown 和其他原稿一样不再修改，改转换出的 ChalkLee 文档；ChalkLee 文档的修改，以及移动、改名、复制、删除文件，都由 ChalkLee 完成，这样已打开的文档不会丢失修改，原稿跟着文档走，删除的文件进废纸篓。
 - AI 应用使用自己的模型，读不到 ChalkLee 设置里保存的 API Key。
 - 修改与老师在 ChalkLee 里手动操作的效果相同：保留版本、可以撤销，不覆盖已有文件。
@@ -15,6 +15,12 @@ WorkBuddy、豆包工作、千问办公、Codex、Antigravity、Claude Code、Cu
 4. 在 AI 应用里新建对话，直接说要做的事并带上“ChalkLee”，例如“用 ChalkLee 从题库里挑 5 道题组成一份随堂练习”或“用 ChalkLee 把《期中练习》的第 3 题改成选择题”。
 
 配置中的路径指向当前安装的 ChalkLee，移动或重新安装应用后需要重新复制。连接不上时，请确认 ChalkLee 能正常打开、外部连接已开启，并使用最新复制的配置。可以先添加连接器，再在 ChalkLee 中打开资料文件夹；实际使用文档工具前需要打开资料文件夹。
+
+## 使用远程工作区
+
+本机连接配置保持不变。在远程窗口开启后，用 `workspace_list` 确认当前工作区和选中的内容。返回 `remote: true` 时，`root` 是远程电脑上的路径。文档读写都用 ChalkLee 工具，传工作区相对路径。打开文档、查看选区和操作选题篮都在这个远程窗口中进行。远程访问端口不提供 MCP，也不返回主机的编辑器登录链接。
+
+`conversion_open` 把原稿和可用的底稿传到本机临时文件夹。用返回的本机路径阅读和编辑，再把文件夹、`plan.json` 或 `.chalklee` 文件的本机路径交给 `conversion_deliver`，由远程电脑检查并保存。切换工作区或关闭远程窗口时清理临时文件，请先交付。原稿、底稿和交付文件分别限 100 MB。导入本机文档用 `document_import`。管理插件、修改主机设置和直接读取主机工作区外的文件不在远程连接的权限内。
 
 ## 连接方式
 

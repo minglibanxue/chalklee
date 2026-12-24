@@ -38,6 +38,11 @@ PDF每部分只发送一张page_开头的整页图像。images元数据还可能
 会提供上一部分末尾结构作为上下文，只转录当前部分新出现的内容。如果当前开头续接上一题或题组，第一块用相同题号、相同question/questionGroup类型和区域描述新增内容，并设置continuesPrevious:true；不要重复上一部分的文字。否则false。分段末尾的题目或阅读材料尚未完整时，只保留当前已出现的区域，后续分段会合并，不要编造题干、小题或空白占位题。`;
 
 export type ImportCredentials = {
+  relay?: {
+    signal: AbortSignal;
+    stream(credentials: ImportCredentials, json: boolean): Promise<ProviderStream>;
+    turn(options: import("../agent/cli/run").CliTurnOptions): Promise<void>;
+  };
   baseUrl: string; model: string; apiKey: string; structureModel?: string;
   /** Wire format of the chosen service; omitted means OpenAI Chat Completions. */
   api?: AiApiStyle;
@@ -127,7 +132,7 @@ export async function importStream(credentials: ImportCredentials, json = false)
   };
 }
 
-type ProviderStream = (selected: Model<any>, context: StreamContext, options?: StreamOptions) => ReturnType<typeof streamSimple>;
+export type ProviderStream = (selected: Model<any>, context: StreamContext, options?: StreamOptions) => ReturnType<typeof streamSimple>;
 
 /**
  * Counts each reply against the meter of the conversion asking, one that was cut short too. Once it is spent, a request
@@ -158,6 +163,7 @@ async function metered(stream: ProviderStream): Promise<ProviderStream> {
 }
 
 async function requestStream(credentials: ImportCredentials, json: boolean): Promise<ProviderStream> {
+  if (credentials.relay) return credentials.relay.stream(credentials, json);
   if (credentials.cli) {
     const { cliRequestStream } = await import("../agent/cli/request");
     const ask = cliRequestStream({ ...credentials.cli, model: credentials.model, reasoning: credentials.reasoningEffort, answerTimeoutMs: credentials.answerTimeoutMs, json });

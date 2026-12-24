@@ -79,10 +79,13 @@ const browserChannels = new Set([
  * Another device may not act on this computer's screen, dialogs or clipboard: it picks pictures and receives
  * exports itself (chalklee:download) and cannot open things in this computer's apps.
  */
-const remoteBrowserChannels = new Set([...browserChannels].filter(channel => ![
+const remoteBrowserChannels = new Set([
+  "remote-ai:check", "remote-ai:tool", "remote-ai:instruction", "remote-ai:connect", "remote-ai:poll",
+  "remote-ai:answer", "remote-ai:call", "remote-ai:run", "remote-ai:close",
+  ...[...browserChannels].filter(channel => ![
   "document:open-in-app", "workspace:reveal-entry", "workspace:copy-path", "conversion:copy-instruction",
   "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md"
-].includes(channel)));
+].includes(channel))]);
 /** Types a workspace page's own files are served with; a page's declared charset still applies to its HTML. */
 const pageContentTypes: Record<string, string> = { ...rendererTypes, ".html": "text/html", ".htm": "text/html", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
   ".ico": "image/x-icon", ".bmp": "image/bmp", ".txt": "text/plain", ".csv": "text/csv", ".xml": "application/xml", ".otf": "font/otf", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
@@ -381,6 +384,7 @@ export class LocalAgentServer {
       const page = pageId(request.headers[BROWSER_PAGE_HEADER]);
       if (page) this.seePage(page);
       const root = remote ? await selected() : undefined;
+      if (body.channel.startsWith("remote-ai:") && (!remote || !page || !root || !request.headers[WORKSPACE_HEADER])) throw new WorkspaceUnavailable();
       const value = await this.options.invoke(body.channel, decodeBrowserWire(body.args), { ...(page ? { page } : {}), remote, ...(root ? { root } : {}) });
       this.json(response, 200, { value: encodeBrowserWire(value) }); return;
     }

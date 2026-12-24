@@ -18,7 +18,7 @@ export interface FigureHandOffApi {
 export const FigureHandOffContext = createContext<FigureHandOffApi | null>(null);
 export const useFigureHandOff = () => useContext(FigureHandOffContext);
 
-type Stage = "offered" | "off" | "failed" | "copied" | "error";
+type Stage = "remote" | "offered" | "off" | "failed" | "copied" | "error";
 const EXTERNAL = "外部 AI 应用";
 
 /**
@@ -53,7 +53,7 @@ export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, add
     if (busy) return;
     setBusy(true);
     // Not knowing, it copies anyway: what is pasted still helps once the connection works.
-    const now = await connection.catch((): ExternalConnection => "ready");
+    const now = await connection.catch((): ExternalConnection => window.chalkLee?.browser?.localAi ? "failed" : "ready");
     if (!mounted.current) return;
     if (now === "ready") await copy(); else setStage(now);
     if (mounted.current) setBusy(false);
@@ -61,7 +61,9 @@ export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, add
   const handOn = () => void settle(window.chalkLee.getMcpSettings().then(externalConnectionOf));
   const enable = () => void settle(window.chalkLee.setMcpEnabled(true).then(externalConnectionOf));
 
-  const text = stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
+  const text = stage === "remote" ? "外部 AI 当前选择了远程工作区"
+    : stage === "off" && window.chalkLee?.browser?.localAi ? "让本机外部 AI 改用这个远程工作区？"
+    : stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
     : stage === "failed" ? `${EXTERNAL}的连接没能启动`
     : stage === "copied" ? copied
     : stage === "error" ? "没能复制，请重试"
@@ -78,7 +80,8 @@ export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, add
       {stage === "offered" || stage === "error" ? <>
         <button type="button" className="figure-notice-primary" disabled={busy} onClick={handOn}>交给{EXTERNAL}</button>
         {addModel ? <button type="button" className="figure-notice-secondary" onClick={addModel}>打开设置</button> : null}
-      </> : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>打开连接并复制</button>
+      </> : stage === "remote" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void settle(window.chalkLee.useLocalWorkspaceForMcp!().then(externalConnectionOf))}>切回本地并复制</button>
+        : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>打开连接并复制</button>
         : stage === "failed" ? <>
           <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void copy()}>仍然复制</button>
           {setUp ? <button type="button" className="figure-notice-secondary" onClick={setUp}>查看原因</button> : null}

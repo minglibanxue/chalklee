@@ -298,6 +298,7 @@ export interface ChalkLeeDesktopApi {
   platform: string;
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
   browser?: {
+    localAi?: import("./remoteAi").RemoteAiControls;
     remote: boolean;
     /** ChalkLee runs without a window there (`--headless`): its models and devices are set up from this page. */
     server: boolean;
@@ -407,6 +408,7 @@ export interface ChalkLeeDesktopApi {
   listAiModels(draft: AiServiceDraft): Promise<string[]>;
   /** Command-line tools found on this computer, to offer when adding a configuration. */
   detectAiClis(): Promise<AiCliInstallation[]>;
+  useLocalWorkspaceForMcp?(): Promise<McpSettingsView>;
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
   getRemoteAccess(): Promise<RemoteAccessView>;

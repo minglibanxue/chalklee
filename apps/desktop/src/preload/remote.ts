@@ -13,6 +13,14 @@ const windowControls: WindowControlsApi = {
   }
 };
 
+const ai: import("../shared/remoteAi").RemoteAiWindow = {
+  control: (address, action, enabled) => {
+    if (enabled && !navigator.userActivation.isActive) return Promise.reject(new Error("请在设置中开启本机 AI。"));
+    return ipcRenderer.invoke("remote-window:ai", address, action, enabled);
+  },
+  model: (address, channel, args) => ipcRenderer.invoke("remote-window:model", address, channel, args)
+};
+
 const appearance = process.argv.find(value => value.startsWith(APPEARANCE_ARGUMENT));
 if (appearance) inheritWindowAppearance(appearance, location.origin);
 
@@ -26,6 +34,7 @@ if (process.platform === "darwin" || controls) {
 
 // Only the saved name is reported to the editor. The local path stays in the main process.
 contextBridge.exposeInMainWorld("chalkLeeRemoteWindow", {
+  ai,
   windowControls: controls ? windowControls : undefined,
   onDownload: (listener: (notice: WorkspaceDownloadNotice) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, notice: WorkspaceDownloadNotice) => listener(notice);

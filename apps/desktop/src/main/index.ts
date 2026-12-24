@@ -145,7 +145,9 @@ import { parseServerOptions, serverStatusLines, type ServerOptions } from "./ser
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
 import { installWindowControls, workspaceWindowOptions } from "./workspaceWindow";
-import { checkRemoteConnection, openRemoteWindow } from "./remoteWindow";
+import { DesktopAi } from "./agent/desktopAi";
+import { ModelRelays } from "./agent/modelRelay";
+import { checkRemoteConnection, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
 import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
 installQuestionKindUpgrade();
@@ -272,6 +274,11 @@ const trayClose = createTrayCloseGuard({
   hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); }
 });
 let localAgentServer: LocalAgentServer | undefined;
+const modelRelays = new ModelRelays();
+const desktopAi = new DesktopAi(() => Boolean(localAgentServer?.listening && localAgentServer.mcpAvailable), async () => ({
+  assistant: await getAiCredentials("assistant").catch(() => undefined),
+  conversion: await getAiCredentials("conversion").catch(() => undefined)
+}));
 let localAgentServerError: string | undefined;
 let remoteDevices: RemoteDeviceStore | undefined;
 let remoteAccessError: string | undefined;
@@ -887,6 +894,7 @@ async function mcpSettingsView(): Promise<McpSettingsView> {
   const server = localAgentServer;
   const bridge = await bridgeLaunch();
   return {
+    remoteTarget: desktopAi.label,
     enabled: server?.mcpAvailable ?? true,
     running: Boolean(server?.listening),
     url: server?.origin ? `${server.origin}/mcp` : "",
@@ -1175,6 +1183,8 @@ function registerSettingsIpc(): void {
   shared("ai:test-service", async (value: unknown) => testAiCredentials(await draftAiCredentials(draft(value), true)));
   shared("ai:list-models", (value: unknown) => listAiModels(draft(value)));
   shared("ai:detect-clis", () => detectCliInstallations());
+  registerRemoteAi(desktopAi);
+  ipcMain.handle("settings:mcp-local", event => { fromWindow(event); desktopAi.local(); return mcpSettingsView(); });
   ipcMain.handle("settings:mcp", event => { fromWindow(event); return mcpSettingsView(); });
   ipcMain.handle("settings:set-mcp-enabled", async (event, enabled: unknown) => {
     fromWindow(event);
@@ -1255,6 +1265,19 @@ function registerSettingsIpc(): void {
     fromWindow(event);
     return clipboard.readText();
   });
+}
+
+async function conversionText(workspaceRoot: string, sourcePath: string, resume: boolean) {
+  const entry = await resolveWorkspaceEntry(workspaceRoot, sourcePath);
+  await conversionQueue.ready;
+  const tasks = [...conversionQueue.list()].reverse().filter(item => item.workspaceRoot === workspaceRoot && item.source.path === entry.path);
+  const task = resume ? tasks.find(item => item.agent && item.status === "interrupted") : undefined;
+  const relative = (file: string) => file.split(path.sep).join("/");
+  // ChalkLee AI stopped short and saved a document: the app goes on from it rather than convert the original anew.
+  const last = resume ? undefined : tasks[0], progress = last && !last.agent && last.result && !conversionIsActive(last) ? builtInProgress(last.result.record) : undefined;
+  const kept = progress && await resolveWorkspaceEntry(workspaceRoot, last!.result!.file.path).catch(() => undefined);
+  return progress && kept?.kind === "file" ? conversionRelayInstruction(relative(entry.relativePath), relative(kept.relativePath), progress)
+    : conversionInstruction(relative(entry.relativePath), resume, task?.sessionId);
 }
 
 function registerIpc(): void {
@@ -1454,16 +1477,10 @@ function registerIpc(): void {
   });
   handleDesktop("conversion:copy-instruction", async (_event, sourcePath: string, resume = false) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    const entry = await resolveWorkspaceEntry(workspaceRoot, sourcePath);
-    await conversionQueue.ready;
-    const tasks = [...conversionQueue.list()].reverse().filter(item => item.workspaceRoot === workspaceRoot && item.source.path === entry.path);
-    const task = resume ? tasks.find(item => item.agent && item.status === "interrupted") : undefined;
-    const relative = (file: string) => file.split(path.sep).join("/");
-    // ChalkLee AI stopped short and saved a document: the app goes on from it rather than convert the original anew.
-    const last = resume ? undefined : tasks[0], progress = last && !last.agent && last.result && !conversionIsActive(last) ? builtInProgress(last.result.record) : undefined;
-    const kept = progress && await resolveWorkspaceEntry(workspaceRoot, last!.result!.file.path).catch(() => undefined);
-    clipboard.writeText(progress && kept?.kind === "file" ? conversionRelayInstruction(relative(entry.relativePath), relative(kept.relativePath), progress)
-      : conversionInstruction(relative(entry.relativePath), resume, task?.sessionId));
+    const root = workspaceRoot;
+    const text = await conversionText(root, sourcePath, resume);
+    if (desktopAi.label || workspaceRoot !== root) throw new Error("请先在“外部 AI 连接”中确认当前工作区。");
+    clipboard.writeText(text);
   });
   handleDesktop("conversion:open", async (_event, id: string, target: "source" | "result") => {
     await conversionQueue.ready;
@@ -2553,6 +2570,11 @@ async function runBrowserRequest(root: string | undefined, channel: string, args
 
 async function startLocalAgentServer() {
   const workspace = async () => {
+    const requested = remoteRequest.getStore();
+    if (requested) {
+      if (!requested.root || !remoteWorkspaces.includes(requested.root)) throw new WorkspaceUnavailable();
+      return requested.root;
+    }
     if (!workspaceRoot) {
       const saved = await loadWorkspaceRoot();
       if (!saved) throw new Error("请先在 ChalkLee 打开工作区。");
@@ -2564,7 +2586,7 @@ async function startLocalAgentServer() {
   onOcrSwitched(switched => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ocr:switched", switched); });
   externalImports = new ExternalImportService({
     workspace, worker: conversionWorker, editors: agentEditors, layouts: layoutLibrary, renderPage: renderHtmlPage, notes: () => currentWorkspace().questionBank.documentNotes(),
-    editorUrl: file => localAgentServer!.editorUrl(file),
+    editorUrl: file => remoteRequest.getStore() ? "" : localAgentServer!.editorUrl(file),
     track: event => conversionQueue.trackExternal(event),
     // Where the teacher allows it on the 外部 AI 连接 page, another OCR they added goes on once the balance of the one
     // external AI reads with runs out.
@@ -2595,58 +2617,76 @@ async function startLocalAgentServer() {
       reportMiss: url => pageWorkspace(url).htmlPages.reportMiss(url)
     },
     connectionChanged: (id, connected) => conversionQueue.updateExternalConnection(id, connected),
-    createMcp: async ({ connecting, ...context }) => { const mcp = await import("./agent/mcp"); return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
-      if (!workspaceRoot) throw new Error("尚未打开工作区。");
-      return windowToolApp(workspaceRoot);
-    } }); },
-    invoke: (channel, args, caller) => runBrowserRequest(caller.root, channel, args, async () => {
-      if (caller.remote && !caller.root && channel === "conversion:list") return [];
-      if (caller.remote && !caller.root && channel.startsWith("conversion:")) throw new Error("请先打开工作区。");
-      if (ASSISTANT_CHANNELS.includes(channel)) {
-        if (!caller.page) throw new Error("请刷新页面后重试。");
-        return assistantRequest(channel, args, caller.page);
+    createMcp: async ({ connecting, ...context }) => {
+      const route = desktopAi.route();
+      const mcp = await import("./agent/mcp");
+      if (route) return mcp.createChalkLeeMcp(externalImports!, { ...context, ...route });
+      return mcp.createChalkLeeMcp(externalImports!, { ...context, ...(connecting ? { notes: await mcp.connectionNotes(externalImports!) } : {}), app: () => {
+        if (!workspaceRoot) throw new Error("尚未打开工作区。");
+        return windowToolApp(workspaceRoot);
+      } });
+    },
+    invoke: function invoke(channel, args, caller): Promise<unknown> {
+      if (channel.startsWith("remote-ai:")) {
+        const { page, root, remote } = caller;
+        if (!remote || !page || !root) throw new WorkspaceUnavailable();
+        if (channel === "remote-ai:check") return Promise.resolve(root);
+        if (channel === "remote-ai:instruction") return conversionText(root, String(args[0]), args[1] === true);
+        if (channel === "remote-ai:tool") return runBrowserRequest(root, channel, args, async () => {
+          const { remoteTool } = await import("./agent/remoteTools");
+          return remoteTool(externalImports!, root, windowToolApp(root, page), args[0] as import("./agent/remoteTools").RemoteToolRequest);
+        });
+        return modelRelays.handle(root, page, channel, args, (action, params) => invoke(action, params, caller));
       }
-      // The panel's model and thinking choices; the list names services and models, never keys.
-      if (channel === "ai:services") return listAiServices(args[0] === "assistant" ? "assistant" : "settings");
-      if (channel === "ai:select-model") return selectAiModel(String(args[0]), String(args[1]));
-      if (channel === "ai:set-reasoning") return setAiReasoning(String(args[0]) as AiReasoning);
-      if (channel === "agent-editor:register") {
-        const [id, candidate, clientId] = args as [string, string, string];
-        if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
-        return agentEditors.registerFile(`browser:${clientId}`, id, candidate, caller.root ?? workspace(),
-          (request, root) => localAgentServer!.publish("agent-editor:request", request, caller.page, root));
-      }
-      if (channel === "agent-editor:unregister") {
-        const id = args[0] as string; agentEditors.unregister(`browser:${args[1]}`, id); return;
-      }
-      if (channel === "agent-editor:reply") {
-        const reply = args[0] as AgentEditorReply; agentEditors.reply(`browser:${args[1]}`, reply); return;
-      }
-      if (channel === "document:open-in-app") return openDocumentInApp(args[0]);
-      if (channel === "chalklee:download") return browserDownload(args[0] as BrowserDownloadRequest);
-      if (channel === "workspace:download") {
-        if (!caller.remote) throw new Error("请在这台电脑上直接打开文件夹。");
-        return offerWorkspaceDownload(args[0], caller.page);
-      }
-      if (channel === "chalklee:export-pdf") {
-        const request = args[0] as ExportChalkLeePdfRequest;
-        if (typeof request?.sourcePath !== "string" || path.extname(request.sourcePath).toLowerCase() !== ".chalklee") {
-          throw new Error("只能从 ChalkLee 导出 PDF。");
+      return runBrowserRequest(caller.root, channel, args, async () => {
+        if (caller.remote && !caller.root && channel === "conversion:list") return [];
+        if (caller.remote && !caller.root && channel.startsWith("conversion:")) throw new Error("请先打开工作区。");
+        if (ASSISTANT_CHANNELS.includes(channel)) {
+          if (!caller.page) throw new Error("请刷新页面后重试。");
+          return assistantRequest(channel, args, caller.page);
         }
-      }
-      // Without a window, paired devices change the settings nothing else can reach there.
-      const setting = serverSettingsHandlers.get(channel);
-      if (setting) {
-        if (!serverMode) throw new Error("请在这台电脑的 ChalkLee 中修改设置。");
-        return setting(...args);
-      }
-      // This computer's own browser editor exports and picks pictures through this computer's dialogs, which open over
-      // the window; everything else is done here, whether or not the window is open.
-      if (!mainWindow && WINDOW_DIALOG_CHANNELS.has(channel)) throw new Error("请打开 ChalkLee 桌面窗口。");
-      const result = await invokeDesktop(channel, { sender: mainWindow?.webContents } as Electron.IpcMainInvokeEvent, args);
-      if ((channel === "document:write" || channel === "document-versions:restore") && currentWorkspace().root === workspaceRoot) mainWindow?.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
-      return result;
-    })
+        // The panel's model and thinking choices; the list names services and models, never keys.
+        if (channel === "ai:services") return listAiServices(args[0] === "assistant" ? "assistant" : "settings");
+        if (channel === "ai:select-model") return selectAiModel(String(args[0]), String(args[1]));
+        if (channel === "ai:set-reasoning") return setAiReasoning(String(args[0]) as AiReasoning);
+        if (channel === "agent-editor:register") {
+          const [id, candidate, clientId] = args as [string, string, string];
+          if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
+          return agentEditors.registerFile(`browser:${clientId}`, id, candidate, caller.root ?? workspace(),
+            (request, root) => localAgentServer!.publish("agent-editor:request", request, caller.page, root));
+        }
+        if (channel === "agent-editor:unregister") {
+          const id = args[0] as string; agentEditors.unregister(`browser:${args[1]}`, id); return;
+        }
+        if (channel === "agent-editor:reply") {
+          const reply = args[0] as AgentEditorReply; agentEditors.reply(`browser:${args[1]}`, reply); return;
+        }
+        if (channel === "document:open-in-app") return openDocumentInApp(args[0]);
+        if (channel === "chalklee:download") return browserDownload(args[0] as BrowserDownloadRequest);
+        if (channel === "workspace:download") {
+          if (!caller.remote) throw new Error("请在这台电脑上直接打开文件夹。");
+          return offerWorkspaceDownload(args[0], caller.page);
+        }
+        if (channel === "chalklee:export-pdf") {
+          const request = args[0] as ExportChalkLeePdfRequest;
+          if (typeof request?.sourcePath !== "string" || path.extname(request.sourcePath).toLowerCase() !== ".chalklee") {
+            throw new Error("只能从 ChalkLee 导出 PDF。");
+          }
+        }
+        // Without a window, paired devices change the settings nothing else can reach there.
+        const setting = serverSettingsHandlers.get(channel);
+        if (setting) {
+          if (!serverMode) throw new Error("请在这台电脑的 ChalkLee 中修改设置。");
+          return setting(...args);
+        }
+        // This computer's own browser editor exports and picks pictures through this computer's dialogs, which open over
+        // the window; everything else is done here, whether or not the window is open.
+        if (!mainWindow && WINDOW_DIALOG_CHANNELS.has(channel)) throw new Error("请打开 ChalkLee 桌面窗口。");
+        const result = await invokeDesktop(channel, { sender: mainWindow?.webContents } as Electron.IpcMainInvokeEvent, args);
+        if ((channel === "document:write" || channel === "document-versions:restore") && currentWorkspace().root === workspaceRoot) mainWindow?.webContents.send("workspace:changed", { kind: "changed", path: args[0] as string, at: Date.now() } satisfies WorkspaceChange);
+        return result;
+      });
+    }
   });
   await localAgentServer.setMcpEnabled((await readAppPreferences()).mcpEnabled);
   let connection: Awaited<ReturnType<LocalAgentServer["start"]>>;

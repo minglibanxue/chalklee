@@ -7,8 +7,8 @@ import { useCopiedFlag } from "./hooks";
 export const EXTERNAL = "外部 AI 应用";
 
 /** Whether an AI app outside ChalkLee can reach it now: the MCP switch is on and its server started. */
-export type ExternalConnection = "ready" | "off" | "failed";
-export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "error">): ExternalConnection => !view.enabled ? "off" : view.error ? "failed" : "ready";
+export type ExternalConnection = "ready" | "off" | "failed" | "remote";
+export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "error" | "remoteTarget">): ExternalConnection => view.remoteTarget ? "remote" : !view.enabled ? "off" : view.error ? "failed" : "ready";
 
 /** Checking and turning on the window's MCP connection, the same for every hand-off; the copying and its settings page vary. */
 export const windowConnectionActions = {
@@ -54,14 +54,15 @@ export function useExternalHandOff(actions: ExternalHandOffActions, onError: (me
     if (prompt) { closePrompt(true); return; }
     latest.current.onError("");
     // A failed check copies anyway: the instruction still helps once the connection works.
-    const connection = await latest.current.actions.onCheckConnection().catch((): ExternalConnection => "ready");
+    const connection = await latest.current.actions.onCheckConnection().catch((): ExternalConnection => window.chalkLee?.browser?.localAi ? "off" : "ready");
     if (!mounted.current) return;
     if (connection === "ready") copy();
     // An earlier "已复制" would contradict the prompt.
     else { setHandedOff(false); setPrompt(connection); }
   };
   const enable = async () => {
-    const connection = await latest.current.actions.onEnableConnection();
+    const connection = prompt === "remote" ? externalConnectionOf(await window.chalkLee.useLocalWorkspaceForMcp!())
+      : await latest.current.actions.onEnableConnection();
     if (!mounted.current) return;
     if (connection === "ready") { closePrompt(true); copy(); } else setPrompt(connection);
   };
@@ -120,19 +121,22 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     setBusy(true); setError("");
     onEnable().catch(cause => setError(handOffErrorText(cause, "没能打开连接，请在设置中重试。"))).finally(() => setBusy(false));
   };
-  const off = connection === "off";
+  const off = connection === "off", remote = connection === "remote";
   return <div ref={ref} className="source-conversion-prompt" role="alertdialog" aria-labelledby="source-conversion-prompt-title" aria-describedby="source-conversion-prompt-text"
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); } }}>
-    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
+    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{remote ? "让外部 AI 切回本地工作区？" : off && window.chalkLee?.browser?.localAi ? "让本机外部 AI 使用这个工作区？" : off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
     {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
-    <p id="source-conversion-prompt-text">{off
+    <p id="source-conversion-prompt-text">{remote ? "外部 AI 当前选择了远程工作区。切回本地后，所有已连接的应用都会改用本地工作区。"
+      : off && window.chalkLee?.browser?.localAi
+      ? "连接后，本机已接入的外部 AI 应用都将改用这个远程工作区。"
+      : off
       ? <>连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
       : <>ChalkLee 的连接服务没有启动，<br />WorkBuddy 等外部 AI 应用暂时连不上。</>}</p>
     {error ? <p className="source-conversion-prompt-error" role="alert">{error}</p> : null}
     <footer>
-      {off ? <>
+      {off || remote ? <>
         <button type="button" disabled={busy} onClick={() => onClose(true)}>取消</button>
-        <button type="button" className="primary" disabled={busy} onClick={enable}>{busy ? "正在打开…" : "打开连接并复制"}</button>
+        <button type="button" className="primary" disabled={busy} onClick={enable}>{busy ? "正在打开…" : remote ? "切回本地并复制" : "打开连接并复制"}</button>
       </> : <>
         <button type="button" onClick={onCopyAnyway}>仍然复制</button>
         <button type="button" className="primary" onClick={onSetUp}>查看原因</button>

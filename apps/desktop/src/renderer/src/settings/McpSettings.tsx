@@ -211,6 +211,12 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
       {settings.enabled && settings.activeAgentConversions ? <div className="settings-row-note" role="note">
         <AlertTriangle size={14} aria-hidden="true" />有 {settings.activeAgentConversions} 个外部 AI 应用的转换正在进行，关闭后这些转换会中断。
       </div> : null}
+      {settings.remoteTarget ? <SettingsRow label="外部 AI 正在使用的工作区" description={settings.remoteTarget}>
+        <button type="button" className="settings-secondary" disabled={busy} onClick={() => {
+          setBusy(true);
+          window.chalkLee.useLocalWorkspaceForMcp!().then(onSettings).catch(cause => setError(settingsErrorMessage(cause))).finally(() => setBusy(false));
+        }}>切回本地</button>
+      </SettingsRow> : null}
       <SettingsRow id="mcp-status" label="状态">
         <span className={`settings-state ${state.tone}`}><span aria-hidden="true" />{state.text}</span>
       </SettingsRow>

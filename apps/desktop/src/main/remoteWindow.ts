@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, net, session, shell, type Session, type WebContents } from "electron";
 import path from "node:path";
+import { pairedRequest, type DesktopAi } from "./agent/desktopAi";
+import type { RemoteAiAddress, RemoteAiAction } from "../shared/remoteAi";
 import { appearanceArgument } from "../shared/windowAppearance";
 import { SERVER_PAGE_MARK } from "./rendererAssets";
 import { remoteRenderer, type RemoteMode } from "./remoteRenderer";
@@ -10,6 +12,32 @@ import { isRemoteAccessPage, remoteConnectionName } from "./remoteConnections";
 const PARTITION = "persist:remote-connections";
 const windows = new Map<string, { window: BrowserWindow; mode: RemoteMode }>();
 let configured: Session | undefined;
+
+export function registerRemoteAi(ai: DesktopAi) {
+  const watched = new WeakSet<WebContents>();
+  function sender(event: Electron.IpcMainInvokeEvent) {
+    const contents = event.sender;
+    const entry = [...windows.entries()].find(([, item]) => item.window.webContents === contents);
+    if (!entry || event.senderFrame !== contents.mainFrame || new URL(contents.getURL()).origin !== entry[0]) throw new Error("远程窗口不可用。");
+    if (!watched.has(contents)) {
+      const id = contents.id;
+      watched.add(contents);
+      contents.on("did-start-navigation", (_event, _url, samePage, main) => { if (main && !samePage) ai.leave(id); });
+      contents.on("render-process-gone", () => ai.leave(id));
+      contents.once("destroyed", () => ai.leave(id));
+    }
+    return entry[0];
+  }
+  ipcMain.handle("remote-window:ai", (event, address: RemoteAiAddress, action: RemoteAiAction, enabled: boolean) => {
+    const origin = sender(event);
+    const send = pairedRequest(origin, address, (url, options) => net.fetch(url instanceof URL ? url.href : url, { ...options, bypassCustomProtocolHandlers: true }));
+    return ai.control(event.sender.id, origin, address, action, enabled, send);
+  });
+  ipcMain.handle("remote-window:model", (event, address: RemoteAiAddress, channel: string, args: unknown[]) => {
+    sender(event);
+    return ai.model(event.sender.id, address, channel, args);
+  });
+}
 
 function remoteSession() {
   const remote = session.fromPartition(PARTITION);

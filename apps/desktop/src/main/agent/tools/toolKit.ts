@@ -71,7 +71,7 @@ export interface ToolHost {
   documents: AgentWorkspaceService;
   app?: AppToolHost;
   /** External conversion sessions over MCP, named after the calling agent. */
-  external?: { service: ExternalImportService; agent: string };
+  external?: { service: ExternalImportService; agent: string; remote?: boolean };
   /** The built-in assistant conversation making the call. */
   conversationId?: string;
   /** Pictures sent in that conversation, numbered from 1 as the messages list them. */
@@ -149,7 +149,7 @@ export function written(host: ToolHost, result: { path: string; revision: string
 }
 
 /** Where an inserted picture may come from: the conversation's pictures, and for external agents image files outside the workspace too. */
-export const pictureSources = (host: ToolHost) => ({ attachment: host.attachment, outside: host.surface === "mcp" });
+export const pictureSources = (host: ToolHost) => ({ attachment: host.attachment, outside: host.surface === "mcp" && !host.external?.remote });
 
 /** Who a change is by, as the window and its records name it. */
 export const actorName = (host: ToolHost) => host.surface === "mcp" ? host.external?.agent || "外部 Agent" : "ChalkLee AI";

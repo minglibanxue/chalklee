@@ -1,3 +1,4 @@
+import { modelSource } from "../agent/modelRelay";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -321,6 +322,11 @@ async function chooseModel(settings: StoredSettings, serviceId: string, model: s
 
 /** The conversion model now chosen, as a conversion run with it is told apart from one run with another. */
 export async function conversionModelInUse(): Promise<ConversionModelUse | undefined> {
+  const desktop = modelSource.getStore();
+  if (desktop) {
+    const { baseUrl, model } = desktop.credentials("conversion");
+    return { serviceId: "paired-desktop", name: "本机 " + model, baseUrl, model };
+  }
   const { service, model } = chosenFor(await readSettings(), "conversion");
   if (!service || !model || !convertsOriginals(service)) return undefined;
   return { serviceId: service.id, name: service.name, baseUrl: isAiCliProvider(service.provider) ? cliAddress(service.provider) : normalizeAiBaseUrl(service.baseUrl, service.api), model };
@@ -415,6 +421,8 @@ async function credentialsOf(config: Omit<AiServiceConfig, "id">, model: string,
 }
 
 export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promise<ImportCredentials> {
+  const desktop = modelSource.getStore();
+  if (desktop) return desktop.credentials(purpose);
   const settings = await readSettings();
   const { service: active, model } = chosenFor(settings, purpose);
   if (!active || !model) {

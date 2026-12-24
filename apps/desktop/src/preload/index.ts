@@ -115,6 +115,7 @@ const api: ChalkLeeDesktopApi = {
   testAiService: draft => ipcRenderer.invoke("ai:test-service", draft),
   listAiModels: draft => ipcRenderer.invoke("ai:list-models", draft),
   detectAiClis: () => ipcRenderer.invoke("ai:detect-clis"),
+  useLocalWorkspaceForMcp: () => ipcRenderer.invoke("settings:mcp-local"),
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getRemoteAccess: () => ipcRenderer.invoke("settings:remote"),

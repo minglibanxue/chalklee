@@ -6,6 +6,7 @@ export interface McpLaunchConfig {
 }
 
 export interface McpSettingsView {
+  remoteTarget?: string;
   enabled: boolean;
   /** The local server is listening; MCP requests are refused while disabled. */
   running: boolean;

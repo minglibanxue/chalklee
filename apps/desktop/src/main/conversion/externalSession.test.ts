@@ -5,7 +5,7 @@ import path from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
-import type { PreparedImport } from "../../shared/conversion/types";
+import type { ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { readImportHistory, saveImportDocument } from "./documentImport";
 import { makeDocument } from "./replyBlocks";
 import { conversionStorageDirectory } from "./cacheStorage";
@@ -50,6 +50,28 @@ async function writeOwnArchive(directory: string, name: string, stems: string[])
 }
 
 describe("external-agent conversion sessions", () => {
+  it("transfers a remote original and returns a locally edited archive to the host's conversion session", async () => {
+    const { remoteTool, forwardTool } = await import("../agent/remoteTools");
+    const app = { ui: vi.fn() } as unknown as import("../agent/tools/toolKit").AppToolHost;
+    const folders: string[] = [];
+    const call = (name: string, args: Record<string, unknown>) => forwardTool(
+      request => remoteTool(service, root, app, request), name, args, "Codex", folder => folders.push(folder));
+    try {
+      const { value } = await call("conversion_open", { path: "paper.pdf" });
+      const opened = value as { source: string; sessionId: string; start?: { document: string } };
+      expect(opened.source).not.toBe(input.sourcePath);
+      expect(await readFile(opened.source, "utf8")).toBe("%PDF-test");
+      if (opened.start) expect(await readFile(opened.start.document, "utf8")).toContain("content");
+      const document = await writeOwnArchive(folders[0], "paper.chalklee", ["原文"]);
+      const args = { sessionId: opened.sessionId, document };
+      expect((await call("conversion_deliver", { ...args, preview: true })).value).toMatchObject({ pageCount: 2 });
+      const result = (await call("conversion_deliver", { ...args, tags: { questions: {} } })).value as ImportResult;
+      expect(path.dirname(result.file.path)).toBe(await realpath(root));
+      expect(await readFile(input.sourcePath, "utf8")).toBe("%PDF-test");
+      expect(JSON.stringify((await readChalkLeeArchive(await readFile(result.file.path))).document.content)).toContain("原文");
+      expect(getAiCredentials).not.toHaveBeenCalled();
+    } finally { for (const folder of folders) await rm(folder, { recursive: true, force: true }); }
+  });
   it("draws a document once to look at its pages a few at a time, and draws it again once it changes", async () => {
     const shutdown = new AbortController().signal, before = drawn.count;
     const document = Buffer.from(`document ${Math.random()}`), changed = Buffer.from(`changed ${Math.random()}`);
