@@ -987,6 +987,22 @@
   border: 0;
 }
 
+/* 小题排列: subquestions side by side in columns of one width. How many fit is chosen in subquestionColumns.ts. */
+[data-chalklee-subquestions]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]):not([data-sub-rows-overflow="true"]) {
+  display: grid;
+  grid-template-columns: repeat(var(--chalklee-sub-fit), minmax(0, 1fr));
+  column-gap: 16pt;
+  /* First lines level: one with a fraction in it stands higher than plain words. */
+  align-items: baseline;
+
+  & > * { min-width: 0; }
+  & > .node-question { break-inside: avoid; }
+  & > .chalklee-page-gap { grid-column: 1 / -1; }
+}
+[data-sub-fit="2"] { --chalklee-sub-fit: 2; }
+[data-sub-fit="3"] { --chalklee-sub-fit: 3; }
+[data-sub-fit="4"] { --chalklee-sub-fit: 4; }
+
 /* A solution remains ordinary editable document content in visual order.
    Consecutive items share one solution strip, like a single question's answer and analysis: the heading stands
    left of the first line with the same divider, and every item of that kind lines up after it. */

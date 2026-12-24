@@ -1,5 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { chalkLeeBlockAbove } from "./subquestionColumns";
 import { chalkLeeRoomAt, type ChalkLeeRoom, type ChalkLeeRoomTarget } from "./questionRoom";
 import { chalkLeeQuestionEndRows, chalkLeeRoomView } from "./questionRoomStyle";
 
@@ -64,14 +65,15 @@ export function chalkLeeRoomUnder(editor: Editor, element: Element, x: number, y
   let host: HTMLElement | null = beside ?? null, bottom = -Infinity;
   // Where blocks stand close together, the edge between them is pointed at from either side.
   for (let block: Element | null = element; !host && block && block !== content; block = block.parentElement) {
-    const above = block.previousElementSibling;
+    const above = chalkLeeBlockAbove(block);
     if (block.matches(QUESTION_HOSTS.join(", ")) && y >= edgeOf(block, scale, least).top) host = block as HTMLElement;
     else if (above?.matches(QUESTION_HOSTS.join(", ")) && shown(above) && y <= edgeOf(above, scale, least).bottom) host = above as HTMLElement;
   }
   // Between two blocks the pointer is on what holds them: the paper, a box or a group's subquestions.
   if (!host) for (const candidate of hosts(element, content)) {
-    const rect = candidate.getBoundingClientRect();
-    if (rect.height > 0 && rect.bottom <= y + 2 && rect.bottom > bottom && x >= rect.left - 24 && x <= rect.right + 24) { host = candidate; bottom = rect.bottom; }
+    // Beside another subquestion, a place between the two belongs to the nearer.
+    const rect = candidate.getBoundingClientRect(), aside = candidate.parentElement?.matches("[data-sub-columns]") ? 11 * scale : 24;
+    if (rect.height > 0 && rect.bottom <= y + 2 && rect.bottom > bottom && x >= rect.left - aside && x <= rect.right + aside) { host = candidate; bottom = rect.bottom; }
   }
   if (!host) return null;
   return y <= Math.max(blankUnder(host, paper, scale, page).bottom, edgeOf(host, scale, least).bottom) ? questionOfHost(editor, host) : null;

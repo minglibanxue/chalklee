@@ -510,6 +510,17 @@
   background: var(--cm-theme-hover-bg);
 }
 
+/* 小题排列: the arrangement in use, and what the paper shows where one does not fit. */
+.chalklee-question-object-actions button.chalklee-question-arrange-current {
+  --cm-icon-color: currentColor;
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-question-arrange-note {
+  align-self: stretch; padding: 4px 9px 3px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small);
+}
+
 .chalklee-question-object-actions button:disabled {
   opacity: .32;
   cursor: default;

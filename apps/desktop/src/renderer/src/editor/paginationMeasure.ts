@@ -13,6 +13,7 @@ import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapF
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
+import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
@@ -48,7 +49,8 @@ const PAGINATION_ATOMS = [
  */
 export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   const changes: { render: HTMLElement; zoom: string }[] = [];
-  let broken = false;
+  // Subquestions side by side take their columns first: a formula is fitted to the one it is in.
+  let broken = fitChalkLeeSubquestionColumns(content, scale);
   const paragraphWidths = new Map<HTMLElement, { width: number; padding: number; indent: number }>();
   const horizontalPadding = (style: CSSStyleDeclaration) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
   for (const render of content.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
@@ -1515,6 +1517,25 @@ function collectChalkLeeFlowItems(
     return from == null || to == null ? [] : [{ from, to, top: (top - contentTop - gapHeightAbove(top)) / scale }];
   });
   items = keepChalkLeeOptionMarkersWithContent(items, options);
+  // Subquestions side by side go to a page a row at a time, with the room under them: what each holds is beside what
+  // the others do. The first row takes a short material with it.
+  const rows = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-subquestions][data-sub-columns]")).flatMap(list =>
+    chalkLeeSubquestionRowElements(list).flatMap((row, index) => {
+      if (row.some(part => part.querySelector("[data-chalklee-page-break]"))) return [];
+      const objects = row.map(part => part.querySelector<HTMLElement>(".chalklee-question-object") ?? part);
+      let from = chalkLeeNodeStartPosition(editor, objects[0], "question");
+      const to = chalkLeeNodeEndPosition(editor, objects.at(-1)!, "question");
+      if (from == null || to == null) return [];
+      let top = Math.min(...row.map(part => flowRect(part).top));
+      const foot = chalkLeeSubquestionRowBottom(row, scale), bottom = (foot - contentTop - gapHeightAbove(foot)) / scale;
+      const group = index ? null : list.closest<HTMLElement>(".chalklee-question-object.group"), opening = group && flowRect(group).top;
+      if (opening != null && bottom - opening <= contentHeight * .65) {
+        const start = chalkLeeNodeStartPosition(editor, group!);
+        if (start != null) { from = start; top = opening; }
+      }
+      return [{ from, to, top, bottom }];
+    }));
+  items = replaceChalkLeeFlowRanges(items, rows.filter(row => !items.some(item => item.forced && item.pos > row.from && item.pos < row.to)));
   items = keepChalkLeeShortGroupsTogether(items, groups, contentHeight);
 
   // Place style breaks after measuring the parts kept together, so even a short question

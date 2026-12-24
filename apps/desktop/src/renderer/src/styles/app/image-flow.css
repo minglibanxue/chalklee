@@ -120,7 +120,9 @@
   /* Keep the final solution margin inside the question, as in the flex layout.
      A zero-height table stops margin collapse without clearing the picture. */
   &::after { content: ""; display: table; }
-  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions]) { display: block; }
+  & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions]:not([data-sub-columns])) { display: block; }
+  /* Subquestions set side by side share the width beside the picture; one to a row there keeps that width, or the count would flip. */
+  & > [data-sub-columns][data-sub-fit="1"] { display: flow-root; }
   /* The gap the column of boxes leaves between parts, and not after the last. */
   & > :is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-subquestions], [data-chalklee-options]):not(:last-child, :has(+ [data-picture-side]:last-child)) {
     padding-bottom: var(--chalklee-question-gap, 0px);

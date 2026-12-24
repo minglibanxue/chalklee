@@ -547,6 +547,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         stem: Type.Optional(Region), answer: Type.Optional(Region), analysis: Type.Optional(Region),
         options: Type.Optional(Type.Array(Type.Object({ label: Type.String({ minLength: 1, maxLength: 80 }), content: Region }, strict), { maxItems: 30 })),
         optionLayout: Type.Optional(OptionLayout),
+        subquestionColumns: Type.Optional(Type.Integer({ minimum: 1, maximum: 4, description: "小题排列：每行几个小题，等宽对齐（老师说“小题分两栏”“水平均分”“(1)(2) 一行、(3)(4) 一行”用 2）。题干中连着写的 (1)(2)… 会先拆成小题；一栏放不下时自动减少" })),
         look: Type.Optional(Type.Union([Type.Object({
           style: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "像模板的某类样式那样，如“三类”（document_style_read 的 template.classes）" })),
           frame: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 80 }), Type.Literal(false), Type.Null()], { description: "外框：boxStyles 的样式名或预设框样式名，false 不要框" })),

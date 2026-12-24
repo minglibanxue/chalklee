@@ -9,6 +9,7 @@ import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, 
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
 import { outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
+import { SUBQUESTION_GAP_PT, subquestionColumnsWithin, subquestionRows } from "./subquestionColumns";
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
@@ -1199,7 +1200,25 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         parts.push(await blocks([part], { leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true }));
       } else if (part.type === "subQuestionList") {
         const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
-        for (const child of part.content) parts.push(await question(child, width, { group, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook }));
+        const own = (child: Question, room: number) => question(child, room, { group, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook });
+        const columns = subquestionColumnsWithin(part, width, chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt,
+          { text: words => docxTextWidthEm(words) * fontPt, math: latex => docxMathWidthEm(latex) * fontPt });
+        if (columns === 1) for (const child of part.content) parts.push(await own(child, width));
+        else {
+          // Side by side in cells without lines, so each keeps its lines, pictures and room to write in under it.
+          const share = (width - SUBQUESTION_GAP_PT * (columns - 1)) / columns, last = columns - 1;
+          const cellWidth = (column: number) => twips(share + (column < last ? SUBQUESTION_GAP_PT : 0));
+          const rows: string[] = [];
+          for (const row of subquestionRows(part.content, columns)) {
+            const cells: string[] = [];
+            for (let column = 0; column < columns; column++) {
+              const words = row[column] ? await own(row[column], share) : "";
+              cells.push(`<w:tc><w:tcPr><w:tcW w:w="${cellWidth(column)}" w:type="dxa"/>${column < last ? `<w:tcMar><w:right w:w="${twips(SUBQUESTION_GAP_PT)}" w:type="dxa"/></w:tcMar>` : ""}</w:tcPr>${words}${!words || words.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`);
+            }
+            rows.push(`<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.join("")}</w:tr>`);
+          }
+          parts.push(`<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({ length: columns }, (_, column) => `<w:gridCol w:w="${cellWidth(column)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`);
+        }
       }
     }
     // A question with nothing printed of its own still shows its number.

@@ -10,6 +10,7 @@ import { chalkLeeExtensions } from "../editor/editorSchema";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext, createChalkLeeImageDisplayUrls } from "../editor/imageDisplayUrls";
 import { chalkLeeEditorLayout } from "../editor/layoutAppearance";
 import { chalkLeeShownDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
+import { fitChalkLeeSubquestionColumnsIn } from "../editor/subquestionColumns";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { chalkPicture } from "./chalkPicture";
 import { WHITEBOARD_SURFACES } from "./palette";
@@ -196,7 +197,10 @@ export function WhiteboardQuestionView({
     const loaded = (event: Event) => { if (event.target instanceof HTMLImageElement && event.target.matches(WHITEBOARD_QUESTION_PICTURES)) showAll([event.target]); };
     showAll(host.querySelectorAll<HTMLImageElement>(WHITEBOARD_QUESTION_PICTURES));
     host.addEventListener("load", loaded, true);
-    const observer = new ResizeObserver(changed);
+    const observer = new ResizeObserver(() => {
+      fitChalkLeeSubquestionColumnsIn(host);
+      changed();
+    });
     observer.observe(host);
     return () => {
       current = false;

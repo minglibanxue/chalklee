@@ -4,6 +4,7 @@ import { ANSWER_ROW_PT, ANSWER_ROWS_EDGE_PT, answerRowsHeightPt, QUESTION_ROOM_M
 import { CHALKLEE_MAX_ANSWER_LINES } from "./answerLineKeys";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeQuestionEndRows } from "./questionRoomStyle";
+import { chalkLeeArrangedWith } from "./subquestionColumns";
 import { CHALKLEE_ROOM_GIVEN_AGAIN_META, CHALKLEE_TRANSIENT_ROOMS_META, chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction, chalkLeeGivesTransientRoom, isChalkLeeTransientRoom } from "./transientAnswerSpace";
 
 /**
@@ -188,6 +189,32 @@ export function chalkLeeRoomRestoreTransaction(state: EditorState, before: Chalk
   return asPreview(tr);
 }
 
+/** The rooms of the subquestions set side by side with this one's, which are all one height. */
+export function chalkLeeRoomsAlike(doc: ProseMirrorNode, room: ChalkLeeRoom): ChalkLeeRoom[] {
+  if (!room.question) return [];
+  return chalkLeeArrangedWith(doc, room.question.pos).flatMap(id => chalkLeeRoomAt(doc, { kind: "question", id }, room.view, room.apart) ?? []);
+}
+
+/** One transaction of what each room is given, all reckoned in this state: from the end of the paper back, each place still stands. */
+export function chalkLeeRoomsTransaction(state: EditorState, rooms: readonly ChalkLeeRoom[], make: (state: EditorState, room: ChalkLeeRoom) => Transaction | null): Transaction | null {
+  if (rooms.length === 1) return make(state, rooms[0]);
+  const place = (room: ChalkLeeRoom) => chalkLeeRoomAt(state.doc, room.target, room.view, room.apart)?.question?.pos ?? -1;
+  const ordered = rooms.map(room => ({ room, pos: place(room) })).filter(({ pos }) => pos >= 0).sort((a, b) => b.pos - a.pos);
+  const together = state.tr;
+  for (const { room } of ordered) {
+    const own = make(state, room);
+    if (!own) continue;
+    for (const step of own.steps) together.step(step);
+    for (const meta of [CHALKLEE_TRANSIENT_ROOMS_META, CHALKLEE_ROOM_GIVEN_AGAIN_META]) if (own.getMeta(meta)) together.setMeta(meta, true);
+    if (own.getMeta("addToHistory") === false) together.setMeta("addToHistory", false);
+  }
+  return together.docChanged ? together : null;
+}
+
+/** What the teacher does to the room under one subquestion is done to those set side by side with it. */
+export const chalkLeeArrangedRoomsTransaction = (state: EditorState, room: ChalkLeeRoom, make: (state: EditorState, room: ChalkLeeRoom) => Transaction | null) =>
+  chalkLeeRoomsTransaction(state, [room, ...chalkLeeRoomsAlike(state.doc, room)], make);
+
 /** Rows that fit a height, one at least. */
 const rowsFitting = (totalPt: number, spacingPt: number) =>
   Math.max(1, Math.min(CHALKLEE_MAX_ANSWER_LINES, Math.floor((totalPt - ANSWER_ROWS_EDGE_PT + .5) / spacingPt)));
@@ -336,6 +363,12 @@ export function chalkLeeQuestionOffersRoom(doc: ProseMirrorNode, id: string, vie
 export function chalkLeeAddRoomTransaction(state: EditorState, id: string, view: QuestionRoomView): Transaction | null {
   const room = chalkLeeRoomAt(state.doc, { kind: "question", id }, view === "off" ? "room" : view);
   if (!room?.question || room.totalPt > 0) return null;
+  const alike = chalkLeeRoomsAlike(state.doc, room).filter(other => other.totalPt === 0);
+  return chalkLeeRoomsTransaction(state, [room, ...alike], addRoom);
+}
+
+function addRoom(state: EditorState, room: ChalkLeeRoom): Transaction | null {
+  if (!room.question) return null;
   const { pos, node } = room.question;
   if (node.attrs.answerSpace === "none" && room.view === "room") {
     const tr = state.tr.setNodeAttribute(pos, "answerSpace", null);

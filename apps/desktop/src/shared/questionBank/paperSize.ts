@@ -1,3 +1,4 @@
+import { SUBQUESTION_GAP_PT, subquestionRows } from "../document/subquestionColumns";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
 
@@ -144,10 +145,12 @@ function questionHeights(node: PaperNode, width: number, type: PaperType): { bod
     if (part.type === "questionStem" && node.attrs?.sourceBlankId && isEmptyRegion(part)) continue;
     if (SOLUTION_REGIONS.has(String(part.type))) total.solutions += blocksHeight(part.content ?? [], width, type);
     else if (part.type === "subQuestionList") {
-      for (const sub of part.content ?? []) {
-        const heights = questionHeights(sub, width - NUMBER_COLUMN_PT, type);
-        total.body += heights.body;
-        total.solutions += heights.solutions;
+      // Side by side, a row is as high as the highest in it.
+      const columns = Number(part.attrs?.columns) || 1, room = (width - SUBQUESTION_GAP_PT * (columns - 1)) / columns;
+      for (const row of subquestionRows(part.content ?? [], columns)) {
+        const heights = row.map(sub => questionHeights(sub, room - NUMBER_COLUMN_PT, type));
+        total.body += Math.max(...heights.map(height => height.body));
+        total.solutions += heights.reduce((sum, height) => sum + height.solutions, 0);
       }
     } else total.body += blockHeight(part, width, type);
   }

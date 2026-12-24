@@ -15,6 +15,8 @@ import { ChalkLeeAnswerLineNode, ChalkLeeAnswerLinesNode, commonIdAttribute } fr
 import { QuestionNodeView } from "./QuestionNodeView";
 import { chalkLeeOptionGroupNodeView, chalkLeeOptionNodeView } from "./optionNodeViews";
 import { chalkLeeRegionAssistantWidget } from "../regionAssistant";
+import { chalkLeeSubquestionListView } from "../subquestionColumns";
+import { isSubquestionColumns } from "../../../../shared/document/subquestionColumns";
 
 import { carryPaperRange, hasFollowingPaperBlocks } from "../paperRange";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -327,9 +329,18 @@ const SubQuestionList = Node.create({
   name: "subQuestionList",
   content: "question+",
   isolating: true,
-  addAttributes: () => ({ id: { default: null } }),
+  addAttributes: () => ({
+    id: { default: null },
+    // 小题排列: how many go to a row.
+    columns: { default: null, parseHTML: element => {
+      const columns = Number(element.getAttribute("data-sub-columns"));
+      return isSubquestionColumns(columns) && columns > 1 ? columns : null;
+    } }
+  }),
   parseHTML: () => [{ tag: "section[data-chalklee-subquestions]" }],
-  renderHTML: ({ node }) => ["section", { "data-chalklee-subquestions": "", "data-node-id": node.attrs.id }, 0]
+  renderHTML: ({ node }) => ["section", { "data-chalklee-subquestions": "", "data-node-id": node.attrs.id,
+    ...(node.attrs.columns ? { "data-sub-columns": node.attrs.columns, "data-sub-fit": node.attrs.columns } : {}) }, 0],
+  addNodeView: () => chalkLeeSubquestionListView
 });
 
 export const chalkLeeStructuralExtensions = [

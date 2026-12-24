@@ -28,6 +28,30 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("sets subquestions side by side in columns of one width, each with its room, and reads them back", async () => {
+    const document = createEmptyChalkLeeDocument("计算");
+    const part = (id: string, words: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" }, roomPt: 60 }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, words)] }] });
+    document.content.content.push({ type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("mp", "计算")] },
+      { type: "subQuestionList", attrs: { id: "l", columns: 2 }, content: [part("a", "3+4"), part("b", "5+6"), part("c", "7+8")] }
+    ] });
+    const docx = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
+    const body = await (await JSZip.loadAsync(docx)).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const table = body.match(/<w:tbl>.*?<\/w:tbl>/s)![0];
+    expect(table.match(/<w:tr>/g)).toHaveLength(2);
+    const [first, second] = [...table.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(match => Number(match[1]));
+    expect(first - second).toBe(320);
+    expect(table.match(/w:after="1200"/g)).toHaveLength(3);
+    expect(text(await parseDocx(docx))).toMatch(/3\+4.*\|.*5\+6.*\n.*7\+8/s);
+    // A formula wider than half the page puts them one under another, as on the paper.
+    const group = document.content.content.at(-1) as { content: { content: ChalkLeeQuestionNode[] }[] };
+    const wide = "\\frac{3x+5}{(x-1)(x+2)}-\\frac{2x-7}{(x+2)(x+3)}+\\frac{x^2-4x+9}{(x-1)(x+3)}=\\frac{12x-5}{(x-1)(x+2)(x+3)}";
+    (group.content[1].content[1].content[0].content[0] as { content: unknown[] }).content = [{ type: "mathInline", attrs: { id: "w", latex: wide } }];
+    const single = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    expect(single).not.toContain("<w:tbl>");
+  });
+
   it("keeps an editable table at the end of a cell", async () => {
     const document = createEmptyChalkLeeDocument("数据");
     document.content.content.push({ type: "table", attrs: { id: "outer" }, content: [

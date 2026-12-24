@@ -1,3 +1,4 @@
+import { arrangedSubquestions, isSubquestionColumns, type SubquestionColumns } from "../document/subquestionColumns";
 import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
 import { setSavedQuestionRoom } from "../document/questionRoom";
@@ -21,6 +22,8 @@ export interface AgentQuestionPatch {
   analysis?: AgentRegionContent;
   /** How the options sit on the page, as the inspector's 选项排列. */
   optionLayout?: AgentOptionLayout;
+  /** 小题排列: how many subquestions go to a row. Parts (1)(2) written on in the stem become subquestions first. */
+  subquestionColumns?: SubquestionColumns;
   /** 只这一道: the question drawn its own way, over its kind's look; null has it look as its kind again. */
   look?: AgentQuestionLook | null;
   /**
@@ -294,6 +297,12 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     }
     const order = question.type === "questionGroup" ? ["questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"] : ["questionStem", "optionGroup", "answerLines", "questionAnswer", "questionAnalysis"];
     regions.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+    if (patch.subquestionColumns !== undefined) {
+      if (!isSubquestionColumns(patch.subquestionColumns)) throw new Error("小题每行只能排 1–4 个。");
+      const arranged = arrangedSubquestions(question, patch.subquestionColumns, createId);
+      if (!arranged) throw new Error(`题目 ${questionId} 没有可以排列的小题：题组要有两道以上小题且不共用选项，单独的题要在题干中写有 (1)(2)…。`);
+      Object.assign(question, arranged);
+    }
   }
   // Keep conversion anchors for nodes that still exist, including unchanged figures.
   const ids = new Set<string>();

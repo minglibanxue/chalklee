@@ -597,7 +597,11 @@ export type ChalkLeeQuestionAnalysisNode = {
 
 export type ChalkLeeSubQuestionListNode = {
   type: "subQuestionList";
-  attrs: { id: ChalkLeeId };
+  attrs: {
+    id: ChalkLeeId;
+    /** Subquestions side by side in columns of one width, this many to a row; one under another without it. */
+    columns?: 2 | 3 | 4;
+  };
   content: ChalkLeeQuestionNode[];
 };
 

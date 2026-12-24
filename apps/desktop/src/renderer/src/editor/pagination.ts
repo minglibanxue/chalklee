@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeePageSize, type ChalkLeePageAppearance } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { syncChalkLeeSubquestionRows } from "./subquestionColumns";
 
 /** Cut real holes in the editable surface, including nested frames and widgets.
  * The polygon joins the page rectangles outside the viewport so controls can
@@ -233,6 +234,7 @@ export function measureChalkLeeGapHeightAbove(
  * toggle it on every reflow. Existing page spacers also distort grid tracks.
  */
 export function syncChalkLeeMatchingPaginationLayout(content: HTMLElement, scale: number, contentHeight: number) {
+  syncChalkLeeSubquestionRows(content, Math.max(.01, scale), contentHeight);
   const groups = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-object.group[data-question-role='matching']"));
   const safeScale = Math.max(.01, scale);
   groups.forEach(group => group.classList.add("chalklee-matching-measuring"));

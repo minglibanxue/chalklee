@@ -185,6 +185,16 @@ const addRoom = (stem: Node, rows: number, style: AnswerSpaceStyle = "blank") =>
     content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
 };
 
+/** Subquestions set side by side are given as many rows each, so the room of a row ends level. */
+function giveRooms(question: Node, given: { stem: Node; rows: number }[], added: ((stem: Node, rows: number) => void) | undefined, apply: boolean, style: AnswerSpaceStyle): number {
+  const level = Number(regionOf(question, "subQuestionList")?.attrs?.columns) > 1 ? Math.max(0, ...given.map(room => room.rows)) : 0;
+  for (const { stem, rows } of given) {
+    if (apply) addRoom(stem, level || rows, style);
+    added?.(stem, level || rows);
+  }
+  return given.length;
+}
+
 /**
  * Gives a question of `type`, or each subquestion of a group of it, room at the end of its stem when the type is
  * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
@@ -203,16 +213,13 @@ function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, r
       if (child.type === "question" && stem && !(own && answeredByType(own))) asked.push({ question: child, stem, group });
     }
   }
-  let reserved = 0;
+  const given: { stem: Node; rows: number }[] = [];
   for (const { question, stem, group } of asked) {
     // The teacher took away the room the paper gave it.
     if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    const rows = answerRows(question, stem, !!group, group?.short ?? false, amount);
-    if (apply) addRoom(stem, rows, style);
-    added?.(stem, rows);
-    reserved++;
+    given.push({ stem, rows: answerRows(question, stem, !!group, group?.short ?? false, amount) });
   }
-  return reserved;
+  return giveRooms(question, given, added, apply, style);
 }
 
 /**
@@ -231,15 +238,12 @@ function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: nu
       if (child.type === "question" && stem && !(own && answeredByType(own)) && hasWorkedSolution(child)) asked.push({ question: child, stem, group });
     }
   }
-  let reserved = 0;
+  const given: { stem: Node; rows: number }[] = [];
   for (const { question, stem, group } of asked) {
     if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    const rows = answerRows(question, stem, !!group, false, amount);
-    if (apply) addRoom(stem, rows, style);
-    added?.(stem, rows);
-    reserved++;
+    given.push({ stem, rows: answerRows(question, stem, !!group, false, amount) });
   }
-  return reserved;
+  return giveRooms(question, given, added, apply, style);
 }
 
 /**

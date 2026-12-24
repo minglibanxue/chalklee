@@ -789,7 +789,10 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["id"],
-          "properties": { "id": { "$ref": "#/$defs/id" } }
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "columns": { "type": "integer", "enum": [2, 3, 4] }
+          }
         },
         "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/question" } }
       }
