@@ -409,15 +409,22 @@ img.ProseMirror-separator {
 }
 
 /* A frame printed around the question goes round its room too: there it is space at the end of the frame, not under it.
-   As a margin it ends with its column, and the frame closes there. */
-.chalklee-framed-room { display: block; height: 0; pointer-events: none; }
+   As a margin it ends with its column, and the frame closes there. Room a group's last subquestion leaves is above it:
+   what of that runs past the page is drawn back from here, as nothing is printed in it. */
+.chalklee-framed-room { display: block; height: 0; margin-top: min(0px, var(--chalklee-room-most, 0px)); pointer-events: none; }
 .chalklee-pagination-measuring .chalklee-framed-room { --chalklee-room-most: 9999px !important; }
 .chalklee-editor-content .react-renderer[data-question-room="framed"] { margin-bottom: var(--chalklee-following-space); }
 [data-question-room="framed"] > .chalklee-question-object > .chalklee-framed-room {
-  margin-bottom: min(var(--chalklee-room-most, 9999px), var(--chalklee-room) * var(--chalklee-room-on, 0) + var(--chalklee-solved-room) * var(--chalklee-solved-room-on, 0));
+  margin-bottom: min(max(0px, var(--chalklee-room-most, 9999px)), var(--chalklee-room) * var(--chalklee-room-on, 0) + var(--chalklee-solved-room) * var(--chalklee-solved-room-on, 0));
 }
-.chalklee-editor-content:not(.chalklee-pagination-measuring) [data-question-room="framed"][data-room-overflow] > .chalklee-question-object > .chalklee-framed-room {
-  margin-bottom: calc(var(--chalklee-room) * var(--chalklee-room-on, 0) + var(--chalklee-solved-room) * var(--chalklee-solved-room-on, 0) - var(--chalklee-room-overflow));
+.chalklee-question-object[data-question-frame] [data-chalklee-subquestions] > .react-renderer[data-question-room]:is(:last-child,
+  [data-sub-fit="2"] > :nth-last-child(-n + 2), [data-sub-fit="3"] > :nth-last-child(-n + 3), [data-sub-fit="4"] > :nth-last-child(-n + 4)) {
+  margin-bottom: min(var(--chalklee-last-room-most, 9999px), var(--chalklee-room) * var(--chalklee-room-on, 0) + var(--chalklee-solved-room) * var(--chalklee-solved-room-on, 0));
+}
+.chalklee-editor-content:not(.chalklee-pagination-measuring) .react-renderer[data-room-overflow] > .chalklee-question-object > .chalklee-framed-room {
+  --chalklee-room-left: calc(var(--chalklee-room, 0pt) * var(--chalklee-room-on, 0) + var(--chalklee-solved-room, 0pt) * var(--chalklee-solved-room-on, 0) - var(--chalklee-room-overflow));
+  margin-top: min(0px, var(--chalklee-room-left));
+  margin-bottom: max(0px, var(--chalklee-room-left));
 }
 
 .chalklee-question-object-head > span[data-number-mode="none"] {

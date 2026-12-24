@@ -316,16 +316,27 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     };
   }, [editor, surrounded, node]);
   // The room in a printed frame ends with its page, also under the paper's last question.
-  const [roomMax, setRoomMax] = useState<number | null>(null);
-  const roomInFrame = Boolean(frame) && !inCard && (node.attrs.roomPt != null || node.attrs.solvedRoomPt != null);
+  const [roomMax, setRoomMax] = useState<ReturnType<typeof chalkLeeFramedRoomMaxPx>>(null);
+  const roomInFrame = Boolean(frame) && !inCard && (node.attrs.roomPt != null || node.attrs.solvedRoomPt != null || node.type.name === "questionGroup");
   useLayoutEffect(() => {
     const host = controlsRef.current?.closest<HTMLElement>(".react-renderer"), paper = host?.closest<HTMLElement>(".chalklee-paper");
     if (!host || !paper || !roomInFrame) { setRoomMax(null); return; }
-    const measure = () => setRoomMax(chalkLeeFramedRoomMaxPx(node, host));
+    const measure = () => {
+      const next = chalkLeeFramedRoomMaxPx(node, host);
+      setRoomMax(now => now?.own === next?.own && now?.last === next?.last ? now : next);
+    };
     measure();
     paper.addEventListener("chalklee:pagination-change", measure);
     return () => paper.removeEventListener("chalklee:pagination-change", measure);
   }, [roomInFrame, node]);
+  // Columns are filled by the browser: a frame that closes earlier can leave a page with nothing on it.
+  const laidOutRoomMax = useRef(roomMax);
+  useLayoutEffect(() => {
+    if (laidOutRoomMax.current === roomMax) return;
+    laidOutRoomMax.current = roomMax;
+    const paper = controlsRef.current?.closest<HTMLElement>(".chalklee-paper");
+    if (paper && (paper.dataset.columnCount ?? "1") !== "1") paper.dispatchEvent(new Event("chalklee:full-layout"));
+  }, [roomMax]);
   // Pin the active question's top bar near the top of the scroll area while scrolling a tall question.
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -586,7 +597,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-untitled={untitled ? "true" : undefined}
       data-number-hangs={numberHang ? "true" : undefined}
       data-room-below={roomBelow ? "true" : undefined}
-      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined, ...roomBelow ? { "--chalklee-room-below": `${roomBelow}px` } : undefined }}
+      style={{ ...(untitled ? chalkLeeUntitledFrameStyle(classFrame?.style) : classFrame?.style), ...node.attrs.runtimeStyle, ...numberStyle, ...frame ? chalkLeeFrameLabelWidthStyle(labelWidth) : undefined, ...roomMax?.last === undefined ? undefined : { "--chalklee-last-room-most": `${roomMax.last}px` }, ...numberHang ? { "--chalklee-number-hang": `${numberHang}px` } : undefined, ...roomBelow ? { "--chalklee-room-below": `${roomBelow}px` } : undefined }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
         // A tap on the printed number comes here; a mouse's press on it was taken as the pointer went down.
@@ -605,7 +616,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       {/* Keep the editable text before its absolute-positioned controls in DOM order.
           Chromium can lose the first composition range after a leading noneditable header. */}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-question-object-content" />
-      {frame ? <div className={CHALKLEE_FRAMED_ROOM_CLASS} aria-hidden="true" contentEditable={false} style={roomMax === null ? undefined : { "--chalklee-room-most": `${roomMax}px` } as React.CSSProperties} /> : null}
+      {frame ? <div className={CHALKLEE_FRAMED_ROOM_CLASS} aria-hidden="true" contentEditable={false} style={roomMax ? { "--chalklee-room-most": `${roomMax.own}px` } as React.CSSProperties : undefined} /> : null}
       {frame ? <span className="chalklee-frame-decoration" data-chalklee-frame-decoration="" aria-hidden="true" contentEditable={false} /> : null}
       {/* The title is the question's own (整体代入求值): clicking it takes the whole question. */}
       {frame ? <ChalkLeeFrameLabel editor={editor} frame={frame} onWidth={setLabelWidth} count={frameNumber?.title ? frameNumber.number : ""} brackets={Boolean(frameNumber?.title && frameNumber.brackets)} readOnly

@@ -237,5 +237,11 @@ describe("room kept and paged", () => {
     expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: 30 }, 60, "room")).toEqual({ fillPx: 30 });
     expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: -100 }, 60, "room")).toMatchObject({ fillPx: 0, roomOverflow: { from: 0, to: pos, px: 100 } });
     expect(chalkLeeRoomGapFill(framed.doc, { pos, fillPx: -140 }, 60, "room")).toMatchObject({ fillPx: -20, roomOverflow: { px: 120 } });
+    // What a group's last subquestion leaves ends the group's frame as well.
+    const group = stateOf({ type: "questionGroup", attrs: { id: "g", roomPt: 30, runtimeClassFrame: { name: "box.default" } }, content: [
+      { type: "questionMaterial", content: [{ type: "paragraph" }] }, { type: "subQuestionList", content: [question("a", { roomPt: 300 }), question("b", { roomPt: 60 })] }] }, question("next"));
+    const after = group.doc.child(0).nodeSize;
+    expect(chalkLeeRoomGapFill(group.doc, { pos: after, fillPx: -100 }, 60, "room")).toEqual({ fillPx: 0, roomOverflow: { from: 0, to: after, px: 100 } });
+    expect(chalkLeeRoomGapFill(group.doc, { pos: after, fillPx: -150 }, 60, "room")).toMatchObject({ fillPx: -30, roomOverflow: { px: 120 } });
   });
 });

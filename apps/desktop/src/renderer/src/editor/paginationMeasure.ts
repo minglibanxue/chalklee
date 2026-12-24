@@ -936,9 +936,9 @@ function measureChalkLeeFlowRects(
 
 /** Room left in a question's frame does not move the question to another page: it ends at the foot of its own. */
 function framedRoomHeight(question: HTMLElement) {
-  const room = question.dataset.questionFrame === undefined || !question.parentElement?.matches('[data-question-room="framed"]') ? null
-    : chalkLeeFramedRoom(question, question.offsetHeight ? question.getBoundingClientRect().height / question.offsetHeight : 1);
-  return room ? room.bottom - room.top : 0;
+  if (question.dataset.questionFrame === undefined || !question.parentElement?.matches("[data-question-room]") && !(question.matches(".group") && question.querySelector("[data-question-room]"))) return 0;
+  const room = chalkLeeFramedRoom(question, question.offsetHeight ? question.getBoundingClientRect().height / question.offsetHeight : 1);
+  return room ? Math.max(0, room.bottom - room.contentEnd) : 0;
 }
 
 function measureChalkLeeAtom(
