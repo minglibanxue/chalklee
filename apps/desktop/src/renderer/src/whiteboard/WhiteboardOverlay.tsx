@@ -26,7 +26,7 @@ import {
   ZoomIn,
   ZoomOut
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import {
   createEmptyWhiteboardData,
   DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
@@ -68,6 +68,8 @@ const HELD_SHAPE_SLACK = 8;
 const PEN_ERASER_BUTTON = 5, PEN_SIDE_BUTTON = 2, PEN_ERASER_HELD = 32;
 /** How far a mouse goes with its right button down before it erases, so that a mere click does not. */
 const ERASE_DRAG_SLACK = 5;
+/** The least room between a menu and the window's edge. */
+const MENU_EDGE = 12;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
@@ -1329,6 +1331,21 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const lightUnderText = surface.isDark && activePage?.items.some(item => item.kind === "text")
     ? [...(activePageIndex === 0 ? lightPictures : []), ...lightCanvasPictures(activePage.items, imageCacheRef.current)] : [];
 
+  // A menu of the bottom bar opens above its own button and stays inside the window.
+  useLayoutEffect(() => {
+    if (!popover) return;
+    const place = () => {
+      const menu = overlayRef.current?.querySelector<HTMLElement>(".wb-popover-bottom");
+      const button = overlayRef.current?.querySelector<HTMLElement>('.wb-bottom-bar [aria-expanded="true"]');
+      if (!menu || !button) return;
+      const { left, width } = button.getBoundingClientRect(), reach = menu.offsetWidth / 2 + MENU_EDGE;
+      menu.style.left = `${Math.max(reach, Math.min(window.innerWidth - reach, left + width / 2))}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  });
+
   const shownTool = erasingForNow ? "eraser" : tool;
   const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
 
@@ -1715,6 +1732,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           <button
             type="button"
             className={`wb-bar-text-btn${popover === "pages" ? " active" : ""}`}
+            aria-expanded={popover === "pages"}
             title="切换或删除板书页"
             onClick={() => setPopover(current => (current === "pages" ? null : "pages"))}
           >
@@ -1744,6 +1762,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           <button
             type="button"
             className={`wb-bar-text-btn${popover === "surface" ? " active" : ""}`}
+            aria-expanded={popover === "surface"}
             title="底色与网格"
             onClick={() => setPopover(current => (current === "surface" ? null : "surface"))}
           >
@@ -1752,6 +1771,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           <button
             type="button"
             className={`wb-bar-text-btn${popover === "export" ? " active" : ""}`}
+            aria-expanded={popover === "export"}
             disabled={exporting}
             title="导出板书"
             onClick={() => setPopover(current => (current === "export" ? null : "export"))}
