@@ -2,6 +2,7 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
@@ -190,6 +191,24 @@ describe("transactional formula editing", () => {
 });
 
 describe("formulas written in the line", () => {
+  it("keeps a text range when extending from either edge over just the formula", () => {
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("甲"), math(), schema.text("乙")]));
+    const plugin = chalkLeeInlineMathEditingPlugin();
+    const view = { editable: true } as EditorView;
+    const event = { button: 0, detail: 1, shiftKey: true } as MouseEvent;
+    for (const [anchor, head] of [[3, 2], [2, 3]]) {
+      const state = EditorState.create({ doc, selection: TextSelection.create(doc, anchor), plugins: [plugin] });
+      plugin.props.handleDOMEvents!.mousedown!.call(plugin, view, event);
+      const selected = state.apply(state.tr.setSelection(NodeSelection.create(doc, 2)).setMeta("pointer", true));
+      expect(selected.selection.eq(TextSelection.create(doc, anchor, head))).toBe(true);
+      expect(selected.apply(selected.tr.insertText("新")).doc.textContent).toBe("甲新乙");
+      plugin.props.handleDOMEvents!.mouseup!.call(plugin, view, event);
+      expect(plugin.props.handleClickOn!.call(plugin, view, head, doc.nodeAt(2)!, 2, event, true)).toBe(true);
+      // Escape from the formula field can still select it for the object tools.
+      expect(selected.apply(selected.tr.setSelection(NodeSelection.create(doc, 2))).selection).toBeInstanceOf(NodeSelection);
+    }
+  });
+
   it("goes back to the text on the side the caret left by, and removes an emptied formula in one undo", () => {
     const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [schema.text("甲"), math(), schema.text("乙")]));
     let state = EditorState.create({ schema, doc, plugins: [history()] });

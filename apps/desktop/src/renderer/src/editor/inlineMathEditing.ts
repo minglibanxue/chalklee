@@ -1,4 +1,4 @@
-import { Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { CHALKLEE_MATH_EDIT_REQUEST_EVENT, blockFormulaSpace, writeBesideBlockFormula, type ChalkLeeMathEditRequest } from "./mathEditing";
 
@@ -47,6 +47,7 @@ function besideBlockFormula(view: EditorView, position: number, x: number) {
  * set where it was.
  */
 export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => true) {
+  let selectingText = false;
   return new Plugin<ChalkLeeInlineMathEditing | null>({
     key: chalkLeeInlineMathEditingKey,
     state: {
@@ -62,10 +63,30 @@ export function chalkLeeInlineMathEditingPlugin(canEdit: () => boolean = () => t
         return { ...value, position: mapped.pos, replaced: replaced && replaced.to > replaced.from ? replaced : null };
       }
     },
+    // When a drag starts right beside an atom and stops on it, the view selects the node alone.
+    // Keep the text anchor on the side the drag came from, just as Shift+Arrow does.
+    appendTransaction(transactions, before, state) {
+      const { selection } = state;
+      if (!selectingText || !(selection instanceof NodeSelection) || selection.node.type.name !== "mathInline"
+        || !(before.selection instanceof TextSelection) || before.doc !== state.doc || !transactions.some(tr => tr.getMeta("pointer"))) return null;
+      const { anchor } = before.selection;
+      if (anchor !== selection.from && anchor !== selection.to) return null;
+      return state.tr.setSelection(TextSelection.create(state.doc, anchor, anchor === selection.from ? selection.to : selection.from));
+    },
     props: {
+      handleDOMEvents: {
+        mousedown(_view, event) {
+          selectingText = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey
+            && (event.shiftKey || !(event.target instanceof Element && event.target.closest(".node-mathInline")));
+          return false;
+        },
+        mouseup() { selectingText = false; return false; }
+      },
       handleClickOn(view, _position, node, nodePosition, event, direct) {
         if (!direct || !isFormula(node.type.name) || !view.editable || !canEdit()) return false;
-        if (event.button !== 0 || event.detail > 1 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+        if (event.button !== 0 || event.detail > 1 || event.metaKey || event.ctrlKey || event.altKey) return false;
+        // Shift already extended the range on press. The default click would replace it with the formula alone.
+        if (event.shiftKey) return node.type.name === "mathInline";
         const beside = node.type.name === "blockMath" ? besideBlockFormula(view, nodePosition, event.clientX) : null;
         if (beside) {
           view.dispatch(writeBesideBlockFormula(view.state.tr, nodePosition, beside.side, beside.space).scrollIntoView());
