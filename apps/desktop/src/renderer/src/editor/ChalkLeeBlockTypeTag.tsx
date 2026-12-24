@@ -19,6 +19,7 @@ import { CHALKLEE_KNOWLEDGE_KIND_VALUE, chalkLeeBoxKindChoices, chalkLeeBoxKindR
 import { chalkLeeForgetKind, chalkLeeRememberKind, chalkLeeRememberedKinds, type ChalkLeeRememberedKinds } from "./kindMemory";
 import { chalkLeeFrameAsTypeTransaction, chalkLeeSetBoxTypeTransaction, chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
+import { isChalkLeeColumnsRun } from "./columnRegions";
 import { chalkLeeSetBlockStyleTransaction } from "./numberedBlocks";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import {
@@ -176,8 +177,8 @@ type Shown = {
   left?: number;
   min: number;
   max: number;
-  /** The framed block the block is in, its tag beside the frame's title. */
-  box: { at: number; middle: number; value: string; options: AppSelectOption[] } | null;
+  /** The framed block the block is in, its tag beside the frame's title, in the margin nearer the frame. */
+  box: { at: number; middle: number; right: number; left?: number; value: string; options: AppSelectOption[] } | null;
 };
 
 /**
@@ -314,14 +315,16 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
         const badge = element.querySelector<HTMLElement>(":scope > .chalklee-question-frame-label")?.getBoundingClientRect();
         if (badge?.width) left = Math.min(left, badge.left);
       }
-      return { middle, left, right, column: columnOf(coords ? coords.left : box.left + 1) };
+      return { middle, left, right, column: columnOf(coords ? coords.left : box.left + 1, dom) };
     };
     /**
      * The column a point is in, and the margin nearer it: the tags of a block in the first column, or the only one, stand
-     * in the left margin; of one in the last column, in the right; never over the words of the column beside it.
+     * in the left margin; of one in the last column, in the right; never over the words of the column beside it. The
+     * columns are the paper's, or those of the box the block is in.
      */
-    const columnOf = (x: number) => {
-      const content = editor.view.dom as HTMLElement;
+    const columnOf = (x: number, block: HTMLElement) => {
+      const held = block.parentElement?.closest<HTMLElement>(".chalklee-box[data-box-columns] > .chalklee-box-content > [data-node-view-content-react]");
+      const content = held && getComputedStyle(held).columnCount !== "auto" ? held : editor.view.dom as HTMLElement;
       const rect = content.getBoundingClientRect();
       const style = getComputedStyle(content);
       const count = Number.parseInt(style.columnCount, 10);
@@ -373,12 +376,16 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
       const textRight = Math.max(line.column.right, line.right, ...frames.map(box => box.right)) + (typesetting ? 4 : 0);
       const middle = line.middle + offsetTop;
       // A box has its tag beside its title, or just above the tag of the paragraph or question in it where they meet.
-      const boxAt = block.type === "box" ? null : boxAround(editor.state.doc, block.at);
+      // A question in a run of the paper in columns is in no frame: its own tag says all there is.
+      const around = block.type === "box" ? null : boxAround(editor.state.doc, block.at);
+      const boxAt = around !== null && block.type === "question" && isChalkLeeColumnsRun(editor.state, editor.state.doc.nodeAt(around)!) ? null : around;
       const boxTitle = boxAt === null ? null : titleLine(boxAt);
       const boxNode = boxAt === null ? null : editor.state.doc.nodeAt(boxAt);
       const boxValue = boxNode ? chalkLeeBoxKindReader(editor.state.doc)(boxNode.attrs).key : "";
       const box: Shown["box"] = boxAt !== null && boxTitle ? {
         at: boxAt, middle: boxTitle.middle + offsetTop, value: boxValue,
+        right: Math.round(Math.min(boxTitle.column.left, boxTitle.left, ...boxTitle.column.side === line.column.side ? [textLeft] : []) - GAP + offsetLeft),
+        ...boxTitle.column.side === "right" ? { left: Math.round(Math.max(boxTitle.column.right, boxTitle.right, textRight) + GAP + offsetLeft) } : {},
         options: chalkLeeFramedTypeOptions(editor.state, boxAt, { remembered: rememberedRef.current, more: moreRef.current, shortcut: shortcutRef.current, typeset: typesetOfferRef.current })
       } : null;
       const read = readFor(block), put = typesetting ? null : chalkLeeCanPut(editor.state);
@@ -462,15 +469,16 @@ export function ChalkLeeBlockTypeTag({ editor, active, typesetting, pick, shortc
       const current = shownRef.current, block = blockRef.current;
       if (!current || !block) return;
       const height = block.offsetHeight;
-      const across = (element: HTMLElement) => current.left === undefined
-        ? Math.max(current.min, current.right - element.offsetWidth)
-        : Math.max(current.min, Math.min(current.left, current.max - element.offsetWidth));
-      block.style.left = `${across(block)}px`;
+      const across = (element: HTMLElement, { left, right }: { left?: number; right: number }) => left === undefined
+        ? Math.max(current.min, right - element.offsetWidth)
+        : Math.max(current.min, Math.min(left, current.max - element.offsetWidth));
+      block.style.left = `${across(block, current)}px`;
       block.style.top = `${Math.round(current.middle - height / 2)}px`;
       const element = boxRef.current;
       if (current.box && element) {
-        element.style.left = `${across(element)}px`;
-        element.style.top = `${Math.round(stackedMiddle(current.box.middle, current.middle, height) - element.offsetHeight / 2)}px`;
+        const beside = (current.box.left === undefined) === (current.left === undefined);
+        element.style.left = `${across(element, current.box)}px`;
+        element.style.top = `${Math.round((beside ? stackedMiddle(current.box.middle, current.middle, height) : current.box.middle) - element.offsetHeight / 2)}px`;
       }
     };
     place();

@@ -489,6 +489,18 @@
 .chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] :is([data-chalklee-image], [data-chalklee-block-math], [data-chalklee-table] tr, .chalklee-question-object[data-pagination-keep-together="true"]) {
   break-inside: avoid !important;
 }
+/* What is drawn around a question, its frame, its bars and its tick, reaches past its edges: at the head of a column that
+   is still the foot of the column before, where it would be cut off and drawn. A question kept whole is one piece on
+   screen, so all of it stays with it. A printed frame has margins of its own, which a piece would add to those around:
+   it is outlined, as is a question that goes on into the next column, like those on a paper in columns. */
+@media screen {
+  .chalklee-editor-scroll .chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] > .chalklee-box-content > [data-node-view-content-react] > .react-renderer > .chalklee-question-object[data-pagination-keep-together="true"]:not([data-question-frame]) {
+    display: inline-block;
+    vertical-align: top;
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
 
 /* 文字绕排: a block set beside the text after it, as wide as its words need up to half the column, or as wide as set.
    The paragraphs after it wrap round it; anything else after it starts below it. */

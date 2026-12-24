@@ -522,37 +522,40 @@ img.ProseMirror-separator {
 }
 
 /* Outline follows every native fragment; an absolute pseudo-element would
-   cover the union of unrelated columns when a long question is active. */
+   cover the union of unrelated columns when a long question is active. In a box in columns this is for a question that
+   is not kept in one piece there: a framed one, one that can go on into the next column, and those in a group. */
 /* Its edge is still where the tag in the margin goes: past the outline, which takes a number that hangs in itself. */
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object::before { left: -10px; display: none; }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-editing:not(.selected):not([data-question-drop]) {
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))::before { left: -10px; display: none; }
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *)).is-editing:not(.selected):not([data-question-drop]) {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
   outline-offset: 3px;
 }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.selected.is-editing,
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-replace-target {
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *)).selected.is-editing,
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *)).is-replace-target {
   outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .62);
   outline-offset: 3px;
 }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object.is-delete-preview:not([data-question-drop]) {
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *)).is-delete-preview:not([data-question-drop]) {
   outline: 2px solid var(--cm-ui-danger-border);
   outline-offset: 3px;
 }
-/* Around a question in one piece with blank left under it, the same edge is drawn past the blank instead. */
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-room-below][data-node-id]:not([data-question-drop]):is(.is-editing, .selected, .is-replace-target, .is-delete-preview) { outline: none; }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-room-below]:not([data-question-drop]):is(.is-editing, .selected, .is-replace-target, .is-delete-preview)::after {
+/* Around a question in one piece with blank left under it, the same edge is drawn past the blank instead: an outline
+   too, as at the head of a column anything laid out above the question would be in the column before. */
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))[data-room-below][data-node-id]:not([data-question-drop]):is(.is-editing, .selected, .is-replace-target, .is-delete-preview) { outline: none; }
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))[data-room-below]:not([data-question-drop]):is(.is-editing, .selected, .is-replace-target, .is-delete-preview)::after {
   content: "";
   position: absolute;
   z-index: 1;
-  inset: -5px -5px calc(-5px - var(--chalklee-room-below)) calc(-5px - var(--chalklee-number-hang));
-  border: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  inset: 0 0 calc(-1 * var(--chalklee-room-below)) calc(-1 * var(--chalklee-number-hang));
+  outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5);
+  outline-offset: 3px;
   pointer-events: none;
 }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-room-below]:not([data-question-drop]):is(.selected, .is-replace-target)::after { border-color: rgb(var(--cm-theme-accent-rgb) / .62); }
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-room-below].is-delete-preview:not([data-question-drop])::after { border-color: var(--cm-ui-danger-border); }
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))[data-room-below]:not([data-question-drop]):is(.selected, .is-replace-target)::after { outline-color: rgb(var(--cm-theme-accent-rgb) / .62); }
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))[data-room-below].is-delete-preview:not([data-question-drop])::after { outline-color: var(--cm-ui-danger-border); }
 #chalklee-print-root .chalklee-question-object[data-room-below]:not([data-question-drop])::after { display: none; }
 /* An outline goes around the border box: an empty border takes it out to a number that hangs, the words staying put. */
-.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object[data-number-hangs]:is(.is-editing, .selected, .is-replace-target, .is-delete-preview) {
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object, .chalklee-box[data-box-columns] .chalklee-question-object:is([data-question-frame], :not([data-pagination-keep-together="true"]), .chalklee-question-object *))[data-number-hangs]:is(.is-editing, .selected, .is-replace-target, .is-delete-preview) {
   margin-left: calc(-1 * var(--chalklee-number-hang));
   border-left: var(--chalklee-number-hang) solid transparent;
   box-shadow: none;

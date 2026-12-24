@@ -197,6 +197,16 @@
   top: calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-padding-top, 0pt) - var(--chalklee-question-bar-lift, 0px) + var(--chalklee-question-bar-sticky, 0px));
 }
 
+/* In columns the bar is laid out inside the question and moved up from there: laid out above it, the bar of a question
+   at the head of a column would be at the foot of the column before. */
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count], .chalklee-box[data-box-columns]) .chalklee-question-object > .chalklee-question-object-head > .chalklee-question-bar {
+  top: 0;
+  translate: 0 calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-bar-lift, 0px) + var(--chalklee-question-bar-sticky, 0px));
+}
+:is(.chalklee-paper:not([data-column-count="1"])[data-column-count], .chalklee-box[data-box-columns]) .chalklee-question-object[data-question-frame] > .chalklee-question-object-head > .chalklee-question-bar {
+  translate: 0 calc(var(--chalklee-question-spacing, 6pt) / -2 - 28px - var(--chalklee-question-padding-top, 0pt) - var(--chalklee-question-bar-lift, 0px) + var(--chalklee-question-bar-sticky, 0px));
+}
+
 /* Only on the question being worked on: the one with the caret, selected, or whose menu is open. Showing a bar on
    every question the pointer passes made the paper busy. */
 .chalklee-question-object.selected > .chalklee-question-object-head > .chalklee-question-bar,
