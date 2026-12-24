@@ -27,7 +27,7 @@ import {
   CHALKLEE_INDENTS, CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocTitle, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeColumns, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocOmitted, chalkLeeTocTitle, type ChalkLeeTocEntry, type ChalkLeeTocPart, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeColumns, type ChalkLeeRunningLine } from "@chalklee/format";
 import { chalkLeeIsWavy } from "./textMarks";
 import { chalkLeeSolutionWritesNumber } from "./solutionNumbers";
 
@@ -119,8 +119,13 @@ type Place = {
   bracket?: { text: string; block: number; letters?: string };
 };
 
+/** The page each heading is on, by its id, as the paper's contents lists them; Word writes its own as it updates the contents. */
+export type DocxContentsPages = Record<string, number>;
+/** What the solutions collected at the end are listed as in the contents. */
+export const DOCX_SOLUTIONS_ID = "solutions-at-end";
+
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
-export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader): Promise<Uint8Array> {
+export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader, contentsPages: DocxContentsPages = {}): Promise<Uint8Array> {
   // A student version leaves its worked questions room to write in, even where the document holds none.
   // A question of a framed class is written in its frame, as a box numbered by its title (例1).
   const zip = new JSZip(), document = chalkLeeClassFramesAsBoxes(studentAnswerSpace(archive.document, options).document), body = document.appearance.body;
@@ -326,6 +331,18 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // Every kind of paragraph 排版 sets a look for is a Word style of its own, so it is changed in one place in Word too.
   const ownStyles = new Map<string, string>(), styleFaces = new Map(headingLooks.map((look, i) => [`Heading${i + 1}`, docxRunFonts(look.fontFamilies, bodyFaces)]));
   const facesIn = (style: string | undefined) => styleFaces.get(style ?? "") ?? bodyFaces;
+  // The headings the contents leads to, each under a bookmark; those left out of it take a style of their own, alike but
+  // for its name, as Word lists the paragraphs in its heading styles when it updates the contents.
+  const tocHeadings = document.appearance.tableOfContents ? chalkLeeDocumentHeadings(document) : [];
+  const tocLeftOut = chalkLeeTocOmitted(tocHeadings);
+  const tocOmitted = new Set(tocHeadings.filter((_, index) => tocLeftOut[index]).map(heading => heading.id));
+  const bookmarks = new Map<string, string>();
+  const bookmarked = (id: string, contents: string) => {
+    if (!document.appearance.tableOfContents || tocOmitted.has(id)) return contents;
+    const number = bookmarks.size + 1, name = `_Toc${String(number).padStart(9, "0")}`;
+    bookmarks.set(id, name);
+    return `<w:bookmarkStart w:id="${number}" w:name="${name}"/>${contents}<w:bookmarkEnd w:id="${number}"/>`;
+  };
   const styleOf = (id: string, name: string, basedOn: string | undefined, look: DocxLook): string | undefined => {
     if (!Object.keys(look).length) return basedOn;
     if (!ownStyles.has(id)) {
@@ -576,8 +593,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const numbered = nodes === document.content.content ? headingNumber(node.attrs.level) : "";
           const label = numbered ? `${numbered}${/[、）.]$/.test(numbered) ? "" : " "}` : "";
           const props = paragraphProps(node.attrs, at);
-          const style = `Heading${node.attrs.level}`;
-          parts.push(p(open.runs + run(label) + await inline(node.content, facesIn(style)), { ...props, ...open.props, style, keepNext: true, keepLines: true,
+          const style = `Heading${node.attrs.level}`, inBody = nodes === document.content.content;
+          if (inBody && tocOmitted.has(node.attrs.id) && !ownStyles.has(`${style}Unlisted`)) ownStyles.set(`${style}Unlisted`, unlistedHeadingStyle(node.attrs.level));
+          const words = open.runs + run(label) + await inline(node.content, facesIn(style));
+          parts.push(p(inBody ? bookmarked(node.attrs.id, words) : words, { ...props, ...open.props, style: inBody && tocOmitted.has(node.attrs.id) ? `${style}Unlisted` : style, keepNext: true, keepLines: true,
             alignLeft: !/^(left|undefined)$/.test(String(headingLooks[node.attrs.level - 1]?.align)) }));
           break;
         }
@@ -1204,10 +1223,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   content += flushFloats();
   if (options.solutionPlacement === "end") {
     const entries = outputSolutionEntries(document, options);
-    if (entries.length) content += p(run(outputSolutionsTitle(options)), { style: "Heading2", keepNext: true, pageBreakBefore: true });
+    // With a contents they stand with its highest headings, so Word lists them there too.
+    const listed = document.appearance.tableOfContents ? chalkLeeTocEntries(tocHeadings, document.appearance.tableOfContents) : [];
+    const level = listed.length ? Math.min(...listed.map(entry => entry.level)) : 2;
+    if (entries.length) content += p(bookmarked(DOCX_SOLUTIONS_ID, run(outputSolutionsTitle(options))), { style: `Heading${level}`, keepNext: true, pageBreakBefore: true });
+    // Their sections are not listed.
+    const sectionStyle = document.appearance.tableOfContents ? "Heading3Unlisted" : "Heading3";
+    if (document.appearance.tableOfContents) ownStyles.set(sectionStyle, unlistedHeadingStyle(3));
     let sectionId: string | undefined;
     for (const entry of entries) {
-      if (entry.section?.id !== sectionId && entry.section?.title) content += p(run(entry.section.title), { style: "Heading3", keepNext: true });
+      if (entry.section?.id !== sectionId && entry.section?.title) content += p(run(entry.section.title), { style: sectionStyle, keepNext: true });
       sectionId = entry.section?.id;
       const node = entry.question;
       if (node.type === "questionGroup" && chalkLeeGroupContinuesNumbers(node)) {
@@ -1256,22 +1281,32 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return `<w:sectPr>${inner}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${extra}</w:sectPr>`;
   }
   // The contents is a section of its own after the cover: a Word contents field over the headings, which Word
-  // updates with its own page numbers when the document opens; until then each entry is listed without one.
+  // updates with its own page numbers when the document opens; until then each entry has the page it is on in the paper.
   const toc = document.appearance.tableOfContents;
   const tocLook = toc ? chalkLeeTocLook(toc.style, chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")?.trim()) : null;
   // Contents, header and footer in faces of their own, where they have them, as on the paper.
   const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, bodyFaces)) : "";
   const tocFonts = ownFonts(tocLook?.fontFamilies);
+  let tocTop = 1;
   const tocSection = toc && tocLook ? (() => {
-    const entries = chalkLeeTocEntries(chalkLeeDocumentHeadings(document), toc, document.appearance.headingNumbering);
+    const entries = chalkLeeTocEntries(tocHeadings, toc, document.appearance.headingNumbering,
+      bookmarks.has(DOCX_SOLUTIONS_ID) ? { id: DOCX_SOLUTIONS_ID, title: outputSolutionsTitle(options) } : undefined);
     const top = entries.length ? Math.min(...entries.map(entry => entry.level)) : 1;
+    const words = (part: ChalkLeeTocPart) => "latex" in part ? docxMath(part.latex) : run(part.text, part.script ? [{ type: part.script === "sub" ? "subscript" : "superscript" }] : []);
+    const numbered = ({ number, parts: [first, ...rest] }: ChalkLeeTocEntry): ChalkLeeTocPart[] => {
+      const lead = number ? `${number}${/[、）.]$/.test(number) ? "" : " "}` : "";
+      return !lead ? [first, ...rest] : "text" in first && !first.script ? [{ text: lead + first.text }, ...rest] : [{ text: lead }, first, ...rest];
+    };
+    // The page is a field of its own in the entry, as Word writes it.
+    const pageOf = (id: string) => contentsPages[id] === undefined ? "" : `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF ${bookmarks.get(id)} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(String(contentsPages[id]))}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const title = chalkLeeTocTitle(toc);
     const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
-    const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+    const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const rows = entries.length
-      ? entries.map((entry, index) => `<w:p><w:pPr><w:pStyle w:val="TOC${entry.depth + 1}"/></w:pPr>${index ? "" : begin}${run(`${entry.number ? `${entry.number}${/[、）.]$/.test(entry.number) ? "" : " "}` : ""}${entry.text}`)}<w:r><w:tab/></w:r>${index === entries.length - 1 ? end : ""}</w:p>`).join("")
+      ? entries.map((entry, index) => `<w:p><w:pPr><w:pStyle w:val="TOC${entry.level}"/></w:pPr>${index ? "" : begin}<w:hyperlink w:anchor="${bookmarks.get(entry.id)}" w:history="1">${numbered(entry).map(words).join("")}<w:r><w:tab/></w:r>${pageOf(entry.id)}</w:hyperlink>${index === entries.length - 1 ? end : ""}</w:p>`).join("")
       : `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${begin}${end}</w:p>`;
+    tocTop = top;
     return `${heading}${rows}<w:p><w:pPr>${sectionProperties("")}</w:pPr></w:p>`;
   })() : "";
   const front = Boolean(cover || toc);
@@ -1344,7 +1379,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${bodyXml}</w:body></w:document>`);
   const { ascii, eastAsia } = bodyFaces;
   const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {}, bodyFaces)).join("") + [...ownStyles.values()].join("");
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, bodyFaces, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, bodyFaces, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts, tocTop) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
   // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
   zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${page.differentOddEven && page.marginsPt.left !== page.marginsPt.right ? "<w:mirrorMargins/>" : ""}<w:defaultTabStop w:val="${twips(fontPt * 2)}"/>${page.differentOddEven ? "<w:evenAndOddHeaders/>" : ""}<w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
   contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
@@ -1446,12 +1481,18 @@ function styleXml(id: string, name: string, basedOn: string, look: DocxLook, aro
       ...wordsProperties({ color: look.color, fill: look.wordsFill ?? (look.color === "FFFFFF" ? look.fill : undefined) }, look.wordsFill ? 4 : 0)]) + "</w:style>";
 }
 
-/** Word's own contents styles, one per level, with the leader to the page number at the right edge. */
-function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number, fonts: string) {
+/** A heading Word does not list as it updates the contents: set as its level is, under a name of its own. */
+const unlistedHeadingStyle = (level: number) => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="Heading${level}Unlisted"><w:name w:val="标题 ${level}（不列入目录）"/><w:basedOn w:val="Heading${level}"/><w:next w:val="Normal"/><w:qFormat/></w:style>`;
+
+/**
+ * Word's own contents styles, with the leader to the page number at the right edge. Word sets each entry in the style of
+ * its heading's level as it updates the contents, so the highest level listed, `top`, takes the look of the first.
+ */
+function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number, fonts: string, top: number) {
   const leader = look.leader === "dots" ? "dot" : look.leader === "line" ? "underscore" : "none";
   return [0, 1, 2].map(depth => {
-    const top = depth === 0;
-    const ink = color(top ? look.accentColor : look.color, "1C2024");
-    return `<w:style w:type="paragraph" w:styleId="TOC${depth + 1}"><w:name w:val="toc ${depth + 1}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="exact"/><w:ind w:left="${twips(depth * bodySizePt * 2)}"/></w:pPr>${runProperties([fonts, top && look.firstLevelBold ? "<w:b/>" : "", `<w:color w:val="${ink}"/>`])}</w:style>`;
+    const first = depth === 0, level = top + depth;
+    const ink = color(first ? look.accentColor : look.color, "1C2024");
+    return `<w:style w:type="paragraph" w:styleId="TOC${level}"><w:name w:val="toc ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="atLeast"/><w:ind w:left="${twips(depth * bodySizePt * 2)}" w:right="${twips(40)}"/></w:pPr>${runProperties([fonts, first && look.firstLevelBold ? "<w:b/>" : "", `<w:color w:val="${ink}"/>`])}</w:style>`;
   }).join("");
 }

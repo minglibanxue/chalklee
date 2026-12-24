@@ -21,6 +21,8 @@ import {
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
+import { ChalkLeeContentsWords } from "./ChalkLeeTableOfContents";
+import { chalkLeeEditorOmittedHeadings, chalkLeeTocListingTransaction } from "./tableOfContents";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
 import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageSize, type ChalkLeeCitationStyle, type ChalkLeeDifficultyStyle, type ChalkLeePageDecoration } from "@chalklee/format";
 import { CHALKLEE_CITATION_LOOKS, chalkLeeCitationStyleSettled, printedCitation, type ChalkLeeCitationLook } from "../../../shared/document/citation";
@@ -138,6 +140,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
         pick: () => apply(chalkLeeRunningStyleTransaction(editor.state, element as "header" | "footer", preset.style))
       }));
 
+  const omitted = element === "toc" && layout.tableOfContents ? chalkLeeEditorOmittedHeadings(editor.state.doc) : [];
+
   // Its colour alone, whichever look it is in: the header's words and line, the contents' title, the cover's colour.
   const colour = ((): ChalkLeeLookColour | null => {
     if (element === "citations") return { value: citation.color ?? null, shown: citationShown(citationLook), reset: "自动",
@@ -209,6 +213,15 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
                   value={String(chalkLeeTocLevels(layout.tableOfContents))} options={TOC_LEVELS}
                   onChange={value => apply(chalkLeeTocTransaction(editor.state, { levels: Number(value) as 1 | 2 | 3 }))} />
               </div>
+            </div>
+          </section> : null}
+          {element === "toc" && omitted.length ? <section className="chalklee-inspector-section" aria-label="不列入目录的标题">
+            <header><span>不列入目录的标题</span></header>
+            <div className="chalklee-property-card">
+              {omitted.map(heading => <div key={heading.id} className="chalklee-property-row">
+                <span title={heading.text}>{heading.parts.map((part, index) => <ChalkLeeContentsWords key={index} part={part} />)}</span>
+                <button type="button" className="chalklee-property-action" aria-label={`重新列入目录：${heading.text}`} onClick={() => apply(chalkLeeTocListingTransaction(editor.state, heading.id, true))}>重新列入</button>
+              </div>)}
             </div>
           </section> : null}
           {element === "seal" && seal ? <SealSettings seal={seal} current={() => chalkLeeSealOf((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations) ?? seal}

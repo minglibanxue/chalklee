@@ -10,7 +10,7 @@ import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction, chalkLeeFrameAsTypeTransa
 import { chalkLeePageSettingsTransaction } from "./pageSettings";
 import { chalkLeeRunningSlotTransaction } from "./ChalkLeeRunningLines";
 import { chalkLeeCoverFieldTransaction, chalkLeeCoverStyleTransaction, chalkLeePaperElements, chalkLeePaperElementsTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction } from "./paperElements";
-import { chalkLeeEditorFrontPages, chalkLeeEditorTocEntries } from "./tableOfContents";
+import { chalkLeeEditorFrontPages, chalkLeeEditorOmittedHeadings, chalkLeeEditorTocEntries, chalkLeeTocListingTransaction } from "./tableOfContents";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeFrontPageCss, chalkLeePageDecorationCss, chalkLeeRunningFirstPageCss, chalkLeeRunningPageCss } from "./printRoot";
 import { chalkLeePageDecorationIssues, chalkLeePageDecorationPicture, validateChalkLeeSemantics } from "@chalklee/format";
@@ -275,6 +275,24 @@ describe("table of contents", () => {
     expect(entries).toHaveLength(60);
     // An A4 page with standard margins holds about 30 lines of contents; the first also has the title.
     expect(chalkLeeEditorFrontPages(current.doc, current.doc.attrs.runtimeLayout, page)).toBe(3);
+  });
+
+  it("takes a heading off with those under it, names it once, and lists it again", () => {
+    let current = state([heading("a", 2, "知识讲解"), heading("b", 2, "课后作业"), heading("b1", 3, "基础巩固"), heading("c", 2, "小结")], 1, 1,
+      { runtimeLayout: { boxStyles: {}, tableOfContents: {} }, runtimePage: page });
+    const listed = () => chalkLeeEditorTocEntries(current.doc, current.doc.attrs.runtimeLayout).map(entry => entry.id);
+    const change = (id: string, on: boolean) => { current = current.apply(chalkLeeTocListingTransaction(current, id, on)!); };
+    expect(chalkLeeTocListingTransaction(current, "b", true)).toBeNull();
+    change("b1", false);
+    expect(listed()).toEqual(["a", "b", "c"]);
+    change("b", false);
+    expect(listed()).toEqual(["a", "c"]);
+    // One under a heading that is off the contents goes with it.
+    expect(chalkLeeEditorOmittedHeadings(current.doc).map(entry => entry.id)).toEqual(["b"]);
+    change("b", true);
+    change("b1", true);
+    expect(listed()).toEqual(["a", "b", "b1", "c"]);
+    expect(current.doc.child(1).attrs.omitFromContents).toBeNull();
   });
 
   it("changes its levels, title and look and is removed, each in one undoable step", () => {

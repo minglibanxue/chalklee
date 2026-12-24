@@ -102,6 +102,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       const entry: Record<string, unknown> = { id: node.attrs?.id, type: node.type };
       if (depth) entry.depth = depth;
       if (node.type === "heading") entry.level = node.attrs.level;
+      if (node.type === "heading" && node.attrs.omitFromContents) entry.inContents = false;
       if ((node.type === "paragraph" || node.type === "heading") && node.attrs.role) entry.role = node.attrs.role;
       if (!depth && node.attrs?.knowledge && typeof node.attrs.knowledge === "object") entry.knowledge = node.attrs.knowledge;
       if (node.type === "box") {
@@ -297,6 +298,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
   | { merge: string[] }
   | { id: string; split: true }
   | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
+  | { id: string; inContents: boolean }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> }
   | { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string };
 
@@ -336,6 +338,14 @@ export function updateAgentBlocks(document: ChalkLeeDocument, edits: readonly Ag
     }
     if ("merge" in edit) {
       mergeAgentQuestions(next, edit.merge);
+      replaced++;
+      continue;
+    }
+    if ("inContents" in edit) {
+      const heading = next.content.content.find(node => "id" in node.attrs && node.attrs.id === edit.id);
+      if (heading?.type !== "heading") throw new Error(`${edit.id} 不是正文的标题，不能设置 inContents；目录只列标题。`);
+      if (edit.inContents) delete heading.attrs.omitFromContents;
+      else heading.attrs.omitFromContents = true;
       replaced++;
       continue;
     }

@@ -93,7 +93,7 @@ import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { setChalkLeeQuestionTypeCourse } from "./questionTypeMarks";
 import { ChalkLeeCoverLayer } from "./ChalkLeeCover";
 import { ChalkLeeTableOfContentsLayer } from "./ChalkLeeTableOfContents";
-import { chalkLeeEditorTocEntries } from "./tableOfContents";
+import { chalkLeeEditorContentsPages, chalkLeeTocListingTransaction } from "./tableOfContents";
 import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, chalkLeeDocumentHasQuestionNotes } from "./ChalkLeeQuestionNote";
 import { MIN_ISOLATED_PAPER_BLOCKS, chalkLeeDocumentHasStripeChoice, setChalkLeeQuestionStripes, useQuestionStripesPreference } from "./questionStripes";
 import { chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
@@ -194,7 +194,7 @@ import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
 import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
-import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
+import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPaperWithRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
 import { chalkLeeOutputBuffer } from "../../../shared/document/outputBuffer";
@@ -1288,8 +1288,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       dom.removeEventListener(CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, editAppendixQuestion);
     };
   }, [editor, updatePaperView]);
-  const tocEntries = useMemo(() => editorDoc ? chalkLeeEditorTocEntries(editorDoc, layout) : [], [editorDoc, layout]);
-  const frontPages = chalkLeeFrontPageCount({ page: shownPageAppearance, cover: shownLayout.cover, tableOfContents: shownLayout.tableOfContents }, tocEntries.length);
+  const contentsPages = useMemo(() => editorDoc ? chalkLeeEditorContentsPages(editorDoc, shownLayout, shownPageAppearance) : [], [editorDoc, shownLayout, shownPageAppearance]);
+  const frontPages = chalkLeeFrontPageCount(shownLayout, Math.max(1, contentsPages.length));
   // How far a book's left-hand sheets stand aside from its right-hand ones; the paper is as wide as both together.
   const sheetsAsidePx = pageMetrics.pageCount - frontPages > 1 ? chalkLeeSheetShiftPx(layoutDocument.appearance.page, frontPages + 1, frontPages) : 0;
   // A contents entry clicked on the paper puts the caret at the start of its heading.
@@ -1297,10 +1297,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor) return;
     let position: number | null = null;
     editor.state.doc.forEach((node, offset) => { if (position === null && node.type.name === "heading" && node.attrs.id === id) position = offset; });
-    if (position === null) return;
-    editor.chain().setTextSelection(position + 1).focus(undefined, { scrollIntoView: false }).run();
+    // The solutions collected at the end are only shown.
+    if (position === null && id !== CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID) return;
+    if (position !== null) editor.chain().setTextSelection(position + 1).focus(undefined, { scrollIntoView: false }).run();
     Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).find(element => element.dataset.nodeId === id)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [editor]);
+  const omitFromContents = useCallback((id: string) => {
+    const transaction = editor ? chalkLeeTocListingTransaction(editor.state, id, false) : null;
+    if (!editor || !transaction) return;
+    // The contents is selected, so the panel shows where to list the heading again.
+    setPaperElement("toc");
+    editor.view.dispatch(closeHistory(transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
   useEffect(() => {
     if (!editor || !selectedPaperElement) return;
@@ -3590,7 +3599,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const paperTop = paper.getBoundingClientRect().top;
       const stride = (pageSizePx(layoutDocument).height + DOCUMENT_PAGE_GAP_PX) * scale;
       const pages: Record<string, number> = {};
-      for (const heading of content.querySelectorAll<HTMLElement>(":scope > :is(h1, h2, h3, h4, h5, h6)[data-node-id]")) {
+      for (const heading of content.querySelectorAll<HTMLElement>(":scope > :is(h1, h2, h3, h4, h5, h6, [data-chalklee-output-appendix])[data-node-id]")) {
         pages[heading.dataset.nodeId!] = Math.max(0, Math.floor((heading.getBoundingClientRect().top - paperTop + 1) / stride));
       }
       setHeadingPages(current => JSON.stringify(current) === JSON.stringify(pages) ? current : pages);
@@ -6003,11 +6012,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 title={paperTitle}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "cover"} onSelect={selectCover} />
-              <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} entries={tocEntries} page={layoutDocument.appearance.page}
+              <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} pages={contentsPages} page={layoutDocument.appearance.page}
                 primary={chalkLeeCssDeclarations(layoutDocument.appearance.design?.css, [":root"]).get("--design-primary")?.trim()}
                 firstPage={layout.cover ? 1 : 0} bodyStart={frontPages} headingPages={headingPages} fontFamilies={runningBody.fontFamilies}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
-                selected={selectedPaperElement === "toc"} onSelect={selectToc} onGoTo={goToHeading} />
+                selected={selectedPaperElement === "toc"} onSelect={selectToc} onGoTo={goToHeading} onOmit={omitFromContents} />
             </article>
           </div>
           {editor ? <ChalkLeeNumberPrefix editor={editor} paperRef={paperRef} active={active} sample={isSample} /> : null}

@@ -1,17 +1,19 @@
 import { chalkLeePageSize } from "./decorations";
-import type { ChalkLeeAppearance, ChalkLeeDocument, ChalkLeeHeadingNumbering, ChalkLeeInlineNode, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "./types";
+import type { ChalkLeeAppearance, ChalkLeeDocument, ChalkLeeHeadingNode, ChalkLeeHeadingNumbering, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "./types";
 
 export const CHALKLEE_TOC_TITLE = "目录";
 export const CHALKLEE_TOC_TITLE_MAX_LENGTH = 20;
-/** Every entry takes one line of this height, so the pages a contents list needs follow from its length. */
+/** An entry of one line takes this height; one whose words run on is taller. */
 export const CHALKLEE_TOC_ROW_PT = 24;
 /** The title and the space under it, on the first contents page. */
 export const CHALKLEE_TOC_TITLE_BLOCK_PT = 56;
 
-/** A top-level heading of the body. */
-export type ChalkLeeTocHeading = { id: string; level: number; text: string };
+/** What a heading's words are made of: text, raised or lowered as in H₂O, and formulas. */
+export type ChalkLeeTocPart = { text: string; script?: "super" | "sub" } | { latex: string };
+/** A top-level heading of the body: `text` is its words alone, `parts` its formulas too. */
+export type ChalkLeeTocHeading = { id: string; level: number; text: string; parts: ChalkLeeTocPart[]; omitted?: boolean };
 /** A heading as listed: `depth` 0 is the highest level listed. */
-export type ChalkLeeTocEntry = ChalkLeeTocHeading & { depth: number; number?: string };
+export type ChalkLeeTocEntry = Omit<ChalkLeeTocHeading, "omitted"> & { depth: number; number?: string };
 
 /**
  * A contents list's look with every choice made. A title on blocks or framed or ruled entries are drawn in the
@@ -42,32 +44,65 @@ export function chalkLeeTocTitle(toc: ChalkLeeTableOfContents): string {
 
 /** The body's top-level headings, in order. */
 export function chalkLeeDocumentHeadings(document: Pick<ChalkLeeDocument, "content">): ChalkLeeTocHeading[] {
-  return document.content.content.flatMap(node => node.type === "heading"
-    ? [{ id: node.attrs.id, level: node.attrs.level, text: inlineText(node.content) }]
-    : []);
+  return document.content.content.flatMap(node => node.type === "heading" ? [chalkLeeTocHeading(node)] : []);
 }
 
-function inlineText(content: ChalkLeeInlineNode[] | undefined): string {
-  return (content ?? []).map(node => node.type === "text" ? node.text : "").join("").replace(/\s+/g, " ").trim();
+/** A heading as a contents list reads it: its words and formulas on one line, without pictures or how they are set. */
+export function chalkLeeTocHeading(node: Pick<ChalkLeeHeadingNode, "attrs" | "content">): ChalkLeeTocHeading {
+  const parts: ChalkLeeTocPart[] = [];
+  const add = (text: string, script?: "super" | "sub") => {
+    const last = parts.at(-1);
+    // Spaces, tabs and line breaks run together, also across differently set words.
+    const words = text.replace(/\s+/g, " ").replace(!last || "text" in last && last.text.endsWith(" ") ? /^ / : /^$/, "");
+    if (!words) return;
+    if (last && "text" in last && last.script === script) last.text += words;
+    else parts.push({ text: words, ...(script ? { script } : {}) });
+  };
+  for (const child of node.content ?? []) {
+    if (child.type === "text") add(child.text, child.marks?.some(mark => mark.type === "superscript") ? "super" : child.marks?.some(mark => mark.type === "subscript") ? "sub" : undefined);
+    else if (child.type === "hardBreak") add(" ");
+    else if (child.type === "mathInline" && child.attrs.latex.trim()) parts.push({ latex: child.attrs.latex });
+    else if (child.type === "blank") add(child.attrs.shape === "box" ? "□" : child.attrs.shape === "circle" ? "○" : `__${child.attrs.label || "__"}__`);
+  }
+  const last = parts.at(-1);
+  if (last && "text" in last && !(last.text = last.text.trimEnd())) parts.pop();
+  return {
+    id: node.attrs.id, level: node.attrs.level, parts,
+    text: parts.map(part => "text" in part ? part.text : "").join("").replace(/\s+/g, " ").trim(),
+    ...(node.attrs.omitFromContents ? { omitted: true } : {})
+  };
+}
+
+/** Which headings are left out of the contents: those the teacher took off it, and those under them. */
+export function chalkLeeTocOmitted(headings: Pick<ChalkLeeTocHeading, "level" | "omitted">[]): boolean[] {
+  let under = Infinity;
+  return headings.map(({ level, omitted }) => {
+    if (level > under) return true;
+    under = omitted ? level : Infinity;
+    return Boolean(omitted);
+  });
 }
 
 /**
  * The headings a contents list shows. A level-1 heading that opens the body and is its only one is the document's
  * title, not a section, so it is left out. The levels are counted from the highest heading left, and headings with
- * automatic numbers carry them as the body shows them.
+ * automatic numbers carry them as the body shows them. `ending`, the solutions collected after the body, is listed
+ * last, with the highest.
  */
-export function chalkLeeTocEntries(headings: ChalkLeeTocHeading[], toc: ChalkLeeTableOfContents | undefined, numbering?: ChalkLeeHeadingNumbering): ChalkLeeTocEntry[] {
-  const numbers = chalkLeeHeadingNumbers(headings, numbering);
+export function chalkLeeTocEntries(headings: ChalkLeeTocHeading[], toc: ChalkLeeTableOfContents | undefined, numbering?: ChalkLeeHeadingNumbering,
+  ending?: { id: string; title: string }): ChalkLeeTocEntry[] {
+  const numbers = chalkLeeHeadingNumbers(headings, numbering), left = chalkLeeTocOmitted(headings);
   const titleOnly = headings[0]?.level === 1 && headings.filter(heading => heading.level === 1).length === 1;
   const listed = headings.map((heading, index) => ({ ...heading, number: numbers[index] }))
-    .filter((heading, index) => heading.text && !(titleOnly && index === 0));
-  if (!listed.length) return [];
-  const top = Math.min(...listed.map(heading => heading.level));
+    .filter((heading, index) => heading.parts.length && !left[index] && !(titleOnly && index === 0));
+  const top = listed.length ? Math.min(...listed.map(heading => heading.level)) : 2;
   const levels = chalkLeeTocLevels(toc);
-  return listed.filter(heading => heading.level < top + levels).map(heading => ({
-    id: heading.id, level: heading.level, text: heading.text, depth: heading.level - top,
+  const entries: ChalkLeeTocEntry[] = listed.filter(heading => heading.level < top + levels).map(heading => ({
+    id: heading.id, level: heading.level, text: heading.text, parts: heading.parts, depth: heading.level - top,
     ...(heading.number ? { number: heading.number } : {})
   }));
+  if (ending) entries.push({ id: ending.id, level: top, text: ending.title, parts: [{ text: ending.title }], depth: 0 });
+  return entries;
 }
 
 /** The numbers headings show with automatic numbering on, as the body's numbering style writes them. */
@@ -100,20 +135,23 @@ export function chalkLeeHeadingNumberer(numbering: ChalkLeeHeadingNumbering | un
   };
 }
 
-/** Entries split into the pages a contents list takes; always at least one page, the first under the title. */
-export function chalkLeeTocPages<T>(entries: T[], appearance: Pick<ChalkLeeAppearance, "page" | "tableOfContents">): T[][] {
+/** Entries split into the pages a contents list takes, by their heights; always at least one page, the first under the title. */
+export function chalkLeeTocPages<T>(entries: T[], appearance: Pick<ChalkLeeAppearance, "page" | "tableOfContents">, heightPt: (entry: T) => number = () => CHALKLEE_TOC_ROW_PT): T[][] {
   const { height } = chalkLeePageSize(appearance.page);
   const body = height - appearance.page.marginsPt.top - appearance.page.marginsPt.bottom;
   const title = appearance.tableOfContents && chalkLeeTocTitle(appearance.tableOfContents) ? CHALKLEE_TOC_TITLE_BLOCK_PT : 0;
-  const first = Math.max(1, Math.floor((body - title) / CHALKLEE_TOC_ROW_PT));
-  const rest = Math.max(1, Math.floor(body / CHALKLEE_TOC_ROW_PT));
-  const pages: T[][] = [entries.slice(0, first)];
-  for (let start = first; start < entries.length; start += rest) pages.push(entries.slice(start, start + rest));
+  const pages: T[][] = [[]];
+  let room = body - title;
+  for (const entry of entries) {
+    const needed = heightPt(entry);
+    if (needed > room + .01 && pages.at(-1)!.length) { pages.push([]); room = body; }
+    pages.at(-1)!.push(entry);
+    room -= needed;
+  }
   return pages;
 }
 
-/** Pages before the body: the cover, then the contents list; `tocEntries` is how many entries the list has. */
-export function chalkLeeFrontPageCount(appearance: Pick<ChalkLeeAppearance, "page" | "cover" | "tableOfContents">, tocEntries = 0): number {
-  const contents = appearance.tableOfContents ? chalkLeeTocPages(Array.from({ length: tocEntries }), appearance).length : 0;
-  return (appearance.cover ? 1 : 0) + contents;
+/** Pages before the body: the cover, then the contents list, which takes `contentsPages`. */
+export function chalkLeeFrontPageCount(appearance: Pick<ChalkLeeAppearance, "cover" | "tableOfContents">, contentsPages = 1): number {
+  return (appearance.cover ? 1 : 0) + (appearance.tableOfContents ? contentsPages : 0);
 }

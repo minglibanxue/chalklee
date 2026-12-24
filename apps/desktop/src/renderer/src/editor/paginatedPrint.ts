@@ -1,6 +1,7 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
+import { chalkLeeHeadingAnchorOf } from "./headingAnchors";
 import { preparePrintFragments } from "./printPageFragments";
 import { chalkLeeElementScale } from "./viewport";
 
@@ -164,6 +165,9 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     .map(node => Array.from(node.getClientRects()));
   // A sheet's copy can leave out earlier headings and links, so each is found by its own number rather than by its place.
   semantics.forEach((node, item) => node.setAttribute(PRINT_ITEM, String(item)));
+  // The contents' entries lead to their headings, each on the first page that shows it.
+  const anchors = new Map(copy.querySelector(".chalklee-toc-page")
+    ? semantics.flatMap((node, item) => { const anchor = chalkLeeHeadingAnchorOf(node); return anchor ? [[item, anchor] as const] : []; }) : []);
 
   // Split the cleaned snapshot before the continuous-flow fallback starts
   // removing or resizing blocks. The editor itself stays mounted and untouched.
@@ -212,9 +216,23 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     if (sheet.style.left) sheetPaper.style.left = `calc(-1 * ${offset(sheet.style.left)})`;
     const surface = sheetRange[index];
     for (const node of sheetPaper.querySelectorAll<HTMLElement>(`[${PRINT_ITEM}]`)) {
-      const rects = semanticRects[Number(node.getAttribute(PRINT_ITEM))];
+      const item = Number(node.getAttribute(PRINT_ITEM)), rects = semanticRects[item];
       node.removeAttribute(PRINT_ITEM);
       if (!rects?.some(rect => rect.top < surface.bottom && rect.bottom > surface.top)) node.style.visibility = "hidden";
+      else if (anchors.has(item)) {
+        // The printer takes how far down the page a link leads before it shrinks the page, so the place it leads to is a
+        // point of its own, that much nearer the top.
+        const anchor = paper.ownerDocument.createElement("span");
+        anchor.id = anchors.get(item)!;
+        anchor.className = "chalklee-print-anchor";
+        anchor.style.top = `${Math.max(0, (rects[0].top - surface.top) / surface.height) * 100 / (zoomed ? density : 1)}%`;
+        container.append(anchor);
+        anchors.delete(item);
+      }
+    }
+    // The contents stands on its own pages alone, not in every page's copy of the paper with all its links.
+    for (const contents of sheetPaper.querySelectorAll<HTMLElement>(".chalklee-toc-page")) {
+      if (Math.abs(parseFloat(contents.style.top) - parseFloat(sheet.style.top)) > 1) contents.remove();
     }
     sheetPaper.querySelectorAll(".chalklee-paper-sheet").forEach((element, item) => {
       if (item !== index) element.remove();

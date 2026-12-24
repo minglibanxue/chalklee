@@ -12,7 +12,9 @@ import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
 import { auditImportRender, inspectImportPrint } from "../../../shared/conversion/renderAudit";
 import { formatElectronPageRanges, normalizeOutputPages, type DocumentOutputOptions } from "../../../shared/document/output";
+import { DOCX_SOLUTIONS_ID } from "../../../shared/document/docxExport";
 import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
+import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "../editor/solutionsAppendix";
 import { importPdfPageImageScale, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { pdfNativeGeometry } from "./pdfNativeText";
@@ -108,6 +110,14 @@ export function startImportPreview() {
       void editorHost.offsetWidth;
       return { page, preparedPages: paginated ? pages?.length ?? sheetCount : undefined, printScale: paginated ? printScaleOf(paginated) : 1,
         ...(!paginated && pages ? { pageRanges: formatElectronPageRanges(pages) } : {}) };
+    },
+    /** The page of each heading the contents lists, and of the solutions collected at the end, as the paper prints. */
+    async contentsPages(data: ArrayBuffer, view: DocumentOutputOptions = {}) {
+      const paper = await (await openPaper(data, view)).current.waitForPrintLayout?.();
+      return Object.fromEntries(Array.from(paper?.querySelectorAll<HTMLElement>(".chalklee-toc-entry") ?? []).flatMap(entry => {
+        const page = Number(entry.querySelector(".chalklee-toc-page-number")?.textContent), id = entry.dataset.heading;
+        return id && page ? [[id === CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID ? DOCX_SOLUTIONS_ID : id, page]] : [];
+      }));
     },
     async load(base64: string, view: DocumentOutputOptions = {}) {
       const { archive, current } = await openPaper(base64);

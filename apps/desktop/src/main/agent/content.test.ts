@@ -575,6 +575,11 @@ describe("agent boxes in handouts", () => {
     expect(agentDocumentOutline(document).blocks.find(block => block.id === "goal_title")).toMatchObject({ role: "subtitle" });
     expect(() => assertImportDocument(document)).not.toThrow();
     expect(() => updateAgentBlocks(notes(), [{ id: "q1", role: "key" }])).toThrow(/不是段落或标题/);
+    // A heading is taken off the contents and listed again; only the body's headings are in it.
+    const listed = sample(), omitted = updateAgentBlocks(listed, [{ id: "h1", inContents: false }]).document;
+    expect(agentDocumentOutline(omitted).blocks.find(block => block.id === "h1")).toMatchObject({ inContents: false });
+    expect(updateAgentBlocks(omitted, [{ id: "h1", inContents: true }]).document).toEqual(listed);
+    expect(() => updateAgentBlocks(listed, [{ id: "q1", inContents: false }])).toThrow(/不是正文的标题/);
     expect(() => updateAgentBlocks(notes(), [{ id: "goal_title", role: "副标题" }])).toThrow(/小写英文/);
     const cleared = updateAgentBlocks(document, [{ id: "goal_title", role: null }]).document;
     expect((cleared.content.content[1] as any).attrs.role).toBeUndefined();

@@ -20,6 +20,7 @@
 
 @media screen {
   :root[data-appearance] body :where(button, a[href], summary, [role="button"], [role="tab"]):not(:disabled):not([aria-disabled="true"]):hover:not(:where(
+    .chalklee-toc-text,
     .chalklee-color-swatch,
     .chalklee-box-style-save,
     .chalklee-box-style-ask > button,

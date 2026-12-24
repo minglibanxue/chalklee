@@ -190,6 +190,8 @@ export type ChalkLeeHeadingNode = {
      * 0 draws none apart. Absent, a number typed at its start is that part: 第1讲 第三章 专题二 题型一： 一、 （一） 1. 1.2.
      */
     numberLength?: number;
+    /** Left out of the table of contents, with the headings under it; absent, it is listed. */
+    omitFromContents?: true;
   };
   content?: ChalkLeeInlineNode[];
 };

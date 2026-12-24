@@ -111,6 +111,8 @@ export const ChalkLeeHeadingNode = Node.create({
     knowledge: knowledgeAttribute,
     // Where the part drawn as its number ends, set by the teacher; 0 for none. See headingNumberSplit.
     numberLength: { default: null, rendered: false },
+    // Taken off the contents, with the headings under it.
+    omitFromContents: { default: null, rendered: false, keepOnSplit: false },
   }),
   parseHTML: () => [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
   // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.

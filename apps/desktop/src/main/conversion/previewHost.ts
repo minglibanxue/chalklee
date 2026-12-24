@@ -84,6 +84,18 @@ export class ImportPreviewHost {
       this.close();
     }
   }
+  /** The page of each heading a paper's contents lists, by the heading's id, laid out as `view` prints it. */
+  async contentsPages(bytes: Uint8Array, signal: AbortSignal, view: PreviewView): Promise<Record<string, number>> {
+    const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
+    try {
+      const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
+      window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
+      return await evaluate(window, `(async () => window.__chalkleeImportPreview.contentsPages(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
+    } finally {
+      signal.removeEventListener("abort", abort);
+      this.close();
+    }
+  }
   private load(window: BrowserWindow, bytes: Uint8Array, signal: AbortSignal, view: PreviewView) {
     return evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; audit?: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }>(
       window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);

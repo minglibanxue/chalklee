@@ -578,6 +578,7 @@
 
   .chalklee-print-sheet + .chalklee-print-sheet { break-before: page; }
   .chalklee-print-sheet > .chalklee-paper { position: absolute; margin: 0; }
+  .chalklee-print-anchor { position: absolute; left: 0; width: 1px; height: 1px; }
   .chalklee-print-sheet .chalklee-paper-sheet { box-shadow: none; }
 
   .chalklee-print-sheet :is(

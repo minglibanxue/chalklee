@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { createChalkLeeDocx, type DocxExportOptions } from "./docxExport";
+import { createChalkLeeDocx, DOCX_SOLUTIONS_ID, type DocxExportOptions } from "./docxExport";
 import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
 import { chalkLeeLayoutSampleDocument } from "./layoutSample";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS } from "./layouts";
@@ -968,7 +968,7 @@ describe("editable Word export", () => {
     const sections = source.split("<w:sectPr>");
     expect(sections).toHaveLength(3);
     // Sections and subsections, not the document title; Word fills in its own page numbers.
-    expect(sections[0]).toContain('TOC \\o "2-3" \\h \\z \\u');
+    expect(sections[0]).toContain('TOC \\o "2-3" \\h \\z ');
     expect(sections[0]).toContain("一、函数的概念");
     expect(sections[0]).toContain("（一）定义域");
     expect(sections[0]).not.toContain("正文第一段");
@@ -981,6 +981,30 @@ describe("editable Word export", () => {
     expect(styles).toContain('w:styleId="TOC2"');
     expect(styles).toContain('w:leader="underscore"');
     expect(text(await parseDocx(bytes))).toContain("正文第一段");
+  });
+
+  it("lists formulas and pages in the contents, leaves out headings taken off it, and ends with the collected solutions", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const heading = (id: string, level: 1 | 2 | 3, words: string, omitFromContents?: true) => ({ type: "heading" as const, attrs: { id, level, ...(omitFromContents ? { omitFromContents } : {}) }, content: [{ type: "text" as const, text: words }] });
+    const formula = heading("a", 2, "函数 ");
+    document.content.content = [heading("t", 1, "函数讲义"), { ...formula, content: [...formula.content, { type: "mathInline", attrs: { latex: "y=\\frac{k}{x}" } }] },
+      question("q"), heading("b", 2, "课后作业", true), heading("b1", 3, "基础巩固")];
+    document.appearance.tableOfContents = {};
+    const bytes = await createChalkLeeDocx(await archive(document), { solutionPlacement: "end" }, reader, { a: 1, [DOCX_SOLUTIONS_ID]: 7 });
+    const zip = await JSZip.loadAsync(bytes), source = await zip.file("word/document.xml")!.async("text"), styles = await zip.file("word/styles.xml")!.async("text");
+    expect(XMLValidator.validate(source)).toBe(true);
+    expect(XMLValidator.validate(styles)).toBe(true);
+    const [contents, body] = source.split("<w:sectPr>");
+    const rows = contents.split("</w:p>").filter(row => row.includes("<w:hyperlink"));
+    // Each in the style Word sets its level in, leading to its heading, with the page it is on.
+    expect(rows.map(row => [/w:pStyle w:val="(\w+)"/.exec(row)![1], /PAGEREF (\w+) .*?"separate"\/><\/w:r><w:r>.*?>(\d+)<\/w:t>/.exec(row)![2]])).toEqual([["TOC2", "1"], ["TOC2", "7"]]);
+    expect(rows[0]).toContain("<m:f>");
+    expect(rows[1]).toContain("参考答案");
+    for (const row of rows) expect(body).toContain(`w:name="${/w:anchor="(\w+)"/.exec(row)![1]}"`);
+    // Word lists what is in its heading styles, so those left out are in styles of their own.
+    for (const name of ["Heading2Unlisted", "Heading3Unlisted"]) { expect(body).toContain(`w:val="${name}"`); expect(styles).toContain(`w:styleId="${name}"`); }
+    expect(contents).not.toContain("课后作业");
+    expect(contents).not.toContain("基础巩固");
   });
 
   it("writes letters set in the Chinese face by the name of the face they stand in", async () => {

@@ -1,23 +1,30 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, chalkLeeTocLook, chalkLeeTocPages, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocEntry } from "@chalklee/format";
+import { chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, chalkLeeTocLook, chalkLeeTocTitle, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocPart } from "@chalklee/format";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
-import { useEffect, useState } from "react";
+import { ListX } from "lucide-react";
+import { memo, useEffect, useState } from "react";
+import type { ChalkLeeContentsRow } from "../../../shared/document/contentsLayout";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { ChalkLeePaperTextEditor } from "./ChalkLeeCover";
+import { chalkLeeHeadingAnchor } from "./headingAnchors";
+import { renderChalkLeeMathMarkup } from "./mathMarkup";
 import { chalkLeeTocTransaction } from "./paperElements";
+import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
 
 /**
  * The contents drawn over the pages after the cover, one block per page: the title on the first, then a line per
  * heading with the page it is on. Click selects it; click an entry to go to its heading, or the title to change it.
+ * An entry pointed at offers to take its heading off the contents.
  * Printing moves these same blocks onto pages of their own.
  */
-export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, page, firstPage, bodyStart, headingPages, fontFamilies, pageWidthPx, pageHeightPx, selected, onSelect, onGoTo }: {
+export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, pages, page, firstPage, bodyStart, headingPages, fontFamilies, pageWidthPx, pageHeightPx, selected, onSelect, onGoTo, onOmit }: {
   editor: Editor | null;
   toc: ChalkLeeTableOfContents | undefined;
   /** The template's main colour, which a decorated contents page is drawn in. */
   primary?: string;
-  entries: ChalkLeeTocEntry[];
+  /** The entries on each page the contents takes, as they are laid out. */
+  pages: ChalkLeeContentsRow[][];
   page: ChalkLeePageAppearance;
   /** The sheet the contents starts on: after the cover when there is one. */
   firstPage: number;
@@ -31,6 +38,7 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, pa
   selected: boolean;
   onSelect(): void;
   onGoTo(headingId: string): void;
+  onOmit(headingId: string): void;
 }) {
   const editable = Boolean(editor?.isEditable);
   const [editingTitle, setEditingTitle] = useState(false);
@@ -38,7 +46,6 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, pa
   if (!toc) return null;
   const look = chalkLeeTocLook(toc.style, primary);
   const title = chalkLeeTocTitle(toc);
-  const pages = chalkLeeTocPages(entries, { page, tableOfContents: toc });
   const margins = page.marginsPt;
   const titleBlock = () => {
     if (editingTitle && editor) {
@@ -79,16 +86,26 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, pa
           } as React.CSSProperties}
           onClick={() => onSelect()}>
           {index === 0 ? titleBlock() : null}
-          {index === 0 && !entries.length ? <p className="chalklee-toc-empty" data-empty="true">正文中的标题会自动列在这里</p> : null}
+          {index === 0 && !items.length ? <p className="chalklee-toc-empty" data-empty="true">正文中的标题会自动列在这里</p> : null}
           <ol className="chalklee-toc-entries">
             {items.map(entry => {
               const sheet = headingPages[entry.id];
-              return <li key={entry.id} className="chalklee-toc-entry" data-depth={entry.depth}
+              const boxed = look.firstLevelLook === "box" && !entry.depth;
+              const omittable = editable && entry.id !== CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID;
+              return <li key={entry.id} className="chalklee-toc-entry" data-heading={entry.id} data-depth={entry.depth} data-omittable={omittable || undefined} style={{ height: `${entry.heightPt - (boxed ? 4 : 0)}pt` }}
                 onMouseDown={event => event.preventDefault()}
                 onClick={event => { event.stopPropagation(); onGoTo(entry.id); }}>
-                {entry.number ? <span className="chalklee-toc-number" data-closed={/[、）]$/.test(entry.number) ? "true" : undefined}>{entry.number}</span> : null}
-                <span className="chalklee-toc-text">{entry.text}</span>
-                <span className="chalklee-toc-leader" aria-hidden="true" />
+                {/* A link in the PDF; on the paper the entry itself is clicked. */}
+                <a className="chalklee-toc-text" href={`#${chalkLeeHeadingAnchor(entry.id)}`} tabIndex={-1} draggable={false} onClick={event => event.preventDefault()}>
+                  {entry.lines.map((line, at) => <span key={at} className="chalklee-toc-line" style={{ height: `${line.heightPt - (boxed && !at ? 5.5 : 0)}pt`, lineHeight: `${line.heightPt - (boxed && !at ? 5.5 : 0)}pt` }}>
+                    {/* Further lines start under the words, not under the number. */}
+                    {entry.number ? <span className="chalklee-toc-number" data-closed={/[、）]$/.test(entry.number) ? "true" : undefined} aria-hidden={at ? true : undefined}>{entry.number}</span> : null}
+                    <span className="chalklee-toc-words">{line.parts.map((part, index) => <ChalkLeeContentsWords key={index} part={part} />)}</span>
+                    {at === entry.lines.length - 1 ? <span className="chalklee-toc-leader" aria-hidden="true" /> : null}
+                  </span>)}
+                </a>
+                {omittable ? <button type="button" className="chalklee-toc-omit" title="不列入目录" aria-label={`不列入目录：${entry.text}`}
+                  onClick={event => { event.stopPropagation(); onOmit(entry.id); }}><ListX size={14} strokeWidth={1.75} aria-hidden="true" /></button> : null}
                 <span className="chalklee-toc-page-number">{sheet === undefined || sheet < bodyStart ? "" : sheet - bodyStart + 1}</span>
               </li>;
             })}
@@ -98,3 +115,10 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, entries, pa
     </div>
   );
 }
+
+/** Words of an entry, or a formula drawn as in the heading. */
+export const ChalkLeeContentsWords = memo(function ChalkLeeContentsWords({ part }: { part: ChalkLeeTocPart }) {
+  if ("text" in part) return part.script === "super" ? <sup>{part.text}</sup> : part.script === "sub" ? <sub>{part.text}</sub> : <>{part.text}</>;
+  try { return <span className="chalklee-math-render" dangerouslySetInnerHTML={{ __html: renderChalkLeeMathMarkup(part.latex) }} />; }
+  catch { return <>{part.latex}</>; }
+}, (before, after) => JSON.stringify(before.part) === JSON.stringify(after.part));

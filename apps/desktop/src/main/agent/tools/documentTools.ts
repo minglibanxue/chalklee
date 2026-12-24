@@ -626,6 +626,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
               insetPt: Type.Optional(Type.Number({ minimum: 0, description: "距 align 指定的版心一侧多少磅" }))
             }, strict)], { description: "放到哪里，pictures 写 id：line 单独一行；text 在所在段落的文字旁绕排；options 放在选项旁边，往下可排到答案和下面几道题旁边；previous 往上放到上一题旁边，从上一题的顶端排起；row 把前后相连的 2～4 道题的图（每题一张）排成一行。text、options、previous 用 align 写 left 或 right，默认 right" })) }, strict),
         Type.Object({ merge: Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 100, description: "正文中前后相连的材料和题目的 id（材料在前，以题目结尾），合成一道题；只有一段材料加一道题组时，材料并入该题组的材料" }) }, strict),
+        Type.Object({ id: Type.String({ minLength: 1, description: "正文标题的 id" }), inContents: Type.Boolean({ description: "false 不列入目录，它下面的小标题也不列；true 重新列入" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "改成哪一种" })), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
           style: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "只给这一块换样式，同种的其他块不变：boxStyles 的样式名或标题、或预设框样式名；null 恢复成同种的样子。整种一起换用 document_style_update 的 kinds" })), unwrap: Type.Optional(Type.Boolean({ description: "变回正文，内容留在原位" })),

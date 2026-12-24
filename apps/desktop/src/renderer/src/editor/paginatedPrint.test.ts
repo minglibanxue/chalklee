@@ -353,4 +353,24 @@ describe("printing the editor's sheets", () => {
     expect(emitted[1].textContent).not.toContain("第1项");
     expect(createChalkLeePaginatedPrintRoot(paper, page, { pages: [9] })).toBeNull();
   });
+
+  it("leads the contents' entries to their headings, on the contents' own page alone", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="1" data-zoom="1" data-layout-density="2">
+      <div class="chalklee-paper-sheets">${[0, 100, 200].map(top => `<div class="chalklee-paper-sheet" style="top:${top}px"></div>`).join("")}</div>
+      <section class="chalklee-toc-page" style="top:0px"><a class="chalklee-toc-text" href="#contents-a">定义域</a></section>
+      <div class="chalklee-editor-content"><h2 data-node-id="a">定义域</h2><div><h3 data-node-id="b">框里的标题</h3></div>
+        <section data-chalklee-output-appendix data-node-id="end"><h2>参考答案</h2></section></div></article>`);
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, index) => { sheet.getBoundingClientRect = () => rect(index * 100, 90); });
+    paper.querySelectorAll("h2, h3").forEach((heading, index) => { heading.getClientRects = () => [rect([145, 160, 218][index], 10)] as unknown as DOMRectList; });
+    const page = createEmptyChalkLeeDocument("讲义").appearance.page;
+    const anchors = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(".chalklee-print-sheet")).map(sheet =>
+      Array.from(sheet.querySelectorAll<HTMLElement>(".chalklee-print-anchor")).map(anchor => [anchor.id, anchor.style.top]));
+    const root = createChalkLeePaginatedPrintRoot(paper, page)!;
+    expect(anchors(root)).toEqual([[], [["contents-a", "50%"]], [["contents-end", "20%"]]]);
+    expect(Array.from(root.querySelectorAll(".chalklee-print-sheet")).map(sheet => sheet.querySelectorAll(".chalklee-toc-page").length)).toEqual([1, 0, 0]);
+    // The PDF printer shrinks the pages but not how far down them a link leads.
+    expect(anchors(createChalkLeePaginatedPrintRoot(paper, page, {}, { printerScales: true })!)).toEqual([[], [["contents-a", "25%"]], [["contents-end", "10%"]]]);
+  });
 });

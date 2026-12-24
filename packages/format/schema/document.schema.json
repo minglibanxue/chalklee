@@ -167,7 +167,8 @@
             "lineHeight": { "$ref": "#/$defs/positive" },
             "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
             "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
-            "knowledge": { "$ref": "#/$defs/knowledgeMark" }
+            "knowledge": { "$ref": "#/$defs/knowledgeMark" },
+            "omitFromContents": { "const": true }
           }
         },
         "content": { "type": "array", "items": { "$ref": "#/$defs/inlineNode" } }

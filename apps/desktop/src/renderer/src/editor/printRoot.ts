@@ -8,6 +8,7 @@ import { chalkLeeElementScale } from "./viewport";
 import { chalkLeePageSizePt, isChalkLeeCompactGroup, measureChalkLeeGapHeightAbove } from "./pagination";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { chalkLeeGroupBody } from "./paginationMeasure";
+import { chalkLeeHeadingAnchorOf } from "./headingAnchors";
 import { CHALKLEE_RUNNING_SLOTS, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationShows, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt } from "@chalklee/format";
 import { CHALKLEE_RUNNING_RULE_PADDING_PT, chalkLeeRunningFontFamilies, chalkLeeRunningGapPt } from "./ChalkLeeRunningLines";
 import { chalkLeeChineseFont, chalkLeeContentHasMath, chalkLeeLatinFont, chalkLeeShownFontFamilies } from "./latinFont";
@@ -92,6 +93,11 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   for (const instruction of chalkLeeSharedChoiceLeadIns(clone)) {
     instruction.style.breakAfter = "avoid-page";
     instruction.closest<HTMLElement>('[data-chalklee-region="material"]')!.style.breakAfter = "avoid-page";
+  }
+  // The contents' entries lead to their headings.
+  if (clone.querySelector(".chalklee-toc-page")) for (const heading of clone.querySelectorAll(".chalklee-editor-content :is(h1, h2, h3, h4, h5, h6)")) {
+    const anchor = chalkLeeHeadingAnchorOf(heading);
+    if (anchor) heading.id = anchor;
   }
   // Drawings print still: their print version, or how they start.
   for (const picture of clone.querySelectorAll<HTMLImageElement>("img[data-chalklee-print-src]")) picture.src = picture.dataset.chalkleePrintSrc!;
