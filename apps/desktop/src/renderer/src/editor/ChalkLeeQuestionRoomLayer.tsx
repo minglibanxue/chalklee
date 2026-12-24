@@ -10,8 +10,8 @@ import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShare
 import { isFinger } from "./press";
 import {
   CHALKLEE_ROW_SPACING, chalkLeeArrangedRoomsTransaction, chalkLeePreviousRoomPt, chalkLeeRoomAt, chalkLeeRoomDefaultTransaction, chalkLeeRoomFillTransaction, chalkLeeRoomOfHeight, chalkLeeRoomPreviewTransaction,
-  chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomSpacingTransaction, chalkLeeRoomsTransaction, chalkLeeSameRooms,
-  chalkLeeSectionQuestionIds, chalkLeeSetRoomHeight, CHALKLEE_QUESTION_ROOM_SHOW_EVENT, type ChalkLeeRoom
+  chalkLeeRoomRemoveTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomsBackTransaction, chalkLeeRoomsBefore, chalkLeeRoomSpacingTransaction, chalkLeeRoomsTransaction, chalkLeeSameRooms,
+  chalkLeeSectionQuestionIds, chalkLeeSetRoomHeight, CHALKLEE_QUESTION_ROOM_SHOW_EVENT, type ChalkLeeRoom, type ChalkLeeRoomsBefore
 } from "./questionRoom";
 import { chalkLeeSubquestionRowsAbove } from "./subquestionColumns";
 import { chalkLeeBarOver, chalkLeePageFootAt, chalkLeePointedRoom, chalkLeeRoomOfLines, chalkLeeRoomShape, chalkLeeRoomUnder, type RoomPage, type RoomPiece, type RoomPointed } from "./questionRoomGeometry";
@@ -24,6 +24,7 @@ type Drag = {
   room: ChalkLeeRoom; moved: boolean; totalPt: number; frame: number; stop(): void;
   /** The rooms of the subquestions set side by side with it, dragged with it. */
   alike: ChalkLeeRoom[];
+  before: ChalkLeeRoomsBefore;
 };
 
 /** Before the pointer resting on a room shows it, and before leaving it takes that away. */
@@ -274,10 +275,11 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const steps = host instanceof HTMLElement ? chalkLeeSubquestionRowsAbove(host, chalkLeePageFootAt(paper, host.getBoundingClientRect().bottom - 1, scale, pageRef.current) - pageRef.current.heightPx * scale) : 1;
     const maxPt = !room.question || room.rows?.fill ? Infinity : rowsPt + Math.floor((steps === 1 ? shape.blankMaxPt : room.blankPt + Math.max(0, shape.blankMaxPt - room.blankPt) / steps) * 2) / 2;
     const totalPt = Math.min(room.totalPt, maxPt);
+    const alike = chalkLeeRoomsAlike(editor.state.doc, room);
     const drag: Drag = {
       startY: event.clientY, startScroll: scroller?.scrollTop ?? 0, lastY: event.clientY, startPt: totalPt, maxPt,
       previousPt: room.question ? chalkLeePreviousRoomPt(editor.state.doc, room.target.id, room.view) : null,
-      room, alike: chalkLeeRoomsAlike(editor.state.doc, room), moved: false, totalPt: room.totalPt, frame: 0, stop: () => finish(false)
+      room, alike, before: chalkLeeRoomsBefore(editor.state, [room, ...alike]), moved: false, totalPt: room.totalPt, frame: 0, stop: () => finish(false)
     };
     dragRef.current = drag;
     const step = () => {
@@ -322,7 +324,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
       setLabel(null);
       if (!drag.moved || editor.isDestroyed) return;
       // The previews were no edits: the room goes back as it was, and the height it has now is one step to undo.
-      const { room, alike } = drag, restore = chalkLeeRoomsTransaction(editor.state, [room, ...alike], chalkLeeRoomRestoreTransaction);
+      const { room, alike } = drag, restore = chalkLeeRoomsBackTransaction(editor.state, drag.before);
       if (restore) editor.view.dispatch(restore);
       const now = keep && chalkLeeRoomAt(editor.state.doc, room.target, room.view, room.apart);
       if (!now) return;

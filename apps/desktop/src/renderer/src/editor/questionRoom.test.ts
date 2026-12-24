@@ -8,7 +8,7 @@ import { chalkLeeContentForLayout, sanitizeChalkLeeEditorJson } from "./editing"
 import { chalkLeeExtensions } from "./editorSchema";
 import {
   chalkLeeAddRoomTransaction, chalkLeePreviousRoomPt, chalkLeeQuestionOffersRoom, chalkLeeRoomAt, chalkLeeRoomDefaultTransaction, chalkLeeRoomFillTransaction, chalkLeeRoomPreviewTransaction,
-  chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomSpacingTransaction, chalkLeeSameRooms,
+  chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsBackTransaction, chalkLeeRoomsBefore, chalkLeeRoomSpacingTransaction, chalkLeeSameRooms,
   chalkLeeSectionQuestionIds, chalkLeeSetRoomHeight, type ChalkLeeRoom
 } from "./questionRoom";
 import { chalkLeeRoomGapFill } from "./questionRoomStyle";
@@ -190,6 +190,39 @@ describe("room kept and paged", () => {
     expect(JSON.stringify(content)).toContain('"solvedRoomPt":80');
     expect(JSON.stringify(content)).toContain('"fill":true');
     expect(schema.nodeFromJSON(content).child(0).attrs.solvedRoomPt).toBe(80);
+  });
+
+  it("undoes one drag after another, also where the second takes away the rows the paper gave", () => {
+    const start = studentPaper(worked("q"));
+    const rows = roomAt(start).rows!.count;
+    const dragged = (state: EditorState, ...heights: number[]) => {
+      const room = roomAt(state), before = chalkLeeRoomsBefore(state, [room]);
+      let next = state;
+      for (const pt of heights) {
+        const preview = chalkLeeRoomPreviewTransaction(next, room, pt);
+        if (preview) next = next.applyTransaction(preview).state;
+      }
+      const back = chalkLeeRoomsBackTransaction(next, before);
+      if (back) next = next.applyTransaction(back).state;
+      expect(next.doc.eq(state.doc)).toBe(true);
+      return applied(next, closeHistory(chalkLeeSetRoomHeight(next.tr, roomAt(next), heights.at(-1)!)));
+    };
+    const first = dragged(start, 150, 100), second = dragged(first, 60, 0);
+    expect(shape(roomAt(second))).toEqual(["none", 0]);
+    const once = settled(undone(second)), twice = settled(undone(once));
+    expect(shape(roomAt(once))).toEqual(shape(roomAt(first)));
+    expect(shape(roomAt(twice))).toEqual(shape(roomAt(start)));
+    expect(roomAt(twice).rows!.count).toBe(rows);
+  });
+
+  it("keeps an edit made elsewhere while the room was dragged", () => {
+    const start = studentPaper(worked("q"), question("next")), room = roomAt(start), before = chalkLeeRoomsBefore(start, [room]);
+    let state = start.applyTransaction(chalkLeeRoomPreviewTransaction(start, room, 0)!).state;
+    state = state.applyTransaction(state.tr.setNodeAttribute(state.doc.child(0).nodeSize, "roomPt", 40)).state;
+    state = state.applyTransaction(chalkLeeRoomsBackTransaction(state, before)!).state;
+    expect(shape(roomAt(state))).toEqual(shape(room));
+    expect(roomAt(state, "next").blankPt).toBe(40);
+    expect(roomAt(undone(state), "next").blankPt).toBe(0);
   });
 
   it("draws back at the foot of a page only what the room runs past it", () => {

@@ -189,6 +189,25 @@ export function chalkLeeRoomRestoreTransaction(state: EditorState, before: Chalk
   return asPreview(tr);
 }
 
+/** The paper as it was when a drag began: its rooms, and what can be undone. */
+export type ChalkLeeRoomsBefore = { doc: ProseMirrorNode; rooms: readonly ChalkLeeRoom[]; history: unknown };
+
+const historyPlugin = (state: EditorState) => state.plugins.find(plugin => (plugin as unknown as { key: string }).key.startsWith("history$"));
+
+export const chalkLeeRoomsBefore = (state: EditorState, rooms: readonly ChalkLeeRoom[]): ChalkLeeRoomsBefore =>
+  ({ doc: state.doc, rooms, history: historyPlugin(state)?.getState(state) });
+
+/**
+ * Puts the rooms back as they were before a drag's previews. Rows a preview took away come back as new ones, and
+ * earlier edits to undo would no longer find them; as the paper is what it was, so is what can be undone. Where
+ * something else changed meanwhile, the history goes on over it.
+ */
+export function chalkLeeRoomsBackTransaction(state: EditorState, before: ChalkLeeRoomsBefore): Transaction | null {
+  const tr = chalkLeeRoomsTransaction(state, before.rooms, chalkLeeRoomRestoreTransaction), plugin = historyPlugin(state);
+  if (tr && plugin && before.history && tr.doc.eq(before.doc)) tr.setMeta(plugin, { historyState: before.history, redo: false });
+  return tr;
+}
+
 /** The rooms of the subquestions set side by side with this one's, which are all one height. */
 export function chalkLeeRoomsAlike(doc: ProseMirrorNode, room: ChalkLeeRoom): ChalkLeeRoom[] {
   if (!room.question) return [];
