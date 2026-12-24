@@ -1,6 +1,6 @@
 import type { TextStyle, WordInline, WordPrintMathRun } from "../model";
 import type { DrawingStyles } from "./drawing";
-import { mathFace, printColor } from "./styles";
+import { decodeSymbolRun, mathFace, printColor } from "./styles";
 import type { Binary } from "./binary";
 
 /** The same run stream occurs in body text and cell paragraphs. */
@@ -22,7 +22,7 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
   };
   const tabs: number[] = [];
   const writeRun = (value: string, controls?: number) => {
-    if (!skipControls && !fonts?.size && !math?.size && !colors?.latinFaces?.size && !colors?.inks?.size && !colors?.tabs?.size) {
+    if (!skipControls && !fonts?.size && !math?.size && !colors?.latinFaces?.size && !colors?.symbolFaces?.size && !colors?.inks?.size && !colors?.tabs?.size) {
       return text(value);
     }
     // Character counts skip embedded objects, so a single run can
@@ -52,7 +52,8 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
       // A run may specify just a palette slot. Resolve only explicit ink
       // here so unstyled text can still inherit its paragraph color.
       const color = ink === undefined || !colors ? undefined : printColor(ink, colors);
-      text(value.slice(offset, offset + n), color && color !== style?.color ? { ...style, color } : style);
+      const content = decodeSymbolRun(value.slice(offset, offset + n), colors?.symbolFaces?.get(key));
+      text(content, color && color !== style?.color ? { ...style, color } : style);
       // Math and prose can share the same direct style. Keep their
       // boundaries for printing without splitting editable runs.
       const formula = math?.has(key);
@@ -60,7 +61,7 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
       if (formula || face === "FS Math Type" || face === "fzletter") {
         const inline = inlines.length - 1, item = inlines[inline];
         if (item.kind === "text") {
-          const begin = item.text.length - n;
+          const begin = item.text.length - content.length;
           const add = (start: number, end: number, family = face) => {
             const last = mathRuns.at(-1);
             if (last?.inline === inline && last.end === start && last.face === family && !last.blank) last.end = end;
@@ -76,7 +77,7 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
           else {
             // A prose style can assign the engineering alphabet only
             // to Latin words and numbers. Leave its Chinese text alone.
-            for (const match of value.slice(offset, offset + n).matchAll(/[a-zA-Z0-9]+/g)) {
+            for (const match of content.matchAll(/[a-zA-Z0-9]+/g)) {
               const start = begin + match.index;
               add(start, start + match[0].length);
             }

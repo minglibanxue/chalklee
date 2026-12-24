@@ -5,6 +5,7 @@ import { paperScale } from "./metrics";
 import { circled } from "./circled";
 import { pinyin } from "./pinyin";
 import { literal } from "./formula";
+import { chemistry } from "./chemistry";
 import { mathLabel } from "./mathLabel";
 import { grid } from "./mathTemplates";
 import { treeExpression } from "./tree";
@@ -16,6 +17,28 @@ function measure(lines: string[], alignment: number, inner = true) {
 }
 
 describe("equation boxes inside drawing labels", () => {
+  it("draws the bonds and enclosures in formula labels as well as the text", () => {
+    const style = { fonts: new Map(), palette: [], theme: "#000" };
+    const render = (flags: number, records: number[], rows: string[][]) =>
+      mathLabel(chemistry(flags, records, rows.map(row => row.map(s => literal(s))), 0x02000938).ml, 20, "#122334", style);
+    const molecule = render(0x130, [0, 0x0102, 0x0200], [["C"], ["O"]]);
+    expect(molecule.svg).toContain(">C</text>");
+    expect(molecule.svg).toContain(">O</text>");
+    expect(molecule.svg).toMatch(/<path d="M[^"]*LM?[^"]*M[^"]*L/);
+    const mapped = render(0x6010, [0x6021], [["甲", "乙"], ["一", "二"], ["左", "右"]]);
+    for (const text of "甲乙一二左右") expect(mapped.svg).toContain(">" + text + "</text>");
+    expect(mapped.svg.match(/stroke-dasharray/g)).toHaveLength(2);
+    expect(mapped.svg.match(/<path /g)).toHaveLength(6);
+    expect(mapped.width).toBeGreaterThan(molecule.width);
+    const ring = render(0x2000, [0x79], []);
+    expect(ring.svg).toContain("<path");
+    for (const box of [molecule, mapped, ring]) {
+      expect(box.svg).not.toMatch(/Infinity|NaN/);
+      expect(box.above + box.below).toBeGreaterThan(0);
+    }
+  });
+
+
   it("keeps the same circle around a long number and a tall fraction", () => {
     const style = { fonts: new Map(), palette: [], theme: "#000" };
     for (const item of ["<mn>1234</mn>", "<mfrac><mn>2</mn><mn>3</mn></mfrac>"]) {

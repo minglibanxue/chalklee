@@ -186,12 +186,75 @@ function transfer(sites: Sites, flags: number) {
   return plot.finish();
 }
 
+function mapping(sites: Sites, flags: number, records: number[]) {
+  const plot = diagram(sites);
+  const columns = Array.from({ length: records.length * 2 + 1 }, () => [] as Atom[]);
+  for (const [key, atom] of sites) columns[key >> 8][key & 255] = atom;
+  const lines = Math.max(...columns.map(column => column.length));
+  let top = 0;
+  for (let row = 0; row < lines; row++) {
+    let above = .6, below = .25;
+    for (const [i, column] of columns.entries()) {
+      const atom = column[row];
+      if (!atom) continue;
+      if (i & 1) above = Math.max(above, atom.above + atom.below + axis + .12);
+      else {
+        above = Math.max(above, atom.above);
+        below = Math.max(below, atom.below);
+      }
+    }
+    for (const [i, column] of columns.entries()) {
+      const atom = column[row];
+      if (atom) atom.y = top + above - (i & 1 ? axis + atom.below + .12 : 0);
+    }
+    top += above + below + .45;
+  }
+
+  let x = 0;
+  for (const [i, column] of columns.entries()) {
+    const width = Math.max(i & 1 ? 1.3 : .45, ...column.map(atom => atom.left + atom.right)) + .8;
+    for (const atom of column) atom.x = x + (width + atom.left - atom.right) / 2;
+    const record = i ? records[(i - 1) >> 1] : flags;
+    if (i & 1) {
+      const kind = record >> 12;
+      const left = columns[i-1], right = columns[i+1];
+      for (let r = 0; kind && r < Math.min(left.length, right.length); r++) {
+        const y = left[r].y - axis, end = x + width;
+        plot.strokes.push({ path: "M" + point(x, y) + "H" + end, dashed: kind > 4 });
+        const tip = (at: number, dx: number) => plot.strokes.push({
+          path: "M" + point(at + dx, y-.13) + "L" + point(at,y) + "L" + point(at + dx, y+.13)
+        });
+        if ((kind - 1) & 2) tip(x, .3);
+        if ((kind - 1) & 1) tip(end, -.3);
+      }
+    } else if (record & 0x30) {
+      const shape = record >> 4 & 3;
+      const a = column[0], b = column[column.length - 1];
+      const start = a.y - a.above - .28, end = b.y + b.below + .28;
+      const radius = shape === 1 ? 0 : Math.min(width, end - start) / 2;
+      const arc = "a" + radius + " " + radius + " 0 0 1 ";
+      const path = shape === 3
+        ? "M" + point(x, (start+end)/2) + "a" + point(width/2, (end-start)/2) + " 0 1 1 " + point(width,0) +
+          "a" + point(width/2, (end-start)/2) + " 0 1 1 " + point(-width,0)
+        : "M" + point(x + radius, start) + "H" + (x+width-radius) + arc + point(radius,radius) +
+          "V" + (end-radius) + arc + point(-radius,radius) + "H" + (x+radius) + arc + point(-radius,-radius) +
+          "V" + (start+radius) + arc + point(radius,-radius) + "Z";
+      plot.strokes.push({ path, dashed: !!(record & 0xf00) });
+      plot.include(x, start);
+      plot.include(x + width, end);
+    }
+    x += width;
+  }
+  return plot.finish((top - .45) / 2 + axis);
+}
+
 export function chemicalGeometry(kind: string, flags: number, sites: Sites, records: number[]) {
   switch (kind) {
     case "molecule": return molecule(sites, flags, records);
     case "ring": return ring(sites, flags, records[0]);
     case "shells": return shells(sites);
     case "transfer": return transfer(sites, flags);
+    case "mapping": return mapping(sites, flags, records);
     default: throw new RangeError();
   }
 }

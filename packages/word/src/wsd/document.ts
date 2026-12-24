@@ -146,7 +146,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   const warnings = new Set<string>();
   const typography = directory?.typography ?? printTypography(data);
   const defaults: DrawingStyles = { warnings, typography, getString, getAutoText: directory?.getAutoText, theme, fonts: faces, tableFormat, math: styled ? sheetStyles.math : undefined,
-    latinFaces: styled ? sheetStyles.latinFaces : undefined, inks: sheetStyles.inks,
+    symbolFaces: sheetStyles.symbolFaces, latinFaces: styled ? sheetStyles.latinFaces : undefined, inks: sheetStyles.inks,
     backgrounds: sheetStyles.backgrounds, tabs: sheetStyles.tabs, tabStops: details?.tabs, rowRules: details?.rowRules, paragraphs: table, exam, hidden: sequence?.hidden, boxes: directory?.boxes, dimensions: directory?.dimensions,
     palette: palettes.get(0) ?? (palettes.size === 1 ? palettes.values().next().value : undefined) ?? [] };
   const brushes = fills ?? new Map();

@@ -19,8 +19,8 @@ function arrange(root: MathMLElement) {
       const atom = measure(child, em);
       labels.set(child, atom);
       sites.set(Number(child.dataset.eeSite), atom);
-    } else if (child.dataset.eeBond || child.dataset.eeRing) {
-      records.push(Number(child.dataset.eeBond ?? child.dataset.eeRing));
+    } else if (child.dataset.eeBond || child.dataset.eeRing || child.dataset.eeMapping) {
+      records.push(Number(child.dataset.eeBond ?? child.dataset.eeRing ?? child.dataset.eeMapping));
     }
   }
   const plan = chemicalGeometry(root.dataset.eeChem!, Number(root.dataset.eeFlags), sites, records);

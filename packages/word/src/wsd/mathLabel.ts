@@ -10,6 +10,7 @@ import { alignmentMark, fenceGroup, fenceSize, limitScale } from "./equationSize
 import { type Box, framedBox, lineBox, move, textBox } from "./labelBoxes";
 import { labelMatrix } from "./labelMatrix";
 import { treeGeometry } from "./treeGeometry";
+import { chemicalGeometry, type Atom } from "./chemicalGeometry";
 
 function path(d: string, color: string, em: number) {
   return `<path d="${d}" stroke="${color}" fill="none" stroke-width="${em * .05}" stroke-linejoin="round"/>`;
@@ -92,6 +93,38 @@ function rowBox(node: XmlNode, boxes: Box[], em: number, color: string, styles: 
   return row;
 }
 
+// A drawing label is exported as SVG, so it cannot rely on the browser
+// pass that positions MathML labels and paints the connecting strokes.
+function structureLabel(node: XmlNode, em: number, color: string, measure: (item: XmlNode) => Box): Box {
+  const sites = new Map<number, Atom>(), records: number[] = [];
+  const labels = new Map<Atom, Box>();
+  for (const part of node.children) {
+    const record = part.attrs["data-ee-bond"] ?? part.attrs["data-ee-ring"] ?? part.attrs["data-ee-mapping"];
+    if (record !== undefined) records.push(Number(record));
+    if (!("data-ee-site" in part.attrs)) continue;
+    const content = part.children[0];
+    const pieces = content.children.map(item => measure(item));
+    const box = lineBox(pieces, em);
+    const link = content.children.findIndex(child => "data-ee-link" in child.attrs);
+    let left = box.width / 2;
+    if (link >= 0) {
+      const first = content.children[link].children[0]?.children[0];
+      const width = first && /^(mi|mn|mo|mtext)$/.test(first.name) ? measure(first).width : pieces[link].width;
+      left = pieces.slice(0, link).reduce((sum, piece) => sum + piece.width, width / 2);
+    }
+    const atom = { x: 0, y: 0, left: left/em, right: (box.width-left)/em, above: box.above/em, below: box.below/em };
+    sites.set(Number(part.attrs["data-ee-site"]), atom);
+    labels.set(atom, box);
+  }
+  const plan = chemicalGeometry(node.attrs["data-ee-chem"], Number(node.attrs["data-ee-flags"]), sites, records);
+  const paths = plan.strokes.map(stroke => '<path d="' + stroke.path + '"' +
+    (stroke.dashed ? ' stroke-dasharray=".25 .15"' : '') + '/>').join("");
+  const strokes = '<g transform="scale(' + em + ') translate(' + (-plan.left) + ' ' + (-plan.baseline) +
+    ')" stroke="' + color + '" stroke-width=".055" fill="none">' + paths + '</g>';
+  return { width: (plan.right - plan.left) * em, above: (plan.baseline - plan.top) * em, below: (plan.bottom - plan.baseline) * em,
+    svg: strokes + Array.from(labels, ([atom, box]) => move(box, (atom.x - atom.left - plan.left) * em, (atom.y - plan.baseline) * em)).join("") };
+}
+
 function treeLabel(node: XmlNode, em: number, color: string, measure: (item: XmlNode) => Box): Box {
   const children: Box[] = [];
   let parent: Box | undefined;
@@ -148,6 +181,7 @@ export function mathLabel(ml: string | XmlNode, size: number, ink: string, style
       const limit = item.attrs["data-ee-limit"];
       return measure(item, em * (limit ? limitScale(typography, limit, inside) : scale), color, reduced || !!limit);
     };
+    if ("data-ee-chem" in node.attrs) return structureLabel(node, em, color, sub);
     if ("data-ee-pinyin" in node.attrs) {
       return pinyinLabel(node.attrs["data-ee-pinyin"], a.text, b.text, em, color);
     }

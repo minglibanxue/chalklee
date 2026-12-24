@@ -103,11 +103,47 @@ function transfer(flags: number, cells: Expression[]) {
   return formula("transfer", flags, ml, latex);
 }
 
+// Mapping boxes use the same inline container as molecular structures.
+// Each descriptor adds a column and may insert a caption slot before it.
+// Each connector links the same numbered rows in adjacent columns.
+function mapping(flags: number, records: number[], slots: Expression[][]): Expression {
+  if (records.length < 1 || records.length > 2) throw new RangeError();
+  const columns = [slots[0]];
+  let at = 1;
+  for (const record of records) {
+    if (record & 1) {
+      if (!slots[at]) throw new RangeError();
+      columns.push(slots[at++]);
+    } else columns.push([]);
+    if (!slots[at]) throw new RangeError();
+    columns.push(slots[at++]);
+  }
+  if (at !== slots.length) throw new RangeError();
+  const arrows = ["", "rightarrow", "leftarrow", "leftrightarrow"];
+  const rows = Array.from({ length: Math.max(...columns.map(c => c.length)) }, (_, row) =>
+    columns.map((column, index) => {
+      const text = column[row]?.latex ?? "";
+      if (!(index & 1)) return text;
+      const kind = records[index >> 1] >> 12;
+      if (!kind || !columns[index-1][row] || !columns[index+1][row]) return text;
+      const direction = (kind-1) & 3;
+      const name = arrows[direction];
+      const dashed = kind > 4 && (direction === 1 || direction === 2);
+      if (name && !dashed) return text ? "\\x" + name + "{" + text + "}" : "\\long" + name;
+      const arrow = dashed ? "\\dash" + name : "\\rule{1.5em}{0.05em}";
+      return text ? "\\overset{" + text + "}{" + arrow + "}" : arrow;
+    }));
+  const ml = records.map(value => '<mspace data-ee-mapping="' + value + '"/>').join("") +
+    columns.map((column, i) => column.map((value, row) => label(i * 256 + row, value)).join("")).join("");
+  return formula("mapping", flags, ml, matrix(rows));
+}
+
 export function chemistry(flags: number, records: number[], rows: Expression[][], version: number): Expression {
   const kind = flags >> 12;
   if (kind === 0) return molecule(flags, records, rows.map(joined), version);
   if (kind === 2) return ring(flags, records, rows.map(joined));
   if (!records.length && kind === 3) return transfer(flags, rows.map(joined));
   if (!records.length && kind === 4) return shells(rows);
+  if (kind === 6) return mapping(flags, records, rows);
   throw new RangeError();
 }

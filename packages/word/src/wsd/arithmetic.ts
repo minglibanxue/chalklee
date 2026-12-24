@@ -114,8 +114,24 @@ function ladder(left: Expression[], right: Expression[]) {
     ml: `<mrow>${grid.ml}<mo stretchy="true">↑</mo></mrow>` };
 }
 
+// Unlike binary conversion, short division stores the divisors on the
+// left. The right column ends with the result below the last rule.
+function shortDivision(left: Expression[], right: Expression[]) {
+  const ml: string[] = [], latex: string[] = [];
+  const steps = Math.max(1, right.length - 1);
+  for (let row = 0; row < Math.max(left.length, right.length); row++) {
+    const divisor = left[row] ?? empty, value = right[row] ?? empty;
+    const line = row < steps;
+    ml.push(cell(divisor, false, ";text-align:right") +
+      cell(value, false, line ? ";border-left:" + border + ";border-bottom:" + border : ""));
+    latex.push(divisor.latex + "&" + (line ? "\\big\\vert\\underline{\\," + value.latex + "\\,}" : value.latex));
+  }
+  return table(ml, latex, "rc");
+}
+
 export function arithmetic(mode: number, slots: Expression[][][]): Expression {
   if (mode === 0x62 && slots.length === 2) return ladder(slots[0].map(join), slots[1].map(join));
+  if ((mode & 0xf0) === 0x70 && slots.length === 2) return shortDivision(slots[0].map(join), slots[1].map(join));
   const terms = slots.some(rows => rows.some(row => row.some(part => /^[+-]$/.test(part.latex))));
   const [a, b, c] = slots.map(rows => rows.map(row => columns(row, terms)));
   const sign = signs.get(mode);

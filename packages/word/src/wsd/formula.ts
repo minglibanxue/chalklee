@@ -1,6 +1,6 @@
 import type { TextStyle, WordInline, WordPageReference, WordParagraph, WordPrintBlank, WordPrintMathRun, WordTextFrame } from "../model";
 import { blankSettings, choiceAnswer, embeddedAnswersHidden } from "./choices";
-import { mathFace, printColor } from "./styles";
+import { decodeSymbolRun, mathFace, printColor } from "./styles";
 import type { DrawingStyles } from "./drawing";
 import { circled } from "./circled";
 import { pinyin } from "./pinyin";
@@ -66,6 +66,7 @@ export function attach(base: Expression, value: Equation): Expression {
 function* tokens(data: Binary, text: string, run: number, styles?: DrawingStyles, structure = false) {
   const unstyled = data.tabReferences ? /[\x04-\x08\t\n]/ : /[\x04-\x08]/;
   let remaining = 0, name = "", face: WordPrintMathRun["face"], inherit = false;
+  let symbolFace: string | undefined;
   const token = (value: string) => ({ value, face: inherit ? mathFace(value, styles?.typography) : face });
   function* flush() {
     if (STANDARD_FUNCTIONS.has(name)) yield token(name);
@@ -80,13 +81,14 @@ function* tokens(data: Binary, text: string, run: number, styles?: DrawingStyles
         remaining = data.word(run);
         const key = data.word(run + 2);
         face = styles?.math?.get(key);
+        symbolFace = styles?.symbolFaces?.get(key);
         inherit = !face && !!styles?.math?.has(key) && !styles.fonts.get(key)?.font;
         run += 4;
       }
       remaining -= c.length;
     }
     if (letter) name += c;
-    else yield token(c);
+    else yield token(decodeSymbolRun(c, symbolFace));
   }
   if (name) yield* flush();
 }
@@ -272,6 +274,11 @@ export function readEquation(data: Binary, at: number, depth = 0, styles?: Drawi
   return eq;
 }
 
+function unknownSign(code: number): Expression {
+  const label = "[待核对 U+" + code.toString(16).toUpperCase().padStart(4, "0") + "]";
+  return { latex: "\\text{" + label + "}", ml: "<mtext>" + label + "</mtext>" };
+}
+
 function readExpression(data: Binary, at: number, depth: number, styles?: DrawingStyles, paragraph?: WordParagraph): Equation {
   if (depth > 16) throw new RangeError();
   const type = data.word(at), mode = data.byte(at + 4);
@@ -296,19 +303,25 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
   if (type === 0x22) {
     const marks = data.word(at + 4);
     if (marks > 16) throw new RangeError();
-    let value = literal(data.text(at + 6, 1));
+    let value = literal(decodeSymbolRun(data.text(at + 6, 1), styles?.symbolFaces?.get(data.word(at + 2))));
     let review: string | undefined;
     for (let i = 0; i < marks; i++) {
-      const accent = characterAccent(value, data.word(at + 8 + 2 * i));
-      if (!accent) review = "部分 EE 字符上方的符号无法显示，请对照原稿核对。";
-      value = accent ?? { latex: "\\overset{\\square}{" + value.latex + "}", ml: "<mover>" + value.ml + "<mo>□</mo></mover>" };
+      const code = data.word(at + 8 + 2 * i);
+      const accent = characterAccent(value, code);
+      if (accent) value = accent;
+      else {
+        review = "部分 EE 字符上方的符号无法显示，请对照原稿核对。";
+        const mark = unknownSign(code);
+        value = { latex: "\\overset{" + mark.latex + "}{" + value.latex + "}", ml: "<mover>" + value.ml + mark.ml + "</mover>" };
+      }
     }
     return { ...value, end: at + 8 + 2 * marks, review };
   }
   if (type === 0x23) {
     // A scaled word has its own face. Its one-byte length counts UTF-16 units.
     const scale = data.float(at + 6), length = data.byte(at + 10);
-    const plain = data.text(at + 11, length), font = styles?.fonts.get(data.word(at + 2));
+    const key = data.word(at + 2), font = styles?.fonts.get(key);
+    const plain = decodeSymbolRun(data.text(at + 11, length), styles?.symbolFaces?.get(key));
     if (!Number.isFinite(scale) || /[\x00-\x08\x0b-\x1f]/.test(plain)) throw new RangeError();
     const plainStyle = font?.size && scale > 0 && scale <= 100 ? { ...font, size: font.size * scale } : font;
     return { ...literal(plain), plain, plainStyle, end: at + 11 + 2 * length };
@@ -330,6 +343,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
   }
   if (type === 0x25) {
     const code = data.word(at + 6), end = at + 8;
+    if (code >= 0xf00a && code <= 0xf00d) return { ...literal("′".repeat(code - 0xf009)), end };
     if (code >= 0xf071 && code <= 0xf079) {
       const symbol = code & 255;
       const baseline = symbol >= 0x75 ? 0 : mode & 64 ? 0x1000 : mode & 128 ? 0x2000 : 0;
@@ -346,7 +360,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
     }
     if (code < 0xe000 || code > 0xf8ff) throw new RangeError();
     // Even an unfamiliar private character has a fixed eight-byte record.
-    return { ...literal("□"), end, review: "部分 EE 专用符号无法显示，请对照原稿核对。" };
+    return { ...unknownSign(code), end, review: "部分 EE 专用符号无法显示，请对照原稿核对。" };
   }
   const count = data.byte(at + 6);
   if (type === 0x15 && !count) return { ...arrow(mode, variant, []), end: at + 7 };
@@ -356,13 +370,15 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
   const slots: Expression[] = [], offsets: number[] = [], alignment: number[] = [], gaps: number[] = [];
   const boxStyles: number[] = [];
   let readingSize: number | undefined;
-  const work: Expression[][] = [];
+  const work: Expression[][][] = [];
   const electron = type === 0x1d && (variant >> 4) === 5;
   const structure = type === 0x1d && !electron;
   const elements: string[] = [], labels: Expression[] = [];
   let end = at + 7, pageField: Equation | undefined;
+  let framedMath = false;
   for (let slot = 0; slot < count; slot++) {
     offsets.push(slots.length);
+    if (type === 0x1b) work.push([]);
     const { flags, count: rows, start } = readBoxHeader(data, end);
     const style = equationSlotStyle(data.int(8), type, mode | (variant << 8), slot, count, flags);
     boxStyles.push(style);
@@ -388,7 +404,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
         // inside the current slot, without shifting sibling formulas.
         if (c === "\n" || c === "\r") {
           if (breaks.length >= 100) throw new RangeError();
-          breaks.push([sequence(parts.splice(0))]);
+          breaks.push(parts.splice(0));
           bars = -1;
           continue;
         }
@@ -408,6 +424,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
         if (c !== "\x08") { parts.push(literal(c, face)); continue; }
         const child = readEquation(data, end, depth + 1, styles, paragraph);
         end = child.end;
+        if (type === 0x30 && child.plain === undefined && !child.pageNumber) framedMath = true;
         if (type === 0x30 && count === 1 && rows === 1 && line.text === "\x08" && child.pageNumber) pageField = child;
         if (type === 0x13 && variant === 0x11 && mode === 0x91 && child.latex === "\\left|\\right|") bars = parts.length;
         if (electron && line.text === "\x08") nested = child;
@@ -435,9 +452,15 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
           labels.push({ latex: "\\mathrm{" + line.text + "}", ml: '<mi mathvariant="normal">' + line.text + "</mi>" });
         }
       }
-      if (breaks.length && parts.length) breaks.push([sequence(parts)]);
-      const value = breaks.length ? grid(breaks, undefined, alignment[slot]) : sequence(parts);
-      if (type === 0x1b) work.push(parts);
+      if (breaks.length && parts.length) breaks.push(parts);
+      if (type === 0x1b) {
+        // Arithmetic aligns individual digits, including trailing spaces.
+        // A soft return adds a row to this operand only.
+        work[slot].push(...(breaks.length ? breaks : [parts]));
+        if (work[slot].length > 100) throw new RangeError();
+        continue;
+      }
+      const value = breaks.length ? grid(breaks.map(row => [sequence(row)]), undefined, alignment[slot]) : sequence(parts);
       if (structure && /^[A-Za-z]+$/.test(line.text)) value.latex = `\\mathrm{${line.text}}`;
       slots.push(value);
     }
@@ -445,7 +468,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
     gaps.push(data.signedWord(end));
     end += 2;
   }
-  if (type === 0x1b) return { ...arithmetic(mode, offsets.map((start, i) => work.slice(start, offsets[i + 1]))), end };
+  if (type === 0x1b) return { ...arithmetic(mode, work), end };
   if (structure) {
     const rows = offsets.map((start, i) => slots.slice(start, offsets[i + 1]));
     const size = data.word(end);
@@ -480,8 +503,11 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
     // The legacy delimiter retains only the first slot. All slots have
     // already been consumed, so the next object stays aligned.
     const content = delimiterBox ? slots.slice(0, offsets[1]) : slots;
-    const value: Equation = { ...(content.length === 1 && !a.latex ? literal("□") : a), end };
-    if (content.length > 1 || /[\u4e00-\u9fff]/.test(a.latex)) {
+    const body = delimiterBox || cells.length === 1 ? a : grid(cells.map(cell => [cell]));
+    const value: Equation = { ...(content.length === 1 && !body.latex ? literal("□") : body), end };
+    // A caption can include real mathematical objects. Keep those objects
+    // editable, even when the caption contains prose or spans several rows.
+    if (!framedMath && (content.length > 1 || /[\u4e00-\u9fff]/.test(body.latex))) {
       value.plain = content.map(s => equationText({ ...s, end })).join("\n");
     }
     const box = framed(value, frame.key, data.word(at + 13), styles);

@@ -1,4 +1,5 @@
 import type { TextStyle, WordPageSettings, WordPrintMathRun, WordPrintTypography } from "../model";
+import { symbolFontText } from "../wmf";
 import type { Binary } from "./binary";
 import { paperScale } from "./metrics";
 import { StyleReader } from "./styleReader";
@@ -183,7 +184,7 @@ interface FontFaces { base: number; cjk?: number; latin?: number }
  * the final offset field. When the directory is unavailable the palette
  * following the last key provides an independent boundary check. */
 export function characterStyles(data: Binary, end: number, reader?: StyleReader, withPalette = true, withFonts = true) {
-  const empty = { baseFaces: new Map<number, string>(), latinFaces: new Map<number, WordPrintMathRun["face"]>(), tabs: new Map<number, number>(), math: new Map<number, WordPrintMathRun["face"]>(), runs: new Map<number, TextStyle>(), fonts: new Map<number, TextStyle>(), palettes: new Map<number, string[]>(), edgeStart: 0, inks: new Map<number, number>(), backgrounds: new Map<number, number>(), questionEnd: 0 };
+  const empty = { symbolFaces: new Map<number, string>(), baseFaces: new Map<number, string>(), latinFaces: new Map<number, WordPrintMathRun["face"]>(), tabs: new Map<number, number>(), math: new Map<number, WordPrintMathRun["face"]>(), runs: new Map<number, TextStyle>(), fonts: new Map<number, TextStyle>(), palettes: new Map<number, string[]>(), edgeStart: 0, inks: new Map<number, number>(), backgrounds: new Map<number, number>(), questionEnd: 0 };
   if (!reader && data.byte(8) < 0x30) return empty;
   const count = withFonts ? reader?.word() : 0;
   if (reader && !count) {
@@ -269,11 +270,13 @@ export function characterStyles(data: Binary, end: number, reader?: StyleReader,
         previous === last && p + 17 <= end && data.word(p) > 0 && data.int(p + 9) === 0 && data.int(p + 13) === -1) {
       // Preserve direct text formatting for editable runs. Local font
       // substitutions and inherited defaults are specific to rendering.
-      const { names: families, mathFaces, questionEnd } = names ?? faceNames(data, start);
-      const baseFaces = new Map<number, string>();
+      const { names: families, mathFaces, encoded, questionEnd } = names ?? faceNames(data, start);
+      const baseFaces = new Map<number, string>(), symbolFaces = new Map<number, string>();
       const latinFaces = new Map<number, WordPrintMathRun["face"]>();
       for (const [key, face] of faces) {
         // An empty line has no character to select a fallback alphabet.
+        const symbol = encoded.get(face.base);
+        if (symbol) symbolFaces.set(key, symbol);
         const primary = families.get(face.base) ?? mathFaces.get(face.base);
         if (primary) baseFaces.set(key, primary);
         const alphabet = mathFaces.get(face.latin ?? face.base);
@@ -295,7 +298,7 @@ export function characterStyles(data: Binary, end: number, reader?: StyleReader,
       reader?.take(p - start);
       const palettes = !withPalette ? new Map<number, string[]>() :
         reader ? readPalettes(reader) : colorPalettes(data, p, end);
-      return { runs, fonts, palettes, inks, backgrounds, tabs, baseFaces, latinFaces, math, questionEnd, edgeStart: palettes.size ? p + 4 + palettes.size * 54 : 0 };
+      return { runs, fonts, palettes, inks, backgrounds, tabs, baseFaces, latinFaces, symbolFaces, math, questionEnd, edgeStart: palettes.size ? p + 4 + palettes.size * 54 : 0 };
     }
   }
   if (reader) throw new RangeError();
@@ -344,29 +347,39 @@ const familyNames: Record<string, string> = {
 };
 for (const [local, latin] of legacyCjkFaces) familyNames[local] = familyNames[latin] = local;
 
+// Only the original base face identifies a legacy symbol byte. The
+// CJK/Latin fallback faces can be ordinary text fonts in the same run.
+export function decodeSymbolRun(value: string, symbolFace?: string) {
+  if (!symbolFace || !/[\uf000-\uf0ff]/.test(value)) return value;
+  const decode = symbolFontText(symbolFace);
+  return decode ? value.replace(/[\uf000-\uf0ff]/g, c => decode(Uint8Array.of(c.charCodeAt(0) & 255)) ?? c) : value;
+}
+
 function faceTable() {
+  const encoded = new Map<number, string>();
   const names = new Map<number, string>();
   const mathFaces = new Map<number, WordPrintMathRun["face"]>();
   const add = (id: number, local: string, latin: string) => {
     for (const name of [local, latin]) {
+      if (symbolFontText(name)) encoded.set(id, name);
       if (name === "FS Math Type" || name === "fzletter" || name === "PM Extra") mathFaces.set(id, name);
     }
     const font = [local, latin].find(n => Object.hasOwn(familyNames, n));
     if (font) names.set(id, familyNames[font]);
   };
-  return { names, mathFaces, add };
+  return { names, mathFaces, encoded, add };
 }
 
 function readFaceNames(reader: StyleReader) {
-  const { names, mathFaces, add } = faceTable();
+  const { names, mathFaces, encoded, add } = faceTable();
   const questionEnd = reader.pos - 2;
   const paired = reader.limit < 12 || !reader.data.legacyPages;
   reader.list(id => add(id, reader.string(512), paired ? reader.string(512) : ""), 4096, true);
-  return { names, mathFaces, questionEnd };
+  return { names, mathFaces, encoded, questionEnd };
 }
 
 function faceNames(data: Binary, end: number) {
-  const { names, mathFaces, add } = faceTable();
+  const { names, mathFaces, encoded, add } = faceTable();
   let p = end, questionEnd = 0;
   const prev = () => {
     for (let n = 0; n <= 100 && p >= n * 2 + 4; n++) {
@@ -387,7 +400,7 @@ function faceNames(data: Binary, end: number) {
       add(id, local, latin);
     }
   } catch { /* The optional name list is independent of run formatting. */ }
-  return { names, mathFaces, questionEnd };
+  return { names, mathFaces, encoded, questionEnd };
 }
 
 export function readPalettes(reader: StyleReader) {

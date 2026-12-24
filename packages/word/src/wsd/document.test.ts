@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseWsd } from "./document";
 import { Binary, readBoxHeader, readLine } from "./binary";
+import { StyleReader } from "./styleReader";
 import { lineWriter } from "./runs";
 import { blankSettings, choiceSettings, choiceStyle, choiceWidths, printedAnswers, printVisibility } from "./choices";
 import { appendEquation, equationText, readEquation } from "./formula";
@@ -770,13 +771,46 @@ describe("EE originals", () => {
     ] });
   });
 
+  it("decodes legacy Symbol bytes only in runs whose base face uses that encoding", () => {
+    const name = (text: string) => [255, 254, 255, text.length, ...Buffer.from(text, "utf16le")];
+    const data = new Binary(Uint8Array.from([...original().slice(0, 32), ...u16(2),
+      ...u16(2), ...u16(9), ...u16(2), ...name("宋体"), ...name("SimSun"), ...u16(9), ...name("Symbol"), ...name(""),
+      ...u16(3), ...u16(1), ...u16(0xc00), ...u16(9), ...u16(2), ...u16(2),
+      ...u16(3), ...u16(0), ...u16(2)]));
+    const { symbolFaces } = characterStyles(data, data.byteLength, new StyleReader(data, 32, data.byteLength), false);
+    const styles = { symbolFaces, theme: "#000", fonts: new Map(), palette: [] };
+    const bytes = Uint8Array.from([...original().slice(0, 32), ...u16(5), ...u16(1), ...u16(2), ...u16(3)]);
+    const inlines: WordInline[] = [];
+    const writer = lineWriter(new Binary(bytes), 32, inlines, undefined, undefined, [], styles);
+    writer.writeRun("\uf03d\uf07b\uf0ce");
+    writer.writeRun("\uf0cf\uf07d\uf03dx");
+    expect(inlines).toMatchObject([{ text: "={∈∉}\uf03dx" }]);
+    const root = [...u16(0x12), ...u16(1), ...u16(1), 1, ...slot("x\uf0ceM")];
+    const expr = readEquation(new Binary(Uint8Array.from([...original().slice(0, 32), ...root])), 32, 0, styles);
+    expect(expr.latex).toBe("\\sqrt{x\\in M}");
+  });
+
+  it("keeps expressions in a framed caption editable and leaves text-only captions as text", () => {
+    const frame = (contents: number[]) => [...u16(0x30), ...u16(1), ...u16(0), 1, ...contents, ...u16(0)];
+    const fraction = [...u16(0x11), ...u16(1), ...u16(0), 2, ...slot("a"), ...slot("b")];
+    const caption = frame(slot("求\x08的值", fraction));
+    const stacked = frame(slot("上\n\x08", fraction));
+    const doc = parseWsd(original(line("\x08\x08\x08", [...caption, ...stacked, ...frame(slot("提示"))])));
+    expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [
+      { kind: "math", latex: "求\\frac{a}{b}的值" },
+      { kind: "math", latex: expect.stringMatching(/上.*\\\\.*\\frac\{a\}\{b\}/) },
+      { kind: "text", text: "提示" }
+    ] });
+  });
+
+
   it("keeps unknown accents on the base and reports incomplete nested symbols", () => {
     const mark = [...u16(0x22), ...u16(1), ...u16(2), ...u16(97), ...u16(0xf026), ...u16(0xf01f)];
     const unknown = [...u16(0x25), ...u16(1), ...u16(0), ...u16(0xef00)];
     const root = [...u16(0x12), ...u16(1), 1, 3, 1, ...slot("\x08+1", unknown)];
     const doc = parseWsd(original(line("\x08\x08末", [...mark, ...root])));
     expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [
-      { latex: "\\overset{\\square}{\\bar{a}}" }, { latex: expect.stringContaining("□+1") }, { text: "末" }
+      { latex: "\\overset{\\text{[待核对 U+F01F]}}{\\bar{a}}" }, { latex: expect.stringContaining("U+EF00]}+1") }, { text: "末" }
     ] });
     expect(doc.warnings).toEqual(expect.arrayContaining([expect.stringContaining("字符上方"), expect.stringContaining("专用符号")]));
   });
@@ -823,11 +857,20 @@ describe("EE originals", () => {
     ] });
   });
 
+  it("distinguishes one to four prime marks in standalone symbols", () => {
+    for (let n = 1; n <= 4; n++) {
+      const bytes = [...u16(0x25), ...u16(1), ...u16(0), ...u16(0xf009 + n)];
+      const sign = readEquation(new Binary(Uint8Array.from(bytes)), 0);
+      expect(sign.latex).toBe(Array(n).fill("\\prime").join(" "));
+      expect(equationText(sign)).toBe("′".repeat(n));
+    }
+  });
+
   it("consumes an unresolved private symbol without stealing the following object", () => {
     const sign = (n: number) => [...u16(0x25), ...u16(1), ...u16(0xf0), ...u16(n)];
     const doc = parseWsd(original(line("\x08\x08乙", [...sign(0xef00), ...sign(0xf0a0)])));
     expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [
-      { kind: "math", latex: "□" }, { kind: "math", latex: "\\to" }, { text: "乙" }
+      { kind: "math", latex: "\\text{[待核对 U+EF00]}" }, { kind: "math", latex: "\\to" }, { text: "乙" }
     ] });
     expect(doc.warnings.some(s => s.includes("专用符号"))).toBe(true);
     expect(() => readEquation(new Binary(Uint8Array.from(sign(0xf0a0).slice(0, -1))), 0)).toThrow();
@@ -1243,6 +1286,44 @@ describe("EE originals", () => {
       { latex: expect.stringContaining("\\right\\uparrow") }, { text: "尾" }
     ] });
   });
+
+  it("preserves arithmetic rows inside an operand and ignores a final soft return", () => {
+    const product = (a: number[], b: number[]) => {
+      const bytes = Uint8Array.from([...original().slice(0, 32), ...u16(0x1b), ...u16(1), ...u16(0x32), 2, ...a, ...b]);
+      const { end, ml, latex } = readEquation(new Binary(bytes), 32);
+      expect(end).toBe(bytes.length);
+      return { ml, latex };
+    };
+    const rows = product(multiline("12", "34"), multiline("48", "36 ", "408"));
+    expect(product(slot("12\n34\n"), multiline("48\r36 ", "408\n"))).toEqual(rows);
+    expect(product(slot("12\r34"), slot("48\n36 \n408"))).toEqual(rows);
+  });
+
+  it("keeps the divisors of a short division separate from the decreasing values", () => {
+    const short = [...u16(0x1b), ...u16(1), ...u16(0x72), 2, ...multiline("3", "5"), ...multiline("105", "35", "7")];
+    const doc = parseWsd(original(line("前\x08后", short)));
+    expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [{ text: "前" }, {
+      latex: "\\begin{array}{rc}3&\\big\\vert\\underline{\\,105\\,}\\\\5&\\big\\vert\\underline{\\,35\\,}\\\\&7\\end{array}",
+      mathml: expect.stringMatching(/border-bottom.*border-bottom/)
+    }, { text: "后" }] });
+  });
+
+  it("assigns mapping captions and directions to the correct pair of columns", () => {
+    const mapping = (cells: number[][], links: number[]) => [...u16(0x1d), ...u16(1), ...u16(0x6010),
+      cells.length, ...cells.flat(), ...u16(links.length), ...links.flatMap(u16)];
+    const chain = mapping([multiline("甲", "乙"), multiline("一", "二"), multiline("A", "B"), slot("丙")],
+      [0x2021, 0x7330]);
+    const direct = mapping([slot("左"), slot("右")], [0x4000]);
+    const doc = parseWsd(original(line("\x08\x08末", [...chain, ...direct])));
+    expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [
+      { latex: "\\begin{matrix}甲&\\xrightarrow{一}&\\mathrm{A}&\\dashleftarrow&丙\\\\乙&\\xrightarrow{二}&\\mathrm{B}&&\\end{matrix}" },
+      { latex: "\\begin{matrix}左&\\longleftrightarrow&右\\end{matrix}" }, { text: "末" }
+    ] });
+    for (const item of [mapping([slot("a"), slot("b")], [0x2001]), mapping([slot("a"), slot("b"), slot("c")], [0x2000])]) {
+      expect(() => readEquation(new Binary(Uint8Array.from([...original().slice(0, 32), ...item])), 32)).toThrow();
+    }
+  });
+
 
   it("keeps stacked character marks and chemical structures adjacent to ordinary text", () => {
     const chem = (flags: number, cells: number[][], sites: number[]) => [...u16(0x1d), ...u16(1), ...u16(flags),

@@ -127,6 +127,7 @@ export interface DrawingStyles {
   typography?: WordPrintTypography;
   math?: ReadonlyMap<number, WordPrintMathRun["face"]>;
   latinFaces?: ReadonlyMap<number, WordPrintMathRun["face"]>;
+  symbolFaces?: ReadonlyMap<number, string>;
   inks?: ReadonlyMap<number, number>;
   backgrounds?: ReadonlyMap<number, number>;
   tabs?: ReadonlyMap<number, number>;
