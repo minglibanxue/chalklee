@@ -46,7 +46,7 @@ export interface RenderWhiteboardOptions {
   /** Where the line being drawn is lined up with a figure. */
   lineMarks?: readonly LineMark[];
   editingTextId?: string | null;
-  /** When true, text items are rendered by the DOM KaTeX overlay instead of Canvas. */
+  /** When true, text items are rendered by the DOM text layer instead of Canvas. */
   skipCanvasText?: boolean;
   /** Skip drawing selection boxes/handles/laser when exporting clean board images. */
   exportMode?: boolean;
@@ -500,7 +500,7 @@ async function svgPicture(svg: string): Promise<HTMLImageElement> {
   return image;
 }
 
-/** Captures a whiteboard text annotation containing KaTeX formulas into an Image for 2x export. */
+/** Captures a whiteboard text annotation containing formulas into an Image for 2x export. */
 async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string, casing?: string): Promise<ContentPicture> {
   const host = document.createElement("div");
   Object.assign(host.style, {
@@ -588,7 +588,7 @@ export async function exportWhiteboardPageToPng(params: {
   const layout = params.questionLayout;
   const question = params.questionElement && layout ? await rasterizeQuestionElement(params.questionElement, cssText) : null;
 
-  // Pre-rasterize text annotations that contain LaTeX formulas so KaTeX renders sharply in exports.
+  // Pre-rasterize text annotations that contain LaTeX formulas so they are sharp in exports.
   const mathTextImages = new Map<string, ContentPicture>();
   for (const item of params.items) {
     if (item.kind === "text" && item.text.trim() && hasWhiteboardMath(item.text)) {

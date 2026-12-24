@@ -1400,7 +1400,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
         <canvas ref={canvasRef} className="wb-canvas" />
 
-        {/* Rendered text annotations (supports inline/display $LaTeX$ via KaTeX). */}
+        {/* Rendered text annotations (supports inline/display $LaTeX$). */}
         <div
           className="wb-text-layer"
           style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}

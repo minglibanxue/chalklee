@@ -196,10 +196,14 @@
   paint-order: stroke fill;
 }
 
-.wb-text-item .wb-math-display {
+/* Also in the preview while typing, and in exports, which draw the text by itself. */
+.wb-math-display {
   display: block;
   margin: 4px 0;
 }
+
+/* Keeps a fraction clear of the lines above and below it. */
+.wb-math-inline .ML__latex { padding: 0.12em 0; }
 
 .wb-text-editor-box {
   position: absolute;

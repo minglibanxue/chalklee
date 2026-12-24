@@ -1,4 +1,4 @@
-import katex from "katex";
+import { renderMath } from "../markdown/render";
 
 function escapeHtml(raw: string): string {
   return raw
@@ -15,8 +15,8 @@ export function hasWhiteboardMath(text: string): boolean {
 }
 
 /**
- * Renders plain whiteboard annotation text with inline (`$...$`) and display (`$$...$$`) LaTeX formulas via KaTeX.
- * Non-math segments are strictly HTML-escaped and KaTeX runs with `trust: false`.
+ * Renders plain whiteboard annotation text with inline (`$...$`) and display (`$$...$$`) LaTeX formulas, which look as they
+ * do in the question. Non-math segments are strictly HTML-escaped.
  */
 export function renderWhiteboardRichTextHtml(text: string): string {
   if (!text) return "";
@@ -38,7 +38,7 @@ export function renderWhiteboardRichTextHtml(text: string): string {
       if (close > i + 2) {
         const expr = text.slice(i + 2, close).trim();
         if (expr) {
-          out += `<span class="wb-math-display">${katex.renderToString(expr, { displayMode: true, throwOnError: false, strict: false, trust: false })}</span>`;
+          out += `<span class="wb-math-display">${renderMath(expr, true)}</span>`;
           i = close + 2;
           continue;
         }
@@ -56,7 +56,7 @@ export function renderWhiteboardRichTextHtml(text: string): string {
       if (close > i + 1) {
         const expr = text.slice(i + 1, close).trim();
         if (expr) {
-          out += `<span class="wb-math-inline">${katex.renderToString(expr, { displayMode: false, throwOnError: false, strict: false, trust: false })}</span>`;
+          out += `<span class="wb-math-inline">${renderMath(expr, false)}</span>`;
           i = close + 1;
           continue;
         }

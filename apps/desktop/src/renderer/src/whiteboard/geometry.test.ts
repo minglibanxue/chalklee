@@ -112,7 +112,7 @@ describe("whiteboard geometry & ink helpers", () => {
     const html = renderWhiteboardRichTextHtml("<script>x</script> 解得 $x=1$ 与 $$y=\\frac{1}{2}$$");
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
-    expect(html).toContain("katex");
+    expect(html.match(/ML__latex/g)).toHaveLength(2);
     expect(html).toContain("wb-math-display");
   });
 });
