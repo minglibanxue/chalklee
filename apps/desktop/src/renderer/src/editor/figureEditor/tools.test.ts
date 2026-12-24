@@ -7,7 +7,7 @@ import { barPlace } from "./barPlace";
 import { headsOf } from "./FigureSelectionBar";
 import { gripBox, gripsOf, isBox, resize, wholeOf, type Grip } from "./resizing";
 import { colorFor } from "./tools";
-import { markAt } from "./marks";
+import { markAt, markBetween } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { endMoved, holds, joined, looseEnds, pulled, smoothed, trimmed } from "./reshaping";
 import { clearOf, letterAt, partAt, partsBox, sheetOf } from "./sheet";
@@ -163,6 +163,51 @@ describe("signs beside others", () => {
     const { parts: all, points } = sheet("\\draw (0,0) -- (4,0) -- (4,3) -- cycle;\n\\draw (3.6,0) -- (3.6,0.4) -- (4,0.4);"), spans = (kind: "measure" | "brace", x: number, y: number) => ends(markAt(kind, 1, all, points, p(x, y), 10, 10)!.with[0]);
     for (const spot of spans("measure", 4.3, 1.5)) expect(Math.min(...[p(4, 0), p(4, 3)].map(corner => Math.hypot(corner.x - spot.x, corner.y - spot.y)))).toBeLessThan(0.2);
     for (const spot of spans("brace", 2, -0.3)) expect(Math.min(...[p(0, 0), p(4, 0)].map(corner => Math.hypot(corner.x - spot.x, corner.y - spot.y)))).toBeLessThan(0.2);
+  });
+});
+
+describe("signs on a figure on squared paper", () => {
+  const corners = { A: p(0, 0), B: p(2, 4), C: p(4, 3) }, shape = "\\draw[line width=1.6pt] (0,0) -- (2,4) -- (4,3) -- cycle;";
+  const ruled = [0, 1, 2, 3, 4].map(i => `\\draw[dashed] (${i},0) -- (${i},4);\n\\draw[dashed] (0,${i}) -- (4,${i});`).join("\n");
+  const papers = {
+    "dashed lines": ruled,
+    "a grid": "\\draw (0,0) grid (4,4);",
+    "a grid in a heavier frame": "\\draw[line width=1.6pt] (0,0) rectangle (4,4);\n\\foreach \\i in {1,2,3} { \\draw (\\i,0) -- (\\i,4); \\draw (0,\\i) -- (4,\\i); }"
+  };
+  /** The corner a sign is in and the ways its sides go, as names. */
+  const angleOf = (mark: ReturnType<typeof markAt>) => {
+    const name = (spot: { x: number; y: number }) => Object.entries(corners).find(([, corner]) => Math.hypot(corner.x - spot.x, corner.y - spot.y) < 0.5)?.[0] ?? "?";
+    return mark && [name(ends(mark.with[0])[0]), ...mark.with.map(side => name(ends(side)[1])).sort()].join("");
+  };
+
+  for (const [name, paper] of Object.entries(papers)) it(`marks the angles of the triangle over ${name}`, () => {
+    const { parts: all, points } = sheet(`${paper}\n${shape}`), at = (kind: "right" | "angle", x: number, y: number) => angleOf(markAt(kind, 1, all, points, p(x, y), 6, 15));
+    expect(at("right", 2.2, 3.4)).toBe("BAC");
+    expect(at("right", 1.9, 3.2)).toBe("BAC");
+    expect(at("angle", 2.5, 3.3)).toBe("BAC");
+    expect(at("angle", 3.4, 2.9)).toBe("CAB");
+    expect(at("angle", 0.6, 0.8)).toBe("ABC");
+    // Not right, and the right angles of the paper are not meant.
+    expect(at("right", 0.6, 0.8)).toBeNull();
+    // Outside of the triangle there is only the paper.
+    expect(at("right", 0.3, 3.3)).toMatch(/\?/);
+  });
+  it("marks a whole side of the triangle, and one square of the paper", () => {
+    const { parts: all, points } = sheet(`${ruled}\n${shape}`), middle = (x: number, y: number) => { const { path } = markAt("ticks", 1, all, points, p(x, y), 6, 15)!.paths[0]; return at((path[0].to.x + path[1].to.x) / 2, (path[0].to.y + path[1].to.y) / 2); };
+    near(middle(0.75, 1.5), p(1, 2));
+    near(middle(3.5, 0), p(3.5, 0));
+  });
+  it("keeps to the sides of the triangle where equal ones are marked", () => {
+    const { parts: all, points } = sheet(`${shape}\n\\draw (0.82,2.09) -- (1.18,1.91);`);
+    expect(markAt("right", 1, all, points, p(1.2, 2.2), 6, 15)?.with.map(side => ends(side)[0])).toEqual([p(2, 4), p(2, 4)].map(({ x, y }) => ({ x: expect.closeTo(x, 1), y: expect.closeTo(y, 1) })));
+  });
+  it("marks the angle from one side to another with a line between them", () => {
+    const { parts: all, points } = sheet("\\draw (0,0) -- (4,0);\n\\draw (0,0) -- (3,2);\n\\draw (0,0) -- (0,4);"), wide = markBetween("angle", 1, all, p(2, 0), p(0, 2), 6, 10)!;
+    near(ends(wide.with[0])[1], p(4, 0));
+    near(ends(wide.with[1])[1], p(0, 4));
+    expect(markBetween("right", 1, all, p(2, 0), p(0, 2), 6, 10)!.paths[0].path).toHaveLength(3);
+    near(ends(markAt("angle", 1, all, points, p(1, 0.3), 6, 10)!.with[1])[1], p(3, 2));
+    expect(markBetween("angle", 1, all, p(2, 0), p(3, 0), 6, 10)).toBeNull();
   });
 });
 

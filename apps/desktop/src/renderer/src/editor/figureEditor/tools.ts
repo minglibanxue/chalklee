@@ -27,7 +27,7 @@ export const BLACK = "#000000", LIGHT = "#cccccc";
 export const FIRST_LOOK: ToolLook = { dash: "solid", arrow: false, angle: { kind: "right", count: 1 }, side: { kind: "ticks", count: 1 }, fill: "north east lines", fillColor: BLACK };
 
 export const SIGNS: Record<"angle" | "side", readonly { kind: MarkKind; name: string; hint: string }[]> = {
-  angle: [{ kind: "right", name: "直角", hint: "点直角的里面" }, { kind: "angle", name: "弧线", hint: "点角的里面" }],
+  angle: [{ kind: "right", name: "直角", hint: "点直角的里面" }, { kind: "angle", name: "弧线", hint: "点角的里面，或从角的一边拖到另一边" }],
   side: [
     { kind: "ticks", name: "等长", hint: "点一条线段" }, { kind: "parallel", name: "平行", hint: "点一条线段" },
     { kind: "brace", name: "大括号", hint: "点线段的一侧，或从一点拖到另一点" }, { kind: "measure", name: "尺寸", hint: "点线段的一侧，或从一点拖到另一点" }

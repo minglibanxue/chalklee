@@ -1,4 +1,5 @@
 import type { TikzLook, TikzPart } from "@chalklee/tikz";
+import { backdropOf, isStroke, sidesOfPart, type Side } from "./backdrop";
 import { arc, away, cross, dot, ends, isClosed, left, lengthOf, line, meeting, minus, mix, nearest, nearestOnSide, crossings, plus, roundOf, slice, stretches, times, unit, type Path, type Place } from "./geometry";
 import { DOT } from "./snapping";
 
@@ -9,10 +10,27 @@ export interface Mark { paths: { path: Path; look?: TikzLook }[]; with: Path[]; 
 interface Ray { along: Place; length: number; key: string }
 const lined = ({ kind, path }: TikzPart) => kind === "path" && path.length > 1 && (roundOf(path)?.r ?? DOT) >= DOT;
 
+/**
+ * The straight sides of a drawing. The lines of squared paper under a figure and the signs on it stand `back`:
+ * they cross the figure in many places, and hardly ever is it their angles that are meant.
+ */
+type Edge = Side & { back: boolean };
+interface Edges { sides: Edge[]; paper: Set<string> }
+const known = new WeakMap<readonly TikzPart[], Edges>();
+function edgesOf(all: readonly TikzPart[], text: number): Edges {
+  const before = known.get(all);
+  if (before) return before;
+  const real = all.filter(lined), sides = real.flatMap(sidesOfPart).filter(({ a, b }) => away(a, b) >= 3), paper = backdropOf(sides), signs = new Set(real.filter(({ path }) => squareSize(path)).map(({ key }) => key));
+  const ruled = new Set([...paper].map(({ key }) => key));
+  for (const side of sides) if (!paper.has(side)) ruled.delete(side.key);
+  const edges = { sides: sides.map(side => ({ ...side, back: paper.has(side) || signs.has(side.key) || isStroke(side, sides, text) })).sort((a, b) => Number(a.back) - Number(b.back)), paper: ruled };
+  known.set(all, edges);
+  return edges;
+}
+
 /** Where lines meet near a place, and which ways they go from there. */
-function meetings(all: readonly TikzPart[], spot: Place, reach: number): { at: Place; rays: Ray[] }[] {
-  const sides = all.filter(lined).flatMap(({ key, path }) => stretches(path).flatMap(({ from, to, c1 }) => c1 || away(from, to) < 3 ? [] : [{ a: from, b: to, key }]));
-  const near = sides.filter(({ a, b }) => nearestOnSide(spot, a, b).away < reach), spots: Place[] = [];
+function meetings(near: readonly Side[], spot: Place, reach: number): { at: Place; rays: Ray[] }[] {
+  const spots: Place[] = [];
   const put = (place: Place | null) => { if (place && away(place, spot) < reach && !spots.some(other => away(other, place) < 0.5)) spots.push(place); };
   near.forEach((one, i) => near.slice(i + 1).forEach(other => {
     const met = meeting(one.a, one.b, other.a, other.b);
@@ -36,20 +54,22 @@ const isSign = (part: TikzPart, text: number) => { if (squareSize(part.path)) re
 
 /** The part of a line around a place up to the points beside it, such as one half of a side with a point on it. */
 function sideAt(all: readonly TikzPart[], points: readonly Place[], spot: Place, reach: number, text: number): { a: Place; b: Place; path: Path } | null {
-  const signs = all.filter(part => lined(part) && isSign(part, text)), real = all.filter(part => lined(part) && !signs.includes(part));
+  const { paper } = edgesOf(all, text), signs = all.filter(part => lined(part) && isSign(part, text)), real = all.filter(part => lined(part) && !signs.includes(part));
   let best: { part: TikzPart; along: number; away: number } | null = null;
   for (const part of real.length ? real : signs) {
     if (part.fill !== "none" && !part.width) continue;
     const found = nearest(part.path, spot);
-    if (found && found.away < reach && (!best || found.away < best.away)) best = { part, along: found.along, away: found.away };
+    // On a line of the paper lies one of the figure: that one is meant.
+    const off = found && found.away + (paper.has(part.key) ? 1 : 0);
+    if (found && off! < reach && (!best || off! < best.away)) best = { part, along: found.along, away: off! };
   }
   if (!best) return null;
-  const { part, along } = best, run = stretches(part.path)[Math.min(Math.floor(along), stretches(part.path).length - 1)], first = Math.floor(along);
+  const { part, along } = best, others = real.filter(other => other.key !== part.key && (paper.has(part.key) || !paper.has(other.key))), run = stretches(part.path)[Math.min(Math.floor(along), stretches(part.path).length - 1)], first = Math.floor(along);
   if (!run || run.c1) return null;
   const dots = all.flatMap(({ path, kind }) => { const round = kind === "path" ? roundOf(path) : null; return round && round.r < DOT ? [round.center] : []; });
   const touches = (some: readonly TikzPart[], point: Place) => some.some(({ path }) => (nearest(path, point)?.away ?? Infinity) < 0.4);
-  const on = [...points.filter(point => !touches(signs, point) || touches(real.filter(other => other.key !== part.key), point)), ...dots].flatMap(point => { const near = nearest(part.path, point); return near && near.away < 0.4 ? [near.along] : []; });
-  const stops = [...crossings(part.path, real.filter(other => other.key !== part.key).map(({ path }) => path)), ...on, first, first + 1].filter(one => one >= first - 1e-6 && one <= first + 1 + 1e-6);
+  const on = [...points.filter(point => !touches(signs, point) || touches(others, point)), ...dots].flatMap(point => { const near = nearest(part.path, point); return near && near.away < 0.4 ? [near.along] : []; });
+  const stops = [...crossings(part.path, others.map(({ path }) => path)), ...on, first, first + 1].filter(one => one >= first - 1e-6 && one <= first + 1 + 1e-6);
   const before = Math.max(...stops.filter(one => one <= along)), after = Math.min(...stops.filter(one => one > along)), path = slice(part.path, before, after);
   return path.length > 1 ? { a: ends(path)[0], b: ends(path)[1], path } : null;
 }
@@ -62,24 +82,49 @@ function squareOf(all: readonly TikzPart[]): number | null {
 
 const degrees = (a: Place, b: Place) => Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * 180 / Math.PI;
 
+/** The sign in the angle between two sides that begin at a place, unless it has to be a right one and is not. */
+function inAngle(kind: "right" | "angle", count: number, all: readonly TikzPart[], at: Place, one: Ray, other: Ray, text: number): Mark | null {
+  const angle = degrees(one.along, other.along), lit = [line(at, plus(at, times(one.along, one.length))), line(at, plus(at, times(other.along, other.length)))];
+  if (kind === "right") {
+    if (Math.abs(angle - 90) > 12) return null;
+    const size = Math.min(squareOf(all) ?? 0.65 * text, one.length / 2, other.length / 2), a = plus(at, times(one.along, size)), b = plus(at, times(other.along, size));
+    return { paths: [{ path: [{ type: "M", to: a }, { type: "L", to: plus(a, times(other.along, size)) }, { type: "L", to: b }] }], with: lit };
+  }
+  const r = Math.min(Math.max(1.1 * text, 0.75 * text / Math.max(0.2, Math.tan(angle * Math.PI / 360))), 0.7 * one.length, 0.7 * other.length), turn = (v: Place) => Math.atan2(v.y, v.x);
+  return { paths: Array.from({ length: count }, (_, i) => ({ path: arc(at, r + 0.22 * text * i, turn(one.along), turn(other.along)) })), with: lit };
+}
+
+/** The sign in the angle from the side at one place to the side at another, whatever lies between them. */
+export function markBetween(kind: "right" | "angle", count: number, all: readonly TikzPart[], from: Place, to: Place, reach: number, text: number): Mark | null {
+  const { sides } = edgesOf(all, text), at = (spot: Place) => sides.map(side => ({ side, off: nearestOnSide(spot, side.a, side.b).away })).filter(({ off }) => off < reach).sort((a, b) => Number(a.side.back) - Number(b.side.back) || a.off - b.off);
+  for (const { side: one } of at(from)) for (const { side: other } of at(to)) {
+    const met = one === other ? null : meeting(one.a, one.b, other.a, other.b);
+    if (!met || nearestOnSide(met, one.a, one.b).away > 1 || nearestOnSide(met, other.a, other.b).away > 1) continue;
+    const ray = ({ a, b, key }: Side, spot: Place): Ray | null => { const end = [a, b].filter(end => away(end, met) > 2.5).sort((p, q) => dot(unit(met, q), unit(met, spot)) - dot(unit(met, p), unit(met, spot)))[0]; return end ? { along: unit(met, end), length: away(met, end), key } : null; };
+    const first = ray(one, from), second = ray(other, to), angle = first && second ? degrees(first.along, second.along) : 0;
+    if (first && second && angle > 4 && angle < 176) return inAngle(kind, count, all, met, first, second, text);
+  }
+  return null;
+}
+
 /**
  * The sign that belongs where the pointer is: in the angle it is in, or on the side it is at. `text` is the size of the
  * letters, which signs are measured by, and `count` how many strokes or arcs it has.
  */
 export function markAt(kind: MarkKind, count: number, all: readonly TikzPart[], points: readonly Place[], spot: Place, reach: number, text: number): Mark | null {
   if (kind === "right" || kind === "angle") {
-    for (const { at, rays } of meetings(all, spot, Math.max(reach, 4 * text))) {
-      const heading = unit(at, spot), pairs = rays.flatMap((one, i) => rays.slice(i + 1).map(other => ({ one, other, angle: degrees(one.along, other.along) })))
-        .filter(({ one, other, angle }) => angle > 4 && angle < 176 && Math.abs(degrees(one.along, heading) + degrees(heading, other.along) - angle) < 0.5).sort((a, b) => kind === "right" ? Math.abs(a.angle - 90) - Math.abs(b.angle - 90) : a.angle - b.angle);
-      const best = pairs[0];
-      if (!best || kind === "right" && Math.abs(best.angle - 90) > 12) continue;
-      const { one, other, angle } = best, lit = [line(at, plus(at, times(one.along, one.length))), line(at, plus(at, times(other.along, other.length)))];
-      if (kind === "right") {
-        const size = Math.min(squareOf(all) ?? 0.65 * text, one.length / 2, other.length / 2), a = plus(at, times(one.along, size)), b = plus(at, times(other.along, size));
-        return { paths: [{ path: [{ type: "M", to: a }, { type: "L", to: plus(a, times(other.along, size)) }, { type: "L", to: b }] }], with: lit };
+    const near = edgesOf(all, text).sides.filter(({ a, b }) => nearestOnSide(spot, a, b).away < Math.max(reach, 4 * text));
+    // The figure comes first. Only where the place is in none of its angles, those with the paper under it count.
+    for (const sides of [near.filter(({ back }) => !back), near]) {
+      let within = false;
+      for (const { at, rays } of meetings(sides, spot, Math.max(reach, 4 * text))) {
+        const heading = unit(at, spot), pairs = rays.flatMap((one, i) => rays.slice(i + 1).map(other => ({ one, other, angle: degrees(one.along, other.along) })))
+          .filter(({ one, other, angle }) => angle > 4 && angle < 176 && Math.abs(degrees(one.along, heading) + degrees(heading, other.along) - angle) < 0.5).sort((a, b) => kind === "right" ? Math.abs(a.angle - 90) - Math.abs(b.angle - 90) : a.angle - b.angle);
+        within ||= pairs.length > 0;
+        const sign = pairs[0] && inAngle(kind, count, all, at, pairs[0].one, pairs[0].other, text);
+        if (sign) return sign;
       }
-      const r = Math.min(Math.max(1.1 * text, 0.75 * text / Math.max(0.2, Math.tan(angle * Math.PI / 360))), 0.7 * one.length, 0.7 * other.length), turn = (v: Place) => Math.atan2(v.y, v.x);
-      return { paths: Array.from({ length: count }, (_, i) => ({ path: arc(at, r + 0.22 * text * i, turn(one.along), turn(other.along)) })), with: lit };
+      if (within) return null;
     }
     return null;
   }

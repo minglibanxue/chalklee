@@ -10,7 +10,7 @@ import { FigureSelectionBar, LOOSE } from "./FigureSelectionBar";
 import { FigureWordsField } from "./FigureWordsField";
 import { curveThrough } from "./curves";
 import { holdsOf, mended, move, pull, pullCorner, type Drag, type Hold } from "./gestures";
-import { markAt, signOn, type Mark } from "./marks";
+import { markAt, markBetween, signOn, type Mark } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { gripAt, gripBox, gripCursor, gripsOf, resize, wholeOf, type Grip, type Resized } from "./resizing";
 import { smoothed, trimmed } from "./reshaping";
@@ -205,7 +205,8 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     return { x: snap.x, y: snap.y, snap };
   };
   const putting = signOf(tool, look), wide = putting?.kind === "brace" || putting?.kind === "measure";
-  const sign = (spot: Place, from?: Place): Mark | null => !putting ? null : from ? signOn(putting.kind, putting.count, from, spot, spot, sheet.text) : markAt(putting.kind, putting.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
+  /** The sign at a place, or for a press that has moved there: from one side of an angle to the other, or from one end of a length to the other. */
+  const sign = (spot: Place, from?: Place): Mark | null => !putting ? null : putting.kind === "right" || putting.kind === "angle" ? (from && markBetween(putting.kind, putting.count, parts, from, spot, 1.4 * reach, sheet.text)) ?? markAt(putting.kind, putting.count, parts, sheet.points, spot, 1.4 * reach, sheet.text) : from ? signOn(putting.kind, putting.count, from, spot, spot, sheet.text) : markAt(putting.kind, putting.count, parts, sheet.points, spot, 1.4 * reach, sheet.text);
 
   /** What a place on the original beside the drawing stands for: that part of the drawing, or a line it lacks. */
   const onOriginal = (spot: Place): Extract<Hover, { kind: "part" | "line" }> | null => {
@@ -289,7 +290,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     const strayed = away(now, going.pressed) > STILL;
     if (going.kind === "tool") {
       if (tool === "curve") { if (going.stroke.length > 1 || strayed) { going.stroke.push(spot); setStroke([...going.stroke]); } return; }
-      setAim(twice ? aimed(spot, free, going.from) : putting && strayed ? aimed(spot, free) : spot);
+      setAim(twice ? aimed(spot, free, going.from) : putting && wide && strayed ? aimed(spot, free) : spot);
       return;
     }
     if (going.kind === "box") { if (strayed || box) { const next = sidesBox(going.from, spot); setBox(next); session.setSelected([...new Set([...going.kept, ...partsIn(parts, next).map(({ key }) => key)])]); } return; }
@@ -374,8 +375,8 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       return;
     }
     if (putting) {
-      const to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot);
-      if (!mark) { session.setRefused(putting.kind === "right" ? "这里没有直角，请点两条垂直的线中间" : putting.kind === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
+      const to = strayed && wide ? aimed(spot, free) : null, mark = to ? sign(to, going.from) : sign(spot, strayed && tool === "angle" ? going.stroke[0] : undefined);
+      if (!mark) { session.setRefused(putting.kind === "right" ? markAt("angle", 1, parts, sheet.points, spot, 1.4 * reach, sheet.text) ? "这个角不是直角，可以改用弧线" : "这里没有直角，请点两条垂直的线中间" : putting.kind === "angle" ? "请点两条相交的线中间" : "请点在一条直线旁边"); return; }
       const made = session.change(mark.paths.map(({ path, look: own }): TikzChange => ({ kind: "add", path, look: { dash: "solid", color: look.color, width: width || undefined, ...own } })), `标${{ right: "直角", angle: "角", ticks: "等长", parallel: "平行", brace: "大括号", measure: "尺寸" }[putting.kind]}`, { select: false });
       if (made && mark.label) setWriting({ at: mark.label.at, initial: "", out: mark.label.out });
       return;
@@ -409,7 +410,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   /** What a click would do now. */
   const offer = useMemo((): { paths: Path[]; tone: "add" | "cut" | "area"; with: Path[] } | null => {
     if (!aim || disabled || writing) return null;
-    if (putting) { const mark = sign(aim, gesture.current?.kind === "tool" && away(gesture.current.from, aim) > reach && wide ? gesture.current.from : undefined); return mark && { paths: mark.paths.map(({ path }) => path), tone: "add", with: mark.with }; }
+    if (putting) { const going = gesture.current, pulled = going?.kind === "tool" && away(going.from, aim) > reach, mark = sign(aim, pulled && wide ? going.from : pulled && tool === "angle" ? going.stroke[0] : undefined); return mark && { paths: mark.paths.map(({ path }) => path), tone: "add", with: mark.with }; }
     if (tool === "area") { const region = areaAt(aim); return region ? { paths: [region], tone: "area", with: [] } : null; }
     if (tool === "cut") { const cut = cutAt(aim); return cut && { paths: [cut.cut], tone: "cut", with: [] }; }
     if (!through.length) return null;
