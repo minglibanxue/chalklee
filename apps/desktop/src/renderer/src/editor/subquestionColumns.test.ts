@@ -8,7 +8,7 @@ import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeArrangedRoomsTransaction, chalkLeeRoomAt, chalkLeeRoomPreviewTransaction, chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomsTransaction, chalkLeeSameRooms, chalkLeeSetRoomHeight } from "./questionRoom";
-import { chalkLeeArrangedWith, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction } from "./subquestionColumns";
+import { chalkLeeArrangedWith, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction } from "./subquestionColumns";
 
 const schema = getSchema(chalkLeeExtensions);
 const date = "2026-12-24T00:00:00.000Z";
@@ -45,6 +45,19 @@ describe("小题排列", () => {
     expect(chalkLeeSubquestionLayoutTransaction(one, at(one).position, 1)).toBeNull();
   });
 
+  it("keeps the first row on the line of the stem it was written on, until the teacher puts it below", () => {
+    const beside = arrange(stateOf(written), 2), attrs = (state: EditorState) => saved(state).content.content[0].content.find((part: any) => part.type === "subQuestionList").attrs;
+    expect(chalkLeeSubquestionsBesideStem(at(beside).node)).toBe(true);
+    expect(attrs(beside)).toMatchObject({ columns: 2, besideStem: true });
+    expect(chalkLeeSubquestionStemTransaction(beside, at(beside).position, true)).toBeNull();
+    const below = applied(beside, chalkLeeSubquestionStemTransaction(beside, at(beside).position, false));
+    expect(attrs(below)).not.toHaveProperty("besideStem");
+    expect(chalkLeeSchemaErrors(saved(below))).toEqual([]);
+    expect(undone(below).doc.eq(beside.doc)).toBe(true);
+    // One under another there is no row to put beside it.
+    expect(chalkLeeSubquestionsBesideStem(at(arrange(beside, 1)).node)).toBeNull();
+  });
+
   it("gives subquestions side by side one height of room, dragged, ruled or taken away", () => {
     const state = arrange(stateOf(written), 2), [first, second, third, fourth] = partIds(state);
     expect(chalkLeeArrangedWith(state.doc, at(state, second).position)).toEqual([first, third, fourth]);
@@ -71,6 +84,8 @@ describe("小题排列", () => {
     const arranged = patchAgentQuestions(document, [{ questionId: "q", patch: { subquestionColumns: 2 } }]);
     expect(arranged.content.content[0]).toMatchObject({ type: "questionGroup", attrs: { id: "q", score: 8 } });
     expect(chalkLeeSchemaErrors(arranged)).toEqual([]);
+    const besideOf = (patch: object) => (patchAgentQuestions(arranged, [{ questionId: "q", patch }]).content.content[0] as any).content[1].attrs.besideStem;
+    expect([besideOf({ subquestionColumns: 4 }), besideOf({ subquestionsBesideStem: false }), besideOf({ subquestionsBesideStem: true })]).toEqual([true, undefined, true]);
     expect(() => patchAgentQuestions(saved(stateOf({ ...written, content: [{ type: "questionStem", attrs: { id: "stem" }, content: [text("p", "只有一问")] }] })), [{ questionId: "q", patch: { subquestionColumns: 2 } }])).toThrow("小题");
   });
 });

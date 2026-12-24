@@ -18,7 +18,7 @@ import {
 } from "./columnRegions";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import { chalkLeePaperFrames, type ChalkLeePaperFrame } from "./paperFrames";
-import { chalkLeeSubquestionLayoutTransaction } from "./subquestionColumns";
+import { chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction, chalkLeeSubquestionsShownBesideStem, CHALKLEE_SUBQUESTION_STEMS } from "./subquestionColumns";
 
 const NUMERALS = ["一", "二", "三", "四"], PER_ROW = ["一", "两", "三", "四"];
 const RULES: ReadonlyArray<{ style: ChalkLeeColumnRule["style"] | null; label: string }> = [
@@ -28,10 +28,10 @@ const RULES: ReadonlyArray<{ style: ChalkLeeColumnRule["style"] | null; label: s
 const RULE_WIDTHS = [.5, .75, 1, 1.5, 2.25, 3];
 const EDGE = 8;
 
-type Shown = { frames: ChalkLeePaperFrame[]; fit: number | null };
+type Shown = { frames: ChalkLeePaperFrame[]; fit: number | null; besideStem?: boolean };
 const NOTHING: Shown = { frames: [], fit: null };
 
-/** Where a scope is on the paper, and how many subquestions its rows really hold. */
+/** Where a scope is on the paper, how many subquestions its rows really hold, and whether the first is on the stem's line. */
 function shownScope(editor: Editor, scope: ChalkLeeColumnsScope, paper: HTMLElement, scale: number): Shown {
   const { doc } = editor.state;
   if (scope.kind === "blocks") return { frames: chalkLeePaperFrames(editor.view, scope.ranges, paper, scale), fit: null };
@@ -41,7 +41,8 @@ function shownScope(editor: Editor, scope: ChalkLeeColumnsScope, paper: HTMLElem
   const list = scope.kind === "parts" ? (editor.view.nodeDOM(found.position) as HTMLElement | null)?.querySelector?.<HTMLElement>("[data-chalklee-subquestions][data-sub-columns]") : null;
   return {
     frames: chalkLeePaperFrames(editor.view, [{ from: found.position, to: found.position + found.node.nodeSize }], paper, scale),
-    fit: list ? list.dataset.subRowsOverflow ? 1 : Number(list.dataset.subFit) || null : null
+    fit: list ? list.dataset.subRowsOverflow ? 1 : Number(list.dataset.subFit) || null : null,
+    besideStem: Boolean(list && chalkLeeSubquestionsShownBesideStem(list))
   };
 }
 
@@ -125,7 +126,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onPageChange, ticked }: {
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
     resize?.observe(editor.view.dom);
     const changes = new MutationObserver(schedule);
-    changes.observe(editor.view.dom, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-sub-fit", "data-sub-rows-overflow"] });
+    changes.observe(editor.view.dom, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-sub-fit", "data-sub-beside", "data-sub-rows-overflow"] });
     return () => { if (frame) window.cancelAnimationFrame(frame); resize?.disconnect(); changes.disconnect(); };
   }, [editor, scope, paper, scale]);
 
@@ -135,7 +136,18 @@ export function ChalkLeeColumnsMenu({ editor, scale, onPageChange, ticked }: {
   const count = columns?.count ?? 1, gapPt = columns?.gapPt ?? (scope?.kind === "paper" ? CHALKLEE_DEFAULT_COLUMN_GAP_PT : CHALKLEE_BOX_COLUMN_GAP_PT);
   const room = page ? chalkLeeColumnLayout({ ...page, columnCount: count, columnGapPt: gapPt }) : null;
   const rule = columns?.rule ?? null;
+  const group = parts && state ? findQuestion(state.doc, scope.id)?.node : null, besideStem = group ? chalkLeeSubquestionsBesideStem(group) : null;
 
+  const setBesideStem = (beside: boolean) => {
+    const question = editor && scope?.kind === "parts" ? findQuestion(editor.state.doc, scope.id) : null;
+    const transaction = question && chalkLeeSubquestionStemTransaction(editor!.state, question.position, beside);
+    if (transaction) apply(transaction);
+  };
+  const apply = (transaction: Transaction) => {
+    if (!editor) return;
+    editor.view.dispatch(closeHistory(transaction).scrollIntoView());
+    editor.view.dispatch(closeHistory(editor.state.tr));
+  };
   const set = (patch: Partial<ChalkLeeColumns>) => {
     if (!editor || !scope) return;
     const current = chalkLeeColumnsOfScope(editor.state, scope).columns;
@@ -150,9 +162,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onPageChange, ticked }: {
     const transaction = scope.kind === "blocks" ? chalkLeeBlocksColumnsTransaction(editor.state, scope.ranges, next)
       : scope.kind === "box" ? chalkLeeBoxColumnsTransaction(editor.state, scope.position, next)
         : question && chalkLeeSubquestionLayoutTransaction(editor.state, question.position, merged.count as SubquestionColumns);
-    if (!transaction) return;
-    editor.view.dispatch(closeHistory(transaction).scrollIntoView());
-    editor.view.dispatch(closeHistory(editor.state.tr));
+    if (transaction) apply(transaction);
   };
   const keep = (event: React.MouseEvent) => event.preventDefault();
 
@@ -198,6 +208,14 @@ export function ChalkLeeColumnsMenu({ editor, scale, onPageChange, ticked }: {
             </div>
           </div>
           {parts && shown.fit && shown.fit < count ? <small className="chalklee-columns-note">有小题较长，现在每行{PER_ROW[shown.fit - 1]}个</small> : null}
+          {besideStem !== null ? <div className="chalklee-columns-row">
+            <span>题干</span>
+            <div className="chalklee-segmented" role="radiogroup" aria-label="题干的位置">
+              {CHALKLEE_SUBQUESTION_STEMS.map(({ beside, label }) => <button key={label} type="button" role="radio" aria-checked={beside === besideStem}
+                onMouseDown={keep} onClick={() => setBesideStem(beside)}>{label}</button>)}
+            </div>
+          </div> : null}
+          {besideStem && shown.fit === count && !shown.besideStem ? <small className="chalklee-columns-note">同一行放不下，题干单独占一行</small> : null}
           {!parts && count > 1 ? <>
             <div className="chalklee-columns-row">
               <span>分隔线</span>

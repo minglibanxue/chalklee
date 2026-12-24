@@ -335,11 +335,14 @@ const SubQuestionList = Node.create({
     columns: { default: null, parseHTML: element => {
       const columns = Number(element.getAttribute("data-sub-columns"));
       return isSubquestionColumns(columns) && columns > 1 ? columns : null;
-    } }
+    } },
+    // The first row goes on the line of the stem, as “计算：（1）…（2）…”.
+    besideStem: { default: null, parseHTML: element => element.hasAttribute("data-sub-beside-stem") || null }
   }),
   parseHTML: () => [{ tag: "section[data-chalklee-subquestions]" }],
   renderHTML: ({ node }) => ["section", { "data-chalklee-subquestions": "", "data-node-id": node.attrs.id,
-    ...(node.attrs.columns ? { "data-sub-columns": node.attrs.columns, "data-sub-fit": node.attrs.columns } : {}) }, 0],
+    ...(node.attrs.columns ? { "data-sub-columns": node.attrs.columns, "data-sub-fit": node.attrs.columns } : {}),
+    ...(node.attrs.besideStem ? { "data-sub-beside-stem": "" } : {}) }, 0],
   addNodeView: () => chalkLeeSubquestionListView
 });
 

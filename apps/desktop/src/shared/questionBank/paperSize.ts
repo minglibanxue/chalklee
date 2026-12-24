@@ -1,4 +1,4 @@
-import { SUBQUESTION_GAP_PT, subquestionRows } from "../document/subquestionColumns";
+import { groupSubquestionsBesideStem, SUBQUESTION_GAP_PT, subquestionRows } from "../document/subquestionColumns";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
 
@@ -140,13 +140,17 @@ const isEmptyRegion = (node: PaperNode): boolean => node.type === "text" ? !node
 
 function questionHeights(node: PaperNode, width: number, type: PaperType): { body: number; solutions: number } {
   const total = { body: 0, solutions: 0 };
+  // “计算：（1）…” takes no line of its own over the first row.
+  const besideStem = groupSubquestionsBesideStem(node) === true;
   for (const part of node.content ?? []) {
+    if (besideStem && part.type === "questionMaterial") continue;
     // A subquestion that only fills a blank in the passage shows its options, not an empty stem.
     if (part.type === "questionStem" && node.attrs?.sourceBlankId && isEmptyRegion(part)) continue;
     if (SOLUTION_REGIONS.has(String(part.type))) total.solutions += blocksHeight(part.content ?? [], width, type);
     else if (part.type === "subQuestionList") {
       // Side by side, a row is as high as the highest in it.
-      const columns = Number(part.attrs?.columns) || 1, room = (width - SUBQUESTION_GAP_PT * (columns - 1)) / columns;
+      const columns = Number(part.attrs?.columns) || 1, stem = besideStem ? NUMBER_COLUMN_PT + inlineEm(node.content!.find(item => item.type === "questionMaterial")!, type) * type.font : 0;
+      const room = (width - stem - SUBQUESTION_GAP_PT * (columns - 1)) / columns;
       for (const row of subquestionRows(part.content ?? [], columns)) {
         const heights = row.map(sub => questionHeights(sub, room - NUMBER_COLUMN_PT, type));
         total.body += Math.max(...heights.map(height => height.body));

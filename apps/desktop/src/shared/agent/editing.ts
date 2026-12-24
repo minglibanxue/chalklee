@@ -1,4 +1,4 @@
-import { arrangedSubquestions, isSubquestionColumns, type SubquestionColumns } from "../document/subquestionColumns";
+import { arrangedSubquestions, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, type SubquestionColumns } from "../document/subquestionColumns";
 import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
 import { setSavedQuestionRoom } from "../document/questionRoom";
@@ -24,6 +24,8 @@ export interface AgentQuestionPatch {
   optionLayout?: AgentOptionLayout;
   /** 小题排列: how many subquestions go to a row. Parts (1)(2) written on in the stem become subquestions first. */
   subquestionColumns?: SubquestionColumns;
+  /** Whether the first row of subquestions set side by side goes on the line of a short stem, as “计算：（1）…（2）…”. */
+  subquestionsBesideStem?: boolean;
   /** 只这一道: the question drawn its own way, over its kind's look; null has it look as its kind again. */
   look?: AgentQuestionLook | null;
   /**
@@ -297,9 +299,11 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     }
     const order = question.type === "questionGroup" ? ["questionMaterial", "optionGroup", "subQuestionList", "questionAnswer", "questionAnalysis"] : ["questionStem", "optionGroup", "answerLines", "questionAnswer", "questionAnalysis"];
     regions.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
-    if (patch.subquestionColumns !== undefined) {
-      if (!isSubquestionColumns(patch.subquestionColumns)) throw new Error("小题每行只能排 1–4 个。");
-      const arranged = arrangedSubquestions(question, patch.subquestionColumns, createId);
+    if (patch.subquestionColumns !== undefined || patch.subquestionsBesideStem !== undefined) {
+      const columns = patch.subquestionColumns ?? groupSubquestionColumns(question) ?? 1;
+      if (!isSubquestionColumns(columns)) throw new Error("小题每行只能排 1–4 个。");
+      const arranged = arrangedSubquestions(question, columns, createId, patch.subquestionsBesideStem);
+      if (arranged && patch.subquestionsBesideStem && groupSubquestionsBesideStem(arranged) === null) throw new Error(columns === 1 ? "题干与小题同行要先用 subquestionColumns 让小题并排。" : `题目 ${questionId} 的题干不是一句短话，不能与小题同行。`);
       if (!arranged) throw new Error(`题目 ${questionId} 没有可以排列的小题：题组要有两道以上小题且不共用选项，单独的题要在题干中写有 (1)(2)…。`);
       Object.assign(question, arranged);
     }

@@ -13,7 +13,7 @@ import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapF
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
-import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
+import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, chalkLeeSubquestionsShownBesideStem, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
@@ -1536,7 +1536,7 @@ function collectChalkLeeFlowItems(
       let top = Math.min(...row.map(part => flowRect(part).top));
       const foot = chalkLeeSubquestionRowBottom(row, scale), bottom = (foot - contentTop - gapHeightAbove(foot)) / scale;
       const group = index ? null : list.closest<HTMLElement>(".chalklee-question-object.group"), opening = group && flowRect(group).top;
-      if (opening != null && bottom - opening <= contentHeight * .65) {
+      if (opening != null && (bottom - opening <= contentHeight * .65 || chalkLeeSubquestionsShownBesideStem(list))) {
         const start = chalkLeeNodeStartPosition(editor, group!);
         if (start != null) { from = start; top = opening; }
       }

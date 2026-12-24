@@ -93,8 +93,8 @@ function cut(block: Block, from: { child: number; offset: number }, to: { child:
   return result;
 }
 
-/** What stands before the first part and each part without its mark; null where fewer than two are written. */
-function readParts(source: readonly Block[], createId: () => string): { lead: Block[]; parts: Part[] } | null {
+/** What stands before the first part, whether on its line, and each part without its mark; null where fewer than two are written. */
+function readParts(source: readonly Block[], createId: () => string): { lead: Block[]; parts: Part[]; onLine: boolean } | null {
   const blocks = withoutPartTables(source), places = partPlaces(blocks);
   if (!places.length) return null;
   const lead: Block[] = [], parts: Part[] = places.map(() => []);
@@ -114,7 +114,8 @@ function readParts(source: readonly Block[], createId: () => string): { lead: Bl
   });
   for (const list of [lead, ...parts]) while (list.length && empty(list.at(-1)!)) list.pop();
   while (lead.length && empty(lead[0])) lead.shift();
-  return { lead, parts };
+  const first = places[0], before = blocks[first.block].content!.slice(0, first.child);
+  return { lead, parts, onLine: lead.length === 1 && blocks.slice(0, first.block).every(empty) && !before.some(node => node.type === "hardBreak") };
 }
 
 /** An answer without the mark that set it off from the next one: "3；（2）". */
@@ -129,6 +130,21 @@ function withoutSeparator(part: Part): Part {
 const isRows = (block: Block) => block.type === "answerLines";
 const writtenOn = (block: Block): boolean => block.type === "text" ? /\S/.test(block.text ?? "") : (block.content ?? []).some(child => child.type !== "text" && child.type !== "answerLine" || writtenOn(child));
 const isPicture = (block: Block) => block.type === "image" || block.type === "graphic";
+
+/** The widest a stem may be, in ems, to share its line with the first row: “计算：”, “解下列方程：”, not a story. */
+const STEM_ON_ROW_EM = 14;
+/** The most of the width such a stem may take, and the space after it, as question-regions.css sets it. */
+export const SUBQUESTION_STEM_SHARE = .4;
+export const SUBQUESTION_STEM_GAP_PT = 4;
+
+/** Whether a saved group's stem is one short line of words, which the first row of subquestions can go on after. */
+function stemIsShort(group: Block): boolean {
+  const blocks = partOf(group, "questionMaterial")?.content ?? [], line = blocks[0]?.content ?? [];
+  if (blocks.length !== 1 || blocks[0].type !== "paragraph" || empty(blocks[0]) || line.some(node => node.type !== "text" && node.type !== "mathInline")) return false;
+  const em = line.reduce((sum, node) => sum + (node.type === "text" ? [...node.text ?? ""].reduce((width, character) => width + (character >= "\u2e80" ? 1 : .5), 0)
+    : String(node.attrs?.latex ?? "").replace(/\\[a-zA-Z]+/g, "x").replace(/[{}^_\s]/g, "").length * .55), 0);
+  return em <= STEM_ON_ROW_EM;
+}
 
 /** Whether 小题排列 can make subquestions of what a saved question says. */
 export function canSplitQuestionParts(question: unknown): boolean {
@@ -157,7 +173,7 @@ function splitParts(question: Block, createId: () => string) {
 export function splitQuestionParts(question: unknown, columns: SubquestionColumns, createId: () => string): Block | null {
   const source = question as Block, split = splitParts(source, createId);
   if (!split) return null;
-  const { lead, parts, rows } = split, lines = Math.ceil(parts.length / columns);
+  const { lead, parts, rows, onLine } = split, lines = Math.ceil(parts.length / columns);
   const { roomPt, answerSpace, sourceBlankId: _blank, number, ...attrs } = source.attrs ?? {};
   // The student's paper would otherwise leave what the solved one does under the question, besides that of its parts.
   if (attrs.solvedRoomPt != null) attrs.roomPt = 0;
@@ -185,7 +201,7 @@ export function splitQuestionParts(question: unknown, columns: SubquestionColumn
     ]
   }));
   const plainNumber = !number || number.mode === "continue" ? chalkLeeNumberKeepingStart({ mode: "auto" }, number) : number;
-  return {
+  const group: Block = {
     type: "questionGroup",
     attrs: { ...attrs, number: plainNumber },
     content: [
@@ -195,6 +211,9 @@ export function splitQuestionParts(question: unknown, columns: SubquestionColumn
       ...regions.flatMap(({ region, shared }) => region && !shared ? [region] : [])
     ]
   };
+  // “计算：（1）…（2）…” was written on one line, and stays on one.
+  if (onLine && stemIsShort(group)) partOf(group, "subQuestionList")!.attrs!.besideStem = true;
+  return group;
 }
 
 /**
@@ -207,15 +226,28 @@ export function groupSubquestionColumns(group: unknown): SubquestionColumns | nu
   return isSubquestionColumns(list.attrs?.columns) ? list.attrs!.columns : 1;
 }
 
-/** Sets how many subquestions of a saved question go to a row, its parts made subquestions first; null where it cannot. */
-export function arrangedSubquestions(question: unknown, columns: SubquestionColumns, createId: () => string): Block | null {
+/**
+ * Whether the first row of a saved question's subquestions, set side by side, goes on the line of its stem; null where
+ * it cannot: they stand one under another, or the stem is not one short line of words.
+ */
+export function groupSubquestionsBesideStem(group: unknown): boolean | null {
+  const columns = groupSubquestionColumns(group);
+  if (columns === null || columns === 1 || !stemIsShort(group as Block)) return null;
+  return partOf(group as Block, "subQuestionList")!.attrs?.besideStem === true;
+}
+
+/**
+ * Sets how many subquestions of a saved question go to a row, its parts made subquestions first, and where it is given
+ * whether the first row goes on the stem's line; null where it cannot.
+ */
+export function arrangedSubquestions(question: unknown, columns: SubquestionColumns, createId: () => string, besideStem?: boolean): Block | null {
   const source = question as Block;
-  if (source.type === "question") return splitQuestionParts(source, columns, createId);
-  if (groupSubquestionColumns(source) === null) return null;
-  return { ...source, content: source.content!.map(part => {
+  const group = source.type === "question" ? splitQuestionParts(source, columns, createId) : source;
+  if (!group || groupSubquestionColumns(group) === null) return null;
+  return { ...group, content: group.content!.map(part => {
     if (part.type !== "subQuestionList") return part;
-    const { columns: _columns, ...attrs } = part.attrs ?? {};
-    return { ...part, attrs: columns > 1 ? { ...attrs, columns } : attrs };
+    const { columns: _columns, besideStem: now, ...attrs } = part.attrs ?? {};
+    return { ...part, attrs: { ...attrs, ...(columns > 1 ? { columns } : {}), ...(besideStem ?? now ? { besideStem: true } : {}) } };
   }) };
 }
 
@@ -230,17 +262,59 @@ export const SUBQUESTION_GAP_PT = 16;
 export const subquestionLineFits = (line: number, room: number) => line <= room || line >= room * 1.3 && line <= room * 3;
 
 /**
- * How many subquestions of a saved list go to a row this wide, by the paper's own rule: fewer than were asked for
- * where a formula or a picture is wider than its column, or words would run on in a narrow one. `besidePt` is what the
- * number takes of each column.
+ * What a subquestion takes: its widest formula or picture, and how long each of its paragraphs would be on one line;
+ * `fills` where it holds a table or options, which take the width they are given.
  */
-export function subquestionColumnsWithin(list: unknown, widthPt: number, besidePt: number, measure: { text(words: string): number; math(latex: string): number }): number {
-  const node = list as Block, wanted = isSubquestionColumns(node.attrs?.columns) ? node.attrs!.columns as number : 1;
-  if (wanted === 1) return 1;
-  let whole = 0;
+export type SubquestionWidths = { whole: number; lines: readonly number[]; fills?: boolean };
+
+/** The least a column may be of what each would have in columns of one width: under a narrower one there is no room to work. */
+const NARROWEST_SHARE = .6;
+
+/**
+ * How wide each column is where `items` go `columns` to a row this wide, `beside` of each taken by the number: of one
+ * width where that holds them all; else each as wide as what stands in it with the same space after every one, as they
+ * would be written on a line; null where neither does, for a formula or a picture too wide, words that would run on, or a column
+ * left too narrow. `below` are the columns under the stem: on its line, nothing may take more lines than there.
+ */
+export function subquestionColumnWidths(items: readonly SubquestionWidths[], columns: number, width: number, gap: number, beside: number, below?: readonly number[]): { widths: number[]; even: boolean } | null {
+  const free = width - gap * (columns - 1), share = free / columns, room = share - beside;
+  const runsOn = (line: number, index: number) => below !== undefined && Math.ceil(line / room) > Math.ceil(line / (below[index % columns] - beside));
+  if (items.every(({ whole, lines }, index) => whole <= room && lines.every(line => (columns <= 2 || subquestionLineFits(line, room)) && !runsOn(line, index)))) return { widths: Array(columns).fill(share), even: true };
+  if (items.some(({ fills }) => fills)) return null;
+  const own = Array.from({ length: columns }, (_, column) => beside + Math.max(0, ...items.filter((_item, index) => index % columns === column).flatMap(({ whole, lines }) => [whole, ...lines])));
+  const over = free - own.reduce((sum, each) => sum + each, 0), widths = own.map(each => each + over / columns);
+  return over >= 0 && Math.min(...widths) >= share * NARROWEST_SHARE ? { widths, even: false } : null;
+}
+
+type SubquestionMeasure = { text(words: string): number; math(latex: string): number };
+
+/**
+ * How a saved group's subquestions stand on a line this wide, by the paper's own rule: how wide each column of a row is,
+ * fewer than were asked for where they do not fit, and `stemPt`, the width of the stem where the first row goes on its
+ * line, or 0 where it has a line of its own. `besidePt` is what the number takes of each column, `numberPt` what the
+ * group's own does before its stem.
+ */
+export function subquestionLayoutWithin(group: unknown, widthPt: number, besidePt: number, numberPt: number, measure: SubquestionMeasure): { widthsPt: number[]; stemPt: number } {
+  const node = group as Block, list = partOf(node, "subQuestionList");
+  const items = (list?.content ?? []).map(part => subquestionWidths(part, measure));
+  let columns = isSubquestionColumns(list?.attrs?.columns) ? list!.attrs!.columns as number : 1;
+  let layout: { widths: number[] } | null = null;
+  for (; columns > 1; columns--) if ((layout = subquestionColumnWidths(items, columns, widthPt, SUBQUESTION_GAP_PT, besidePt))) break;
+  if (!layout) return { widthsPt: [widthPt], stemPt: 0 };
+  if (groupSubquestionsBesideStem(node)) {
+    const stem = numberPt + subquestionWidths(partOf(node, "questionMaterial")!, measure).lines[0];
+    const beside = stem <= widthPt * SUBQUESTION_STEM_SHARE && subquestionColumnWidths(items, columns, widthPt - stem - SUBQUESTION_STEM_GAP_PT, SUBQUESTION_GAP_PT, besidePt, layout.widths);
+    if (beside) return { widthsPt: beside.widths, stemPt: stem };
+  }
+  return { widthsPt: layout.widths, stemPt: 0 };
+}
+
+function subquestionWidths(node: Block, measure: SubquestionMeasure): SubquestionWidths {
+  let whole = 0, fills = false;
   const lines: number[] = [];
   const visit = (block: Block): number => {
-    if (block.type === "table" || block.type === "optionGroup" || block.type === "questionAnswer" || block.type === "questionAnalysis") return 0;
+    if (block.type === "questionAnswer" || block.type === "questionAnalysis") return 0;
+    if (block.type === "table" || block.type === "optionGroup") { fills = true; return 0; }
     if (block.type === "text") return measure.text(block.text ?? "");
     if (block.type === "blank") return block.attrs?.shape ? measure.text("□") * 1.4 : Number(block.attrs?.widthPt) || 60;
     const own = block.type === "image" || block.type === "imageInline" ? Number(block.attrs?.widthPt) || 0
@@ -252,12 +326,7 @@ export function subquestionColumnsWithin(list: unknown, widthPt: number, besideP
     return 0;
   };
   visit(node);
-  let columns = wanted;
-  for (; columns > 1; columns--) {
-    const room = (widthPt - SUBQUESTION_GAP_PT * (columns - 1)) / columns - besidePt;
-    if (whole <= room && (columns === 2 || lines.every(line => subquestionLineFits(line, room)))) break;
-  }
-  return columns;
+  return { whole, lines, fills };
 }
 
 /** `items` of a list set `columns` to a row, row by row. */

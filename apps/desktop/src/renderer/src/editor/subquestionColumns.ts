@@ -1,7 +1,7 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, subquestionLineFits, subquestionRows, type SubquestionColumns } from "../../../shared/document/subquestionColumns";
+import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 
 /** 小题排列 by the names its menu and the question's properties give it. */
@@ -14,6 +14,22 @@ export const CHALKLEE_SUBQUESTION_LAYOUTS = SUBQUESTION_COLUMNS.map(columns => (
 export function chalkLeeSubquestionLayoutOf(question: ProseMirrorNode): SubquestionColumns | "written" | null {
   if (question.type.name === "questionGroup") return groupSubquestionColumns(question.toJSON());
   return question.type.name === "question" && canSplitQuestionParts(question.toJSON()) ? "written" : null;
+}
+
+/** Where a short stem stands to subquestions set side by side, as the menus name it. */
+export const CHALKLEE_SUBQUESTION_STEMS = [{ beside: false, label: "单独一行" }, { beside: true, label: "与小题同行" }] as const;
+
+/** Whether the first row of subquestions goes on the line of the question's stem; null where that is not to be chosen. */
+export const chalkLeeSubquestionsBesideStem = (question: ProseMirrorNode): boolean | null =>
+  question.type.name === "questionGroup" ? groupSubquestionsBesideStem(question.toJSON()) : null;
+
+/** Puts the first row of subquestions on the line of the stem of the question at `position`, or below it. */
+export function chalkLeeSubquestionStemTransaction(state: EditorState, position: number, beside: boolean): Transaction | null {
+  const question = state.doc.nodeAt(position), now = question && chalkLeeSubquestionsBesideStem(question);
+  if (!question || now === null || now === beside) return null;
+  let list = -1;
+  question.forEach((child, offset) => { if (child.type.name === "subQuestionList") list = position + 1 + offset; });
+  return state.tr.setNodeAttribute(list, "besideStem", beside || null);
 }
 
 const newId = () => `node_${crypto.randomUUID()}`;
@@ -60,8 +76,11 @@ export const chalkLeeSubquestionListView: NodeViewRenderer = ({ node }) => {
     if (next.attrs.id == null) delete dom.dataset.nodeId; else dom.dataset.nodeId = String(next.attrs.id);
     if (columns !== dom.dataset.subColumns) {
       if (columns) { dom.dataset.subColumns = columns; dom.dataset.subFit = columns; }
-      else { delete dom.dataset.subColumns; delete dom.dataset.subFit; delete dom.dataset.subRowsOverflow; }
+      else { delete dom.dataset.subColumns; delete dom.dataset.subFit; delete dom.dataset.subUneven; delete dom.dataset.subRowsOverflow; }
     }
+    // Whether it really goes beside the stem is measured with how many fit.
+    if (next.attrs.besideStem) dom.dataset.subBesideStem = "";
+    else { delete dom.dataset.subBesideStem; delete dom.dataset.subBeside; }
     shown = next.attrs;
   };
   sync(node);
@@ -87,60 +106,91 @@ const sidesOf = (element: Element, side: "padding" | "margin") => {
   return (parseFloat(style.getPropertyValue(`${side}-left`)) || 0) + (parseFloat(style.getPropertyValue(`${side}-right`)) || 0);
 };
 
+/** How wide a paragraph would be on one line, and the widest formula in it. */
+function lineWidths(block: HTMLElement, scale: number): { whole: number; line: number } {
+  let whole = 0, line = 0;
+  for (const formula of block.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
+    const pieces = formula.hasAttribute("data-broken") ? Array.from(formula.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")) : [formula];
+    const around = formula.parentElement?.matches(".chalklee-math-node") ? sidesOf(formula.parentElement, "padding") : 0;
+    const natural = pieces.reduce((sum, piece) => sum + piece.getBoundingClientRect().width / scale / (Number(piece.style.zoom) || 1), around);
+    whole = Math.max(whole, natural);
+    line += natural;
+  }
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: text => text.parentElement?.closest("[data-chalklee-inline-math], [data-chalklee-block-math], [data-chalklee-blank], [data-chalklee-option]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const range = document.createRange();
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    range.selectNodeContents(text);
+    for (const rect of range.getClientRects()) line += rect.width / scale;
+  }
+  for (const blank of block.querySelectorAll("[data-chalklee-blank]")) line += blank.getBoundingClientRect().width / scale + sidesOf(blank, "margin");
+  return { whole, line };
+}
+
 /**
- * Chooses how many subquestions really go to a row: as many as the teacher asked for, or fewer where a formula or a
- * picture is wider than its column, or words would run on in a narrow one. Reckoned from the widths of what they hold,
- * not from how it is laid out now, so measuring again gives the same.
+ * How wide the stem over a list is where its first row is to go on the stem's line, its number with it; null where it
+ * takes a line of its own. A picture the question's lines go around leaves them no even columns beside the stem.
+ */
+function stemBeside(list: HTMLElement, scale: number): number | null {
+  if (list.dataset.subBesideStem === undefined || list.closest("[data-image-flow]")) return null;
+  const stem = list.parentElement?.querySelector<HTMLElement>(":scope > [data-chalklee-region='material']");
+  const blocks = Array.from(stem?.children ?? []).filter(child => !child.matches(".chalklee-page-gap, .ProseMirror-widget"));
+  if (blocks.length !== 1 || !blocks[0].matches("p") || blocks[0].querySelector("[data-chalklee-image], [data-chalklee-blank], br:not(.ProseMirror-trailingBreak)")) return null;
+  const { line } = lineWidths(blocks[0] as HTMLElement, scale);
+  if (!line) return null;
+  // The words start after the number, drawn before them, however wide it is.
+  const range = document.createRange();
+  range.selectNodeContents(blocks[0]);
+  const words = Array.from(range.getClientRects()).find(rect => rect.width), start = blocks[0].getClientRects()[0];
+  return line + (words && start ? Math.max(0, words.left - start.left) / scale : 0);
+}
+
+/**
+ * Chooses how many subquestions really go to a row: as many as the teacher asked for, in columns of one width or, where
+ * one is too long for that, each as wide as it needs; or fewer. Chooses too whether the first row has room on the stem's
+ * line. Reckoned from the widths of what they hold, not from how it is laid out now, so measuring again gives the same.
  */
 export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: number): boolean {
-  const changes: { list: HTMLElement; fit: string }[] = [];
+  const changes: { list: HTMLElement; look: Record<"subFit" | "subBeside" | "subUneven", string | undefined>; stem: number }[] = [];
   for (const list of content.querySelectorAll<HTMLElement>(ARRANGED)) {
-    const wanted = Number(list.dataset.subColumns), width = widthOf(list) / scale;
+    // Beside its stem the list is narrower than the question it is in, which gives it its width.
+    const wanted = Number(list.dataset.subColumns), width = widthOf(list.dataset.subBeside && list.parentElement || list) / scale;
     if (!width) continue;
     const gap = SUBQUESTION_GAP_PT * 4 / 3;
     const node = listNodes.get(list);
-    const parts = partsOf(list).map((part, index) => {
+    let beside = 0;
+    const parts = partsOf(list).map((part, index): SubquestionWidths => {
       const outer = widthOf(part) / scale;
-      let whole = 0, beside = 0;
+      let whole = 0;
       const lines: number[] = [];
       for (const block of part.querySelectorAll<HTMLElement>("p, [data-chalklee-block-math]")) {
         // The number stands in the paragraph's padding.
         const inner = widthOf(block) / scale - sidesOf(block, "padding");
         if (inner <= 0 || block.closest("td, th, [data-chalklee-option]")) continue;
         beside = Math.max(beside, outer - inner);
-        let line = 0;
-        for (const formula of block.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
-          const pieces = formula.hasAttribute("data-broken") ? Array.from(formula.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")) : [formula];
-          const around = formula.parentElement?.matches(".chalklee-math-node") ? sidesOf(formula.parentElement, "padding") : 0;
-          const natural = pieces.reduce((sum, piece) => sum + piece.getBoundingClientRect().width / scale / (Number(piece.style.zoom) || 1), around);
-          whole = Math.max(whole, natural);
-          line += natural;
-        }
-        if (wanted > 2) {
-          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: text => text.parentElement?.closest("[data-chalklee-inline-math], [data-chalklee-block-math], [data-chalklee-blank], [data-chalklee-option]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
-          const range = document.createRange();
-          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-            range.selectNodeContents(text);
-            for (const rect of range.getClientRects()) line += rect.width / scale;
-          }
-          for (const blank of block.querySelectorAll("[data-chalklee-blank]")) line += blank.getBoundingClientRect().width / scale + sidesOf(blank, "margin");
-          lines.push(line);
-        }
+        const own = lineWidths(block, scale);
+        whole = Math.max(whole, own.whole - .5);
+        lines.push(own.line + 1);
       }
       node?.maybeChild(index)?.descendants(child => {
         if (child.type.name === "image" || child.type.name === "imageInline") whole = Math.max(whole, (Number(child.attrs.widthPt) || 0) * 4 / 3);
         return child.type.name !== "table";
       });
-      return { whole, lines, beside };
+      return { whole, lines, fills: Boolean(part.querySelector("table, [data-chalklee-option]")) };
     });
-    let fit = wanted;
-    for (; fit > 1; fit--) {
-      const column = (width - gap * (fit - 1)) / fit;
-      if (parts.every(part => part.whole <= column - part.beside + .5 && (fit <= 2 || part.lines.every(line => subquestionLineFits(line, column - part.beside - 1))))) break;
-    }
-    if (list.dataset.subFit !== String(fit)) changes.push({ list, fit: String(fit) });
+    const holds = (columns: number, room: number, below?: readonly number[]) => subquestionColumnWidths(parts, columns, room, gap, beside, below);
+    let fit = wanted, columns = holds(fit, width);
+    while (!columns && --fit > 1) columns = holds(fit, width);
+    // As many to a row as below the stem, or it keeps its own line: the teacher asked for the columns first.
+    const stem = fit > 1 ? stemBeside(list, scale) : null;
+    const onLine = stem !== null && stem <= width * SUBQUESTION_STEM_SHARE ? holds(fit, width - stem - SUBQUESTION_STEM_GAP_PT * 4 / 3, columns?.widths) : null;
+    const look = { subFit: String(fit), subBeside: onLine ? "true" : undefined, subUneven: (onLine ?? columns)?.even === false ? "true" : undefined };
+    const stemPx = onLine ? Math.round(stem!) : 0;
+    if (Object.entries(look).some(([name, value]) => list.dataset[name] !== value) || onLine && list.style.getPropertyValue("--chalklee-sub-stem") !== `${stemPx}px`) changes.push({ list, look, stem: stemPx });
   }
-  for (const { list, fit } of changes) list.dataset.subFit = fit;
+  for (const { list, look, stem } of changes) {
+    for (const [name, value] of Object.entries(look)) if (value) list.dataset[name] = value; else delete list.dataset[name];
+    if (stem) list.style.setProperty("--chalklee-sub-stem", `${stem}px`); else list.style.removeProperty("--chalklee-sub-stem");
+  }
   return changes.length > 0;
 }
 
@@ -155,6 +205,10 @@ export function chalkLeeSubquestionRowElements(list: HTMLElement): HTMLElement[]
   if (columns < 2 || list.dataset.subRowsOverflow === "true") return [];
   return subquestionRows(partsOf(list).filter(part => part.getClientRects().length), columns);
 }
+
+/** Whether the first row stands on the line of the question's stem, on the paper as it is now. */
+export const chalkLeeSubquestionsShownBesideStem = (list: HTMLElement) =>
+  list.dataset.subBeside === "true" && chalkLeeSubquestionRowElements(list).length > 0;
 
 /** The foot of a row: the lowest of its subquestions with the room under it. */
 export const chalkLeeSubquestionRowBottom = (row: readonly HTMLElement[], scale: number) => Math.max(...row.map(part =>

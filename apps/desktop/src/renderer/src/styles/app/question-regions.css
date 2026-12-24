@@ -1001,6 +1001,20 @@
 [data-sub-fit="2"] { --chalklee-sub-fit: 2; }
 [data-sub-fit="3"] { --chalklee-sub-fit: 3; }
 [data-sub-fit="4"] { --chalklee-sub-fit: 4; }
+/* One too long for columns of one width: each takes what it needs, and what is left goes evenly after every one. */
+[data-chalklee-subquestions][data-sub-uneven="true"]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]) { grid-template-columns: repeat(var(--chalklee-sub-fit), auto); }
+
+/* “计算：（1）…（2）…”: the first row on the line of a short stem, words level with words, and the rows below it lined up with
+   it. What follows takes lines of its own. Whether there is room is chosen in subquestionColumns.ts. */
+.chalklee-question-object-content > [data-node-view-content-react]:has(> [data-sub-beside="true"]:not([data-sub-rows-overflow="true"])) {
+  flex-flow: row wrap;
+  column-gap: 0;
+
+  & > :not(.chalklee-page-gap) { flex: 1 1 100%; box-sizing: border-box; min-width: 0; }
+  & > [data-chalklee-region="material"]:not(#_) { flex: 0 0 auto; align-self: baseline; }
+  /* Wide enough that nothing else goes on the line, short answers set across least of all; it grows into the rest. */
+  & > [data-sub-beside="true"]:not(#_) { flex: 1 1 calc((100% - var(--chalklee-sub-stem, 40%)) * .9); align-self: baseline; margin-inline-start: 4pt; }
+}
 
 /* A solution remains ordinary editable document content in visual order.
    Consecutive items share one solution strip, like a single question's answer and analysis: the heading stands

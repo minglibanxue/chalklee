@@ -9,7 +9,7 @@ import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, 
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
 import { outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
-import { SUBQUESTION_GAP_PT, subquestionColumnsWithin, subquestionRows } from "./subquestionColumns";
+import { SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, subquestionLayoutWithin, subquestionRows } from "./subquestionColumns";
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
@@ -1131,6 +1131,33 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     answersTaken.add(answer);
     return { moved: null, content: filled as unknown as ChalkLeeBlockNode[] };
   };
+  /**
+   * “2. 计算：（1）…（2）…”, a row to a line with its subquestions at tab stops, as choices are set: `startPt` from the margin
+   * the first begins, after the stem. Null where one is more than a line of words, which cells hold better.
+   */
+  const stemRows = async (group: Question, lead: Lead | undefined, startPt: number, widthsPt: readonly number[], style: string, numberOf: (child: Question) => Lead | undefined): Promise<string | null> => {
+    const list = group.content.find(part => part.type === "subQuestionList"), stem = group.content.find(part => part.type === "questionMaterial")?.content[0];
+    if (types || !list || stem?.type !== "paragraph") return null;
+    const items: { lead?: Lead; content: ChalkLeeInlineNode[]; roomPt: number }[] = [];
+    for (const child of list.content) {
+      const [words, ...rest] = child.content.filter(part => part.type !== "questionAnswer" && part.type !== "questionAnalysis");
+      if (rest.length || words?.type !== "questionStem" || !oneLine(words.content) || anchoredAt.has(child.attrs.id) || afterQuestion.has(child.attrs.id)) return null;
+      const paragraph = words.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>, content = trimmedStart(paragraph.content), own = numberOf(child);
+      if (anchoredAt.has(paragraph.attrs.id) || (own?.slot ?? 0) + await inlineWidthPt(content) > widthsPt[items.length % widthsPt.length]) return null;
+      items.push({ lead: own, content, roomPt: savedQuestionRoomPt(child as never, roomView) });
+    }
+    const starts = widthsPt.map((_, column) => startPt + widthsPt.slice(0, column).reduce((sum, each) => sum + each + SUBQUESTION_GAP_PT, 0));
+    const stop = (pos: number) => ({ val: "left" as const, pos }), rows: string[] = [];
+    for (const row of subquestionRows(items, widthsPt.length)) {
+      const first = !rows.length;
+      let runs = first ? (lead?.number ? lead.number + TAB : "") + (lead?.words ?? "") + await inline(trimmedStart(stem.content), facesIn(style)) + TAB : "";
+      for (const [column, item] of row.entries()) runs += (column ? TAB : "") + (item.lead?.number ? item.lead.number + TAB : "") + await inline(item.content, facesIn(style));
+      const tabs = [...(first && lead?.number ? [stop(lead.slot)] : []), ...row.flatMap((item, column) => [...(first || column ? [stop(starts[column])] : []), ...(item.lead?.number ? [stop(starts[column] + item.lead.slot)] : [])])];
+      const roomPt = Math.max(...row.map(item => item.roomPt));
+      rows.push(p(runs, { style, leftPt: startPt, hangingPt: first ? startPt : undefined, tabs, keepLines: true, keepNext: roomPt > 0 || undefined }) + (roomPt ? p("", { lineExactPt: 1, beforePt: 0, afterPt: roomPt }) : ""));
+    }
+    return rows.join("");
+  };
   const question = async (node: Question, width: number, context: { group?: { type?: string; options: boolean }; inGroup?: boolean; continued?: boolean; pageBreak?: boolean; category?: unknown; ownLook?: ChalkLeeQuestionOwnLook } = {}): Promise<string> => {
     const { inGroup = false, continued = false } = context;
     const parts: string[] = [];
@@ -1176,7 +1203,17 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const top = Math.min(attrs.offsetYPt ?? 0, Math.max(0, pageTextHeight - image.height - 12));
       floats.push(floatingDrawing(image, side, side === "left" ? leftPt + inset : inset ? width - image.width - inset : undefined, top));
     }
+    // 小题排列: the columns of a row, and how wide the stem is that the first row goes on after (“计算：（1）…”).
+    const layoutOf = (group: Question) => subquestionLayoutWithin(group, width, chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt, lead ? Math.max(slot, lead.slot) : 0,
+      { text: words => docxTextWidthEm(words) * fontPt, math: latex => docxMathWidthEm(latex) * fontPt });
+    const onStem = layoutOf(node), stemPt = onStem.stemPt;
+    const rowsOnStem = stemPt && !floats.length && !anchoredAt.has(node.attrs.id)
+      ? await stemRows(node, lead, stemPt + SUBQUESTION_STEM_GAP_PT, onStem.widthsPt, partStyle(category, "stem", ownLook), child => questionLead(child, true, chalkLeeGroupContinuesNumbers(node), chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt, subNumbers(chalkLeeGroupContinuesNumbers(node), { category, ownLook }))) : null;
+    // In cells the stem stays above them, and they have the whole width.
+    const { widthsPt } = stemPt && !rowsOnStem ? layoutOf({ ...node, content: node.content.map(part => part.type === "subQuestionList" ? { ...part, attrs: { ...part.attrs, besideStem: undefined } } : part) } as Question) : onStem;
+    if (rowsOnStem) { parts.push(rowsOnStem); lead = undefined; }
     for (const [index, part] of node.content.entries()) {
+      if (rowsOnStem && (part.type === "questionMaterial" || part.type === "subQuestionList")) continue;
       if (part.type === "questionStem" || part.type === "questionMaterial") {
         // A blank's question with no words of its own (a cloze's) prints its number before its choices.
         if (node.attrs.sourceBlankId && !part.content.some(block => block.type !== "paragraph" || block.content?.length)) continue;
@@ -1201,18 +1238,17 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       } else if (part.type === "subQuestionList") {
         const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
         const own = (child: Question, room: number) => question(child, room, { group, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook });
-        const columns = subquestionColumnsWithin(part, width, chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt,
-          { text: words => docxTextWidthEm(words) * fontPt, math: latex => docxMathWidthEm(latex) * fontPt });
+        const columns = widthsPt.length;
         if (columns === 1) for (const child of part.content) parts.push(await own(child, width));
         else {
           // Side by side in cells without lines, so each keeps its lines, pictures and room to write in under it.
-          const share = (width - SUBQUESTION_GAP_PT * (columns - 1)) / columns, last = columns - 1;
-          const cellWidth = (column: number) => twips(share + (column < last ? SUBQUESTION_GAP_PT : 0));
+          const last = columns - 1;
+          const cellWidth = (column: number) => twips(widthsPt[column] + (column < last ? SUBQUESTION_GAP_PT : 0));
           const rows: string[] = [];
           for (const row of subquestionRows(part.content, columns)) {
             const cells: string[] = [];
             for (let column = 0; column < columns; column++) {
-              const words = row[column] ? await own(row[column], share) : "";
+              const words = row[column] ? await own(row[column], widthsPt[column]) : "";
               cells.push(`<w:tc><w:tcPr><w:tcW w:w="${cellWidth(column)}" w:type="dxa"/>${column < last ? `<w:tcMar><w:right w:w="${twips(SUBQUESTION_GAP_PT)}" w:type="dxa"/></w:tcMar>` : ""}</w:tcPr>${words}${!words || words.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`);
             }
             rows.push(`<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.join("")}</w:tr>`);

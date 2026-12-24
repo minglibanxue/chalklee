@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, splitQuestionParts, subquestionColumnsWithin, subquestionRows } from "./subquestionColumns";
+import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, splitQuestionParts, subquestionLayoutWithin, subquestionRows } from "./subquestionColumns";
 import { studentAnswerRooms } from "./answerSpace";
 
 let next = 0;
@@ -24,6 +24,19 @@ describe("splitQuestionParts", () => {
     expect(stems(group)).toEqual(["$\\sqrt{18}\\div\\sqrt2$", "$\\frac{\\sqrt{72}}{\\sqrt6}$", "$\\sqrt{2a}\\div\\sqrt{6a}$;", "$x$"]);
     expect(list(group).attrs.columns).toBe(2);
     expect(list(group).content.every((part: any) => part.attrs.number.mode === "auto")).toBe(true);
+  });
+
+  it("keeps the first part on the line of a short stem it was written on", () => {
+    const beside = (stem: unknown[]) => groupSubquestionsBesideStem(splitQuestionParts(question(stem), 2, id));
+    expect(beside(calculation)).toBe(true);
+    expect(beside([p("a", text("解方程：")), p("b", text("（1）x=1（2）x=2"))])).toBe(false);
+    expect(beside([p("a", text("解方程："), { type: "hardBreak" }, text("（1）x=1（2）x=2"))])).toBe(false);
+    // A story is no lead to a row, and one part to a row leaves nothing to choose.
+    expect(beside([p("a", text("如图，在平面直角坐标系中，直线与两坐标轴分别交于两点．（1）求甲；（2）求乙"))])).toBe(null);
+    expect(groupSubquestionsBesideStem(splitQuestionParts(question(calculation), 1, id))).toBe(null);
+    const group = splitQuestionParts(question(calculation), 2, id)!;
+    expect(list(arrangedSubquestions(group, 2, id, false)).attrs).not.toHaveProperty("besideStem");
+    expect(list(arrangedSubquestions(arrangedSubquestions(group, 1, id), 4, id)).attrs).toMatchObject({ columns: 4, besideStem: true });
   });
 
   it("reads parts in lines of their own, in cells without lines, and numbered ①②", () => {
@@ -92,15 +105,45 @@ describe("arrangedSubquestions", () => {
     expect(groupSubquestionColumns({ ...one, content: [one.content[0], { type: "optionGroup", content: [{ type: "option" }] }, one.content[1]] })).toBeNull();
     expect(groupSubquestionColumns({ ...one, content: [one.content[0], { ...one.content[1], content: one.content[1].content.slice(0, 1) }] })).toBeNull();
   });
+  const measure = { text: (words: string) => words.length * 10, math: (latex: string) => latex === "wide" ? 330 : 40 };
+  const lined = (stem: string, columns: number, ...parts: unknown[][]) => ({ type: "questionGroup", attrs: { id: "g" }, content: [
+    { type: "questionMaterial", content: [p("m", text(stem))] },
+    { type: "subQuestionList", attrs: { columns, besideStem: true }, content: parts.map(part => ({ type: "question", attrs: {}, content: [{ type: "questionStem", content: [p("s", ...part)] }] })) }
+  ] });
+  const layout = (node: unknown, width = 500) => { const { widthsPt, stemPt } = subquestionLayoutWithin(node, width, 20, 20, measure); return { widths: widthsPt.map(Math.round), stemPt }; };
+
   it("sets fewer to a row where a line would run a little over its column, blanks counted", () => {
-    const measure = { text: (words: string) => words.length * 10, math: () => 40 };
-    const list = (...stem: unknown[]) => ({ type: "subQuestionList", attrs: { columns: 3 }, content: [{ type: "question", content: [{ type: "questionStem", content: [{ type: "paragraph", content: stem }] }] }] });
-    const root = { type: "mathInline", attrs: { latex: "\\sqrt{72}=" } }, blank = { type: "blank", attrs: { widthPt: 72 } };
+    const three = (...stem: unknown[]) => layout(lined("这道题的题干很长很长很长很长很长很长", 3, stem, stem, stem)).widths.length;
+    const root = math("\\sqrt{72}="), blank = { type: "blank", attrs: { widthPt: 72 } };
     // Columns of 156 pt with 136 for the words; two to a row have 222.
-    expect(subquestionColumnsWithin(list(root, blank, { type: "text", text: "；" }), 500, 20, measure)).toBe(3);
-    expect(subquestionColumnsWithin(list(root, blank, { type: "text", text: "千米．" }), 500, 20, measure)).toBe(2);
-    expect(subquestionColumnsWithin(list({ type: "text", text: "字".repeat(30) }), 500, 20, measure)).toBe(3);
-    expect(subquestionColumnsWithin(list({ type: "text", text: "字".repeat(50) }), 500, 20, measure)).toBe(2);
+    expect(three(root, blank, text("；"))).toBe(3);
+    expect(three(root, blank, text("千米．"))).toBe(2);
+    expect(three(text("字".repeat(30)))).toBe(3);
+    expect(three(text("字".repeat(50)))).toBe(2);
+  });
+
+  it("gives a long one the room the short ones leave, with the same space after each", () => {
+    const four = ["字".repeat(11), "字字", "字字", "字字字字"].map(words => [text(words)]);
+    // One width would be 113 pt; what they take, their numbers with them, leaves 182 pt to share.
+    expect(layout(lined("这道题的题干很长很长很长很长很长很长", 4, ...four)).widths).toEqual([130, 40, 40, 60].map(each => Math.round(each + 45.5)));
+    // Not where a short one would be left a strip too narrow to work in.
+    expect(layout(lined("这道题的题干很长很长很长很长很长很长", 2, [text("字")], [text("字".repeat(30))]), 400).widths.length).toBe(2);
+    expect(layout(lined("这道题的题干很长很长很长很长很长很长", 2, [text("字")], [{ type: "mathInline", attrs: { latex: "wide" } }]), 400).widths.length).toBe(1);
+    const table = { type: "table", content: [] };
+    expect(layout({ ...lined("甲", 4, ...four), content: lined("甲", 4, ...four).content.map((part: any) => part.type === "subQuestionList" ? { ...part, content: part.content.map((each: any) => ({ ...each, content: [...each.content, table] })) } : part) }).widths.length).toBeLessThan(4);
+  });
+
+  it("puts the first row on the line of a short stem where as many still fit there", () => {
+    const short = Array.from({ length: 4 }, () => [text("字字")]);
+    expect(layout(lined("计算：", 4, ...short))).toEqual({ widths: [100, 100, 100, 100].map(() => Math.round((500 - 54 - 48) / 4)), stemPt: 50 });
+    // Four formulas that fill the line leave the stem its own.
+    expect(layout(lined("计算：", 4, ...Array.from({ length: 4 }, () => [text("字".repeat(9))]))).stemPt).toBe(0);
+    expect(layout(lined("解下列方程：", 2, ...short), 180).stemPt).toBe(0);
+    // Words do not take more lines for its sake than they have below the stem.
+    const long = Array.from({ length: 2 }, () => [text("字".repeat(20))]);
+    expect(layout(lined("计算：", 2, ...long)).stemPt).toBe(0);
+    expect(layout(lined("计算：", 2, ...long), 520).stemPt).toBe(50);
+    expect(layout(lined("计算：", 2, [text("字".repeat(40))], [text("字")])).stemPt).toBe(0);
   });
   it("puts them in rows", () => expect(subquestionRows([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]));
 });

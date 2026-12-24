@@ -601,6 +601,8 @@ export type ChalkLeeSubQuestionListNode = {
     id: ChalkLeeId;
     /** Subquestions side by side in columns of one width, this many to a row; one under another without it. */
     columns?: 2 | 3 | 4;
+    /** In columns, the first row stands on the line of a short stem, as “计算：（1）…（2）…”, and the rows under it line up with it. */
+    besideStem?: true;
   };
   content: ChalkLeeQuestionNode[];
 };

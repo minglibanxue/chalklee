@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -45,7 +45,10 @@ import type { QuestionTypeRole } from "../../../../shared/questionBank/questionT
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { CHALKLEE_OPTION_LAYOUTS } from "../optionLayouts";
-import { CHALKLEE_SUBQUESTION_LAYOUTS, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction } from "../subquestionColumns";
+import {
+  CHALKLEE_SUBQUESTION_LAYOUTS, CHALKLEE_SUBQUESTION_STEMS, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction,
+  chalkLeeSubquestionsShownBesideStem
+} from "../subquestionColumns";
 import type { SubquestionColumns } from "../../../../shared/document/subquestionColumns";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
@@ -112,13 +115,17 @@ function arrangedQuestionAt(editor: Editor, position: number, node: ProseMirrorN
   if (!layout) return null;
   const list = layout === "written" || layout === 1 ? null
     : editor.view.dom.querySelector<HTMLElement>(`[data-chalklee-subquestions][data-node-id="${CSS.escape(String(question.children.find(child => child.type.name === "subQuestionList")?.attrs.id))}"]`);
-  return { id: String(question.attrs.id), layout, fit: list?.dataset.subRowsOverflow ? 1 : Number(list?.dataset.subFit) || Number(layout) || 1 };
+  return {
+    id: String(question.attrs.id), layout, fit: list?.dataset.subRowsOverflow ? 1 : Number(list?.dataset.subFit) || Number(layout) || 1,
+    besideStem: chalkLeeSubquestionsBesideStem(question), shownBesideStem: Boolean(list && chalkLeeSubquestionsShownBesideStem(list))
+  };
 }
 
-function arrangeSubquestions(editor: Editor, id: string, columns: SubquestionColumns) {
+function arrangeSubquestions(editor: Editor, id: string, change: { columns: SubquestionColumns } | { besideStem: boolean }) {
   if (editor.isDestroyed) return;
   const context = findChalkLeeQuestionContext(editor.state.doc, id);
-  const transaction = context && chalkLeeSubquestionLayoutTransaction(editor.state, context.position, columns);
+  const transaction = context && ("columns" in change ? chalkLeeSubquestionLayoutTransaction(editor.state, context.position, change.columns)
+    : chalkLeeSubquestionStemTransaction(editor.state, context.position, change.besideStem));
   if (!transaction) return;
   editor.view.dispatch(closeHistory(transaction));
   editor.view.dispatch(closeHistory(editor.state.tr));
@@ -876,9 +883,17 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           {CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => (
             <button key={value} type="button" role="menuitemradio" aria-checked={arranged.layout === value} className={arranged.layout === value ? "chalklee-question-arrange-current" : undefined}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => arrangeSubquestions(editor, arranged.id, value), true)}><SubquestionColumnsIcon columns={value} /><span>{label}</span></button>
+              onClick={run(() => arrangeSubquestions(editor, arranged.id, { columns: value }), true)}><SubquestionColumnsIcon columns={value} /><span>{label}</span></button>
           ))}
           {arranged.fit < Number(arranged.layout) ? <small className="chalklee-question-arrange-note">有小题较长，现在{CHALKLEE_SUBQUESTION_LAYOUTS[arranged.fit - 1].label}</small> : null}
+          {arranged.besideStem !== null ? <>
+            <div className="chalklee-question-actions-divider" role="separator" />
+            {/* The mark stands where the other rows have their picture, so the names line up. */}
+            <button type="button" role="menuitemcheckbox" aria-checked={arranged.besideStem}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => arrangeSubquestions(editor, arranged.id, { besideStem: !arranged.besideStem }), true)}><Check size={14} style={{ opacity: arranged.besideStem ? 1 : 0 }} aria-hidden="true" /><span>题干与小题同行</span></button>
+            {arranged.besideStem && !arranged.shownBesideStem && arranged.fit === arranged.layout ? <small className="chalklee-question-arrange-note">同一行放不下，题干单独占一行</small> : null}
+          </> : null}
         </ChalkLeeObjectActions> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
@@ -1024,7 +1039,9 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     onRegionToggle={(region, present) => withQuestion(position => setQuestionRegion(editor, position, region, present))}
     onOptionLayoutChange={layout => withQuestion(position => setQuestionOptionLayout(editor, position, layout))}
     subquestionLayout={chalkLeeSubquestionLayoutOf(context.node)}
-    onSubquestionLayoutChange={columns => arrangeSubquestions(editor, context.id, columns)}
+    onSubquestionLayoutChange={columns => arrangeSubquestions(editor, context.id, { columns })}
+    subquestionsBesideStem={chalkLeeSubquestionsBesideStem(context.node)}
+    onSubquestionsBesideStemChange={besideStem => arrangeSubquestions(editor, context.id, { besideStem })}
     onOptionAdd={() => withQuestion(position => addQuestionOption(editor, position))}
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
@@ -1051,6 +1068,8 @@ function QuestionSettings({
   onOptionLayoutChange,
   subquestionLayout,
   onSubquestionLayoutChange,
+  subquestionsBesideStem,
+  onSubquestionsBesideStemChange,
   onOptionAdd,
   onOptionMove,
   onOptionDelete,
@@ -1079,6 +1098,9 @@ function QuestionSettings({
   /** How many subquestions go to a row, `written` for parts still written on in the stem; null with none to arrange. */
   subquestionLayout: SubquestionColumns | "written" | null;
   onSubquestionLayoutChange(columns: SubquestionColumns): void;
+  /** Whether their first row goes on the stem's line; null where that is not to be chosen. */
+  subquestionsBesideStem: boolean | null;
+  onSubquestionsBesideStemChange(beside: boolean): void;
   onOptionAdd(): void;
   onOptionMove(index: number, direction: -1 | 1): void;
   onOptionDelete(index: number): void;
@@ -1242,6 +1264,12 @@ function QuestionSettings({
               onChange={value => onSubquestionLayoutChange(Number(value) as SubquestionColumns)}
               options={CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => ({ value: String(value), label }))} />
           </div>
+          {subquestionsBesideStem !== null ? <div className="chalklee-property-row">
+            <WrapText size={16} strokeWidth={1.75} aria-hidden="true" /><span>题干</span>
+            <AppSelect className="chalklee-property-select" label="题干的位置" menuWidth="fit" menuAlign="end" value={String(subquestionsBesideStem)}
+              onChange={value => onSubquestionsBesideStemChange(value === "true")}
+              options={CHALKLEE_SUBQUESTION_STEMS.map(({ beside, label }) => ({ value: String(beside), label }))} />
+          </div> : null}
         </div>
       </section> : null}
       {optionGroup ? <section className="chalklee-property-group" aria-label="选项">

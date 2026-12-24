@@ -44,6 +44,24 @@ describe("editable Word export", () => {
     expect(first - second).toBe(320);
     expect(table.match(/w:after="1200"/g)).toHaveLength(3);
     expect(text(await parseDocx(docx))).toMatch(/3\+4.*\|.*5\+6.*\n.*7\+8/s);
+    // “计算：（1）…（2）…” on a line: each at a tab stop, the rows below lined up with the first, the room under each row.
+    Object.assign((document.content.content.at(-1) as { content: { attrs: object }[] }).content[1].attrs, { besideStem: true });
+    const beside = await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader);
+    const line = await (await JSZip.loadAsync(beside)).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(line)).toBe(true);
+    expect(line).not.toContain("<w:tbl>");
+    expect(text(await parseDocx(beside))).toMatch(/1\..*计算.*\(1\).*3\+4.*\(2\).*5\+6\s*\n\s*\(3\).*7\+8/);
+    expect(line.match(/w:after="1200"/g)).toHaveLength(2);
+    // One of more than a line needs cells, which have the whole width under the stem.
+    const list = (document.content.content.at(-1) as { content: { content: ChalkLeeQuestionNode[] }[] }).content[1], stem = list.content[1].content[0] as { content: unknown[] }, words = stem.content;
+    stem.content = [...words, paragraph("b-more", "写出过程")];
+    const cells = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    expect(cells.match(/<w:gridCol w:w="\d+"/g)).toEqual(table.match(/<w:gridCol w:w="\d+"/g));
+    stem.content = words;
+    // Their answers follow in the teacher's copy, as they do under a stem of its own line.
+    list.content[0].content.push({ type: "questionAnswer", attrs: { id: "a-answer" }, content: [paragraph("a-answer-p", "得七")] });
+    expect(text(await parseDocx(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader)))).toMatch(/3\+4[\s\S]*7\+8[\s\S]*得七/);
+    list.content[0].content.pop();
     // A formula wider than half the page puts them one under another, as on the paper.
     const group = document.content.content.at(-1) as { content: { content: ChalkLeeQuestionNode[] }[] };
     const wide = "\\frac{3x+5}{(x-1)(x+2)}-\\frac{2x-7}{(x+2)(x+3)}+\\frac{x^2-4x+9}{(x-1)(x+3)}=\\frac{12x-5}{(x-1)(x+2)(x+3)}";
