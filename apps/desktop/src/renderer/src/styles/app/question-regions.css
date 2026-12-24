@@ -1174,7 +1174,6 @@
 }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"] > :is(.chalklee-box, .chalklee-question-object[data-question-frame]) {
   margin-top: 0 !important;
-  break-before: avoid;
 }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"]:has(> [data-pagination-keep-together="true"]) { break-inside: avoid; }
 /* The count a numbered box prints after its title, as the 1 of 例1; a Latin title keeps its space. */

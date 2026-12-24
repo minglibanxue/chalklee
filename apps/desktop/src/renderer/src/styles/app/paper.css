@@ -203,10 +203,12 @@ img.ProseMirror-separator {
 
 /* Chromium can reuse a complete short question between column layouts if
    it is an atomic inline box. Its block node view still owns the line.
-   Measure in ordinary flow so an edited question can become splittable. */
+   Measure in ordinary flow so an edited question can become splittable.
+   A framed question has margins of its own, which an inline box would add to those around it: on screen it would
+   stand further apart than it prints. */
 @media screen {
   .chalklee-editor-scroll .chalklee-paper[data-column-blocks]:not([data-column-layout-pending])
-    .chalklee-editor-content:not(.chalklee-column-measuring) > .react-renderer > .chalklee-question-object[data-pagination-keep-together="true"] {
+    .chalklee-editor-content:not(.chalklee-column-measuring) > .react-renderer > .chalklee-question-object[data-pagination-keep-together="true"]:not([data-question-frame]) {
     display: inline-block;
     vertical-align: top;
     width: 100%;
