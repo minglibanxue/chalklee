@@ -124,11 +124,11 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
   const off = connection === "off", remote = connection === "remote";
   return <div ref={ref} className="source-conversion-prompt" role="alertdialog" aria-labelledby="source-conversion-prompt-title" aria-describedby="source-conversion-prompt-text"
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); } }}>
-    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{remote ? "让外部 AI 切回本地工作区？" : off && window.chalkLee?.browser?.externalAi ? "让本机外部 AI 使用这个工作区？" : off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
+    <strong id="source-conversion-prompt-title"><Unplug size={15} aria-hidden="true" />{remote ? "让外部 AI 切回本地工作区？" : off && window.chalkLee?.browser?.externalAi ? "让本机外部 AI 改用这个工作区？" : off ? `${EXTERNAL}现在连不上 ChalkLee` : `${EXTERNAL}的连接没能启动`}</strong>
     {/* One sentence per line, so lines break at the punctuation rather than mid-phrase. */}
     <p id="source-conversion-prompt-text">{remote ? "外部 AI 当前选择了远程工作区。切回本地后，所有已连接的应用都会改用本地工作区。"
       : off && window.chalkLee?.browser?.externalAi
-      ? "连接后，本机已接入的外部 AI 应用都将改用这个远程工作区。"
+      ? "本机所有已添加的外部 AI 应用会一起改用这个远程工作区。"
       : off
       ? <>连接已在设置中关闭，打开后它才能在 ChalkLee 里做事。<br />打开后可随时在“设置 → 外部 AI 连接”中关闭。</>
       : <>ChalkLee 的连接服务没有启动，<br />WorkBuddy 等外部 AI 应用暂时连不上。</>}</p>
@@ -136,7 +136,7 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     <footer>
       {off || remote ? <>
         <button type="button" disabled={busy} onClick={() => onClose(true)}>取消</button>
-        <button type="button" className="primary" disabled={busy} onClick={enable}>{busy ? "正在打开…" : remote ? "切回本地并复制" : "打开连接并复制"}</button>
+        <button type="button" className="primary" disabled={busy} onClick={enable}>{busy ? remote || window.chalkLee?.browser?.externalAi ? "正在切换…" : "正在打开…" : remote ? "切回本地并复制" : window.chalkLee?.browser?.externalAi ? "改用并复制" : "打开连接并复制"}</button>
       </> : <>
         <button type="button" onClick={onCopyAnyway}>仍然复制</button>
         <button type="button" className="primary" onClick={onSetUp}>查看原因</button>

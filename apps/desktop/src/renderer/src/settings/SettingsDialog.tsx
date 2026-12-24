@@ -35,6 +35,8 @@ function browserPages(): readonly SettingsPage[] | null {
 }
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", remote: "remote-enabled", about: "about-version" };
+/** Of the 外部 AI 连接 page, what is kept with the workspace and so is set up on a server without a window from here. */
+const EXTERNAL_CONVERSION_ANCHORS = new Set(["mcp-ocr", "mcp-ocr-fallback", "mcp-conversion-knowledge", "mcp-conversion-requirements"]);
 
 export function SettingsDialog({ workspaceRoot = null, initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, conversionHandOff, tips, onClose }: {
   workspaceRoot?: string | null;
@@ -102,9 +104,12 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   useEffect(() => {
     if (page !== "mcp" || externalAi) return;
     let current = true;
-    window.chalkLee.getMcpSettings().then(value => { if (current) setMcp(value); })
+    const read = () => void window.chalkLee.getMcpSettings().then(value => { if (current) setMcp(value); })
       .catch(error => { if (current) setErrors(value => ({ ...value, mcp: settingsErrorMessage(error) })); });
-    return () => { current = false; };
+    read();
+    // A window on another computer's workspace can take the external AI apps over, or lose them, while this page is open.
+    const unsubscribe = window.chalkLee.onMcpSettingsChanged?.(read);
+    return () => { current = false; unsubscribe?.(); };
   }, [page, externalAi]);
   // A device pairing elsewhere, or a new pairing code, shows while the page is open.
   useEffect(() => {
@@ -169,6 +174,10 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     if (next === "mcp") setMcpClient(null);
     scrollTop();
   });
+  // Asked for from another window while this one is already open.
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => window.chalkLee.onOpenMcpSettings?.(() => goRef.current("mcp")), []);
   const route = (next: AiRoute) => guarded(() => { setAiRoute(next); scrollTop(); });
   const openMcpClient = (next: McpClientTab | null) => guarded(() => {
     if (next) lastMcpClient.current = next;
@@ -197,10 +206,11 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
 
   const searchItems = useMemo<SettingsSearchItem[]>(() => [
     ...externalAi ? [
-      { id: "mcp-local", title: "让本机外部 AI 使用这个工作区", description: "连接本机的外部 AI 应用", keywords: ["本地", "远程", "WorkBuddy", "Codex"], target: { page: "mcp" as const, anchor: "mcp-enabled" } }
+      { id: "mcp-local", title: "外部 AI 使用的工作区", description: "让本机的外部 AI 应用改用这个远程工作区", keywords: ["本地", "本机", "远程", "切换", "WorkBuddy", "Codex"], target: { page: "mcp" as const, anchor: "mcp-enabled" } },
+      { id: "mcp-add", title: "添加外部 AI 应用", description: "在本机主窗口中添加", keywords: ["连接", "接入", "mcp", "WorkBuddy", "Codex", "豆包工作", "千问办公", "Antigravity"], target: { page: "mcp" as const, anchor: "mcp-clients" } }
     ] : [],
     ...SETTINGS_SEARCH_ITEMS.filter(item => {
-      if (externalAi && (item.target.page === "mcp" || !server && item.target.page === "ai")) return false;
+      if (externalAi && (item.target.page === "mcp" ? !server || !EXTERNAL_CONVERSION_ANCHORS.has(item.target.anchor) : !server && item.target.page === "ai")) return false;
       if (server && offered && !offered.includes(item.target.page)) return false;
       if (item.id === "remote-workspaces") return !window.chalkLee.browser;
       if (item.id === "general-close-to-tray") return closeToTrayOffered();
@@ -226,7 +236,8 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
       </button>)}
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
-  else if (externalAi && page === "mcp") content = <RemoteAiSettings key={workspaceRoot} root={workspaceRoot} />;
+  else if (externalAi && page === "mcp") content = <RemoteAiSettings key={workspaceRoot} root={workspaceRoot} server={server}
+    requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
   else if (offered && !offered.includes(page)) content = <>
     <SettingsPageHeader title={settingsPageLabel(page)} />
     <p className="settings-loading"><Monitor size={15} aria-hidden="true" />{page === "ai" && window.chalkLee.browser?.remote

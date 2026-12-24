@@ -316,7 +316,7 @@ export const FrameSendBar = forwardRef<FrameSendBarHandle, FrameSendBarProps>(fu
         <span className="frame-send-text">{stage === "remote" ? "外部 AI 当前选择了远程工作区" : stage === "off" && window.chalkLee?.browser?.externalAi ? "让本机外部 AI 改用这个远程工作区？" : stage === "off" ? `${EXTERNAL}现在连不上 ChalkLee，连接已在设置中关闭`
           : stage === "failed" ? `${EXTERNAL}的连接没能启动` : "没能复制，请重试"}</span>
         {stage === "remote" ? <button type="button" className="primary" disabled={working} onClick={() => void settle(window.chalkLee.useLocalWorkspaceForMcp!().then(externalConnectionOf))}>切回本地并复制</button>
-          : stage === "off" ? <button type="button" className="primary" disabled={working} onClick={enable}>打开连接并复制</button>
+          : stage === "off" ? <button type="button" className="primary" disabled={working} onClick={enable}>{window.chalkLee?.browser?.externalAi ? "改用并复制" : "打开连接并复制"}</button>
           : stage === "failed" ? <>
             {handOff?.setUp ? <button type="button" onClick={handOff.setUp}>查看原因</button> : null}
             <button type="button" className="primary" disabled={working} onClick={() => void settle(Promise.resolve("ready"))}>仍然复制</button>

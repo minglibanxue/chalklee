@@ -153,18 +153,39 @@ describe("settings window", () => {
   it("manages server models separately from the connected desktop's external AI apps", async () => {
     const base = api();
     const settings = await base.getMcpSettings();
+    let use = "local", changed = () => {};
     const remote = { ...base, browser: { remote: true, server: true, externalAi: true },
-      getMcpSettings: vi.fn(async () => ({ ...settings, enabled: false })),
-      setMcpEnabled: vi.fn(async (enabled: boolean) => ({ ...settings, enabled })) };
+      getMcpSettings: vi.fn(async () => ({ ...settings, externalAiUse: use })),
+      setMcpEnabled: vi.fn(async (enabled: boolean) => ({ ...settings, externalAiUse: use = enabled ? "here" : "local" })),
+      onMcpSettingsChanged: (listener: () => void) => { changed = listener; return () => {}; },
+      openLocalMcpSettings: vi.fn(async () => {}) };
     await mount(remote);
     expect(container.textContent).toContain("远程电脑");
     expect(trigger("ai-chat-model").textContent).toBe("DeepSeek");
     expect(trigger("ai-conversion-model").textContent).toBe("DeepSeek");
     expect(container.querySelector('[data-setting-id="service-s1"]')).not.toBeNull();
     await click(button("外部 AI 连接"));
-    expect(container.textContent).toContain("/math");
-    await click(container.querySelector('[aria-label="让本机外部 AI 使用这个工作区"]')!);
+    await flush();
+    const row = () => container.querySelector('[data-setting-id="mcp-enabled"]')!.textContent;
+    expect(row()).toContain("本地工作区");
+    await click(button("改用这个工作区"));
     expect(remote.setMcpEnabled).toHaveBeenCalledWith(true);
+    expect(row()).toContain("这个远程工作区");
+    await click(button("切回本地"));
+    expect(remote.setMcpEnabled).toHaveBeenLastCalledWith(false);
+    await click(button("打开主窗口设置"));
+    expect(remote.openLocalMcpSettings).toHaveBeenCalled();
+    // Chosen elsewhere while the page is open.
+    use = "paused"; changed(); await flush();
+    expect(row()).toContain("已暂停");
+    use = "off"; changed(); await flush();
+    expect(row()).toContain("允许外部 AI 应用连接");
+    expect(button("改用这个工作区")).toBeUndefined();
+    // A server without a window has no other place for what external AI apps read scans with.
+    expect(await menu("mcp-ocr")).toContain("由外部 AI 自己识别");
+    await click(container.querySelector('[data-setting-id="mcp-ocr-fallback"] [role="switch"]')!);
+    expect(remote.setExternalOcrFallback).toHaveBeenCalledWith(true);
+    expect(container.querySelector('[data-setting-id="mcp-conversion-requirements"]')).not.toBeNull();
     expect(remote.selectAiModel).not.toHaveBeenCalled();
     expect(remote.selectConversionModel).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("环境变量");
@@ -175,7 +196,17 @@ describe("settings window", () => {
     expect(container.textContent).toContain("远程电脑上的模型和服务");
     expect(trigger("ai-chat-model")).toBeNull();
     await click(button("外部 AI 连接"));
-    expect(container.textContent).toContain("让本机外部 AI 使用这个工作区");
+    await flush();
+    expect(container.textContent).toContain("外部 AI 使用的工作区");
+    expect(container.querySelector('[data-setting-id="mcp-ocr"]')).toBeNull();
+    expect(remote.getOcrSettings).not.toHaveBeenCalled();
+  });
+  it("turns to 外部 AI 连接 when a window on another computer's workspace asks for it", async () => {
+    let open = () => {};
+    await mount({ ...api(), onOpenMcpSettings: (listener: () => void) => { open = listener; return () => {}; } } as ReturnType<typeof api>, undefined, "general");
+    act(() => open());
+    await flush();
+    expect(container.querySelector("h1")?.textContent).toBe("外部 AI 连接");
   });
   it("lets the host share and revoke a recent workspace without opening it", async () => {
     const view = { enabled: true, running: true, addresses: [], devices: [], sharedWorkspaces: [] as string[] };

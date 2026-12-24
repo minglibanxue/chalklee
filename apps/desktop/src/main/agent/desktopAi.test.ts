@@ -24,6 +24,41 @@ describe("a desktop connected to a paired workspace", () => {
     expect((await desktop.control(1, origin, address, "status", false, send)).external).toBe(true);
   });
 
+  it("tells each window whose workspace is used and takes up the same one again after a dropped connection", async () => {
+    let allowed = true;
+    const changed = vi.fn();
+    const desktop = new DesktopAi(() => allowed, changed);
+    const origin = "http://192.168.1.16:5275";
+    const first = { token: "paired", page: randomUUID(), root: "/学校/资料" }, second = { ...first, page: randomUUID(), root: "/学校/练习" };
+    const send = (address: typeof first) => pairedRequest(origin, address, async () => Response.json({ value: address.root }));
+    const control = (window: number, address: typeof first, action: "status" | "external" | "pause" | "resume" | "leave", enabled = false) =>
+      desktop.control(window, origin, address, action, enabled, send(address)).then(state => state.use);
+    expect(await control(1, first, "status")).toBe("local");
+    // Nothing was stopped here, so nothing is taken up.
+    expect(await control(1, first, "resume")).toBe("local");
+    expect(await control(1, first, "external", true)).toBe("here");
+    expect(desktop.label).toBe("192.168.1.16:5275 上的 /学校/资料");
+    expect(await control(2, second, "status")).toBe("other");
+    changed.mockClear();
+    expect(await control(1, first, "pause")).toBe("paused");
+    expect(desktop.paused).toBe(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await control(2, second, "resume")).toBe("paused");
+    expect(await control(1, first, "resume")).toBe("here");
+    // A choice made meanwhile stands.
+    await control(1, first, "pause");
+    expect(await control(2, second, "external", true)).toBe("here");
+    expect(await control(1, first, "resume")).toBe("other");
+    // A closed window cannot be taken up again.
+    await control(2, second, "pause");
+    await control(2, second, "leave");
+    expect(await control(2, second, "resume")).toBe("paused");
+    desktop.local();
+    expect(await control(1, first, "status")).toBe("local");
+    allowed = false;
+    expect(await control(1, first, "status")).toBe("off");
+  });
+
   it("binds external edits to the chosen page, retains conflicts and never redirects a disconnected agent", async () => {
     const parent = await realpath(await mkdtemp(path.join(os.tmpdir(), "remote-ai-")));
     const local = await mkdtemp(path.join(parent, "local-")), remote = await mkdtemp(path.join(parent, "shared-"));

@@ -20,6 +20,13 @@ const windowControls: WindowControlsApi = {
 };
 
 let pdfExportSerial = 0;
+// Asked for while the window is still loading, it waits for the page to listen.
+const mcpSettingsListeners = new Set<() => void>();
+let mcpSettingsAsked = false;
+ipcRenderer.on("settings:open-mcp", () => {
+  mcpSettingsAsked = !mcpSettingsListeners.size;
+  for (const listener of [...mcpSettingsListeners]) listener();
+});
 const api: ChalkLeeDesktopApi = {
   platform: process.platform,
   windowControls: process.platform === "win32" ? windowControls : undefined,
@@ -116,6 +123,16 @@ const api: ChalkLeeDesktopApi = {
   listAiModels: draft => ipcRenderer.invoke("ai:list-models", draft),
   detectAiClis: () => ipcRenderer.invoke("ai:detect-clis"),
   useLocalWorkspaceForMcp: () => ipcRenderer.invoke("settings:mcp-local"),
+  onMcpSettingsChanged: listener => {
+    const handler = () => listener();
+    ipcRenderer.on("settings:mcp-changed", handler);
+    return () => ipcRenderer.removeListener("settings:mcp-changed", handler);
+  },
+  onOpenMcpSettings: listener => {
+    mcpSettingsListeners.add(listener);
+    if (mcpSettingsAsked) { mcpSettingsAsked = false; listener(); }
+    return () => { mcpSettingsListeners.delete(listener); };
+  },
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getRemoteAccess: () => ipcRenderer.invoke("settings:remote"),

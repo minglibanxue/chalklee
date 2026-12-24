@@ -949,6 +949,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
   const openAiSettings = useCallback(() => { setSettingsAiSection(undefined); setSettingsPage("ai"); }, []);
   const openConnectionSettings = useCallback(() => setSettingsPage("mcp"), []);
+  // Asked for from a window on another computer's workspace; settings already open turn to the page themselves.
+  useEffect(() => documentOnly ? undefined : window.chalkLee.onOpenMcpSettings?.(() => setSettingsPage(current => current ?? "mcp")), [documentOnly]);
 
   // Pictures go on being redrawn for a closed document; the window says so, and tells when they are done unless the
   // document is open again, whose tab then tells. Records of a workspace left behind can no longer be written, so what

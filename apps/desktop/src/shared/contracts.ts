@@ -410,6 +410,12 @@ export interface ChalkLeeDesktopApi {
   /** Command-line tools found on this computer, to offer when adding a configuration. */
   detectAiClis(): Promise<AiCliInstallation[]>;
   useLocalWorkspaceForMcp?(): Promise<McpSettingsView>;
+  /** Which workspace external AI apps use, or whether they may connect, changed; possibly from another window. */
+  onMcpSettingsChanged?(listener: () => void): () => void;
+  /** From a window on another computer's workspace: shows 外部 AI 连接 in this computer's own window. */
+  openLocalMcpSettings?(): Promise<void>;
+  /** The other end of it: this window is asked to show 外部 AI 连接. */
+  onOpenMcpSettings?(listener: () => void): () => void;
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
   getRemoteAccess(): Promise<RemoteAccessView>;

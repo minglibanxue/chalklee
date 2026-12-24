@@ -1,3 +1,5 @@
+import type { ExternalAiUse } from "../remoteAi";
+
 /** How an agent app starts the stdio bridge to ChalkLee's local MCP server. */
 export interface McpLaunchConfig {
   command: string;
@@ -6,7 +8,12 @@ export interface McpLaunchConfig {
 }
 
 export interface McpSettingsView {
+  /** The remote workspace this computer's external AI apps were sent to; absent while they use the local one. */
   remoteTarget?: string;
+  /** Its window is closed or disconnected: the apps are refused until a workspace is chosen again. */
+  remotePaused?: boolean;
+  /** Only in a window on another computer's workspace. */
+  externalAiUse?: ExternalAiUse;
   enabled: boolean;
   /** The local server is listening; MCP requests are refused while disabled. */
   running: boolean;

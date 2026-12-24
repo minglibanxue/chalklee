@@ -147,7 +147,7 @@ import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
 import { installWindowControls, workspaceWindowOptions } from "./workspaceWindow";
 import { DesktopAi } from "./agent/desktopAi";
-import { checkRemoteConnection, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
+import { checkRemoteConnection, externalAiChanged, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
 import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
 installQuestionKindUpgrade();
@@ -274,7 +274,17 @@ const trayClose = createTrayCloseGuard({
   hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); }
 });
 let localAgentServer: LocalAgentServer | undefined;
-const desktopAi = new DesktopAi(() => Boolean(localAgentServer?.listening && localAgentServer.mcpAvailable));
+const desktopAi = new DesktopAi(() => Boolean(localAgentServer?.listening && localAgentServer.mcpAvailable), () => mcpSettingsChanged());
+function mcpSettingsChanged() {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("settings:mcp-changed");
+  externalAiChanged();
+}
+/** From a window on another computer's workspace: apps are added, and connections allowed, only in this computer's own. */
+function openMcpSettings() {
+  if (revealMainWindow()) { mainWindow!.webContents.send("settings:open-mcp"); return; }
+  createWindow();
+  mainWindow!.webContents.once("did-finish-load", () => mainWindow?.webContents.send("settings:open-mcp"));
+}
 let localAgentServerError: string | undefined;
 let remoteDevices: RemoteDeviceStore | undefined;
 let remoteAccessError: string | undefined;
@@ -891,6 +901,7 @@ async function mcpSettingsView(): Promise<McpSettingsView> {
   const bridge = await bridgeLaunch();
   return {
     remoteTarget: desktopAi.label,
+    remotePaused: desktopAi.paused,
     enabled: server?.mcpAvailable ?? true,
     running: Boolean(server?.listening),
     url: server?.origin ? `${server.origin}/mcp` : "",
@@ -1180,7 +1191,7 @@ function registerSettingsIpc(): void {
   shared("ai:test-service", async (value: unknown) => testAiCredentials(await draftAiCredentials(draft(value), true)));
   shared("ai:list-models", (value: unknown) => listAiModels(draft(value)));
   shared("ai:detect-clis", () => detectCliInstallations());
-  registerRemoteAi(desktopAi);
+  registerRemoteAi(desktopAi, openMcpSettings);
   ipcMain.handle("settings:mcp-local", event => { fromWindow(event); desktopAi.local(); return mcpSettingsView(); });
   ipcMain.handle("settings:mcp", event => { fromWindow(event); return mcpSettingsView(); });
   ipcMain.handle("settings:set-mcp-enabled", async (event, enabled: unknown) => {
@@ -1188,6 +1199,7 @@ function registerSettingsIpc(): void {
     const preferences = await updateAppPreferences({ mcpEnabled: enabled === true });
     await localAgentServer?.setMcpEnabled(preferences.mcpEnabled);
     console.info(`[chalklee-mcp] 外部连接${preferences.mcpEnabled ? "已开启" : "已关闭"}`);
+    mcpSettingsChanged();
     return mcpSettingsView();
   });
   shared("settings:remote", () => remoteAccessView());

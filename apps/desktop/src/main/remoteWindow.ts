@@ -13,7 +13,12 @@ const PARTITION = "persist:remote-connections";
 const windows = new Map<string, { window: BrowserWindow; mode: RemoteMode }>();
 let configured: Session | undefined;
 
-export function registerRemoteAi(ai: DesktopAi) {
+/** Told as well when the choice was made in another window. */
+export function externalAiChanged() {
+  for (const { window } of windows.values()) if (!window.isDestroyed()) window.webContents.send("remote-window:ai-changed");
+}
+
+export function registerRemoteAi(ai: DesktopAi, openSettings: () => void) {
   const watched = new WeakSet<WebContents>();
   function sender(event: Electron.IpcMainInvokeEvent) {
     const contents = event.sender;
@@ -33,6 +38,7 @@ export function registerRemoteAi(ai: DesktopAi) {
     const send = pairedRequest(origin, address, (url, options) => net.fetch(url instanceof URL ? url.href : url, { ...options, bypassCustomProtocolHandlers: true }));
     return ai.control(event.sender.id, origin, address, action, enabled, send);
   });
+  ipcMain.handle("remote-window:ai-settings", event => { sender(event); openSettings(); });
 }
 
 function remoteSession() {

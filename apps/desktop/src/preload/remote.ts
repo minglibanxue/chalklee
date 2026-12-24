@@ -17,6 +17,14 @@ const ai: import("../shared/remoteAi").RemoteAiWindow = {
   control: (address, action, enabled) => {
     if (enabled && !navigator.userActivation.isActive) return Promise.reject(new Error("请在设置中连接本机外部 AI。"));
     return ipcRenderer.invoke("remote-window:ai", address, action, enabled);
+  },
+  // Brings this computer's own window forward, so only as the person asks for it.
+  openSettings: () => navigator.userActivation.isActive ? ipcRenderer.invoke("remote-window:ai-settings")
+    : Promise.reject(new Error("请在本机主窗口的设置中打开“外部 AI 连接”。")),
+  onChange: listener => {
+    const handler = () => listener();
+    ipcRenderer.on("remote-window:ai-changed", handler);
+    return () => ipcRenderer.removeListener("remote-window:ai-changed", handler);
   }
 };
 

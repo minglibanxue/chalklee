@@ -81,7 +81,7 @@ export function ExternalHandOffOffer({ offer, copied, copy: copyText, setUp, add
         <button type="button" className="figure-notice-primary" disabled={busy} onClick={handOn}>交给{EXTERNAL}</button>
         {addModel ? <button type="button" className="figure-notice-secondary" onClick={addModel}>打开设置</button> : null}
       </> : stage === "remote" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void settle(window.chalkLee.useLocalWorkspaceForMcp!().then(externalConnectionOf))}>切回本地并复制</button>
-        : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>打开连接并复制</button>
+        : stage === "off" ? <button type="button" className="figure-notice-primary" disabled={busy} onClick={enable}>{window.chalkLee?.browser?.externalAi ? "改用并复制" : "打开连接并复制"}</button>
         : stage === "failed" ? <>
           <button type="button" className="figure-notice-primary" disabled={busy} onClick={() => void copy()}>仍然复制</button>
           {setUp ? <button type="button" className="figure-notice-secondary" onClick={setUp}>查看原因</button> : null}

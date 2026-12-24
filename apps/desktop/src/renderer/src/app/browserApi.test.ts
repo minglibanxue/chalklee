@@ -173,6 +173,35 @@ it("uses the restored default workspace for desktop AI when the host did not lis
   expect(control).toHaveBeenCalledWith(expect.objectContaining({ root }), "leave");
 });
 
+it("stops external AI apps while the workspace is out of reach and takes the same one up again after", async () => {
+  vi.useFakeTimers();
+  try {
+    const control = vi.fn(async (_address: unknown, _action: string) => ({ external: true, use: "here" }));
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { chalkLeeRemoteWindow: { ai: { control } } }));
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === REMOTE_DEVICE_KEY ? "paired" : null, setItem: vi.fn() });
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: vi.fn() });
+    vi.stubGlobal("location", { protocol: "http:", hash: "" });
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    vi.stubGlobal("document", { querySelector: () => ({ getAttribute: () => "remote" }) });
+    let polls = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.startsWith("/api/events")) {
+        if (++polls === 1) return { ok: false, status: 409 };
+        if (polls > 2) return new Promise(() => {});
+        return { ok: true, status: 200, json: async () => ({ instance: "a", sequence: 1, events: [] }) };
+      }
+      const { channel } = JSON.parse(String(init.body));
+      return { ok: true, json: async () => ({ value: channel === "workspace:remote-list" ? [{ path: "/A" }] : [] }) };
+    });
+    installBrowserApi();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(control.mock.calls.map(call => call[1])).toEqual(["pause"]);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(control.mock.calls.map(call => call[1])).toEqual(["pause", "resume"]);
+    expect(control).toHaveBeenLastCalledWith(expect.objectContaining({ root: "/A" }), "resume");
+  } finally { vi.useRealTimers(); }
+});
+
 it("keeps ChalkLee AI settings, chat and conversions on the server when connecting a desktop's external apps", async () => {
   const browser = new EventTarget();
   const control = vi.fn(async () => ({ external: true }));

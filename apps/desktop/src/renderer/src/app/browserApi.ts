@@ -83,7 +83,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     const state = enabled === undefined ? await shell.control(address(), "status") : await shell.control(address(), "external", enabled);
     if (started !== generation) throw new Error("工作区已切换。");
     return {
-      enabled: state.external, running: state.external, url: "", launch: { command: "", args: [], env: {} },
+      externalAiUse: state.use, enabled: state.external, running: state.external, url: "", launch: { command: "", args: [], env: {} },
       activeAgentConversions: 0, platform: "browser"
     };
   };
@@ -127,7 +127,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
   const setConnection = (next: BrowserConnection) => {
     if (connection === next || connection === "expired") return;
     connection = next;
-    if (shell && selected && next !== "connected") void shell.control(address(), "pause").catch(() => {});
+    // After sleep or a dropped network the same folder is taken up again; any other choice stays with the person.
+    if (shell && selected) void shell.control(address(), next === "connected" ? "resume" : "pause").catch(() => {});
     for (const listener of connectionListeners) listener(next);
   };
   const ready = remote ? listFolders().then(folders => {
@@ -264,6 +265,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     testAiService: serverSetting("ai:test-service"), listAiModels: serverSetting("ai:list-models"), detectAiClis: serverSetting("ai:detect-clis"),
     getMcpSettings: shell ? () => externalConnection() : desktopOnly,
     setMcpEnabled: shell ? enabled => externalConnection(enabled) : desktopOnly,
+    onMcpSettingsChanged: listener => shell?.onChange(listener) ?? (() => {}),
+    openLocalMcpSettings: shell ? () => shell.openSettings() : desktopOnly,
     // Without a window the server always listens; its devices are listed and removed here.
     getRemoteAccess: serverSetting("settings:remote"), setRemoteAccessEnabled: desktopOnly, setRemoteWorkspaceShared: desktopOnly, removeRemoteDevice: serverSetting("settings:remove-remote-device"),
     onRemoteAccessChanged: listener => server ? on("settings:remote-changed", listener) : () => {},

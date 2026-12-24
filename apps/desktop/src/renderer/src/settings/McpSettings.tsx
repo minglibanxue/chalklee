@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
-import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, CircleOff, Copy, Ellipsis, LoaderCircle, MessageSquare } from "lucide-react";
+import { Fragment, useState, type MutableRefObject, type ReactNode } from "react";
+import { AlertCircle, AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Ellipsis, LoaderCircle, MessageSquare } from "lucide-react";
 import { mcpServersJson, type McpSettingsView } from "../../../shared/settings/app";
 import workbuddyLogo from "../assets/ai-providers/workbuddy-color.svg";
 import codexLogo from "../assets/ai-providers/codex-color.svg";
@@ -8,10 +8,8 @@ import doubaoWorkLogo from "../assets/external-apps/doubao-work.png";
 import qwenWorkLogo from "../assets/external-apps/qwen-work.png";
 import type { McpClientTab } from "./settingsSearch";
 import type { AiServicesView } from "../../../shared/settings/aiProviders";
-import { OCR_NONE, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
-import { ConversionRequirementsRow, KnowledgeTagSetting, type LeaveGuard } from "./AiModelSettings";
-import { ChoiceRow, OCR_PREFIX } from "./addedServices";
-import { newOcrProviderId, OcrForm, ocrJobs } from "./OcrSettings";
+import type { LeaveGuard } from "./AiModelSettings";
+import { useExternalConversionSettings } from "./externalConversionSettings";
 import { SettingsBackLink, SettingsCopyBlock, SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage, useCopy } from "./settingsControls";
 
 interface McpClientEntry {
@@ -67,27 +65,8 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
   const [error, setError] = useState("");
   const [usageError, setUsageError] = useState("");
   const [copiedExample, copyExample] = useCopy();
-  // The OCR models are the ones in ChalkLee AI's list; which one external AI applications may use is chosen here.
-  const [ocr, setOcr] = useState<OcrSettingsView | null>(null);
-  const [ocrError, setOcrError] = useState("");
-  const [fallbackError, setFallbackError] = useState("");
-  // This page has no list of services, so the chosen one is changed or deleted from its row.
-  const [ocrForm, setOcrForm] = useState<{ provider: OcrProviderId } | { configId: string } | null>(null);
-  useEffect(() => {
-    if (ocrForm) return;
-    let current = true;
-    window.chalkLee.getOcrSettings().then(value => { if (current) setOcr(value); }, error => { if (current) setOcrError(settingsErrorMessage(error)); });
-    return () => { current = false; };
-  }, [ocrForm]);
-  if (ocrForm && ocr) {
-    const config = "configId" in ocrForm ? ocr.configs.find(item => item.id === ocrForm.configId) : undefined;
-    if (config || "provider" in ocrForm) return <OcrForm key={config?.id ?? "new"} view={ocr} config={config} provider={config?.provider ?? (ocrForm as { provider: OcrProviderId }).provider}
-      jobs={config ? ocrJobs(ocr, config.id) : []} leaveGuard={leaveGuard} from="外部 AI 连接" external={!config} onBack={() => setOcrForm(null)} />;
-  }
-  const chooseOcr = (choice: string) => {
-    setOcrError("");
-    window.chalkLee.chooseExternalOcr(choice).then(setOcr, error => setOcrError(settingsErrorMessage(error)));
-  };
+  const conversion = useExternalConversionSettings({ workspaceRoot, requirements, onServices, leaveGuard });
+  if (conversion.form) return conversion.form;
   const header = <SettingsPageHeader title="外部 AI 连接" description="让 WorkBuddy、Codex 等外部 AI 应用连接 ChalkLee，它们使用自己的模型。" />;
   if (!settings) return <>{header}{loadError
     ? <p className="settings-load-error" role="alert"><AlertCircle size={15} aria-hidden="true" />{loadError}</p>
@@ -211,7 +190,7 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
       {settings.enabled && settings.activeAgentConversions ? <div className="settings-row-note" role="note">
         <AlertTriangle size={14} aria-hidden="true" />有 {settings.activeAgentConversions} 个外部 AI 应用的转换正在进行，关闭后这些转换会中断。
       </div> : null}
-      {settings.remoteTarget ? <SettingsRow label="外部 AI 正在使用的工作区" description={settings.remoteTarget}>
+      {settings.remoteTarget ? <SettingsRow label="外部 AI 使用的工作区" description={settings.remotePaused ? `已暂停，${settings.remoteTarget} 已断开` : settings.remoteTarget}>
         <button type="button" className="settings-secondary" disabled={busy} onClick={() => {
           setBusy(true);
           window.chalkLee.useLocalWorkspaceForMcp!().then(onSettings).catch(cause => setError(settingsErrorMessage(cause))).finally(() => setBusy(false));
@@ -234,20 +213,6 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
         </button>)}
       </div>
     </SettingsGroup>
-    <SettingsGroup id="mcp-conversion" title="外部 AI 转换">
-      <ChoiceRow id="mcp-ocr" label="文字识别（OCR）" description="选填，外部 AI 转换扫描件和图片页时识别更快、裁图更准" view={ocr && { choice: ocr.external, configs: ocr.configs }}
-        prefix={OCR_PREFIX} addLabel="添加文字识别…" error={ocrError}
-        none={{ value: OCR_NONE, label: "由外部 AI 自己识别", title: "扫描件和图片页由外部 AI 自己识别", icon: <CircleOff size={14} /> }}
-        onChoose={chooseOcr} onAdd={() => setOcrForm({ provider: newOcrProviderId(ocr) })} onEdit={configId => setOcrForm({ configId })} />
-      {/* External AI's own: turning it on spends another account only on what external AI reads, not on ChalkLee AI's conversions. */}
-      <SettingsRow id="mcp-ocr-fallback" label="余额不足时自动切换" description="所选文字识别余额用完时，改用已添加的其他配置继续识别" error={fallbackError || undefined}>
-        <SettingsSwitch checked={ocr?.externalFallback ?? false} disabled={!ocr} label="余额不足时自动切换"
-          onChange={enabled => { setFallbackError(""); window.chalkLee.setExternalOcrFallback(enabled).then(setOcr, error => setFallbackError(settingsErrorMessage(error))); }} />
-      </SettingsRow>
-      <KnowledgeTagSetting key={workspaceRoot} id="mcp-conversion-knowledge" root={workspaceRoot} />
-      <ConversionRequirementsRow id="mcp-conversion-requirements"
-        description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），与 ChalkLee AI 共用"
-        saved={requirements} onServices={onServices} />
-    </SettingsGroup>
+    {conversion.group}
   </>;
 }
