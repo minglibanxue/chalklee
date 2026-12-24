@@ -1,4 +1,4 @@
-import type { ExternalAiUse, RemoteAiAction, RemoteAiAddress, RemoteAiState } from "../../shared/remoteAi";
+import { HOST_OUTDATED, UNSUPPORTED_REQUEST, type ExternalAiUse, type RemoteAiAction, type RemoteAiAddress, type RemoteAiState } from "../../shared/remoteAi";
 import { remoteConnectionName } from "../remoteConnections";
 import { decodeBrowserWire, encodeBrowserWire } from "../../shared/browserWire";
 import { discardTransfer } from "./remoteFiles";
@@ -28,7 +28,7 @@ export function pairedRequest(origin: string, { page, root, token }: RemoteAiAdd
       body: JSON.stringify({ channel, args: encodeBrowserWire(args) })
     });
     const reply = await response.json();
-    if (!response.ok || reply.error) throw new Error(reply.error === "不支持的浏览器操作。" ? "请先更新远程电脑上的 ChalkLee。" : reply.error || "远程连接已断开。");
+    if (!response.ok || reply.error) throw new Error(reply.error === UNSUPPORTED_REQUEST ? HOST_OUTDATED : reply.error || "远程连接已断开。");
     return decodeBrowserWire(reply.value);
   };
 }

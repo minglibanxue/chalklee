@@ -1,3 +1,8 @@
+/** What a host answers to a request its version does not know. */
+export const UNSUPPORTED_REQUEST = "不支持的浏览器操作。";
+/** The same, in a desktop window: its editor comes with this computer's ChalkLee and can be newer than the host's. */
+export const HOST_OUTDATED = "请先更新远程电脑上的 ChalkLee。";
+
 /** Only the local desktop shell owns these choices. A page cannot ask for keys or a launch command. */
 export interface RemoteAiAddress {
   page: string;

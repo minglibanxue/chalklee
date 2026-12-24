@@ -1,3 +1,4 @@
+import { HOST_OUTDATED, UNSUPPORTED_REQUEST } from "../../../shared/remoteAi";
 import type { BrowserConnection, BrowserDownloadFile, BrowserDownloadRequest, ChalkLeeAssistantApi, ChalkLeeDesktopApi, ChooseChalkLeeImageResult, RecentWorkspace } from "../../../shared/contracts";
 import type { AssistantEvent, AssistantUiRequest } from "../../../shared/agent/assistant";
 import { decodeBrowserWire, encodeBrowserWire } from "../../../shared/browserWire";
@@ -63,14 +64,14 @@ export function installBrowserApi(): BrowserAccess | undefined {
     if (response.status === 401 && !remote) setConnection("expired");
     if (response.status === 401 && reply.unpaired) forgotten();
     if (reply.workspaceUnavailable && root === selected) setConnection("workspace-unavailable");
-    if (!response.ok || reply.error) throw new Error(reply.error ?? "ChalkLee 连接失败。");
+    if (!response.ok || reply.error) throw new Error(shell && reply.error === UNSUPPORTED_REQUEST ? HOST_OUTDATED : reply.error ?? "ChalkLee 连接失败。");
     return decodeBrowserWire(reply.value);
   };
   const listFolders = async (): Promise<RecentWorkspace[]> => {
     if (!remote) return [];
     // A desktop can also connect to an older host which only offers its current workspace.
     return request(undefined, "workspace:remote-list", []).catch(error => {
-      if (error.message === "不支持的浏览器操作。") return [];
+      if (error.message === UNSUPPORTED_REQUEST || error.message === HOST_OUTDATED) return [];
       throw error;
     });
   };

@@ -158,7 +158,7 @@ it("uses the restored default workspace for desktop AI when the host did not lis
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url.startsWith("/api/events")) return new Promise(() => {});
     const { channel } = JSON.parse(String(init.body));
-    if (channel === "workspace:remote-list") return { ok: false, json: async () => ({ error: "不支持的浏览器操作。" }) };
+    if (channel === "workspace:remote-list" || channel === "question-tagging:read") return { ok: false, json: async () => ({ error: "不支持的浏览器操作。" }) };
     const value = { listing: JSON.stringify({ root: { path: root, children: [] } }), separator: "/" };
     return { ok: true, json: async () => ({ value }) };
   });
@@ -169,6 +169,7 @@ it("uses the restored default workspace for desktop AI when the host did not lis
   await api.restoreWorkspace();
   await api.setMcpEnabled(true);
   expect(control).toHaveBeenCalledWith(expect.objectContaining({ root }), "external", true);
+  await expect(api.readQuestionTagging!()).rejects.toThrow("更新远程电脑上的 ChalkLee");
   window.dispatchEvent(new Event("pagehide"));
   expect(control).toHaveBeenCalledWith(expect.objectContaining({ root }), "leave");
 });

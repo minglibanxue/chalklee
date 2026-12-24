@@ -13,6 +13,7 @@ import {
 } from "../../../shared/settings/webSearch";
 import { supplementsKnowledge } from "../../../shared/questionBank/taggingScope";
 import { useQuestionTagging } from "../questionBank/useQuestionTagging";
+import { HOST_OUTDATED } from "../../../shared/remoteAi";
 import { AppSelect } from "../ui/AppSelect";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
@@ -203,8 +204,10 @@ export function KnowledgeTagSetting({ id, root }: { id: string; root: string | n
     finally { setSaving(false); }
   };
   const label = "自动补充内置知识点标签";
-  return <SettingsRow id={id} label={label} error={problem || error}
-    description={root ? "关闭后，只使用当前工作区已有的标签" : "打开工作区后可设置"}>
+  // Nothing went wrong: the other computer's version does not offer this yet.
+  const outdated = error === HOST_OUTDATED;
+  return <SettingsRow id={id} label={label} error={problem || (outdated ? undefined : error)}
+    description={outdated ? "更新远程电脑上的 ChalkLee 后可设置" : root ? "关闭后，只使用当前工作区已有的标签" : "打开工作区后可设置"}>
     <SettingsSwitch checked={preferences ? supplementsKnowledge(preferences) : false} label={label}
       disabled={!preferences || saving} onChange={enabled => void change(enabled)} />
   </SettingsRow>;

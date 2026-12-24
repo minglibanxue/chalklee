@@ -201,6 +201,15 @@ describe("settings window", () => {
     expect(container.querySelector('[data-setting-id="mcp-ocr"]')).toBeNull();
     expect(remote.getOcrSettings).not.toHaveBeenCalled();
   });
+  it("says that an older host has to be updated instead of reporting a failure", async () => {
+    const remote = { ...api(), browser: { remote: true, server: true, externalAi: true }, readQuestionTagging: vi.fn(async () => { throw new Error("请先更新远程电脑上的 ChalkLee。"); }) };
+    await mount(remote);
+    await click(button("外部 AI 连接"));
+    await flush();
+    const row = container.querySelector('[data-setting-id="mcp-conversion-knowledge"]')!;
+    expect(row.textContent).toContain("更新远程电脑上的 ChalkLee 后可设置");
+    expect(row.querySelector('[role="alert"], .settings-row-error')).toBeNull();
+  });
   it("turns to 外部 AI 连接 when a window on another computer's workspace asks for it", async () => {
     let open = () => {};
     await mount({ ...api(), onOpenMcpSettings: (listener: () => void) => { open = listener; return () => {}; } } as ReturnType<typeof api>, undefined, "general");

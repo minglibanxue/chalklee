@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HOST_OUTDATED } from "../../../shared/remoteAi";
 import type { TaggingChange, TaggingPreferences } from "../../../shared/questionBank/taggingScope";
 
 // The settings dialog and both library panels share the workspace's latest saved choices.
@@ -22,7 +23,7 @@ export function useQuestionTagging(root: string | null) {
       const request = ++generation;
       void window.chalkLee.readQuestionTagging!().then(value => {
         if (request === generation) receive(root, value);
-      }, () => { if (request === generation) setError("未能读取自动打标签设置"); });
+      }, reason => { if (request === generation) setError(reason instanceof Error && reason.message === HOST_OUTDATED ? HOST_OUTDATED : "未能读取自动打标签设置"); });
     };
     read();
     listeners.add(receive);
