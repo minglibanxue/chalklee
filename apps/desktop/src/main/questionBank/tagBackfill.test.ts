@@ -26,7 +26,8 @@ const paper = (name: string) => ({ file: path.join(root, name + ".chalklee"), id
 const tags = async (name: string) => agentQuestionInventory((await readChalkLeeArchive(await readFile(paper(name).file))).document).map(q => q.node.attrs.tags);
 const run = (names: string[], signal = new AbortController().signal) =>
   backfillTags(root, course, ["book"], names.map(paper), documents, credentials, signal);
-const reply = JSON.stringify({ tags: { a: ["1.1 实数", "数轴", "我的专题", "随意编的标签"], c: ["1.1 实数"] }, difficulty: { a: "hard" } });
+// A request calls the questions it asks about q1, q2…: here only the one without a chosen tag, so the rest name none of them.
+const reply = JSON.stringify({ tags: { q1: ["1.1 实数", "数轴", "我的专题", "随意编的标签"], q2: ["1.1 实数"], c: ["1.1 实数"] }, difficulty: { q1: "hard" } });
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-retag-")));
@@ -75,7 +76,7 @@ describe("adding classifications to existing papers", () => {
     const result = await run(["七年级数学一", "八年级物理", "未识别", "七年级数学二"]);
     expect(result).toMatchObject({ tagged: 2, skippedPapers: 1, stopped: false });
     expect(ask).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(ask.mock.calls[0][1]).questions.map((item: { id: string }) => item.id)).toEqual(["a"]);
+    expect(JSON.parse(ask.mock.calls[0][1]).questions.map((item: { id: string }) => item.id)).toEqual(["q1"]);
     expect(await tags("七年级数学一")).toEqual([["旧标签", "1.1 实数"], ["1.1 实数"], ["已移出"]]);
     const file = paper("七年级数学一").file;
     const bytes = await readFile(file);

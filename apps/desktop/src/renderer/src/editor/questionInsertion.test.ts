@@ -275,7 +275,8 @@ describe("question bank insertion", () => {
     expect(room(similar.content[0])).toEqual([]);
     // Switching to the student view lays out the expected transient rows dynamically.
     const dynamicRooms = studentAnswerRooms(reopened.document, { answers: false, analysis: false, answerSpace: true });
-    expect(dynamicRooms.map(entry => entry.rows)).toEqual([10, 4, 5, 5, 6]);
+    // Three rows a part and one more, the three lines of the worked answer, four to a subquestion, and five for a stem that asks one thing.
+    expect(dynamicRooms.map(entry => entry.rows)).toEqual([7, 3, 4, 4, 5]);
     // The source's own question stays as it was.
     expect(room(snapshots[0].node.content[0])).toEqual([]);
     // Inserted into a paper already open, the same: no static blank room written, typeName preserved.

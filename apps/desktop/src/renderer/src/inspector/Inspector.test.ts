@@ -138,7 +138,9 @@ describe("contextual properties presentation", () => {
     const custom: ChalkLeePageAppearance = { ...page, size: "custom", widthPt: 360, heightPt: 720, orientation: "landscape", background: { type: "image", assetId: "paper", fit: "cover", opacity: 1, fallbackColor: "#fffaf0" }, printBackground: true };
     const html = renderToStaticMarkup(createElement(ChalkLeePaperProperties, { page: custom, onChange: () => undefined }));
     for (const value of ["自定义", "横向", "254 × 127 mm", "background:#fffaf0"]) expect(html).toContain(value);
-    for (const value of ["图片背景", "打印底色", 'type="color"', 'role="switch"']) expect(html).not.toContain(value);
+    for (const value of ["图片背景", "打印底色", 'type="color"']) expect(html).not.toContain(value);
+    // The one switch sets even pages apart.
+    expect(html.match(/<button[^>]*role="switch"[^>]*>/g)).toEqual([expect.stringContaining('aria-label="奇偶页不同"')]);
   });
 
   it("does not reuse the old question or paper before another ChalkLee has loaded", () => {

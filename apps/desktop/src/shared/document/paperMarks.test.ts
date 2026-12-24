@@ -152,10 +152,13 @@ describe("密封线 and 水印", () => {
     const far = chalkLeeWatermarkOf(chalkLeeWithWatermark([], page, { text: "样卷", x: 3, y: -2 }))!;
     expect(far.x * body.width + body.x).toBeCloseTo(sheet.width, 0);
     expect(far.y * body.height + body.y).toBeCloseTo(0, 0);
-    // Shown on the first page of questions as a body drawing is, and only on all pages or the first.
+    // Shown on the first page of questions as a body drawing is.
     const [first] = chalkLeeWithWatermark([], page, { text: "样卷", y: -.02, angle: 0, size: .4, pages: "first" });
     expect([1, 2, 3].filter(n => chalkLeePaperDecorationShows(first, n, 1))).toEqual([2]);
-    expect(chalkLeePageDecorationIssues([{ ...header, pages: "odd" }])).toHaveLength(1);
+    // One kept to odd pages counts them from there too.
+    const odd: ChalkLeePageDecoration = { ...header, pages: "odd" };
+    expect(chalkLeePageDecorationIssues([odd])).toEqual([]);
+    expect([1, 2, 3, 4].filter(n => chalkLeePaperDecorationShows(odd, n, 1))).toEqual([2, 4]);
   });
 
   it("puts a first-page watermark on the first page of questions, after a cover and contents", () => {
