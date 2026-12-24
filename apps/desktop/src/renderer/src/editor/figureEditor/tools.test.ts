@@ -3,6 +3,8 @@ import { tikzParts, tikzPoints } from "@chalklee/tikz";
 import { at, away, boxOf, circle, ends, isClosed, lengthOf, line, nearest, parts, roundOf, traced, type Path } from "./geometry";
 import { curveAlong, curveThrough, spread } from "./curves";
 import { mended, pullCorner } from "./gestures";
+import { barPlace } from "./barPlace";
+import { headsOf } from "./FigureSelectionBar";
 import { markAt } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { endMoved, holds, joined, looseEnds, pulled, smoothed, trimmed } from "./reshaping";
@@ -240,5 +242,30 @@ describe("the sheet", () => {
     const { parts: all } = sheet("\\draw (0,0) -- (4,0);\n\\draw (4,0) -- (4,2.85);\n\\draw (0,0) -- (4,3);");
     expect(regionAt(netOf(all), p(3, 1))).toBeNull();
     expect(area(regionAt(netOf(all, bridges(all, 8)), p(3, 1))!)[0]).toBeCloseTo(6, 0);
+  });
+});
+
+describe("the bar beside what is selected", () => {
+  it("names the ends of a line as they lie on the drawing, whichever way it was drawn", () => {
+    const { parts: all } = sheet("\\draw[->] (0,0) -- (3,3);\n\\draw[->] (3,0) -- (0,0);\n\\draw (0,0) -- (0,3);\n\\draw[->] (5,3) -- (5,0);"), heads = (...some: number[]) => headsOf(some.map(i => all[i])).map(({ name, on, ends }) => [name, on, ends.join()]);
+    expect(heads(0)).toEqual([["左下端", false, "start"], ["右上端", true, "end"]]);
+    expect(heads(1)).toEqual([["左端", true, "end"], ["右端", false, "start"]]);
+    expect(heads(2)).toEqual([["上端", false, "end"], ["下端", false, "start"]]);
+    expect(heads(2, 3)).toEqual([["上端", false, "end,start"], ["下端", false, "start,end"]]);
+    expect(heads(0, 1)).toEqual([["左端", false, "start,end"], ["右端", false, "end,start"]]);
+    expect(headsOf([all[0]]).map(({ turn }) => Math.round(turn))).toEqual([135, -45]);
+  });
+
+  it("goes next to what was pointed at, in sight and clear of the line", () => {
+    const sight = { x0: 0, y0: 0, x1: 900, y1: 600 }, bar = { width: 240, height: 34 }, own = Array.from({ length: 70 }, (_, i) => ({ x: 20 + i * 12, y: 300 })), around = { at: { x: 450, y: 300 }, own, others: [], areas: [], sight };
+    const place = barPlace(bar, around), covers = (spots: readonly { x: number; y: number }[], { x, y }: { x: number; y: number }) => spots.some(spot => spot.x > x && spot.x < x + bar.width && spot.y > y && spot.y < y + bar.height);
+    expect([place.x, covers(own, place)]).toEqual([330, false]);
+    expect([place.y + bar.height < 300, place.y > 220]).toEqual([true, true]);
+    // Letters above it move it below; a small change does not move it back.
+    const others = Array.from({ length: 40 }, (_, i) => ({ x: 300 + i * 8, y: 270 })), below = barPlace(bar, { ...around, others });
+    expect([below.y > 300, covers(others, below)]).toEqual([true, false]);
+    expect(barPlace(bar, { ...around, last: below })).toEqual(below);
+    const cornered = barPlace(bar, { ...around, at: { x: 2000, y: -50 } });
+    expect([cornered.x + bar.width <= 900, cornered.y >= 0]).toEqual([true, true]);
   });
 });

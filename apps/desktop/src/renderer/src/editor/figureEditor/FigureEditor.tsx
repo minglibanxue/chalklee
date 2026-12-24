@@ -9,6 +9,7 @@ import { holdFigureEdit } from "../figureEdits";
 import type { Place } from "./geometry";
 import { FigureStage, type StageHandle } from "./FigureStage";
 import { countable } from "./marks";
+import { FillSample } from "./samples";
 import { pageOf, partsBox } from "./sheet";
 import { FILLS, FIRST_LOOK, SIGNS, stepsOf, TOOLS, type Tool, type ToolLook } from "./tools";
 import { useOriginal } from "./useOriginal";
@@ -49,6 +50,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
   const [said, setSaid] = useState("");
   const [zoom, setZoom] = useState(1);
   const [step, setStep] = useState(0);
+  const [found, setFound] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const root = useRef<HTMLDivElement>(null), stage = useRef<StageHandle>(null);
@@ -128,9 +130,11 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
     if (chosen) act(() => setTool(chosen.tool));
   };
 
-  const found = original.comparison?.found.length ?? 0, steps = stepsOf(tool, look), note = failed ?? session.refused ?? (busy ? null : problem);
+  // A button clicked with the mouse does not keep the keys, or the space bar would press it again. A menu needs them while it is open.
+  const clicked = (event: React.MouseEvent) => { const button = event.detail > 0 && (event.target as Element).closest("button"); if (button && !button.closest(".app-select")) focus(); };
+  const steps = stepsOf(tool, look), note = failed ?? session.refused ?? (busy ? null : problem);
   const count = countable(look.sign) && tool === "sign";
-  return createPortal(<><div className="figure-redraw-backdrop figure-editor-backdrop" onPointerDown={event => event.preventDefault()} /><div ref={root} className="figure-editor" role="dialog" aria-modal="true" aria-label="修改题图" tabIndex={-1} onKeyDown={keys}>
+  return createPortal(<><div className="figure-redraw-backdrop figure-editor-backdrop" onPointerDown={event => event.preventDefault()} /><div ref={root} className="figure-editor" role="dialog" aria-modal="true" aria-label="修改题图" tabIndex={-1} onKeyDown={keys} onClick={clicked}>
     <header>
       <strong>修改题图</strong>
       <div className="figure-editor-group">
@@ -157,16 +161,17 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
       </div>
       <div className="figure-editor-stages" data-busy={busy || undefined}>
         {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={shown && where === "under"} beside={shown && where === "beside"} tool={tool} look={look} width={width.current} disabled={locked}
-          dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
+          dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} onFound={setFound} handle={stage} onStep={setStep} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
         {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
           {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}
+          {tool === "dot" || tool === "label" || tool === "cut" ? null : <b />}
           {tool === "line" || tool === "curve" || tool === "circle" ? <button type="button" aria-pressed={look.dashed} onClick={() => setLook({ ...look, dashed: !look.dashed })}>虚线</button> : null}
           {tool === "line" || tool === "curve" ? <button type="button" aria-pressed={look.arrow} onClick={() => setLook({ ...look, arrow: !look.arrow })}>箭头</button> : null}
           {tool === "sign" ? SIGNS.map(({ kind, name }) => <button key={kind} type="button" aria-pressed={look.sign === kind} onClick={() => setLook({ ...look, sign: kind })}>{name}</button>) : null}
           {count ? <b /> : null}
           {count ? [1, 2, 3].map(n => <button key={n} type="button" aria-pressed={look.count === n} title={look.sign === "angle" ? `${n} 道弧` : `${n} 道短线`} onClick={() => setLook({ ...look, count: n })}>{n}</button>) : null}
-          {tool === "area" ? FILLS.filter(({ fill }) => fill !== "black" && fill !== "white").map(({ fill, name }) => <button key={fill} type="button" aria-pressed={look.fill === fill} onClick={() => setLook({ ...look, fill })}>{name}</button>) : null}
-        </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>图上标出了和原图不同的地方，点标记就能改</span></div> : null}
+          {tool === "area" ? FILLS.filter(({ fill }) => fill !== "black" && fill !== "white").map(({ fill, name }) => <button key={fill} type="button" className="icon" aria-pressed={look.fill === fill} aria-label={name} title={name} onClick={() => setLook({ ...look, fill })}><FillSample fill={fill} /></button>) : null}
+        </div> : found > 0 && !busy ? <div className="figure-editor-hint"><span>和原图有 {found} 处不同，点标记就能改</span></div> : null}
         <div className="figure-editor-foot">
           {note ? <p role="alert">{note}{failed ? <button type="button" onClick={leave}>不保存，直接关闭</button> : null}</p> : busy ? <p role="status"><LoaderCircle size={14} className="figure-redraw-spinner" /><span className="figure-redraw-status-text">{running === "redraw" ? "正在重新画" : "正在修改"}</span></p> : null}
           <div className="figure-redraw-ask">

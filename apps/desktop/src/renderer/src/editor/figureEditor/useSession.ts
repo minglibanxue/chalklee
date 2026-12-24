@@ -3,7 +3,7 @@ import { changeTikz, TikzError, type TikzChange, type TikzOptions } from "@chalk
 import { away, type Path } from "./geometry";
 import { sheetOf, type Sheet } from "./sheet";
 
-interface Entry { tikz: string; said: string; /** Steps with the same name right after each other become one. */ merge?: string; at: number; selected: readonly string[] }
+interface Entry { tikz: string; said: string; /** Steps with the same name right after each other become one. */ merge?: string; at: number; /** What was selected when the next step was made, and until then what this one left selected. */ selected: readonly string[] }
 export interface Attempt { tikz: string; keys: string[] }
 
 /** Steps closer together than this, in ms, can become one. */
@@ -37,7 +37,10 @@ export function useSession(first: string, options: TikzOptions) {
   /** Whether a line is as the teacher drew or changed it, so there is nothing to ask about it. */
   const isOwn = useCallback((path: Path) => own.current.some(other => sameLine(other, path)), []);
 
+  const chosen = useRef(selected);
+  chosen.current = selected;
   const put = useCallback((tikz: string, said: string, keys: readonly string[], merge?: string) => {
+    const before = chosen.current;
     setRefused(null);
     setSelected(keys);
     const time = Date.now();
@@ -45,7 +48,7 @@ export function useSession(first: string, options: TikzOptions) {
       const last = entries[at];
       if (tikz === last.tikz) return { entries, at };
       const together = merge !== undefined && last.merge === merge && time - last.at < TOGETHER && at > 0;
-      const kept = entries.slice(0, together ? at : at + 1);
+      const kept = together ? entries.slice(0, at) : [...entries.slice(0, at), { ...last, selected: before }];
       return { entries: [...kept, { tikz, said, merge, at: time, selected: keys }], at: kept.length };
     });
   }, []);
@@ -65,7 +68,7 @@ export function useSession(first: string, options: TikzOptions) {
     setState(state => {
       const next = state.at + by;
       if (next < 0 || next >= state.entries.length) return state;
-      setSelected(by > 0 ? state.entries[next].selected : []);
+      setSelected(state.entries[next].selected);
       return { ...state, at: next };
     });
   }, []);

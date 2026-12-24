@@ -4,10 +4,12 @@ import { renderTikz, type TikzChange, type TikzOptions, type TikzPart } from "@c
 import type { FigureFinding, FigureLine } from "../../../../shared/redraw/figureFindings";
 import { away, boxOf, centerOf, circle, drawn, line, minus, sidesOf, type Box, type Path, type Place } from "./geometry";
 import { FigureDrawing, placed } from "./FigureDrawing";
-import { barPlace, FigureSelectionBar, LOOSE } from "./FigureSelectionBar";
+import { APP_MENU_OPEN_EVENT } from "../../ui/appSelectBehavior";
+import { barPlace, type BarSize } from "./barPlace";
+import { FigureSelectionBar, LOOSE } from "./FigureSelectionBar";
 import { FigureWordsField } from "./FigureWordsField";
 import { curveThrough } from "./curves";
-import { holdsOf, mended, move, outline, pull, pullCorner, type Drag, type Hold } from "./gestures";
+import { holdsOf, mended, move, pull, pullCorner, type Drag, type Hold } from "./gestures";
 import { markAt, signOn, type Mark } from "./marks";
 import { bridges, netOf, regionAt } from "./regions";
 import { smoothed, trimmed } from "./reshaping";
@@ -23,8 +25,12 @@ import { fitted, onDrawing, onScreen, zoomed, type View } from "./view";
 const REACH = 9, FINGER = 18, STILL = 4;
 /** Room around the drawing when all of it shows, and above what floats beside something. */
 const MARGIN = 56, TOP = 56;
+/** Between the bar and the sides of the stage, and the bottom, where ChalkLee AI is asked. */
+const EDGE = 12, BOTTOM = 60;
 /** Drawing takes the time it takes; above this, in ms, only the outline follows the pointer. */
 const SMOOTH = 45;
+/** Room around words that light up, in px. */
+const WORDS = 3;
 
 type Aim = Place & { snap?: Snap | null };
 type Gesture =
@@ -55,15 +61,17 @@ const inkOnScreen = (parts: readonly TikzPart[], view: View): Place[] => parts.f
 const onScreenBox = (box: Box, view: View): Box => boxOf([onScreen(view, { x: box.x0, y: box.y0 }), onScreen(view, { x: box.x1, y: box.y1 })]);
 const sidesBox = (from: Place, to: Place): Box => ({ x0: Math.min(from.x, to.x), y0: Math.min(from.y, to.y), x1: Math.max(from.x, to.x), y1: Math.max(from.y, to.y) });
 
-export function FigureStage({ session, sheet, options, source, original, under, beside, tool, look, width, disabled, dismissed, handle, onDismiss, onStep, onFocus, onView }: {
+export function FigureStage({ session, sheet, options, source, original, under, beside, tool, look, width, disabled, dismissed, handle, onDismiss, onFound, onStep, onFocus, onView }: {
   session: Session; sheet: Sheet; options: TikzOptions;
   /** The original picture, what is known of it, and whether it shows under the drawing or beside it. */
   source: string; original: Original; under: boolean; beside: boolean;
   tool: Tool; look: ToolLook; /** How wide most lines were to begin with. */ width: number; disabled: boolean;
-  dismissed: readonly Place[]; onDismiss: (at: Place) => void;
+  dismissed: readonly Place[]; onDismiss: (at: Place) => void; /** How many places are marked as different from the original. */ onFound: (places: number) => void;
   handle: Ref<StageHandle>; /** How many places are put down for what is being drawn. */ onStep: (places: number) => void; onFocus: () => void; /** How large it shows, beside all of it showing. */ onView: (zoom: number) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null), gesture = useRef<Gesture | null>(null), touches = useRef(new Map<number, Place>()), space = useRef(false), moved = useRef(false), moving = useRef(false), spent = useRef(0), waiting = useRef(0);
+  /** Where the drawing was last pressed or let go of, and where the bar was put for what. */
+  const pointed = useRef<Place | null>(null), barAt = useRef<{ view: View; box: Box; place: Place } | null>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [view, setView] = useState<View | null>(null);
   const [hover, setHover] = useState<Hover>(null);
@@ -75,11 +83,14 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const [stroke, setStroke] = useState<readonly Place[]>([]);
   const [writing, setWriting] = useState<Writing | null>(null);
   const [finger, setFinger] = useState(false);
+  /** While what was just selected is still held, as it may be on its way somewhere else. */
+  const [held, setHeld] = useState(false);
   const { parts, guides } = sheet, whole = sizeOf(sheet.frame), lacking = original.comparison?.lacking ?? [], shifted = original.comparison?.shifted ?? [];
   const chosen = useMemo(() => parts.filter(({ key }) => session.selected.includes(key)), [parts, session.selected]);
   const found = useMemo(() => (original.comparison?.found ?? []).map(finding => ({ finding, path: pathOf(finding, parts) })).map(one => ({ ...one, at: middleOf(one.path) }))
     // What the teacher added, or how they made a line look, is meant to be so.
     .filter(({ finding, path, at }) => path.length > 1 && !((finding.kind === "extra" || finding.kind === "dashes") && session.isOwn(path)) && !dismissed.some(other => away(other, at) < 0.03 * whole)), [original.comparison, parts, dismissed]);
+  useEffect(() => { onFound(found.length); }, [found.length]);
   const nets = useMemo(() => tool === "area" ? [netOf(parts), netOf(parts, bridges(parts, LOOSE * sheet.text))] : null, [tool === "area", parts]);
   /** What encloses a place; sides that nearly meet do as well. */
   const areaAt = (spot: Place) => nets && (regionAt(nets[0], spot) ?? regionAt(nets[1], spot));
@@ -108,6 +119,8 @@ export function FigureStage({ session, sheet, options, source, original, under, 
       event.preventDefault();
       const frame = ((event.target as Element).closest?.("[data-pane]") ?? element).getBoundingClientRect(), at = { x: event.clientX - frame.left, y: event.clientY - frame.top };
       moved.current = true;
+      // A menu of the bar would stay behind.
+      window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT));
       setView(now => now && (event.ctrlKey || event.metaKey ? zoomed(now, Math.exp(-Math.max(-60, Math.min(60, event.deltaY)) * 0.01), at) : { ...now, x: now.x - event.deltaX, y: now.y - event.deltaY }));
     };
     element.addEventListener("wheel", wheel, { passive: false });
@@ -210,6 +223,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (event.button === 1 || space.current) { event.preventDefault(); gesture.current = { kind: "pan", from: pressed, view }; return; }
     if (event.button !== 0 || disabled) return;
     const spot = onDrawing(view, pressed);
+    pointed.current = spot;
     if (tool !== "select") {
       const start = tool === "line" || tool === "circle" ? through[0] ?? aimed(spot, event.altKey) : tool === "sign" ? aimed(spot, event.altKey) : spot;
       gesture.current = { kind: "tool", pressed, from: start, first: through.length === 0, stroke: [spot] };
@@ -224,7 +238,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     if (!part) { gesture.current = { kind: "box", from: spot, pressed, kept: event.shiftKey ? session.selected : [], line: event.shiftKey ? null : lineAt(spot) }; return; }
     const already = session.selected.includes(part.key);
     if (event.shiftKey) { session.setSelected(already ? session.selected.filter(key => key !== part.key) : [...session.selected, part.key]); if (already) return; }
-    else if (!already) session.setSelected([part.key]);
+    else if (!already) { session.setSelected([part.key]); setHeld(true); }
     gesture.current = { kind: "move", from: spot, pressed, parts: already || event.shiftKey ? parts.filter(({ key }) => key === part.key || session.selected.includes(key)) : [part] };
   };
 
@@ -265,10 +279,12 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const release = (event: ReactPointerEvent<HTMLDivElement>) => {
     const going = gesture.current;
     touches.current.delete(event.pointerId);
+    setHeld(false);
     if (!going || !view) return;
     if (going.kind === "pinch" && touches.current.size) return;
     gesture.current = null;
     const now = screenOf(event), spot = onDrawing(view, now), free = event.altKey;
+    pointed.current = going.kind === "pan" ? going.tap ?? pointed.current : spot;
     if (going.kind === "pan" && going.tap && !moving.current) {
       const there = onOriginal(going.tap);
       if (there?.kind === "line") addLine(there.line); else session.setSelected(there ? [there.part.key] : []);
@@ -377,13 +393,30 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   // The same element from the first moment on, as its size is followed.
   if (!view || !size) return <>{null}<div key="stage" ref={stage} className="figure-editor-stage" data-pane="" /></>;
   const d = (path: Path) => drawn(path, view), snap = drag ? drag.snap : aim?.snap, snapAt = snap && onScreen(view, snap);
-  const partPaths = (part: TikzPart): Path[] => part.kind === "path" ? [part.path] : part.outlines.map(({ spots }) => outline(spots));
   const holds = tool === "select" && chosen.length === 1 && !drag ? holdsOf(chosen[0]) : [];
-  const barBox = chosen.length && !drag && !box && !disabled && !writing && !through.length ? partsBox(chosen) : null;
+  const barBox = chosen.length && !held && !drag && !box && !disabled && !writing && !through.length ? partsBox(chosen) : null;
+  const barFor = (box: Box, bar: BarSize): Place => {
+    const around = onScreenBox(box, view), { x0, y0, x1, y1 } = around, spot = pointed.current && onScreen(view, pointed.current), others = parts.filter(part => !chosen.includes(part));
+    const isNear = spot && spot.x > x0 - REACH && spot.x < x1 + REACH && spot.y > y0 - REACH && spot.y < y1 + REACH, before = barAt.current;
+    const stays = before?.view === view && (["x0", "y0", "x1", "y1"] as const).every(side => Math.abs(before.box[side] - around[side]) < REACH);
+    const place = barPlace(bar, {
+      at: isNear ? spot : { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, own: inkOnScreen(chosen, view), others: [...inkOnScreen(others, view), ...found.map(({ at }) => onScreen(view, at))],
+      areas: chosen.flatMap(({ outlines }) => outlines.flatMap(({ spots, filled }) => filled ? [spots.map(one => onScreen(view, one))] : [])),
+      sight: { x0: EDGE, y0: TOP, x1: size.width - EDGE, y1: size.height - BOTTOM }, last: stays ? before.place : null
+    });
+    barAt.current = { view, box: around, place };
+    return place;
+  };
+  /** A line lights up as it runs, words as a whole. */
+  const lit = (part: TikzPart, className: string) => {
+    if (part.kind === "path") return <path key={part.key} className={className} d={d(part.path)} />;
+    const { left, top, width: w, height: h } = placed(boxOfPart(part), view);
+    return <rect key={part.key} className={`${className} is-words`} x={left - WORDS} y={top - WORDS} width={w + 2 * WORDS} height={h + 2 * WORDS} rx={4} />;
+  };
   const cursor = tool === "select" ? hover?.kind === "part" ? "move" : hover ? "pointer" : "default" : "crosshair";
   const offered = hover?.kind === "line" ? <path className="is-offered" d={d(pathOfLine(hover.line))} /> : null, offeredAt = hover?.kind === "line" && !drag ? onScreen(view, middleOf(pathOfLine(hover.line))) : null;
   const offeredName = offeredAt ? <span className="figure-editor-snap" style={{ left: offeredAt.x, top: offeredAt.y }}>点一下补上</span> : null;
-  const hovered = hover?.kind === "part" && !drag ? partPaths(hover.part).map((path, i) => <path key={i} className="is-hovered" d={d(path)} />) : null;
+  const hovered = hover?.kind === "part" && !drag ? lit(hover.part, "is-hovered") : null;
   const picture = original.box ? <img className="figure-editor-original" src={source} alt="" draggable={false} style={placed(original.box, view)} /> : null;
 
   return <>
@@ -414,13 +447,13 @@ export function FigureStage({ session, sheet, options, source, original, under, 
           {hover.corner.held.map(({ key, end }) => { const part = parts.find(one => one.key === key); return part ? <path key={key + end} className="is-hovered" d={d(part.path)} /> : null; })}
           <circle className="is-held" cx={onScreen(view, hover.corner.at).x} cy={onScreen(view, hover.corner.at).y} r={6} />
         </> : null}
-        {!drag ? chosen.map(part => partPaths(part).map((path, i) => <path key={part.key + i} className="is-selected" d={d(path)} />)) : null}
+        {!drag ? chosen.map(part => lit(part, "is-selected")) : null}
         {drag && !live ? drag.paths.map((path, i) => <path key={i} className="is-new" d={d(path)} />) : drag ? drag.paths.map((path, i) => <path key={i} className="is-selected" d={d(path)} />) : null}
         {[...(snap?.with ?? []), ...(offer?.with ?? [])].map((path, i) => <path key={i} className="is-lit" d={d(path)} />)}
         {offer?.paths.map((path, i) => <path key={i} className={offer.tone === "cut" ? "is-cut" : offer.tone === "area" ? "is-area" : "is-new"} d={d(path)} />)}
         {stroke.length > 1 ? <path className="is-new" d={d(stroke.map((to, i) => ({ type: i ? "L" : "M", to })))} /> : null}
         {tool === "curve" ? through.map((spot, i) => <circle key={i} className="is-hold" cx={onScreen(view, spot).x} cy={onScreen(view, spot).y} r={3.5} />) : null}
-        {holds.map((hold, i) => <circle key={i} className="is-hold" data-kind={hold.kind} cx={onScreen(view, hold.at).x} cy={onScreen(view, hold.at).y} r={hold.kind === "center" ? 3.5 : 5} />)}
+        {holds.map((hold, i) => <circle key={i} className="is-hold" data-kind={hold.kind} data-head={hold.kind === "end" && chosen[0].arrows?.[hold.end] || undefined} cx={onScreen(view, hold.at).x} cy={onScreen(view, hold.at).y} r={hold.kind === "center" ? 3.5 : hold.kind === "end" && chosen[0].arrows?.[hold.end] ? 9 : 5} />)}
         {snapAt && snap ? <circle className={["end", "crossing", "center", "middle"].includes(snap.kind) ? "is-spot" : "is-on"} cx={snapAt.x} cy={snapAt.y} r={["end", "crossing", "center", "middle"].includes(snap.kind) ? 9 : 4} /> : null}
         {box ? <rect className="is-box" {...(({ left, top, width: w, height: h }) => ({ x: left, y: top, width: w, height: h }))(placed(box, view))} /> : null}
       </svg>
@@ -433,9 +466,8 @@ export function FigureStage({ session, sheet, options, source, original, under, 
           <button type="button" className="dismiss" title="这里没有错" aria-label="这里没有错" onClick={() => onDismiss(at)}><X size={11} strokeWidth={2.4} /></button>
         </span>;
       }) : null}
-      {barBox ? <FigureSelectionBar sheet={sheet} parts={chosen} originals={under ? [...lacking, ...shifted] : []} width={width} onChange={(changes, said) => session.change(changes, said)} onReword={reworded} onSelect={keys => session.setSelected(keys)}
-        onCopy={() => session.change(chosen.map(({ key }) => ({ kind: "copy", key, by: { x: 1.2 * sheet.text, y: 1.2 * sheet.text } })), "复制一份")}
-        style={barPlace(onScreenBox(barBox, view), inkOnScreen(parts, view), size.width, size.height, TOP)} /> : null}
+      {barBox ? <FigureSelectionBar sheet={sheet} parts={chosen} originals={under ? [...lacking, ...shifted] : []} width={width} onChange={(changes, said) => session.change(changes, said)} onReword={reworded} onSelect={keys => session.setSelected(keys)} onFocus={onFocus} place={bar => barFor(barBox, bar)}
+        onCopy={() => session.change(chosen.map(({ key }) => ({ kind: "copy", key, by: { x: 1.2 * sheet.text, y: 1.2 * sheet.text } })), "复制一份")} /> : null}
       {writing ? <FigureWordsField key={`${writing.at.x},${writing.at.y}`} at={onScreen(view, writing.at)} size={sheet.text * view.k} initial={writing.initial} placeholder="文字"
         onDone={() => { setWriting(null); onFocus(); }}
         onSubmit={words => writing.key ? session.change([{ kind: "words", key: writing.key, words }], `改文字 ${words.slice(0, 12)}`) : session.change([{ kind: "label", at: besideOf(writing, words), words }], `添文字 ${words.slice(0, 12)}`, { select: tool === "label" })} /> : null}

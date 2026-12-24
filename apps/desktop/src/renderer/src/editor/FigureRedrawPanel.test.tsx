@@ -227,7 +227,11 @@ describe("changing the drawing by hand", () => {
     await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
     press("a", { metaKey: true });
     press("Delete");
+    const asks = () => $(".figure-editor textarea")!.getAttribute("placeholder");
+    expect(asks()).not.toContain("选中");
     press("z", { metaKey: true });
+    // What was selected is so again, to try something else with it.
+    expect(asks()).toContain("选中");
     expect(tikz(redraws)).toBe(source);
     act(() => { $<HTMLButtonElement>(".figure-editor-done")!.click(); });
     await settle();
