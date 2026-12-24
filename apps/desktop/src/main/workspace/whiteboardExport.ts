@@ -66,7 +66,7 @@ export async function exportWhiteboardPdfFile(
   const destination = /\.pdf$/i.test(saveResult.filePath) ? saveResult.filePath : `${saveResult.filePath}.pdf`;
   assertNotInternalFolder(destination);
   await assertNotChalkLeeOriginal(sourcePath, destination);
-  const pdf = await renderWhiteboardPdf(pages);
+  const pdf = await renderWhiteboardPdf(pages, path.basename(destination, path.extname(destination)));
   await assertNotChalkLeeOriginal(sourcePath, destination);
   await writeFileAtomically(destination, pdf);
   return { canceled: false, filePath: destination, byteLength: pdf.byteLength };
@@ -81,39 +81,49 @@ function whiteboardPdfPages(request: WhiteboardExportPdfRequest): WhiteboardPdfP
     if (!bytes || bytes.byteLength < 8) throw new Error("板书页面图像无效，请重试。");
     return {
       dataUrl: `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
-      width: Math.max(320, Math.min(4000, Number(page.width) || 1280)),
-      height: Math.max(240, Math.min(4000, Number(page.height) || 720))
+      width: Math.max(1, Number(page.width) || 1280),
+      height: Math.max(1, Number(page.height) || 720)
     };
   });
 }
 
 /** The pages of a question's whiteboard as one PDF, for a browser on another device to download. */
 export async function whiteboardPdf(request: WhiteboardExportPdfRequest): Promise<Buffer> {
-  return renderWhiteboardPdf(whiteboardPdfPages(request));
+  return renderWhiteboardPdf(whiteboardPdfPages(request), String(request.suggestedName ?? "").replace(/\.pdf$/i, ""));
 }
 
-async function renderWhiteboardPdf(pages: WhiteboardPdfPage[]): Promise<Buffer> {
-  const first = pages[0];
-  const widthIn = Math.max(4, Math.min(20, first.width / 96));
-  const heightIn = Math.max(3, Math.min(20, first.height / 96));
+/** The longest side of a page, in inches. */
+const PDF_PAGE_SIDE = 20;
 
+async function renderWhiteboardPdf(pages: WhiteboardPdfPage[], title: string): Promise<Buffer> {
+  const first = pages[0];
+  // Each page has the size of its own picture.
+  const styles = pages.map(({ width, height }, index) => {
+    const scale = Math.min(1 / 96, PDF_PAGE_SIDE / Math.max(width, height)), size = [width * scale, height * scale].map(side => `${side.toFixed(3)}in`);
+    return `@page p${index} { size: ${size.join(" ")}; margin: 0; }\n.p${index} { page: p${index}; width: ${size[0]}; height: ${size[1]}; }`;
+  });
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-@page { size: ${widthIn}in ${heightIn}in; margin: 0; }
+${styles.join("\n")}
 html, body { margin: 0; padding: 0; background: #fff; }
-.wb-pdf-page { width: ${widthIn}in; height: ${heightIn}in; page-break-after: always; break-after: page; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.wb-pdf-page:last-child { page-break-after: auto; break-after: auto; }
-.wb-pdf-page img { width: 100%; height: 100%; object-fit: contain; display: block; }
-</style></head><body>${pages.map(page => `<div class="wb-pdf-page"><img src="${page.dataUrl}" /></div>`).join("")}</body></html>`;
+.wb-pdf-page { break-after: page; overflow: hidden; }
+.wb-pdf-page:last-child { break-after: auto; }
+.wb-pdf-page img { width: 100%; height: 100%; display: block; }
+</style></head><body>${pages.map((_, index) => `<div class="wb-pdf-page p${index}"><img></div>`).join("")}</body></html>`;
 
   const win = new BrowserWindow({
     show: false,
-    width: Math.round(first.width),
-    height: Math.round(first.height),
+    width: Math.min(4000, Math.round(first.width)),
+    height: Math.min(4000, Math.round(first.height)),
     webPreferences: { offscreen: true, sandbox: true }
   });
   try {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    await win.webContents.executeJavaScript("Promise.all([...document.images].map(i => i.complete ? null : new Promise(r => { i.onload = i.onerror = r; })))");
+    // Without a title the file would be named after the page's address.
+    await win.webContents.executeJavaScript(`document.title = ${JSON.stringify(title || "板书")}`);
+    // The pictures come after the page: an address with them in it is too long to be opened.
+    for (const [index, page] of pages.entries()) {
+      await win.webContents.executeJavaScript(`(async image => { image.src = ${JSON.stringify(page.dataUrl)}; await image.decode(); })(document.images[${index}])`);
+    }
     const pdf = await win.webContents.printToPDF({
       preferCSSPageSize: true,
       printBackground: true,

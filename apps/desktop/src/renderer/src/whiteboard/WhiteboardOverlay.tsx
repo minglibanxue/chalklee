@@ -674,9 +674,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     ];
   }, [viewport]);
 
-  /** The question's pictures where they are on the board now. */
+  /** The question's pictures where they are on the first page now. */
   const questionPictures = useCallback((): (BoardPicture & { imageId?: string; chalk: boolean })[] => {
-    if (activePageIndexRef.current !== 0) return [];
     return [...questionElRef.current?.querySelectorAll<HTMLImageElement>(WHITEBOARD_QUESTION_PICTURES) ?? []].flatMap(image => {
       const rect = image.getBoundingClientRect();
       if (!rect.width || !rect.height) return [];
@@ -690,13 +689,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const same = (a: RectBounds, b?: RectBounds) => b && Math.max(Math.abs(a.minX - b.minX), Math.abs(a.minY - b.minY), Math.abs(a.maxX - b.maxX), Math.abs(a.maxY - b.maxY)) < 0.5;
     setLightPictures(known => known.length === light.length && light.every((picture, i) => same(picture, known[i])) ? known : light);
   }, [questionPictures]);
-  useEffect(readLightPictures, [readLightPictures, questionLayout, showAnswer, showAnalysis, activePageIndex, effectiveBackground, loaded]);
+  useEffect(readLightPictures, [readLightPictures, questionLayout, showAnswer, showAnalysis, effectiveBackground, loaded]);
 
   /** The figures on this page, with what may be drawn on each. */
   const boardFigures = useCallback((): BoardFigure[] => {
     const items = pagesRef.current[activePageIndexRef.current]?.items ?? [];
     return [
-      ...questionPictures().map(picture => ({ ...picture, guides: figureGuides.get(picture.imageId ?? ""), ink: items })),
+      ...(activePageIndexRef.current === 0 ? questionPictures() : []).map(picture => ({ ...picture, guides: figureGuides.get(picture.imageId ?? ""), ink: items })),
       ...items.flatMap((item, i) => item.kind === "image" ? [{ x: item.x, y: item.y, width: item.width, height: item.height, guides: item.guides, ink: items.slice(i + 1) }] : [])
     ];
   }, [figureGuides, questionPictures]);
@@ -1238,24 +1237,30 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return () => window.removeEventListener("paste", onPaste);
   }, [editingTextId, flashNotice, requestRedraw, storeCanvasPicture, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
 
+  /** A page as it is exported, the first with its question whichever page is shown. */
+  const pagePicture = useCallback((index: number) => {
+    const { width, height } = stageRef.current!.getBoundingClientRect(), question = index === 0 ? questionElRef.current : null;
+    if (index === 0 && !question) throw new Error("题目还没有显示出来，请稍后重试。");
+    return exportWhiteboardPageToPng({
+      width,
+      height,
+      background: effectiveBackground,
+      showGrid: prefs.showGrid,
+      viewport,
+      items: pages[index]?.items ?? [],
+      imageCache: imageCacheRef.current,
+      lightPictures: question ? lightPictures : [],
+      questionElement: question,
+      questionLayout: question ? questionLayout : null
+    });
+  }, [effectiveBackground, lightPictures, pages, prefs.showGrid, questionLayout, viewport]);
+
   const handleCopyPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
     setPopover(null);
     setExporting(true);
     try {
-      const rect = stageRef.current.getBoundingClientRect();
-      const png = await exportWhiteboardPageToPng({
-        width: rect.width,
-        height: rect.height,
-        background: effectiveBackground,
-        showGrid: prefs.showGrid,
-        viewport,
-        items: activePage?.items ?? [],
-        imageCache: imageCacheRef.current,
-        lightPictures: activePageIndex === 0 ? lightPictures : [],
-        questionElement: activePageIndex === 0 ? questionElRef.current : null,
-        questionLayout: activePageIndex === 0 ? questionLayout : null
-      });
+      const { png } = await pagePicture(activePageIndex);
       if (window.chalkLee.copyWhiteboardPng) {
         await window.chalkLee.copyWhiteboardPng(png);
       } else if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
@@ -1269,26 +1274,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, lightPictures, prefs.showGrid, questionLayout, viewport]);
+  }, [activePageIndex, exporting, flashNotice, pagePicture]);
 
   const handleExportPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
     setPopover(null);
     setExporting(true);
     try {
-      const rect = stageRef.current.getBoundingClientRect();
-      const png = await exportWhiteboardPageToPng({
-        width: rect.width,
-        height: rect.height,
-        background: effectiveBackground,
-        showGrid: prefs.showGrid,
-        viewport,
-        items: activePage?.items ?? [],
-        imageCache: imageCacheRef.current,
-        lightPictures: activePageIndex === 0 ? lightPictures : [],
-        questionElement: activePageIndex === 0 ? questionElRef.current : null,
-        questionLayout: activePageIndex === 0 ? questionLayout : null
-      });
+      const { png } = await pagePicture(activePageIndex);
       const numPart = loaded?.questionNumber ? `-${chalkLeeQuestionNumberName(loaded.questionNumber).replace(/\s/g, "")}` : "";
       const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.png`;
       const result = await window.chalkLee.exportWhiteboardPng({ sourcePath: session.documentPath, suggestedName, png });
@@ -1298,30 +1291,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [activePage, activePageIndex, effectiveBackground, exporting, flashNotice, lightPictures, loaded?.questionNumber, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+  }, [activePageIndex, exporting, flashNotice, loaded?.questionNumber, pagePicture, session.documentPath, session.documentTitle]);
 
   const handleExportPdf = useCallback(async () => {
     if (exporting || !stageRef.current) return;
     setPopover(null);
     setExporting(true);
     try {
-      const rect = stageRef.current.getBoundingClientRect();
       const renderedPages: Array<{ png: ArrayBuffer; width: number; height: number }> = [];
-      for (let i = 0; i < pages.length; i++) {
-        const png = await exportWhiteboardPageToPng({
-          width: rect.width,
-          height: rect.height,
-          background: effectiveBackground,
-          showGrid: prefs.showGrid,
-          viewport,
-          items: pages[i].items,
-          imageCache: imageCacheRef.current,
-          lightPictures: i === 0 ? lightPictures : [],
-          questionElement: i === 0 ? questionElRef.current : null,
-          questionLayout: i === 0 ? questionLayout : null
-        });
-        renderedPages.push({ png, width: rect.width, height: rect.height });
-      }
+      for (let i = 0; i < pages.length; i++) renderedPages.push(await pagePicture(i));
       const numPart = loaded?.questionNumber ? `-${chalkLeeQuestionNumberName(loaded.questionNumber).replace(/\s/g, "")}` : "";
       const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.pdf`;
       const result = await window.chalkLee.exportWhiteboardPdf({ sourcePath: session.documentPath, suggestedName, pages: renderedPages });
@@ -1331,7 +1309,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     } finally {
       setExporting(false);
     }
-  }, [effectiveBackground, exporting, flashNotice, lightPictures, loaded?.questionNumber, pages, prefs.showGrid, questionLayout, session.documentPath, session.documentTitle, viewport]);
+  }, [exporting, flashNotice, loaded?.questionNumber, pagePicture, pages.length, session.documentPath, session.documentTitle]);
 
   const editingTextItem = useMemo(
     () => (editingTextId ? (activePage?.items.find(item => item.id === editingTextId && item.kind === "text") as WhiteboardTextItem | undefined) : undefined),
@@ -1377,11 +1355,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         onDoubleClick={handleStageDoubleClick}
         onWheel={handleWheel}
       >
-        {/* Question layer sits on page 1 and follows the canvas viewport. */}
-        {loaded && activePageIndex === 0 ? (
+        {/* Question layer sits on page 1 and follows the canvas viewport. On other pages it is only out of sight, for exports. */}
+        {loaded ? (
           <div
             className="wb-question-layer"
-            style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
+            style={{ visibility: activePageIndex === 0 ? undefined : "hidden", transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
           >
             <WhiteboardQuestionView
               document={loaded.document}

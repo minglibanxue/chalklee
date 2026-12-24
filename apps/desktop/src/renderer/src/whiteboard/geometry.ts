@@ -414,3 +414,24 @@ export function partialEraseStroke(
   if (!touched) return null;
   return segments.map(points => ({ ...stroke, id: makeId(), points }));
 }
+
+/** Room around what is on a page when it is exported as a whole. */
+const EXPORT_EDGE = 32;
+
+/**
+ * What an exported page shows: the screen as it is when everything on the page can be seen there, and otherwise the whole
+ * page at its own size, so that nothing out of sight is left out. It is never smaller than the board as it opens.
+ */
+export function exportFrame(
+  view: { width: number; height: number },
+  viewport: { x: number; y: number; zoom: number },
+  content: RectBounds | null
+): { width: number; height: number; viewport: { x: number; y: number; zoom: number } } {
+  const left = -viewport.x / viewport.zoom, top = -viewport.y / viewport.zoom;
+  if (!content || (content.minX >= left && content.minY >= top && content.maxX <= left + view.width / viewport.zoom && content.maxY <= top + view.height / viewport.zoom)) {
+    return { width: view.width, height: view.height, viewport };
+  }
+  const minX = Math.floor(Math.min(0, content.minX - EXPORT_EDGE)), minY = Math.floor(Math.min(0, content.minY - EXPORT_EDGE));
+  const maxX = Math.ceil(Math.max(view.width, content.maxX + EXPORT_EDGE)), maxY = Math.ceil(Math.max(view.height, content.maxY + EXPORT_EDGE));
+  return { width: maxX - minX, height: maxY - minY, viewport: { x: -minX, y: -minY, zoom: 1 } };
+}

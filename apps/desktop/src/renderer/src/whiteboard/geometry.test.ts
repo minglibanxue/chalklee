@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint } from "../../../shared/whiteboard/types";
-import { buildStrokeOutline, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem } from "./geometry";
+import { buildStrokeOutline, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem } from "./geometry";
 import { resolveReadableInkColor } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
@@ -114,5 +114,27 @@ describe("whiteboard geometry & ink helpers", () => {
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("katex");
     expect(html).toContain("wb-math-display");
+  });
+});
+
+describe("what an exported page shows", () => {
+  const view = { width: 1200, height: 800 };
+
+  it("is the screen as it is when everything can be seen", () => {
+    const viewport = { x: 40, y: 20, zoom: 1.5 };
+    expect(exportFrame(view, viewport, { minX: 0, minY: 0, maxX: 700, maxY: 500 })).toEqual({ ...view, viewport });
+    expect(exportFrame(view, viewport, null)).toEqual({ ...view, viewport });
+  });
+
+  it("is the whole page when some of it is out of sight", () => {
+    const content = { minX: -100, minY: 60, maxX: 700, maxY: 1500 };
+    for (const viewport of [{ x: 0, y: -900, zoom: 1 }, { x: 0, y: 0, zoom: 1 }, { x: -300, y: 0, zoom: 3 }]) {
+      const frame = exportFrame(view, viewport, content);
+      expect(frame.viewport.zoom).toBe(1);
+      expect(frame.viewport.x + content.minX).toBeGreaterThan(0);
+      expect(frame.width).toBeGreaterThanOrEqual(view.width);
+      expect(frame.viewport.x + content.maxX).toBeLessThan(frame.width);
+      expect(frame.viewport.y + content.maxY).toBeLessThan(frame.height);
+    }
   });
 });

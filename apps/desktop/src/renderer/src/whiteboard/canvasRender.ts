@@ -8,7 +8,7 @@ import type {
 } from "../../../shared/whiteboard/types";
 import { base64 } from "../editor/imageDisplayUrls";
 import { chalkPicture } from "./chalkPicture";
-import { buildStrokeOutline, itemBounds, rectsIntersect, unionBounds, type RectBounds } from "./geometry";
+import { buildStrokeOutline, exportFrame, itemBounds, rectsIntersect, unionBounds, unionRects, type RectBounds } from "./geometry";
 import type { LineMark } from "./lineUp";
 import { WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
@@ -183,11 +183,13 @@ function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: nu
   return result.length ? result : [""];
 }
 
+const textFont = (item: WhiteboardTextItem) => `${item.fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+
 export function drawTextItem(ctx: CanvasRenderingContext2D, item: WhiteboardTextItem, casing?: string): void {
   if (!item.text.trim()) return;
   ctx.save();
   ctx.fillStyle = item.color;
-  ctx.font = `${item.fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.font = textFont(item);
   ctx.textBaseline = "top";
   const lineHeight = item.fontSize * 1.45;
   const lines = wrapTextLines(ctx, item.text, Math.max(40, item.width - 8));
@@ -518,9 +520,9 @@ async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string, 
 }
 
 /** Captures the rendered question DOM element into an Image via SVG foreignObject (export-only rasterization). */
-async function rasterizeQuestionElement(element: HTMLElement, cssText: string): Promise<ContentPicture | null> {
+async function rasterizeQuestionElement(element: HTMLElement, cssText: string): Promise<ContentPicture> {
   const rect = element.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return null;
+  if (rect.width < 2 || rect.height < 2) throw new Error("题目还没有显示出来，请稍后重试。");
 
   const clone = element.cloneNode(true) as HTMLElement;
   // Remove whiteboard-only UI handles from the exported clone.
@@ -557,6 +559,10 @@ async function rasterizeQuestionElement(element: HTMLElement, cssText: string): 
   return contentPicture(clone, width, height, cssText, element.parentElement);
 }
 
+/** The most pixels along a side and in all that a page is exported with. */
+const EXPORT_SIDE = 8192, EXPORT_PIXELS = 40_000_000;
+
+/** One page as a picture, with its size on the board. `width`, `height` and `viewport` are what the screen shows now. */
 export async function exportWhiteboardPageToPng(params: {
   width: number;
   height: number;
@@ -568,42 +574,19 @@ export async function exportWhiteboardPageToPng(params: {
   lightPictures?: readonly RectBounds[];
   questionElement?: HTMLElement | null;
   questionLayout?: { x: number; y: number; fontScale: number } | null;
-}): Promise<ArrayBuffer> {
-  const scale = 2;
+}): Promise<{ png: ArrayBuffer; width: number; height: number }> {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(params.width * scale);
-  canvas.height = Math.round(params.height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("无法创建导出画布。");
 
   const surface = WHITEBOARD_SURFACES[params.background];
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.fillStyle = surface.background;
-  ctx.fillRect(0, 0, params.width, params.height);
-  if (params.showGrid) drawWhiteboardGrid(ctx, params.width, params.height, params.viewport, surface.gridColor);
-
   const light = surface.isDark ? [...params.lightPictures ?? [], ...lightCanvasPictures(params.items, params.imageCache)] : [];
   const casingOf = (item: WhiteboardItem) => light.some(picture => rectsIntersect(picture, itemBounds(item))) ? surface.background : undefined;
   const needsCss = Boolean(params.questionElement && params.questionLayout) || params.items.some(item => item.kind === "text" && hasWhiteboardMath(item.text));
   const cssText = needsCss ? await collectDocumentCssText() : "";
 
-  // Draw question layer first (only on page 1 when provided).
-  if (params.questionElement && params.questionLayout) {
-    const qImg = await rasterizeQuestionElement(params.questionElement, cssText);
-    if (qImg) {
-      ctx.save();
-      ctx.translate(params.viewport.x, params.viewport.y);
-      ctx.scale(params.viewport.zoom, params.viewport.zoom);
-      ctx.drawImage(
-        qImg.img,
-        params.questionLayout.x,
-        params.questionLayout.y,
-        qImg.width * params.questionLayout.fontScale,
-        qImg.height * params.questionLayout.fontScale
-      );
-      ctx.restore();
-    }
-  }
+  const layout = params.questionLayout;
+  const question = params.questionElement && layout ? await rasterizeQuestionElement(params.questionElement, cssText) : null;
 
   // Pre-rasterize text annotations that contain LaTeX formulas so KaTeX renders sharply in exports.
   const mathTextImages = new Map<string, ContentPicture>();
@@ -613,11 +596,29 @@ export async function exportWhiteboardPageToPng(params: {
     }
   }
 
-  // Draw whiteboard items on top without clearing background/question.
-  ctx.save();
+  // Text is measured as it is drawn: its lines wrap, which its bounds on the board do not count.
+  const bounds = params.items.filter(item => item.kind !== "text" || item.text.trim()).map((item): RectBounds => {
+    if (item.kind !== "text") return itemBounds(item);
+    const drawn = mathTextImages.get(item.id);
+    if (drawn) return { minX: item.x, minY: item.y, maxX: item.x + drawn.width, maxY: item.y + drawn.height };
+    ctx.font = textFont(item);
+    return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + 8 + wrapTextLines(ctx, item.text, Math.max(40, item.width - 8)).length * item.fontSize * 1.45 };
+  });
+  if (question && layout) bounds.push({ minX: layout.x, minY: layout.y, maxX: layout.x + question.width * layout.fontScale, maxY: layout.y + question.height * layout.fontScale });
+  const { width, height, viewport } = exportFrame(params, params.viewport, bounds.length ? bounds.reduce(unionRects) : null);
+
+  const scale = Math.min(2, EXPORT_SIDE / Math.max(width, height), Math.sqrt(EXPORT_PIXELS / (width * height)));
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.translate(params.viewport.x, params.viewport.y);
-  ctx.scale(params.viewport.zoom, params.viewport.zoom);
+  ctx.fillStyle = surface.background;
+  ctx.fillRect(0, 0, width, height);
+  if (params.showGrid) drawWhiteboardGrid(ctx, width, height, viewport, surface.gridColor);
+
+  ctx.save();
+  ctx.translate(viewport.x, viewport.y);
+  ctx.scale(viewport.zoom, viewport.zoom);
+  if (question && layout) ctx.drawImage(question.img, layout.x, layout.y, question.width * layout.fontScale, question.height * layout.fontScale);
   for (const item of params.items) {
     if (item.kind === "image") drawImageItem(ctx, item, params.imageCache, surface.isDark);
   }
@@ -635,5 +636,5 @@ export async function exportWhiteboardPageToPng(params: {
 
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("生成板书图片失败。");
-  return blob.arrayBuffer();
+  return { png: await blob.arrayBuffer(), width, height };
 }
