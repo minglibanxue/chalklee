@@ -4,7 +4,7 @@ import { Bounds, distance, point, type Point, type Segment } from "./geometry";
 import { TikzError } from "./error";
 import { mainLineWidth } from "./lines";
 import { environmentEnd, type Element, type Picture, type Stroke } from "./picture";
-import { atomsOf, centerOf, piecesOf, sameAtoms, sameIn, seen, statementsOf, type Group, type Piece, type Statement } from "./pieces";
+import { atomsOf, centerOf, piecesOf, sameAtoms, sameIn, seen, shapeOf, statementsOf, type Group, type Piece, type Statement } from "./pieces";
 import { readGroup } from "./read";
 import { circleOf, flatten, subpaths } from "./trace";
 import { arrowHead, arrowOption, blanked, bracketed, color, fillOptions, isArrow, isDash, isFill, isPaint, isTransform, isWidth, optionsAt, pathText, plain, SAME, strokeOptions, type TikzArrows } from "./write";
@@ -413,6 +413,43 @@ function added(sheet: Sheet, change: Extract<Change, { kind: "add" | "label" | "
 
 const shifted = (path: readonly Segment[], by: Point): Segment[] => { const move = (spot: Point) => point(spot.x + by.x, spot.y + by.y); return path.map(segment => segment.type === "C" ? { type: "C", c1: move(segment.c1), c2: move(segment.c2), to: move(segment.to) } : { ...segment, to: move(segment.to) }); };
 
+/** What several changes to the sides of one shape come to for all of it. `paths` are the sides that change, when not all of them do. */
+interface ShapeChange { of: number[]; wanted: Wanted; paths?: Segment[][] }
+/** The farthest, in pt, ends are from each other that still meet. */
+const MEETS = 0.05;
+
+/** Changes that leave the sides of a shape joined are made to the shape, so that it does not come apart into lines. */
+function shapesIn(changes: readonly Change[], targets: readonly (Piece | undefined)[]): ShapeChange[] {
+  const sides = new Map<Group, { i: number; unit: number }[]>();
+  targets.forEach((piece, i) => {
+    if (piece?.kind !== "path" || piece.group.units.length < 2 || piece.statement.origin.looped || subpaths(piece.group.base.path).length > 1) return;
+    sides.set(piece.group, [...(sides.get(piece.group) ?? []), { i, unit: piece.unit }]);
+  });
+  return [...sides].flatMap(([group, some]): ShapeChange[] => {
+    const { units, base } = group, of = some.map(({ i }) => i), [first] = of.map(i => changes[i]), all = some.length === units.length, same = (what: (change: Change) => unknown) => of.every(i => changes[i].kind === first.kind && JSON.stringify(what(changes[i])) === JSON.stringify(what(first)));
+    if (new Set(some.map(({ unit }) => unit)).size < some.length) return [];
+    if (first.kind === "look") return all && !first.look.arrows && same(change => change.kind === "look" && change.look) ? [{ of, wanted: { look: first.look } }] : [];
+    if (first.kind === "copy") return all && same(change => change.kind === "copy" && change.by) ? [{ of, wanted: { path: shifted(base.path, first.by), also: true } }] : [];
+    const next = units.map(unit => [...unit]);
+    for (const { i, unit } of some) {
+      const change = changes[i];
+      if (change.kind === "path") next[unit] = change.path; else if (change.kind === "move" && Number.isFinite(change.by.x + change.by.y)) next[unit] = shifted(units[unit], change.by); else return [];
+    }
+    const path = joined(next, base.path[base.path.length - 1].type === "Z");
+    return path ? [{ of, wanted: { path }, paths: some.map(({ unit }) => next[unit]) }] : [];
+  });
+}
+/** Lines that go on where the last one ends, as one path. */
+function joined(lines: readonly Segment[][], closed: boolean): Segment[] | null {
+  if (lines.some(path => path.length < 2 || path.some(({ type }, i) => type === "Z" || (type === "M") !== !i))) return null;
+  const ends = lines.map(path => path[path.length - 1].to);
+  if (lines.some((path, i) => (i || closed) && distance(path[0].to, ends[(i || lines.length) - 1]) > MEETS)) return null;
+  const path = [...lines[0], ...lines.slice(1).flatMap(line => line.slice(1))], start = path[0].to;
+  if (!closed) return path;
+  if (path[path.length - 1].type === "L") path.pop();
+  return [...path, { type: "Z", to: start }];
+}
+
 /**
  * The source after these changes, made one after the other, and the pieces they left, or nothing when one of them cannot be
  * made without changing anything else. Every key belongs to the source as it is given.
@@ -421,7 +458,16 @@ export function changed(source: string, changes: readonly Change[], draw: Draw):
   let sheet = sheetOf(source, draw);
   const usual = usualWidth(sheet.picture.elements), targets = changes.map(change => "key" in change ? sheet.pieces.find(({ key }) => key === change.key) : undefined), made: Piece[] = [];
   if (changes.some((change, i) => "key" in change && !targets[i])) return null;
-  for (const [i, change] of changes.entries()) {
+  const shapes = shapesIn(changes, targets), inShape = new Set(shapes.flatMap(({ of }) => of)), left = changes.flatMap((_, i) => inShape.has(i) ? [] : [i]);
+  for (const { of, wanted, paths } of shapes) {
+    const sides = of.map(i => sameIn(targets[i]!, sheet.pieces)), [side] = sides, one = side?.kind === "path" && sides.every(other => other?.kind === "path" && other.group === side.group) ? side : null;
+    const edit = one && rewritten(sheet, shapeOf(one), wanted, draw);
+    if (!edit) { left.push(...of); continue; }
+    sheet = sheetOf(edit.source, draw);
+    made.push(...sheet.pieces.filter(piece => piece.kind === "path" && edit.own.some(([from, to]) => piece.statement.origin.from >= from && piece.statement.origin.to <= to) && (!paths || paths.some(path => samePath(piece.path, path)))));
+  }
+  for (const i of left) {
+    const change = changes[i];
     let piece = targets[i] && sameIn(targets[i], sheet.pieces);
     if (targets[i] && !piece) return null;
     if (piece?.statement.origin.looped) {

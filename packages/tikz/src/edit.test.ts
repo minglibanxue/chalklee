@@ -100,6 +100,19 @@ describe("changing one part", () => {
     expect(tikzParts(picture("\\draw[dashed,line width=3pt] (0,0)--(3,0);\\draw[dotted,line width=3pt] (0,1)--(3,1);\\draw[dotted] (0,2)--(3,2);")).map(part => part.dash)).toEqual(["dashed", "dotted", "dotted"]);
   });
 
+  it("keeps a shape in one piece while its sides stay joined", () => {
+    const sides = [0, 1, 2].map(i => key(triangle, i)), all = (make: (key: string) => TikzChange) => change(triangle, ...sides.map(make));
+    expect(all(key => ({ kind: "move", key, by: p(1, 0) }))).toBe(written(NAMES, "\\draw[thick] (1,0) -- (5,0) -- (2,3) -- cycle;", LETTER));
+    expect(all(key => ({ kind: "look", key, look: { dash: "dashed" } }))).toBe(written(NAMES, "\\draw[thick,dashed] (A)--(B)--(C)--cycle;", LETTER));
+    expect(all(key => ({ kind: "copy", key, by: p(1, 0) }))).toBe(written(NAMES, "\\draw[thick] (A)--(B)--(C)--cycle;", "\\draw[thick] (1,0) -- (5,0) -- (2,3) -- cycle;", LETTER));
+    // One corner is the end of two sides, and those are what changed.
+    const corner = changeTikz(triangle, [{ kind: "path", key: sides[1], path: line(p(4, 0), p(2, 3)) }, { kind: "path", key: sides[2], path: line(p(2, 3), p(0, 0)) }])!;
+    expect(corner.source).toContain("\\draw[thick] (A) -- (B) -- (2,3) -- cycle;");
+    expect(corner.keys).toEqual(tikzParts(corner.source).slice(1, 3).map(part => part.key));
+    // Two sides that go away from the third come off.
+    expect(tikzParts(changeTikz(triangle, sides.slice(0, 2).map(key => ({ kind: "move", key, by: p(1, 0) })))!.source).filter(({ kind }) => kind === "path")).toHaveLength(3);
+  });
+
   it("reaches single lines of a loop, and leaves what others start from in its place", () => {
     const loop = picture("\\foreach \\x in {1,2} \\draw (\\x,0)--(\\x,1);\n\\draw (0,0) node (N) {N} -- (1,0);\n\\draw (N)--(2,2);"), without = changeTikz(loop, [{ kind: "remove", key: key(loop, 0) }])!.source;
     expect([without.includes("\\draw (2,0)--(2,1);"), marks(loop, without)]).toEqual([true, ["#e5484d"]]);

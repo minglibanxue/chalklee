@@ -132,6 +132,13 @@ export function piecesOf(statement: Statement): Piece[] {
   return out;
 }
 
+/** All of the shape a line is a side of, as one piece. */
+export function shapeOf(piece: Extract<Piece, { kind: "path" }>): Extract<Piece, { kind: "path" }> {
+  const { base, elements } = piece.group, group: Group = { ...piece.group, units: [[...base.path]] };
+  const arrows = arrowsOf(subpaths(base.path).at(-1)!, elements.filter(element => element.type === "path" && element.tip));
+  return { ...piece, statement: { ...piece.statement, groups: piece.statement.groups.map(one => one === piece.group ? group : one) }, elements, group, unit: 0, path: group.units[0], arrows };
+}
+
 /** Where the middle of a label is on the picture, or of a mark. */
 export function centerOf(piece: { label?: Label; elements: readonly Element[] }): Point {
   const box = new Bounds();
