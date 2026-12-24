@@ -1,4 +1,5 @@
 import type {
+  WhiteboardEraserMode,
   WhiteboardItem,
   WhiteboardShapeItem,
   WhiteboardShapeKind,
@@ -413,6 +414,29 @@ export function partialEraseStroke(
   if (current.length >= 2) segments.push(current);
   if (!touched) return null;
   return segments.map(points => ({ ...stroke, id: makeId(), points }));
+}
+
+/**
+ * What is left of a page after the eraser touches a point; the same array when nothing was touched. Pictures stay: ink on
+ * them is rubbed out without them, and a picture is deleted by selecting it.
+ */
+export function eraseItems(
+  items: readonly WhiteboardItem[],
+  x: number,
+  y: number,
+  radius: number,
+  mode: WhiteboardEraserMode,
+  makeId: () => string
+): readonly WhiteboardItem[] {
+  let changed = false;
+  const left = items.flatMap(item => {
+    const rest = item.kind === "image" ? null
+      : mode === "partial" && item.kind === "stroke" ? partialEraseStroke(item, x, y, radius, makeId)
+      : hitTestItem(item, x, y, radius) ? [] : null;
+    if (rest) changed = true;
+    return rest ?? [item];
+  });
+  return changed ? left : items;
 }
 
 /** Room around what is on a page when it is exported as a whole. */

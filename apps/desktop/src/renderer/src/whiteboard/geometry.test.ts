@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint } from "../../../shared/whiteboard/types";
-import { buildStrokeOutline, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem } from "./geometry";
+import type { WhiteboardItem, WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint } from "../../../shared/whiteboard/types";
+import { buildStrokeOutline, eraseItems, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem } from "./geometry";
 import { resolveReadableInkColor } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
@@ -114,6 +114,24 @@ describe("whiteboard geometry & ink helpers", () => {
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("katex");
     expect(html).toContain("wb-math-display");
+  });
+});
+
+describe("erasing on a page", () => {
+  const stroke: WhiteboardStrokeItem = { id: "s", kind: "stroke", tool: "pen", color: "#000", width: 3, points: Array.from({ length: 21 }, (_, i) => [i * 10, 50]) };
+  const picture: WhiteboardItem = { id: "p", kind: "image", x: 0, y: 0, width: 200, height: 100, assetId: "a" };
+
+  it("rubs out ink on a picture without the picture", () => {
+    for (const mode of ["stroke", "partial"] as const) {
+      const left = eraseItems([picture, stroke], 100, 50, 15, mode, () => "part");
+      expect(left[0]).toBe(picture);
+      expect(left.length).toBe(mode === "stroke" ? 1 : 3);
+    }
+  });
+
+  it("gives the same items back when nothing is touched", () => {
+    const items = [picture, stroke];
+    expect(eraseItems(items, 100, 90, 15, "stroke", () => "part")).toBe(items);
   });
 });
 

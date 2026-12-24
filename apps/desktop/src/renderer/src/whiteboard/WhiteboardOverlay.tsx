@@ -44,7 +44,7 @@ import {
   type WhiteboardTool
 } from "../../../shared/whiteboard/types";
 import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
-import { hitTestItem, partialEraseStroke, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, type RectBounds } from "./geometry";
+import { eraseItems, hitTestItem, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, type RectBounds } from "./geometry";
 import { guidesOfRedraw } from "./figureGuides";
 import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
 import { guidesOnBoard, lineEnd, lineStart, lineUpShape, type BoardFigure, type LineMark } from "./lineUp";
@@ -61,6 +61,13 @@ const LINE_UP_REACH = { mouse: 10, pen: 14 };
 const PAPER_EDGE = 5;
 /** How far the pen may tremble before it changes a shape that was just recognized. */
 const HELD_SHAPE_SLACK = 8;
+/**
+ * A pen's eraser end, and its side button. Drawing tablets that act as a mouse send the side button as the right button,
+ * so that erases too. The eraser end is also among the buttons held while it touches.
+ */
+const PEN_ERASER_BUTTON = 5, PEN_SIDE_BUTTON = 2, PEN_ERASER_HELD = 32;
+/** How far a mouse goes with its right button down before it erases, so that a mere click does not. */
+const ERASE_DRAG_SLACK = 5;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
@@ -204,6 +211,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [history, setHistory] = useState<WhiteboardHistoryState>(() => createWhiteboardHistory());
   const [exporting, setExporting] = useState(false);
+  /** The pen is erasing by itself; the chosen tool is back when it is lifted. */
+  const [erasingForNow, setErasingForNow] = useState(false);
 
   // Runtime refs for smooth 60fps pointer interaction without React re-render per pointermove.
   const activeStrokeRef = useRef<WhiteboardStrokeItem | null>(null);
@@ -733,13 +742,58 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     }
   };
 
+  /** Erases along a drag until it ends, for a moment too when the chosen tool is another (`forNow`). */
+  const startErasing = (event: ReactPointerEvent<HTMLDivElement>, forNow: boolean) => {
+    event.preventDefault();
+    const { pointerId, clientX, clientY } = event;
+    const pageIdx = activePageIndexRef.current, radius = prefs.eraserSize / viewport.zoom;
+    let at: [number, number] | null = null, recorded = false;
+    const eraseTo = (e: { clientX: number; clientY: number; pointerType: string; pressure: number; buttons: number }) => {
+      if (forNow && !recorded && !at && e.pointerType === "mouse" && Math.hypot(e.clientX - clientX, e.clientY - clientY) < ERASE_DRAG_SLACK) return;
+      // A side button can be held while the pen is still in the air.
+      if (forNow && e.pointerType === "pen" && !(e.buttons & PEN_ERASER_HELD) && e.pressure === 0) { at = null; return; }
+      if (forNow) setErasingForNow(true);
+      const [x, y] = clientToWorld(e.clientX, e.clientY), from = at ?? [x, y];
+      at = [x, y];
+      // A quick wipe comes as a few points far apart.
+      const steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / radius));
+      const before: readonly WhiteboardItem[] = pagesRef.current[pageIdx]?.items ?? [];
+      let left = before;
+      for (let i = 1; i <= steps; i++) left = eraseItems(left, from[0] + (x - from[0]) * i / steps, from[1] + (y - from[1]) * i / steps, radius, prefs.eraserMode, () => nextId("stroke"));
+      if (left === before) return;
+      if (!recorded) { recordUndo(); recorded = true; }
+      // The next point may come before the board is drawn again.
+      pagesRef.current = pagesRef.current.map((page, i) => i === pageIdx ? { ...page, items: [...left] } : page);
+      setPages(pagesRef.current);
+      scheduleSave();
+    };
+    eraseTo(event);
+    const onMove = (e: PointerEvent) => { if (e.pointerId === pointerId) eraseTo(e); };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (forNow) setErasingForNow(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
   const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
+    const erasesNow = event.button === PEN_ERASER_BUTTON || event.button === PEN_SIDE_BUTTON;
+    if (event.button !== 0 && !erasesNow) return;
     if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn")) {
       return;
     }
     if (popover) setPopover(null);
     if (editingTextId) setEditingTextId(null);
+
+    if (erasesNow) {
+      startErasing(event, true);
+      return;
+    }
 
     const [wx, wy] = clientToWorld(event.clientX, event.clientY);
 
@@ -965,52 +1019,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
     // Eraser: whole-stroke or partial erasing.
     if (tool === "eraser") {
-      event.preventDefault();
-      let recorded = false;
-      const eraseAt = (ex: number, ey: number) => {
-        const radius = prefs.eraserSize / viewport.zoom;
-        const pageIdx = activePageIndexRef.current;
-        const currentItems = pagesRef.current[pageIdx]?.items ?? [];
-        let changed = false;
-        const nextItems: WhiteboardItem[] = [];
-        for (const item of currentItems) {
-          if (prefs.eraserMode === "partial" && item.kind === "stroke") {
-            const split = partialEraseStroke(item, ex, ey, radius, () => nextId("stroke"));
-            if (split !== null) {
-              changed = true;
-              nextItems.push(...split);
-              continue;
-            }
-          } else if (hitTestItem(item, ex, ey, radius)) {
-            changed = true;
-            continue;
-          }
-          nextItems.push(item);
-        }
-        if (changed) {
-          if (!recorded) {
-            recordUndo();
-            recorded = true;
-          }
-          setPages(prev => {
-            const copy = clonePages(prev);
-            if (copy[pageIdx]) copy[pageIdx].items = nextItems;
-            return copy;
-          });
-          scheduleSave();
-        }
-      };
-      eraseAt(wx, wy);
-      const onMove = (e: PointerEvent) => {
-        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-        eraseAt(nx, ny);
-      };
-      const onUp = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
+      startErasing(event, false);
       return;
     }
 
@@ -1320,6 +1329,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const lightUnderText = surface.isDark && activePage?.items.some(item => item.kind === "text")
     ? [...(activePageIndex === 0 ? lightPictures : []), ...lightCanvasPictures(activePage.items, imageCacheRef.current)] : [];
 
+  const shownTool = erasingForNow ? "eraser" : tool;
   const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
 
   const overlayThemeVars = {
@@ -1350,9 +1360,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     >
       <div
         ref={stageRef}
-        className={`wb-stage wb-tool-${tool}`}
+        className={`wb-stage wb-tool-${shownTool}`}
         onPointerDown={handleStagePointerDown}
         onDoubleClick={handleStageDoubleClick}
+        onContextMenu={event => { if (!(event.target as HTMLElement).closest(".wb-text-editor-box")) event.preventDefault(); }}
         onWheel={handleWheel}
       >
         {/* Question layer sits on page 1 and follows the canvas viewport. On other pages it is only out of sight, for exports. */}
@@ -1472,15 +1483,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       {/* Right floating toolbar (lean MVP set) */}
       <aside className="wb-toolbar" aria-label="白板工具">
-        <button type="button" className={tool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => { setTool("select"); setPopover(null); }}>
+        <button type="button" className={shownTool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => { setTool("select"); setPopover(null); }}>
           <MousePointer2 size={16} />
         </button>
-        <button type="button" className={tool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => { setTool("hand"); setPopover(null); }}>
+        <button type="button" className={shownTool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => { setTool("hand"); setPopover(null); }}>
           <Hand size={16} />
         </button>
         <button
           type="button"
-          className={tool === "pen" || tool === "highlighter" ? "active" : ""}
+          className={shownTool === "pen" || shownTool === "highlighter" ? "active" : ""}
           title="画笔与荧光笔 (P)"
           aria-label="画笔"
           onClick={() => {
@@ -1492,7 +1503,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         </button>
         <button
           type="button"
-          className={tool === "eraser" ? "active" : ""}
+          className={shownTool === "eraser" ? "active" : ""}
           title="橡皮与清空 (E)"
           aria-label="橡皮"
           onClick={() => {
@@ -1502,10 +1513,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         >
           <Eraser size={16} />
         </button>
-        <button type="button" className={tool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => { setTool("laser"); setPopover(null); }}>
+        <button type="button" className={shownTool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => { setTool("laser"); setPopover(null); }}>
           <Pointer size={16} />
         </button>
-        <button type="button" className={tool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => { setTool("text"); setPopover(null); }}>
+        <button type="button" className={shownTool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => { setTool("text"); setPopover(null); }}>
           <Type size={16} />
         </button>
         <span className="wb-toolbar-sep" aria-hidden="true" />
