@@ -195,7 +195,7 @@ import { chalkLeeAiSolutionsPresent, chalkLeeOwnAnswerSpacePresent, chalkLeeSolu
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
-import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { WSD_EXPORT_ENABLED, normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPaperWithRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
@@ -676,6 +676,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const outputDialogOpenedRef = useRef<PaperView | null>(null);
   const outputPairedRef = useRef(false);
   const openOutputDialog = useCallback((action: DocumentOutputAction) => {
+    if (action === "wsd" && !WSD_EXPORT_ENABLED) return;
     outputDialogOpenedRef.current = paperViewRef.current;
     setOutputAction(action);
   }, []);
@@ -5331,7 +5332,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             disabled={!editor || exportingPdf || exportingEditable || exportingMd || printing}
             title={exportStatus ?? "导出"}
             triggerIcon={<FileDown size={15} />}
-            options={[{ value: "pdf", label: "PDF 文档" }, { value: "docx", label: "Word 文档（.docx）" }, { value: "wsd", label: "EE 文档（.wsd）" }, { value: "md", label: "Markdown（.md）" }]}
+            options={[
+              { value: "pdf", label: "PDF 文档" },
+              { value: "docx", label: "Word 文档（.docx）" },
+              ...(WSD_EXPORT_ENABLED ? [{ value: "wsd", label: "EE 文档（.wsd）" }] : []),
+              { value: "md", label: "Markdown（.md）" }
+            ]}
             onChange={format => openOutputDialog(format === "docx" || format === "wsd" || format === "md" ? format : "pdf")} />
           <button type="button" className="chalklee-print-button" disabled={!editor || exportingPdf || exportingEditable || exportingMd || printing} title="打印（⌘/Ctrl + P）" onClick={() => openOutputDialog("print")}><Printer size={15} /><span>打印</span></button>
         </div>

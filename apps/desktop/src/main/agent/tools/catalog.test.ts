@@ -14,6 +14,17 @@ const SHARED = [
 ];
 
 describe("ChalkLee tool catalog", () => {
+  it("offers only available formats for document export", () => {
+    for (const surface of ["assistant", "mcp"] as const) {
+      const tool = chalkLeeTools(surface).find(t => t.name === "document_export")!;
+      const request = { path: "试卷.chalklee" };
+      expect(toolDescription(tool, surface)).not.toContain("format:wsd");
+      expect(toolArguments(tool, request).format).toBe("pdf");
+      expect(toolArguments(tool, { ...request, format: "docx" }).format).toBe("docx");
+      expect(() => toolArguments(tool, { ...request, format: "wsd" })).toThrow("参数无效");
+    }
+  });
+
   it("gives external agents the same everyday tools as ChalkLee AI, plus their own conversion sessions and file import", () => {
     expect(names("mcp")).toEqual([...SHARED,
       "conversion_deliver", "conversion_guide", "conversion_open", "document_import", "document_ocr"

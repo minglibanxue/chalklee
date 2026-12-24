@@ -46,7 +46,7 @@ import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import { pictureOnWhite } from "../conversion/visionImage";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
-import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
+import { assertExportFormatEnabled, outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCategoryByName, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
@@ -1263,8 +1263,9 @@ export class AgentWorkspaceService {
   /** Export current editor content next to the ChalkLee under a new name. */
   exportDocument(candidate: string, options: AgentExportOptions) {
     return this.run(async () => {
-      const current = await this.currentDocument(candidate, undefined, true);
       const format = options.format ?? "pdf";
+      assertExportFormatEnabled(format);
+      const current = await this.currentDocument(candidate, undefined, true);
       const label = format === "wsd" ? "EE" : format === "docx" ? "Word" : "PDF";
       if (options.pages?.length && format !== "pdf") throw new Error(`${label} 由打开它的软件自行分页，不能按页导出。按页导出请选 PDF。`);
       const render = format === "wsd" ? this.options.renderWsd : format === "docx" ? this.options.renderDocx : this.options.renderPdf;

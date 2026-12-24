@@ -2,7 +2,7 @@
 
 WorkBuddy、豆包工作、千问办公、Codex、Antigravity、Claude Code、Cursor 等支持 MCP 的 AI 应用可以连接 ChalkLee，用它们自己的模型查找、修改、组卷和转换资料文件夹里的文档。
 
-- AI 应用默认操作主窗口的资料文件夹，也可以[指定一个已配对的远程工作区](remote-access.md#在远程工作区使用本机-ai)。ChalkLee 没有打开时，AI 应用用到它会自动打开；ChalkLee 重新打开后，AI 应用不用重新连接（通过 HTTP 连接的除外）。
+- AI 应用默认操作主窗口的资料文件夹，也可以[指定一个已配对的远程工作区](remote-access.md#远程工作区的-ai)。ChalkLee 没有打开时，AI 应用用到它会自动打开；ChalkLee 重新打开后，AI 应用不用重新连接（通过 HTTP 连接的除外）。
 - AI 应用可以直接修改资料文件夹里的 Markdown 和网页，ChalkLee 中已打开的会自动更新；已转换为 ChalkLee 的 Markdown 和其他原稿一样不再修改，改转换出的 ChalkLee 文档；ChalkLee 文档的修改，以及移动、改名、复制、删除文件，都由 ChalkLee 完成，这样已打开的文档不会丢失修改，原稿跟着文档走，删除的文件进废纸篓。
 - AI 应用使用自己的模型，读不到 ChalkLee 设置里保存的 API Key。
 - 修改与老师在 ChalkLee 里手动操作的效果相同：保留版本、可以撤销，不覆盖已有文件。
@@ -109,7 +109,7 @@ npm run mcp:config
 | 转换任务与“不需要转换”标记 | `conversion_tasks` |
 | 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |
 | 插件 | `plugins` |
-| 排版、页面预览和 PDF／Word／EE 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
+| 排版、页面预览和 PDF／Word 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
 | 转换原稿，用 ChalkLee 设置的文字识别读扫描页 | `conversion_guide`、`conversion_open`、`conversion_deliver`、`document_ocr` |
 
 文档工具的 `path` 是相对于当前资料文件夹的路径；`document_import.sourcePath` 指定要复制导入的本机文件。查看、编辑和导出不需要建立转换会话。
@@ -216,15 +216,13 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 导出
 
-`document_export` 把 PDF、Word 或 EE 文档保存到文档所在的文件夹，重名不覆盖。题目备注默认不导出，`notes: true` 时带上。
+`document_export` 把 PDF 或 Word 文档保存到文档所在的文件夹，重名不覆盖。题目备注默认不导出，`notes: true` 时带上。
 
-- `format` 默认为 `pdf`，传入 `docx` 导出 Word 文档，传入 `wsd` 导出 EE 文档。只有 PDF 支持 `pages`。
+- `format` 默认为 `pdf`，传入 `docx` 导出 Word 文档。只有 PDF 支持 `pages`。
 - `answers` 和 `analysis` 控制是否导出答案与解析；`solutionPlacement` 默认为 `after-question`，放在每道题后，传入 `end` 时在卷末另页汇总，保留大题标题、题号和小题号。
 - 导出设置不改变文档和编辑区的显示状态。
 
 Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、框（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、框的 `frame.design` 装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
-
-EE 文档按 2.08 格式写入题号、选项、常用公式、图片、表格、分栏和基本页眉页脚。复杂图形以图片保存，无法转换的公式保留 LaTeX 文本。分页由 EE 决定，页面装饰和图片位置可能有差异。
 
 ## 转换原稿
 
