@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { RuleLine } from "../../../shared/conversion/markerRules";
-import { lineAtPoint, lineMarker, locateTextOf, markerSuggestions, markLine, occurrenceBefore } from "./ruleLines";
+import { markerRuleFromExample, type RuleLine } from "../../../shared/conversion/markerRules";
+import { lineAtPoint, lineMarker, locateTextOf, markerRuleOf, markerSuggestions, markLine, occurrenceBefore } from "./ruleLines";
 
 const line = (text: string, more: Partial<RuleLine> = {}): RuleLine => ({ text, kind: "paragraph", ...more });
 
 describe("the lines of an original read by rules", () => {
+  it("keeps the kind of question saved with a marker until the marker is written otherwise", () => {
+    const saved = [{ ...markerRuleFromExample("question", "巧练1", "a")!, category: "练习", removeText: false }];
+    expect(markerRuleOf({ id: "a", kind: "question", text: "巧练1" }, saved)).toMatchObject({ category: "练习", removeText: false });
+    expect(markerRuleOf({ id: "a", kind: "question", text: "真题1" }, saved)).not.toHaveProperty("category");
+    expect(markerRuleOf({ id: "a", kind: "heading", text: "巧练1" }, saved)).not.toHaveProperty("category");
+  });
+
   it("finds a line in a Word or Markdown original by its plain words, counting the times they were printed before", () => {
     expect(locateTextOf(line("例1．已知 $f(x)=x^2$，求 $f(2)$"))).toBe("例1．已知");
     expect(locateTextOf(line("［图片］ 如图，求阴影部分面积"))).toBe("如图，求阴影部分面积");

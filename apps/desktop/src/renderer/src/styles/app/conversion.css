@@ -125,6 +125,7 @@
 .source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger > svg { color: inherit; }
 .source-conversion-actions .source-conversion-split > .source-conversion-method > .app-select-trigger:is(:hover, :active, [aria-expanded="true"]):not(:disabled) { border-color: color-mix(in srgb, var(--cm-theme-on-accent) 40%, transparent); background: var(--cm-theme-accent-deep); color: var(--cm-theme-on-accent); box-shadow: none; }
 /* 按规则转换 in the right pane: the markers on top, the whole original as read below, converting at the foot. */
+.rule-conversion-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .rule-conversion-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; color: var(--cm-ui-text); font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font); }
 .rule-conversion-panel button { font: inherit; cursor: pointer; }
 .rule-conversion-panel button:focus-visible, .rule-marker-row input:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
@@ -183,6 +184,7 @@
 .rule-conversion-summary { flex: none; display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 0 12px; border-top: .5px solid var(--cm-ui-divider); color: var(--cm-ui-muted); }
 .rule-conversion-summary strong { color: var(--cm-ui-heading); font-weight: 600; }
 .rule-conversion-doubts { margin-left: 8px; color: var(--cm-ui-warning); }
+.rule-conversion-changes { margin-left: 8px; color: var(--cm-ui-muted); }
 .rule-conversion-summary > svg { flex: none; color: var(--cm-ui-subtle); }
 .rule-conversion-steps { display: flex; margin-left: auto; }
 .rule-conversion-steps > button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); }
@@ -192,6 +194,10 @@
 /* One row per line of the original: what it became, then its words. Rows far out of view are not laid out. */
 .rule-conversion-lines li { display: flex; align-items: flex-start; gap: 2px; border-radius: 6px; content-visibility: auto; contain-intrinsic-size: auto 24px; }
 .rule-conversion-lines li[data-kind="question"]:not(:first-child) { margin-top: 6px; }
+/* The lines of the open document the markers change. */
+.rule-conversion-lines li.is-changed { background: var(--cm-theme-accent-soft); border-radius: 0; }
+.rule-conversion-lines li.is-changed:not(.is-changed + li) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.rule-conversion-lines li.is-changed:not(:has(+ .is-changed)) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
 .rule-conversion-lines li[aria-current] { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .rule-line-tag, .rule-conversion-lines .rule-line-kind { width: 60px; flex: none; }
 .rule-line-tag { overflow: hidden; padding-left: 6px; color: var(--cm-ui-subtle); line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }

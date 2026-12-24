@@ -1,8 +1,17 @@
-import { markerExample, markerFromLine, markerNumber, markerRuleFromExample, MARKER_KINDS, type MarkerKind, type RuleLine } from "../../../shared/conversion/markerRules";
+import { markerExample, markerFromLine, markerNumber, markerRuleFromExample, MARKER_KINDS, type MarkerKind, type MarkerRule, type RuleLine } from "../../../shared/conversion/markerRules";
 import { importExampleNumber } from "../../../shared/conversion/questionAnchors";
 import { wordAnalysisLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
 
 export type MarkerRow = { id: string; kind: MarkerKind; text: string };
+
+/**
+ * A row as the marker it writes. One still written as it was saved keeps what 整理 remembers with it, the kind of
+ * question it opens and whether its words go, and a heading its level.
+ */
+export function markerRuleOf(row: MarkerRow, saved: readonly MarkerRule[]): MarkerRule | undefined {
+  const rule = markerRuleFromExample(row.kind, row.text, row.id), before = saved.find(item => item.id === row.id && item.kind === row.kind);
+  return rule && before && markerExample(before) === markerExample(rule) ? before : rule;
+}
 
 const squash = (text: string) => text.replace(/\s+/g, "");
 

@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { ArrowDownUp } from "lucide-react";
+import { ArrowDownUp, ListOrdered } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ChalkLeeKindByWriting } from "./ChalkLeeKindByWriting";
 import { chalkLeeQuestionTypeMarks } from "./questionTypeMarks";
@@ -20,14 +20,15 @@ const hasQuestion = (editor: Editor) => {
  * 题目, on 整理's page of 排版: the questions brought together by type, 按题型排, which says how many move and, pointed
  * at, the order they will stand in; and the questions opening with words the teacher types set to a kind. Both are
  * there whenever the document has questions, as they are what the teacher comes to do, found or not; a lecture keeps
- * the order of its lesson and is not offered the first.
+ * the order of its lesson and is not offered the first. 按规则识别题目 is there with no question read yet as well.
  */
-export function ChalkLeeTidyQuestions({ editor, course, knowledge, onNotice }: {
+export function ChalkLeeTidyQuestions({ editor, course, knowledge, onOpenRules, onNotice }: {
   editor: Editor;
   /** The paper's stage and subject, whose types and their order it follows. */
   course: string | null;
   /** The knowledge on the paper: standing in its lessons, it makes the document a lecture. */
   knowledge: readonly ChalkLeeTypeOrderKnowledge[];
+  onOpenRules?(): void;
   onNotice(text: string): void;
 }) {
   const [state, setState] = useState<{ questions: boolean; order: ChalkLeeTypeOrder | null }>({ questions: false, order: null });
@@ -44,7 +45,7 @@ export function ChalkLeeTidyQuestions({ editor, course, knowledge, onNotice }: {
     editor.on("update", later);
     return () => { window.clearTimeout(timer); editor.off("update", later); };
   }, [editor, read]);
-  if (!state.questions) return null;
+  if (!state.questions && !onOpenRules) return null;
   const { order } = state;
   const sort = () => {
     const transaction = chalkLeeTypeOrderTransaction(editor.state, course, chalkLeeQuestionTypeMarks(editor.state), knowledge);
@@ -61,7 +62,10 @@ export function ChalkLeeTidyQuestions({ editor, course, knowledge, onNotice }: {
         <ArrowDownUp size={15} strokeWidth={2} aria-hidden="true" /><span>按题型排</span>
         <small>{order.moved ? `挪动 ${order.moved} 道` : "已排好"}</small>
       </button> : null}
-      <ChalkLeeKindByWriting editor={editor} onNotice={onNotice} />
+      {onOpenRules ? <button type="button" className="chalklee-property-row chalklee-property-link chalklee-option-add" onClick={onOpenRules}>
+        <ListOrdered size={15} strokeWidth={2} aria-hidden="true" /><span>按规则识别题目</span>
+      </button> : null}
+      {state.questions ? <ChalkLeeKindByWriting editor={editor} onNotice={onNotice} /> : null}
     </div>
   </section>;
 }

@@ -47,14 +47,14 @@ function usesKinds(doc: ProseMirrorNode) {
 }
 
 /** `transaction`, then the steps of `next`, made on the document it gives. */
-function followedBy(transaction: Transaction, next: Transaction | null) {
+export function followedBy(transaction: Transaction, next: Transaction | null) {
   if (!next) return transaction;
   for (const step of next.steps) transaction.step(step);
   return transaction.setSelection(Selection.fromJSON(transaction.doc, next.selection.toJSON()));
 }
 
 /** In a document whose questions have kinds, those of these made of 【变式17】 set to the kind it names; else null. */
-function kindsNamed(before: ProseMirrorNode, after: EditorState, ids: ReadonlySet<string>) {
+export function kindsNamed(before: ProseMirrorNode, after: EditorState, ids: ReadonlySet<string>) {
   const named = usesKinds(before) ? chalkLeeTidyKinds(after.doc).filter(item => item.printed && ids.has(String(after.doc.nodeAt(item.from)?.attrs.id))) : [];
   return named.length ? chalkLeeTidyTransaction(after, named) : null;
 }

@@ -61,6 +61,16 @@ describe("conversion review presentation", () => {
     act(() => root.render(<SingleImportControls host={host} file={file} disabled={false} history={value} onStart={vi.fn()} onOpenSource={vi.fn()} />));
     expect(row()).toBeUndefined();
   });
+  it("offers to read a document ChalkLee AI converted by the teacher's markers, its original there or not", () => {
+    const value = history(), onUseRules = vi.fn();
+    const row = () => Array.from(host.querySelectorAll("button")).find(button => button.textContent === "按规则识别题目");
+    const show = (strategy: "rules-v1" | "autonomous-v1", source = value.source) => act(() => root.render(<SingleImportControls host={host} file={file} disabled={false}
+      history={{ ...value, source, record: { ...value.record, conversion: { strategy, status: "converted", structureModel: "model", calls: [], cachedUnits: 0 } } }} onUseRules={onUseRules} onStart={vi.fn()} onOpenSource={vi.fn()} />));
+    show("autonomous-v1", undefined);
+    act(() => row()!.click());
+    expect(onUseRules).toHaveBeenCalledOnce();
+    show("rules-v1"); expect(row()).toBeUndefined();
+  });
   it("says how the document was converted and which OCR read how many pages", () => {
     const value = history();
     const shown = (record: Partial<ImportHistory["record"]>, requests: number) => {

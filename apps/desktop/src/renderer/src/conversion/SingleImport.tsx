@@ -33,7 +33,7 @@ export function ImportDialog({ title, children, className = "", initialFocus, on
 /** ChalkLee keeps no copy of an original, so it is gone for good once changed or removed. */
 const SOURCE_GONE = "原稿已改动或不在工作区";
 
-export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, recordRequests = 0, onAdjustRules, onOpenSource, onShowPlaces, onStart }: {
+export function SingleImportControls({ host, file, disabled, history, historyError, placesLeft = 0, recordRequests = 0, onAdjustRules, onUseRules, onOpenSource, onShowPlaces, onStart }: {
   host: HTMLElement | null;
   /** Counts the requests to show the conversion record from elsewhere, as the version history's first conversion. */
   recordRequests?: number;
@@ -46,6 +46,8 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
   onShowPlaces?(): void;
   /** Change the markers this document was converted by and convert its original again; absent while it is converting. */
   onAdjustRules?(source: WorkspaceFileNode, joined: string[]): void;
+  /** Read the document itself by the teacher's markers, for one converted by ChalkLee AI. */
+  onUseRules?(): void;
   onStart(request: StartConversionRequest): Promise<void>;
   onOpenSource(file: WorkspaceFileNode, page?: number): void;
 }) {
@@ -101,6 +103,10 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
         {onAdjustRules && history.source && history.record.conversion?.strategy === "rules-v1" && !history.joined?.some(entry => !entry) ? <button type="button" className="chalklee-property-row chalklee-property-link" disabled={disabled}
           title="改标记，看过识别结果再重新转换；更新的是这份文档，你改过的内容保留" onClick={() => onAdjustRules(history.source!, history.joined?.flatMap(entry => entry?.path ?? []) ?? [])}>
           <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>按规则转换</span><small>调整标记</small><ChevronRight size={14} aria-hidden="true" />
+        </button> : null}
+        {/* What ChalkLee AI read stays; the markers change only the places they name. */}
+        {onUseRules && history.record.conversion && history.record.conversion.strategy !== "rules-v1" ? <button type="button" className="chalklee-property-row chalklee-property-link" disabled={disabled} onClick={onUseRules}>
+          <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>按规则识别题目</span><ChevronRight size={14} aria-hidden="true" />
         </button> : null}
         {placesLeft ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onShowPlaces}>
           <ListChecks size={16} strokeWidth={1.75} aria-hidden="true" /><span>待核对</span>

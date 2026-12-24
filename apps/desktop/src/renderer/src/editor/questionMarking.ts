@@ -46,6 +46,16 @@ const INLINE_ANALYSIS = /【\s*(?:解\s*析|分\s*析|详\s*解|解\s*答|点\s*
 type Section = "stem" | "options" | "answer" | "analysis";
 type Number = { mode: "fixed"; label: string } | { mode: "none" };
 
+/** What a marker of the teacher's says a line is, and how much of its words the marker takes. */
+export interface ChalkLeeLineMark {
+  kind: "question" | "answer" | "analysis" | "heading" | "ignore";
+  length: number;
+  level?: number;
+  /** A number alone, "1．", which steps of a solution begin with as well. */
+  bare?: boolean;
+}
+export type ChalkLeeLineMarks = (text: string) => ChalkLeeLineMark | null;
+
 interface Line {
   node: ProseMirrorNode;
   /** Its words, one character for each position its content takes; null for a picture, table or other block. */
@@ -54,6 +64,7 @@ interface Line {
   title: boolean;
   /** The number an ordered list draws before it, which its words do not hold. */
   listNumber: number | null;
+  mark?: ChalkLeeLineMark | null;
 }
 
 /** Part of a line: its words from `from` to `to`, or the whole block. */
@@ -79,7 +90,7 @@ const LABEL_STOP = /[.．、:：\s]+$/u;
 
 /** Where a question starts on a line: its printed number ("5．", "（ ）5．") or label (例1, 【变式1-2】, 练习4), and how long it is. */
 function questionStart(line: Line): Start | null {
-  if (line.text === null) return null;
+  if (line.text === null || line.mark?.kind === "heading" || line.mark?.kind === "ignore") return null;
   if (line.listNumber !== null) return { value: line.listNumber, label: String(line.listNumber), length: 0 };
   const text = line.text;
   const named = importQuestionLabel(text), example = named && importPrintedExampleLabel(named.label);
@@ -99,17 +110,17 @@ function questionStart(line: Line): Start | null {
 export type ChalkLeeOpensQuestion = (text: string) => boolean;
 type Opens = ChalkLeeOpensQuestion;
 const startOf = (line: Line, opens?: Opens): Start | null =>
-  questionStart(line) ?? (line.text !== null && opens?.(line.text) ? { value: null, label: "", length: 0, named: true } : null);
+  questionStart(line) ?? (line.mark?.kind === "question" || line.text !== null && opens?.(line.text) ? { value: null, label: "", length: 0, named: !line.mark?.bare } : null);
 
 const answerLabel = (text: string) => wordAnswerLabel.exec(text);
 const analysisLabel = (text: string) => wordAnalysisLabel.exec(text);
-const labelLine = (line: Line) => line.text !== null && Boolean(answerLabel(line.text) || analysisLabel(line.text));
+const labelLine = (line: Line) => line.text !== null && Boolean(line.mark?.kind === "answer" || line.mark?.kind === "analysis" || answerLabel(line.text) || analysisLabel(line.text));
 const optionLine = (line: Line) => line.text !== null && (OPTION_START.test(line.text)
   || (parseChalkLeeInlineOptionSequence(line.text, "A")?.options.length ?? 0) >= 2);
 const isEmpty = (line: Line) => line.text !== null && !line.text.replace(/\s/gu, "");
 
 /** The words of a paragraph or heading, one character for each position: formulas and pictures are placeholders. */
-function lineText(node: ProseMirrorNode) {
+export function chalkLeeLineText(node: ProseMirrorNode) {
   let text = "";
   node.forEach(child => { text += child.isText ? child.text! : ATOM.repeat(child.nodeSize); });
   return text;
@@ -125,15 +136,16 @@ function listedBefore(parent: ProseMirrorNode, index: number) {
 }
 
 /** The lines of blocks, with the number each ordered list item draws, as the paper shows it: the first counts on from `listed`. */
-function readLines(blocks: readonly ProseMirrorNode[], listed = 0): Line[] {
+function readLines(blocks: readonly ProseMirrorNode[], listed = 0, marks?: ChalkLeeLineMarks): Line[] {
   return blocks.map(node => {
     const words = node.isTextblock;
     const ordered = words && node.attrs.listType === "ordered";
     listed = ordered ? (typeof node.attrs.listStart === "number" ? node.attrs.listStart : listed + 1) : 0;
-    const text = words ? lineText(node) : null;
+    const text = words ? chalkLeeLineText(node) : null;
+    const mark = text === null ? null : marks?.(text);
     return {
-      node, text, listNumber: ordered ? listed : null,
-      title: node.type.name === "heading" || (text !== null && SECTION_TITLE.test(text) && text.length <= 60)
+      node, text, listNumber: ordered ? listed : null, ...(mark ? { mark } : {}),
+      title: node.type.name === "heading" || mark?.kind === "heading" || (text !== null && SECTION_TITLE.test(text) && text.length <= 60)
     };
   });
 }
@@ -238,6 +250,14 @@ function readQuestion(lines: readonly Line[], indexes: readonly number[], skip: 
       // 【解析】 and 分析： are labels; 解： and 证明： start the solution's own words.
       const label = wordAnalysisRegionLabel.exec(rest);
       add(trimmedPiece(index, text, from + (label ? label[0].length : 0)));
+      return;
+    }
+    // A marker of the teacher's stays in the words, as converting by it leaves it.
+    if (line.mark?.kind === "answer" || line.mark?.kind === "analysis") {
+      settle(false);
+      section = line.mark.kind;
+      reading[line.mark.kind] ??= [];
+      add(trimmedPiece(index, text, from));
       return;
     }
     if (allowOptions && (section === "stem" || section === "options") && reading.options.length < LETTERS.length) {
@@ -730,15 +750,16 @@ const missedByDoc = new WeakMap<ProseMirrorNode, readonly ChalkLeeMissedQuestion
 /**
  * The questions printed on the paper that are still words, in order: a label only a question has (例2, 【变式▪17】), or a
  * number whose lines show a question, by options, a solution or something to answer. Numbered points of knowledge, the
- * paper's instructions and its key are none. With `opens`, the lines a writing of the teacher's own begins instead.
+ * paper's instructions and its key are none. With `opens`, the lines a writing of the teacher's own begins instead; with
+ * `marks`, those the teacher's markers open as well, in frames too.
  */
-export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOpensQuestion): readonly ChalkLeeMissedQuestion[] {
-  const cached = opens ? undefined : missedByDoc.get(doc);
+export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOpensQuestion, marks?: ChalkLeeLineMarks): readonly ChalkLeeMissedQuestion[] {
+  const cached = opens || marks ? undefined : missedByDoc.get(doc);
   if (cached) return cached;
   const found: ChalkLeeMissedQuestion[] = [];
-  let title = "", key = false, position = 0, after: ProseMirrorNode | null = null;
-  const read = (blocks: Run["blocks"], listed: number, previous: ProseMirrorNode | null) => {
-    const lines = readLines(blocks.map(({ node }) => node), listed);
+  let title = "", key = false;
+  const read = (blocks: Run["blocks"], listed: number, previous: ProseMirrorNode | null, framed: boolean) => {
+    const lines = readLines(blocks.map(({ node }) => node), listed, marks);
     const points = importInstructionPoints(lines.map((line, index) => ({ ref: String(index), role: line.title ? "heading" : "body", text: line.text ?? "" })));
     const starts = lines.some(line => startOf(line, opens)) ? questionStarts(lines, 0, beforeOf(doc, previous), opens) : [];
     let which = 0;
@@ -748,14 +769,16 @@ export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOp
         else if (line.title) { title = line.text; if (line.node.type.name === "heading") key = false; }
       }
       if (starts[which]?.index !== index) return;
-      const at = which++, { start } = starts[at];
-      if (opens ? !opens(line.text!) || line.node.type.name === "heading" : key || points.has(String(index))) return;
+      const at = which++, { start } = starts[at], marked = line.mark?.kind === "question";
+      if (framed && !marked) return;
+      if (!marked && (opens ? !opens(line.text!) || line.node.type.name === "heading" : key || points.has(String(index)))) return;
       const end = questionEnd(lines, index, starts[which]?.index ?? lines.length);
       const own = lines.slice(index, end), reading = readWhole(own, own.map((_, row) => row), start.length, EMPTY_STATE());
       const words = line.text!.slice(start.length).replaceAll(ATOM, " ").trim();
-      if (SOLUTION_WORDS.test(words) || !reading.options.length && (!reading.stem.length || KEY_WORDS.test(words))) return;
+      // A marker on a line of its own, with nothing below it before the next question, is a title.
+      if (marked ? !line.text!.slice(line.mark!.length).trim() && reading.stem.length < 2 && !reading.options.length : SOLUTION_WORDS.test(words) || !reading.options.length && (!reading.stem.length || KEY_WORDS.test(words))) return;
       // A number alone asks something on its own line or in a part, "（1）…"; what a point of knowledge shows below does not.
-      if (!opens && start.value !== null && !reading.options.length && !reading.answer && !reading.analysis
+      if (!opens && !marked && start.value !== null && !reading.options.length && !reading.answer && !reading.analysis
         && (NOTES_TITLE.test(title) || own.some(item => item.text !== null && NOTES_EXAMPLE.test(item.text))
           || !own.some((item, row) => asks(row ? item : { ...item, text: item.text!.slice(start.length) }) && (!row || PART_START.test(item.text!)))
           || opensWithBlank(line, start.length) && ![at - 1, at + 1].some(near => Math.abs((starts[near]?.start.value ?? NaN) - start.value!) === 1))) return;
@@ -763,25 +786,33 @@ export function chalkLeeMissedQuestions(doc: ProseMirrorNode, opens?: ChalkLeeOp
       found.push({ id: String(line.node.attrs.id ?? ""), from: blocks[index].position, to: last.position + last.node.nodeSize, label: start.label, words: words.slice(0, 40) });
     });
   };
-  let blocks: Run["blocks"] = [], first = 0;
-  const settle = () => { if (blocks.length) read(blocks, listedBefore(doc, first), after); blocks = []; };
-  doc.forEach((child, _offset, index) => {
-    if (isPlain(child)) { if (!blocks.length) first = index; blocks.push({ node: child, position }); }
-    else { settle(); after = isQuestion(child) ? child : null; }
-    position += child.nodeSize;
-  });
-  settle();
-  if (!opens) missedByDoc.set(doc, found);
+  const visit = (parent: ProseMirrorNode, position: number, framed: boolean) => {
+    let blocks: Run["blocks"] = [], first = 0, after: ProseMirrorNode | null = null;
+    const settle = () => { if (blocks.length) read(blocks, listedBefore(parent, first), after, framed); blocks = []; };
+    parent.forEach((child, _offset, index) => {
+      if (isPlain(child)) { if (!blocks.length) first = index; blocks.push({ node: child, position }); }
+      else {
+        settle(); after = isQuestion(child) ? child : null;
+        if (marks && child.type.name === "box") visit(child, position + 1, true);
+      }
+      position += child.nodeSize;
+    });
+    settle();
+  };
+  visit(doc, 0, false);
+  if (!opens && !marks) missedByDoc.set(doc, found);
   return found;
 }
 
 /** Makes a question of the blocks from one place to another, its number as printed; its id, or null where they cannot be one. */
-function makeQuestionAt(transaction: Transaction, from: number, to: number, opens?: Opens): string | null {
-  const { doc } = transaction, blocks: ProseMirrorNode[] = [];
-  doc.nodesBetween(from, to, node => { blocks.push(node); return false; });
-  const $from = doc.resolve(from);
+function makeQuestionAt(transaction: Transaction, from: number, to: number, opens?: Opens, marks?: ChalkLeeLineMarks): string | null {
+  const { doc } = transaction, blocks: ProseMirrorNode[] = [], $from = doc.resolve(from);
+  for (let index = $from.index(), at = from; at < to && index < $from.parent.childCount; index++) {
+    blocks.push($from.parent.child(index));
+    at += $from.parent.child(index).nodeSize;
+  }
   if (!blocks.length || !blocks.every(isPlain)) return null;
-  const lines = readLines(blocks, listedBefore($from.parent, $from.index())), start = startOf(lines[0], opens);
+  const lines = readLines(blocks, listedBefore($from.parent, $from.index()), marks), start = startOf(lines[0], opens);
   const reading = readWhole(lines, lines.map((_, index) => index), start?.length ?? 0, { ...EMPTY_STATE(), ...(start?.answer ? { answer: [{ line: 0, ...start.answer }] } : {}) });
   if (!reading.stem.length && !reading.options.length) return null;
   const { schema } = doc.type;
@@ -796,11 +827,11 @@ function makeQuestionAt(transaction: Transaction, from: number, to: number, open
  * Makes these places of the document before `transaction` questions in it, from the last one back; the ids of the
  * questions, in order. A place the transaction took away is left out.
  */
-export function chalkLeeMakeMissedQuestions(transaction: Transaction, places: readonly { from: number; to: number }[], opens?: ChalkLeeOpensQuestion): string[] {
+export function chalkLeeMakeMissedQuestions(transaction: Transaction, places: readonly { from: number; to: number }[], opens?: ChalkLeeOpensQuestion, marks?: ChalkLeeLineMarks): string[] {
   const made: string[] = [];
   for (const place of [...places].sort((left, right) => right.from - left.from)) {
     const from = transaction.mapping.map(place.from, 1), to = transaction.mapping.map(place.to, -1);
-    const id = to > from ? makeQuestionAt(transaction, from, to, opens) : null;
+    const id = to > from ? makeQuestionAt(transaction, from, to, opens, marks) : null;
     if (id) made.unshift(id);
   }
   // Numbers that make the paper read 1, 2, 3… follow later edits like typed ones; any other stays as printed.
@@ -836,6 +867,29 @@ export function chalkLeeWordsAt(state: EditorState, position: number, through?: 
   const shows = own.some(line => optionLine(line) || labelLine(line));
   if (!shows && at === 0 && run.after?.type.name === "question") return { join: run.after, to: placeOf(0, end).to };
   return { places: [placeOf(at, shows ? end : at + 1)] };
+}
+
+/**
+ * The words right after the question at `position` that one of the teacher's markers says are its answer or analysis,
+ * put into it, through the next question, title or blank line nothing of it follows. Whether there were any.
+ */
+export function chalkLeeJoinMarkedSolution(transaction: Transaction, position: number, marks: ChalkLeeLineMarks): boolean {
+  const { doc } = transaction, question = doc.nodeAt(position), $place = doc.resolve(position), { parent } = $place;
+  if (question?.type.name !== "question") return false;
+  const first = $place.index() + 1;
+  let last = first;
+  while (last < parent.childCount && isPlain(parent.child(last))) last++;
+  if (last === first) return false;
+  const run = runOf(parent, $place.start(), first, last - 1), lines = readLines(run.blocks.map(block => block.node), 0, marks);
+  const from = lines.findIndex(line => !isEmpty(line));
+  if (from < 0 || lines[from].mark?.kind !== "answer" && lines[from].mark?.kind !== "analysis") return false;
+  const next = questionStarts(lines, from, beforeOf(doc, question)).find(start => start.index > from)?.index ?? lines.length;
+  const end = questionEnd(lines, from, next), own = lines.slice(from, end), to = run.blocks[end - 1];
+  try {
+    const joined = joinQuestion(doc.type.schema, question, readWhole(own, own.map((_, index) => index), 0, existingState(question)), pieceBuilder(doc.type.schema, own));
+    transaction.replaceWith(position, to.position + to.node.nodeSize, joined);
+    return true;
+  } catch { return false; }
 }
 
 /* 不是题目 */
@@ -906,6 +960,16 @@ function questionWords(node: JSONContent, labels: ReadonlyMap<string, string | n
   return [...printedBefore(emptyRegion(stem) ? [] : stem!.content!, lead), ...optionBlocks(node), ...solutionBlocks(node)];
 }
 
+/** A question written out as the words it was read from, its number and labels printed in them; null where it cannot be. */
+export function chalkLeeQuestionAsWords(node: ProseMirrorNode, labels: ReadonlyMap<string, string | null>): ProseMirrorNode[] | null {
+  try {
+    const words = questionWords(restoreChalkLeeGroupSolutions(node.toJSON() as JSONContent), labels, false);
+    const blocks = (words.length ? words : [{ type: "paragraph", attrs: { id: newId() } }]).map(block => node.type.schema.nodeFromJSON(block));
+    blocks.forEach(block => block.check());
+    return blocks;
+  } catch { return null; }
+}
+
 /** Whether 不是题目 is offered for the node at `position`: a question or group of the paper, not a subquestion. */
 export function chalkLeeCanUnmarkQuestion(state: EditorState, position: number) {
   const node = state.doc.nodeAt(position);
@@ -922,16 +986,8 @@ export function chalkLeeCanUnmarkQuestion(state: EditorState, position: number) 
 export function chalkLeeUnmarkQuestionTransaction(state: EditorState, position: number): Transaction | null {
   if (!chalkLeeCanUnmarkQuestion(state, position)) return null;
   const node = state.doc.nodeAt(position)!;
-  const labels = chalkLeeQuestionShownLabels(state.doc);
-  const saved = restoreChalkLeeGroupSolutions(node.toJSON() as JSONContent);
-  let blocks: ProseMirrorNode[];
-  try {
-    const words = questionWords(saved, labels, false);
-    blocks = (words.length ? words : [{ type: "paragraph", attrs: { id: newId() } }]).map(block => state.schema.nodeFromJSON(block));
-    blocks.forEach(block => block.check());
-  } catch {
-    return null;
-  }
+  const blocks = chalkLeeQuestionAsWords(node, chalkLeeQuestionShownLabels(state.doc));
+  if (!blocks) return null;
   const transaction = state.tr.replaceWith(position, position + node.nodeSize, blocks).setMeta(CHALKLEE_PRINTED_NUMBERS_KEPT, true);
   return caretAt(transaction, position + 1).scrollIntoView();
 }

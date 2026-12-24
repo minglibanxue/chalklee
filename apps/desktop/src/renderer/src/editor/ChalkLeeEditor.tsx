@@ -141,6 +141,7 @@ import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, chalkLeeBoxStyleTitle } from "
 import { ChalkLeeTypesetLooks } from "./ChalkLeeTypesetLooks";
 import { ChalkLeeTidyCard, ChalkLeeTypesetHint } from "./ChalkLeeTidyCard";
 import { ChalkLeeTidyQuestions } from "./ChalkLeeTidyQuestions";
+import { ChalkLeeRulesPanel } from "./ChalkLeeRulesPanel";
 import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
@@ -5190,9 +5191,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
         <>
           <ChalkLeeTidyCard editor={editor} paused={Boolean(typesetKind)} onNotice={setEditorNotice} />
-          <ChalkLeeTidyQuestions editor={editor} course={typeCourse} knowledge={knowledgeSpans} onNotice={setEditorNotice} />
+          <ChalkLeeTidyQuestions editor={editor} course={typeCourse} knowledge={knowledgeSpans} onOpenRules={inspector.openRules} onNotice={setEditorNotice} />
         </>, inspector.tidyHost
       ) : null}
+      {active && editor && editor.isEditable && !isSample && inspector.rulesHost && inspector.closeRules
+        ? createPortal(<ChalkLeeRulesPanel editor={editor} onNotice={setEditorNotice} onClose={inspector.closeRules} />, inspector.rulesHost) : null}
       {active && editor && editor.isEditable && inspector.stylesHost && inspector.propertiesVisible ? stylesPortal(<>
         {/* As every page of 排版 opens, its first line asks ChalkLee AI: here, about the whole paper; then the template. */}
         {typesetting && !isSample && inspector.askAssistant ? <div className="chalklee-style-detail-ask">

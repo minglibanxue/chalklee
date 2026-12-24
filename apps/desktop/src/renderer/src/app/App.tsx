@@ -589,7 +589,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, []);
   /** The original or note whose markers the teacher is checking before converting by rules. */
   // Converting by rules is tried in the right pane beside its original; the pane gives back what it showed before.
-  const [rulesFor, setRulesFor] = useState<{ path: string; useAi(): void; again?: { into: string; joined?: string[] }; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
+  const [rulesFor, setRulesFor] = useState<{ path: string; useAi(): void; again?: { into: string; joined?: string[] }; /** The open document itself is read, not an original. */ document?: boolean; restore: { panel: Exclude<RightPanel, "rules">; open: boolean } }>();
+  const [rulesHost, setRulesHost] = useState<HTMLDivElement | null>(null);
   const [rulesPoint, setRulesPoint] = useState<RulePanelPoint>();
   /** The original opened only to change its document's markers: its tab closes once the document has the new result. */
   const openedForRulesRef = useRef<string>();
@@ -751,7 +752,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const typesetSide = useCallback((on: boolean) => typesetSideRef.current(on), []);
   const pluginCenter = usePluginCenter({ notify: message => notify(message), onInstalled: id => { pluginCenter.setSelectedId(id); showPlaceRef.current("plugins"); } });
   const showKnowledgeInBankRef = useRef<(title: string) => void>(() => undefined);
+  const rulesPaneRef = useRef<{ open(): void; close(): void }>({ open: () => undefined, close: () => undefined });
+  const openDocumentRules = useCallback(() => rulesPaneRef.current.open(), []), closeDocumentRules = useCallback(() => rulesPaneRef.current.close(), []);
   const questionInspector = useMemo(() => ({
+    rulesHost,
+    openRules: documentOnly ? undefined : openDocumentRules,
+    closeRules: closeDocumentRules,
     host: questionSettingsHost,
     setHost: setQuestionSettingsHost,
     stylesHost: documentStylesHost,
@@ -770,7 +776,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     typesetSide,
     showKnowledgeInBank: !documentOnly && workspace ? (title: string) => showKnowledgeInBankRef.current(title) : undefined,
     askAssistant: documentOnly ? undefined : askAssistant
-  }), [documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
+  }), [rulesHost, openDocumentRules, closeDocumentRules, documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
   const propertiesToggle = useMemo(() => ({ shownTab: inspectorShown && !libraryPlace ? inspectorPage : null, propertiesAvailable: !documentOnly, showProperties: showQuestionProperties }),
     [documentOnly, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties]);
@@ -3184,8 +3190,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setInspectorExplicitOpen(false);
   }
   /** `again`: the ChalkLee converted by the rules before, which takes the new result, and the answers it was converted with. */
-  function openRulesPanel(path: string, useAi: () => void, again?: { into: string; joined?: string[] }) {
-    setRulesFor(current => ({ path, useAi, ...(again ? { again } : {}), restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } }));
+  function openRulesPanel(path: string, useAi: () => void, again?: { into: string; joined?: string[] }, document = false) {
+    setRulesFor(current => ({ path, useAi, ...(again ? { again } : {}), ...(document ? { document } : {}), restore: current?.restore ?? { panel: rightPanel === "rules" ? "inspector" : rightPanel, open: inspectorOpen && inspectorVisible } }));
     setRightPanel("rules");
     showRightPane();
   }
@@ -3196,6 +3202,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setRightPanel(rulesFor.restore.panel);
     if (!rulesFor.restore.open) hideRightPane();
   }
+  rulesPaneRef.current = { open: () => { if (activeTab?.file.extension === "chalklee") openRulesPanel(activeTab.file.path, () => {}, undefined, true); }, close: closeRulesPanel };
   /** Shows a line of the original the rules panel points to: where it is printed in a PDF, or its words otherwise. */
   function locateInOriginal(place: { page?: number; box?: SourceBox; text?: string; occurrence?: number }) {
     const controller = viewerOwnerId === activeTab?.file.fileId ? viewerController : null;
@@ -5372,13 +5379,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {rulesShown && rulesFor && activeTab ? (
           <aside className="complete-sidebar right-tool-sidebar" style={{ width: rightWidth, flexBasis: rightWidth }}>
-            <RuleConversionPanel key={rulesFor.path} again={!!rulesFor.again} sourcePath={rulesFor.again ? rulesFor.path : answerItem?.file.path ?? rulesFor.path}
+            {rulesFor.document ? <div ref={setRulesHost} className="rule-conversion-host" /> : <RuleConversionPanel key={rulesFor.path} again={!!rulesFor.again} sourcePath={rulesFor.again ? rulesFor.path : answerItem?.file.path ?? rulesFor.path}
               joined={rulesFor.again ? rulesFor.again.joined : answerItem?.joined?.map(entry => entry.path)} modifiedAt={activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt} point={rulesPoint}
               onLocate={locateInOriginal} onClose={closeRulesPanel} onConvert={async () => {
                 await startSavedConversion({ sourcePath: rulesFor.path, expectedModifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt, priority: true, method: "rules",
                   ...(rulesFor.again ? { into: rulesFor.again.into, joined: rulesFor.again.joined ?? [] } : {}) });
                 closeRulesPanel();
-              }} onUseAi={() => { rulesFor.useAi(); closeRulesPanel(); }} />
+              }} onUseAi={() => { rulesFor.useAi(); closeRulesPanel(); }} />}
           </aside>
         ) : null}
         {tasksShown ? (
@@ -5411,7 +5418,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           if (!tabs.some(tab => tab.file.fileId === file.fileId)) openedForRulesRef.current = file.fileId;
           openFile(file);
           openRulesPanel(file.path, () => {}, { into: activeTab.file.path, joined });
-        }} onOpenSource={(kept, page) => {
+        }} onUseRules={openDocumentRules} onOpenSource={(kept, page) => {
         // Only the matching file beside this document is its live original; otherwise use the kept copy.
         const file = workspaceOriginalOf(workspaceIndex.files, activeTab.file.path, kept.name) ?? workspaceIndex.byPath.get(kept.path) ?? kept;
         // Beside the document, as the original on an empty tab there.
