@@ -19,8 +19,8 @@ import { useSession } from "./useSession";
 /** Where the original shows. Without it only the drawing is left, as it will be in the document. */
 type Where = "under" | "beside" | "hidden";
 const ORIGINALS: readonly { value: Where; name: string; title: string; icon: typeof Layers2 }[] = [
-  { value: "under", name: "原图衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "原图并排", title: "原图放在左边对照", icon: Columns2 },
-  { value: "hidden", name: "隐藏原图", title: "只看重画的图（H）", icon: EyeOff }
+  { value: "hidden", name: "隐藏原图", title: "只看重画的图（H）", icon: EyeOff },
+  { value: "under", name: "原图衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "原图并排", title: "原图放在左边对照", icon: Columns2 }
 ];
 /** The next figure opens the way the last one was compared, never with the original hidden: what differs is to be seen at once. */
 const COMPARED = "chalklee:figure-editor:original:v1";
