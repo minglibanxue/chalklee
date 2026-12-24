@@ -47,9 +47,9 @@
 }
 .app-select-menu:popover-open { display: block; }
 /* Menu scrollbars match the 6px overlay thumbs, inset 3px from the edge. */
-:is(.app-select-menu, .chalklee-toolbar-combo-popover) { scrollbar-width: auto; scrollbar-color: auto; }
-:is(.app-select-menu, .chalklee-toolbar-combo-popover)::-webkit-scrollbar { width: 12px; background: transparent; }
-:is(.app-select-menu, .chalklee-toolbar-combo-popover)::-webkit-scrollbar-thumb {
+:is(.app-select-menu, .chalklee-toolbar-combo-popover, .chalklee-put-list) { scrollbar-width: auto; scrollbar-color: auto; }
+:is(.app-select-menu, .chalklee-toolbar-combo-popover, .chalklee-put-list)::-webkit-scrollbar { width: 12px; background: transparent; }
+:is(.app-select-menu, .chalklee-toolbar-combo-popover, .chalklee-put-list)::-webkit-scrollbar-thumb {
   border: 3px solid transparent; border-radius: 999px; background: var(--cm-ui-scrollbar) padding-box;
 }
 .app-select-menu::backdrop { background: transparent; pointer-events: none; }
@@ -89,6 +89,24 @@
 /* Sections are divided from each other, and from options listed before any section, e.g. "添加…" at the end. */
 .app-select-group + .app-select-group, .app-select-option + .app-select-group { margin-top: 5px; padding-top: 5px; border-top: 0.5px solid var(--cm-ui-divider); }
 .app-select-group-label { display: block; padding: 3px 8px 5px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 16px; }
+/* 放进题目: the part of the question over a field, and the paper's questions as the rows of a menu under them. */
+.chalklee-put { width: 340px; max-width: calc(100vw - 16px); overflow: hidden; }
+.chalklee-put:popover-open { display: flex; flex-direction: column; gap: 6px; }
+.chalklee-put-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; color: var(--cm-ui-muted); }
+/* Sunk into the panel in dark too, where the panel is as light as the usual track. */
+.chalklee-put .chalklee-segmented { background: var(--cm-theme-shell); }
+.chalklee-put > input {
+  flex: none; height: 30px; box-sizing: border-box; padding: 0 8px; border: .5px solid var(--cm-ui-border); border-radius: 6px; outline: 0;
+  background: var(--cm-ui-surface); color: var(--cm-ui-text); font: inherit;
+}
+.chalklee-put > input::placeholder { color: var(--cm-ui-subtle); }
+.chalklee-put > input:focus-visible { border-color: var(--cm-theme-selection-border); }
+.chalklee-put-list { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.chalklee-put-list > p { margin: 0; padding: 6px 8px; color: var(--cm-ui-muted); }
+.chalklee-put-list b { flex: none; font-weight: 500; }
+.chalklee-put-list [data-part] { padding-left: 20px; }
+.chalklee-put-list .chalklee-content-preview { color: var(--cm-ui-muted); }
+.chalklee-put-list .app-select-option > .app-select-meta { flex: none; white-space: nowrap; }
 .app-context-menu { outline: none; }
 .app-context-menu .app-select-option { gap: 7px; }
 .app-context-menu .app-select-option > svg { flex: none; color: var(--cm-ui-muted); }

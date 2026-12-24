@@ -222,7 +222,7 @@ describe("一段讲义里没认出的题", () => {
   });
 });
 
-describe("并入第 N 题", () => {
+describe("放进第 N 题", () => {
   const strayed = () => state([
     question("q3", { mode: "fixed", label: "3" }, stem("q3s", p("q3p", "下列运算正确的是")), options("q3o", ["A", "a"], ["B", "b"])),
     p("c", "C．c D．d"),
@@ -234,7 +234,7 @@ describe("并入第 N 题", () => {
     const current = select(strayed(), "下列", "【答案】D");
     expect(chalkLeeQuestionMarkOffer(current)).toEqual(expect.objectContaining({ kind: "join", name: "第 3 题" }));
     const { state: next, notice } = mark(current);
-    expect(notice).toBe("已并入第 3 题，可撤销");
+    expect(notice).toBe("已放进第 3 题，可撤销");
     const joined = next.doc.firstChild!;
     expect(joined.attrs).toEqual(expect.objectContaining({ id: "q3", number: { mode: "fixed", label: "3" } }));
     expect(parts(joined)).toEqual({ stem: "下列运算正确的是", A: "a", B: "b", C: "c", D: "d", answer: "D" });
@@ -373,7 +373,7 @@ describe("还是正文的题", () => {
       p("lead", "阅读短文，选出最佳选项。"), p("a", "A．甲"), p("b", "B．乙")
     ]);
     const join = chalkLeePlaceToQuestion(current, placeOf(current, "more"))!;
-    expect(join.label).toBe("并入第 1 题");
+    expect(join.label).toBe("放进第 1 题");
     expect(parts(join.transaction.doc.firstChild!)).toEqual({ stem: "甲题（　）/先算乘法，再算加法。" });
     expect(chalkLeePlaceToQuestion(current, placeOf(current, "six"))).toMatchObject({ label: "设为题目", notice: "已设为第 6 题，可撤销" });
     const run = chalkLeePlaceToQuestion(current, placeOf(current, "six"), 7)!;

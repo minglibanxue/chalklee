@@ -91,7 +91,7 @@ export function chalkLeePlaceToQuestion(state: EditorState, position: number, th
     const { doc } = state;
     const covering = EditorState.create({ doc, selection: TextSelection.between(doc.resolve(position - words.join.nodeSize), doc.resolve(words.to)) });
     const offer = chalkLeeQuestionMarkOffer(covering), joined = offer?.kind === "join" ? chalkLeeJoinQuestionTransaction(covering) : null;
-    return offer?.kind === "join" && joined ? { ...joined, label: `并入${offer.name}` } : null;
+    return offer?.kind === "join" && joined ? { ...joined, label: `放进${offer.name}` } : null;
   }
   const made = placesToQuestions(state, words.places);
   return made && { ...made, label: "设为题目" };

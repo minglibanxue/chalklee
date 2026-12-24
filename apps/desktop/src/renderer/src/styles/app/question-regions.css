@@ -789,7 +789,7 @@
   border-radius: 7px;
   background: var(--cm-ui-surface-raised);
 }
-.chalklee-waiting-answer :is(button, input) {
+.chalklee-waiting-answer button {
   height: 20px;
   box-sizing: border-box;
   padding: 0 7px;
@@ -807,14 +807,12 @@
 }
 .chalklee-waiting-answer button { cursor: pointer; }
 .chalklee-waiting-answer button.is-primary { color: var(--cm-theme-accent-ink); }
-.chalklee-waiting-answer input { width: 88px; color: var(--cm-ui-text); outline: none; }
-.chalklee-waiting-answer input::placeholder { color: var(--cm-ui-subtle); }
-.chalklee-waiting-answer > span:has(> input) { border-color: var(--cm-theme-accent); }
-.chalklee-waiting-answer > span:has(> input[aria-invalid="true"]) { border-color: var(--cm-ui-danger); }
 .chalklee-waiting-answer-range { background-color: rgb(var(--cm-theme-accent-rgb) / .07); }
+/* 放进题目 open: the words it is for, which lose the selection's own colour while its list has the keyboard. */
+.chalklee-put-range { background-color: rgb(var(--cm-theme-accent-rgb) / .14); }
 #chalklee-print-root .chalklee-waiting-answer { display: none !important; }
-#chalklee-print-root .chalklee-waiting-answer-range { background: none !important; }
-@media print { .chalklee-waiting-answer { display: none !important; } .chalklee-waiting-answer-range { background: none !important; } }
+#chalklee-print-root :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; }
+@media print { .chalklee-waiting-answer { display: none !important; } :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; } }
 
 [data-chalklee-region="answer"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-accent)); content: attr(data-label); }
 [data-chalklee-region="analysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); content: attr(data-label); }

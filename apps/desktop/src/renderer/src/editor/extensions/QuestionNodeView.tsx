@@ -9,7 +9,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { goToQuestionPicture, useQuestionPictures } from "../questionPictures";
 import { ChalkLeeImageDisplayContext } from "../imageDisplayUrls";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -55,7 +55,7 @@ import { chalkLeeNumberKeepingStart } from "../../../../shared/document/numberin
 import { SettingsSwitch } from "../../settings/settingsControls";
 import { isQuestionContextTag, questionContextOf, type QuestionContext } from "../../../../shared/questionBank/search";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
-import { renderChalkLeeMathMarkup } from "../mathMarkup";
+import { ChalkLeeContentPreview } from "../ChalkLeeContentPreview";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 
 const CLEAR_NUMBERS_KEY = () => window.chalkLee?.platform === "darwin" ? "⌘9" : "Ctrl+9";
@@ -1111,7 +1111,7 @@ function QuestionSettings({
     const preview = chalkLeeContentPreviewParts(part);
     return <div className="chalklee-property-row chalklee-region-row">
       <Icon size={16} strokeWidth={1.75} aria-hidden="true" /><span>{name}</span>
-      <ContentPreview parts={preview} empty="未填写" />
+      <ChalkLeeContentPreview parts={preview} empty="未填写" />
       <button type="button" className={`chalklee-property-action danger${confirming ? " confirm" : " icon"}`} title={`删除${name}`} aria-label={confirming ? `确认删除${name}` : `删除${name}`}
         onClick={() => toggleRegion(region, true, preview.length > 0)}>
         {confirming ? "确认删除" : <Trash2 size={13} aria-hidden="true" />}
@@ -1232,7 +1232,7 @@ function QuestionSettings({
           {optionItems.map((option, index) => (
             <div key={`${option.label}-${index}`} className="chalklee-property-row chalklee-option-row" role="group" aria-label={`选项 ${option.label}`}>
               <strong>{option.label}</strong>
-              <ContentPreview parts={option.preview} empty="待填写选项" />
+              <ChalkLeeContentPreview parts={option.preview} empty="待填写选项" />
               <button type="button" title={`上移选项 ${option.label}`} aria-label={`上移选项 ${option.label}`} disabled={index === 0} onClick={() => onOptionMove(index, -1)}><ArrowUp size={12} /></button>
               <button type="button" title={`下移选项 ${option.label}`} aria-label={`下移选项 ${option.label}`} disabled={index === optionItems.length - 1} onClick={() => onOptionMove(index, 1)}><ArrowDown size={12} /></button>
               <button type="button" className="danger" title={`删除选项 ${option.label}`} aria-label={`删除选项 ${option.label}`} disabled={optionItems.length <= 2} onClick={() => onOptionDelete(index)}><Trash2 size={12} /></button>
@@ -1245,21 +1245,6 @@ function QuestionSettings({
       </section> : null}
     </div>
   );
-}
-
-/** One line of an option, answer or analysis, its formulas drawn as on the paper; cut short where the row ends. */
-function ContentPreview({ parts, empty }: { parts: ReturnType<typeof chalkLeeContentPreviewParts>; empty: string }) {
-  if (!parts.length) return <span className="chalklee-content-preview" data-empty="">{empty}</span>;
-  return <span className="chalklee-content-preview" title={parts.some(part => part.latex) ? undefined : parts.map(part => part.text).join("")}>
-    {parts.map((part, index) => {
-      if (!part.latex) return <Fragment key={index}>{part.text}</Fragment>;
-      let markup = "";
-      try { markup = renderChalkLeeMathMarkup(part.text, "inline-math"); } catch { /* shown as written */ }
-      return markup
-        ? <span key={index} className="chalklee-content-preview-math" role="math" aria-label={part.text}><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: markup }} /></span>
-        : <Fragment key={index}>{part.text}</Fragment>;
-    })}
-  </span>;
 }
 
 function formatQuestionLabel(number: unknown, isGroup: boolean) {

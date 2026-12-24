@@ -80,6 +80,7 @@ import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
 import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
+import { ChalkLeePutIntoQuestion } from "./ChalkLeePutIntoQuestion";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
 import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT } from "./ChalkLeeFrameLabel";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
@@ -319,7 +320,7 @@ const NOTICE_UNDO = /，可撤销(?:恢复)?$/;
 /** Said by 设为题目 of the words made questions. */
 const NOTICE_WORDS_MADE = /^已设为/;
 /** Said after an answer left waiting went into its question. */
-const NOTICE_ANSWER_PLACED = /^已放(?:进|好)|，答案也已放进去/;
+const NOTICE_ANSWER_PLACED = /^已放(?:进(?!.*的(?:题干|材料|选项)，)|好)|，答案也已放进去/;
 /** What 排版's first page asks ChalkLee AI about: the whole paper. */
 const TYPESET_ASK_PLACEHOLDERS = ["描述整份文档想要的样子，如简洁的讲义风格", "描述想要的样子"];
 const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
@@ -6023,6 +6024,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
             shortcut={modAltKey} kindShortcut={questionKindKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
+          {editor && !isSample ? <ChalkLeePutIntoQuestion editor={editor} active={active} /> : null}
         </div>
         {basketDropLine ? <div className="chalklee-basket-drop-line" style={basketDropLine} aria-hidden="true" /> : null}
         {editor && !isSample ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}

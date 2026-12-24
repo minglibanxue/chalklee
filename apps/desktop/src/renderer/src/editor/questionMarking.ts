@@ -15,7 +15,7 @@ import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeQuestionNames, chalkLeeQuestionShownLabels } from "./questionNames";
 
 /**
- * 设为题目, 并入第 N 题 and 不是题目: how a teacher marks by hand what recognition left as words, or took for a question
+ * 设为题目, 放进第 N 题 and 不是题目: how a teacher marks by hand what recognition left as words, or took for a question
  * that is not one. Selected words become questions read the way 按规则转换 reads a paper (printed numbers and 例1,
  * options, 【答案】 and 【解析】); the words themselves, with their formulas, pictures, tables and styles, are moved, not
  * written again, and each paragraph keeps its id, so comparing with the original still finds it. 不是题目 writes a
@@ -29,7 +29,7 @@ const QUESTIONS = new Set(["question", "questionGroup"]);
 const LETTERS = "ABCDEFGH";
 /** A placeholder for each position a formula, a picture or another inline node takes in a line's words. */
 const ATOM = "￼";
-const BLANK = /\s/u;
+export const BLANK = /\s/u;
 
 /** A chapter's or a section's title, as "一、选择题（每题 3 分）" and "第二部分": it ends a question and stays out of it. */
 const SECTION_TITLE = /^\s*(?:[一二三四五六七八九十百]+\s*[、.．]|第\s*[一二三四五六七八九十]+\s*(?:部分|节|章|单元|大题))\s*\S/u;
@@ -44,7 +44,7 @@ const PART_START = /^\s*[（(]\s*\d{1,2}\s*[）)]/u;
 const CARRIES_ON = /^\s*(?:[（(]\s*\d{0,2}\s*[）)]|[①-⑳]|第\s*\d+\s*题图|图\s*\d)/u;
 const INLINE_ANALYSIS = /【\s*(?:解\s*析|分\s*析|详\s*解|解\s*答|点\s*睛|点\s*评|点\s*拨)\s*】|(?<=\s)(?:解析|分析|详解)\s*[:：]/u;
 
-type Section = "stem" | "options" | "answer" | "analysis";
+export type Section = "stem" | "options" | "answer" | "analysis";
 type Number = { mode: "fixed"; label: string } | { mode: "none" };
 
 /** What a marker of the teacher's says a line is, and how much of its words the marker takes. */
@@ -78,9 +78,9 @@ export interface ChalkLeeWordPiece { line: number; from?: number; to?: number }
 
 type Piece = ChalkLeeWordPiece;
 
-interface ReadOption { label: string; pieces: Piece[]; /** Already the question's, with nothing in it when empty. */ existing?: { empty: boolean } }
+export interface ReadOption { label: string; pieces: Piece[]; /** Already the question's, with nothing in it when empty. */ existing?: { empty: boolean } }
 
-interface Reading {
+export interface Reading {
   stem: Piece[];
   options: ReadOption[];
   answer: Piece[] | null;
@@ -97,7 +97,7 @@ type Start = { value: number | null; label: string; length: number; named?: bool
 const LABEL_STOP = /[.．、:：\s]+$/u;
 
 /** Where a question starts on a line: its printed number ("5．", "（ ）5．") or label (例1, 【变式1-2】, 练习4), and how long it is. */
-function questionStart(line: Line): Start | null {
+export function questionStart(line: Line): Start | null {
   if (line.text === null || line.waiting || line.mark?.kind === "heading" || line.mark?.kind === "ignore") return null;
   if (line.listNumber !== null) return { value: line.listNumber, label: String(line.listNumber), length: 0 };
   const text = line.text;
@@ -207,7 +207,7 @@ export function questionStarts(lines: readonly Line[], from: number, before?: Be
 }
 
 /** The part of `text` from `from` to `to` without the blank space at either end, or null when nothing is left. */
-function trimmedPiece(line: number, text: string, from: number, to = text.length): Piece | null {
+export function trimmedPiece(line: number, text: string, from: number, to = text.length): Piece | null {
   while (from < to && BLANK.test(text[from])) from++;
   while (to > from && BLANK.test(text[to - 1])) to--;
   return from < to ? { line, from, to } : null;
@@ -333,7 +333,7 @@ function pastOptions(lines: readonly Line[], from: number, to: number) {
 }
 
 /** Reads a question, keeping lone "A．" lines in the words: only two options or more are a choice. */
-function readWhole(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }) {
+export function readWhole(lines: readonly Line[], indexes: readonly number[], skip: number, state: Reading & { section: Section }) {
   const reading = readQuestion(lines, indexes, skip, state, true);
   const added = reading.options.filter(option => !option.existing).length;
   return added === 1 && !reading.options.some(option => option.existing) ? readQuestion(lines, indexes, skip, state, false) : reading;
@@ -498,7 +498,7 @@ function caretRun(state: EditorState): Run | null {
   return at === from || shows ? runOf(parent, contentStart, first + from, first + end - 1) : null;
 }
 
-/** The question the selection's words follow on from, and those words: what 并入 adds to it. */
+/** The question the selection's words follow on from, and those words: what is put into it. */
 export function joinTarget(run: Run) {
   const [first, ...rest] = run.blocks;
   if (first.node.type.name !== "question" || !rest.length || !rest.every(({ node }) => PLAIN_BLOCKS.has(node.type.name))) return null;
@@ -578,7 +578,7 @@ function rereadRun(state: EditorState, run: Run): Reread[] {
   return found;
 }
 
-/** What the margin beside a selection offers for questions: 设为题目, 并入 a question, or nothing. */
+/** What the margin beside a selection offers for questions: 设为题目, more of the question before it, or nothing. */
 export type ChalkLeeQuestionMarkOffer = { kind: "make"; from: number; lastFrom: number } | { kind: "join"; from: number; lastFrom: number; name: string };
 
 /** The tag asks again whenever the paper moves, while the selection stands. */
@@ -687,7 +687,7 @@ function positionOf(doc: ProseMirrorNode, id: unknown, from: number, to: number)
   return found;
 }
 
-/** 并入第 N 题 on the selection: the words after a question become more of it. One step to undo. */
+/** 放进第 N 题 on the selection: the words after a question become more of it. One step to undo. */
 export function chalkLeeJoinQuestionTransaction(state: EditorState): { transaction: Transaction; notice: string } | null {
   const run = selectedRun(state), join = run && joinTarget(run), found = join && joinReading(state, join);
   if (!run || !join || !found) return null;
@@ -698,7 +698,7 @@ export function chalkLeeJoinQuestionTransaction(state: EditorState): { transacti
   const firstId = join.rest.find(({ node }) => node.isTextblock)?.node.attrs.id;
   const caret = positionOf(transaction.doc, firstId, run.from, run.from + joined.nodeSize);
   caretAt(transaction, caret ?? run.from + 1).scrollIntoView();
-  return { transaction, notice: `已并入${name === "题目" ? "这道题" : name}，可撤销` };
+  return { transaction, notice: `已放进${name === "题目" ? "这道题" : name}，可撤销` };
 }
 
 /**
@@ -746,7 +746,7 @@ const KEY_WORDS = /^\s*(?:(?:[A-HＡ-Ｈ]{1,6}|[√×✓✗对错TF])\s*[.。]?|
 /** 第 3 题答案, 例2 解析: the title of a solution, not a question. */
 const SOLUTION_WORDS = /^(?:的)?(?:参考)?(?:答案|解析|解答|详解)/u;
 /** The title of a paper's key: what is numbered under it answers questions. */
-const KEY_TITLE = /^[\s【（(]*(?:参考)?答案(?:速查|[与及和、]?(?:评分标准|评分细则|解析|详解|提示))?[\s】）)]*$|参考答案/u;
+export const KEY_TITLE = /^[\s【（(]*(?:参考)?答案(?:速查|[与及和、]?(?:评分标准|评分细则|解析|详解|提示))?[\s】）)]*$|参考答案/u;
 /** A title over points of knowledge, numbered and at times with blanks to fill: 知识梳理, 要点归纳. */
 const NOTES_TITLE = /知识|要点|梳理|归纳|概念|总结|目标/u;
 /** A sentence a point of knowledge is shown by, "例：…", "教材例句：…". */

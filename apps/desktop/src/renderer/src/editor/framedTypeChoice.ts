@@ -1,6 +1,6 @@
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
-import { CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, chalkLeeParagraphTypeOptions, type ChalkLeeTypesetOffer } from "./blockTypeMenu";
+import { CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_MORE, chalkLeeParagraphTypeOptions, type ChalkLeeTypesetOffer } from "./blockTypeMenu";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindReader } from "./boxKinds";
 import { chalkLeeUnwrapBoxTransaction } from "./extensions/boxNodes";
 import type { ChalkLeeRememberedKinds } from "./kindMemory";
@@ -35,8 +35,8 @@ function heldSelected(state: EditorState, at: number): EditorState | null {
 }
 
 /** The menu of a framed block's tag: every paragraph type, its own kind chosen. */
-export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { remembered, more = false, shortcut, typeset }: {
-  remembered?: ChalkLeeRememberedKinds; more?: boolean; shortcut?(level: number): string; typeset?: ChalkLeeTypesetOffer | null;
+export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { remembered, more = false, put, shortcut, typeset }: {
+  remembered?: ChalkLeeRememberedKinds; more?: boolean; put?: boolean | null; shortcut?(level: number): string; typeset?: ChalkLeeTypesetOffer | null;
 } = {}): AppSelectOption[] {
   const box = state.doc.nodeAt(at);
   const probe = unwrapped(state, at);
@@ -46,10 +46,9 @@ export function chalkLeeFramedTypeOptions(state: EditorState, at: number, { reme
   const current = chalkLeeBoxKindReader(state.doc)(box.attrs);
   const choices = chalkLeeBoxKindChoices(state.doc, remembered?.knowledge).map(kind => kind.key === current.key ? { ...kind, common: true } : kind);
   const frames = choices.some(kind => kind.key === current.key) ? choices : [...choices, { ...current, common: true }];
-  const offer = chalkLeeQuestionMarkOffer(after);
   return chalkLeeParagraphTypeOptions(after, {
-    question: offer?.kind === "make" ? { kind: "make", name: null } : null, frames, questionKinds: remembered?.question, more, shortcut, typeset
-  }).filter(option => ![CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_LOOK_RESTORE].includes(option.value))
+    make: chalkLeeQuestionMarkOffer(after)?.kind === "make", put, frames, questionKinds: remembered?.question, more, shortcut, typeset
+  }).filter(option => ![CHALKLEE_TYPE_LOOK_SPREAD, CHALKLEE_TYPE_LOOK_RESTORE].includes(option.value))
     .map(option => option.value === "paragraph" ? { ...option, title: "去掉外框，内容留在原处" } : option);
 }
 

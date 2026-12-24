@@ -89,7 +89,7 @@ export function ConversionUnfinishedBanner({ task, model, topUp, fallback, handO
   /** Whether the document has nothing of a place, as a question that was not converted, whatever the check first said. */
   missing?(place: ImportFollowUpItem): boolean;
   /**
-   * What one press makes of a place without ChalkLee AI: 设为题目 or 并入第 3 题 of words, 放进第 3 题 of an answer left
+   * What one press makes of a place without ChalkLee AI: 设为题目 or 放进第 3 题 of words, 放进第 3 题 of an answer left
    * waiting; `reason`, what the document has there where that is not what the check said.
    */
   wordsFix?(place: ImportFollowUpItem): { label: string; reason?: string; apply(): boolean } | null;

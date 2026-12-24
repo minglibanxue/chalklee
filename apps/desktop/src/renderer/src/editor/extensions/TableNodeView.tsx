@@ -3,13 +3,15 @@ import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
 import { CellSelection, deleteRow, mergeCells, selectedRect } from "@tiptap/pm/tables";
 import { TextSelection } from "@tiptap/pm/state";
-import { AlignCenterVertical, AlignEndVertical, AlignStartVertical, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
+import { AlignCenterVertical, AlignEndVertical, AlignStartVertical, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Check, ChevronDown, Columns3, Equal, Grip, ListEnd, Merge, MoreHorizontal, Repeat2, Rows3, Split, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppContextMenu, type AppContextMenuItem } from "../../ui/AppContextMenu";
 import { CHALKLEE_TABLE_MIN_ROW_HEIGHT_PT, equalChalkLeeTableColumnWidths, readChalkLeeTableColumnWidths, resizeChalkLeeTableColumnBoundary, resizeChalkLeeTableRowHeight, resizeChalkLeeTableRowHeights, resizeChalkLeeTableWidth } from "../editing";
 import { chalkLeeElementScale, usePaperToolScale } from "../viewport";
 import { chalkLeeAutoTableColumnWeights } from "../tableLayout";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
+import { chalkLeeCanPutLoose } from "../intoQuestion";
+import { openChalkLeePut } from "../putIntoQuestion";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, setTableSize, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
 import { chalkLeeTableStyleAttributes } from "../../../../shared/document/tableLooks";
 import { closeHistory } from "@tiptap/pm/history";
@@ -766,6 +768,13 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
               onKeyDown={navigateToolsMenu}
             >
               <header><MoreHorizontal size={14} /><span>更多表格操作</span></header>
+              {chalkLeeCanPutLoose(editor.state) ? <TableToolsMenuItem icon={<ListEnd size={14} />} label="放进题目" onClick={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpenToolsMenu(null);
+                // Its list takes the keyboard, which the menu's other actions give back to the paper.
+                if (tableToolsRef.current) openChalkLeePut(editor.view, tableToolsRef.current);
+              }} /> : null}
               <TableToolsMenuItem icon={<Grip size={14} />} label="选择整张表格" disabled={position === false} onClick={runMenuAction(() => {
                 if (position !== false) selectWholeTable(editor, position);
               })} />

@@ -6,7 +6,7 @@ import type { ImportAnswerReport, ImportNotice, ImportPendingAnswer, PartialOrig
 import { answerFitsScope, answerScopes } from "./answerScopes";
 import { importSectionLabel, isImportAnswerHeading, isImportSubsectionHeading, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { expandImportAnswerRanges } from "../../shared/conversion/answerText";
-import { waitingAnswerPath, waitingAnswerTitle } from "../../shared/conversion/waitingAnswer";
+import { waitingAnswerName, waitingAnswerPath, waitingAnswerTitle } from "../../shared/conversion/waitingAnswer";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
 import { splitImportSubquestions } from "./structuredContent";
 import { printedFormula } from "./repeatedQuestions";
@@ -319,7 +319,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     // out. Taken for an error, it failed a whole book's conversion after 25 minutes.
     if (!regions.length || !regions.some(meaningful)) {
       report.unmatched++;
-      notices.push({ message: `第 ${path.join(" · ")} 题答案没有内容，已保留在原位置待核对。`, nodeId: node.attrs.id, questionIds: [], ...(page ? { page } : {}) });
+      notices.push({ message: `${waitingAnswerName(path)}没有内容，已保留在原位置待核对。`, nodeId: node.attrs.id, questionIds: [], ...(page ? { page } : {}) });
       replacements.set(node.attrs.id, [paragraph(waitingAnswerTitle(path), node.attrs.id), ...node.content.flatMap(region => (region.content ?? []) as ChalkLeeBlockNode[])]);
       last = undefined;
       continue;
@@ -334,7 +334,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
       if (conflict) report.conflicting++;
       const sectionMismatch = entrySection && !candidates.length && numberedCandidates.length;
       const reason = incompleteSource ? "部分页面尚未完成转换，归属待核对" : conflict ? "已有答案或解析，未覆盖" : entry.continuesPrevious && !continuation ? "续页归属未能确认" : candidates.length > 1 ? "有重复题号，归属不明确" : book && numberedCandidates.length ? "没有找到同一章节中的对应题目" : sectionMismatch ? `章节不一致（答案在“${entrySection}”，同题号题目在“${[...new Set(numberedCandidates.map(candidate => candidate.section ?? "未标章节"))].join("、")}”），请对照原稿检查是否漏了章节标题` : numberedCandidates.length ? "未找到唯一对应题目" : "文档里没有这道题";
-      if (!waits) notices.push({ message: `第 ${path.join(" · ")} 题答案${reason}，已保留在原答案位置待核对。`, nodeId: node.attrs.id,
+      if (!waits) notices.push({ message: `${waitingAnswerName(path)}${reason}，已保留在原答案位置待核对。`, nodeId: node.attrs.id,
         questionIds: candidates.length === 1 ? [candidates[0].node.attrs.id] : [],
         ...(page ? { page } : {}) });
       pending.push({ nodeId: node.attrs.id, number: path.at(-1)!, parents, ...(entry.rootOnly && !ofParts.has(node.attrs.id) ? { rootOnly: true } : {}),

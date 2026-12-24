@@ -761,7 +761,7 @@
   display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px;
   color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
-.chalklee-segmented > button[aria-checked="true"] {
+.chalklee-segmented > button:is([aria-checked="true"], [aria-pressed="true"]) {
   color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); font-weight: 600;
   box-shadow: 0 1px 1px rgb(var(--cm-theme-shadow-rgb) / .08), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .1);
 }

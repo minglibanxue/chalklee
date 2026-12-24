@@ -6,7 +6,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TYPE_JOIN, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD, chalkLeeAnswerChoice,
+  CHALKLEE_TYPE_PUT, CHALKLEE_TYPE_LOOK_RESTORE, CHALKLEE_TYPE_LOOK_SPREAD,
   chalkLeeParagraphTypeOptions,
   chalkLeeParagraphTypeValue, chalkLeeQuestionTypeOptions, chalkLeeQuestionTypeValue
 } from "./blockTypeMenu";
@@ -76,52 +76,35 @@ describe("the type tag's menu for a paragraph", () => {
   it("writes the key of each kind of question, which words can be made with, and offers every kind for words read as questions", () => {
     const state = paper([text("p", "【变式1】计算 1+1。"), text("a", "【答案】2")]);
     const selected = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1)));
-    const kinds = (question: { kind: "make"; name: null } | null) => chalkLeeParagraphTypeOptions(selected, { question, kindShortcut: digit => `Alt+${digit}` })
+    const kinds = (make: boolean) => chalkLeeParagraphTypeOptions(selected, { make, kindShortcut: digit => `Alt+${digit}` })
       .filter(option => option.group === "题目" && !option.input).map(option => [option.label, option.meta, Boolean(option.disabled)]);
-    expect(kinds({ kind: "make", name: null })).toEqual([["普通题", "Alt+0", false], ["例题", "Alt+1", false], ["练习", "Alt+2", false], ["变式", "Alt+3", false]]);
-    expect(kinds(null).every(([, , disabled]) => disabled)).toBe(true);
-    // The selection starts in a question: what follows it can go back into it from its own menu.
-    expect(chalkLeeQuestionTypeOptions(state, { unmarkable: true, join: "第 3 题" })[0]).toMatchObject({ value: CHALKLEE_TYPE_JOIN, label: "并入第 3 题", action: true });
+    expect(kinds(true)).toEqual([["普通题", "Alt+0", false], ["例题", "Alt+1", false], ["练习", "Alt+2", false], ["变式", "Alt+3", false]]);
+    expect(kinds(false).every(([, , disabled]) => disabled)).toBe(true);
   });
 
   it("offers what selected words can be made, and a look to give or take back", () => {
     const state = paper([text("p", "计算 1+1。")]);
-    const options = chalkLeeParagraphTypeOptions(state, { question: { kind: "join", name: "第 3 题" }, look: { label: "标题 2", spread: true } });
-    expect(options.find(option => option.value === CHALKLEE_TYPE_JOIN)).toMatchObject({ label: "并入第 3 题", action: true });
+    const options = chalkLeeParagraphTypeOptions(state, { look: { label: "标题 2", spread: true } });
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_SPREAD)).toMatchObject({ label: "所有标题 2 都改成这样", meta: "F3", action: true });
     expect(options.find(option => option.value === CHALKLEE_TYPE_LOOK_RESTORE)).toMatchObject({ label: "恢复成标题 2 的样子", action: true });
     // The only one of its kind has no others to give its look to; it can still go back to its kind's.
     const alone = chalkLeeParagraphTypeOptions(state, { look: { label: "正文", spread: false } });
     expect(alone.some(option => option.value === CHALKLEE_TYPE_LOOK_SPREAD)).toBe(false);
     expect(alone.find(option => option.value === CHALKLEE_TYPE_LOOK_RESTORE)?.label).toBe("恢复成正文的样子");
-    // Words in a question cannot be framed: 知识 is not offered, nor is joining without a question before.
+    // Words in a question cannot be framed: 知识 is not offered.
     expect(menuOf(chalkLeeParagraphTypeOptions(state))["知识"]).toBeUndefined();
-    expect(chalkLeeParagraphTypeOptions(state).some(option => option.value === CHALKLEE_TYPE_JOIN)).toBe(false);
   });
 });
 
-describe("答案和解析 in the type tag's menu", () => {
-  const accepts = (typed: string) => typed === "12";
-
-  it("gives the lines selected to the question before them, or to another by its number, ahead of the kinds", () => {
+describe("放进题目 in the type tag's menu", () => {
+  it("stands after the kinds of question, in one place whatever is selected, for a paragraph, a question and a frame", () => {
     const state = paper([question("a"), text("p", "因为 2 是偶数。")]);
-    const options = chalkLeeParagraphTypeOptions(state, { answer: { name: "第 3 题", labelled: false, inside: null, accepts } });
-    expect(options.slice(0, 4).map(({ label, group }) => [label, group])).toEqual(["第 3 题的答案", "第 3 题的解析", "其他题的答案", "其他题的解析"].map(label => [label, "答案和解析"]));
-    expect(options[2].input?.accept?.("12")).toBe(true);
-    expect(options[2].input?.accept?.("13")).toBe(false);
-    expect(options.slice(0, 4).map(({ value }) => chalkLeeAnswerChoice(value.endsWith(":") ? `${value}12` : value))).toEqual([
-      { part: "questionAnswer" }, { part: "questionAnalysis" }, { part: "questionAnswer", typed: "12" }, { part: "questionAnalysis", typed: "12" }]);
-    expect(chalkLeeAnswerChoice("question")).toBeNull();
-  });
-
-  it("leaves out the part the lines are in, asks for nothing the words say, and has none for a caret", () => {
-    const state = paper([question("a")], 3);
-    const inside = chalkLeeQuestionTypeOptions(state, { unmarkable: true, answer: { name: "第 1 题", labelled: false, inside: "questionAnswer", accepts } });
-    expect(menuOf(inside)["答案和解析"]).toEqual(["第 1 题的解析", "其他题的答案", "其他题的解析"]);
-    const labelled = chalkLeeQuestionTypeOptions(state, { unmarkable: true, answer: { name: "第 1 题", labelled: true, inside: null, accepts } });
-    expect(menuOf(labelled)["答案和解析"]).toEqual(["放进第 1 题", "放进其他题"]);
-    expect(chalkLeeAnswerChoice(labelled[0].value)).toEqual({ part: null });
-    expect(menuOf(chalkLeeQuestionTypeOptions(state, { unmarkable: true }))["答案和解析"]).toBeUndefined();
+    for (const put of [true, false]) for (const options of [chalkLeeParagraphTypeOptions(state, { put }), chalkLeeQuestionTypeOptions(state, { unmarkable: true, put })]) {
+      expect(menuOf(options)["题目"].at(-1)).toBe("放进题目");
+      expect(options.find(option => option.value === CHALKLEE_TYPE_PUT)).toMatchObject({ action: true, disabled: !put });
+    }
+    // Not in 排版, nor in a paper with no question.
+    expect(chalkLeeParagraphTypeOptions(state).some(option => option.value === CHALKLEE_TYPE_PUT)).toBe(false);
   });
 });
 

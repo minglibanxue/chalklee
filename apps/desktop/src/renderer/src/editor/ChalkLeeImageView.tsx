@@ -12,6 +12,8 @@ import { paperViewport } from "./paperViewport";
 import { goToQuestionPicture, usePictureQuestion } from "./questionPictures";
 import { chalkLeeQuestionNames } from "./questionNames";
 import { useChalkLeeImageDrag } from "./imageDrag";
+import { chalkLeeCanPutLoose } from "./intoQuestion";
+import { openChalkLeePut } from "./putIntoQuestion";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
 import { chalkLeeGraphicPicture, type ChalkLeeImageRedraw, type ChalkLeeSvgLabel } from "@chalklee/format";
@@ -111,6 +113,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
   const ownerName = editable && questionId ? chalkLeeQuestionNames(editor.state.doc).get(questionId) : undefined;
   const ownerLabel = ownerName === "题目" ? "查看原题" : ownerName === "题组" ? "查看题组" : ownerName ? `${ownerName}图` : undefined;
   const placement = placed && !node.attrs.imagePairId && !inRow ? chalkLeeImageAlignment(editor.state.doc, position) : null;
+  // A picture left outside its question can go into it.
+  const loose = placed && !questionId && !node.attrs.imagePairId && !chalkLeeFreeFloat(node.attrs) && chalkLeeCanPutLoose(editor.state);
   const currentLayout = chalkLeeImageMode(node);
   const canSeparate = !node.attrs.imagePairId && (currentLayout === "wrap" || inRow || role === "text" || role === "row");
   // Aligning a picture offers the same for the others, beside the button just clicked, until the picture is left.
@@ -572,6 +576,8 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             event.stopPropagation();
             goToQuestionPicture(editor, questionId);
           }}><span>{ownerLabel}</span></button> : null}
+        {loose ? <button type="button" title="把图片放进某道题的题干、答案或解析" onMouseDown={event => event.preventDefault()}
+          onClick={event => { event.stopPropagation(); if (toolsRef.current) openChalkLeePut(editor.view, toolsRef.current); }}>放进题目</button> : null}
         {labels ? <button type="button" aria-pressed={!!textTarget} className={textTarget ? "active" : undefined}
           title="点选图中的文字或公式修改，也可以直接双击" onMouseDown={event => event.preventDefault()}
           onClick={() => setTextTarget(textTarget ? null : "pick")}>改文字</button> : null}

@@ -304,7 +304,7 @@ export interface PreviewController {
   /** ChalkLee editors only: whether the document has a place to check, as a question that was converted. */
   conversionPlaceFound?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /**
-   * ChalkLee editors only: what one press makes of a place left as words, 设为题目 or 并入第 3 题, or of an answer left
+   * ChalkLee editors only: what one press makes of a place left as words, 设为题目 or 放进第 3 题, or of an answer left
    * waiting, 放进第 3 题, as one undoable step; null where the document has nothing of the kind there. `reason` says what
    * is there where that is not what the conversion wrote.
    */
