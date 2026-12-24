@@ -3,6 +3,7 @@ import { history, redo, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it, vi } from "vitest";
 import { CHALKLEE_REDRAW_SCALES, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
+import { dashTikzPart, moveTikzPart, tikzParts } from "@chalklee/tikz";
 import type { FigureStep } from "../../../shared/redraw/figureHistory";
 import type { FigureAgentLook, FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import type { FigureRedrawRequest, FigureRedrawResult } from "../../../shared/redraw/figureRedraw";
@@ -747,9 +748,32 @@ describe("changing a drawing by hand", () => {
     const now = current()!;
     // The letter on the line is where the teacher left it.
     expect([now.tikz, now.lineScale, now.fontSizePt, now.svg.slice(0, 120).match(/(?:width|height)="\d+"/g)]).toEqual([after, before.lineScale, before.fontSizePt, ['width="400"', 'height="300"']]);
-    expect([redraws.state("figure").change?.shown?.includes("#e5484d"), saved.at(-1)]).toMatchObject([true, { kind: "revise", said: "删除一处", redraw: { tikz: after } }]);
+    // A hand edit shows the new picture itself: what was removed is not laid over it in red.
+    expect([redraws.state("figure").change, saved.at(-1)]).toMatchObject([{ svg: now.svg, shown: null, text: "已修改，请对照原图" }, { kind: "revise", said: "删除一处", redraw: { tikz: after } }]);
     redraws.undo("figure");
     expect([current(), redraws.state("figure").change?.text]).toEqual([before, "已撤销“删除一处”"]);
+    redraws.redo("figure");
+    expect([current(), redraws.state("figure").change?.shown]).toEqual([now, null]);
+  });
+
+  it("lays no difference over a line switched or a letter moved by hand, while an AI change keeps it", async () => {
+    const { redraws, current } = setup(before);
+    const part = (source: string, text: string) => tikzParts(source, before).find(({ from, to }) => source.slice(from, to).includes(text))!;
+    const changeOnce = async (next: (source: string) => string, said: string) => {
+      const from = current()!, changed = next(from.tikz);
+      expect(changed).not.toBe(from.tikz);
+      await redraws.change("figure", from, changed, said);
+      expect(current()!.tikz).toBe(changed);
+      expect(redraws.state("figure").change).toEqual({ svg: current()!.svg, shown: null, text: "已修改，请对照原图" });
+      expect(redraws.state("figure").steps.at(-1)).toMatchObject({ kind: "revise", said, from: expect.any(String) });
+    };
+    await changeOnce(source => dashTikzPart(source, part(source, "(0,0)"), before)!, "把实线改成虚线");
+    await changeOnce(source => moveTikzPart(source, part(source, "$A$"), 5, 3, before)!, "移动文字 A");
+    // What the model redraws or changes still comes with what is new and what is gone.
+    const answered = setup(before), running = answered.redraws.revise("figure", "改一下", null);
+    (await answered.asked()).finish(done({ ...before, tikz: before.tikz.replace("$A$", "$B$") }, { changed: "<svg/>" }));
+    expect(await running).toBe(true);
+    expect(answered.redraws.state("figure").change?.shown).toBe("<svg/>");
   });
 
   it("leaves the page alone while the drawing waits, and takes nothing that is old, the same or cannot be drawn", async () => {

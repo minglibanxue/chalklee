@@ -186,12 +186,37 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
   /** What a change on the drawing makes of its source, or nothing when it cannot be told apart from the rest. */
   const edit = async (tikz: string | null, said: string) => {
     setRefused(null);
+    setShown(null);
     try {
       if (!tikz || !redraw) throw new Error("这里不能单独修改，请说出要改的地方");
       await redraws.change(imageId, redraw, tikz, said);
       setSelected(null);
     } catch (error) { setRefused(error instanceof Error ? error.message : "没有改成，请说出要改的地方"); }
   };
+  /** Deletes the part selected on the drawing, as the 删除 button does. */
+  const removeSelectedRef = useRef<() => void>(() => {});
+  const canRemove = Boolean(selected && engine && state.running === null);
+  removeSelectedRef.current = () => {
+    if (!redraw || !selected || !engine || state.running !== null) return;
+    void edit(engine.removeTikzPart(redraw.tikz, selected, redraw), selected.label === null ? "删除一处" : `删除文字${labelName(selected)}`);
+  };
+  useEffect(() => {
+    if (!canRemove) return;
+    const onDelete = (event: KeyboardEvent) => {
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      if (event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      // Typing in a field of the panel (the prompt) keeps its own Delete and Backspace. The paper's own editor is
+      // not a field of the panel: with a part selected, the key removes the part instead of the paper's text.
+      const target = event.target as Element | null;
+      const editable = target?.closest?.("[contenteditable]");
+      if (panelRef.current?.contains(target) && (target?.closest?.("input") || target?.closest?.("textarea") || target?.closest?.("select") || editable && editable.getAttribute("contenteditable") !== "false")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      removeSelectedRef.current();
+    };
+    window.addEventListener("keydown", onDelete, true);
+    return () => window.removeEventListener("keydown", onDelete, true);
+  }, [canRemove]);
   const [alignment, setAlignment] = useState<FigureAlignment | null>(null);
   useEffect(() => {
     let stale = false;
@@ -277,9 +302,9 @@ function Panel({ imageId, editor, redraws, original, expanded, onExpandedChange 
         </MarkedPicture>
       </div>
       {selected && engine && !busy ? <div className="figure-redraw-part-tools" role="toolbar" aria-label="选中的内容">
-        <span>{selected.label === null ? "已选中一处" : "已选中文字，拖动可以移动"}</span>
+        <span>{selected.label === null ? "已选中一处，按 Delete 删除" : "已选中文字，拖动可以移动，按 Delete 删除"}</span>
         {selected.dashed === null ? null : <button type="button" onClick={() => void edit(engine.dashTikzPart(redraw.tikz, selected, redraw), selected.dashed ? "把虚线改成实线" : "把实线改成虚线")}>{selected.dashed ? "改成实线" : "改成虚线"}</button>}
-        <button type="button" onClick={() => void edit(engine.removeTikzPart(redraw.tikz, selected, redraw), selected.label === null ? "删除一处" : `删除文字${labelName(selected)}`)}>删除</button>
+        <button type="button" title="删除（Delete）" onClick={() => removeSelectedRef.current()}>删除</button>
       </div> : null}
       {refused ? <p className="figure-redraw-note problem" role="alert">{refused}</p> : null}
       {missing.length ? <p className="figure-redraw-note warning"><TriangleAlert size={14} />题干提到点 {missing.join("、")}，图中没有标出，请对照原图</p> : null}

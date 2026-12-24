@@ -6,6 +6,8 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChalkLeeImageRedraw } from "@chalklee/format";
+import { chalkLeeRedrawSvg } from "@chalklee/format";
+import { removeTikzPart, renderTikz, tikzParts } from "@chalklee/tikz";
 import type { FigureStep } from "../../../shared/redraw/figureHistory";
 import { chalkLeeExtensions } from "./editorSchema";
 import { FigureRedraws } from "./figureRedraws";
@@ -196,5 +198,100 @@ describe("FigureRedrawPanel enlarge and zoom", () => {
     act(() => { redraws.close(); });
     act(() => { redraws.reviewNext(); });
     expect(dom.document.querySelector(".figure-redraw-panel")?.hasAttribute("data-expanded")).toBe(false);
+  });
+});
+
+describe("FigureRedrawPanel hand edits", () => {
+  async function setupSingleFigure() {
+    const source = "\\begin{tikzpicture}\\draw (0,0)--(4,0);\\draw (0,1)--(4,1);\\end{tikzpicture}";
+    const redraw: ChalkLeeImageRedraw = { tikz: source, svg: chalkLeeRedrawSvg(renderTikz(source).svg, { width: 200, height: 120 }) };
+    const doc = schema.nodeFromJSON({ type: "doc", content: [{ type: "image", attrs: { id: "fig-1", assetId: "asset-1", widthPt: 180, redraw } }] });
+    const editorDom = dom.document.createElement("div");
+    const listeners = new Set<() => void>();
+    const view = {
+      dom: editorDom,
+      state: EditorState.create({ schema, doc, plugins: [history()] }),
+      dispatch(tr: Transaction) { view.state = view.state.apply(tr); for (const listener of listeners) listener(); },
+      focus: vi.fn()
+    };
+    const editor = {
+      view, isEditable: true,
+      get state() { return view.state; },
+      on(_name: string, fn: () => void) { listeners.add(fn); },
+      off(_name: string, fn: () => void) { listeners.delete(fn); }
+    } as unknown as Editor;
+    const steps: FigureStep[] = [{ id: "s1", at: 1, assetId: "asset-1", kind: "draw", from: null, redraw }];
+    const api = { redraw: vi.fn(), cancel: vi.fn(async () => {}), readSteps: vi.fn(async () => steps), recorded: vi.fn(async () => ["fig-1"]), addStep: vi.fn(async () => {}) };
+    const pictures = { png: vi.fn(async () => ({ dataUrl: "data:image/png;base64,AA", width: 200, height: 120 })), difference: vi.fn(async () => null), align: vi.fn(async () => null) };
+    const redraws = new FigureRedraws(editor, api, pictures, () => "blob:original", vi.fn());
+    await redraws.restore();
+    act(() => {
+      root.render(<FigureRedrawPanel editor={editor} redraws={redraws} original={() => "blob:original"} />);
+      redraws.open("fig-1");
+    });
+    return { source, redraw, editor, redraws };
+  }
+
+  it("shows a deleted part gone at once with no difference laid over it, and undo brings it back", async () => {
+    const { source, redraw, editor, redraws } = await setupSingleFigure();
+    const picture = () => dom.document.querySelector<HTMLImageElement>('.figure-redraw-picture img[alt="重画后"]')!;
+    const gone = () => dom.document.querySelector("img.figure-redraw-changed");
+    const before = picture().src;
+    expect(gone()).toBeNull();
+
+    const after = removeTikzPart(source, tikzParts(source, redraw)[0], redraw)!;
+    await act(async () => { await redraws.change("fig-1", redraw, after, "删除一处"); });
+    // The new drawing is on screen at once, with no red difference drawn back over the deleted line.
+    expect((editor.state.doc.firstChild!.attrs.redraw as ChalkLeeImageRedraw).tikz).toBe(after);
+    expect(picture().src).not.toBe(before);
+    expect(gone()).toBeNull();
+    expect(dom.document.querySelector(".figure-redraw-part-tools")).toBeNull();
+
+    await act(async () => { redraws.undo("fig-1"); });
+    expect(picture().src).toBe(before);
+    expect(gone()).toBeNull();
+  });
+
+  it("deletes the part selected on the drawing with the Delete key, unless typing in a field", async () => {
+    const { source, redraw, editor } = await setupSingleFigure();
+    const surface = dom.document.querySelector<HTMLElement>('.figure-redraw-picture img[alt="重画后"]')!.closest<HTMLElement>(".figure-redraw-picture")!;
+    const box = () => ({ left: 0, top: 0, right: 200, bottom: 120, width: 200, height: 120, x: 0, y: 0 });
+    Object.defineProperty(surface, "getBoundingClientRect", { value: box, configurable: true });
+    Object.defineProperty(surface, "setPointerCapture", { value: () => {}, configurable: true });
+    const vb = /viewBox="([^"]+)"/.exec(redraw.svg)![1].split(" ").map(Number);
+    const [px, py] = tikzParts(source, redraw)[0].shapes[0].points[0];
+    const at = { button: 0, pointerId: 1, clientX: (px - vb[0]) * 200 / vb[2], clientY: (py - vb[1]) * 120 / vb[3] };
+    const pointer = (type: string) => Object.assign(new dom.window.Event(type, { bubbles: true, cancelable: true }), at);
+    const key = (name: string, target?: EventTarget) => {
+      const event = Object.assign(new dom.window.Event("keydown", { bubbles: true, cancelable: true }), { key: name, isComposing: false });
+      if (target) Object.defineProperty(event, "target", { get: () => target, set: () => {}, configurable: true });
+      return event;
+    };
+    const press = async (name: string, target?: EventTarget) => act(async () => { dom.window.dispatchEvent(key(name, target)); });
+
+    await act(async () => { surface.dispatchEvent(pointer("pointerover")); });
+    await vi.waitFor(async () => {
+      await act(async () => { surface.dispatchEvent(pointer("pointermove")); });
+      expect(surface.getAttribute("data-pointed")).toBe("part");
+    });
+    await act(async () => { surface.dispatchEvent(pointer("pointerdown")); surface.dispatchEvent(pointer("pointerup")); });
+    expect(dom.document.querySelector(".figure-redraw-part-tools")).toBeTruthy();
+
+    // Typing Delete or Backspace in the prompt box leaves the drawing alone.
+    const prompt = dom.document.querySelector<HTMLTextAreaElement>(".figure-redraw-ask textarea")!;
+    await press("Delete", prompt);
+    await press("Backspace", prompt);
+    expect((editor.state.doc.firstChild!.attrs.redraw as ChalkLeeImageRedraw).tikz).toBe(source);
+    expect(dom.document.querySelector(".figure-redraw-part-tools")).toBeTruthy();
+
+    // Delete pressed while the paper's own editor has focus removes the selected part too, not the paper's text.
+    const paper = dom.document.createElement("div");
+    paper.setAttribute("contenteditable", "true");
+    dom.document.body.appendChild(paper);
+    const after = removeTikzPart(source, tikzParts(source, redraw)[0], redraw)!;
+    await press("Delete", paper);
+    await vi.waitFor(() => expect((editor.state.doc.firstChild!.attrs.redraw as ChalkLeeImageRedraw).tikz).toBe(after));
+    await vi.waitFor(() => expect(dom.document.querySelector(".figure-redraw-part-tools")).toBeNull());
+    expect(dom.document.querySelector("img.figure-redraw-changed")).toBeNull();
   });
 });
