@@ -16,7 +16,7 @@ vi.mock("../mcpLaunchPath", async importOriginal => ({
   windowsShortPath: async (file: string) => file.endsWith("node.exe") ? "C:\\PROGRA~1\\nodejs\\node.exe" : null
 }));
 
-describe("Doubao result notifications", () => {
+describe("Doubao task and result notifications", () => {
   const request = {
     sessionId: "s", toolCall: { kind: "other", title: "server / document_questions", toolCallId: "q" },
     options: [{ kind: "allow_once", optionId: "yes" }, { kind: "reject_once", optionId: "no" }]
@@ -25,6 +25,28 @@ describe("Doubao result notifications", () => {
   const progress = { sessionUpdate: "tool_call", toolCallId: "p", status: "in_progress", kind: "read", title: "继续处理任务中" };
   const lookup = { ...progress, title: '正在查找文件 "**/tool-results/*document_questions*" …' };
   const session = () => new DoubaoToolCalls("server", ["document_questions", "document_outline"]);
+
+  it("tracks startup progress separately from tool permissions and results", () => {
+    const calls = session();
+    expect(calls.update({ ...progress, locations: [] })).toBeUndefined();
+    expect(calls.permission("s", { ...request, toolCall: { ...request.toolCall, toolCallId: "p" } }).outcome.optionId).toBe("no");
+    expect(calls.update({ ...completed, toolCallId: "p" })).toBeUndefined();
+    expect(calls.update(lookup)).toBe("native");
+    expect(new DoubaoToolCalls("server", []).update(progress)).toBe("native");
+  });
+
+  it.each([
+    { toolCallId: "" }, { title: "继续处理任务中 notes.txt" }, { rawInput: { path: "notes.txt" } },
+    { locations: [{ path: "notes.txt" }] }, { kind: "execute" }, { kind: "fetch" }
+  ])("rejects operations disguised as task startup (%j)", change => {
+    expect(session().update({ ...progress, ...change })).toBe("native");
+  });
+
+  it.each([{ rawInput: { path: "notes.txt" } }, { kind: "edit" }])("stops if startup progress turns into an operation (%j)", change => {
+    const calls = session();
+    expect(calls.update(progress)).toBeUndefined();
+    expect(calls.update({ ...completed, toolCallId: "p", ...change })).toBe("native");
+  });
 
   it("requires a successful approved call in the same session and spends each approval once", () => {
     const calls = session();

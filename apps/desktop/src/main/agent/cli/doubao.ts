@@ -89,17 +89,16 @@ interface DoubaoStep {
   locations?: unknown; rawInput?: unknown; rawOutput?: { isError?: unknown };
 }
 
-/** The CLI labels both MCP descriptions and progress after a result as reads with separate IDs. */
-function resultProgress(title: string, tool: string) {
+function resultLookup(title: string, tool: string) {
   const lookup = /^正在查找文件\s*"\*\*\/tool-results\/\*([a-z0-9_]+)\*"\s*(?:…|\.{3})?$/i.exec(title);
-  return title === "继续处理任务中" || lookup?.[1] === tool;
+  return lookup?.[1] === tool;
 }
 
 function hasTarget(step: DoubaoStep) {
   return step.rawInput != null || (step.locations != null && (!Array.isArray(step.locations) || step.locations.length > 0));
 }
 
-/** Only a successful, individually approved call in this session can be followed by result progress. */
+/** Doubao reports task progress, result lookups and MCP descriptions as reads. None grants permission. */
 export class DoubaoToolCalls {
   private readonly approved = new Map<string, string | undefined>();
   private readonly progress = new Set<string>();
@@ -112,7 +111,7 @@ export class DoubaoToolCalls {
     const id = toolCall?.toolCallId;
     const name = this.tools.find(tool => toolCall?.title === this.server + " / " + tool);
     const allowed = session && sessionId === session && toolCall?.kind === "other" && name && (!required || name === required)
-      && typeof id === "string" && id && !this.approved.has(id);
+      && typeof id === "string" && id && !this.approved.has(id) && !this.progress.has(id);
     const kind = allowed ? "allow_once" : "reject_once";
     const option = Array.isArray(options) && options.find(item => item?.kind === kind && typeof item.optionId === "string");
     const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
@@ -145,8 +144,12 @@ export class DoubaoToolCalls {
     // Native reads can start without requesting permission. Stop as soon as the operation is reported.
     if (sessionUpdate !== "tool_call" || status !== "in_progress") return;
     if (step.kind === "read" && typeof step.title === "string" && step.rawInput == null) {
-      if (this.lastResultTool && !hasTarget(step) && resultProgress(step.title, this.lastResultTool)) {
-        if (typeof id === "string") this.progress.add(id);
+      // Task mode can start before the first permission request. Result lookups still need a matching success.
+      const progress = step.title === "继续处理任务中"
+        ? (this.tools.length > 0 && this.approved.size === 0) || this.lastResultTool !== undefined
+        : this.lastResultTool !== undefined && resultLookup(step.title, this.lastResultTool);
+      if (progress && typeof id === "string" && id && !this.approved.has(id) && !hasTarget(step)) {
+        this.progress.add(id);
         return;
       }
       const mcp = /(?<![a-z0-9_.\\/-])mcp__acp_[a-z0-9]+__([a-z0-9_]+)(?![a-z0-9_.\\/-])/i.exec(step.title);

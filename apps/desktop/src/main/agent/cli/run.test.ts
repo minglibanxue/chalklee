@@ -6,6 +6,8 @@ import type { AssistantEvent, AssistantUiContext } from "../../../shared/agent/a
 import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
 import { LocalAgentServer } from "../localServer";
+import { AgentWorkspaceService } from "../workspace";
+import { writeWorkspaceTagTree } from "../../questionBank/questionIndex";
 import { doubaoSessionsForgotten } from "./doubao";
 import { testCliConnection } from "./run";
 import { setCliRunHost } from "./runHost";
@@ -92,7 +94,7 @@ const connection = scenario === "connected" || scenario === "quota";
 const images = scenario === "picture" || scenario === "skipped";
 const modern = scenario !== "picture";
 const metadata = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "doubao", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
-const args = images ? {} : {path:"旧试卷.chalklee"};
+let args = images ? {} : {path:"旧试卷.chalklee"};
 let server, relay, replies, folder;
 const permission = (id, title) => send({id,method:"session/request_permission",params:{sessionId,
   toolCall:{kind:"other",toolCallId:"step" + id,title,rawInput:args}, options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
@@ -158,7 +160,15 @@ createInterface({ input: process.stdin }).on("line", async line => {
       return permission(4, server.name + " / view_attachments");
     }
     assert.ok(params.prompt[0].text.includes("旧试卷"));
-    if (scenario === "questions") {
+    if (scenario === "tags" || scenario === "late-file") {
+      update({sessionUpdate:"tool_call",toolCallId:"starting",kind:"read",status:"in_progress",title:"继续处理任务中"});
+      if (scenario === "late-file") {
+        update({sessionUpdate:"tool_call_update",toolCallId:"starting",locations:[{path:"notes.txt"}]});
+        return;
+      }
+      update({sessionUpdate:"tool_call_update",toolCallId:"starting",status:"completed"});
+    }
+    if (scenario === "questions" || scenario === "tags") {
       update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",locations:[],title:"正在使用mcp__acp_ab12__document_questions读取题目"});
       return permission(5, server.name + " / document_questions");
     }
@@ -171,13 +181,26 @@ createInterface({ input: process.stdin }).on("line", async line => {
   } else if (id === 5) {
     assert.equal(result.outcome.optionId, "ok");
     const response = await call(2,"tools/call",{name:"document_questions",arguments:args});
+    update({sessionUpdate:"tool_call_update",toolCallId:"step5",status:"completed",rawOutput:response.result});
+    if (scenario === "tags") {
+      const {questions,revision} = JSON.parse(response.result.content[0].text);
+      const edits = questions.filter(q => !q.attrs.tags?.length).map(q => ({questionId:q.id,patch:{attrs:{tags:["三角形内角和"]}}}));
+      args = {path:args.path,expectedRevision:revision,edits};
+      return permission(6, server.name + " / question_update");
+    }
     relay.stdin.end();
     assert.ok(response.result.content[0].text.includes("q1"));
-    update({sessionUpdate:"tool_call_update",toolCallId:"step5",status:"completed",rawOutput:response.result});
     update({sessionUpdate:"tool_call_update",toolCallId:"description",kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__document_questions"}]});
     update({sessionUpdate:"tool_call",toolCallId:"lookup",kind:"read",status:"in_progress",locations:[],title:'正在查找文件 "**/tool-results/*document_questions*" …'});
     update({sessionUpdate:"tool_call",toolCallId:"progress",kind:"read",status:"in_progress",locations:[],title:"继续处理任务中"});
     update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"共一道题。"}});
+    send({id:3,result:{stopReason:"end_turn"}});
+  } else if (id === 6) {
+    assert.equal(result.outcome.optionId, "ok");
+    const response = await call(3,"tools/call",{name:"question_update",arguments:args});
+    relay.stdin.end();
+    update({sessionUpdate:"tool_call_update",toolCallId:"step6",status:"completed",rawOutput:response.result});
+    update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"已补上标签。"}});
     send({id:3,result:{stopReason:"end_turn"}});
   } else if (id === 4) {
     assert.equal(result.outcome.optionId, "ok");
@@ -211,6 +234,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
   let root: string, state: string, bin: string, log: string, events: AssistantEvent[], server: LocalAgentServer, service: AssistantService, ui: ReturnType<typeof vi.fn>;
   /** The program location set in the configuration, if any. */
   let command: string | undefined;
+  let documents: AgentWorkspaceService | undefined;
   let provider: "claude-code" | "doubao-cli";
   const context = (): AssistantUiContext => ({ workspaceRoot: root, activeDocument: { path: path.join(root, "期中试卷.chalklee"), name: "期中试卷.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, openDocuments: [], basketCount: 0 });
   const settled = (conversationId: string, after = 0) => vi.waitFor(() => {
@@ -230,6 +254,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     process.env.FAKE_CLI_LOG = log;
     events = [];
     command = undefined;
+    documents = undefined;
     provider = "claude-code";
     ui = vi.fn(async () => ({}));
     server = new LocalAgentServer({ port: 0, rendererDirectory: state, createMcp: () => { throw new Error("unused"); }, invoke: async () => undefined });
@@ -238,7 +263,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
       root: () => root, memory: new AssistantMemory(path.join(state, "memory.json")), stateDirectory: state, emit: event => events.push(event),
       credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider, ...(command ? { command } : {}) } }),
       toolContext: () => ({
-        documents: {
+        documents: documents ?? {
           info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }),
           readQuestions: async (candidate: string) => ({ path: path.resolve(root, candidate), questions: [{ id: "q1", number: "1" }] }),
           editedDocuments: () => [], undoneDocuments: () => []
@@ -324,6 +349,28 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(conversation.messages[3]).toMatchObject({ content: [{ type: "text", text: "已取消。" }] });
   });
 
+  it("lets Doubao announce task progress before the first tool and tag only untagged questions", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = "tags";
+    documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: vi.fn(), editGroup: "tags" });
+    await writeWorkspaceTagTree(root, { groups: [{ id: "topic", name: "专题", children: ["三角形内角和"] }], tags: [] });
+    const file = await documents.createDocument(".", "旧试卷", [
+      { type: "question", stem: ["三角形的内角和是多少？"] },
+      { type: "question", stem: ["计算正方形的面积。"], tags: ["面积"] }
+    ]);
+    const { conversationId } = await service.send({ text: "给旧试卷还没有标签的题补上标签", context: context() });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    const results = conversation.messages.filter(message => message.role === "toolResult");
+    expect(results.map(step => [step.toolName, step.isError])).toEqual([["document_questions", false], ["question_update", false]]);
+    const tags = async () => (await documents!.readQuestions(file.path)).questions.map(q => q.attrs.tags ?? []);
+    expect(await tags()).toEqual([["三角形内角和"], ["面积"]]);
+    await service.undoRun(conversationId);
+    expect(await tags()).toEqual([[], ["面积"]]);
+  });
+
   it("keeps Doubao's answer after result lookup and progress notifications, recording only the approved call", async () => {
     provider = "doubao-cli";
     command = path.join(bin, "doubao");
@@ -362,7 +409,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(await readFile(`${log}.doubao`, "utf8")).not.toContain("delete 123");
   });
 
-  it.each([["login", "doubao login"], ["read", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {
+  it.each([["login", "doubao login"], ["read", "已停止本次回答"], ["late-file", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {
     provider = "doubao-cli";
     command = path.join(bin, "doubao");
     await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });

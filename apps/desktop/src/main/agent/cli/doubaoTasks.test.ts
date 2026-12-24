@@ -53,6 +53,8 @@ const use = async (name, args) => {
 const words = result => result.content.filter(part => part.type === "text").map(part => part.text).join("\n");
 async function work(prompt) {
   assert.ok(prompt.includes("next_task") && prompt.includes("submit_answer"));
+  update({sessionUpdate:"tool_call",toolCallId:"starting",kind:"read",status:"in_progress",title:"继续处理任务中"});
+  update({sessionUpdate:"tool_call_update",toolCallId:"starting",status:"completed"});
   let result = await use("next_task", {});
   for (;;) {
     const task = words(result);
