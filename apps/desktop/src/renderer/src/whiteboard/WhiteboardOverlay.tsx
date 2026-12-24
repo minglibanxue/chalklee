@@ -66,8 +66,8 @@ const HELD_SHAPE_SLACK = 8;
  * so that erases too. The eraser end is also among the buttons held while it touches.
  */
 const PEN_ERASER_BUTTON = 5, PEN_SIDE_BUTTON = 2, PEN_ERASER_HELD = 32;
-/** How far a mouse goes with its right button down before it erases, so that a mere click does not. */
-const ERASE_DRAG_SLACK = 5;
+/** How far a press may stray and still be a mere click or tap. */
+const TAP_SLACK = 5;
 /** The least room between a menu and the window's edge. */
 const MENU_EDGE = 12;
 const MIN_ZOOM = 0.25;
@@ -751,7 +751,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const pageIdx = activePageIndexRef.current, radius = prefs.eraserSize / viewport.zoom;
     let at: [number, number] | null = null, recorded = false;
     const eraseTo = (e: { clientX: number; clientY: number; pointerType: string; pressure: number; buttons: number }) => {
-      if (forNow && !recorded && !at && e.pointerType === "mouse" && Math.hypot(e.clientX - clientX, e.clientY - clientY) < ERASE_DRAG_SLACK) return;
+      if (forNow && !recorded && !at && e.pointerType === "mouse" && Math.hypot(e.clientX - clientX, e.clientY - clientY) < TAP_SLACK) return;
       // A side button can be held while the pen is still in the air.
       if (forNow && e.pointerType === "pen" && !(e.buttons & PEN_ERASER_HELD) && e.pressure === 0) { at = null; return; }
       if (forNow) setErasingForNow(true);
@@ -789,8 +789,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn")) {
       return;
     }
-    if (popover) setPopover(null);
     if (editingTextId) setEditingTextId(null);
+    if (popover) {
+      setPopover(null);
+      // Pressing beside a menu of the bottom bar only closes it. The settings of the pen and the eraser open as the tool is
+      // chosen, so there the first stroke goes straight on, though a mere tap beside the pen's leaves no dot.
+      if (popover !== "pen" && popover !== "eraser") return;
+    }
+    const closesPenSettings = popover === "pen";
 
     if (erasesNow) {
       startErasing(event, true);
@@ -1009,7 +1015,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         lineMarksRef.current = [];
         if (snapped) {
           updateActivePageItems(items => [...items, snapped], true);
-        } else if (finished && finished.points.length > 0) {
+        } else if (finished && !(closesPenSettings && finished.points.every(([x, y]) => Math.hypot(x - wx, y - wy) < TAP_SLACK / viewport.zoom))) {
           updateActivePageItems(items => [...items, finished], true);
         }
         requestRedraw();
