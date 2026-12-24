@@ -15,7 +15,7 @@ const typeAttributes = ["x", "y", "dx", "dy", "rotate", "textLength", "lengthAdj
 
 /**
  * Measure just the lettering, on demand. The original SVG stays an image: never mount or import any
- * of its elements, styles or references. Only fresh text and span elements go on the measuring sheet.
+ * of its elements, styles or references. The measuring sheet uses fresh nodes with only geometry and lettering.
  * Coordinates as shares of the picture follow zoom, page width and resizing without a second measure.
  */
 export function imageTextBoxes(source: string, labels: readonly ChalkLeeSvgLabel[], hits?: readonly ImageTextHit[]): Array<ImageTextBox | undefined> {
@@ -39,17 +39,51 @@ export function imageTextBoxes(source: string, labels: readonly ChalkLeeSvgLabel
       if (value !== null) into.setAttribute(name, value);
     }
   };
+  // A child picture can have its own origin, scale and crop. Share the
+  // measuring containers between labels in the same picture.
+  const containers = new Map<Element, SVGGraphicsElement>([[root, sheet]]);
+  const clips = new Map<Element, SVGRectElement>();
+  function container(original: Element) {
+    const path: Element[] = [];
+    let parent = original.parentElement;
+    while (parent && !containers.has(parent)) {
+      path.push(parent);
+      parent = parent.parentElement;
+    }
+    let target = parent ? containers.get(parent)! : sheet;
+    for (const from of path.reverse()) {
+      const transform = from.getAttribute("transform");
+      if (from.localName === "svg") {
+        const viewport = document.createElementNS(ns, "svg");
+        const clip = document.createElementNS(ns, "rect");
+        for (const attr of ["x", "y", "width", "height", "transform", "viewBox", "preserveAspectRatio"]) {
+          const value = from.getAttribute(attr) ?? (attr === "width" || attr === "height" ? "100%" : null);
+          if (value === null) continue;
+          viewport.setAttribute(attr, value);
+          if (attr !== "viewBox" && attr !== "preserveAspectRatio") clip.setAttribute(attr, value);
+        }
+        // The SVG's own bounding box includes ink outside its viewport.
+        if (from.getAttribute("overflow") !== "visible") {
+          target.append(clip);
+          clips.set(viewport, clip);
+        }
+        target.append(viewport);
+        target = viewport;
+      } else if (transform) {
+        const group = document.createElementNS(ns, "g");
+        group.setAttribute("transform", transform);
+        target.append(group);
+        target = group;
+      }
+      containers.set(from, target);
+    }
+    return target;
+  }
   for (let i = 0; i < runs.length;) {
     const { element: index, math } = runs[i];
     const original = math ? groups?.[index] : originals[index];
     if (!original) return [];
-    const group = document.createElementNS(ns, "g");
-    const transforms: string[] = [];
-    for (let parent = original.parentElement; parent && parent !== root; parent = parent.parentElement) {
-      const transform = parent.getAttribute("transform");
-      if (transform) transforms.push(transform);
-    }
-    if (transforms.length) group.setAttribute("transform", transforms.reverse().join(" "));
+    const group = container(original);
     if (math) {
       const frame = document.createElementNS(ns, "rect");
       frame.setAttribute("width", String(math.width));
@@ -57,7 +91,6 @@ export function imageTextBoxes(source: string, labels: readonly ChalkLeeSvgLabel
       frame.setAttribute("y", String(-math.above));
       probes[i++] = frame;
       group.append(frame);
-      sheet.append(group);
       continue;
     }
     const text = document.createElementNS(ns, "text");
@@ -75,28 +108,37 @@ export function imageTextBoxes(source: string, labels: readonly ChalkLeeSvgLabel
     }
     if (runs[i]?.element === index && !runs[i].math) return [];
     group.append(text);
-    sheet.append(group);
   }
   document.body.append(sheet);
   try {
     const bounds = sheet.getBoundingClientRect();
-    const relative = (box: DOMRect | undefined) => {
+    const crops = new Map([...clips].map(([node, clip]) => [node, clip.getBoundingClientRect()]));
+    const relative = (probe?: SVGGraphicsElement, box = probe?.getBoundingClientRect()) => {
       if (!box?.width || !box.height || !bounds.width || !bounds.height) return;
-      const left = Math.max(0, (box.left - bounds.left) / bounds.width);
-      const top = Math.max(0, (box.top - bounds.top) / bounds.height);
-      const width = Math.min(1, (box.right - bounds.left) / bounds.width) - left;
-      const height = Math.min(1, (box.bottom - bounds.top) / bounds.height) - top;
+      let { left, top, right, bottom } = box;
+      for (let node: Element | null | undefined = probe?.parentElement; node && node !== sheet; node = node.parentElement) {
+        const clip = crops.get(node);
+        if (!clip) continue;
+        left = Math.max(left, clip.left);
+        top = Math.max(top, clip.top);
+        right = Math.min(right, clip.right);
+        bottom = Math.min(bottom, clip.bottom);
+      }
+      left = Math.max(0, (left - bounds.left) / bounds.width);
+      top = Math.max(0, (top - bounds.top) / bounds.height);
+      const width = Math.min(1, (right - bounds.left) / bounds.width) - left;
+      const height = Math.min(1, (bottom - bounds.top) / bounds.height) - top;
       if (width > 0 && height > 0) return { left, top, width, height };
     };
-    if (!hits) return probes.map(probe => relative(probe?.getBoundingClientRect()));
+    if (!hits) return probes.map(probe => relative(probe));
     const range = document.createRange();
     return hits.map(({ index, from, to }) => {
-      if (runs[index]?.math) return relative(probes[index]?.getBoundingClientRect());
+      if (runs[index]?.math) return relative(probes[index]);
       const text = probes[index]?.firstChild;
       if (!text || to > (text.textContent?.length ?? 0)) return;
       range.setStart(text, from);
       range.setEnd(text, to);
-      return relative(range.getBoundingClientRect());
+      return relative(probes[index], range.getBoundingClientRect());
     });
   } finally {
     sheet.remove();

@@ -29,8 +29,9 @@ describe("EE native paragraph roles", () => {
     const sourcePath = path.join(root, "练习.wsd"), bytes = new TextEncoder().encode("WSTUDIO7");
     await writeFile(sourcePath, bytes);
     const svg = '<svg viewBox="0 0 80 40"><path d="M1 1L50 20"/><text>甲</text>' +
+      '<svg x="10" y="15" width="40" height="22" viewBox="-5 -5 80 44" overflow="hidden">' +
       '<g data-chalklee-math="\\frac{3}{4}" data-chalklee-box="10 7 8 8 #000000"><text>3</text><path d="M0 0H7"/><text>4</text></g>' +
-      '<text>乙</text></svg>';
+      '</svg><text>乙</text></svg>';
     const figure = (id: string): WordParagraph => ({ ...paragraph(id), id, styleId: "ee-prose",
       inlines: [{ kind: "image", asset: 0, alt: "图", width: 80, height: 40 }] });
     const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"),

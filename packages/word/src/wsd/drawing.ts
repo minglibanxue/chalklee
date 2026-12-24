@@ -30,21 +30,54 @@ export type { Matrix } from "./binary";
 const rgb = (data: Binary, p: number) => "#" + [2, 1, 0].map(i => data.byte(p + i).toString(16).padStart(2, "0")).join("");
 const connector = (kind: number, tag: number) => kind === 0x3a03 && (tag >= 0x9001 && tag <= 0x9003 || tag === 0x9404);
 
+/** Keep the labels of a child drawing in the same document as its parent.
+ * The only vector sources here are our own canvases and metafile renderers.
+ * Each placement needs its own namespace for clips, filters and patterns. */
+function pictureElement(asset: WordAsset, key: number | "title", x: number, y: number, width: number, height: number, stretch = false) {
+  const box = () => `x="${x}" y="${y}" width="${width}" height="${height}"`;
+  const image = () => stretch
+    ? `<image preserveAspectRatio="none" ${box()} href="${imageSource(asset)}"/>`
+    : `<image href="${imageSource(asset)}" ${box()}/>`;
+  if (asset.mime !== "image/svg+xml") return image();
+  const svg = new TextDecoder().decode(asset.bytes);
+  if (!svg.includes("<text") && !svg.includes("data-chalklee-math=")) return image();
+  const header = svg.slice(0, svg.indexOf(">") + 1);
+  const view = / viewBox="([-+\d.eE ]+)"/.exec(header)?.[1];
+  if (!view || !svg.endsWith("</svg>")) return image();
+  const join = header.includes('stroke-linejoin="round"') ? "round" : "miter";
+  // An image clips at its fitted edges. A nested SVG would otherwise
+  // expose out-of-frame ink in the unused space on either side.
+  if (!stretch && !header.includes('preserveAspectRatio="none"')) {
+    const [, , w, h] = view.split(" ").map(Number);
+    if (!(w > 0 && h > 0)) return image();
+    const scale = Math.min(width / w, height / h);
+    x += (width - scale * w) / 2;
+    y += (height - scale * h) / 2;
+    width = scale * w;
+    height = scale * h;
+  }
+  let body = svg.slice(header.length);
+  if (body.includes(' id="')) {
+    body = body.replace(/<[^<>]+>/g, tag =>
+      tag.replace(/ (?:id="|href="#|[\w-]+="url\(#)/g, prefix => prefix + `pic${key}-`));
+  }
+  return `<svg ${box()} viewBox="${view}" preserveAspectRatio="none" overflow="hidden" stroke-linejoin="${join}">` + body;
+}
+
 /** Only the first two points bound the picture on paper. The third
  * packs the left/right and top/bottom crop in ten-thousandths of the
  * original image. Keep the original pixels, including on mirrored axes. */
-function placedPicture(asset: WordAsset, [x, y]: Point, [x2, y2]: Point, crop?: Point) {
+function placedPicture(asset: WordAsset, key: number, [x, y]: Point, [x2, y2]: Point, crop?: Point) {
   const width = Math.abs(x2 - x), height = Math.abs(y2 - y);
   const flip = x2 < x || y2 < y;
-  const box = `x="${flip ? 0 : x}" y="${flip ? 0 : y}" width="${width}" height="${height}"`;
-  const source = imageSource(asset);
+  const leftEdge = flip ? 0 : x, topEdge = flip ? 0 : y;
   let picture: string;
   if (crop && (crop[0] || crop[1])) {
     const left = crop[0] & 0xffff, right = crop[0] >> 16, top = crop[1] & 0xffff, bottom = crop[1] >> 16;
     const w = Math.max(10, 10000 - left - right), h = Math.max(10, 10000 - top - bottom);
-    picture = `<svg ${box} viewBox="${left} ${top} ${w} ${h}" preserveAspectRatio="none" overflow="hidden">`
-      + `<image width="10000" height="10000" preserveAspectRatio="none" href="${source}"/></svg>`;
-  } else picture = `<image preserveAspectRatio="none" ${box} href="${source}"/>`;
+    picture = `<svg x="${leftEdge}" y="${topEdge}" width="${width}" height="${height}" viewBox="${left} ${top} ${w} ${h}" preserveAspectRatio="none" overflow="hidden">`
+      + pictureElement(asset, key, 0, 0, 10000, 10000, true) + "</svg>";
+  } else picture = pictureElement(asset, key, leftEdge, topEdge, width, height, true);
   return flip ? `<g transform="translate(${x} ${y}) scale(${x2 < x ? -1 : 1} ${y2 < y ? -1 : 1})">${picture}</g>` : picture;
 }
 
@@ -510,8 +543,9 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
     if (depth > 4) throw new RangeError();
     const art = draw(data, child, layerEnd, images, styles, { stream: "inline", depth });
     if (!art || art.incomplete || (pictureBytes += art.asset.bytes.length) > 16 * 1024 * 1024) throw new RangeError();
-    return { end: art.end, width: art.paperWidth / paperScale, height: art.paperHeight / paperScale,
-      source: imageSource(art.asset) };
+    const width = art.paperWidth / paperScale, height = art.paperHeight / paperScale;
+    const svg = pictureElement(art.asset, child, 0, -height / 2, width, height);
+    return { end: art.end, width, height, svg };
   }
   let nestedEnd = 0;
   for (const { start: at, end: until } of sequential ? orderedLayers() : records) {
@@ -881,7 +915,7 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
           const ink = strokeInk(), style = int(), weight = int();
           if (data.word(at) === 0x3700) {
             const asset = embeddedPicture(data, take);
-            if (asset && (pictureBytes += asset.bytes.length) <= 16 * 1024 * 1024) shape = placedPicture(asset, pts[0], second);
+            if (asset && (pictureBytes += asset.bytes.length) <= 16 * 1024 * 1024) shape = placedPicture(asset, at, pts[0], second);
             else incomplete = true;
           }
           if (ink && weight > 0) {
@@ -929,9 +963,12 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
               };
             }
           }
-          shape = placement ? adjustedPicture(placedPicture(asset, pts[0], second, pts[2]), placement.adjustments, styles, "photo" + at,
-            placement.adjustments ? imagePixels(asset) : undefined)
-            : `<image${master ? ' preserveAspectRatio="none"' : ""} x="${x}" y="${y}" width="${second[0]-x}" height="${second[1]-y}" href="${imageSource(asset)}"/>`;
+          if (placement) {
+            shape = adjustedPicture(placedPicture(asset, at, pts[0], second, pts[2]), placement.adjustments, styles, "photo" + at,
+              placement.adjustments ? imagePixels(asset) : undefined);
+          } else {
+            shape = pictureElement(asset, at, x, y, second[0] - x, second[1] - y, !!master);
+          }
         } else throw new RangeError();
       }
       svg.push(`<g transform="matrix(${m.join(" ")})">${shape}</g>`);
@@ -944,7 +981,7 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
   rootBonds.finish();
   if (artwork?.title) {
     const { asset, x, y, width, height } = artwork.title;
-    svg.push(`<image x="${x / paperScale}" y="${y / paperScale}" width="${width / paperScale}" height="${height / paperScale}" href="${imageSource(asset)}"/>`);
+    svg.push(pictureElement(asset, "title", x / paperScale, y / paperScale, width / paperScale, height / paperScale));
     left = top = 0;
   }
   if (!svg.length || !Number.isFinite(left)) {

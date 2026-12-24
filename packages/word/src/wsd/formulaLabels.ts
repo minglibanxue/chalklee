@@ -26,7 +26,7 @@ interface FrameLine extends Row {
   leading: number;
   pitch: number;
 }
-export interface LabelPicture { end: number; width: number; height: number; source: string }
+export interface LabelPicture { end: number; width: number; height: number; svg: string }
 
 /** Both text frames and formula boxes interleave styled runs with child
  * canvases and equations. Their line trailers are different. */
@@ -111,9 +111,8 @@ function inlineBox(inline: WordInline, font: TextStyle, em: number, pictures: La
     return inline.printFrame ? framedBox(text, size, inline.printFrame) : text;
   }
   if (inline.kind === "image") {
-    const { source, width, height } = pictures[inline.asset];
-    return { width, above: height / 2, below: height / 2,
-      svg: `<image href="${source}" x="0" y="${-height / 2}" width="${width}" height="${height}"/>` };
+    const { svg, width, height } = pictures[inline.asset];
+    return { width, above: height / 2, below: height / 2, svg };
   }
   if (inline.kind === "page-number") {
     const page = styles.numbering;

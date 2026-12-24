@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readXml, type XmlNode } from "../xml";
+import { descendants, readXml, type XmlNode } from "../xml";
 import { choiceSettings } from "./choices";
 import { Binary, canvasTail, readCanvasAnchor } from "./binary";
 import { readPictures } from "./pictures";
@@ -173,6 +173,40 @@ it("retains the crop of a picture independently of its paper bounds and directio
   expect(svg).toContain('width="5000" height="3000" viewBox="1000 2500 7000 7000"');
   expect(svg).toContain("data:image/svg+xml;base64," + Buffer.from(bytes).toString("base64"));
   expect(svg).toContain('cx="300"');
+});
+
+it("keeps labels and formulas editable in reused, cropped and reflected vector pictures", () => {
+  const frame = (x: number) => [...word(0x3908), 7, 16, 0, 4, ...word(65535), ...word(0xa010), 0,
+    ...vertices([x, 100, x - 5000, 3100, 1000 | 2000 << 16, 2500 | 500 << 16]), ...zero(7),
+    255, ...word(4), 0,128,128,0, ...zero(20)];
+  const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 5 100 60" width="100" height="60">' +
+    '<defs><clipPath id="a"><rect width="40" height="20"/></clipPath></defs>' +
+    '<g clip-path="url(#a)"><text x="3" y="12">A &amp; B</text></g>' +
+    '<g data-chalklee-math="x+2" data-chalklee-box="12 18 10 4 #123456"><text>x+2</text></g></svg>';
+  const images = new Map([[4, { mime: "image/svg+xml", bytes: new TextEncoder().encode(source) }]]);
+  const root = readXml(render(canvas([frame(6000), frame(13000)]), "inline", [], images));
+  const clips = descendants(root, "clipPath").map(node => node.attrs.id);
+  expect(new Set(clips).size).toBe(2);
+  const groups = descendants(root, "g");
+  expect(groups.flatMap(g => g.attrs["clip-path"] ?? [])).toEqual(clips.map(id => `url(#${id})`));
+  expect(groups.flatMap(g => g.attrs["data-chalklee-math"] ?? [])).toEqual(["x+2", "x+2"]);
+  expect(descendants(root, "text").map(node => node.text)).toEqual(["A & B", "x+2", "A & B", "x+2"]);
+  const boxes = descendants(root, "svg").slice(1).map(node => node.attrs.viewBox);
+  expect(boxes).toEqual(Array(2).fill(["1000 2500 7000 7000", "-10 5 100 60"]).flat());
+});
+
+it("clips a page title to its fitted viewport when its slot is wider", () => {
+  const bytes = Uint8Array.from([...zero(8), ...int(0x02000837), ...canvas([dot], [], false)]);
+  const source = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 -50 100 50"><text x="30" y="-8">标题</text></svg>';
+  const asset = { mime: "image/svg+xml", bytes: new TextEncoder().encode(source) };
+  const title = { asset, x: 10 * paperScale, y: 20 * paperScale, width: 400 * paperScale, height: 100 * paperScale };
+  const art = draw(new Binary(bytes), 12, bytes.length, new Map(), styles,
+    { artwork: { layers: [{ start: 12, end: bytes.length }], fills: [], title } })!;
+  const doc = readXml(new TextDecoder().decode(art.asset.bytes));
+  expect(descendants(doc, "text").map(node => node.text)).toEqual(["标题"]);
+  const box = descendants(doc, "svg")[1].attrs;
+  expect(box.overflow).toBe("hidden");
+  expect([box.x, box.y, box.width, box.height].map(Number)).toEqual([110, 20, 200, 100]);
 });
 
 /** One ordinary presentation stream holding a 44 by 31 DIB. */
