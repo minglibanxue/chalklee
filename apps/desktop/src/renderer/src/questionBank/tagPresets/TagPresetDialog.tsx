@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import type { QuestionTagTree } from "../../../../shared/questionBank/tagTree";
 import { AppSelect } from "../../ui/AppSelect";
 import { planPresetMerge, presetNodeKey, presetNodeName, type PresetMergePlan, type PresetNode, type PresetOutcome, type PresetPart } from "../../../../shared/questionBank/tagPresets/tagPresetMerge";
-import { loadPresetCourse, PRESET_COURSES, PRESET_SOURCE, PRESET_STAGES, presetSubjectLabel, type PresetCourseData, type PresetStage } from "../../../../shared/questionBank/tagPresets/tagPresets";
+import { loadPresetCourse, PRESET_COURSES, PRESET_STAGES, presetSubjectLabel, type PresetCourseData, type PresetStage } from "../../../../shared/questionBank/tagPresets/tagPresets";
 
 type Mode = "knowledge" | "textbook";
 /** `volumes` null: the version's first volume. */
@@ -277,7 +277,6 @@ export function TagPresetDialog({ tagTree, usedTags, tagCounts, defaultStage, on
         </section>
         <footer className="tag-preset-footer">
           <span className="tag-preset-summary" role="status">{summary}</span>
-          <span className="tag-preset-source">{PRESET_SOURCE}</span>
           <button type="button" onClick={onClose}>取消</button>
           <button type="button" className="primary" disabled={!canAdd} onClick={add}>添加</button>
         </footer>
