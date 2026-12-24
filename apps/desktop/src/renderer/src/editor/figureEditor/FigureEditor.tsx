@@ -1,4 +1,4 @@
-import { ArrowUp, Check, Columns2, Eye, EyeOff, Layers2, LoaderCircle, Minus, Plus, Redo2, Square, Undo2 } from "lucide-react";
+import { ArrowUp, Check, Columns2, EyeOff, Layers2, LoaderCircle, Minus, Plus, Redo2, Square, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChalkLeeImageRedraw } from "@chalklee/format";
@@ -16,10 +16,15 @@ import { BLACK, colorFor, DASHES, FILLS, FIRST_LOOK, KEEPS, signOf, SIGNS, steps
 import { useOriginal } from "./useOriginal";
 import { useSession } from "./useSession";
 
-type Where = "under" | "beside";
+/** Where the original shows. Without it only the drawing is left, as it will be in the document. */
+type Where = "under" | "beside" | "hidden";
 const ORIGINALS: readonly { value: Where; name: string; title: string; icon: typeof Layers2 }[] = [
-  { value: "under", name: "衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "并排", title: "原图放在左边对照", icon: Columns2 }
+  { value: "under", name: "原图衬底", title: "原图淡淡地衬在下面", icon: Layers2 }, { value: "beside", name: "原图并排", title: "原图放在左边对照", icon: Columns2 },
+  { value: "hidden", name: "隐藏原图", title: "只看重画的图（H）", icon: EyeOff }
 ];
+/** The next figure opens the way the last one was compared, never with the original hidden: what differs is to be seen at once. */
+const COMPARED = "chalklee:figure-editor:original:v1";
+const lastCompared = (): Where => { try { return localStorage.getItem(COMPARED) === "beside" ? "beside" : "under"; } catch { return "under"; } };
 
 export interface FigureEditorProps {
   redraw: ChalkLeeImageRedraw;
@@ -48,7 +53,15 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
   const [look, setLook] = useState<ToolLook>(FIRST_LOOK);
   /** Whether a tool that draws one thing at a time stays for the next. */
   const [again, setAgain] = useState(false);
-  const [where, setWhere] = useState<Where>("under"), [shown, setShown] = useState(true);
+  const [where, setWhere] = useState<Where>(lastCompared), compared = useRef(where);
+  const show = (next: Where) => {
+    setWhere(next);
+    if (next === "hidden") return;
+    compared.current = next;
+    try { localStorage.setItem(COMPARED, next); } catch { /* Kept for this figure only. */ }
+  };
+  /** Hides the original, or shows it again as before, to look from one to the other. */
+  const hide = () => show(where === "hidden" ? compared.current : "hidden");
   const [dismissed, setDismissed] = useState<readonly Place[]>([]);
   const [said, setSaid] = useState("");
   const [zoom, setZoom] = useState(1);
@@ -121,6 +134,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
     if (command && key === "-") { act(() => stage.current?.zoom(0.8)); return; }
     if (command && key === "0") { act(() => stage.current?.fit()); return; }
     if (event.key === "Escape") { act(() => { if (stage.current?.drop()) return; if (tool !== "select") setTool("select"); else session.setSelected([]); }); return; }
+    if (!command && !event.altKey && key === "h") { act(hide); return; }
     if (locked) return;
     if (command && key === "a") { act(() => { setTool("select"); session.setSelected(sheet?.parts.map(part => part.key) ?? []); }); return; }
     if (command && key === "d" && session.selected.length) { act(() => { const by = 1.2 * (sheet?.text ?? 10); session.change(session.selected.map(one => ({ kind: "copy", key: one, by: { x: by, y: by } })), "复制一份"); }); return; }
@@ -145,11 +159,8 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         <button type="button" className="icon" disabled={locked || !session.canRedo} title="重做（⇧⌘Z）" aria-label="重做" onClick={session.redo}><Redo2 size={16} /></button>
       </div>
       <span className="figure-editor-space" />
-      <div className="figure-editor-group">
-        <button type="button" className="figure-editor-shown" aria-pressed={shown} title={shown ? "隐藏原图" : "显示原图"} onClick={() => setShown(!shown)}>{shown ? <Eye size={15} /> : <EyeOff size={15} />}原图</button>
-      </div>
-      <div className="figure-editor-choices" role="group" aria-label="原图放在哪里">
-        {ORIGINALS.map(({ value, name, title, icon: Icon }) => <button key={value} type="button" aria-pressed={shown && where === value} title={title} onClick={() => { setWhere(value); setShown(true); }}><Icon size={14} />{name}</button>)}
+      <div className="figure-editor-choices" role="group" aria-label="怎样对照原图">
+        {ORIGINALS.map(({ value, name, title, icon: Icon }) => <button key={value} type="button" aria-pressed={where === value} title={value === "hidden" && where === "hidden" ? "再点一下显示原图（H）" : title} onClick={() => value === "hidden" ? hide() : show(value)}><Icon size={14} />{name}</button>)}
       </div>
       <div className="figure-editor-group">
         <button type="button" className="icon" title="缩小（⌘-）" aria-label="缩小" onClick={() => stage.current?.zoom(0.8)}><Minus size={15} /></button>
@@ -163,7 +174,7 @@ export function FigureEditor({ redraw, source, running, problem, align, pixels, 
         {TOOLS.map(({ tool: one, name, about, key, icon: Icon, apart }) => <button key={one} type="button" aria-pressed={tool === one} disabled={locked} data-apart={apart || undefined} title={`${about ?? name}（${key}）`} onClick={() => { setTool(one); focus(); }}><Icon size={17} /><span>{name}</span></button>)}
       </div>
       <div className="figure-editor-stages" data-busy={busy || undefined}>
-        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={shown && where === "under"} beside={shown && where === "beside"} tool={tool} look={look} again={again} width={width.current} disabled={locked}
+        {sheet ? <FigureStage session={session} sheet={sheet} options={options} source={source} original={original} under={where === "under"} beside={where === "beside"} tool={tool} look={look} again={again} width={width.current} disabled={locked}
           dismissed={dismissed} onDismiss={at => { setDismissed([...dismissed, at]); focus(); }} onFound={setFound} handle={stage} onStep={setStep} onDrawn={() => setTool("select")} onFocus={focus} onView={setZoom} /> : <p className="figure-editor-empty">这张图打不开，请重新画一张</p>}
         {steps.length ? <div className="figure-editor-hint" onPointerDown={event => event.preventDefault()}>
           {steps.map((words, i) => <span key={words} data-now={steps.length > 1 && i === Math.min(step, steps.length - 1) || undefined}>{steps.length > 1 ? <i>{i + 1}</i> : null}{words}</span>)}

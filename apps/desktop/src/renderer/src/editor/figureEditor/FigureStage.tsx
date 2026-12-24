@@ -95,16 +95,17 @@ export function FigureStage({ session, sheet, options, source, original, under, 
   const [held, setHeld] = useState(false);
   const { parts, guides } = sheet, whole = sizeOf(sheet.frame), lacking = original.comparison?.lacking ?? [], shifted = original.comparison?.shifted ?? [];
   const chosen = useMemo(() => parts.filter(({ key }) => session.selected.includes(key)), [parts, session.selected]);
-  const found = useMemo(() => (original.comparison?.found ?? []).map(finding => ({ finding, path: pathOf(finding, parts) })).map(one => ({ ...one, at: middleOf(one.path) }))
+  // With the original hidden the drawing is looked at as it will be, without marks on it.
+  const compared = under || beside, found = useMemo(() => !compared ? [] : (original.comparison?.found ?? []).map(finding => ({ finding, path: pathOf(finding, parts) })).map(one => ({ ...one, at: middleOf(one.path) }))
     // What the teacher added, or how they made a line look, is meant to be so.
-    .filter(({ finding, path, at }) => path.length > 1 && !((finding.kind === "extra" || finding.kind === "dashes") && session.isOwn(path)) && !dismissed.some(other => away(other, at) < 0.03 * whole)), [original.comparison, parts, dismissed]);
+    .filter(({ finding, path, at }) => path.length > 1 && !((finding.kind === "extra" || finding.kind === "dashes") && session.isOwn(path)) && !dismissed.some(other => away(other, at) < 0.03 * whole)), [compared, original.comparison, parts, dismissed]);
   useEffect(() => { onFound(found.length); }, [found.length]);
   const nets = useMemo(() => tool === "area" ? [netOf(parts), netOf(parts, bridges(parts, LOOSE * sheet.text))] : null, [tool === "area", parts]);
   /** What encloses a place; sides that nearly meet do as well. */
   const areaAt = (spot: Place) => nets && (regionAt(nets[0], spot) ?? regionAt(nets[1], spot));
 
-  // All of the drawing and of the original shows until the teacher looks closer.
-  const all = useMemo(() => { const { x0, y0, x1, y1 } = sheet.frame, { box } = original; return box && (under || beside) ? { x0: Math.min(x0, box.x0), y0: Math.min(y0, box.y0), x1: Math.max(x1, box.x1), y1: Math.max(y1, box.y1) } : sheet.frame; }, [sheet.frame, original.box, under || beside]);
+  // All of the drawing and of the original shows until the teacher looks closer, and nothing moves when the original is hidden.
+  const all = useMemo(() => { const { x0, y0, x1, y1 } = sheet.frame, { box } = original; return box ? { x0: Math.min(x0, box.x0), y0: Math.min(y0, box.y0), x1: Math.max(x1, box.x1), y1: Math.max(y1, box.y1) } : sheet.frame; }, [sheet.frame, original.box]);
   const allNow = useRef(all);
   allNow.current = all;
   useLayoutEffect(() => {
@@ -118,7 +119,7 @@ export function FigureStage({ session, sheet, options, source, original, under, 
     return () => observer.disconnect();
   }, []);
   const fit = () => { if (size?.width) { moved.current = false; setView(fitted(allNow.current, size.width, size.height, MARGIN)); } };
-  useLayoutEffect(() => { if (size?.width && !moved.current) setView(fitted(allNow.current, size.width, size.height, MARGIN)); }, [size, original.box, under || beside]);
+  useLayoutEffect(() => { if (size?.width && !moved.current) setView(fitted(allNow.current, size.width, size.height, MARGIN)); }, [size, original.box]);
   useEffect(() => { if (view && size?.width) onView(view.k / fitted(all, size.width, size.height, MARGIN).k); }, [view?.k, all, size]);
   useEffect(() => {
     const element = stage.current?.parentElement;

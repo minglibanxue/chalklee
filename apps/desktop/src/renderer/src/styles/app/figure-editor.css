@@ -19,15 +19,13 @@
   color: var(--cm-ui-text); background: transparent; border: 0; border-radius: 7px;
 }
 .figure-editor-group > .icon { width: 28px; padding: 0; }
-.figure-editor-group > .figure-editor-shown { gap: 5px; padding: 0 9px; color: var(--cm-ui-muted); }
-.figure-editor-group > .figure-editor-shown[aria-pressed=true] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 .figure-editor-group > .figure-editor-zoom { min-width: 48px; color: var(--cm-ui-muted); font-variant-numeric: tabular-nums; }
 /* 9px = 7px + 2px inset. */
 .figure-editor-choices { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--cm-ui-fill); }
 .figure-editor-choices > button {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px;
 }
-.figure-editor-choices > button[aria-pressed=true] { color: var(--cm-ui-text); background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); }
+.figure-editor-choices > button[aria-pressed=true] { color: var(--cm-theme-accent-ink); background: var(--cm-ui-surface-raised); box-shadow: var(--cm-current-card-shadow); font-weight: 600; }
 .figure-editor > header > .figure-editor-done {
   display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 13px 0 10px; border: 0; border-radius: 7px;
   color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); font-weight: 500;
