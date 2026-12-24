@@ -18,6 +18,21 @@ const hosts = (container: Element, content: Element) => container === content
   ? Array.from(container.children).filter((child): child is HTMLElement => child.matches(QUESTION_HOSTS.join(", ")))
   : Array.from(container.querySelectorAll<HTMLElement>(QUESTION_HOSTS.join(", ")));
 const shown = (element: Element) => element.getClientRects().length > 0;
+/** The tools of whatever is being edited, which stand over the paper around it. */
+const BARS = [".chalklee-question-bar", ".chalklee-box-bar", ".chalklee-knowledge-bar", ".chalklee-table-tools", ".chalklee-image-tools", ".chalklee-formula-tools"].join(", ");
+const CONTROLS = `${BARS}, button:not(.chalklee-question-outside-gap-target), [role="toolbar"], .chalklee-question-add, .chalklee-block-type-tag`;
+/** Least height on screen a room keeps clear above such tools to be pointed at. */
+const CLEAR_PX = 20;
+
+/** The tools standing over a place on the paper. */
+export function chalkLeeBarOver(paper: HTMLElement, place: RoomPiece): DOMRect | null {
+  for (const bar of paper.querySelectorAll<HTMLElement>(BARS)) {
+    const rect = bar.getBoundingClientRect();
+    if (rect.width && rect.left < place.right && rect.right > place.left && rect.top < place.bottom && rect.bottom > place.top
+      && bar.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return rect;
+  }
+  return null;
+}
 
 /** The foot of the text area of the page this height is on. */
 export function chalkLeePageFootAt(paper: Element, y: number, scale: number, page: RoomPage): number {
@@ -55,7 +70,8 @@ function questionOfHost(editor: Editor, host: HTMLElement): RoomPointed | null {
 export function chalkLeeRoomUnder(editor: Editor, element: Element, x: number, y: number, paper: HTMLElement, scale: number, page: RoomPage, finger = false): RoomPointed | null {
   const least = finger ? FINGER_PX : LEAST_PX;
   const content = editor.view.dom;
-  if (!content.contains(element)) return null;
+  // The tools of a question stand over the room of the one before it, and are not it.
+  if (!content.contains(element) || element.closest(CONTROLS)) return null;
   const lines = element.closest("[data-chalklee-answer-lines]");
   if (lines) {
     try { return chalkLeeRoomOfLines(editor, editor.view.posAtDOM(lines, 0) - 1); } catch { return null; }
@@ -76,7 +92,10 @@ export function chalkLeeRoomUnder(editor: Editor, element: Element, x: number, y
     if (rect.height > 0 && rect.bottom <= y + 2 && rect.bottom > bottom && x >= rect.left - aside && x <= rect.right + aside) { host = candidate; bottom = rect.bottom; }
   }
   if (!host) return null;
-  return y <= Math.max(blankUnder(host, paper, scale, page).bottom, edgeOf(host, scale, least).bottom) ? questionOfHost(editor, host) : null;
+  const blank = blankUnder(host, paper, scale, page);
+  if (y > Math.max(blank.bottom, edgeOf(host, scale, least).bottom)) return null;
+  const bar = chalkLeeBarOver(paper, blank);
+  return bar && bar.top - blank.top < CLEAR_PX ? null : questionOfHost(editor, host);
 }
 
 /** Where the space below a question is pointed at: all of it, and a little to either side where it is hardly any. */

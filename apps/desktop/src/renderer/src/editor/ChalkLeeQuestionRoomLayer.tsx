@@ -15,11 +15,11 @@ import {
   chalkLeeSectionQuestionIds, chalkLeeSetRoomHeight, CHALKLEE_QUESTION_ROOM_SHOW_EVENT, type ChalkLeeRoom
 } from "./questionRoom";
 import { chalkLeeSubquestionRowsAbove } from "./subquestionColumns";
-import { chalkLeePageFootAt, chalkLeePointedRoom, chalkLeeRoomOfLines, chalkLeeRoomShape, chalkLeeRoomUnder, type RoomPage, type RoomPiece, type RoomPointed } from "./questionRoomGeometry";
+import { chalkLeeBarOver, chalkLeePageFootAt, chalkLeePointedRoom, chalkLeeRoomOfLines, chalkLeeRoomShape, chalkLeeRoomUnder, type RoomPage, type RoomPiece, type RoomPointed } from "./questionRoomGeometry";
 import { afterPaperScroll, bindPaperToolScale, chalkLeeElementScale } from "./viewport";
 
-type Box = { left: number; top: number; width: number; height: number };
-type Drawn = { pieces: Box[]; written: Box[]; toFoot: boolean; tools: { left: number; top: number; inside: boolean }; room: ChalkLeeRoom };
+type Box = { left: number; top: number; width: number; height: number; clipPath?: string };
+type Drawn = { pieces: Box[]; written: Box[]; grip: { left: number; top: number }; toFoot: boolean; tools: { left: number; top: number; inside: boolean }; room: ChalkLeeRoom };
 type Drag = {
   startY: number; startScroll: number; lastY: number; startPt: number; maxPt: number; previousPt: number | null;
   room: ChalkLeeRoom; moved: boolean; totalPt: number; frame: number; stop(): void;
@@ -33,6 +33,8 @@ const SHOW_AFTER_MS = 80, HIDE_AFTER_MS = 160;
 const DRAG_FROM_PX = 3, SNAP_PX = 5;
 /** Least height on screen of a room that holds its own tools. */
 const TOOLS_ROOM_PX = 46;
+/** Half the width of the handle on screen, and how far it stands from tools it would be under. */
+const GRIP_HALF_PX = 28, GRIP_APART_PX = 8;
 const centimetres = (pt: number) => (pt / 72 * 2.54).toFixed(1);
 const samePointed = (a: RoomPointed | null, b: RoomPointed | null) => a?.target.id === b?.target.id && a?.target.kind === b?.target.kind && a?.apart === b?.apart;
 
@@ -81,8 +83,19 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const right = add?.width ? Math.min(shape.right, add.left - 8) : shape.right;
     const box = (piece: RoomPiece): Box => ({ left: (piece.left - origin.left) / scale, top: (piece.top - origin.top) / scale,
       width: (piece.right - piece.left) / scale, height: (piece.bottom - piece.top) / scale });
+    // Tools standing over the room are neither covered nor pressed through it.
+    const clear = (piece: RoomPiece): Box => {
+      const over = chalkLeeBarOver(paper, piece);
+      if (!over) return box(piece);
+      const [left, right] = [over.left, over.right].map(x => `${(x - piece.left) / scale}px`), [top, bottom] = [over.top, over.bottom].map(y => `${(y - piece.top) / scale}px`);
+      return { ...box(piece), clipPath: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top})` };
+    };
+    // The handle is in the middle of the lower edge, or beside the tools of the next question where they stand over it.
+    const edge = shape.pieces.at(-1)!, middle = (edge.left + edge.right) / 2, reach = GRIP_HALF_PX + GRIP_APART_PX;
+    const bar = chalkLeeBarOver(paper, { left: middle - GRIP_HALF_PX, right: middle + GRIP_HALF_PX, top: edge.bottom - 6, bottom: edge.bottom + 6 });
+    const grip = !bar ? middle : bar.right + reach <= edge.right ? bar.right + reach : Math.max(edge.left, bar.left - reach);
     setDrawn({
-      room, pieces: shape.pieces.map(box), written: shape.written.map(box), toFoot: room.blankPt > shape.blankMaxPt + 1,
+      room, grip: { left: (grip - origin.left) / scale, top: (edge.bottom - origin.top) / scale }, pieces: shape.pieces.map(clear), written: shape.written.map(box), toFoot: room.blankPt > shape.blankMaxPt + 1,
       // In the room where it is high enough, off the words above it; else over its upper edge.
       tools: { left: (right - origin.left) / scale, top: (shape.top - origin.top) / scale, inside: shape.pieces.concat(shape.written).some(piece => piece.top <= shape.top + 6 * scale && piece.bottom - piece.top >= TOOLS_ROOM_PX) }
     });
@@ -343,9 +356,9 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     {drawn && room ? <>
       {drawn.written.map((piece, index) => <div key={`written-${index}`} className="chalklee-question-room-area" data-written="" style={piece} />)}
       {drawn.pieces.map((piece, index) => <div key={index} className="chalklee-question-room-area" data-bare={bare || undefined} style={piece} onPointerDown={event => startDrag(event)} />)}
-      {edge ? <div className="chalklee-question-room-grip" style={{ left: edge.left + edge.width / 2, top: edge.top + edge.height }} role="separator" aria-orientation="horizontal"
+      {edge ? <div className="chalklee-question-room-grip" style={drawn.grip} role="separator" aria-orientation="horizontal"
         aria-label="拖动调整留白" title={dragging ? undefined : "拖动调整留白，双击恢复默认"} onPointerDown={event => startDrag(event, true)}><i /></div> : null}
-      {edge && dragging ? <div className="chalklee-question-room-label" style={{ left: edge.left + edge.width / 2, top: edge.top + edge.height }} role="status">{label}</div> : null}
+      {edge && dragging ? <div className="chalklee-question-room-label" style={drawn.grip} role="status">{label}</div> : null}
       {tools ? <div className="chalklee-question-room-tools" data-inside={drawn.tools.inside || undefined} style={{ left: drawn.tools.left, top: drawn.tools.top }} role="toolbar" aria-label="留白" onMouseDown={keep}>
         {rows?.ruled ? null : <span>{drawn.toFoot ? "到页底" : `${centimetres(room.totalPt)} 厘米`}</span>}
         {canRule ? <button type="button" className="chalklee-question-room-word" aria-pressed={Boolean(rows?.ruled)}
