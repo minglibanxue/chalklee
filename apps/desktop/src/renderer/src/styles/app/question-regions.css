@@ -991,7 +991,8 @@
 [data-chalklee-subquestions]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]):not([data-sub-rows-overflow="true"]) {
   display: grid;
   grid-template-columns: repeat(var(--chalklee-sub-fit), minmax(0, 1fr));
-  column-gap: 16pt;
+  /* Reckoned with in subquestionColumns.ts: a document's own style for newspaper columns here must not change it. */
+  column-gap: 16pt !important;
   /* First lines level: one with a fraction in it stands higher than plain words. */
   align-items: baseline;
 

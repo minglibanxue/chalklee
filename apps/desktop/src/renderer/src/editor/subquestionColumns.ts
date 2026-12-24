@@ -1,7 +1,7 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_MOST_LINES, subquestionRows, type SubquestionColumns } from "../../../shared/document/subquestionColumns";
+import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, subquestionLineFits, subquestionRows, type SubquestionColumns } from "../../../shared/document/subquestionColumns";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 
 /** 小题排列 by the names its menu and the question's properties give it. */
@@ -82,6 +82,10 @@ const partsOf = (list: Element) => Array.from(list.children).filter((child): chi
 
 /** A box that goes on in the paper's next column spans both of them; each piece of it is one column wide. */
 const widthOf = (element: Element) => element.getClientRects()[0]?.width ?? 0;
+const sidesOf = (element: Element, side: "padding" | "margin") => {
+  const style = getComputedStyle(element);
+  return (parseFloat(style.getPropertyValue(`${side}-left`)) || 0) + (parseFloat(style.getPropertyValue(`${side}-right`)) || 0);
+};
 
 /**
  * Chooses how many subquestions really go to a row: as many as the teacher asked for, or fewer where a formula or a
@@ -97,38 +101,42 @@ export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: numbe
     const node = listNodes.get(list);
     const parts = partsOf(list).map((part, index) => {
       const outer = widthOf(part) / scale;
-      let whole = 0, longest = 0, beside = 0;
+      let whole = 0, beside = 0;
+      const lines: number[] = [];
       for (const block of part.querySelectorAll<HTMLElement>("p, [data-chalklee-block-math]")) {
-        const inner = widthOf(block) / scale;
-        if (!inner || block.closest("td, th, [data-chalklee-option]")) continue;
+        // The number stands in the paragraph's padding.
+        const inner = widthOf(block) / scale - sidesOf(block, "padding");
+        if (inner <= 0 || block.closest("td, th, [data-chalklee-option]")) continue;
         beside = Math.max(beside, outer - inner);
         let line = 0;
         for (const formula of block.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
           const pieces = formula.hasAttribute("data-broken") ? Array.from(formula.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")) : [formula];
-          const natural = pieces.reduce((sum, piece) => sum + piece.getBoundingClientRect().width / scale / (Number(piece.style.zoom) || 1), 0);
+          const around = formula.parentElement?.matches(".chalklee-math-node") ? sidesOf(formula.parentElement, "padding") : 0;
+          const natural = pieces.reduce((sum, piece) => sum + piece.getBoundingClientRect().width / scale / (Number(piece.style.zoom) || 1), around);
           whole = Math.max(whole, natural);
           line += natural;
         }
         if (wanted > 2) {
-          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: text => text.parentElement?.closest("[data-chalklee-inline-math], [data-chalklee-block-math], [data-chalklee-option]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+          const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: text => text.parentElement?.closest("[data-chalklee-inline-math], [data-chalklee-block-math], [data-chalklee-blank], [data-chalklee-option]") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
           const range = document.createRange();
           for (let text = walker.nextNode(); text; text = walker.nextNode()) {
             range.selectNodeContents(text);
             for (const rect of range.getClientRects()) line += rect.width / scale;
           }
-          longest = Math.max(longest, line);
+          for (const blank of block.querySelectorAll("[data-chalklee-blank]")) line += blank.getBoundingClientRect().width / scale + sidesOf(blank, "margin");
+          lines.push(line);
         }
       }
       node?.maybeChild(index)?.descendants(child => {
         if (child.type.name === "image" || child.type.name === "imageInline") whole = Math.max(whole, (Number(child.attrs.widthPt) || 0) * 4 / 3);
         return child.type.name !== "table";
       });
-      return { whole, longest, beside };
+      return { whole, lines, beside };
     });
     let fit = wanted;
     for (; fit > 1; fit--) {
       const column = (width - gap * (fit - 1)) / fit;
-      if (parts.every(part => part.whole <= column - part.beside + .5 && (fit <= 2 || part.longest <= (column - part.beside) * SUBQUESTION_MOST_LINES))) break;
+      if (parts.every(part => part.whole <= column - part.beside + .5 && (fit <= 2 || part.lines.every(line => subquestionLineFits(line, column - part.beside - 1))))) break;
     }
     if (list.dataset.subFit !== String(fit)) changes.push({ list, fit: String(fit) });
   }

@@ -222,8 +222,12 @@ export function arrangedSubquestions(question: unknown, columns: SubquestionColu
 /** Space between two subquestions side by side, as question-regions.css sets it. */
 export const SUBQUESTION_GAP_PT = 16;
 
-/** More lines than this in a narrow column read worse than fewer to a row. Two to a row hold however long they run. */
-export const SUBQUESTION_MOST_LINES = 3;
+/**
+ * Whether a paragraph this wide reads well in a narrow column, one of three or four to a row: on one line, or on two or
+ * three. A little over one line leaves a mark or a word alone on the next, and more than three are too many. Two to a
+ * row hold however long they run.
+ */
+export const subquestionLineFits = (line: number, room: number) => line <= room || line >= room * 1.3 && line <= room * 3;
 
 /**
  * How many subquestions of a saved list go to a row this wide, by the paper's own rule: fewer than were asked for
@@ -233,23 +237,25 @@ export const SUBQUESTION_MOST_LINES = 3;
 export function subquestionColumnsWithin(list: unknown, widthPt: number, besidePt: number, measure: { text(words: string): number; math(latex: string): number }): number {
   const node = list as Block, wanted = isSubquestionColumns(node.attrs?.columns) ? node.attrs!.columns as number : 1;
   if (wanted === 1) return 1;
-  let whole = 0, longest = 0;
+  let whole = 0;
+  const lines: number[] = [];
   const visit = (block: Block): number => {
     if (block.type === "table" || block.type === "optionGroup" || block.type === "questionAnswer" || block.type === "questionAnalysis") return 0;
     if (block.type === "text") return measure.text(block.text ?? "");
+    if (block.type === "blank") return block.attrs?.shape ? measure.text("□") * 1.4 : Number(block.attrs?.widthPt) || 60;
     const own = block.type === "image" || block.type === "imageInline" ? Number(block.attrs?.widthPt) || 0
       : block.type === "mathInline" || block.type === "mathBlock" ? measure.math(String(block.attrs?.latex ?? "")) : 0;
     whole = Math.max(whole, own);
     const line = (block.content ?? []).reduce((sum, child) => sum + visit(child), 0);
     if (block.type !== "paragraph") return block.type === "mathInline" ? own : line;
-    longest = Math.max(longest, line);
+    lines.push(line);
     return 0;
   };
   visit(node);
   let columns = wanted;
   for (; columns > 1; columns--) {
     const room = (widthPt - SUBQUESTION_GAP_PT * (columns - 1)) / columns - besidePt;
-    if (whole <= room && (columns === 2 || longest <= room * SUBQUESTION_MOST_LINES)) break;
+    if (whole <= room && (columns === 2 || lines.every(line => subquestionLineFits(line, room)))) break;
   }
   return columns;
 }

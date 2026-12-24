@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, splitQuestionParts, subquestionRows } from "./subquestionColumns";
+import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, splitQuestionParts, subquestionColumnsWithin, subquestionRows } from "./subquestionColumns";
 import { studentAnswerRooms } from "./answerSpace";
 
 let next = 0;
@@ -91,6 +91,16 @@ describe("arrangedSubquestions", () => {
     const one: any = group();
     expect(groupSubquestionColumns({ ...one, content: [one.content[0], { type: "optionGroup", content: [{ type: "option" }] }, one.content[1]] })).toBeNull();
     expect(groupSubquestionColumns({ ...one, content: [one.content[0], { ...one.content[1], content: one.content[1].content.slice(0, 1) }] })).toBeNull();
+  });
+  it("sets fewer to a row where a line would run a little over its column, blanks counted", () => {
+    const measure = { text: (words: string) => words.length * 10, math: () => 40 };
+    const list = (...stem: unknown[]) => ({ type: "subQuestionList", attrs: { columns: 3 }, content: [{ type: "question", content: [{ type: "questionStem", content: [{ type: "paragraph", content: stem }] }] }] });
+    const root = { type: "mathInline", attrs: { latex: "\\sqrt{72}=" } }, blank = { type: "blank", attrs: { widthPt: 72 } };
+    // Columns of 156 pt with 136 for the words; two to a row have 222.
+    expect(subquestionColumnsWithin(list(root, blank, { type: "text", text: "；" }), 500, 20, measure)).toBe(3);
+    expect(subquestionColumnsWithin(list(root, blank, { type: "text", text: "千米．" }), 500, 20, measure)).toBe(2);
+    expect(subquestionColumnsWithin(list({ type: "text", text: "字".repeat(30) }), 500, 20, measure)).toBe(3);
+    expect(subquestionColumnsWithin(list({ type: "text", text: "字".repeat(50) }), 500, 20, measure)).toBe(2);
   });
   it("puts them in rows", () => expect(subquestionRows([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]));
 });
