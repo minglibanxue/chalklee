@@ -104,6 +104,7 @@ import { useChalkLeeToolbarPopovers } from "./useChalkLeeToolbarPopovers";
 import { ChalkLeeLineInsertMenu } from "./ChalkLeeLineInsertMenu";
 import type { ChalkLeeLineInsertTarget } from "./lineInsert";
 import { prepareWorkspaceEditors, registerWorkspaceEditor } from "../workspace/editorSessions";
+import { connectAgentEditor } from "../workspace/agentEditor";
 import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type ChalkLeeQuestionBasketBinding, usePaperQuestionBasket } from "./questionBasket";
 import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
 import { ChalkLeeQuestionRemovalBindingContext, QuestionRemovalContext, type ChalkLeeQuestionRemovalBinding } from "../questionBank/questionRemoval";
@@ -2769,23 +2770,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         await window.chalkLee.reportAgentEditorReply({ editorId, requestId: request.requestId, ...(request.action === "read" || request.action === "prepare" || request.action === "save" ? { snapshot: snapshot(request.includeResources) } : {}) });
       } catch (error) {
         if (request.action === "prepare") release();
-        await window.chalkLee.reportAgentEditorReply({ editorId, requestId: request.requestId, error: errorMessage(error) }).catch(() => undefined);
+        throw error;
       }
     };
     if (agentConnection) {
       const detach = agentConnection.attach(handle);
       return () => { disposed = true; detach(); release(); };
     }
-    const remove = window.chalkLee.onAgentEditorRequest(request => { void handle(request); });
-    const register = () => { if (!disposed) void window.chalkLee.registerAgentEditor(editorId, filePath).catch(() => undefined); };
-    register();
-    const heartbeat = setInterval(register, 5_000);
-    const stop = () => {
-      if (disposed) return;
-      disposed = true; clearInterval(heartbeat); remove(); release(); void window.chalkLee.unregisterAgentEditor(editorId).catch(() => undefined);
-    };
-    window.addEventListener("pagehide", stop);
-    return () => { window.removeEventListener("pagehide", stop); stop(); };
+    return connectAgentEditor(editorId, filePath, handle, () => { disposed = true; release(); });
   }, [agentConnection, editor, filePath, onDirtyChange, onSaved, save]);
 
   useEffect(() => {

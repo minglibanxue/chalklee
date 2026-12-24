@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, getCurrentSystemPrompt, getCurrentTools, type TranscriptContext } from "@earendil-works/pi-ai";
 import { normalizeAssistantSendRequest, type AssistantConversation, type AssistantEvent, type AssistantUiContext } from "../../../shared/agent/assistant";
 import { AssistantMemory } from "./memory";
+import { AgentEditorBridge } from "../editorBridge";
 import { assistantContextBlock } from "./prompt";
 import { AssistantService, OMITTED_PREVIEW, assistantChatMessage } from "./service";
 import { saveAssistantPicture } from "./pictures";
@@ -24,6 +25,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
   const clients: Array<string | undefined> = [];
   const toolContext = (_root: string, client?: string) => (clients.push(client), {
     documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), insertContent: insert,
+      readOutline: readPaper, readQuestions: readPaper,
       previewDocument: async (candidate: string) => ({ path: path.resolve(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: `data:image/png;base64,${PIXEL}` }] }),
       editedDocuments: () => edited,
       undoneDocuments: () => undone,
@@ -32,6 +34,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
   });
   let insert: ReturnType<typeof vi.fn>;
+  let readPaper: ReturnType<typeof vi.fn>;
   let edited: string[] = [];
   let undone: string[] = [];
   // Conversations keep the first line as their title unless a test names them.
@@ -45,6 +48,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     context.workspaceRoot = root; context.activeDocument!.path = path.join(root, "期中试卷.chalklee");
     events = [];
     faux = createFauxCore({});
+    readPaper = vi.fn();
     insert = vi.fn(async () => ({ path: path.join(root, "试卷.chalklee"), revision: `sha256:${"a".repeat(64)}`, insertedIds: ["image"] }));
     ui = vi.fn(async () => ({ workspaceRoot: root, activeDocument: null, selectedQuestion: null, openDocuments: [], basketCount: 0 }));
     memory = new AssistantMemory(path.join(state, "memory.json"));
@@ -587,6 +591,24 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect((await service.open(conversationId)).undoable).toEqual(["讲义.chalklee"]);
   });
 
+  it("stops repeated timeouts for the same editor across different read tools and can resume after closing it", async () => {
+    const bridge = new AgentEditorBridge(10), file = context.activeDocument!.path;
+    bridge.register("desktop", crypto.randomUUID(), file, vi.fn());
+    readPaper.mockImplementation(async () => { await bridge.read(file); return { path: file, questions: [] }; });
+    const step = (name: string, id: string) => fauxAssistantMessage(fauxToolCall(name, { path: "期中试卷.chalklee" }, { id }), { stopReason: "toolUse" });
+    faux.setResponses([step("document_outline", "one"), step("document_questions", "two"), step("document_outline", "three")]);
+    const { conversationId } = await service.send({ text: "读一下这份试卷", context });
+    expect((await settled(conversationId)).error).toContain("未响应");
+    expect(readPaper).toHaveBeenCalledTimes(2);
+    bridge.unregisterOwner("desktop");
+    const after = events.length;
+    faux.setResponses([step("document_questions", "again"), fauxAssistantMessage("读到了。")]);
+    await service.retry(conversationId);
+    expect((await settled(conversationId, after)).error).toBeNull();
+    expect(readPaper).toHaveBeenCalledTimes(3);
+    bridge.close();
+  });
+
   it("refuses the third identical edit in one run and tells the model to change course", async () => {
     const same = (id: string, revision: string) => fauxAssistantMessage(fauxToolCall("content_insert",
       { path: "试卷.chalklee", blocks: [{ type: "paragraph", text: "同一段" }], expectedRevision: `sha256:${revision.repeat(64)}` }, { id }), { stopReason: "toolUse" });
@@ -628,6 +650,15 @@ describe("AssistantService on the Pi coding-agent session", () => {
 });
 
 describe("assistant panel messages", () => {
+  it("shows the text of a serialized tool error and preserves other output", () => {
+    const text = JSON.stringify([{ type: "text", text: "文档未响应。" }, { type: "text", text: "请保存后重试。" }]);
+    const message = { role: "toolResult" as const, toolCallId: "t", toolName: "document_outline", isError: true, timestamp: 0,
+      content: [{ type: "text" as const, text }] };
+    expect(assistantChatMessage("r", message)).toMatchObject({ isError: true, text: "文档未响应。\n请保存后重试。" });
+    expect(assistantChatMessage("r", { ...message, isError: false })).toMatchObject({ text });
+    const plain = "[读取] 文档未响应。";
+    expect(assistantChatMessage("r", { ...message, content: [{ type: "text", text: plain }] })).toMatchObject({ text: plain });
+  });
   it("tells the teacher a step written in the wrong shape did not run, keeping the details for the model", () => {
     const message = { role: "toolResult", toolCallId: "t", toolName: "content_update", isError: true, timestamp: 0,
       content: [{ type: "text", text: 'Validation failed for tool "content_update":\n  - edits.2.after: schema is false' }] };

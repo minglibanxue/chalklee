@@ -18,9 +18,9 @@ import type { AssistantMemory } from "./memory";
 import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, conversationTitle, conversationTitleInput, skillsPrompt, splitAssistantContext } from "./prompt";
 import { readSkills } from "../../workspace/skills";
 import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
-import type { AppToolHost, ToolConfirmation, ToolHost } from "../tools/toolKit";
-import { createAssistantTools } from "./tools";
-import { CHALKLEE_TOOLS, chalkLeeTools, toolArguments } from "../tools/catalog";
+import type { AppToolHost, ChalkLeeTool, ToolConfirmation, ToolHost } from "../tools/toolKit";
+import { assistantRunTools, createAssistantTools } from "./tools";
+import { CHALKLEE_TOOLS, toolArguments } from "../tools/catalog";
 import { aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliToolAnswer } from "../cli/runMcp";
 import { readAssistantPicture, removeAssistantPictures, saveAssistantPicture, type AssistantPictureFile } from "./pictures";
@@ -186,6 +186,17 @@ export function regeneratePrompt(replaced: readonly SessionEntry[]): string {
 const textOf = (content: string | ReadonlyArray<{ type: string; text?: string }>) =>
   typeof content === "string" ? content : content.flatMap(part => part.type === "text" && part.text ? [part.text] : []).join("\n");
 
+/** Some command-line tools stringify the list of text parts inside an error, including in saved conversations. */
+function stepErrorText(text: string) {
+  if (text.trimStart().startsWith("[")) {
+    try {
+      const parts = JSON.parse(text);
+      if (Array.isArray(parts) && parts.length && parts.every(part => part?.type === "text" && typeof part.text === "string")) text = textOf(parts);
+    } catch { /* Plain text can also start with a bracket. */ }
+  }
+  return /^(Validation failed|Invalid arguments) for tool /.test(text) ? "写法有误，这一步没有执行" : text;
+}
+
 /** Panel view of one transcript message: hides the context block, images and signatures. */
 export function assistantChatMessage(id: string, message: AgentMessage): AssistantChatMessage | null {
   if (message.role === "user") {
@@ -213,7 +224,8 @@ export function assistantChatMessage(id: string, message: AgentMessage): Assista
   if (message.role === "toolResult") {
     // A step written in a shape the tool does not take never ran. The model reads the details and
     // writes it again; the teacher only needs to know the step did not run.
-    const text = message.isError && /^(Validation failed|Invalid arguments) for tool /.test(textOf(message.content)) ? "写法有误，这一步没有执行" : textOf(message.content);
+    const raw = textOf(message.content);
+    const text = message.isError ? stepErrorText(raw) : raw;
     return { role: "toolResult", id, toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError, timestamp: message.timestamp,
       text: text.length > 4000 ? `${text.slice(0, 4000)}…` : text, ...(message.details ? { details: message.details as AssistantToolDetails } : {}) };
   }
@@ -648,12 +660,12 @@ export class AssistantService {
     return allowed ? undefined : "用户没有同意这项操作。不要重试，请询问用户接下来怎么做。";
   }
 
-  private async createSession(conversation: Conversation, credentials: ImportCredentials, signal: AbortSignal, setActivity: (activity: string | null) => void): Promise<AgentSession> {
+  private async createSession(conversation: Conversation, credentials: ImportCredentials, signal: AbortSignal, setActivity: (activity: string | null) => void, runTools: ChalkLeeTool[]): Promise<AgentSession> {
     signal.throwIfAborted();
     const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, SettingsManager } = await import("@earendil-works/pi-coding-agent");
     signal.throwIfAborted();
     await this.loadPictures(conversation, signal);
-    const tools = createAssistantTools(this.toolHost(conversation, credentials, setActivity));
+    const tools = createAssistantTools(this.toolHost(conversation, credentials, setActivity), runTools);
     // Destructive steps wait for the person, including calls a codemode script makes.
     const recentWrites: string[] = [];
     const approvals: ExtensionFactory = pi => {
@@ -805,12 +817,13 @@ export class AssistantService {
     try {
       credentials = await this.options.credentials();
       if (this.options.root() !== conversation.root) throw new Error("工作区已切换，请回到原工作区或新建对话。");
+      const runTools = assistantRunTools(stop);
       if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, count, flush, () => {
         if (flushTimer) return;
         flushTimer = setTimeout(flush, STREAM_INTERVAL_MS);
-      }, setActivity);
+      }, setActivity, runTools);
       else {
-        const session = await this.createSession(conversation, credentials, controller.signal, setActivity);
+        const session = await this.createSession(conversation, credentials, controller.signal, setActivity, runTools);
         conversation.session = session;
         unsubscribe = session.subscribe(onEvent);
         if (!conversation.manager.getSessionName()) session.setSessionName(conversation.title);
@@ -876,7 +889,7 @@ export class AssistantService {
    * meanwhile wait for the run to end and are answered by the next one.
    */
   private async runCli(conversation: Conversation, credentials: ImportCredentials, trigger: RunTrigger, signal: AbortSignal,
-    count: (tokens: number) => void, flush: () => void, scheduleFlush: () => void, setActivity: (activity: string | null) => void) {
+    count: (tokens: number) => void, flush: () => void, scheduleFlush: () => void, setActivity: (activity: string | null) => void, tools: ChalkLeeTool[]) {
     const cli = credentials.cli!;
     if (!this.options.openCliRun) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
     const manager = conversation.manager;
@@ -892,7 +905,6 @@ export class AssistantService {
     for (const item of [...conversation.pending]) take(item);
     await this.loadPictures(conversation, signal);
     const host = this.toolHost(conversation, credentials, setActivity);
-    const tools = chalkLeeTools("assistant");
     const recentWrites: string[] = [];
     const { runCliTurn, requestImages } = await import("../cli/run");
     const { cliSystemPrompt } = await import("../cli/prompt");
@@ -904,6 +916,7 @@ export class AssistantService {
       branch, images: requestImages(branch), tools, signal, openRun: this.options.openCliRun,
       ...(this.options.cliSearchPath !== undefined ? { searchPath: this.options.cliSearchPath } : {}),
       callTool: async (name, args, toolCallId, callSignal): Promise<CliToolAnswer> => {
+        if (signal.aborted || callSignal.aborted) return { error: "已停止。" };
         const tool = tools.find(candidate => candidate.name === name);
         if (!tool) return { error: `没有名为 ${name} 的工具。` };
         let input: Record<string, unknown>;

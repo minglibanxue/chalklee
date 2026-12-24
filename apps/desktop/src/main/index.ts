@@ -621,6 +621,8 @@ function createWindow(): void {
   });
   mainWindow.webContents.on("will-prevent-unload", event => { if (unsavedClose.approved) event.preventDefault(); });
   const editorOwner = `desktop:${mainWindow.webContents.id}`;
+  // A committed reload has discarded every listener of the previous page. A cancelled navigation keeps them.
+  mainWindow.webContents.on("did-navigate", () => agentEditors.unregisterOwner(editorOwner));
   mainWindow.on("closed", () => {
     unsavedClose.reset();
     agentEditors.unregisterOwner(editorOwner);
@@ -1262,12 +1264,9 @@ function registerIpc(): void {
   handleDesktop("agent-editor:register", async (event, id: string, candidate: string) => {
     if (event.sender !== mainWindow?.webContents || !workspaceRoot) throw new Error("编辑器连接不可用。");
     if (isValidLayoutSamplePath(candidate)) {
-      agentEditors.register(`desktop:${event.sender.id}`, id, candidate, request => event.sender.send("agent-editor:request", request));
-      return;
+      return agentEditors.register(`desktop:${event.sender.id}`, id, candidate, request => event.sender.send("agent-editor:request", request));
     }
-    const target = await resolveDesktopDocumentTarget(workspaceRoot, { path: candidate });
-    if (target.file.extension !== "chalklee" && !isMarkdownKind(target.file.extension)) throw new Error("仅 ChalkLee 和 Markdown 可注册编辑。");
-    agentEditors.register(`desktop:${event.sender.id}`, id, target.file.path, request => event.sender.send("agent-editor:request", request));
+    return agentEditors.registerFile(`desktop:${event.sender.id}`, id, candidate, workspaceRoot, request => event.sender.send("agent-editor:request", request));
   });
   handleDesktop("agent-editor:unregister", (event, id: string) => agentEditors.unregister(`desktop:${event.sender.id}`, id));
   handleDesktop("agent-editor:reply", (event, reply: AgentEditorReply) => agentEditors.reply(`desktop:${event.sender.id}`, reply));
@@ -2614,11 +2613,8 @@ async function startLocalAgentServer() {
       if (channel === "agent-editor:register") {
         const [id, candidate, clientId] = args as [string, string, string];
         if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
-        const root = caller.root ?? await workspace();
-        const target = await resolveDesktopDocumentTarget(root, { path: candidate });
-        if (target.file.extension !== "chalklee" && !isMarkdownKind(target.file.extension)) throw new Error("仅 ChalkLee 和 Markdown 可注册编辑。");
-        agentEditors.register(`browser:${clientId}`, id, target.file.path, request => localAgentServer!.publish("agent-editor:request", request, caller.page, root));
-        return;
+        return agentEditors.registerFile(`browser:${clientId}`, id, candidate, caller.root ?? workspace(),
+          (request, root) => localAgentServer!.publish("agent-editor:request", request, caller.page, root));
       }
       if (channel === "agent-editor:unregister") {
         const id = args[0] as string; agentEditors.unregister(`browser:${args[1]}`, id); return;

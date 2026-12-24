@@ -312,7 +312,8 @@ export interface ChalkLeeDesktopApi {
   };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;
-  registerAgentEditor(editorId: string, path: string): Promise<void>;
+  /** A heartbeat may also deliver pending reads if the page missed the original notifications. */
+  registerAgentEditor(editorId: string, path: string): Promise<AgentEditorRequest[] | void>;
   unregisterAgentEditor(editorId: string): Promise<void>;
   onAgentEditorRequest(listener: (request: AgentEditorRequest) => void): () => void;
   reportAgentEditorReply(reply: AgentEditorReply): Promise<void>;

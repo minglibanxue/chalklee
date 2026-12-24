@@ -12,6 +12,7 @@ import type { WriteDocumentResult } from "../../../shared/contracts";
 import { decodeMarkdownFile, encodeMarkdownFile, markdownRevision } from "../../../shared/markdown/source";
 import { CHALKLEE_AUTO_SAVE_EVENT, readChalkLeeAutoSavePreference, writeChalkLeeAutoSavePreference } from "../editor/autoSave";
 import { registerWorkspaceEditor, prepareWorkspaceEditors } from "../workspace/editorSessions";
+import { connectAgentEditor } from "../workspace/agentEditor";
 import type { ViewerCallbacks, PreviewController } from "../viewers/types";
 import { frontmatterEnd, livePreview, markdownImages, previewFocus } from "./livePreview";
 import { createMarkdownImages, showMarkdownImages, type MarkdownImages } from "./images";
@@ -223,39 +224,34 @@ export function MarkdownEditor({ data, filePath, modifiedAt, active, visible = a
       const current = text();
       return { text: current, revision: await markdownRevision(current), modifiedAt: diskModifiedAt, dirty };
     };
-    const off = window.chalkLee.onAgentEditorRequest(request => {
-      if (request.editorId !== editorId) return;
-      void (async () => {
-        try {
-          if (request.action === "read") await saving;
-          else if (request.action === "prepare") {
-            if (lock || !request.lockId) throw new Error("文档正在进行其他操作。");
-            const resume = await prepareWorkspaceEditors(filePath, false);
-            if (disposed || cancelled.has(request.lockId)) { resume(); throw new Error("编辑事务已取消。"); }
-            lock = { id: request.lockId, release: resume, timer: setTimeout(release, 45_000) };
-          } else {
-            if (request.action === "release" && !lock) { if (request.lockId) cancelled.add(request.lockId); }
-            else {
-              if (!lock || lock.id !== request.lockId) throw new Error("编辑事务已失效，请重新读取文档。");
-              clearTimeout(lock.timer); lock.timer = setTimeout(release, 45_000);
-              if (request.action === "save") await save(true);
-              if (request.action === "commit") {
-                if (request.text === undefined || !request.saved) throw new Error("修改结果无效。");
-                view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: request.text }, annotations: [Transaction.userEvent.of("input.assistant"), isolateHistory.of("full")] });
-                savedDocument = view.state.doc; diskModifiedAt = request.saved.modifiedAt; updateDirty(); callbacks.current.onSaved(request.saved, true);
-              }
-              if (request.action === "release") release();
+    const disconnect = connectAgentEditor(editorId, filePath, async request => {
+      try {
+        if (request.action === "read") await saving;
+        else if (request.action === "prepare") {
+          if (lock || !request.lockId) throw new Error("文档正在进行其他操作。");
+          const resume = await prepareWorkspaceEditors(filePath, false);
+          if (disposed || cancelled.has(request.lockId)) { resume(); throw new Error("编辑事务已取消。"); }
+          lock = { id: request.lockId, release: resume, timer: setTimeout(release, 45_000) };
+        } else {
+          if (request.action === "release" && !lock) { if (request.lockId) cancelled.add(request.lockId); }
+          else {
+            if (!lock || lock.id !== request.lockId) throw new Error("编辑事务已失效，请重新读取文档。");
+            clearTimeout(lock.timer); lock.timer = setTimeout(release, 45_000);
+            if (request.action === "save") await save(true);
+            if (request.action === "commit") {
+              if (request.text === undefined || !request.saved) throw new Error("修改结果无效。");
+              view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: request.text }, annotations: [Transaction.userEvent.of("input.assistant"), isolateHistory.of("full")] });
+              savedDocument = view.state.doc; diskModifiedAt = request.saved.modifiedAt; updateDirty(); callbacks.current.onSaved(request.saved, true);
             }
+            if (request.action === "release") release();
           }
-          await window.chalkLee.reportAgentEditorReply({ editorId, requestId: request.requestId, textSnapshot: await snapshot() });
-        } catch (error) { if (request.action === "prepare") release(); await window.chalkLee.reportAgentEditorReply({ editorId, requestId: request.requestId, error: messageOf(error) }); }
-      })();
-    });
-    const register = () => { if (!disposed) void window.chalkLee.registerAgentEditor(editorId, filePath).catch(() => undefined); };
-    register(); const heartbeat = setInterval(register, 5000);
+        }
+        await window.chalkLee.reportAgentEditorReply({ editorId, requestId: request.requestId, textSnapshot: await snapshot() });
+      } catch (error) { if (request.action === "prepare") release(); throw new Error(messageOf(error)); }
+    }, () => { disposed = true; release(); });
     const preferences = () => { autoSaveRef.current = readChalkLeeAutoSavePreference(); setAutoSave(autoSaveRef.current); publish(); schedule(); };
     window.addEventListener("storage", preferences); window.addEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences);
-    return () => { viewPositions.set(filePath, { scroll: view.scrollDOM.scrollTop, anchor: view.state.selection.main.anchor }); view.scrollDOM.removeEventListener("scroll", syncScrolled); pane?.removeAttribute("data-scrolled"); disposed = true; clearTimeout(outlineTimer); clearTimeout(timer); clearInterval(heartbeat); release(); off(); unregister(); window.removeEventListener("storage", preferences); window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences); void window.chalkLee.unregisterAgentEditor(editorId).catch(() => undefined); runtime.current = null; view.destroy(); images.dispose(); callbacks.current.onController(null); };
+    return () => { viewPositions.set(filePath, { scroll: view.scrollDOM.scrollTop, anchor: view.state.selection.main.anchor }); view.scrollDOM.removeEventListener("scroll", syncScrolled); pane?.removeAttribute("data-scrolled"); disconnect(); clearTimeout(outlineTimer); clearTimeout(timer); unregister(); window.removeEventListener("storage", preferences); window.removeEventListener(CHALKLEE_AUTO_SAVE_EVENT, preferences); runtime.current = null; view.destroy(); images.dispose(); callbacks.current.onController(null); };
   }, [data, filePath]);
   useEffect(() => { if (visible) { const frame = requestAnimationFrame(() => runtime.current?.view.requestMeasure()); return () => cancelAnimationFrame(frame); } }, [visible]);
   useEffect(() => {

@@ -10,6 +10,7 @@ import { mergePreviewState, outlinesEqual, previewStatesEqual } from "../viewers
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import { type OpenTab, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE } from "./tabs";
 import { createPaperAgentConnection, type DormantPaperView } from "../editor/dormantPaper";
+import { connectAgentEditor } from "../workspace/agentEditor";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { LoadingState, ErrorState } from "./viewStates";
 import { DocumentViewControls } from "./DocumentViewControls";
@@ -164,22 +165,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   // edits wake the tab and use the same editor transaction/undo path as before.
   useEffect(() => {
     if (!paper || !window.chalkLee?.registerAgentEditor || !window.chalkLee.onAgentEditorRequest) return;
-    let disposed = false;
-    const register = () => { if (!disposed) void window.chalkLee.registerAgentEditor(connection.id, tab.file.path).catch(() => undefined); };
-    const off = window.chalkLee.onAgentEditorRequest(request => {
-      if (request.editorId !== connection.id) return;
-      void connection.dispatch(request).catch(error => window.chalkLee.reportAgentEditorReply({ editorId: connection.id, requestId: request.requestId,
-        error: error instanceof Error ? error.message : String(error) }).catch(() => undefined));
-    });
-    register();
-    const heartbeat = setInterval(register, 5000);
-    const stop = () => {
-      if (disposed) return;
-      disposed = true; off(); clearInterval(heartbeat); connection.dispose();
-      void window.chalkLee.unregisterAgentEditor(connection.id).catch(() => undefined);
-    };
-    window.addEventListener("pagehide", stop);
-    return () => { window.removeEventListener("pagehide", stop); stop(); };
+    return connectAgentEditor(connection.id, tab.file.path, connection.dispatch, connection.dispose);
   }, [Boolean(paper), connection, tab.file.path]);
 
   useEffect(() => {

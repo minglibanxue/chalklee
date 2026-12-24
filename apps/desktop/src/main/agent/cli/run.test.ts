@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantEvent, AssistantUiContext } from "../../../shared/agent/assistant";
 import { AssistantMemory } from "../assistant/memory";
 import { AssistantService } from "../assistant/service";
+import { EditorReadTimeout } from "../editorBridge";
 import { LocalAgentServer } from "../localServer";
 import { AgentWorkspaceService } from "../workspace";
 import { writeWorkspaceTagTree } from "../../questionBank/questionIndex";
@@ -45,13 +46,17 @@ process.stdin.on("end", async () => {
     out({ type: "result", subtype: "success", is_error: true, result: "Invalid API key · Please run /login" });
     process.exit(1);
   }
-  if (process.env.FAKE_CLI_SCENARIO === "trash") {
-    out({ type: "assistant", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "mcp__chalklee__file_trash", input: { path: "旧试卷.chalklee" } }] } });
+  const ask = async (name, id) => {
+    out({ type: "assistant", message: { id: "m" + id, content: [{ type: "tool_use", id: "t" + id, name: "mcp__chalklee__" + name, input: { path: "旧试卷.chalklee" } }] } });
     const server = JSON.parse(fs.readFileSync("mcp.json", "utf8")).mcpServers.chalklee;
     const response = await fetch(server.url, { method: "POST", headers: { ...server.headers, "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "file_trash", arguments: { path: "旧试卷.chalklee" } } }) });
+      body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { path: "旧试卷.chalklee" } } }) });
     const { result } = await response.json();
-    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: result.content, is_error: Boolean(result.isError) }] } });
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t" + id, content: result.content, is_error: Boolean(result.isError) }] } });
+  };
+  if (process.env.FAKE_CLI_SCENARIO === "trash") await ask("file_trash", 1);
+  if (process.env.FAKE_CLI_SCENARIO === "silent-editor") {
+    for (let id = 1; id <= 4; id++) await ask("document_questions", id);
   }
   for (const text of ["已移到", "废纸篓。"]) out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text } } });
   out({ type: "assistant", message: { id: "m2", content: [{ type: "text", text: "已移到废纸篓。" }] } });
@@ -265,7 +270,10 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
       toolContext: () => ({
         documents: documents ?? {
           info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }),
-          readQuestions: async (candidate: string) => ({ path: path.resolve(root, candidate), questions: [{ id: "q1", number: "1" }] }),
+          readQuestions: async (candidate: string) => {
+            if (process.env.FAKE_CLI_SCENARIO === "silent-editor") throw new EditorReadTimeout("文档未响应，请保存后重试。", "editor");
+            return { path: path.resolve(root, candidate), questions: [{ id: "q1", number: "1" }] };
+          },
           editedDocuments: () => [], undoneDocuments: () => []
         } as any,
         app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
@@ -417,6 +425,14 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     const { conversationId } = await service.send({ text: "看看旧试卷", context: context() });
     expect((await settled(conversationId)).error).toContain(reason);
     expect(ui).not.toHaveBeenCalled();
+  });
+
+  it("ends a command-line run when it keeps trying to read a silent editor", async () => {
+    process.env.FAKE_CLI_SCENARIO = "silent-editor";
+    const { conversationId } = await service.send({ text: "读一下这份试卷", context: context() });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBe("文档未响应，请保存后重试。");
+    expect(conversation.messages.filter(message => message.role === "toolResult")).toHaveLength(2);
   });
 
   it("stops the tool when the teacher stops the reply", async () => {
