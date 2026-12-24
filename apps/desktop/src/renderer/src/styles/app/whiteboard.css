@@ -90,6 +90,12 @@
   color: var(--wb-paper-text) !important;
 }
 
+/* Numbers printed by counters take their color from the document, which is dark. */
+.wb-question-box.is-dark-surface .wb-question-paper * {
+  --chalklee-number-color: var(--wb-question-accent);
+  --design-number-color: var(--wb-question-accent);
+}
+
 .wb-question-box.is-dark-surface .wb-question-paper [data-chalklee-question-number],
 .wb-question-box.is-dark-surface .wb-question-paper .chalklee-question-solution-label {
   color: var(--wb-question-accent) !important;

@@ -6,6 +6,7 @@ import type {
   WhiteboardStrokeItem,
   WhiteboardTextItem
 } from "../../../shared/whiteboard/types";
+import { base64 } from "../editor/imageDisplayUrls";
 import { buildStrokeOutline, itemBounds, unionBounds, type RectBounds } from "./geometry";
 import { WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
@@ -348,58 +349,102 @@ export function itemBoundsForSelection(item: WhiteboardItem): RectBounds {
   return itemBounds(item);
 }
 
-function collectDocumentCssText(): string {
-  let cssText = "";
-  for (const sheet of Array.from(document.styleSheets)) {
+const fontData = new Map<string, Promise<string | null>>();
+
+/** A font file as a `data:` address, which is all a picture may load; null when it cannot be read. */
+function fontAddress(url: string): Promise<string | null> {
+  let data = fontData.get(url);
+  if (!data) fontData.set(url, data = fetch(url).then(async response => {
+    if (!response.ok && response.status) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return bytes.length ? `data:font/woff2;base64,${base64(bytes)}` : null;
+  }).catch(() => null));
+  return data;
+}
+
+/** The page's styles for use inside an SVG, with the fonts in use now, so its lines break and lie as on the screen. */
+async function collectDocumentCssText(): Promise<string> {
+  const used = new Set([...document.fonts].filter(({ status }) => status === "loaded").map(({ family, weight, style, unicodeRange }) => [family.replace(/["']/g, ""), weight, style, unicodeRange].join("|")));
+  const rules: (string | Promise<string>)[] = [];
+  for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) {
     try {
-      for (const rule of Array.from(sheet.cssRules)) cssText += `${rule.cssText}\n`;
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (!(rule instanceof CSSFontFaceRule)) { rules.push(rule.cssText); continue; }
+        const of = (name: string, initial: string) => rule.style.getPropertyValue(name).trim() || initial;
+        if (!used.has([of("font-family", "").replace(/["']/g, ""), of("font-weight", "normal"), of("font-style", "normal"), of("unicode-range", "U+0-10FFFF")].join("|"))) continue;
+        const source = /url\("?([^")]+)"?\)/.exec(rule.style.getPropertyValue("src"))?.[1];
+        if (source) rules.push(fontAddress(new URL(source, sheet.href ?? document.baseURI).href).then(data => data
+          ? `@font-face{font-family:${of("font-family", "")};font-weight:${of("font-weight", "normal")};font-style:${of("font-style", "normal")};unicode-range:${of("unicode-range", "U+0-10FFFF")};src:url("${data}") format("woff2")}` : ""));
+      }
     } catch { /* ignore cross-origin stylesheets */ }
   }
-  return cssText;
+  return (await Promise.all(rules)).join("\n");
+}
+
+/**
+ * Page content as a picture, under the same root and with the same inherited look as `like` has on the page. It is laid
+ * out at the screen's own scale, where lines get the same heights as on the screen, so ink stays on what it was drawn on.
+ */
+async function contentPicture(content: Element, width: number, height: number, cssText: string, like: Element | null): Promise<ContentPicture> {
+  const scale = window.devicePixelRatio || 1;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), foreign = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+  // Rules for the theme and platform are written for the page's root.
+  for (const { name, value } of Array.from(document.documentElement.attributes)) svg.setAttribute(name, value);
+  svg.setAttribute("width", String(width * scale));
+  svg.setAttribute("height", String(height * scale));
+  svg.style.setProperty("background", "none", "important");
+  foreign.setAttribute("width", "100%");
+  foreign.setAttribute("height", "100%");
+  const style = document.createElementNS("http://www.w3.org/1999/xhtml", "style"), holder = document.createElement("div");
+  style.textContent = cssText;
+  holder.setAttribute("style", document.querySelector(".wb-overlay")?.getAttribute("style") ?? "");
+  holder.style.background = "none";
+  holder.style.zoom = String(scale);
+  if (like) {
+    const look = getComputedStyle(like);
+    for (const name of ["font-family", "font-size", "font-weight", "line-height", "letter-spacing", "color", "text-rendering", "white-space"]) holder.style.setProperty(name, look.getPropertyValue(name));
+  }
+  holder.append(content);
+  foreign.append(style, holder);
+  svg.append(foreign);
+  return { img: await svgPicture(new XMLSerializer().serializeToString(svg)), width, height };
+}
+
+interface ContentPicture { img: HTMLImageElement; width: number; height: number }
+
+/** An SVG with page content in it as a picture. From a `blob:` address it would keep the board from being exported. */
+async function svgPicture(svg: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  try {
+    await image.decode();
+  } catch {
+    // A board without its question must not be handed out as if it were complete.
+    throw new Error("题目或文字没有画出来，请重试。");
+  }
+  return image;
 }
 
 /** Captures a whiteboard text annotation containing KaTeX formulas into an Image for 2x export. */
-async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string): Promise<{ img: HTMLImageElement; width: number; height: number } | null> {
+async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string): Promise<ContentPicture> {
   const host = document.createElement("div");
-  host.style.position = "fixed";
-  host.style.left = "-99999px";
-  host.style.top = "0";
-  host.style.width = `${Math.max(80, item.width)}px`;
-  host.style.padding = "4px 6px";
-  host.style.boxSizing = "border-box";
-  host.style.color = item.color;
-  host.style.fontSize = `${item.fontSize}px`;
-  host.style.lineHeight = "1.45";
-  host.style.whiteSpace = "pre-wrap";
-  host.style.wordBreak = "break-word";
-  host.style.fontFamily = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif';
+  Object.assign(host.style, {
+    position: "fixed", left: "-99999px", top: "0", width: `${Math.max(80, item.width)}px`, padding: "4px 6px", boxSizing: "border-box",
+    color: item.color, fontSize: `${item.fontSize}px`, lineHeight: "1.45", whiteSpace: "pre-wrap", wordBreak: "break-word",
+    fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif'
+  });
   host.innerHTML = renderWhiteboardRichTextHtml(item.text);
   document.body.append(host);
   const width = Math.ceil(host.scrollWidth || item.width);
   const height = Math.ceil(host.scrollHeight || item.fontSize * 1.6);
-  const inner = host.innerHTML;
   host.remove();
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;padding:4px 6px;box-sizing:border-box;color:${item.color};font-size:${item.fontSize}px;line-height:1.45;white-space:pre-wrap;word-break:break-word;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;"><style>${cssText}</style>${inner}</div></foreignObject></svg>`;
-  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = reject;
-      image.src = url;
-    });
-    return { img, width, height };
-  } catch {
-    return null;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  host.style.position = "static";
+  host.style.width = `${width}px`;
+  return contentPicture(host, width, height, cssText, null);
 }
 
 /** Captures the rendered question DOM element into an Image via SVG foreignObject (export-only rasterization). */
-async function rasterizeQuestionElement(element: HTMLElement, cssText: string): Promise<HTMLImageElement | null> {
+async function rasterizeQuestionElement(element: HTMLElement, cssText: string): Promise<ContentPicture | null> {
   const rect = element.getBoundingClientRect();
   if (rect.width < 2 || rect.height < 2) return null;
 
@@ -429,23 +474,7 @@ async function rasterizeQuestionElement(element: HTMLElement, cssText: string): 
   clone.style.position = "static";
   clone.style.width = `${width}px`;
 
-  const xhtml = new XMLSerializer().serializeToString(clone);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${cssText}</style>${xhtml}</div></foreignObject></svg>`;
-  const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = reject;
-      image.src = url;
-    });
-    return img;
-  } catch {
-    return null;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  return contentPicture(clone, width, height, cssText, element.parentElement);
 }
 
 export async function exportWhiteboardPageToPng(params: {
@@ -473,7 +502,7 @@ export async function exportWhiteboardPageToPng(params: {
   if (params.showGrid) drawWhiteboardGrid(ctx, params.width, params.height, params.viewport, surface.gridColor);
 
   const needsCss = Boolean(params.questionElement && params.questionLayout) || params.items.some(item => item.kind === "text" && hasWhiteboardMath(item.text));
-  const cssText = needsCss ? collectDocumentCssText() : "";
+  const cssText = needsCss ? await collectDocumentCssText() : "";
 
   // Draw question layer first (only on page 1 when provided).
   if (params.questionElement && params.questionLayout) {
@@ -483,7 +512,7 @@ export async function exportWhiteboardPageToPng(params: {
       ctx.translate(params.viewport.x, params.viewport.y);
       ctx.scale(params.viewport.zoom, params.viewport.zoom);
       ctx.drawImage(
-        qImg,
+        qImg.img,
         params.questionLayout.x,
         params.questionLayout.y,
         qImg.width * params.questionLayout.fontScale,
@@ -494,11 +523,10 @@ export async function exportWhiteboardPageToPng(params: {
   }
 
   // Pre-rasterize text annotations that contain LaTeX formulas so KaTeX renders sharply in exports.
-  const mathTextImages = new Map<string, { img: HTMLImageElement; width: number; height: number }>();
+  const mathTextImages = new Map<string, ContentPicture>();
   for (const item of params.items) {
     if (item.kind === "text" && item.text.trim() && hasWhiteboardMath(item.text)) {
-      const rendered = await rasterizeMathTextItem(item, cssText);
-      if (rendered) mathTextImages.set(item.id, rendered);
+      mathTextImages.set(item.id, await rasterizeMathTextItem(item, cssText));
     }
   }
 

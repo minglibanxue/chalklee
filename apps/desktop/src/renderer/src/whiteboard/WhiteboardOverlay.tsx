@@ -390,22 +390,28 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     [prefs.penColor, effectiveBackground]
   );
 
-  const commitPages = useCallback((updater: (prev: WhiteboardPage[]) => WhiteboardPage[], recordUndo = true) => {
-    setPages(prev => {
-      if (recordUndo) setHistory(h => pushWhiteboardHistory(h, prev));
-      return updater(clonePages(prev));
-    });
-    scheduleSave();
-  }, [scheduleSave]);
+  /** Keeps the board as it is at this moment, before a drag changes it. */
+  const recordUndo = useCallback(() => {
+    const before = pagesRef.current;
+    setHistory(h => pushWhiteboardHistory(h, before));
+  }, []);
 
-  const updateActivePageItems = useCallback((updater: (items: WhiteboardItem[]) => WhiteboardItem[], recordUndo = true) => {
+  const commitPages = useCallback((updater: (prev: WhiteboardPage[]) => WhiteboardPage[], undoable = true) => {
+    if (undoable) recordUndo();
+    // Another change may follow before the board is drawn again.
+    pagesRef.current = updater(clonePages(pagesRef.current));
+    setPages(pagesRef.current);
+    scheduleSave();
+  }, [recordUndo, scheduleSave]);
+
+  const updateActivePageItems = useCallback((updater: (items: WhiteboardItem[]) => WhiteboardItem[], undoable = true) => {
     const pageIdx = activePageIndexRef.current;
     commitPages(prev => {
       const target = prev[pageIdx];
       if (!target) return prev;
       target.items = updater(target.items);
       return prev;
-    }, recordUndo);
+    }, undoable);
   }, [commitPages]);
 
   const handleUndo = useCallback(() => {
@@ -466,7 +472,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       prev.push({ id: nextId("page"), items: [] });
       return prev;
     }, true);
-    setActivePageIndex(pagesRef.current.length);
+    setActivePageIndex(pagesRef.current.length - 1);
     setSelectedIds(new Set());
     setEditingTextId(null);
     setPopover(null);
@@ -914,7 +920,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         }
         if (changed) {
           if (!recorded) {
-            setHistory(h => pushWhiteboardHistory(h, pagesRef.current));
+            recordUndo();
             recorded = true;
           }
           setPages(prev => {
@@ -969,7 +975,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             const uniform = Math.max(0.15, Math.min(8, (Math.abs(rawSx) + Math.abs(rawSy)) / 2));
             const sx = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSx))) : uniform;
             const sy = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSy))) : uniform;
-            if (!pushed) { setHistory(h => pushWhiteboardHistory(h, pagesRef.current)); pushed = true; }
+            if (!pushed) { recordUndo(); pushed = true; }
             setPages(prev => {
               const copy = clonePages(prev);
               copy[pageIdx].items = snapshotItems.map(item => (selectedIds.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
@@ -1000,7 +1006,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           const [nx, ny] = clientToWorld(e.clientX, e.clientY);
           const dx = nx - wx, dy = ny - wy;
           if (!pushed && Math.hypot(dx, dy) < 2 / viewport.zoom) return;
-          if (!pushed) { setHistory(h => pushWhiteboardHistory(h, pagesRef.current)); pushed = true; }
+          if (!pushed) { recordUndo(); pushed = true; }
           setPages(prev => {
             const copy = clonePages(prev);
             copy[pageIdx].items = snapshotItems.map(item => (nextSelection.has(item.id) ? translateItem(item, dx, dy) : item));

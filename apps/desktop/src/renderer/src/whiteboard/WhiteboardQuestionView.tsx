@@ -187,6 +187,8 @@ export function WhiteboardQuestionView({
       if (hoveredImage) setHoveredImage(null);
       return;
     }
+    // On its way to the button the pointer leaves the picture.
+    if ((event.target as HTMLElement | null)?.closest(".wb-image-extract-btn")) return;
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-chalklee-image]");
     const host = hostRef.current;
     if (!target || !host) {
