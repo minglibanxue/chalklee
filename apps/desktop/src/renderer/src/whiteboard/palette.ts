@@ -13,7 +13,7 @@ import {
   violet,
   violetDark
 } from "@radix-ui/colors";
-import type { WhiteboardBackground } from "../../../shared/whiteboard/types";
+import type { WhiteboardBackground, WhiteboardItem } from "../../../shared/whiteboard/types";
 
 export interface WhiteboardSurfacePalette {
   id: WhiteboardBackground;
@@ -163,6 +163,16 @@ export const WHITEBOARD_HIGHLIGHTER_SWATCHES: WhiteboardInkSwatch[] = [
 ];
 
 export const WHITEBOARD_PEN_WIDTHS = [2, 3, 5, 7, 10] as const;
+
+/** Adapt the two writing inks for display and export only. Leave annotations and highlighters in their chosen hues. */
+export function whiteboardDisplayItems(items: readonly WhiteboardItem[], background: WhiteboardBackground): WhiteboardItem[] {
+  const color = WHITEBOARD_SURFACES[background].defaultInk;
+  return items.map(item => {
+    if (item.kind === "image" || (item.kind === "stroke" && item.tool === "highlighter") || item.color === color) return item;
+    return item.color === WHITEBOARD_SURFACES.chalkboard.defaultInk || item.color === WHITEBOARD_SURFACES.light.defaultInk
+      ? { ...item, color } : item;
+  });
+}
 
 function parseHexLuminance(hex: string): number | null {
   const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());

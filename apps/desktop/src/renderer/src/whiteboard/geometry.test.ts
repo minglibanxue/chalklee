@@ -1,10 +1,36 @@
 import { describe, expect, it } from "vitest";
 import type { WhiteboardItem, WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint } from "../../../shared/whiteboard/types";
-import { buildStrokeOutline, eraseItems, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem } from "./geometry";
-import { resolveReadableInkColor } from "./palette";
+import { buildStrokeOutline, eraseItems, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem, whiteboardZoomPivot } from "./geometry";
+import { resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
 describe("whiteboard geometry & ink helpers", () => {
+  it("keeps the visible question in place on consecutive zooms and follows ink on other pages", () => {
+    const view = { width: 1440, height: 900 }, question = { x: 48, y: 40 };
+    const ink: WhiteboardStrokeItem = { id: "1", kind: "stroke", tool: "pen", color: "red", width: 3, points: [[160, 85], [210, 85]] };
+    const initial = { x: 0, y: 0, zoom: 1 };
+    expect(whiteboardZoomPivot(view, initial, question, [ink])).toEqual(question);
+    const closer = { x: -9.6, y: -8, zoom: 1.2 };
+    expect(whiteboardZoomPivot(view, closer, question, [ink])).toEqual({ x: expect.closeTo(48), y: expect.closeTo(40) });
+    expect(whiteboardZoomPivot(view, initial, null, [ink])).toEqual({ x: 185, y: 85 });
+    expect(whiteboardZoomPivot(view, { ...initial, x: -100 }, question, [ink])).toEqual({ x: 85, y: 85 });
+    expect(whiteboardZoomPivot(view, initial, null, [])).toEqual({ x: 720, y: 450 });
+  });
+
+  it("keeps ink readable across surfaces without changing stored colors, coordinates, or annotations", () => {
+    const light = WHITEBOARD_SURFACES.light.defaultInk, dark = WHITEBOARD_SURFACES.chalkboard.defaultInk;
+    const stroke: WhiteboardStrokeItem = { id: "1", kind: "stroke", tool: "pen", color: dark, width: 3, points: [[160, 85], [210, 85]] };
+    const items: WhiteboardItem[] = [stroke, { ...stroke, id: "2", color: "#ea3456" }, { ...stroke, id: "3", tool: "highlighter" },
+      { id: "4", kind: "shape", color: light, shapeType: "line", width: 3, points: [[1, 3], [12, 18]] },
+      { id: "5", kind: "text", color: dark, x: 1, y: 3, width: 130, text: "$x$", fontSize: 20 }];
+    const original = structuredClone(items);
+    for (const background of ["light", "warm", "chalkboard"] as const) {
+      const color = WHITEBOARD_SURFACES[background].defaultInk;
+      expect(whiteboardDisplayItems(items, background)).toEqual(original.map((item, i) => i === 1 || i === 2 ? item : { ...item, color }));
+    }
+    expect(items).toEqual(original);
+  });
+
   it("recognizes a held straight line and snaps near-horizontal lines", () => {
     const pts: WhiteboardStrokePoint[] = Array.from({ length: 20 }, (_, i) => [10 + i * 10, 50 + Math.sin(i) * 1.5]);
     const shape = recognizeHeldShape(pts);

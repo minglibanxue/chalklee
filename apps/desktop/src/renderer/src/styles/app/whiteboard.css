@@ -410,6 +410,7 @@
 }
 
 .wb-popover-bottom {
+  width: max-content;
   left: 50%;
   bottom: 66px;
   transform: translateX(-50%);
@@ -535,6 +536,8 @@
 }
 
 .wb-surface-option {
+  flex: none;
+  white-space: nowrap;
   height: 30px;
   padding: 0 9px;
   border-radius: 7px;
@@ -663,6 +666,17 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
   font-size: var(--cm-font-size-small);
   pointer-events: none;
+}
+
+.wb-notice > button {
+  margin-left: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wb-chrome-selected-fg);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .wb-error-banner {

@@ -44,12 +44,12 @@ import {
   type WhiteboardTool
 } from "../../../shared/whiteboard/types";
 import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
-import { eraseItems, hitTestItem, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, type RectBounds } from "./geometry";
+import { eraseItems, hitTestItem, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, whiteboardZoomPivot, type RectBounds } from "./geometry";
 import { guidesOfRedraw } from "./figureGuides";
 import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
 import { guidesOnBoard, lineEnd, lineStart, lineUpShape, type BoardFigure, type LineMark } from "./lineUp";
 import { withInkOnPictures, type BoardPicture } from "./pictureInk";
-import { penSwatchesForBackground, resolveReadableInkColor, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
+import { penSwatchesForBackground, resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 import { inspectQuestionSolutions, questionRedraws, WHITEBOARD_QUESTION_PICTURES, WhiteboardQuestionView, type WhiteboardAssetBinary, type WhiteboardExtractedImage } from "./WhiteboardQuestionView";
 
@@ -192,7 +192,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [tool, setTool] = useState<WhiteboardTool>("pen");
   const [popover, setPopover] = useState<OpenPopover>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ message: string; firstPage: boolean } | null>(null);
 
   const [currentQuestionId, setCurrentQuestionId] = useState(session.questionId);
   const [loaded, setLoaded] = useState<LoadedQuestionBundle | null>(null);
@@ -244,8 +244,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [renderTick, setRenderTick] = useState(0);
   const requestRedraw = useCallback(() => setRenderTick(t => t + 1), []);
 
-  const flashNotice = useCallback((message: string) => {
-    setNotice(message);
+  const flashNotice = useCallback((message: string, firstPage = false) => {
+    setNotice({ message, firstPage });
   }, []);
 
   useEffect(() => {
@@ -422,6 +422,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const activePage = pages[activePageIndex] ?? pages[0];
   const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
   const surface = WHITEBOARD_SURFACES[effectiveBackground];
+  const displayItems = useMemo(() => whiteboardDisplayItems(activePage?.items ?? [], effectiveBackground), [activePage, effectiveBackground]);
   const effectivePenColor = useMemo(
     () => resolveReadableInkColor(prefs.penColor, effectiveBackground).color,
     [prefs.penColor, effectiveBackground]
@@ -588,7 +589,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         background: effectiveBackground,
         showGrid: prefs.showGrid,
         viewport,
-        items: activePage?.items ?? [],
+        items: displayItems,
         activeStroke: activeStrokeRef.current,
         previewShape: previewShapeRef.current,
         laserPoints: laserRef.current,
@@ -606,7 +607,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const ro = new ResizeObserver(paint);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [activePage, activePageIndex, editingTextId, effectiveBackground, lightPictures, prefs.showGrid, renderTick, selectedIds, viewport]);
+  }, [displayItems, activePageIndex, editingTextId, effectiveBackground, lightPictures, prefs.showGrid, renderTick, selectedIds, viewport]);
 
   // Laser animation loop while laser trail has active points.
   useEffect(() => {
@@ -714,9 +715,12 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const pivotX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
-    const pivotY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
+    const page = activePageIndexRef.current;
+    const question = page === 0 ? questionLayoutRef.current : null;
+    const items = pagesRef.current[page]?.items ?? [];
     setViewport(prev => {
+      const { x: pivotX, y: pivotY } = clientX !== undefined && clientY !== undefined
+        ? { x: clientX - rect.left, y: clientY - rect.top } : whiteboardZoomPivot(rect, prev, question, items);
       const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number((prev.zoom * factor).toFixed(3))));
       const ratio = nextZoom / prev.zoom;
       return {
@@ -1264,7 +1268,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       background: effectiveBackground,
       showGrid: prefs.showGrid,
       viewport,
-      items: pages[index]?.items ?? [],
+      items: whiteboardDisplayItems(pages[index]?.items ?? [], effectiveBackground),
       imageCache: imageCacheRef.current,
       lightPictures: question ? lightPictures : [],
       questionElement: question,
@@ -1329,8 +1333,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   }, [exporting, flashNotice, loaded?.questionNumber, pagePicture, pages.length, session.documentPath, session.documentTitle]);
 
   const editingTextItem = useMemo(
-    () => (editingTextId ? (activePage?.items.find(item => item.id === editingTextId && item.kind === "text") as WhiteboardTextItem | undefined) : undefined),
-    [activePage, editingTextId]
+    () => editingTextId ? displayItems.find((item): item is WhiteboardTextItem => item.id === editingTextId && item.kind === "text") : undefined,
+    [displayItems, editingTextId]
   );
 
   // Text is not drawn on the canvas; on a light picture it needs the board's color around it as other chalk does.
@@ -1352,6 +1356,23 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return () => window.removeEventListener("resize", place);
   });
 
+  const changeFontScale = (value: number) => {
+    const fontScale = Math.max(0.7, Math.min(2, Number(value.toFixed(2))));
+    if (fontScale === questionLayout.fontScale) return;
+    setQuestionLayout(prev => ({ ...prev, fontScale }));
+    updatePrefs({ defaultFontScale: fontScale });
+    scheduleSave();
+    if (activePageIndex > 0) flashNotice("已调整第 1 页的题目字号，板书位置不变", true);
+    else if (activePage?.items.length) flashNotice("只调整了题目字号。要一起缩放板书，请用画布缩放");
+  };
+
+  const toggleSolution = (part: "答案" | "解析") => {
+    const next = !(part === "答案" ? showAnswer : showAnalysis);
+    if (part === "答案") setShowAnswer(next);
+    else setShowAnalysis(next);
+    if (activePageIndex > 0) flashNotice(`已在第 1 页${next ? "显示" : "隐藏"}${part}`, true);
+  };
+  const revealed = [showAnswer && "答案", showAnalysis && "解析"].filter(Boolean).join("和");
   const shownTool = erasingForNow ? "eraser" : tool;
   const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
 
@@ -1429,7 +1450,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
           aria-hidden="true"
         >
-          {(activePage?.items ?? []).map(item => {
+          {displayItems.map(item => {
             if (item.kind !== "text" || item.id === editingTextId || !item.text.trim()) return null;
             return (
               <div
@@ -1672,39 +1693,25 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           </button>
           <button
             type="button"
-            title="缩小字号"
+            title="缩小题目字号，板书位置不变"
             aria-label="缩小字号"
-            onClick={() => {
-              const nextScale = Math.max(0.7, Number((questionLayout.fontScale - 0.1).toFixed(2)));
-              setQuestionLayout(prev => ({ ...prev, fontScale: nextScale }));
-              updatePrefs({ defaultFontScale: nextScale });
-              scheduleSave();
-            }}
+            onClick={() => changeFontScale(questionLayout.fontScale - 0.1)}
           >
             A-
           </button>
           <button
             type="button"
             className="wb-bar-text-btn"
-            title="恢复默认字号"
-            onClick={() => {
-              setQuestionLayout(prev => ({ ...prev, fontScale: 1 }));
-              updatePrefs({ defaultFontScale: 1 });
-              scheduleSave();
-            }}
+            title="恢复默认题目字号，板书位置不变"
+            onClick={() => changeFontScale(1)}
           >
             {Math.round(questionLayout.fontScale * 100)}%
           </button>
           <button
             type="button"
-            title="放大字号"
+            title="放大题目字号，板书位置不变"
             aria-label="放大字号"
-            onClick={() => {
-              const nextScale = Math.min(2, Number((questionLayout.fontScale + 0.1).toFixed(2)));
-              setQuestionLayout(prev => ({ ...prev, fontScale: nextScale }));
-              updatePrefs({ defaultFontScale: nextScale });
-              scheduleSave();
-            }}
+            onClick={() => changeFontScale(questionLayout.fontScale + 0.1)}
           >
             A+
           </button>
@@ -1715,8 +1722,9 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             type="button"
             className={`wb-bar-text-btn${showAnswer ? " active" : ""}`}
             disabled={!solutionsInfo.hasAnswer}
-            title={solutionsInfo.hasAnswer ? (showAnswer ? "隐藏答案" : "显示答案") : "这道题没有答案"}
-            onClick={() => setShowAnswer(v => !v)}
+            aria-pressed={showAnswer}
+            title={solutionsInfo.hasAnswer ? `${activePageIndex ? "在第 1 页" : ""}${showAnswer ? "隐藏" : "显示"}答案` : "这道题没有答案"}
+            onClick={() => toggleSolution("答案")}
           >
             {showAnswer ? "隐藏答案" : "显示答案"}
           </button>
@@ -1724,8 +1732,9 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             type="button"
             className={`wb-bar-text-btn${showAnalysis ? " active" : ""}`}
             disabled={!solutionsInfo.hasAnalysis}
-            title={solutionsInfo.hasAnalysis ? (showAnalysis ? "隐藏解析" : "显示解析") : "这道题没有解析"}
-            onClick={() => setShowAnalysis(v => !v)}
+            aria-pressed={showAnalysis}
+            title={solutionsInfo.hasAnalysis ? `${activePageIndex ? "在第 1 页" : ""}${showAnalysis ? "隐藏" : "显示"}解析` : "这道题没有解析"}
+            onClick={() => toggleSolution("解析")}
           >
             {showAnalysis ? "隐藏解析" : "显示解析"}
           </button>
@@ -1753,13 +1762,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         </div>
 
         <div className="wb-bar-group">
-          <button type="button" title="缩小画布" aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
+          <button type="button" title="一起缩小题目和板书" aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
             <ZoomOut size={15} />
           </button>
           <button type="button" className="wb-bar-text-btn" title="恢复 100% 视野" onClick={() => setViewport({ x: 0, y: 0, zoom: 1 })}>
             {Math.round(viewport.zoom * 100)}%
           </button>
-          <button type="button" title="放大画布" aria-label="放大画布" onClick={() => zoomAt(1.2)}>
+          <button type="button" title="一起放大题目和板书" aria-label="放大画布" onClick={() => zoomAt(1.2)}>
             <ZoomIn size={15} />
           </button>
         </div>
@@ -1797,6 +1806,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
                 key={item.id}
                 type="button"
                 className={`wb-surface-option${effectiveBackground === item.id ? " active" : ""}`}
+                aria-pressed={effectiveBackground === item.id}
                 onClick={() => {
                   const checked = resolveReadableInkColor(effectivePenColor, item.id);
                   updatePrefs({ background: item.id, penColor: checked.color });
@@ -1862,10 +1872,20 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           <button type="button" className="wb-popover-action" onClick={() => void handleExportPdf()}>
             <Download size={14} /><span>导出本题讲义（PDF）</span>
           </button>
+          {pages.length > 1 ? <div className="wb-popover-label">
+            PDF 共 {pages.length} 页，首页{revealed ? `含${revealed}` : "不含答案和解析"}
+          </div> : null}
         </div>
       ) : null}
 
-      {notice ? <div className="wb-notice" role="status" aria-live="polite">{notice}</div> : null}
+      {notice ? <div className="wb-notice" role="status" aria-live="polite">
+        {notice.message}
+        {notice.firstPage && activePageIndex > 0 ? <button type="button" onClick={() => {
+          setActivePageIndex(0);
+          setNotice(null);
+          setPopover(null);
+        }}>查看第 1 页</button> : null}
+      </div> : null}
     </div>
   );
 }

@@ -14,6 +14,31 @@ export interface RectBounds {
   maxY: number;
 }
 
+/** Toolbar zoom keeps a visible question origin in place. Away from it, zoom around the visible writing. */
+export function whiteboardZoomPivot(
+  view: { width: number; height: number },
+  viewport: { x: number; y: number; zoom: number },
+  question: { x: number; y: number } | null,
+  items: readonly WhiteboardItem[]
+) {
+  const { x, y, zoom } = viewport;
+  if (question) {
+    const left = x + question.x * zoom, top = y + question.y * zoom;
+    if (left >= 0 && left < view.width && top >= 0 && top < view.height) return { x: left, y: top };
+  }
+  const visible = { minX: -x / zoom, minY: -y / zoom, maxX: (view.width - x) / zoom, maxY: (view.height - y) / zoom };
+  let bounds: RectBounds | null = null;
+  for (const item of items) {
+    const box = itemBounds(item);
+    if (rectsIntersect(visible, box)) bounds = bounds ? unionRects(bounds, box) : box;
+  }
+  if (!bounds) return { x: view.width / 2, y: view.height / 2 };
+  return {
+    x: x + (Math.max(bounds.minX, visible.minX) + Math.min(bounds.maxX, visible.maxX)) * zoom / 2,
+    y: y + (Math.max(bounds.minY, visible.minY) + Math.min(bounds.maxY, visible.maxY)) * zoom / 2
+  };
+}
+
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(bx - ax, by - ay);
 
 /** Snaps a line endpoint to the nearest angle multiple (default 15 deg: 0, 15, 30, 45, 60, 90...). */
