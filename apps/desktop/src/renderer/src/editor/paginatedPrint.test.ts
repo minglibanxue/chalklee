@@ -270,6 +270,29 @@ describe("printing the editor's sheets", () => {
     expect(root.textContent).toContain("带框题跨栏题当前题");
   });
 
+  it("keeps the space under a finished box on the pages after it", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="1" data-zoom="1">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
+      <div class="chalklee-editor-content"><div class="node-box"><section class="spaced"><p>知识要点</p></section></div><div class="node-box"><section><p>方法</p></section></div><div class="node-question">当前题</div></div>
+    </article>`);
+    vi.stubGlobal("getComputedStyle", (element: Element) => ({ display: "block", transform: "none", float: "none", position: "static", overflowY: "visible",
+      paddingBottom: "0px", borderBottomWidth: "0px", marginBottom: element.classList.contains("spaced") ? "22px" : "0px" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 100, 95); });
+    const place = (selector: string, rects: DOMRect[]) => paper.querySelectorAll(selector).forEach((block, i) => {
+      block.getClientRects = () => [rects[i]] as unknown as DOMRectList;
+    });
+    place(".node-box", [rect(5, 30), rect(57, 30)]);
+    place("p", [rect(8, 20), rect(60, 20)]);
+    place(".node-question", [rect(110, 60)]);
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("讲义").appearance.page, { pages: [2] })!;
+    const heights = (selector: string) => Array.from(root.querySelectorAll<HTMLElement>(selector), block => block.style.height || "");
+    // The first box's space stands below it, so only its paragraph is held to its height.
+    expect(heights(".node-box")).toEqual(["", "30px"]);
+    expect(heights("p")).toEqual(["20px", ""]);
+  });
+
   it("preserves the formula and its baseline near the measured page at a non-default zoom", () => {
     const sheets = Array.from({ length: 4 }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * 50}px"></div>`).join("");
     const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="2">

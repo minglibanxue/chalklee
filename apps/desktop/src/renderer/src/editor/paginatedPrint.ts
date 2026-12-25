@@ -283,6 +283,8 @@ function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, shee
     const style = view.getComputedStyle(block);
     if (!["block", "flow-root"].includes(style.display) || style.transform !== "none"
       || !["static", "relative"].includes(style.position) || style.float !== "none") return;
+    // A fixed height would keep that space inside the block and draw up all that follows. Its paragraphs get theirs instead.
+    if (spaceReachesBelow(block, style, view)) return;
     const height = layoutUnits(rect.height / scale * density) / density;
     if (height > 0) {
       finished.set(block, lo);
@@ -295,6 +297,24 @@ function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, shee
       block.style.setProperty("height", `${height}px`, "important");
     }
   };
+}
+
+/** Whether space under the last thing in a block, such as a knowledge box's own, stands below the block itself. */
+function spaceReachesBelow(block: HTMLElement, style: CSSStyleDeclaration, view: Window) {
+  while (style.display === "block" && !parseFloat(style.paddingBottom) && !parseFloat(style.borderBottomWidth)
+    && (style.overflowY || "visible") === "visible") {
+    const last = (Array.from(block.children) as HTMLElement[]).findLast(child => {
+      const { position, display } = view.getComputedStyle(child);
+      return position !== "absolute" && position !== "fixed" && display !== "none";
+    });
+    if (!last) return false;
+    const inner = view.getComputedStyle(last);
+    if (inner.float !== "none" || inner.display.startsWith("inline")) return false;
+    if (parseFloat(inner.marginBottom) > (parseFloat(style.marginBottom) || 0)) return true;
+    block = last;
+    style = inner;
+  }
+  return false;
 }
 
 /** A printer's font metrics can change the leading around inline formulas. Keep
