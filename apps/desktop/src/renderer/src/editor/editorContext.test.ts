@@ -5,6 +5,8 @@ import { DOMSerializer } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 import { parseHTML } from "linkedom";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createQuestionGroupTemplate, createQuestionTemplate } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
@@ -53,6 +55,20 @@ describe("root question view positions", () => {
 });
 
 describe("answer and analysis headings on the paper", () => {
+  it("hides correct options and both previews together until revealed after a student presentation", () => {
+    const node = question("first");
+    for (const child of node.content!.slice(-2)) child.content![0].content = [{ type: "text", text: child.type === "questionAnswer" ? "B" : "解题思路" }];
+    const state = stateFor([node]);
+    const panel = (folded: boolean) => parseHTML(renderToStaticMarkup(createElement(ChalkLeeQuestionProperties, {
+      editor: { state } as Editor, context: findChalkLeeQuestionContext(state.doc, "first")!,
+      onRevealSolutions: folded ? () => {} : undefined
+    }))).document.querySelector('[aria-label="答案与解析"]')!;
+    expect(panel(true).textContent).toBe("答案与解析展开");
+    expect(panel(true).querySelector('[aria-label="正确答案"]')).toBeNull();
+    expect(panel(false).querySelector('[aria-label="正确答案"] [aria-pressed="true"]')?.textContent).toBe("B");
+    expect(panel(false).textContent).toContain("解题思路");
+  });
+
   it.each([
     ["questionAnswer", "answer", "答案"],
     ["questionAnalysis", "analysis", "解析"]

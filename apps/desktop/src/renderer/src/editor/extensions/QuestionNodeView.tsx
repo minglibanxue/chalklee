@@ -982,9 +982,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext }: {
+export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext, onRevealSolutions }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
+  /** Available while answers are folded after presenting the student paper. */
+  onRevealSolutions?(): void;
   /** The paper's stage and subject (初中物理), which decides the types offered. */
   typeCourse?: string | null;
   /** The paper's years, grades and citation, set in its properties or read from it. */
@@ -1005,6 +1007,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   const questionType = paperLevel ? chalkLeeQuestionTypeChoice(editor.state.doc, context.position, context.node, typeCourse) : undefined;
   return <QuestionSettings
     ownerNodeId={context.id}
+    onRevealSolutions={onRevealSolutions}
     framedName={framedName}
     node={chalkLeeQuestionWithSolutions(editor.state.doc, context.node)}
     isGroup={isGroup}
@@ -1056,6 +1059,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
  */
 function QuestionSettings({
   ownerNodeId,
+  onRevealSolutions,
   framedName,
   node,
   isGroup,
@@ -1083,6 +1087,7 @@ function QuestionSettings({
   role
 }: {
   ownerNodeId: string;
+  onRevealSolutions?(): void;
   /** For the question a numbered box names, its name (例1): the number row only says so. */
   framedName?: string;
   node: NodeViewProps["node"];
@@ -1238,22 +1243,28 @@ function QuestionSettings({
       </section>
       {/* Answers belong to the question, not to its options: a group of their own, before the options' list. */}
       <section className="chalklee-property-group" aria-label="答案与解析">
-        <header>答案与解析</header>
-        <div className="chalklee-property-card">
-          {optionLabels.length ? (
-            <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
-              <SquareCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
-              <span className="chalklee-answer-picker-options">
-                {optionLabels.map((label) => (
-                  <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
-                    onClick={() => onAnswerToggle(label)}>{label}</button>
-                ))}
-              </span>
-            </div>
-          ) : null}
-          {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", CircleCheck, answerNode) : null}
-          {regionRow("questionAnalysis", "解析", MessageSquareText, analysisNode)}
-        </div>
+        {onRevealSolutions ? <div className="chalklee-property-card">
+          <button type="button" className="chalklee-property-row chalklee-property-link" aria-expanded={false} onClick={onRevealSolutions}>
+            <CircleCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>答案与解析</span><small>展开</small><ChevronDown size={14} aria-hidden="true" />
+          </button>
+        </div> : <>
+          <header>答案与解析</header>
+          <div className="chalklee-property-card">
+            {optionLabels.length ? (
+              <div className="chalklee-property-row chalklee-answer-picker" role="group" aria-label="正确答案">
+                <SquareCheck size={16} strokeWidth={1.75} aria-hidden="true" /><span>正确答案{chalkLeeChoiceAnswerIsMultiple(role, selectedAnswers) ? "（可多选）" : ""}</span>
+                <span className="chalklee-answer-picker-options">
+                  {optionLabels.map((label) => (
+                    <button key={label} type="button" aria-pressed={selectedAnswers.includes(label.toLocaleUpperCase())}
+                      onClick={() => onAnswerToggle(label)}>{label}</button>
+                  ))}
+                </span>
+              </div>
+            ) : null}
+            {answerNode || !answeredByParts(node) ? regionRow("questionAnswer", "答案", CircleCheck, answerNode) : null}
+            {regionRow("questionAnalysis", "解析", MessageSquareText, analysisNode)}
+          </div>
+        </>}
       </section>
       {subquestionLayout ? <section className="chalklee-property-group" aria-label="小题">
         <header>小题</header>

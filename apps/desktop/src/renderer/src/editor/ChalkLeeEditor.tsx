@@ -17,7 +17,7 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type Editor
 import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Space, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, WandSparkles, X } from "lucide-react";
 import { DatabaseSearch, EmphasisDot, FirstLineIndent } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { CHALKLEE_CHINESE_FONT_VARIABLE, chalkLeeCssDeclarations, type ChalkLeeTableOfContents, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeOwnLookCss, chalkLeeQuestionCategoryOf, chalkLeeRunningHeadings, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
@@ -585,12 +585,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     ?? initialPaperView(initialTeacherContent, initialSolutionVisibility));
   const paperViewRef = useRef(paperView);
   paperViewRef.current = paperView;
+  const [inspectorSolutionsHidden, setInspectorSolutionsHidden] = useState(false);
   const solutionsPresentRef = useRef({ answers: initialTeacherContent.answers, analysis: initialTeacherContent.analysis });
   const teacherContentRef = useRef<TeacherContentPresent>(initialTeacherContent);
   /** Changes the paper; a function receives the paper as it is and what teacher-only content the document holds. */
   const updatePaperView = useCallback((next: (view: PaperView, present: TeacherContentPresent) => PaperView) => {
     const view = next(paperViewRef.current, teacherContentRef.current);
     if (view === paperViewRef.current) return;
+    if (view.version === "teacher") setInspectorSolutionsHidden(false);
     paperViewRef.current = view;
     setPaperViewState(view);
   }, []);
@@ -4071,7 +4073,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         pageSizePx(layoutDocument),
         pageMetricsRef.current.pageCount,
         pageMetricsRef.current.currentPage,
-        undefined,
+        () => {
+          // The projection can still be shared when the overlay leaves. Hide the answers before the next paint.
+          if (paperViewRef.current.version === "student") flushSync(() => setInspectorSolutionsHidden(true));
+        },
         openWhiteboard ? (questionId, resume) => openDocumentQuestionInWhiteboard(questionId, "presentation", resume) : undefined,
         editor ? paperViewport(editor)?.present : undefined
       );
@@ -5188,6 +5193,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           key={subjectQuestion.id}
           editor={editor}
           context={subjectQuestion}
+          onRevealSolutions={inspectorSolutionsHidden ? () => setInspectorSolutionsHidden(false) : undefined}
           typeCourse={typeCourse}
           paperContext={paperContext}
         />
