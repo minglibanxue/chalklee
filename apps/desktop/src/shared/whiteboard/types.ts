@@ -2,11 +2,14 @@
 
 export type WhiteboardBackground = "light" | "warm" | "chalkboard";
 
-export type WhiteboardTool = "select" | "hand" | "pen" | "highlighter" | "eraser" | "laser" | "text";
+export type WhiteboardTool = "select" | "hand" | "pen" | "highlighter" | "shape" | "eraser" | "laser" | "text";
 
 export type WhiteboardEraserMode = "stroke" | "partial";
 
-export type WhiteboardShapeKind = "line" | "arrow" | "circle" | "ellipse" | "rect" | "triangle";
+export type WhiteboardShapeKind = "line" | "arrow" | "circle" | "ellipse" | "rect" | "triangle" | "polygon" | "sector" | "dot";
+
+/** What a polygon stays while its corners are dragged. */
+export type WhiteboardPolygonForm = "right" | "isosceles" | "parallelogram" | "rhombus" | "trapezoid" | "regular";
 
 /** World-space point with optional pointer pressure (0..1). */
 export type WhiteboardStrokePoint = [x: number, y: number, pressure?: number];
@@ -32,8 +35,80 @@ export interface WhiteboardShapeItem {
    * - line / arrow: [start, end]
    * - rect / circle / ellipse: [topLeft, bottomRight]
    * - triangle: [p1, p2, p3]
+   * - polygon: its corners in turn
+   * - sector: [center, start, end], counterclockwise as seen
+   * - dot: [place]
    */
   points: Array<[number, number]>;
+  form?: WhiteboardPolygonForm;
+  /** The letters at its corners as typed, such as ABC. */
+  names?: string;
+}
+
+export type WhiteboardSolidKind = "box" | "prism3" | "pyramid3" | "pyramid4" | "frustum4" | "cylinder" | "cone" | "frustum" | "sphere";
+
+/** A solid drawn as in a textbook, its edges at the back dashed. */
+export interface WhiteboardSolidItem {
+  id: string;
+  kind: "solid";
+  solid: WhiteboardSolidKind;
+  color: string;
+  width: number;
+  /**
+   * The corners the rest follow from:
+   * - box: [A, B, D, A₁]; prism3: [A, B, C, A₁]
+   * - pyramid3: [A, B, C, P]; pyramid4: [A, B, D, P]; frustum4: [A, B, D, A₁, B₁]
+   * - cylinder: [O, a place on its rim, O₁]; cone: [O, rim, P]; frustum: [O, rim, O₁, upper rim]; sphere: [O, rim]
+   */
+  points: Array<[number, number]>;
+  names?: string;
+}
+
+/** Colors by name, so that a curve is readable on every board surface. */
+export const WHITEBOARD_HUES = ["blue", "red", "green", "orange", "violet", "ink"] as const;
+export type WhiteboardHue = (typeof WHITEBOARD_HUES)[number];
+
+export const WHITEBOARD_CURVE_MARKS = ["vertex", "symmetry", "xAxis", "yAxis", "crossing", "center", "focus", "directrix", "asymptote"] as const;
+export type WhiteboardCurveMark = (typeof WHITEBOARD_CURVE_MARKS)[number];
+
+/** One line typed for a coordinate system or a number line: a function, an equation, points or an inequality. */
+export interface WhiteboardAxesRow {
+  id: string;
+  latex: string;
+  hue: WhiteboardHue;
+  /** Special points and lines of the curve the teacher asked for; they follow it as it changes. */
+  marks?: WhiteboardCurveMark[];
+  /** Places marked on the curve by hand, in its own coordinates. */
+  spots?: Array<[x: number, y: number]>;
+}
+
+/** A coordinate system, or with `line` a number line. */
+export interface WhiteboardAxesItem {
+  id: string;
+  kind: "axes";
+  line?: true;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+  color: string;
+  grid: boolean;
+  /** Numbers along the axes. */
+  numbers: boolean;
+  /** What was typed, written beside its curve. */
+  labels: boolean;
+  /** Counts the horizontal axis in parts of π. */
+  pi?: true;
+  /** What the axes are called where that is not x and y. */
+  xName?: string;
+  yName?: string;
+  rows: WhiteboardAxesRow[];
+  /** The values of the letters in the rows, set with sliders. */
+  params: Record<string, number>;
 }
 
 export interface WhiteboardTextItem {
@@ -94,7 +169,9 @@ export type WhiteboardItem =
   | WhiteboardStrokeItem
   | WhiteboardShapeItem
   | WhiteboardTextItem
-  | WhiteboardImageItem;
+  | WhiteboardImageItem
+  | WhiteboardSolidItem
+  | WhiteboardAxesItem;
 
 export interface WhiteboardPage {
   id: string;

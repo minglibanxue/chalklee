@@ -1,5 +1,5 @@
 import type { WhiteboardItem, WhiteboardStrokeItem } from "../../../shared/whiteboard/types";
-import { itemBounds, rectsIntersect, unionRects, type RectBounds } from "./geometry";
+import { isBehindInk, itemBounds, rectsIntersect, unionRects, type RectBounds } from "./geometry";
 
 export interface BoardPicture { x: number; y: number; width: number; height: number }
 
@@ -57,7 +57,7 @@ export function inkOnPicture(picture: BoardPicture, items: readonly WhiteboardIt
       continue;
     }
     const bounds = extentOf(item);
-    if (sizeOf(bounds) > WRITING || item.kind === "shape") {
+    if (sizeOf(bounds) > WRITING || item.kind !== "stroke" && item.kind !== "text") {
       if (contains(picture, centerOf(bounds))) taken.add(item.id);
       continue;
     }
@@ -76,11 +76,13 @@ export function inkOnPicture(picture: BoardPicture, items: readonly WhiteboardIt
   return taken;
 }
 
-/** The selected items with what is drawn on the pictures among them. Ink from before a picture was put there stays. */
+/** The selected items with what is drawn on the pictures, coordinate systems and solids among them. Ink from before one was put there stays. */
 export function withInkOnPictures(selected: ReadonlySet<string>, items: readonly WhiteboardItem[]): Set<string> {
   const all = new Set(selected);
   items.forEach((item, i) => {
-    if (item.kind === "image" && selected.has(item.id)) for (const id of inkOnPicture(item, items.slice(i + 1))) all.add(id);
+    if (!isBehindInk(item) || !selected.has(item.id)) return;
+    const { minX, minY, maxX, maxY } = itemBounds(item);
+    for (const id of inkOnPicture({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, items.slice(i + 1))) all.add(id);
   });
   return all;
 }

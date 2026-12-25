@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WhiteboardFigureGuides, WhiteboardItem } from "../../../shared/whiteboard/types";
+import { newAxes } from "./figures/axes";
 import { guidesOnBoard, lineEnd, lineStart, lineUpShape } from "./lineUp";
 
 /** Triangle A(100, 100), B(100, 300), C(400, 300) on a figure at (50, 50), 400 by 300. */
@@ -7,7 +8,7 @@ const triangle: WhiteboardFigureGuides = {
   points: [[0.125, 1 / 6], [0.125, 5 / 6], [0.875, 5 / 6]],
   lines: [[0.125, 1 / 6, 0.125, 5 / 6], [0.125, 5 / 6, 0.875, 5 / 6], [0.875, 5 / 6, 0.125, 1 / 6]]
 };
-const figure = (ink: WhiteboardItem[] = [], guides: WhiteboardFigureGuides | null = triangle) => guidesOnBoard([{ x: 50, y: 50, width: 400, height: 300, guides, ink }]);
+const figure = (ink: WhiteboardItem[] = [], guides: WhiteboardFigureGuides | null = triangle) => guidesOnBoard([{ x: 50, y: 50, width: 400, height: 300, guides }], ink);
 const near = (spot: readonly number[] | undefined, x: number, y: number) => { expect(spot?.[0]).toBeCloseTo(x, 1); expect(spot?.[1]).toBeCloseTo(y, 1); };
 const free = { onFigure: true, steps: false };
 
@@ -45,11 +46,20 @@ describe("lining up lines with a figure", () => {
     expect(lineEnd(guidesOnBoard([]), [0, 0], [100, 3], 10, { onFigure: false, steps: true }).end[1]).toBeCloseTo(0);
   });
 
-  it("lines up with lines drawn on a picture before, but not with ones elsewhere", () => {
+  it("lines up with lines, shapes, solids and coordinate systems drawn before", () => {
     const line = (id: string, points: [number, number][]): WhiteboardItem => ({ id, kind: "shape", shapeType: "line", color: "#fff", width: 3, points });
     const guides = figure([line("on", [[150, 100], [600, 200]]), line("off", [[700, 100], [900, 100]])], null);
     near(lineStart(guides, [604, 195], 10)?.at, 600, 200);
-    expect(lineStart(guides, [703, 103], 10)).toBeNull();
+    near(lineStart(guides, [703, 103], 10)?.at, 700, 100);
+    const cone: WhiteboardItem = { id: "c", kind: "solid", solid: "cone", color: "#fff", width: 3, points: [[1000, 300], [1080, 300], [1000, 120]] };
+    near(lineEnd(guidesOnBoard([], [cone]), [1000, 120], [1004, 293], 10, free).end, 1000, 300);
+    const axes: WhiteboardItem = { ...newAxes("a", false, { x: 0, y: 0, width: 400, height: 400 }, { color: "#fff", grid: true, numbers: true }), rows: [{ id: "r", latex: "y=x^2-1", hue: "blue" }] };
+    const plotted = lineStart(guidesOnBoard([], [axes]), [283, 156], 10);
+    near(plotted?.at, 280, 160);
+    expect(plotted?.name).toBe("(2, 1)");
+    // Between whole numbers, on the curve.
+    const [x, y] = lineStart(guidesOnBoard([], [axes]), [256, 178], 8)!.at;
+    expect((200 - y) / 40).toBeCloseTo(((x - 200) / 40) ** 2 - 1, 0);
   });
 
   it("puts a recognized line and triangle on the points, and keeps a level line level", () => {

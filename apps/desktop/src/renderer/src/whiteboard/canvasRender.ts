@@ -1,16 +1,24 @@
 import type {
+  WhiteboardAxesItem,
   WhiteboardBackground,
   WhiteboardImageItem,
   WhiteboardItem,
   WhiteboardShapeItem,
+  WhiteboardSolidItem,
   WhiteboardStrokeItem,
   WhiteboardTextItem
 } from "../../../shared/whiteboard/types";
 import { base64 } from "../editor/imageDisplayUrls";
+import { renderMath } from "../markdown/render";
 import { chalkPicture } from "./chalkPicture";
+import { axesLabels, LABEL_SIZE } from "./figures/axesLabels";
+import { axesScene } from "./figures/axes";
+import { dashOf, dotRadius, drawAxes, drawDot, drawShapeLetters, drawSolid, type FigureColors } from "./figures/drawFigures";
+import { sectorArc, shapeCorners } from "./figures/flatShapes";
+import type { Holds } from "./figures/holds";
 import { buildStrokeOutline, exportFrame, itemBounds, rectsIntersect, unionBounds, unionRects, type RectBounds } from "./geometry";
 import type { LineMark } from "./lineUp";
-import { WHITEBOARD_SURFACES } from "./palette";
+import { figureColors, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
 export interface LaserTrailPoint {
@@ -35,10 +43,12 @@ export interface RenderWhiteboardOptions {
   viewport: WhiteboardViewport;
   items: readonly WhiteboardItem[];
   activeStroke?: WhiteboardStrokeItem | null;
-  previewShape?: WhiteboardShapeItem | null;
+  previewShape?: WhiteboardShapeItem | WhiteboardSolidItem | WhiteboardAxesItem | null;
   laserPoints?: readonly LaserTrailPoint[];
   now?: number;
   selectedIds?: ReadonlySet<string>;
+  /** How the selected item is taken hold of. */
+  holds?: Holds;
   marquee?: RectBounds | null;
   imageCache: ReadonlyMap<string, HTMLImageElement>;
   /** Pictures of the question that keep their light background on a dark board. */
@@ -117,6 +127,10 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStro
 }
 
 export function drawShape(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeItem, forceDashed = false, casing?: string): void {
+  if (shape.shapeType === "dot") {
+    if (shape.points.length) drawDot(ctx, shape.points[0], dotRadius(shape.width) + (casing ? CASING : 0), casing ?? shape.color);
+    return;
+  }
   if (shape.points.length < 2) return;
   const isDashed = Boolean(shape.dashed || forceDashed);
   ctx.save();
@@ -124,7 +138,7 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeI
   ctx.lineWidth = shape.width + (casing ? 2 * CASING : 0);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  if (isDashed) ctx.setLineDash([Math.max(7, shape.width * 2.8), Math.max(6, shape.width * 2.2)]);
+  if (isDashed) ctx.setLineDash(dashOf(shape.width));
   ctx.beginPath();
   if (shape.shapeType === "line" || shape.shapeType === "arrow") {
     const [a, b] = shape.points;
@@ -133,11 +147,9 @@ export function drawShape(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeI
   } else if (shape.shapeType === "rect") {
     const [a, b] = shape.points;
     ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
-  } else if (shape.shapeType === "triangle" && shape.points.length >= 3) {
-    const [a, b, c] = shape.points;
-    ctx.moveTo(a[0], a[1]);
-    ctx.lineTo(b[0], b[1]);
-    ctx.lineTo(c[0], c[1]);
+  } else if (shape.shapeType === "triangle" || shape.shapeType === "polygon" || shape.shapeType === "sector") {
+    const outline = shape.shapeType === "sector" ? [shape.points[0], ...sectorArc(shape.points)] : shapeCorners(shape);
+    outline.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     ctx.closePath();
   } else {
     const [a, b] = shape.points;
@@ -239,13 +251,20 @@ export function lightCanvasPictures(items: readonly WhiteboardItem[], imageCache
   return items.filter(item => item.kind === "image" && !(imageCache.has(item.assetId) && chalkPicture(imageCache.get(item.assetId)!))).map(itemBounds);
 }
 
+/** What lies behind the ink, except pictures. */
+function drawBehind(ctx: CanvasRenderingContext2D, item: WhiteboardItem, colors: FigureColors): void {
+  if (item.kind === "axes") drawAxes(ctx, item, colors);
+  else if (item.kind === "solid") drawSolid(ctx, item, colors.board);
+}
+
 /** Around the chalk that lies on light pictures, the board's color. It is drawn before all ink, so no line cuts another. */
 function drawCasings(ctx: CanvasRenderingContext2D, items: readonly WhiteboardItem[], light: readonly RectBounds[], color: string, withText: (item: WhiteboardTextItem) => boolean): void {
   if (!light.length) return;
   for (const item of items) {
-    if (item.kind === "image" || !light.some(picture => rectsIntersect(picture, itemBounds(item)))) continue;
+    if (item.kind === "image" || item.kind === "axes" || !light.some(picture => rectsIntersect(picture, itemBounds(item)))) continue;
     if (item.kind === "stroke") drawStroke(ctx, item, color);
     else if (item.kind === "shape") drawShape(ctx, item, false, color);
+    else if (item.kind === "solid") drawSolid(ctx, item, color, { color, by: CASING });
     else if (withText(item)) drawTextItem(ctx, item, color);
   }
 }
@@ -307,9 +326,9 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   const {
     ctx, width, height, dpr, background, showGrid, viewport, items,
     activeStroke, previewShape, laserPoints, now = Date.now(),
-    selectedIds, marquee, imageCache, lightPictures = [], lineMarks, editingTextId, skipCanvasText, exportMode
+    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, editingTextId, skipCanvasText, exportMode
   } = options;
-  const surface = WHITEBOARD_SURFACES[background];
+  const surface = WHITEBOARD_SURFACES[background], colors = figureColors(background);
 
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -334,13 +353,17 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     const drawing = previewShape ?? activeStroke;
     drawCasings(ctx, drawing ? [...items, drawing] : items, [...lightPictures, ...lightCanvasPictures(items, imageCache)], surface.background, () => false);
   }
+  for (const item of items) drawBehind(ctx, item, colors);
+  if (previewShape) drawBehind(ctx, previewShape, colors);
   for (const item of items) {
     if (item.kind === "stroke") drawStroke(ctx, item);
     else if (item.kind === "shape") drawShape(ctx, item);
     else if (item.kind === "text" && !skipCanvasText && (exportMode || item.id !== editingTextId)) drawTextItem(ctx, item);
   }
 
-  if (previewShape) drawShape(ctx, previewShape, false);
+  for (const item of items) if (item.kind === "shape" && item.names) drawShapeLetters(ctx, item, surface.background);
+
+  if (previewShape?.kind === "shape") drawShape(ctx, previewShape, false);
   else if (activeStroke) drawStroke(ctx, activeStroke);
   if (!exportMode && lineMarks?.length) drawLineMarks(ctx, lineMarks, viewport.zoom, surface.chromeSelectedFg, surface.background);
 
@@ -374,28 +397,31 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     }
   }
 
-  // Selection box + 4 corner scale handles.
+  // Selection box with its 4 corner scale handles, and the places a single figure is reshaped by.
   if (!exportMode && selectedIds && selectedIds.size > 0) {
-    const selectedItems = items.filter(item => selectedIds.has(item.id));
-    const bounds = unionBounds(selectedItems);
-    if (bounds) {
-      const pad = 6 / viewport.zoom;
-      const x = bounds.minX - pad, y = bounds.minY - pad;
-      const w = bounds.maxX - bounds.minX + pad * 2;
-      const h = bounds.maxY - bounds.minY + pad * 2;
-      ctx.save();
-      ctx.strokeStyle = "#3574f0";
-      ctx.lineWidth = 1.25 / viewport.zoom;
+    const bounds = selectionBoundsForIds(items, selectedIds);
+    ctx.save();
+    ctx.strokeStyle = SELECTION;
+    ctx.fillStyle = "#ffffff";
+    ctx.lineWidth = 1.25 / viewport.zoom;
+    if (bounds && holds?.frame !== false) {
+      const { x, y, width: w, height: h } = selectionFrame(bounds, viewport.zoom, holds?.pad);
       ctx.strokeRect(x, y, w, h);
       const handleSize = 8 / viewport.zoom;
       const corners: Array<[number, number]> = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-      ctx.fillStyle = "#ffffff";
       for (const [cx, cy] of corners) {
         ctx.fillRect(cx - handleSize / 2, cy - handleSize / 2, handleSize, handleSize);
         ctx.strokeRect(cx - handleSize / 2, cy - handleSize / 2, handleSize, handleSize);
       }
-      ctx.restore();
     }
+    ctx.lineWidth = 1.75 / viewport.zoom;
+    for (const [hx, hy] of holds?.at ?? []) {
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5 / viewport.zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // Marquee selection rectangle.
@@ -412,6 +438,14 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
 
   ctx.restore();
   ctx.restore();
+}
+
+const SELECTION = "#3574f0";
+
+/** The frame around what is selected, so many screen pixels off. */
+export function selectionFrame({ minX, minY, maxX, maxY }: RectBounds, zoom: number, off = 6) {
+  const pad = off / zoom;
+  return { x: minX - pad, y: minY - pad, width: maxX - minX + 2 * pad, height: maxY - minY + 2 * pad };
 }
 
 export function selectionBoundsForIds(items: readonly WhiteboardItem[], selectedIds: ReadonlySet<string>): RectBounds | null {
@@ -519,6 +553,24 @@ async function rasterizeMathTextItem(item: WhiteboardTextItem, cssText: string, 
   return contentPicture(host, width, height, cssText, null);
 }
 
+/** Captures the formulas on a coordinate system, each where it stands on it. */
+async function rasterizeAxesLabels(item: WhiteboardAxesItem, colors: FigureColors, cssText: string): Promise<ContentPicture | null> {
+  const labels = axesLabels(item);
+  if (!labels.length) return null;
+  const { rows } = axesScene(item), sheet = document.createElement("div"), width = Math.ceil(item.width + 2 * LABEL_EDGE), height = Math.ceil(item.height + 2 * LABEL_EDGE);
+  Object.assign(sheet.style, { position: "relative", width: `${width}px`, height: `${height}px` });
+  for (const { latex, row, x, y, back } of labels) {
+    const label = document.createElement("div");
+    label.className = "wb-figure-label";
+    Object.assign(label.style, { left: `${x + LABEL_EDGE}px`, top: `${y + LABEL_EDGE}px`, transform: `translate(${back[0] * 100}%, ${back[1] * 100}%)`, color: colors.hues[rows[row].row.hue].text, fontSize: `${LABEL_SIZE}px` });
+    label.innerHTML = renderMath(latex, false);
+    sheet.append(label);
+  }
+  return contentPicture(sheet, width, height, cssText, null);
+}
+/** Room for labels that reach past the edge of a coordinate system. */
+const LABEL_EDGE = 80;
+
 /** Captures the rendered question DOM element into an Image via SVG foreignObject (export-only rasterization). */
 async function rasterizeQuestionElement(element: HTMLElement, cssText: string): Promise<ContentPicture> {
   const rect = element.getBoundingClientRect();
@@ -579,10 +631,10 @@ export async function exportWhiteboardPageToPng(params: {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("无法创建导出画布。");
 
-  const surface = WHITEBOARD_SURFACES[params.background];
+  const surface = WHITEBOARD_SURFACES[params.background], colors = figureColors(params.background);
   const light = surface.isDark ? [...params.lightPictures ?? [], ...lightCanvasPictures(params.items, params.imageCache)] : [];
   const casingOf = (item: WhiteboardItem) => light.some(picture => rectsIntersect(picture, itemBounds(item))) ? surface.background : undefined;
-  const needsCss = Boolean(params.questionElement && params.questionLayout) || params.items.some(item => item.kind === "text" && hasWhiteboardMath(item.text));
+  const needsCss = Boolean(params.questionElement && params.questionLayout) || params.items.some(item => item.kind === "text" && hasWhiteboardMath(item.text) || item.kind === "axes" && axesLabels(item).length > 0);
   const cssText = needsCss ? await collectDocumentCssText() : "";
 
   const layout = params.questionLayout;
@@ -594,6 +646,12 @@ export async function exportWhiteboardPageToPng(params: {
     if (item.kind === "text" && item.text.trim() && hasWhiteboardMath(item.text)) {
       mathTextImages.set(item.id, await rasterizeMathTextItem(item, cssText, casingOf(item)));
     }
+  }
+
+  const axesImages = new Map<string, ContentPicture>();
+  for (const item of params.items) {
+    const labels = item.kind === "axes" ? await rasterizeAxesLabels(item, colors, cssText) : null;
+    if (labels) axesImages.set(item.id, labels);
   }
 
   // Text is measured as it is drawn: its lines wrap, which its bounds on the board do not count.
@@ -624,6 +682,11 @@ export async function exportWhiteboardPageToPng(params: {
   }
   drawCasings(ctx, params.items, light, surface.background, item => !mathTextImages.has(item.id));
   for (const item of params.items) {
+    drawBehind(ctx, item, colors);
+    const labels = axesImages.get(item.id);
+    if (labels && item.kind === "axes") ctx.drawImage(labels.img, item.x - LABEL_EDGE, item.y - LABEL_EDGE, labels.width, labels.height);
+  }
+  for (const item of params.items) {
     if (item.kind === "stroke") drawStroke(ctx, item);
     else if (item.kind === "shape") drawShape(ctx, item);
     else if (item.kind === "text") {
@@ -632,6 +695,7 @@ export async function exportWhiteboardPageToPng(params: {
       else drawTextItem(ctx, item);
     }
   }
+  for (const item of params.items) if (item.kind === "shape" && item.names) drawShapeLetters(ctx, item, surface.background);
   ctx.restore();
 
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { WorkspaceNode, WorkspaceSnapshot } from "../../shared/contracts";
 import { readWorkspaceDocumentIdentity, readWorkspaceSourceHash } from "../conversion/workspaceLinks";
 import { workspaceStorageDirectory } from "./storage";
+import { WHITEBOARD_FILE } from "./whiteboard";
 
 const ABSENT_FOR_MS = 60 * 24 * 60 * 60 * 1000;
 const DOCUMENT_ID = /^[\w-]{1,100}$/;
@@ -114,7 +115,7 @@ export async function removeAbsentDocumentStorage(root: string, scan: () => Prom
     else next.sources[name] = since;
   }
   if (whiteboards) for (const name of await readdir(whiteboards)) {
-    if (!/^[a-f0-9]{24}\.json$/.test(name)) continue;
+    if (!WHITEBOARD_FILE.test(name)) continue;
     const file = path.join(whiteboards, name);
     if (!(await lstat(file)).isFile()) continue;
     let keep = false;

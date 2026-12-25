@@ -6,6 +6,7 @@ import {
   green,
   greenDark,
   orange,
+  orangeDark,
   red,
   redDark,
   sageDark,
@@ -13,7 +14,8 @@ import {
   violet,
   violetDark
 } from "@radix-ui/colors";
-import type { WhiteboardBackground, WhiteboardItem } from "../../../shared/whiteboard/types";
+import type { WhiteboardBackground, WhiteboardHue, WhiteboardItem } from "../../../shared/whiteboard/types";
+import type { FigureColors } from "./figures/drawFigures";
 
 export interface WhiteboardSurfacePalette {
   id: WhiteboardBackground;
@@ -161,6 +163,21 @@ export const WHITEBOARD_HIGHLIGHTER_SWATCHES: WhiteboardInkSwatch[] = [
   { id: "blue", label: "浅蓝荧光", color: blue.blue7 },
   { id: "orange", label: "浅橙荧光", color: orange.orange7 }
 ];
+
+const same = (color: string) => ({ line: color, text: color });
+/** Curves keep their color when the board's surface changes, in a shade that is readable there. */
+const CURVE_HUES: Record<"light" | "dark", Record<Exclude<WhiteboardHue, "ink">, { line: string; text: string }>> = {
+  light: {
+    blue: { line: blue.blue9, text: blue.blue11 }, red: { line: red.red9, text: red.red11 }, green: { line: green.green9, text: green.green11 },
+    orange: { line: orange.orange9, text: orange.orange11 }, violet: { line: violet.violet9, text: violet.violet11 }
+  },
+  dark: { blue: same(blueDark.blue11), red: same(redDark.red11), green: same(greenDark.green11), orange: same(orangeDark.orange11), violet: same(violetDark.violet11) }
+};
+export const WHITEBOARD_HUE_NAMES: Record<WhiteboardHue, string> = { blue: "蓝色", red: "红色", green: "绿色", orange: "橙色", violet: "紫色", ink: "墨色" };
+export function figureColors(background: WhiteboardBackground): FigureColors {
+  const surface = WHITEBOARD_SURFACES[background];
+  return { board: surface.background, grid: surface.gridColor, hues: { ...CURVE_HUES[surface.isDark ? "dark" : "light"], ink: same(surface.defaultInk) } };
+}
 
 export const WHITEBOARD_PEN_WIDTHS = [2, 3, 5, 7, 10] as const;
 

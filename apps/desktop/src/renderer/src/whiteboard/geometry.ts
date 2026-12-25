@@ -6,6 +6,8 @@ import type {
   WhiteboardStrokeItem,
   WhiteboardStrokePoint
 } from "../../../shared/whiteboard/types";
+import { sectorArc, shapeCorners, shapeSides } from "./figures/flatShapes";
+import { solidParts } from "./figures/solids";
 
 export interface RectBounds {
   minX: number;
@@ -257,15 +259,16 @@ export function itemBounds(item: WhiteboardItem): RectBounds {
     const pad = item.width * 0.5;
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
   }
-  if (item.kind === "shape") {
+  if (item.kind === "shape" || item.kind === "solid") {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const [x, y] of item.points) {
+    const outline = item.kind === "solid" ? solidParts(item).front.flat() : item.shapeType === "sector" ? [item.points[0], ...sectorArc(item.points)] : item.points;
+    for (const [x, y] of outline) {
       if (x < minX) minX = x;
       if (y < minY) minY = y;
       if (x > maxX) maxX = x;
       if (y > maxY) maxY = y;
     }
-    const pad = item.width * 0.5;
+    const pad = item.width * (item.kind === "shape" && item.shapeType === "dot" ? 1.5 : 0.5);
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
   }
   if (item.kind === "text") {
@@ -297,7 +300,7 @@ export function hitTestItem(item: WhiteboardItem, x: number, y: number, toleranc
   const b = itemBounds(item);
   if (x < b.minX - tolerance || x > b.maxX + tolerance || y < b.minY - tolerance || y > b.maxY + tolerance) return false;
 
-  if (item.kind === "text" || item.kind === "image") return true;
+  if (item.kind === "text" || item.kind === "image" || item.kind === "axes" || item.kind === "solid") return true;
 
   if (item.kind === "stroke") {
     const hitDist = Math.max(tolerance, item.width * 0.65);
@@ -311,36 +314,42 @@ export function hitTestItem(item: WhiteboardItem, x: number, y: number, toleranc
   return hitTestShape(item, x, y, Math.max(tolerance, item.width * 0.65));
 }
 
+const alongLine = (line: readonly (readonly [number, number])[], x: number, y: number, tol: number) =>
+  line.some((spot, i) => i > 0 && pointToSegmentDist(x, y, line[i - 1][0], line[i - 1][1], spot[0], spot[1]) <= tol);
+
 function hitTestShape(shape: WhiteboardShapeItem, x: number, y: number, tol: number): boolean {
-  if (shape.shapeType === "line" || shape.shapeType === "arrow") {
-    const [a, b] = shape.points;
-    return pointToSegmentDist(x, y, a[0], a[1], b[0], b[1]) <= tol;
+  const { shapeType, points } = shape;
+  if (shapeType === "dot") return dist(x, y, points[0][0], points[0][1]) <= tol + shape.width;
+  if (shapeType !== "circle" && shapeType !== "ellipse") {
+    return shapeSides(shape).some(([a, b]) => pointToSegmentDist(x, y, a[0], a[1], b[0], b[1]) <= tol) || shapeType === "sector" && alongLine(sectorArc(points), x, y, tol);
   }
-  if (shape.shapeType === "rect") {
-    const [a, b] = shape.points;
-    const minX = Math.min(a[0], b[0]), maxX = Math.max(a[0], b[0]);
-    const minY = Math.min(a[1], b[1]), maxY = Math.max(a[1], b[1]);
-    return (
-      pointToSegmentDist(x, y, minX, minY, maxX, minY) <= tol ||
-      pointToSegmentDist(x, y, maxX, minY, maxX, maxY) <= tol ||
-      pointToSegmentDist(x, y, maxX, maxY, minX, maxY) <= tol ||
-      pointToSegmentDist(x, y, minX, maxY, minX, minY) <= tol
-    );
-  }
-  if (shape.shapeType === "triangle") {
-    const [a, b, c] = shape.points;
-    return (
-      pointToSegmentDist(x, y, a[0], a[1], b[0], b[1]) <= tol ||
-      pointToSegmentDist(x, y, b[0], b[1], c[0], c[1]) <= tol ||
-      pointToSegmentDist(x, y, c[0], c[1], a[0], a[1]) <= tol
-    );
-  }
-  const [a, b] = shape.points;
+  const [a, b] = points;
   const cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2;
   const rx = Math.max(1, Math.abs(b[0] - a[0]) / 2), ry = Math.max(1, Math.abs(b[1] - a[1]) / 2);
   const norm = Math.hypot((x - cx) / rx, (y - cy) / ry);
   const approxDist = Math.abs(norm - 1) * Math.min(rx, ry);
   return approxDist <= tol;
+}
+
+/** Whether a place is inside a closed shape. Its lines alone take hold of it, until it is selected. */
+export function insideShape(shape: WhiteboardShapeItem, x: number, y: number): boolean {
+  if (shape.shapeType === "circle" || shape.shapeType === "ellipse") {
+    const [[ax, ay], [bx, by]] = shape.points;
+    return Math.hypot((x - (ax + bx) / 2) / Math.max(1, Math.abs(bx - ax) / 2), (y - (ay + by) / 2) / Math.max(1, Math.abs(by - ay) / 2)) <= 1;
+  }
+  const corners = shape.shapeType === "sector" ? [shape.points[0], ...sectorArc(shape.points)] : shapeCorners(shape);
+  let inside = false;
+  corners.forEach(([ax, ay], i) => { const [bx, by] = corners[(i || corners.length) - 1]; if (ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside; });
+  return corners.length > 2 && inside;
+}
+
+/** Pictures, coordinate systems and solids lie behind what is written on them, and go along with it. */
+export const isBehindInk = (item: WhiteboardItem): item is Extract<WhiteboardItem, { kind: "image" | "axes" | "solid" }> => item.kind === "image" || item.kind === "axes" || item.kind === "solid";
+
+/** The item at a place: ink before what lies behind it, and what was added last first. */
+export function itemAt(items: readonly WhiteboardItem[], x: number, y: number, tolerance: number): WhiteboardItem | undefined {
+  const latest = [...items].reverse();
+  return latest.find(item => !isBehindInk(item) && hitTestItem(item, x, y, tolerance)) ?? latest.find(item => isBehindInk(item) && item.kind !== "image" && hitTestItem(item, x, y, tolerance)) ?? latest.find(item => item.kind === "image" && hitTestItem(item, x, y, tolerance));
 }
 
 export function rectsIntersect(a: RectBounds, b: RectBounds): boolean {
@@ -351,7 +360,7 @@ export function translateItem(item: WhiteboardItem, dx: number, dy: number): Whi
   if (item.kind === "stroke") {
     return { ...item, points: item.points.map(p => (p[2] === undefined ? [p[0] + dx, p[1] + dy] : [p[0] + dx, p[1] + dy, p[2]])) };
   }
-  if (item.kind === "shape") {
+  if (item.kind === "shape" || item.kind === "solid") {
     return { ...item, points: item.points.map(([x, y]) => [x + dx, y + dy]) };
   }
   return { ...item, x: item.x + dx, y: item.y + dy };
@@ -378,7 +387,7 @@ export function scaleItem(
       })
     };
   }
-  if (item.kind === "shape") {
+  if (item.kind === "shape" || item.kind === "solid") {
     return {
       ...item,
       points: item.points.map(([x, y]) => [originX + (x - originX) * sx, originY + (y - originY) * sy])
@@ -392,6 +401,10 @@ export function scaleItem(
       width: Math.max(80, item.width * Math.abs(sx)),
       fontSize: Math.max(12, Math.min(72, Math.round(item.fontSize * avg)))
     };
+  }
+  if (item.kind === "axes") {
+    const by = Math.max(100 / item.width, (item.line ? 60 : 100) / item.height, avg);
+    return { ...item, x: originX + (item.x - originX) * sx, y: originY + (item.y - originY) * sy, width: item.width * by, height: item.height * by };
   }
   return {
     ...item,
@@ -442,8 +455,8 @@ export function partialEraseStroke(
 }
 
 /**
- * What is left of a page after the eraser touches a point; the same array when nothing was touched. Pictures stay: ink on
- * them is rubbed out without them, and a picture is deleted by selecting it.
+ * What is left of a page after the eraser touches a point; the same array when nothing was touched. Pictures, coordinate
+ * systems and solids stay: ink on them is rubbed out without them, and they are deleted by selecting them.
  */
 export function eraseItems(
   items: readonly WhiteboardItem[],
@@ -455,7 +468,7 @@ export function eraseItems(
 ): readonly WhiteboardItem[] {
   let changed = false;
   const left = items.flatMap(item => {
-    const rest = item.kind === "image" ? null
+    const rest = isBehindInk(item) ? null
       : mode === "partial" && item.kind === "stroke" ? partialEraseStroke(item, x, y, radius, makeId)
       : hitTestItem(item, x, y, radius) ? [] : null;
     if (rest) changed = true;

@@ -1,9 +1,9 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createEmptyWhiteboardData } from "../../shared/whiteboard/types";
-import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, safeWhiteboardExportName, saveWhiteboardBlob, writeQuestionWhiteboard } from "./whiteboard";
+import { createEmptyWhiteboardData, type WhiteboardData, type WhiteboardItem } from "../../shared/whiteboard/types";
+import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, safeWhiteboardExportName, saveWhiteboardBlob, whiteboardStorageKey, writeQuestionWhiteboard } from "./whiteboard";
 
 const tempDirs: string[] = [];
 
@@ -123,5 +123,79 @@ describe("whiteboard workspace storage", () => {
     expect(reloaded?.pages[0].items[0]).toMatchObject({ kind: "stroke", dashed: true });
     expect(reloaded?.pages[0].items[1]).toMatchObject({ kind: "shape", shapeType: "arrow", dashed: true });
     expect(reloaded?.pages[0].items[2]).toMatchObject({ kind: "image", blobId: savedA.blobId, sha256: savedA.sha256 });
+  });
+
+  describe("coordinate systems, solids and newer shapes", () => {
+    const line: WhiteboardItem = { id: "l", kind: "shape", shapeType: "line", color: "#111", width: 3, points: [[0, 0], [9, 9]] };
+    const triangle: WhiteboardItem = { id: "t", kind: "shape", shapeType: "triangle", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]], names: "ABC" };
+    const right: WhiteboardItem = { id: "p", kind: "shape", shapeType: "polygon", form: "right", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]] };
+    const cube: WhiteboardItem = { id: "c", kind: "solid", solid: "box", color: "#111", width: 3, points: [[0, 9], [9, 9], [3, 6], [0, 0]], names: "ABCD-A₁B₁C₁D₁" };
+    const axes: WhiteboardItem = {
+      id: "a", kind: "axes", x: 0, y: 0, width: 400, height: 400, xMin: -5, xMax: 5, yMin: -5, yMax: 5, color: "#111", grid: true, numbers: true, labels: true,
+      rows: [{ id: "r", latex: "y=ax^2", hue: "red", marks: ["vertex"], spots: [[1, 2]] }], params: { a: 2 }
+    };
+    const all = [axes, line, cube, triangle, right], setUp = async () => {
+      const root = await makeWorkspace(), file = path.join(root, "函数.chalklee"), board = createEmptyWhiteboardData("函数.chalklee", "doc", "q"), directory = path.join(root, ".chalklee", "whiteboard");
+      await writeFile(file, "a");
+      board.pages[0].items.push(...all);
+      board.pages.push({ id: "page_2", items: [axes] });
+      await writeQuestionWhiteboard(root, file, board);
+      const main = (relative: string) => path.join(directory, `${whiteboardStorageKey(relative, "doc", "q")}.json`), read = (at = file) => readQuestionWhiteboard(root, at, "doc", "q");
+      return { root, file, board, directory, main, read };
+    };
+
+    it("come back in their places, and the main file holds only what 0.7.0 can read", async () => {
+      const { read, main } = await setUp(), known = JSON.parse(await readFile(main("函数.chalklee"), "utf8")) as WhiteboardData;
+      expect((await read())?.pages[0].items).toEqual(all);
+      expect(known.pages[0].items.map(item => item.id)).toEqual(["l", "t"]);
+      expect(JSON.stringify(known)).not.toMatch(/names|axes|solid|polygon/);
+    });
+
+    it("outlive a save by 0.7.0, a page it deleted as blank and a move it made", async () => {
+      const { root, read, main } = await setUp(), old = JSON.parse(await readFile(main("函数.chalklee"), "utf8")) as WhiteboardData;
+      old.pages = [{ ...old.pages[0], items: [...old.pages[0].items.filter(({ id }) => id !== "l"), { ...line, id: "new" }] }];
+      await writeFile(main("函数.chalklee"), JSON.stringify(old));
+      const after = await read();
+      expect(after?.pages[0].items.map(({ id }) => id).sort()).toEqual(["a", "c", "new", "p", "t"]);
+      expect(after?.pages[0].items.find(({ id }) => id === "t")).toEqual(triangle);
+      expect(after?.pages[1].items).toEqual([axes]);
+      await rename(path.join(root, "函数.chalklee"), path.join(root, "新.chalklee"));
+      await writeFile(main("新.chalklee"), JSON.stringify({ ...old, relativePath: "新.chalklee" }));
+      await rm(main("函数.chalklee"));
+      expect((await read(path.join(root, "新.chalklee")))?.pages[0].items).toHaveLength(5);
+    });
+
+    it("are still there when only their own file is left", async () => {
+      const { read, main } = await setUp();
+      await rm(main("函数.chalklee"));
+      const after = await read();
+      expect(after?.pages.map(page => page.items.map(({ id }) => id))).toEqual([["a", "c", "p"], ["a"]]);
+    });
+
+    it("move with the document and go when deleted", async () => {
+      const { root, file, board, read, directory } = await setUp(), next = path.join(root, "归档", "函数.chalklee");
+      await relocateQuestionWhiteboards(root, file, next);
+      expect((await read(next))?.pages[0].items).toEqual(all);
+      expect(await readdir(directory)).toHaveLength(2);
+      await writeQuestionWhiteboard(root, next, { ...board, pages: [{ id: "page_1", items: [line] }] });
+      expect(await readdir(directory)).toHaveLength(1);
+      expect((await read(next))?.pages).toEqual([{ id: "page_1", items: [line] }]);
+    });
+
+    it("keep what a later version drew", async () => {
+      const { file, root, board, directory, read } = await setUp(), figures = path.join(directory, (await readdir(directory)).find(name => name.includes("figures"))!), saved = JSON.parse(await readFile(figures, "utf8"));
+      saved.pages[0].items.push({ at: 1, item: { id: "later", kind: "compass", turn: 30 } });
+      await writeFile(figures, JSON.stringify(saved));
+      expect((await read())?.pages[0].items).toHaveLength(5);
+      await writeQuestionWhiteboard(root, file, board);
+      expect(await readFile(figures, "utf8")).toContain("compass");
+    });
+
+    it("leave out what cannot be drawn", async () => {
+      const { root, file, board, read } = await setUp();
+      board.pages[0].items = [{ ...axes, xMax: -5 }, { ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "pink" as "red", marks: ["nose" as "vertex"] }], params: { a: Number.NaN } }, { ...cube, points: [[0, 0]] }];
+      await writeQuestionWhiteboard(root, file, board);
+      expect((await read())?.pages[0].items).toEqual([{ ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "blue" }], params: {} }]);
+    });
   });
 });

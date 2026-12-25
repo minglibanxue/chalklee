@@ -19,6 +19,7 @@ import {
   Pointer,
   Redo2,
   RotateCcw,
+  Shapes,
   Trash2,
   Type,
   Undo2,
@@ -30,6 +31,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import {
   createEmptyWhiteboardData,
   DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
+  type WhiteboardAxesItem,
   type WhiteboardBackground,
   type WhiteboardData,
   type WhiteboardEraserMode,
@@ -39,17 +41,28 @@ import {
   type WhiteboardPage,
   type WhiteboardQuestionLayout,
   type WhiteboardShapeItem,
+  type WhiteboardSolidItem,
   type WhiteboardStrokeItem,
   type WhiteboardTextItem,
   type WhiteboardTool
 } from "../../../shared/whiteboard/types";
-import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
-import { eraseItems, hitTestItem, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, whiteboardZoomPivot, type RectBounds } from "./geometry";
+import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, selectionFrame, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
+import { eraseItems, hitTestItem, insideShape, isBehindInk, itemAt, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, whiteboardZoomPivot, type RectBounds } from "./geometry";
+import { curveSpotNear } from "./figures/axes";
+import { AxesPanel } from "./figures/AxesPanel";
+import { loadFigureFonts } from "./figures/drawFigures";
+import { FigureIcon } from "./figures/FigureIcon";
+import { FigureLabels } from "./figures/FigureLabels";
+import { heldAt, holdsOf } from "./figures/holds";
+import { tidyNames } from "./figures/names";
+import { FIGURE_NAMES, figureAt, figureBetween, isDrawnOn, isFigureChoice, lettersTaken, namesFor, type FigureChoice } from "./figures/placing";
+import { SelectionBar, type SelectionLook } from "./figures/SelectionBar";
+import { ShapePicker } from "./figures/ShapePicker";
 import { guidesOfRedraw } from "./figureGuides";
 import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
 import { guidesOnBoard, lineEnd, lineStart, lineUpShape, type BoardFigure, type LineMark } from "./lineUp";
-import { withInkOnPictures, type BoardPicture } from "./pictureInk";
-import { penSwatchesForBackground, resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
+import { inkOnPicture, withInkOnPictures, type BoardPicture } from "./pictureInk";
+import { figureColors, penSwatchesForBackground, resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 import { inspectQuestionSolutions, questionRedraws, WHITEBOARD_QUESTION_PICTURES, WhiteboardQuestionView, type WhiteboardAssetBinary, type WhiteboardExtractedImage } from "./WhiteboardQuestionView";
 
@@ -70,6 +83,12 @@ const PEN_ERASER_BUTTON = 5, PEN_SIDE_BUTTON = 2, PEN_ERASER_HELD = 32;
 const TAP_SLACK = 5;
 /** The least room between a menu and the window's edge. */
 const MENU_EDGE = 12;
+/** How close a press must come to a place a figure is taken hold of by. A finger covers more than it points at. */
+const HOLD_REACH = { mouse: 10, pen: 14, touch: 20 };
+/** The room the toolbar takes at the right edge. */
+const TOOLBAR_ROOM = 72;
+/** How far a copy is put from what it was made of. */
+const COPY_OFF = 28;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
@@ -85,6 +104,8 @@ interface WhiteboardPrefs {
   highlighterWidth: number;
   eraserMode: WhiteboardEraserMode;
   eraserSize: number;
+  /** The shape chosen last. */
+  figure: FigureChoice | null;
   defaultQuestionWidth: number;
   defaultFontScale: number;
 }
@@ -105,6 +126,7 @@ function createDefaultPrefs(fallbackBackground: WhiteboardBackground): Whiteboar
     highlighterWidth: 18,
     eraserMode: "stroke",
     eraserSize: 20,
+    figure: null,
     defaultQuestionWidth: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.width,
     defaultFontScale: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.fontScale
   };
@@ -132,6 +154,7 @@ function readWhiteboardPrefs(fallbackBackground: WhiteboardBackground): Whiteboa
       highlighterWidth: typeof raw.highlighterWidth === "number" ? raw.highlighterWidth : defaults.highlighterWidth,
       eraserMode: raw.eraserMode === "partial" ? "partial" : "stroke",
       eraserSize: typeof raw.eraserSize === "number" ? raw.eraserSize : defaults.eraserSize,
+      figure: isFigureChoice(raw.figure) ? raw.figure : null,
       defaultQuestionWidth: typeof raw.defaultQuestionWidth === "number" ? Math.max(360, Math.min(1400, raw.defaultQuestionWidth)) : defaults.defaultQuestionWidth,
       defaultFontScale: typeof raw.defaultFontScale === "number" ? Math.max(0.7, Math.min(2, raw.defaultFontScale)) : defaults.defaultFontScale
     };
@@ -143,6 +166,9 @@ function readWhiteboardPrefs(fallbackBackground: WhiteboardBackground): Whiteboa
 function writeWhiteboardPrefs(prefs: WhiteboardPrefs): void {
   try { localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
 }
+
+/** Coordinates as plain text, for beside the pointer. */
+const plainPlace = (spot: [number, number], pi: boolean) => pi ? "" : `(${spot.map(value => String(Number(value.toFixed(2))).replace("-", "−")).join(", ")})`;
 
 const nextId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -176,7 +202,7 @@ interface LoadedQuestionBundle {
   questionNumber?: string;
 }
 
-type OpenPopover = "pen" | "eraser" | "pages" | "surface" | "export" | null;
+type OpenPopover = "pen" | "shape" | "eraser" | "pages" | "surface" | "export" | null;
 
 export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -215,10 +241,18 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [exporting, setExporting] = useState(false);
   /** The pen is erasing by itself; the chosen tool is back when it is lifted. */
   const [erasingForNow, setErasingForNow] = useState(false);
+  /** Something is being dragged; what stands beside it keeps out of the way. */
+  const [dragging, setDragging] = useState(false);
+  /** The coordinate system just drawn, whose first formula is typed next. */
+  const [newAxesId, setNewAxesId] = useState<string | null>(null);
+  /** The run of changes that is still one step to undo, such as a formula being typed. */
+  const stepRef = useRef<string | null>(null);
+  /** The last press came from a finger or a pen. */
+  const byTouchRef = useRef(false);
 
   // Runtime refs for smooth 60fps pointer interaction without React re-render per pointermove.
   const activeStrokeRef = useRef<WhiteboardStrokeItem | null>(null);
-  const previewShapeRef = useRef<WhiteboardShapeItem | null>(null);
+  const previewShapeRef = useRef<WhiteboardShapeItem | WhiteboardSolidItem | WhiteboardAxesItem | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdAnchorRef = useRef<[number, number] | null>(null);
   const heldShapeRef = useRef<{ shape: WhiteboardShapeItem; at: [number, number]; onFigure: boolean; marks: LineMark[] } | null>(null);
@@ -243,6 +277,20 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
   const [renderTick, setRenderTick] = useState(0);
   const requestRedraw = useCallback(() => setRenderTick(t => t + 1), []);
+
+  useEffect(() => loadFigureFonts(requestRedraw), [requestRedraw]);
+  useEffect(() => {
+    const endStep = (event: PointerEvent) => { stepRef.current = null; byTouchRef.current = event.pointerType !== "mouse"; };
+    window.addEventListener("pointerdown", endStep, true);
+    return () => window.removeEventListener("pointerdown", endStep, true);
+  }, []);
+
+  /** Another tool than the selection leaves nothing selected behind that a key could delete unseen. */
+  const chooseTool = useCallback((next: WhiteboardTool, menu: OpenPopover = null) => {
+    setTool(next);
+    setPopover(menu);
+    if (next !== "select") setSelectedIds(new Set());
+  }, []);
 
   const flashNotice = useCallback((message: string, firstPage = false) => {
     setNotice({ message, firstPage });
@@ -420,6 +468,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   }, [loaded]);
 
   const activePage = pages[activePageIndex] ?? pages[0];
+  /** The one item selected, which can be reshaped. */
+  const onlySelected = tool === "select" && selectedIds.size === 1 ? activePage?.items.find(item => selectedIds.has(item.id)) : undefined;
   const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
   const surface = WHITEBOARD_SURFACES[effectiveBackground];
   const displayItems = useMemo(() => whiteboardDisplayItems(activePage?.items ?? [], effectiveBackground), [activePage, effectiveBackground]);
@@ -431,8 +481,26 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   /** Keeps the board as it is at this moment, before a drag changes it. */
   const recordUndo = useCallback(() => {
     const before = pagesRef.current;
+    stepRef.current = null;
     setHistory(h => pushWhiteboardHistory(h, before));
   }, []);
+
+  /** Shows other items on this page right away, as while something is dragged. */
+  const showItems = useCallback((items: WhiteboardItem[]) => {
+    const index = activePageIndexRef.current;
+    pagesRef.current = pagesRef.current.map((page, i) => i === index ? { ...page, items } : page);
+    setPages(pagesRef.current);
+    scheduleSave();
+  }, [scheduleSave]);
+
+  /** Changes one item. Changes of the same `step` in a row are undone together. */
+  const changeItem = useCallback((next: WhiteboardItem, step: string | null = null) => {
+    const items = pagesRef.current[activePageIndexRef.current]?.items ?? [], key = step && `${next.id}:${step}`;
+    if (!items.some(item => item.id === next.id) || items.includes(next)) return;
+    if (!key || key !== stepRef.current) recordUndo();
+    stepRef.current = key;
+    showItems(items.map(item => item.id === next.id ? next : item));
+  }, [recordUndo, showItems]);
 
   const commitPages = useCallback((updater: (prev: WhiteboardPage[]) => WhiteboardPage[], undoable = true) => {
     if (undoable) recordUndo();
@@ -458,7 +526,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     setHistory(result.history);
     setPages(result.pages);
     setActivePageIndex(idx => Math.min(idx, result.pages.length - 1));
-    setSelectedIds(new Set());
+    const there = new Set(result.pages.flatMap(page => page.items.map(item => item.id)));
+    setSelectedIds(ids => new Set([...ids].filter(id => there.has(id))));
     scheduleSave();
   }, [history, scheduleSave]);
 
@@ -468,7 +537,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     setHistory(result.history);
     setPages(result.pages);
     setActivePageIndex(idx => Math.min(idx, result.pages.length - 1));
-    setSelectedIds(new Set());
+    const there = new Set(result.pages.flatMap(page => page.items.map(item => item.id)));
+    setSelectedIds(ids => new Set([...ids].filter(id => there.has(id))));
     scheduleSave();
   }, [history, scheduleSave]);
 
@@ -594,6 +664,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         previewShape: previewShapeRef.current,
         laserPoints: laserRef.current,
         selectedIds,
+        holds: holdsOf(onlySelected, viewport.zoom),
         marquee: marqueeRef.current,
         imageCache: imageCacheRef.current,
         lightPictures: activePageIndex === 0 ? lightPictures : [],
@@ -607,7 +678,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const ro = new ResizeObserver(paint);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [displayItems, activePageIndex, editingTextId, effectiveBackground, lightPictures, prefs.showGrid, renderTick, selectedIds, viewport]);
+  }, [displayItems, activePageIndex, editingTextId, effectiveBackground, lightPictures, onlySelected, prefs.showGrid, renderTick, selectedIds, viewport]);
 
   // Laser animation loop while laser trail has active points.
   useEffect(() => {
@@ -625,11 +696,26 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return () => { if (raf) window.cancelAnimationFrame(raf); };
   }, [renderTick, requestRedraw]);
 
+  /** A copy of what is selected beside it, with what is written on it and letters of its own. */
+  const copySelection = useCallback(() => {
+    const items = pagesRef.current[activePageIndexRef.current]?.items ?? [], taken = lettersTaken(items), made: WhiteboardItem[] = [], chosen = new Set<string>(), all = withInkOnPictures(selectedIds, items);
+    for (const item of items) {
+      if (!all.has(item.id)) continue;
+      const copy = { ...translateItem(structuredClone(item), COPY_OFF, COPY_OFF), id: nextId(item.kind) };
+      if ((copy.kind === "shape" || copy.kind === "solid") && copy.names) { copy.names = namesFor(copy, taken); taken.push(copy.names); }
+      made.push(copy);
+      if (selectedIds.has(item.id)) chosen.add(copy.id);
+    }
+    if (!made.length) return;
+    updateActivePageItems(now => [...now, ...made]);
+    setSelectedIds(chosen);
+  }, [selectedIds, updateActivePageItems]);
+
   // Keyboard shortcuts (Esc never directly closes the board; exits system fullscreen first or cancels active state).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      const typing = Boolean(target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable));
+      const typing = Boolean(target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range" || target.tagName === "MATH-FIELD" || target.isContentEditable));
 
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -640,9 +726,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         }
         event.preventDefault();
         if (editingTextId) { setEditingTextId(null); return; }
+        if (typing && target?.closest(".wb-axes-panel, .wb-selection-bar")) { target.blur(); return; }
         if (popover) { setPopover(null); return; }
         if (selectedIds.size) { setSelectedIds(new Set()); return; }
         if (questionUnlocked) { setQuestionUnlocked(false); return; }
+        if (tool === "shape") setTool("select");
         return;
       }
 
@@ -664,18 +752,25 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         setSelectedIds(new Set());
         return;
       }
+      if (mod && event.key.toLowerCase() === "d" && selectedIds.size > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        copySelection();
+        return;
+      }
       if (mod || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === "v") { setTool("select"); setPopover(null); }
-      else if (key === "h") { setTool("hand"); setPopover(null); }
-      else if (key === "p") { setTool("pen"); setPopover(null); }
-      else if (key === "e") { setTool("eraser"); setPopover(null); }
-      else if (key === "l") { setTool("laser"); setPopover(null); }
-      else if (key === "t") { setTool("text"); setPopover(null); }
+      if (key === "v") chooseTool("select");
+      else if (key === "h") chooseTool("hand");
+      else if (key === "p") chooseTool("pen");
+      else if (key === "s") setPopover(current => current === "shape" ? null : "shape");
+      else if (key === "e") chooseTool("eraser");
+      else if (key === "l") chooseTool("laser");
+      else if (key === "t") chooseTool("text");
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [editingTextId, handleRedo, handleUndo, popover, questionUnlocked, selectedIds, updateActivePageItems]);
+  }, [chooseTool, copySelection, editingTextId, handleRedo, handleUndo, popover, questionUnlocked, selectedIds, tool, updateActivePageItems]);
 
   const clientToWorld = useCallback((clientX: number, clientY: number): [number, number] => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -703,14 +798,16 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   }, [questionPictures]);
   useEffect(readLightPictures, [readLightPictures, questionLayout, showAnswer, showAnalysis, effectiveBackground, loaded]);
 
-  /** The figures on this page, with what may be drawn on each. */
+  /** The pictures on this page, with what lines can be lined up with on each. */
   const boardFigures = useCallback((): BoardFigure[] => {
     const items = pagesRef.current[activePageIndexRef.current]?.items ?? [];
     return [
-      ...(activePageIndexRef.current === 0 ? questionPictures() : []).map(picture => ({ ...picture, guides: figureGuides.get(picture.imageId ?? ""), ink: items })),
-      ...items.flatMap((item, i) => item.kind === "image" ? [{ x: item.x, y: item.y, width: item.width, height: item.height, guides: item.guides, ink: items.slice(i + 1) }] : [])
+      ...(activePageIndexRef.current === 0 ? questionPictures() : []).map(picture => ({ ...picture, guides: figureGuides.get(picture.imageId ?? "") })),
+      ...items.flatMap(item => item.kind === "image" ? [{ x: item.x, y: item.y, width: item.width, height: item.height, guides: item.guides }] : [])
     ];
   }, [figureGuides, questionPictures]);
+  /** All that a line or a figure can be lined up with here, without the one being changed. */
+  const boardGuides = useCallback((without?: string) => guidesOnBoard(boardFigures(), (pagesRef.current[activePageIndexRef.current]?.items ?? []).filter(item => item.id !== without)), [boardFigures]);
 
   const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -752,7 +849,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const startErasing = (event: ReactPointerEvent<HTMLDivElement>, forNow: boolean) => {
     event.preventDefault();
     const { pointerId, clientX, clientY } = event;
-    const pageIdx = activePageIndexRef.current, radius = prefs.eraserSize / viewport.zoom;
+    const pageIdx = activePageIndexRef.current, radius = prefs.eraserSize / viewport.zoom, on = itemAt(pagesRef.current[pageIdx]?.items ?? [], ...clientToWorld(clientX, clientY), radius);
     let at: [number, number] | null = null, recorded = false;
     const eraseTo = (e: { clientX: number; clientY: number; pointerType: string; pressure: number; buttons: number }) => {
       if (forNow && !recorded && !at && e.pointerType === "mouse" && Math.hypot(e.clientX - clientX, e.clientY - clientY) < TAP_SLACK) return;
@@ -781,6 +878,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       if (forNow) setErasingForNow(false);
+      else if (!recorded && (on?.kind === "axes" || on?.kind === "solid")) flashNotice(`${on.kind === "solid" ? "立体图形" : on.line ? "数轴" : "坐标系"}用“选择”点中后可以删除`);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -790,9 +888,12 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const erasesNow = event.button === PEN_ERASER_BUTTON || event.button === PEN_SIDE_BUTTON;
     if (event.button !== 0 && !erasesNow) return;
-    if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn")) {
+    if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn, .wb-axes-panel, .wb-selection-bar")) {
       return;
     }
+    // A formula or letters being typed are done with. The press itself leaves the focus where it is.
+    const typedIn = document.activeElement;
+    if (typedIn instanceof HTMLElement && typedIn.closest(".wb-axes-panel, .wb-selection-bar")) typedIn.blur();
     if (editingTextId) setEditingTextId(null);
     if (popover) {
       setPopover(null);
@@ -882,7 +983,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       }
 
       // Lines go to the points and lines of a figure they come close to.
-      const guides = guidesOnBoard(tool === "pen" ? boardFigures() : []);
+      const guides = tool === "pen" ? boardGuides() : guidesOnBoard([]);
       const reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
       lineMarksRef.current = [];
 
@@ -917,7 +1018,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           const finished = previewShapeRef.current;
           previewShapeRef.current = null;
           lineMarksRef.current = [];
-          if (finished) {
+          if (finished?.kind === "shape") {
             const [a, b] = finished.points;
             if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 4 / viewport.zoom) {
               updateActivePageItems(items => [...items, finished], true);
@@ -1029,6 +1130,45 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       return;
     }
 
+    // A shape from the menu: dragged out, or put there in its usual size by a mere click.
+    if (tool === "shape" && prefs.figure) {
+      event.preventDefault();
+      const choice = prefs.figure, id = nextId(choice), { pointerId } = event, guides = boardGuides(), reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
+      const ink = resolveReadableInkColor(effectivePenColor, effectiveBackground).color, look = { color: ink, width: prefs.penWidth, dashed: prefs.penDashed, grid: true, numbers: true };
+      const isLine = choice === "line" || choice === "arrow", isPlane = choice === "axes" || choice === "numberLine", start = isPlane ? null : lineStart(guides, [wx, wy], reach), from: [number, number] = start?.at ?? [wx, wy];
+      const show = (x: number, y: number, shift: boolean) => {
+        const last = isPlane ? null : isLine ? lineEnd(guides, from, [x, y], reach, { onFigure: Boolean(start), steps: shift }) : { end: null, mark: lineStart(guides, [x, y], reach) }, to: [number, number] = last?.end ?? last?.mark?.at ?? [x, y];
+        const made = figureBetween(choice, id, from, to, look, shift);
+        previewShapeRef.current = made?.kind === "shape" && choice === "dot" ? { ...made, names: namesFor(made, lettersTaken(pagesRef.current[activePageIndexRef.current]?.items ?? [])) } : made;
+        lineMarksRef.current = (choice === "dot" ? [last?.mark] : [start, last?.mark]).flatMap(found => found ?? []);
+        requestRedraw();
+      };
+      show(wx, wy, event.shiftKey);
+      const onMove = (e: PointerEvent) => { if (e.pointerId === pointerId) show(...clientToWorld(e.clientX, e.clientY), e.shiftKey); };
+      const onUp = (e: PointerEvent) => {
+        if (e.pointerId !== pointerId) return;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+        const drawn = previewShapeRef.current, clicked = Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < TAP_SLACK, rect = stageRef.current!.getBoundingClientRect();
+        previewShapeRef.current = null;
+        lineMarksRef.current = [];
+        requestRedraw();
+        if (e.type === "pointercancel") return;
+        const made = drawn ?? (clicked ? figureAt(choice, id, from, look, { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, width: (rect.width - TOOLBAR_ROOM) / viewport.zoom, height: (rect.height - TOOLBAR_ROOM) / viewport.zoom }) : null);
+        if (!made) return;
+        updateActivePageItems(items => [...items, made]);
+        if (isDrawnOn(choice)) return;
+        setTool("select");
+        setSelectedIds(new Set([made.id]));
+        if (made.kind === "axes") setNewAxesId(made.id);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+      return;
+    }
+
     // Eraser: whole-stroke or partial erasing.
     if (tool === "eraser") {
       startErasing(event, false);
@@ -1041,77 +1181,97 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       const pageIdx = activePageIndexRef.current;
       const itemsNow = pagesRef.current[pageIdx]?.items ?? [];
 
-      // Check corner scale handle on existing selection first.
-      const selBounds = selectionBoundsForIds(itemsNow, selectedIds);
+      const only = selectedIds.size === 1 ? itemsNow.find(item => selectedIds.has(item.id)) : undefined, holds = holdsOf(only, viewport.zoom);
+      const hitR = HOLD_REACH[event.pointerType as keyof typeof HOLD_REACH] ?? HOLD_REACH.mouse, reachHere = hitR / viewport.zoom, { pointerId } = event;
+      /** Follows the pointer until it is lifted; `drag` is told of moves once it has gone far enough to be one. */
+      const follow = (drag: (x: number, y: number, shift: boolean) => void, end?: (moved: boolean) => void) => {
+        let moved = false;
+        const onMove = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId || !moved && Math.hypot(e.clientX - event.clientX, e.clientY - event.clientY) < 3) return;
+          if (!moved) { moved = true; recordUndo(); setDragging(true); }
+          drag(...clientToWorld(e.clientX, e.clientY), e.shiftKey);
+        };
+        const onUp = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId) return;
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          lineMarksRef.current = [];
+          setDragging(false);
+          requestRedraw();
+          if (e.type !== "pointercancel") end?.(moved);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      };
+
+      // A corner, side or radius of the figure that is selected.
+      const hold = holds.at.map(([x, y], index) => ({ index, away: Math.hypot(wx - x, wy - y) })).sort((one, other) => one.away - other.away)[0];
+      if (only && hold && hold.away <= reachHere) {
+        const guides = only.kind === "axes" ? guidesOnBoard([]) : boardGuides(only.id), reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
+        follow((x, y, shift) => {
+          let to: [number, number] = [x, y], mark: LineMark | null = null;
+          if (only.kind === "shape" && (only.shapeType === "line" || only.shapeType === "arrow")) { const found = lineEnd(guides, only.points[1 - hold.index], to, reach, { onFigure: true, steps: shift }); to = found.end; mark = found.mark; }
+          else if (only.kind !== "axes") { mark = lineStart(guides, to, reach); to = mark?.at ?? to; }
+          const next = heldAt(only, hold.index, to, shift, viewport.zoom);
+          // A corner that is kept from going there has not been lined up with anything.
+          const there = holdsOf(next, viewport.zoom).at[hold.index];
+          lineMarksRef.current = mark && there && Math.hypot(there[0] - mark.at[0], there[1] - mark.at[1]) < 1 ? [mark] : [];
+          showItems(itemsNow.map(item => item.id === only.id ? next : item));
+        });
+        return;
+      }
+
+      // The corners of the frame enlarge what is selected.
+      const selBounds = holds.frame ? selectionBoundsForIds(itemsNow, selectedIds) : null;
       if (selBounds) {
-        const pad = 6 / viewport.zoom;
-        const hitR = 10 / viewport.zoom;
+        const { x, y, width, height } = selectionFrame(selBounds, viewport.zoom, holds.pad);
         const corners: Array<{ x: number; y: number; oppX: number; oppY: number }> = [
-          { x: selBounds.minX - pad, y: selBounds.minY - pad, oppX: selBounds.maxX + pad, oppY: selBounds.maxY + pad },
-          { x: selBounds.maxX + pad, y: selBounds.minY - pad, oppX: selBounds.minX - pad, oppY: selBounds.maxY + pad },
-          { x: selBounds.maxX + pad, y: selBounds.maxY + pad, oppX: selBounds.minX - pad, oppY: selBounds.minY - pad },
-          { x: selBounds.minX - pad, y: selBounds.maxY + pad, oppX: selBounds.maxX + pad, oppY: selBounds.minY - pad }
+          { x, y, oppX: x + width, oppY: y + height },
+          { x: x + width, y, oppX: x, oppY: y + height },
+          { x: x + width, y: y + height, oppX: x, oppY: y },
+          { x, y: y + height, oppX: x + width, oppY: y }
         ];
-        const corner = corners.find(c => Math.hypot(wx - c.x, wy - c.y) <= hitR);
+        const corner = corners.find(c => Math.hypot(wx - c.x, wy - c.y) <= reachHere);
         if (corner) {
-          const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
-          const scaled = withInkOnPictures(selectedIds, snapshotItems);
-          const origDx = corner.x - corner.oppX;
-          const origDy = corner.y - corner.oppY;
-          let pushed = false;
-          const onMove = (e: PointerEvent) => {
-            const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+          const scaled = withInkOnPictures(selectedIds, itemsNow), origDx = corner.x - corner.oppX, origDy = corner.y - corner.oppY;
+          follow((nx, ny, shift) => {
             const rawSx = Math.abs(origDx) > 4 ? (nx - corner.oppX) / origDx : 1;
             const rawSy = Math.abs(origDy) > 4 ? (ny - corner.oppY) / origDy : 1;
             const uniform = Math.max(0.15, Math.min(8, (Math.abs(rawSx) + Math.abs(rawSy)) / 2));
-            const sx = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSx))) : uniform;
-            const sy = e.shiftKey ? Math.max(0.15, Math.min(8, Math.abs(rawSy))) : uniform;
-            if (!pushed) { recordUndo(); pushed = true; }
-            setPages(prev => {
-              const copy = clonePages(prev);
-              copy[pageIdx].items = snapshotItems.map(item => (scaled.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
-              return copy;
-            });
-            scheduleSave();
-          };
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-          };
-          window.addEventListener("pointermove", onMove);
-          window.addEventListener("pointerup", onUp);
+            // A coordinate system keeps its proportions, and what is written on it stays on it.
+            const free = shift && only?.kind !== "axes", sx = free ? Math.max(0.15, Math.min(8, Math.abs(rawSx))) : uniform, sy = free ? Math.max(0.15, Math.min(8, Math.abs(rawSy))) : uniform;
+            showItems(itemsNow.map(item => scaled.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
+          });
           return;
         }
       }
 
-      const hit = [...itemsNow].reverse().find(item => hitTestItem(item, wx, wy, 8 / viewport.zoom));
+      const found = itemAt(itemsNow, wx, wy, 8 / viewport.zoom);
+      // A closed shape is taken hold of by its lines, and once selected anywhere inside.
+      const hit = (!found || isBehindInk(found)) && only?.kind === "shape" && insideShape(only, wx, wy) ? only : found;
       if (hit) {
+        const move = (nextSelection: Set<string>, end?: (moved: boolean) => void) => {
+          const moved = withInkOnPictures(nextSelection, itemsNow);
+          follow((x, y) => showItems(itemsNow.map(item => moved.has(item.id) ? translateItem(item, x - wx, y - wy) : item)), end);
+        };
+        const spot = hit === only && hit.kind === "axes" ? curveSpotNear(hit, [wx, wy], reachHere) : null;
+        if (spot && hit.kind === "axes") {
+          // A place on a curve of the selected coordinate system: a click marks it, or takes the mark there away.
+          const withSpots = (change: (spots: [number, number][]) => [number, number][]): WhiteboardAxesItem => ({ ...hit, rows: hit.rows.map((row, i) => i === spot.row ? { ...row, spots: change(row.spots ?? []) } : row) });
+          if (spot.marked === undefined) move(new Set(selectedIds), dragged => { if (!dragged) changeItem(withSpots(spots => [...spots, spot.spot])); });
+          else follow((x, y) => {
+            const on = curveSpotNear(hit, [x, y], 6 / viewport.zoom, spot.row);
+            if (on) showItems(itemsNow.map(item => item === hit ? withSpots(spots => spots.map((one, i) => i === spot.marked ? on.spot : one)) : item));
+          }, dragged => { if (!dragged) changeItem(withSpots(spots => spots.filter((_, i) => i !== spot.marked))); });
+          return;
+        }
         const nextSelection = event.shiftKey
           ? new Set([...selectedIds, hit.id])
           : selectedIds.has(hit.id) ? new Set(selectedIds) : new Set([hit.id]);
         setSelectedIds(nextSelection);
-
-        const snapshotItems = clonePages([pagesRef.current[pageIdx]])[0].items;
-        const moved = withInkOnPictures(nextSelection, snapshotItems);
-        let pushed = false;
-        const onMove = (e: PointerEvent) => {
-          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-          const dx = nx - wx, dy = ny - wy;
-          if (!pushed && Math.hypot(dx, dy) < 2 / viewport.zoom) return;
-          if (!pushed) { recordUndo(); pushed = true; }
-          setPages(prev => {
-            const copy = clonePages(prev);
-            copy[pageIdx].items = snapshotItems.map(item => (moved.has(item.id) ? translateItem(item, dx, dy) : item));
-            return copy;
-          });
-          scheduleSave();
-        };
-        const onUp = () => {
-          window.removeEventListener("pointermove", onMove);
-          window.removeEventListener("pointerup", onUp);
-        };
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onUp);
+        move(nextSelection);
         return;
       }
 
@@ -1139,6 +1299,27 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       window.addEventListener("pointerup", onUp);
     }
   };
+
+  /** Tells by the pointer what a press would take hold of, and shows the place on a curve that a click would mark. */
+  const handleStageHover = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage || event.buttons || event.pointerType === "touch") return;
+    if (tool !== "select" || (event.target as HTMLElement).closest(".wb-axes-panel, .wb-selection-bar, .wb-popover")) {
+      if (stage.style.cursor) stage.style.cursor = "";
+      if (tool === "select" && lineMarksRef.current.length) { lineMarksRef.current = []; requestRedraw(); }
+      return;
+    }
+    const [x, y] = clientToWorld(event.clientX, event.clientY), items = pagesRef.current[activePageIndexRef.current]?.items ?? [], holds = holdsOf(onlySelected, viewport.zoom), reach = HOLD_REACH.mouse / viewport.zoom;
+    const frame = holds.frame ? selectionBoundsForIds(items, selectedIds) : null, box = frame && selectionFrame(frame, viewport.zoom, holds.pad);
+    const near = (at: readonly [number, number]) => Math.hypot(at[0] - x, at[1] - y) <= reach, hold = holds.at.findIndex(near);
+    const corner = box ? ([[box.x, box.y], [box.x + box.width, box.y + box.height], [box.x + box.width, box.y], [box.x, box.y + box.height]] as const).findIndex(near) : -1;
+    const under = itemAt(items, x, y, 8 / viewport.zoom), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
+    const spot = hold < 0 && corner < 0 && under && under === onlySelected && under.kind === "axes" ? curveSpotNear(under, [x, y], reach) : null;
+    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : under || inside ? "move" : "";
+    const marks: LineMark[] = spot && spot.marked === undefined ? [{ at: spot.at, name: plainPlace(spot.spot, under?.kind === "axes" && Boolean(under.pi)) }] : [];
+    if (marks.length || lineMarksRef.current.length) { lineMarksRef.current = marks; requestRedraw(); }
+  };
+  useEffect(() => { if (tool !== "select" && stageRef.current) stageRef.current.style.cursor = ""; }, [tool]);
 
   const handleStageDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (tool !== "select") return;
@@ -1372,9 +1553,32 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     else setShowAnalysis(next);
     if (activePageIndex > 0) flashNotice(`已在第 1 页${next ? "显示" : "隐藏"}${part}`, true);
   };
+  const colors = useMemo(() => figureColors(effectiveBackground), [effectiveBackground]);
+  /** What is selected, on the screen. */
+  const aroundSelected = (() => {
+    const bounds = tool === "select" && !editingTextId ? selectionBoundsForIds(activePage?.items ?? [], selectedIds) : null;
+    if (!bounds) return null;
+    const { x, y, width, height } = selectionFrame(bounds, viewport.zoom, holdsOf(onlySelected, viewport.zoom).pad);
+    return { left: viewport.x + x * viewport.zoom, top: viewport.y + y * viewport.zoom, right: viewport.x + (x + width) * viewport.zoom, bottom: viewport.y + (y + height) * viewport.zoom };
+  })();
+  const chosenItems = displayItems.filter(item => selectedIds.has(item.id)), onlyHighlighters = chosenItems.length > 0 && chosenItems.every(item => item.kind === "stroke" && item.tool === "highlighter");
+  const selectionLook = ((): SelectionLook => {
+    const shared = <T,>(values: T[]): T | null | undefined => !values.length ? null : values.every(value => value === values[0]) ? values[0] : undefined;
+    const drawn = chosenItems.filter(item => item.kind === "shape" || item.kind === "solid" || item.kind === "stroke" && item.tool === "pen"), only = chosenItems.length === 1 ? chosenItems[0] : undefined;
+    return {
+      color: shared(chosenItems.flatMap(item => item.kind === "image" ? [] : [item.color])), width: shared(drawn.map(({ width }) => width)),
+      dashed: shared(drawn.flatMap(item => item.kind === "stroke" || item.kind === "shape" && item.shapeType !== "dot" ? [Boolean(item.dashed)] : [])),
+      names: only?.kind === "shape" || only?.kind === "solid" ? only.names ?? "" : null
+    };
+  })();
+  const changeSelected = (change: (item: WhiteboardItem) => WhiteboardItem) => updateActivePageItems(items => items.map(item => selectedIds.has(item.id) ? change(item) : item));
+  const deleteSelected = () => { updateActivePageItems(items => items.filter(item => !selectedIds.has(item.id))); setSelectedIds(new Set()); };
+
   const revealed = [showAnswer && "答案", showAnalysis && "解析"].filter(Boolean).join("和");
   const shownTool = erasingForNow ? "eraser" : tool;
-  const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text";
+  /** The button lit in the toolbar: choosing a shape, no other tool looks to be at work. */
+  const litTool = popover === "shape" ? "shape" : shownTool;
+  const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text" || tool === "shape";
 
   const overlayThemeVars = {
     background: surface.backgroundCss,
@@ -1406,6 +1610,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         ref={stageRef}
         className={`wb-stage wb-tool-${shownTool}`}
         onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStageHover}
         onDoubleClick={handleStageDoubleClick}
         onContextMenu={event => { if (!(event.target as HTMLElement).closest(".wb-text-editor-box")) event.preventDefault(); }}
         onWheel={handleWheel}
@@ -1450,6 +1655,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
           aria-hidden="true"
         >
+          <FigureLabels items={displayItems} colors={colors} />
           {displayItems.map(item => {
             if (item.kind !== "text" || item.id === editingTextId || !item.text.trim()) return null;
             return (
@@ -1509,6 +1715,27 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         ) : null}
       </div>
 
+      {aroundSelected && onlySelected?.kind === "axes" ? (
+        <AxesPanel
+          key={onlySelected.id} item={onlySelected} colors={colors} around={aroundSelected} right={TOOLBAR_ROOM} isNew={onlySelected.id === newAxesId} byTouch={byTouchRef.current} away={dragging || popover === "shape"}
+          hasInk={inkOnPicture(onlySelected, (activePage?.items ?? []).slice((activePage?.items ?? []).indexOf(onlySelected) + 1)).size > 0}
+          onChange={changeItem} onDelete={deleteSelected}
+        />
+      ) : aroundSelected && !dragging && !popover ? (
+        <SelectionBar
+          key={[...selectedIds].join()} look={selectionLook} swatches={onlyHighlighters ? WHITEBOARD_HIGHLIGHTER_SWATCHES : penSwatchesForBackground(effectiveBackground)} around={aroundSelected} right={TOOLBAR_ROOM}
+          onColor={color => changeSelected(item => item.kind === "image" ? item : { ...item, color: onlyHighlighters ? color : resolveReadableInkColor(color, effectiveBackground).color })}
+          onWidth={width => changeSelected(item => item.kind === "shape" || item.kind === "solid" || item.kind === "stroke" && item.tool === "pen" ? { ...item, width } : item)}
+          onDashed={dashed => changeSelected(item => { if (item.kind !== "shape" && !(item.kind === "stroke" && item.tool === "pen")) return item; const { dashed: _, ...rest } = item; return dashed ? { ...rest, dashed } : rest; })}
+          onNames={names => {
+            if (onlySelected?.kind !== "shape" && onlySelected?.kind !== "solid") return;
+            const { names: _, ...rest } = onlySelected, next = names === null ? namesFor(onlySelected, lettersTaken((activePage?.items ?? []).filter(item => item !== onlySelected))) : tidyNames(names);
+            changeItem(next ? { ...rest, names: next } : rest, names ? "names" : null);
+          }}
+          onCopy={copySelection} onDelete={deleteSelected}
+        />
+      ) : null}
+
       {/* Left-bottom Back button */}
       <button type="button" className="wb-corner-btn wb-corner-left" title="返回" aria-label="返回" onClick={() => void handleClose()}>
         <ArrowLeft size={18} />
@@ -1527,19 +1754,19 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       {/* Right floating toolbar (lean MVP set) */}
       <aside className="wb-toolbar" aria-label="白板工具">
-        <button type="button" className={shownTool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => { setTool("select"); setPopover(null); }}>
+        <button type="button" className={litTool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => chooseTool("select")}>
           <MousePointer2 size={16} />
         </button>
-        <button type="button" className={shownTool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => { setTool("hand"); setPopover(null); }}>
+        <button type="button" className={litTool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => chooseTool("hand")}>
           <Hand size={16} />
         </button>
         <button
           type="button"
-          className={shownTool === "pen" || shownTool === "highlighter" ? "active" : ""}
+          className={litTool === "pen" || litTool === "highlighter" ? "active" : ""}
           title="画笔与荧光笔 (P)"
           aria-label="画笔"
           onClick={() => {
-            if (tool !== "pen" && tool !== "highlighter") { setTool("pen"); setPopover("pen"); }
+            if (tool !== "pen" && tool !== "highlighter") chooseTool("pen", "pen");
             else setPopover(current => (current === "pen" ? null : "pen"));
           }}
         >
@@ -1547,20 +1774,30 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         </button>
         <button
           type="button"
-          className={shownTool === "eraser" ? "active" : ""}
+          className={litTool === "shape" ? "active" : ""}
+          title={shownTool === "shape" && prefs.figure ? `图形：${FIGURE_NAMES[prefs.figure]} (S)` : "坐标系与图形 (S)"}
+          aria-label="坐标系与图形"
+          aria-expanded={popover === "shape"}
+          onClick={() => setPopover(current => (current === "shape" ? null : "shape"))}
+        >
+          {tool === "shape" && prefs.figure ? <FigureIcon choice={prefs.figure} size={18} /> : <Shapes size={16} />}
+        </button>
+        <button
+          type="button"
+          className={litTool === "eraser" ? "active" : ""}
           title="橡皮与清空 (E)"
           aria-label="橡皮"
           onClick={() => {
-            if (tool !== "eraser") { setTool("eraser"); setPopover("eraser"); }
+            if (tool !== "eraser") chooseTool("eraser", "eraser");
             else setPopover(current => (current === "eraser" ? null : "eraser"));
           }}
         >
           <Eraser size={16} />
         </button>
-        <button type="button" className={shownTool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => { setTool("laser"); setPopover(null); }}>
+        <button type="button" className={litTool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => chooseTool("laser")}>
           <Pointer size={16} />
         </button>
-        <button type="button" className={shownTool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => { setTool("text"); setPopover(null); }}>
+        <button type="button" className={litTool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => chooseTool("text")}>
           <Type size={16} />
         </button>
         <span className="wb-toolbar-sep" aria-hidden="true" />
@@ -1641,11 +1878,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           </div>
           {tool === "pen" ? (
             <p className="wb-popover-hint">
-              {prefs.penArrow ? "拖动绘制带箭头的直线，按住 Shift 吸附角度" : "停笔片刻自动修形，按住 Shift 直接拉直线"}
+              {prefs.penArrow ? "拖动绘制带箭头的直线，按住 Shift 吸附角度" : "画完停笔片刻，会自动变成标准图形；按住 Shift 直接拉直线"}
             </p>
           ) : null}
         </div>
       ) : null}
+
+      {popover === "shape" ? <ShapePicker chosen={tool === "shape" ? prefs.figure : null} onChoose={figure => { updatePrefs({ figure }); chooseTool("shape"); }} /> : null}
 
       {/* Eraser popover */}
       {popover === "eraser" ? (

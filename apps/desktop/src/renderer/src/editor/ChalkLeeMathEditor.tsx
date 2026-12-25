@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { createPortal, flushSync } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathLeft";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, typeMathInLetters, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
@@ -16,10 +16,7 @@ import {
   chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue,
   type ChalkLeeMathCaret, type ChalkLeeMathEditRequest, type ChalkLeeMathOpeningKey, type ChalkLeeMathTarget
 } from "./mathEditing";
-
-// The stylesheet serves the bundled fonts. Set this before creating a math field. Fields make no sounds.
-const mathField = globalThis.customElements?.get("math-field") as typeof MathfieldElement | undefined;
-if (mathField) { mathField.fontsDirectory = null; mathField.soundsDirectory = null; typeMathInLetters(mathField); }
+import "./mathFieldSetup";
 
 /** `replaced`: selected text the new formula starts from and replaces. */
 type Session = { key: string; target: ChalkLeeMathTarget; initialLatex: string; replaced: { from: number; to: number } | null };
