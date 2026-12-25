@@ -259,7 +259,7 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
             title={note ? "只在这里编辑，不转换为 ChalkLee；以后仍可转换" : "课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"}
             onClick={() => mark(false)}>不需要转换</button> : null}
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}
-          {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split">
+          {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split" data-rules={rulesPossible} data-external={externalPossible}>
             {offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting}
                 title="先查看题号和标记的识别结果，再在本机转换，不用 AI"
                 onClick={previewRules}>{CONVERSION_METHOD_LABELS.rules}</button>

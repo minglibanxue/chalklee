@@ -65,7 +65,11 @@ function convertBody(anchor: Element) {
   const offered = anchor.querySelector(".primary")?.textContent ?? "";
   if (offered.includes("外部 AI")) return `点这里复制一句转换指令，到 ${EXTERNAL_APPS}中粘贴发送，它用自己的模型转换。`;
   if (offered.includes("规则")) return "点这里按原稿上的题号和标记整理，不用 AI。也可以在右边的菜单里改用 AI 转换。";
-  return `点这里，把原稿转换成能直接修改的文档，还没接上 AI 会先带你接上。用 ${EXTERNAL_APPS}的，在右边的菜单里选“交给外部 AI 应用”。`;
+  const otherWays = [
+    anchor.getAttribute("data-rules") === "true" && "“按规则转换”（不用 AI）",
+    anchor.getAttribute("data-external") === "true" && "“交给外部 AI 应用”"
+  ].filter(Boolean);
+  return "点这里用 ChalkLee AI 转换成能直接修改的文档。" + (otherWays.length ? `也可以在右边的菜单里选${otherWays.join("或")}。` : "");
 }
 
 const CONVERT: TipStep = { number: 3, variants: [
@@ -86,7 +90,7 @@ const NEW_FORM = '[data-tour="ai-new"]';
 const SETUP: TipStep = { number: 3, variants: [
   { id: "setup-add", selector: '.settings-empty [data-setting-id="ai-add"]', side: "bottom", title: "添加 AI 大模型",
     // Opened from 转换, the page already offers 外部 AI 连接 just above.
-    body: anchor => `转换和对话都要用 AI 大模型，点这里添加。${anchor.closest(".settings-content, .settings-dialog")?.querySelector(".settings-page-header")?.textContent?.includes("外部 AI 连接")
+    body: anchor => `使用 ChalkLee AI 前，点这里添加大模型。${anchor.closest(".settings-content, .settings-dialog")?.querySelector(".settings-page-header")?.textContent?.includes("外部 AI 连接")
       ? "" : "已经在用 WorkBuddy 等 AI 应用的，也可以在“外部 AI 连接”中接入它们。"}` },
   { id: "setup-provider", selector: `${NEW_FORM} [data-setting-id="ai-provider"] .app-select`, side: "bottom", title: "选择提供商", next: "下一步",
     body: "选你已有账号的 AI 服务。" },

@@ -119,7 +119,7 @@ export function FirstRunTip({ step, onSeen, onSkip }: { step: TipStep | null; on
       // Something opened over where the tip would sit (a menu, a dialog): the tip waits for it to close.
       if (at && tip) {
         const area = { top: at.top, left: at.left, width: tip.offsetWidth, height: tip.offsetHeight };
-        const covering = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .app-select-menu'))
+        const covering = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .app-select-menu, .rule-conversion-panel'))
           .some(element => !element.contains(found.element) && !tip.contains(element) && element.checkVisibility?.() !== false && intersects(area, element.getBoundingClientRect()));
         if (covering) { if (current?.at) setShown({ ...current, at: undefined }); return; }
       }
