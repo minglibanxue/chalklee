@@ -695,6 +695,8 @@ export type ChalkLeeAppearance = {
    * Only answers that fit there are: letters for a bracket, as many parts as the stem has lines.
    */
   answersInStem?: { color?: string };
+  /** Where a group's subquestions have their answers and analyses printed: `each`, under the subquestion itself; absent, together after the group. */
+  subquestionSolutions?: "each";
   tableStyle?: ChalkLeeTableStyle;
   /**
    * Chosen on the answer space a student's paper leaves under worked questions, which is drawn one way throughout.

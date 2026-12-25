@@ -975,9 +975,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
    * column. A group's follow it, under one label, each after its subquestion's number: on one line when they are
    * short, as 【答案】(1) A　(2) C, a paragraph each when not.
    */
+  /** The paper prints a group's answers and analyses under each subquestion, not together after it. */
+  const solutionsUnderEach = document.appearance.subquestionSolutions === "each" && options.solutionPlacement !== "end";
   const solutions = async (node: Question, leftPt: number, width: number, number?: Lead, category: unknown = node.attrs.category, ownLook: ChalkLeeQuestionOwnLook | undefined = node.attrs.ownLook): Promise<string> => {
     const parts: string[] = [];
-    const children = node.type === "questionGroup" ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
+    const children = node.type === "questionGroup" && !solutionsUnderEach ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
     const continued = chalkLeeGroupContinuesNumbers(node);
     // The question's number, in the summary at the end, opens the first paragraph.
     let pending = number;
@@ -1140,6 +1142,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const stemRows = async (group: Question, lead: Lead | undefined, startPt: number, widthsPt: readonly number[], style: string, numberOf: (child: Question) => Lead | undefined): Promise<string | null> => {
     const list = group.content.find(part => part.type === "subQuestionList"), stem = group.content.find(part => part.type === "questionMaterial")?.content[0];
     if (types || !list || stem?.type !== "paragraph") return null;
+    // With its answer under it a subquestion is no single line.
+    if (solutionsUnderEach && solutionsAfter && list.content.some(child => child.content.some(part => part.type === "questionAnswer" || part.type === "questionAnalysis"))) return null;
     const items: { lead?: Lead; content: ChalkLeeInlineNode[]; roomPt: number }[] = [];
     for (const child of list.content) {
       const [words, ...rest] = child.content.filter(part => part.type !== "questionAnswer" && part.type !== "questionAnalysis");
@@ -1266,7 +1270,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     const pair = pairRows.get(node.attrs.id);
     if (pair) parts.push(await pairRow(pair, width));
-    if (!inGroup && solutionsAfter) parts.push(await solutions(node, node.type === "questionGroup" ? 0 : leftPt, width));
+    if ((!inGroup || solutionsUnderEach) && solutionsAfter) parts.push(await solutions(node, node.type === "questionGroup" ? 0 : leftPt, width, undefined, category, ownLook));
     if (afterQuestion.has(node.attrs.id)) await anchorPictures(node.attrs.id, width, afterQuestion);
     if (!inGroup && options.notes !== false) parts.push(noteParagraphs(node, node.type === "questionGroup" ? 0 : leftPt));
     parts.push(flushFloats());

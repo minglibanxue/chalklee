@@ -68,12 +68,16 @@ function subquestionNumber(question: JSONContent, index: number): { label: strin
   return { label, value: chalkLeeQuestionLabelValue(label) };
 }
 
-export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = authoredIds(node)): JSONContent {
+/** Whether a paper prints its subquestions' answers and analyses under each of them, as its layout says. */
+export const chalkLeeSolutionsUnderEach = (layout: unknown): boolean => (layout as { subquestionSolutions?: unknown } | null | undefined)?.subquestionSolutions === "each";
+
+/** A group's answers and analyses in the order the paper prints them: after the group, or `each` under its own subquestion. */
+export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = authoredIds(node), each = node.type === "doc" && chalkLeeSolutionsUnderEach(node.attrs?.runtimeLayout)): JSONContent {
   if (!node.content) return node;
   const previousIds = new Map(node.content.filter(child => child.type === "questionSolution")
     .map(child => [`${child.attrs?.questionId}:${child.attrs?.regionType || child.content?.[0]?.type}`, child.attrs?.id as string | undefined]));
   const canonical = node.type === "questionGroup" ? restoreChalkLeeGroupSolutions(node) : node;
-  const children = canonical.content!.map(child => projectChalkLeeGroupSolutions(child, usedIds));
+  const children = canonical.content!.map(child => projectChalkLeeGroupSolutions(child, usedIds, each));
   if (node.type !== "questionGroup") return { ...node, content: children };
   const solutions: JSONContent[] = [];
   // Subquestions that go on with the paper's numbers are written as the paper's questions are.
@@ -98,7 +102,7 @@ export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = autho
   // Common explanations and each child's detail share a single heading per
   // region. Ownership remains separate when editing or restoring the archive.
   const group = projectRegions({ ...node, content: children });
-  const content = group.content!.map(child => child.type !== "subQuestionList" ? child : {
+  const content = group.content!.map(child => each || child.type !== "subQuestionList" ? child : {
     ...child, content: child.content?.map((question, index) => projectRegions(question, index))
   });
   const sections = ["questionAnswer", "questionAnalysis"].flatMap(type => {

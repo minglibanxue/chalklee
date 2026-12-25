@@ -1,7 +1,7 @@
 import { Extension, Node } from "@tiptap/core";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
-import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { blockContentKinds, SOLUTION } from "./blockContent";
 
 type Solution = { node: PMNode; position: number };
@@ -117,21 +117,24 @@ export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
 
 /** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node
  * in the next version of the document, and rebuilding every group on each key typed took a while in a book. */
-const projectedBlocks = new WeakSet<PMNode>();
+const projectedBlocks = { each: new WeakSet<PMNode>(), together: new WeakSet<PMNode>() };
+const projectedBlocksOf = (doc: PMNode) => projectedBlocks[chalkLeeSolutionsUnderEach(doc.attrs.runtimeLayout) ? "each" : "together"];
 
 /** Only for documents built by prepareEditorContent or checked by the layout
  * plugin. Editing any descendant replaces its immutable top-level block. */
 export function rememberProjectedSolutions(doc: PMNode) {
-  doc.forEach(block => projectedBlocks.add(block));
+  const projected = projectedBlocksOf(doc);
+  doc.forEach(block => projected.add(block));
 }
 
 export function normalizeChalkLeeGroupSolutions(state: EditorState) {
   const replacements: { node: PMNode; position: number; next: PMNode }[] = [];
+  const projected = projectedBlocksOf(state.doc), each = chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout);
   state.doc.descendants((node, position) => {
-    if (projectedBlocks.has(node)) return false;
+    if (projected.has(node)) return false;
     if (node.type.name !== "questionGroup") return !node.isTextblock;
-    const next = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(node.toJSON()));
-    if (node.eq(next)) projectedBlocks.add(node);
+    const next = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(node.toJSON(), undefined, each));
+    if (node.eq(next)) projected.add(node);
     else replacements.push({node, position, next});
     return false;
   });

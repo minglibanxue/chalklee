@@ -136,6 +136,21 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { ed
   </>;
 }
 
+/** 小题答案解析: where a group's answers and analyses are printed, the whole paper alike. */
+export function ChalkLeeSubquestionSolutionsRow({ editor, place }: { editor: Editor; place: ChalkLeeEditorLayout["subquestionSolutions"] }) {
+  return <div className="chalklee-property-row">
+    <span>小题答案解析</span>
+    <AppSelect className="chalklee-property-select" label="小题答案解析" menuWidth="fit" menuAlign="end" value={place ?? "together"}
+      options={[{ value: "together", label: "大题末尾" }, { value: "each", label: "各小题下方" }]}
+      onChange={value => {
+        const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+        if (!layout) return;
+        const { subquestionSolutions: _before, ...rest } = layout;
+        chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", value === "each" ? { ...rest, subquestionSolutions: "each" as const } : rest));
+      }} />
+  </div>;
+}
+
 const ANSWER_SPACE_STYLES = [{ value: "blank", label: "空白" }, { value: "lines", label: "画横线" }] as const;
 const ANSWER_SPACE_AMOUNTS = [{ value: "less", label: "少" }, { value: "normal", label: "适中" }, { value: "more", label: "多" }] as const;
 

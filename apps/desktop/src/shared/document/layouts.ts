@@ -73,6 +73,8 @@ export type ChalkLeeLayout = {
   answerBracketWidth?: number;
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
+  /** The template prints a group's answers and analyses under each subquestion; absent leaves a document's own. */
+  subquestionSolutions?: "each";
   /** How the template's contents page looks, taken by a contents page the document has or is given later. */
   tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
 };
@@ -189,6 +191,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {}),
     ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
     ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {}),
+    ...(appearance.subquestionSolutions ? { subquestionSolutions: appearance.subquestionSolutions } : {}),
     ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {})
   });
 }
@@ -490,6 +493,8 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   else if (restore || previous?.answerBracketWidth && appearance.answerBracketWidth === previous.answerBracketWidth) delete appearance.answerBracketWidth;
   if (layout.answersInStem) appearance.answersInStem = { ...layout.answersInStem };
   else if (restore || previous?.answersInStem && JSON.stringify(appearance.answersInStem) === JSON.stringify(previous.answersInStem)) delete appearance.answersInStem;
+  if (layout.subquestionSolutions) appearance.subquestionSolutions = layout.subquestionSolutions;
+  else if (restore || previous?.subquestionSolutions && appearance.subquestionSolutions === previous.subquestionSolutions) delete appearance.subquestionSolutions;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the

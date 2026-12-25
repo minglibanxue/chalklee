@@ -4,7 +4,7 @@ import {
   CHALKLEE_QUESTION_CONTENT_BLOCKS, chalkLeeCanSplitGroup, chalkLeeMergeQuestions, chalkLeeSplitQuestionGroup,
   type ChalkLeeGroupingBlock
 } from "../../../shared/document/questionGrouping";
-import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeQuestionNames } from "./questionNames";
 
 const QUESTIONS = new Set(["question", "questionGroup"]);
@@ -27,7 +27,7 @@ function idsOutside(doc: ProseMirrorNode, from: number, to: number) {
 
 /** A saved block as the editor holds it, its answers shown together under its group. */
 function editorNode(state: EditorState, block: ChalkLeeGroupingBlock, used: Set<string>) {
-  const node = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(block as never, used));
+  const node = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(block as never, used, chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout)));
   node.check();
   return node;
 }

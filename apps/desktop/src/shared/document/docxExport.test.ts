@@ -531,6 +531,19 @@ describe("editable Word export", () => {
     if (answers) expect(result).toContain("【答案】(1) 正确答案甲\u3000(2) 正确答案甲");
   });
 
+  it("writes each subquestion's answer and analysis under it where the paper prints them there", async () => {
+    const document = createEmptyChalkLeeDocument("解方程");
+    const children = ["child1", "child2"].map(id => question(id));
+    document.content.content.push({ type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", "解下列方程")] },
+      { type: "subQuestionList", attrs: { id: "children" }, content: children }
+    ] });
+    const labels = async () => (text(await parseDocx(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader))).match(/【答案】|【解析】|\(\d\)/g) ?? []).join("");
+    expect(await labels()).toBe("(1)(2)【答案】(1)(2)【解析】(1)(2)");
+    document.appearance.subquestionSolutions = "each";
+    expect(await labels()).toBe("(1)【答案】【解析】(2)【答案】【解析】");
+  });
+
   it("numbers a group's answers as its subquestions, and not where those print no number or the answer opens with its own", async () => {
     const written = async (numbers: ChalkLeeQuestionNode["attrs"]["number"][], answers: string[] = []) => {
       const document = createEmptyChalkLeeDocument("综合题");

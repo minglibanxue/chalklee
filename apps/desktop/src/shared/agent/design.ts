@@ -71,6 +71,8 @@ export type AgentDesignPatch = {
   answerBracketWidth?: number | null;
   /** The teacher's answers printed in the brackets and on the lines, in their colour; null for under the questions. */
   answersInStem?: { color?: string } | null;
+  /** Where a group's answers and analyses are printed: under each subquestion, or `together` after the group. */
+  subquestionSolutions?: "each" | "together";
   /** Ruled lines or blank room under worked questions on a student's paper; null to follow the paper. */
   answerSpaceStyle?: "lines" | "blank" | null;
   /** Less or more of that room than the paper reckons; `normal` for as reckoned. */
@@ -578,6 +580,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.answerBracketWidth !== undefined) appearance.answerBracketWidth = patch.answerBracketWidth;
   if (patch.answersInStem === null) delete appearance.answersInStem;
   else if (patch.answersInStem !== undefined) appearance.answersInStem = { ...appearance.answersInStem, ...patch.answersInStem };
+  if (patch.subquestionSolutions === "together") delete appearance.subquestionSolutions;
+  else if (patch.subquestionSolutions) appearance.subquestionSolutions = patch.subquestionSolutions;
   if (patch.answerSpaceStyle === null) delete appearance.answerSpaceStyle;
   else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
   if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;

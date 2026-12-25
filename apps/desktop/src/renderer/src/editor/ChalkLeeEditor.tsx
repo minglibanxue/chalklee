@@ -6,7 +6,7 @@ import { captureFigureInsertion, changeFigureBackgrounds, croppedFigure, figureP
 import { insertTableAtCaret } from "./caretInsertions";
 import type { ChalkLeeCropRect } from "./ChalkLeeImageCrop";
 import { rememberProjectedSolutions } from "./groupSolutions";
-import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { Editor, JSONContent } from "@tiptap/core";
 import "mathlive/static.css";
 import { useEditor } from "@tiptap/react";
@@ -1545,7 +1545,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     flushChalkLeePendingEditorDrafts(editor);
     const before = currentDocument();
     const { document: next, transaction } = chalkLeeLayoutTransaction(editor.state, before, chosen,
-      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)), previous, restore);
+      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node, undefined, chalkLeeSolutionsUnderEach(document.appearance))), previous, restore);
     if (JSON.stringify(next.appearance) === JSON.stringify(before.appearance) && JSON.stringify(next.content) === JSON.stringify(before.content)) {
       setEditorNotice(`已是“${chosen.name}”模板`);
       return;
@@ -1574,7 +1574,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     flushChalkLeePendingEditorDrafts(editor);
     const before = currentDocument();
     const { document: next, transaction } = chalkLeePaletteTransaction(editor.state, before, chosen, template,
-      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node)));
+      (nodes, document) => prepareInsertedEditorContent(nodes, document).map(node => projectChalkLeeGroupSolutions(node, undefined, chalkLeeSolutionsUnderEach(document.appearance))));
     if (JSON.stringify(next.appearance) === JSON.stringify(before.appearance)) return;
     setEditorNotice(null);
     editor.view.dispatch(closeHistory(transaction));
@@ -2747,7 +2747,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             const nextDocument = request.document;
             // New pictures join the paper's resources, which keep the old ones that undo may bring back.
             const added = (request.assets ?? []).filter(asset => !archiveRef.current.assets[asset.id]).map(asset => ({ ...asset, data: Uint8Array.from(atob(asset.dataBase64), char => char.charCodeAt(0)) }));
-            const prepareNodes = (nodes: JSONContent[]) => prepareInsertedEditorContent(nodes, nextDocument).map(node => projectChalkLeeGroupSolutions(node));
+            const prepareNodes = (nodes: JSONContent[]) => prepareInsertedEditorContent(nodes, nextDocument).map(node => projectChalkLeeGroupSolutions(node, undefined, chalkLeeSolutionsUnderEach(nextDocument.appearance)));
             // Every step of one ChalkLee AI run undoes as one, unless the paper changed in between.
             const join = Boolean(request.historyGroup && agentRunRef.current?.group === request.historyGroup);
             const transaction = request.mutation === "appearance" ? chalkLeeAgentAppearanceTransaction(editor.state, nextDocument, join)

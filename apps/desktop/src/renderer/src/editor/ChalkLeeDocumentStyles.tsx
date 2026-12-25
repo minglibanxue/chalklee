@@ -25,7 +25,7 @@ import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
-import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
+import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeePictureAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
@@ -241,6 +241,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <div className="chalklee-property-card">
         <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
         <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} inStem={layout.answersInStem} />
+        <ChalkLeeSubquestionSolutionsRow editor={editor} place={layout.subquestionSolutions} />
         {template ? null : <ChalkLeeAnswerSpaceRows editor={editor} amount={layout.answerSpaceAmount} />}
         {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
         {printed ? (["citations", "difficulty"] as const).map(element =>

@@ -1334,6 +1334,7 @@
           "additionalProperties": false,
           "properties": { "color": { "$ref": "#/$defs/color" } }
         },
+        "subquestionSolutions": { "enum": ["each"] },
         "tableStyle": { "$ref": "#/$defs/tableStyle" },
         "citationStyle": {
           "type": "object",

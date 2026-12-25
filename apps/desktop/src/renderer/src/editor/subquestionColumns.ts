@@ -2,7 +2,7 @@ import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
-import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 
 /** 小题排列 by the names its menu and the question's properties give it. */
 export const CHALKLEE_SUBQUESTION_LAYOUTS = SUBQUESTION_COLUMNS.map(columns => ({ value: columns, label: `每行${["一", "两", "三", "四"][columns - 1]}个` }));
@@ -76,7 +76,7 @@ export function chalkLeeSubquestionLayoutTransaction(state: EditorState, positio
       if (typeof node.attrs.id === "string") used.add(node.attrs.id);
       return true;
     });
-    group = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(arranged as never, used));
+    group = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(arranged as never, used, chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout)));
     group.check();
   } catch {
     return null;

@@ -27,6 +27,35 @@ const layoutPlugin = () => new Plugin({appendTransaction: (transactions, _old, s
 const editingState = (node = group("g")) => EditorState.create({schema, doc:schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, node).toJSON())), plugins:[history(), layoutPlugin()]});
 
 describe("question group answer and analysis summaries", () => {
+  it("prints each subquestion's answer and analysis under it when the paper says so, and saves them the same", () => {
+    const canonical = schema.nodes.doc.create(null, group("g")).toJSON();
+    const paper = { ...canonical, attrs: { ...canonical.attrs, runtimeLayout: { subquestionSolutions: "each" } } };
+    const parts = (node: JSONContent) => node.content!.map(child => child.type);
+    const each = projectChalkLeeGroupSolutions(paper).content![0], together = projectChalkLeeGroupSolutions(canonical).content![0];
+    const subquestions = (node: JSONContent) => node.content!.find(part => part.type === "subQuestionList")!.content!;
+    expect(subquestions(each).map(parts)).toEqual([["questionStem", "questionAnswer", "questionAnalysis"], ["questionStem", "questionAnswer", "questionAnalysis"]]);
+    expect(subquestions(together).map(parts)).toEqual([["questionStem"], ["questionStem"]]);
+    // The group's own answer is still after the group, and only it.
+    expect(each.content!.filter(part => part.type === "questionSolution").map(part => part.attrs!.questionId)).toEqual(["g"]);
+    for (const shown of [each, together]) expect(sanitizeChalkLeeEditorJson(restoreChalkLeeGroupSolutions({ type: "doc", content: [shown] })).content)
+      .toEqual(sanitizeChalkLeeEditorJson(canonical).content);
+  });
+
+  it("keeps an edited group's answers under its subquestions, through undo", () => {
+    const canonical = schema.nodes.doc.create(null, group("g")).toJSON();
+    const paper = { ...canonical, attrs: { ...canonical.attrs, runtimeLayout: { subquestionSolutions: "each" } } };
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON(projectChalkLeeGroupSolutions(paper)), plugins: [history(), layoutPlugin()] });
+    const before = state.doc.toJSON();
+    let at = -1;
+    state.doc.descendants((node, position) => { if (node.isText && node.text === "a-questionAnalysis") at = position; });
+    state = state.apply(state.tr.insertText("新", at));
+    const list = state.doc.firstChild!.children.find(part => part.type.name === "subQuestionList")!;
+    expect(list.firstChild!.children.map(part => part.type.name)).toEqual(["questionStem", "questionAnswer", "questionAnalysis"]);
+    expect(list.firstChild!.textContent).toContain("新a-questionAnalysis");
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.toJSON()).toEqual(before);
+  });
+
   it("counts current answers and keeps missing IDs in paper order after a group moves and an answer is cleared", () => {
     const first = editingState(group("g", [question("a", "1", []), question("b")])).doc.firstChild!;
     const empty = question("empty", "4", []);

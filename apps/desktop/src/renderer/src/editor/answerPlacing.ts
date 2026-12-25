@@ -6,7 +6,7 @@ import { normalizeImportNumber } from "../../../shared/conversion/answerSource";
 import { waitingAnswerPart, waitingAnswerPath } from "../../../shared/conversion/waitingAnswer";
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { CHALKLEE_PRINTED_NUMBERS_KEPT } from "./fixedNumberRuns";
-import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import {
   beforeOf, chalkLeeLineText, chalkLeeMakeMissedQuestions, chalkLeeMissedQuestions, isEmptyLine, isPlain, pieceBuilder, questionStarts, readLines, runOf,
   type ChalkLeeWordLine, type ChalkLeeWordPiece, type Run
@@ -108,7 +108,7 @@ export function changeQuestion(transaction: Transaction, topId: string, change: 
   if (!found) return false;
   const saved = structuredClone(restoreChalkLeeGroupSolutions(found.node.toJSON() as JSONContent));
   change(saved);
-  const next = found.node.type.schema.nodeFromJSON(projectChalkLeeGroupSolutions(saved));
+  const next = found.node.type.schema.nodeFromJSON(projectChalkLeeGroupSolutions(saved, undefined, chalkLeeSolutionsUnderEach(transaction.doc.attrs.runtimeLayout)));
   next.check();
   transaction.replaceWith(found.position, found.position + found.node.nodeSize, next);
   return true;
