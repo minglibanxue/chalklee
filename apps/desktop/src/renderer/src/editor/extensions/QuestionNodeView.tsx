@@ -467,19 +467,21 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     };
   }, [editor, editing]);
   // The header gives the bar its place only while the bar shows.
-  const barStepsAside = typing && !actionsOpen && !addOpen;
+  const menuOpen = actionsOpen || addOpen || arrangeOpen;
+  const barStepsAside = typing && !menuOpen;
   useLayoutEffect(() => { barSyncRef.current?.(); }, [barStepsAside, outsideImages.length]);
   useEffect(() => {
-    if (!actionsOpen && !addOpen) return;
+    if (!menuOpen) return;
     const dismiss = (event: PointerEvent) => {
       if (controlsRef.current?.contains(event.target as globalThis.Node)) return;
       setActionsOpen(false);
       setAddOpen(false);
+      setArrangeOpen(false);
       setAddPreview(null);
     };
     document.addEventListener("pointerdown", dismiss, true);
     return () => document.removeEventListener("pointerdown", dismiss, true);
-  }, [actionsOpen, addOpen]);
+  }, [menuOpen]);
   // Options, answer and analysis are added here rather than recognized from typed text; the buttons
   // show only for the question being edited, so pointing around the paper leaves the margin quiet.
   // "选项" stays while more options fit.
@@ -638,14 +640,15 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         focusTransaction={state => { const at = currentPosition(); return at === null ? null : state.tr.setSelection(NodeSelection.create(state.doc, at)); }} /> : null}
       {picked ? <span className="chalklee-question-pick-tint" aria-hidden="true" contentEditable={false} /> : null}
       <div ref={controlsRef} className="chalklee-question-object-head" contentEditable={false} onKeyDown={(event) => {
-        const menuOpen = actionsOpen || addOpen;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
           setActionsOpen(false);
           setAddOpen(false);
+          setArrangeOpen(false);
           setAddPreview(null);
-          editor.view.focus();
+          if (arrangeOpen) controlsRef.current?.querySelector<HTMLButtonElement>(".chalklee-question-bar-arrange")?.focus({ preventScroll: true });
+          else editor.view.focus();
           return;
         }
         if ((selected || actionsOpen)
@@ -672,7 +675,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         }
         if (!menuOpen || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        const buttons = [...(controlsRef.current?.querySelectorAll<HTMLButtonElement>(".chalklee-question-object-actions button:not(:disabled)") ?? [])];
+        event.stopPropagation();
+        // Cycle the column counts like the inspector. The separate stem toggle remains reachable with Tab.
+        const selector = arrangeOpen && (event.target as Element).matches('[role="menuitemradio"]')
+          ? '.chalklee-question-object-actions button[role="menuitemradio"]:enabled'
+          : ".chalklee-question-object-actions button:enabled";
+        const buttons = [...(controlsRef.current?.querySelectorAll<HTMLButtonElement>(selector) ?? [])];
         const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
         const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
           : (current + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length;
@@ -745,7 +753,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={15} strokeWidth={1.9} aria-hidden="true" />下移</button>
-            {arranged ? <button type="button" className="text chalklee-question-bar-arrange" title="小题排列：每行几个，等宽对齐" aria-label="小题排列" aria-expanded={arrangeOpen}
+            {arranged ? <button type="button" className="text chalklee-question-bar-arrange" title="小题排列：每行几个，等宽对齐" aria-label="小题排列" aria-haspopup="menu" aria-expanded={arrangeOpen}
               onMouseDown={(event) => event.preventDefault()}
               onClick={(event) => {
                 event.preventDefault();
@@ -879,7 +887,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 ?.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
             }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>小标题</span></button> : null}
         </ChalkLeeObjectActions> : null}
-        {arrangeOpen && arranged ? <ChalkLeeObjectActions label="小题排列" anchorSelector=".chalklee-question-bar-arrange" onClose={() => setArrangeOpen(false)}>
+        {arrangeOpen && arranged ? <ChalkLeeObjectActions role="menu" label="小题排列" anchorSelector=".chalklee-question-bar-arrange" onClose={() => setArrangeOpen(false)}>
           {CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => (
             <button key={value} type="button" role="menuitemradio" aria-checked={arranged.layout === value} className={arranged.layout === value ? "chalklee-question-arrange-current" : undefined}
               onMouseDown={(event) => event.preventDefault()}

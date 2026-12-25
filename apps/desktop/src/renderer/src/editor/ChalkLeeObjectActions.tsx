@@ -4,12 +4,18 @@ import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 
 const MIN_MENU_WIDTH = 118;
 
+function focusInitialAction(toolbar: HTMLElement) {
+  const selected = toolbar.querySelector<HTMLButtonElement>('button[role="menuitemradio"][aria-checked="true"]:enabled');
+  (selected ?? toolbar.querySelector<HTMLButtonElement>("button:enabled"))?.focus({ preventScroll: true });
+}
+
 /**
  * Opens the six-dot action menu in the top layer so page-gap clip paths, paper scaling,
  * and multi-column fragmentation never slice or split the menu.
  */
-export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose, anchorSelector = ".chalklee-question-grip" }: {
+export function ChalkLeeObjectActions({ label, children, propertiesAction, onClose, anchorSelector = ".chalklee-question-grip", role = "toolbar" }: {
   label: string;
+  role?: "toolbar" | "menu";
   children: ReactNode;
   propertiesAction?: (properties: ReturnType<typeof useChalkLeePropertiesToggle>) => ReactNode;
   onClose?(): void;
@@ -67,7 +73,9 @@ export function ChalkLeeObjectActions({ label, children, propertiesAction, onClo
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     paper?.addEventListener("chalklee:viewport-change", position);
-    const frame = window.requestAnimationFrame(() => toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true }));
+    const frame = window.requestAnimationFrame(() => {
+      if (!toolbar.contains(document.activeElement)) focusInitialAction(toolbar);
+    });
     return () => {
       window.cancelAnimationFrame(frame);
       resize?.disconnect();
@@ -83,8 +91,8 @@ export function ChalkLeeObjectActions({ label, children, propertiesAction, onClo
   useLayoutEffect(() => {
     const toolbar = ref.current;
     if (!toolbar || (document.activeElement && document.activeElement !== document.body)) return;
-    toolbar.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    focusInitialAction(toolbar);
   });
 
-  return <div ref={ref} className="chalklee-question-object-actions" role="toolbar" aria-label={label}>{propertiesAction?.(properties)}{children}</div>;
+  return <div ref={ref} className="chalklee-question-object-actions" role={role} aria-label={label}>{propertiesAction?.(properties)}{children}</div>;
 }

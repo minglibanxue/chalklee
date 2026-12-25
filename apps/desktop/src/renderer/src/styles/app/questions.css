@@ -527,6 +527,10 @@
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);
 }
+.chalklee-question-object-actions[role="menu"] button:focus-visible {
+  outline: 2px solid var(--cm-theme-accent-deep);
+  outline-offset: -2px;
+}
 .chalklee-question-arrange-note {
   align-self: stretch; padding: 4px 9px 3px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small);
 }
