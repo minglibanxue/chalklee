@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuestionPickBar } from "./QuestionPickBar";
+import { QuestionPickBar, type QuestionPickBarProps } from "./QuestionPickBar";
 
 let root: Root;
 let container: HTMLElement;
@@ -39,7 +39,7 @@ const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>(".qu
 const button = (label: string) => buttons().find(item => item.textContent === label);
 const press = (element: Element | undefined) => act(() => { (element as HTMLElement).click(); });
 
-function show(overrides: Partial<ReturnType<typeof props> & { categories: ReadonlyArray<{ category: number; name: string; meta?: string }>; onColumns: (count: number) => void }> = {}) {
+function show(overrides: Partial<ReturnType<typeof props> & Pick<QuestionPickBarProps, "categories" | "onColumns" | "columnSelection">> = {}) {
   const merged = { ...props(), ...overrides };
   act(() => root.render(<QuestionPickBar {...merged} />));
   return merged;
@@ -97,5 +97,20 @@ describe("选题条", () => {
   it("leaves 题类 out where the questions cannot be written", () => {
     show({ onCategory: null });
     expect(document.body.querySelector(".question-pick-category")).toBeNull();
+  });
+
+  it("explains which questions can be grouped before applying columns and permits removing them individually", () => {
+    const onColumns = vi.fn();
+    show({ onColumns, columnSelection: { total: 3, together: 2, boxed: 0 } });
+    const columns = () => container.querySelector<HTMLButtonElement>('[aria-label="分栏"]')!;
+    press(columns());
+    expect(container.textContent).toContain("相邻的 2 道题");
+    press(columns());
+    show({ onColumns, columnSelection: { total: 3, together: 0, boxed: 0 } });
+    press(columns());
+    const options = [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    expect(options.map(option => option.disabled)).toEqual([false, true, true, true]);
+    press(options[0]);
+    expect(onColumns).toHaveBeenCalledWith(1);
   });
 });

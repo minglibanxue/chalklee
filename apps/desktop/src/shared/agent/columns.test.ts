@@ -37,6 +37,16 @@ describe("columns for ChalkLee AI", () => {
     expect(back.content.content.at(-1).attrs.columns).toBeUndefined();
   });
 
+  it("retains the knowledge mark of a named run when removing its columns", () => {
+    const doc = paper();
+    const box = doc.content.content.at(-1);
+    const knowledge = { title: "考点回顾", tags: ["测量"] };
+    Object.assign(box.attrs, { kind: "分栏", knowledge, columns: { count: 2 } });
+    const next = updateAgentBlocks(doc, [{ columns: null, id: "key" }]).document;
+    expect(next.content.content.at(-1)?.attrs).toMatchObject({ id: "key", knowledge });
+    expect(next.content.content.at(-1)?.attrs).not.toHaveProperty("columns");
+  });
+
   it("joins blocks already in columns into the run set over them", () => {
     const apart = updateAgentBlocks(paper(), [{ columns: { count: 2 }, from: "q1" }, { columns: { count: 2 }, from: "q2" }]).document as any;
     expect(kinds(apart)).toEqual(["intro", "h1", "分栏:q1", "blank", "分栏:q2", "h2", "q3", "知识要点:k1,k2"]);

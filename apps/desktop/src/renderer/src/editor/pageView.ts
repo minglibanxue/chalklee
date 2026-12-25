@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import type { Editor, EditorEvents } from "@tiptap/core";
 import type { ZoomPoint } from "../viewers/types";
 import { DOCUMENT_PAGE_GAP_PX, DOCUMENT_PAGE_STYLE } from "../viewers/pageAppearance";
 import { chalkLeeElementScale } from "./viewport";
@@ -75,6 +76,51 @@ export function pageContentHeightPx(document: ChalkLeeDocument) {
   const height = pageSizePx(document).height;
   const margins = document.appearance.page.marginsPt;
   return Math.max(120, height - (margins.top + margins.bottom) * 4 / 3);
+}
+
+/** A change of columns moves the text between pages. Keep the visible line at the same
+ * height, also when undoing, unless the teacher has already moved somewhere else. */
+export function keepChalkLeeColumnPosition(editor: Editor, scroller: HTMLElement, paper: HTMLElement) {
+  let pending: { pos: number; offset: number } | null = null;
+  const cancel = () => { pending = null; };
+  const capture = ({ transaction, nextState }: EditorEvents["beforeTransaction"]) => {
+    const before = transaction.before, after = nextState.doc;
+    if (before.content !== after.content || !nextState.selection.eq(editor.state.selection)) { cancel(); return; }
+    const old = before.attrs.runtimePage as ChalkLeePageAppearance | null;
+    const page = after.attrs.runtimePage as ChalkLeePageAppearance | null;
+    if (!old || !page || old === page || (old.columnCount ?? 1) === (page.columnCount ?? 1) && old.columnGapPt === page.columnGapPt) return;
+    if (pending || !scroller.clientHeight) return;
+    const view = scroller.getBoundingClientRect();
+    const remember = (pos: number) => {
+      const line = editor.view.coordsAtPos(pos);
+      if (line.bottom <= view.top || line.top >= view.bottom) return false;
+      pending = { pos, offset: line.top - view.top };
+      return true;
+    };
+    if (remember(editor.state.selection.head) || !scroller.scrollTop) return;
+    // A scroll away from the caret leaves the text in view as the reading position.
+    const middle = editor.view.posAtCoords({ left: view.left + view.width / 2, top: view.top + view.height / 2 });
+    if (middle) remember(middle.pos);
+  };
+  const restore = () => {
+    if (!pending) return;
+    const { pos, offset } = pending;
+    cancel();
+    if (!scroller.clientHeight || pos > editor.state.doc.content.size) return;
+    const line = editor.view.coordsAtPos(pos), view = scroller.getBoundingClientRect();
+    if (!scroller.scrollTop && line.top >= view.top && line.bottom <= view.bottom) return;
+    scroller.scrollTop += line.top - view.top - offset;
+  };
+  editor.on("beforeTransaction", capture);
+  paper.addEventListener("chalklee:pagination-change", restore);
+  scroller.addEventListener("wheel", cancel, { passive: true });
+  scroller.addEventListener("pointerdown", cancel);
+  return () => {
+    editor.off("beforeTransaction", capture);
+    paper.removeEventListener("chalklee:pagination-change", restore);
+    scroller.removeEventListener("wheel", cancel);
+    scroller.removeEventListener("pointerdown", cancel);
+  };
 }
 
 export type ChalkLeeZoomAnchor = {

@@ -19,6 +19,20 @@ export function chalkLeeSubquestionLayoutOf(question: ProseMirrorNode): Subquest
 /** Where a short stem stands to subquestions set side by side, as the menus name it. */
 export const CHALKLEE_SUBQUESTION_STEMS = [{ beside: false, label: "单独一行" }, { beside: true, label: "与小题同行" }] as const;
 
+/** The choices stay as requested, even when this column only has room for a narrower arrangement. */
+export function chalkLeeSubquestionFitNote({ layout, fit, besideStem, shownBesideStem }: {
+  layout: number | "written";
+  fit: number | null;
+  besideStem: boolean | null;
+  shownBesideStem?: boolean;
+}) {
+  if (!fit || layout === "written" || layout < 2) return "";
+  const rows = fit < layout ? CHALKLEE_SUBQUESTION_LAYOUTS[fit - 1]?.label : "";
+  const separate = besideStem && !shownBesideStem ? "题干单独一行" : "";
+  const actual = [rows, separate].filter(Boolean).join("，");
+  return actual ? `当前${actual}` : "";
+}
+
 /** Whether the first row of subquestions goes on the line of the question's stem; null where that is not to be chosen. */
 export const chalkLeeSubquestionsBesideStem = (question: ProseMirrorNode): boolean | null =>
   question.type.name === "questionGroup" ? groupSubquestionsBesideStem(question.toJSON()) : null;

@@ -2,7 +2,10 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { describe, expect, it } from "vitest";
+import type { EditorView } from "@tiptap/pm/view";
+import { parseHTML } from "linkedom";
+import { describe, expect, it, vi } from "vitest";
+import { chalkLeePaperFrames } from "./paperFrames";
 import {
   chalkLeeBlocksColumnsTransaction, chalkLeeBoxColumnsTransaction, chalkLeeColumnsOfScope, chalkLeeColumnsScopes, chalkLeeMappedColumnsScope, chalkLeeTickedRanges, type ChalkLeeColumnsScope
 } from "./columnRegions";
@@ -46,6 +49,16 @@ const set = (current: EditorState, scope: ChalkLeeColumnsScope, columns: Paramet
 const undone = (current: EditorState) => { let next: Transaction | undefined; undo(current, transaction => { next = transaction; }); return current.apply(next!); };
 
 describe("setting runs of the paper in columns", () => {
+  it("keeps the box that carries a lesson's name when returning to a single column", () => {
+    const knowledge = { title: "周长", tags: ["测量"] };
+    const block = schema.nodes.box.create({ id: "lesson", kind: "分栏", knowledge, columns: { count: 2 } }, [p("one"), p("two")]);
+    const before = at(state([block]), "one");
+    expect(labels(before)[0]).toBe("这一块");
+    const next = before.apply(chalkLeeBoxColumnsTransaction(before, 0, null)!);
+    expect(next.doc.firstChild?.attrs).toMatchObject({ id: "lesson", knowledge, columns: null });
+    expect(undone(next).doc.eq(before.doc)).toBe(true);
+  });
+
   it("keeps a question's own titled frame in a columns run but not in a visible box", () => {
     const layout = { boxStyles: { ...COLS, "box.line": { name: "边框", backgroundColor: "#eeeeee" } } };
     const question = q("q");
@@ -158,9 +171,81 @@ describe("what 分栏 is set for", () => {
     expect(outline(current.apply(chalkLeeBlocksColumnsTransaction(current, ticked(["q1", "q2", "q4", "q5"]).ranges, { count: 2 })!))).toEqual(["一", "分栏[q1,blank,q2]", "q3", "q4", "二", "q5"]);
     expect(ticked(["q2", "q4"]).ranges).toEqual([]);
     expect(labels(at(current, "q1"), id => id === "q1" || id === "q2")).toEqual(["勾选的 2 道题", "一", "整份文档"]);
-    // Ticked in a run that holds others, they are set with it.
-    const held = state([h("一"), run("r1", [q("q1"), q("q2"), q("q3")]), q("q4")], { boxStyles: COLS });
-    expect(chalkLeeTickedRanges(held, id => id === "q1" || id === "q2")).toMatchObject({ ids: ["q1", "q2"], wider: true });
-    expect(labels(at(held, "q4"), id => id === "q1" || id === "q2")[0]).toBe("勾选的题所在的这一段");
+  });
+
+  it("changes just the checked neighbours across a column boundary, including on repeated changes", () => {
+    const before = at(state([run("r", [q("q3"), q("q4")]), q("q5"), q("q6")], { boxStyles: COLS }), "q4");
+    const checked = (id: string) => id === "q4" || id === "q5";
+    const [scope] = chalkLeeColumnsScopes(before, checked);
+    expect(scope.label).toBe("勾选的 2 道题");
+    const after = set(before, scope, { count: 3 });
+    expect(outline(after)).toEqual(["分栏[q3]", "分栏[q4,q5]", "q6"]);
+    expect(after.doc.firstChild!.attrs.columns).toEqual({ count: 2 });
+    expect(after.doc.child(1).attrs.columns).toEqual({ count: 3 });
+    expect(after.selection.$from.parent.attrs.id).toBe("q4-stem");
+    const [again] = chalkLeeColumnsScopes(after, checked);
+    expect(outline(set(after, again, null))).toEqual(["分栏[q3]", "q4", "q5", "q6"]);
+    expect(undone(after).doc.eq(before.doc)).toBe(true);
+  });
+
+  it("keeps the two sides of a run intact when only the middle is selected", () => {
+    const before = at(state([run("r", [q("q1"), q("q2"), q("q3"), q("q4")])], { boxStyles: COLS }), "q2", "q3");
+    const [scope] = chalkLeeColumnsScopes(before);
+    expect(scope.label).toBe("选中的 2 道题");
+    if (scope.kind !== "blocks") throw new Error("Expected a block selection");
+    expect(chalkLeeBlocksColumnsTransaction(before, scope.ranges, { count: 2 })).toBeNull();
+    const tr = chalkLeeBlocksColumnsTransaction(before, scope.ranges, { count: 4 })!;
+    const after = before.apply(tr);
+    expect(outline(after)).toEqual(["分栏[q1]", "分栏[q2,q3]", "分栏[q4]"]);
+    expect(after.doc.content.content.map(node => node.attrs.columns.count)).toEqual([2, 4, 2]);
+    expect(new Set(after.doc.content.content.map(node => node.attrs.id)).size).toBe(3);
+    const following = chalkLeeMappedColumnsScope(scope, tr.mapping)!;
+    expect(outline(set(after, following, null))).toEqual(["分栏[q1]", "q2", "q3", "分栏[q4]"]);
+    expect(undone(after).doc.eq(before.doc)).toBe(true);
+  });
+
+  it("frames a checked right column and the next question without enclosing the unchecked left column", () => {
+    const current = state([run("r", [q("q3"), q("q4")]), q("q5")], { boxStyles: COLS });
+    const { ranges } = chalkLeeTickedRanges(current, id => id !== "q3");
+    const { document, window } = parseHTML("<article><section><p id='q3'></p><p id='q4'></p></section><p id='q5'></p></article>");
+    const paper = document.querySelector("article")!;
+    const rect = (left: number, top: number, width: number) => ({ left, top, width, height: 20, right: left + width, bottom: top + 20 });
+    paper.getBoundingClientRect = () => rect(0, 0, 400) as DOMRect;
+    for (const [index, node] of [...paper.querySelectorAll("p")].entries()) {
+      const box = [rect(0, 0, 180), rect(220, 0, 180), rect(0, 30, 400)][index];
+      node.getClientRects = () => [box] as unknown as DOMRectList;
+    }
+    const view = { dom: paper, state: current, nodeDOM: (pos: number) => document.getElementById(current.doc.nodeAt(pos)!.attrs.id) };
+    vi.stubGlobal("HTMLElement", window.HTMLElement);
+    try {
+      const frames = chalkLeePaperFrames(view as unknown as EditorView, ranges, paper, 1);
+      expect(frames).toHaveLength(2);
+      expect(frames[0].left).toBeGreaterThan(180);
+      expect(frames[1].top).toBeGreaterThan(20);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("never substitutes the whole paper or a shared box for nonadjacent checked questions", () => {
+    const before = state([run("r", [q("q1"), q("q2"), q("q3")]), q("q4")], { boxStyles: COLS });
+    const checked = (id: string) => id === "q1" || id === "q3";
+    const [scope] = chalkLeeColumnsScopes(before, checked);
+    expect(scope).toMatchObject({ kind: "blocks", label: "勾选的 2 道题", ranges: [] });
+    expect(set(before, scope, { count: 3 })).toBe(before);
+    const removed = before.apply(chalkLeeBlocksColumnsTransaction(before, chalkLeeTickedRanges(before, checked, true).ranges, null)!);
+    expect(outline(removed)).toEqual(["q1", "分栏[q2]", "q3", "q4"]);
+    expect(undone(removed).doc.eq(before.doc)).toBe(true);
+    expect(labels(at(state([q("q1"), q("q2"), q("q3")]), "q1"), checked)).toEqual(["勾选的 2 道题", "整份文档"]);
+  });
+
+  it("keeps checked questions in a teacher's own frame out of a new run without falling back to the whole paper", () => {
+    const frame = schema.nodes.box.create({ id: "frame", kind: "例题", label: "例题" }, [q("a"), q("b"), q("c")]);
+    const before = at(state([q("q1"), q("q2"), frame]), "q1");
+    const [inside] = chalkLeeColumnsScopes(before, id => id === "a" || id === "c");
+    expect(inside).toMatchObject({ kind: "blocks", ranges: [], picked: { total: 2, boxed: 2 } });
+    const [both] = chalkLeeColumnsScopes(before, id => id !== "c");
+    expect(both).toMatchObject({ kind: "blocks", picked: { total: 4, together: 2, boxed: 2 } });
+    const after = set(before, both, { count: 3 });
+    expect(outline(after)).toEqual(["分栏[q1,q2]", "例题[a,b,c]"]);
+    expect(after.doc.lastChild!.eq(frame)).toBe(true);
   });
 });

@@ -25,7 +25,7 @@ type JsonNode = { type: string; attrs?: Record<string, any>; content?: JsonNode[
 /** Whether a box is a run set in columns and nothing more: of 分栏, drawn without a line or a fill. */
 export function chalkLeeIsColumnsRun(document: Pick<ChalkLeeDocument, "appearance">, box: JsonNode): boolean {
   const styles = document.appearance.boxStyles ?? {}, ref = box.attrs?.styleRef ?? document.appearance.defaults?.boxStyleRef;
-  return box.attrs?.kind === CHALKLEE_COLUMNS_KIND && !chalkLeeBoxStyleShows(styles[ref] ?? {});
+  return box.attrs?.kind === CHALKLEE_COLUMNS_KIND && !box.attrs.knowledge && !chalkLeeBoxStyleShows(styles[ref] ?? {});
 }
 
 /**

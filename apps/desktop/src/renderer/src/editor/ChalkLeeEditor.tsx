@@ -182,7 +182,7 @@ import { prepareEditorContent, prepareInsertedEditorContent } from "./editorCont
 import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, createChalkLeeImageDisplayUrls } from "./imageDisplayUrls";
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
-import { paperSheetGeometry, pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, clampZoom } from "./pageView";
+import { paperSheetGeometry, pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, keepChalkLeeColumnPosition, clampZoom } from "./pageView";
 import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
@@ -2073,18 +2073,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   useEffect(() => {
     if (!editor || !active) return;
     const onHistoryKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "z") return;
-      if (!(event.target instanceof Element)) return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || !(event.target instanceof Element)) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      // The columns dialog takes focus to keep Enter and arrow keys out of the paper.
+      // Its buttons still act on the paper's history. An in-progress gap has its own undo.
+      const columns = event.target instanceof HTMLButtonElement && toolbarRef.current?.contains(event.target)
+        && event.target.closest(".chalklee-columns-panel, .chalklee-columns-menu, .chalklee-toolbar-overflow-trigger");
+      if (key === "y" && (!columns || !event.ctrlKey)) return;
       const inInspector = Boolean(inspectorHostRef.current?.closest(".workspace-inspector")?.contains(event.target)) || typesettingRef.current && Boolean(event.target.closest(".is-typeset-pane"));
       // Laid out, the paper is not focused: a step just taken is undone from wherever the pointer left the focus.
-      if (!inInspector && !isSample && !typesettingRef.current) return;
+      if (!columns && !inInspector && !isSample && !typesettingRef.current) return;
       if ((isSample || typesettingRef.current) && !inInspector && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable && !editor.view.dom.contains(event.target)))) return;
       if (event.target instanceof HTMLInputElement && event.target.matches("[data-chalklee-tags-draft]") && event.target.value) return;
       // The note box undoes its own typing; once kept, the note is a step of the paper's history.
       if (event.target instanceof HTMLTextAreaElement && event.target.matches("[data-chalklee-note]")) return;
       event.preventDefault();
       event.stopPropagation();
-      if (event.shiftKey) editor.commands.redo();
+      if (event.shiftKey || key === "y") editor.commands.redo();
       else editor.commands.undo();
     };
     document.addEventListener("keydown", onHistoryKey, true);
@@ -3622,6 +3628,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   const preparingOutput = outputAction !== null || printing || exportingPdf;
   useLayoutEffect(() => {
+    const scroller = scrollerRef.current, paper = paperRef.current;
+    if (visible && editor && scroller && paper) return keepChalkLeeColumnPosition(editor, scroller, paper);
+  }, [editor, visible]);
+
+  useLayoutEffect(() => {
     if (editor) setChalkLeeBlankPageOutput(editor, preparingOutput);
   }, [editor, preparingOutput]);
 
@@ -4565,9 +4576,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       editor.view.dispatch(closeHistory(editor.state.tr));
       return set.changed;
     },
-    canSetQuestionColumns: () => Boolean(editor && !editor.isDestroyed && editor.isEditable && !chalkLeePaperInColumns(editor.state)),
+    questionColumnSelection: ids => {
+      if (!editor || editor.isDestroyed || !editor.isEditable || chalkLeePaperInColumns(editor.state)) return null;
+      const picked = new Set(ids);
+      const { total, boxed, ids: together } = chalkLeeTickedRanges(editor.state, id => picked.has(id));
+      return total > 1 && total > boxed ? { total, boxed, together: together.length } : null;
+    },
     setQuestionColumns: (ids, count) => {
-      if (!editor || editor.isDestroyed) return { ids: [], changed: false };
+      if (!editor || editor.isDestroyed || !editor.isEditable || chalkLeePaperInColumns(editor.state)) return { ids: [], changed: false };
       const picked = new Set(ids), { ranges, ids: together } = chalkLeeTickedRanges(editor.state, id => picked.has(id), count === 1);
       const now = chalkLeeColumnsOfScope(editor.state, { kind: "blocks", ranges, label: "" }).columns;
       const transaction = chalkLeeBlocksColumnsTransaction(editor.state, ranges, count > 1 ? { ...now, count } : null);
@@ -5684,7 +5700,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             ))}
           </ToolbarSplitMenu>
           ), false)}
-          {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} scale={zoom / 100} onPageChange={changePage} ticked={pickBinding?.picking ? pickBinding.has : undefined} />)}
+          {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} scale={zoom / 100} onOpen={() => setOverflowMenuOpen(false)} onPageChange={changePage} ticked={pickBinding?.picking ? pickBinding.has : undefined} />)}
         </div>
         <span className="chalklee-toolbar-spacer" />
         <div className="chalklee-toolbar-overflow-menu">

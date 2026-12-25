@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { TextColumns } from "../ui/lucideBackports";
+import { CHALKLEE_LOCAL_COLUMN_LABELS, chalkLeePickedColumnHint, type ChalkLeePickedColumns } from "../editor/columnOptions";
 
 export interface QuestionPickBarProps {
   count: number;
@@ -32,6 +33,7 @@ export interface QuestionPickBarProps {
   categories?: ReadonlyArray<{ category: ChalkLeeQuestionCategory; name: string; meta?: string }>;
   /** 分栏 for the ticked questions of the open paper, 1 taking it off; absent where they are not on it or it is in columns as a whole. */
   onColumns?: ((count: number) => void) | null;
+  columnSelection?: ChalkLeePickedColumns | null;
   onAsk(): void;
   onBasket(): void;
   onInsert(): void;
@@ -44,7 +46,7 @@ export interface QuestionPickBarProps {
 const MARGIN = 32;
 
 /** What to do with the ticked questions or knowledge, floating over the middle wherever they are being picked. */
-export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, onColumns = null, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
+export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, onColumns = null, columnSelection, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   // Where the middle is too narrow for every label, the other actions keep only their icons, named in their
   // tooltips; the main one keeps its words. The width with every label is measured, not guessed.
@@ -52,6 +54,7 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
   const [, setRoom] = useState(0);
   const fullWidth = useRef(0);
   const questionCount = Math.max(0, count - knowledgeCount);
+  const columnHint = columnSelection ? chalkLeePickedColumnHint(columnSelection) : undefined;
   const onlyKnowledge = knowledgeCount > 0 && questionCount === 0;
   const hasKnowledge = knowledgeCount > 0;
   const countText = onlyKnowledge ? `已选 ${knowledgeCount} 条知识`
@@ -108,7 +111,8 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
       {onColumns ? <AppSelect className="question-pick-category" label="分栏" value="" placeholder="分栏" title="把已选的、挨在一起的题排成几栏"
         menuWidth="fit" menuAlign="end" disabled={busy}
         triggerIcon={<><TextColumns size={15} aria-hidden="true" /><span>分栏</span><ChevronDown size={12} aria-hidden="true" /></>}
-        options={["一栏", "两栏", "三栏", "四栏"].map((label, index) => ({ value: String(index + 1), label }))}
+        options={CHALKLEE_LOCAL_COLUMN_LABELS.map((label, index) => ({ value: String(index + 1), label,
+          group: index ? columnHint : undefined, disabled: index > 0 && columnSelection?.together === 0 }))}
         onChange={value => onColumns(Number(value))} /> : null}
       <button type="button" title={askTitle} aria-label="问 ChalkLee AI" onClick={onAsk}>
         <Sparkles size={15} aria-hidden="true" /><span>问 ChalkLee AI</span>

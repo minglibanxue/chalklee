@@ -12,6 +12,7 @@ import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { assistantSearchConditions, EMPTY_LIBRARY_FILTERS, knowledgeItemKey, libraryConditionLabels, questionKey as questionKeyOf, useLibrarySearches, useQuestionLibrary } from "../questionBank/useQuestionLibrary";
 import { hasConditions, loadLibrarySearches, saveLibrarySearches, type LibrarySearchConditions } from "../questionBank/librarySearches";
 import { ALL_QUESTIONS } from "../questionBank/tagSelection";
+import { CHALKLEE_COLUMN_LABELS } from "../editor/columnOptions";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
@@ -4238,6 +4239,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The outline changes whenever questions are added, removed or renumbered.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [picksShown, documentsSection, activeTab?.file.fileId, viewerOwnerId, viewerController, outline]);
+  const columnSelection = useMemo(() => picksShown && !libraryInSight && activeTab && !pickedKnowledgeCount && questionPicks.length > 1
+    && questionPicks.every(pick => pick.path === activeTab.file.path)
+    ? viewerController?.questionColumnSelection?.(questionPicks.map(pick => pick.questionId)) : null,
+  [picksShown, libraryInSight, activeTab?.file.path, pickedKnowledgeCount, questionPicks, viewerController, outline, inspectorTarget?.page.columnCount]);
   const pickAll = !picksShown ? null : libraryInSight
     ? library.kind === "knowledge"
       ? (() => {
@@ -4350,11 +4355,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const picks = questionPicks.filter(pick => pick.kind !== "knowledge");
     if (!viewerController?.setQuestionColumns) return;
     const { ids, changed } = viewerController.setQuestionColumns(picks.map(pick => pick.questionId), count);
-    const words = `${["一", "两", "三", "四"][count - 1]}栏`, done = new Set(ids);
-    if (!ids.length) { notify("勾选挨在一起的两道以上的题，才能排成几栏"); return; }
+    const words = CHALKLEE_COLUMN_LABELS[count - 1], done = new Set(ids);
+    if (!ids.length) { notify("请至少勾选两道相邻的题"); return; }
     if (!changed) { notify(`这 ${ids.length} 题已经是${words}`); return; }
     const left = picks.filter(pick => !done.has(pick.questionId)).map(pick => pick.label);
-    notify(`已把 ${ids.length} 题排成${words}，可撤销${left.length ? `。${left.slice(0, 3).join("、")}${left.length > 3 ? " 等" : ""}旁边没有勾选的题，没有分栏` : ""}`);
+    const reason = columnSelection?.boxed ? "保留原排版" : "旁边没有勾选的题，没有分栏";
+    notify(`已把 ${ids.length} 题排成${words}，可撤销${left.length ? `。${left.slice(0, 3).join("、")}${left.length > 3 ? " 等" : ""}${reason}` : ""}`);
   }
   /**
    * One edit to several questions, saying what it did and which it left out. The library says it over its list, with
@@ -4423,8 +4429,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onInvert={invertPicks}
       onCategory={pickedKnowledgeCount < questionPicks.length ? category => void setPickedCategory(category) : null}
       categories={!libraryInSight && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
-      onColumns={!libraryInSight && activeTab && !pickedKnowledgeCount && questionPicks.length > 1 && questionPicks.every(pick => pick.path === activeTab.file.path)
-        && viewerController?.canSetQuestionColumns?.() ? setPickedColumns : null}
+      onColumns={columnSelection ? setPickedColumns : null}
+      columnSelection={columnSelection}
       onPickAll={() => {
         if (libraryInSight) {
           if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);

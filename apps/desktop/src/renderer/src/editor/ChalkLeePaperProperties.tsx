@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChalkLeeColumnRule, ChalkLeePageAppearance } from "@chalklee/format";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
+import { CHALKLEE_COLUMN_LABELS } from "./columnOptions";
 import { CHALKLEE_CUSTOM_PAPER, CHALKLEE_PAPERS, CHALKLEE_PAPER_SIDE_MM, chalkLeeMarginPreset, chalkLeeMarginPresets, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch, type ChalkLeePagePatch } from "./pageSettings";
 import { AppSelect } from "../ui/AppSelect";
 import { SettingsSwitch } from "../settings/settingsControls";
 
 const mm = (pt: number) => Math.round(pt * 254 / 72) / 10;
-const columnLabels = ["单栏", "双栏", "三栏", "四栏", "五栏", "六栏", "七栏", "八栏", "九栏", "十栏", "十一栏", "十二栏"];
 
 export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePageAppearance; onChange?(patch: ChalkLeePagePatch): void }) {
   const [customMargins, setCustomMargins] = useState(false);
@@ -48,7 +48,7 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
           options={[{ value: "portrait", label: "纵向" }, { value: "landscape", label: "横向" }]}
           onChange={value => onChange?.({ orientation: value as ChalkLeePageAppearance["orientation"] })} />
         <AppSelect className="chalklee-property-select" label="栏数" menuWidth="fit" menuAlign="end" value={String(columns.count)} disabled={!onChange}
-          options={Array.from({ length: Math.max(3, columns.maxCount) }, (_, index) => ({ value: String(index + 1), label: columnLabels[index], disabled: index >= columns.maxCount }))}
+          options={CHALKLEE_COLUMN_LABELS.slice(0, columns.maxCount).map((label, index) => ({ value: String(index + 1), label }))}
           onChange={value => onChange?.({ columnCount: Number(value) })} />
       </div>
     </div>
@@ -97,7 +97,9 @@ export function ChalkLeePaperProperties({ page, onChange }: { page: ChalkLeePage
   </fieldset>;
 }
 
-export function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onChange }: { label?: string; ariaLabel?: string; value: number; min?: number; max: number; onChange(value: number): void }) {
+export function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onChange, onFinish }: {
+  label?: string; ariaLabel?: string; value: number; min?: number; max: number; onChange(value: number): void; onFinish?(): void;
+}) {
   const [draft, setDraft] = useState(String(mm(value)));
   const cancel = useRef(false);
   useEffect(() => setDraft(String(mm(value))), [value]);
@@ -111,7 +113,10 @@ export function PageMillimetreInput({ label, ariaLabel, value, min = 0, max, onC
       setDraft(String(mm(value)));
     }}
     onKeyDown={event => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel.current = true; event.currentTarget.blur(); }
-      if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
+      if (event.key !== "Escape" && event.key !== "Enter") return;
+      event.preventDefault();
+      if (event.key === "Escape") { event.stopPropagation(); cancel.current = true; }
+      event.currentTarget.blur();
+      onFinish?.();
     }} /><small aria-hidden="true">mm</small></span></label>;
 }

@@ -4,6 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceAroundStep, type Mappable } from "@tiptap/pm/transform";
 import { chalkLeeBoxColumns } from "./boxColumns";
+import type { ChalkLeePickedColumns } from "./columnOptions";
 import { chalkLeeBoxKindReader } from "./boxKinds";
 import { withStyle, withoutUnusedPresetCopies } from "./boxStyles";
 import { chalkLeeBoxStyle, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -15,7 +16,7 @@ import { CHALKLEE_COLUMNS_HELD as HELD, CHALKLEE_COLUMNS_KIND, CHALKLEE_COLUMNS_
 
 export { CHALKLEE_COLUMNS_KIND };
 
-/** Top-level blocks next to one another, from the start of the first to the end of the last. */
+/** Consecutive blocks, including a selection starting or ending within an existing column run. */
 export type ChalkLeeBlockRange = { from: number; to: number };
 
 /** What 分栏 can set in columns, named as the teacher reads it. */
@@ -23,7 +24,7 @@ export type ChalkLeeColumnsScope = { label: string } & (
   /** The subquestions of a question, side by side in rows. */
   | { kind: "parts"; id: string }
   /** Blocks of the paper: those selected or ticked, those of a section, or a run already in columns. */
-  | { kind: "blocks"; ranges: ChalkLeeBlockRange[] }
+  | { kind: "blocks"; ranges: ChalkLeeBlockRange[]; picked?: ChalkLeePickedColumns & { all: ChalkLeeBlockRange[] } }
   /** A box the teacher drew, which stays a box. */
   | { kind: "box"; position: number }
   | { kind: "paper" });
@@ -35,7 +36,7 @@ const isSectionStart = (node: ProseMirrorNode) => node.type.name === "heading" |
 
 /** A block of 分栏 with no look of its own: only the columns a run of the paper is set in, not a box the teacher drew. */
 export function isChalkLeeColumnsRun(state: EditorState, node: ProseMirrorNode) {
-  if (node.type.name !== "box") return false;
+  if (node.type.name !== "box" || node.attrs.knowledge) return false;
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   return chalkLeeBoxKindReader(state.doc)(node.attrs).word === CHALKLEE_COLUMNS_KIND && !chalkLeeBoxStyleShows(chalkLeeBoxStyle(layout, node.attrs.styleRef));
 }
@@ -46,10 +47,10 @@ const PASSAGE_LENGTH = 150;
 type Block = ChalkLeeBlockRange & { node: ProseMirrorNode; run: boolean };
 
 /** The blocks in a range that columns can hold, in groups; headings, page breaks and boxes stay across the page between them. */
-function blockGroups(state: EditorState, range: ChalkLeeBlockRange): Block[][] {
+function blockGroups(state: EditorState, range: ChalkLeeBlockRange, doc = state.doc): Block[][] {
   const groups: Block[][] = [];
   let open: Block[] | null = null;
-  state.doc.forEach((node, from) => {
+  doc.forEach((node, from) => {
     const to = from + node.nodeSize;
     if (to <= range.from || from >= range.to) return;
     const run = isChalkLeeColumnsRun(state, node);
@@ -88,7 +89,7 @@ export function chalkLeeColumnsOfScope(state: EditorState, scope: ChalkLeeColumn
     return { columns: { count: page.columnCount!, ...(page.columnGapPt !== undefined ? { gapPt: page.columnGapPt } : {}), ...(page.columnRule ? { rule: page.columnRule } : {}) }, mixed: false };
   }
   if (scope.kind === "box") return { columns: chalkLeeBoxColumns(state.doc.nodeAt(scope.position)?.attrs.columns), mixed: false };
-  if (scope.kind === "blocks") return columnsOfRanges(state, scope.ranges);
+  if (scope.kind === "blocks") return columnsOfRanges(state, scope.ranges.length ? scope.ranges : scope.picked?.all ?? []);
   const found = findQuestion(state.doc, scope.id), layout = found && chalkLeeSubquestionLayoutOf(found.node);
   return typeof layout === "number" && layout > 1 ? { columns: { count: layout }, mixed: false } : { columns: null, mixed: layout === "written" };
 }
@@ -126,33 +127,41 @@ function sectionAt(doc: ProseMirrorNode, index: number): { label: string; range:
   return { label: sectionLabel(heading), range: { from, to } };
 }
 
-/**
- * The ticked questions that stand beside one another, in groups of two or more: one by itself has nothing to go beside.
- * To take columns away, `alone` ones count too. `wider` where a run they are in holds others, which go along with it.
- */
-export function chalkLeeTickedRanges(state: EditorState, ticked: (id: string) => boolean, alone = false): { ranges: ChalkLeeBlockRange[]; ids: string[]; wider: boolean } {
-  const ranges: ChalkLeeBlockRange[] = [], ids: string[] = [];
-  let open: { range: ChalkLeeBlockRange; ids: string[] } | null = null;
-  const close = () => { if (open && (alone || open.ids.length > 1)) { ranges.push(open.range); ids.push(...open.ids); } open = null; };
+/** Only layout wrappers are transparent. Other boxes and headings separate groups of questions. */
+function columnBlocks(state: EditorState, visit: (node: ProseMirrorNode, from: number) => void) {
   state.doc.forEach((node, from) => {
-    if (isBlank(node)) return;
-    const inside: string[] = [];
-    if (isQuestion(node)) inside.push(String(node.attrs.id));
-    else if (isChalkLeeColumnsRun(state, node)) node.forEach(child => { if (isQuestion(child)) inside.push(String(child.attrs.id)); });
-    if (!inside.some(ticked)) { close(); return; }
-    // A run some of whose questions are ticked goes along whole, as its columns are.
-    open = { range: { from: open?.range.from ?? from, to: from + node.nodeSize }, ids: [...open?.ids ?? [], ...inside] };
+    if (isChalkLeeColumnsRun(state, node)) node.forEach((child, offset) => visit(child, from + 1 + offset));
+    else visit(node, from);
   });
-  close();
-  const picked = ids.filter(ticked);
-  return { ranges, ids: picked, wider: picked.length < ids.length };
 }
 
-/**
- * What 分栏 can be set for from where the teacher is, the nearest first: the blocks selected, the ticked questions, the
- * subquestions of the question the caret is in, the run or box it is in, its section, and the whole paper. A paper set
- * in columns as a whole sets none of its blocks apart.
- */
+/** Taking columns away can include single checked questions. Adding columns requires neighbours. */
+export function chalkLeeTickedRanges(state: EditorState, ticked: (id: string) => boolean, alone = false) {
+  const groups: Array<{ range: ChalkLeeBlockRange; ids: string[] }> = [];
+  let boxed = 0;
+  let open: typeof groups[number] | null = null;
+  columnBlocks(state, (node, from) => {
+    if (isBlank(node)) return;
+    // A drawn frame cannot be split. Its checked questions still count towards the scope.
+    if (node.type.name === "box") node.descendants(child => {
+      if (isQuestion(child) && ticked(child.attrs.id)) boxed++;
+      return child.type.name === "box";
+    });
+    if (!isQuestion(node) || !ticked(node.attrs.id)) { open = null; return; }
+    if (!open) {
+      open = { range: { from, to: from }, ids: [] };
+      groups.push(open);
+    }
+    open.range.to = from + node.nodeSize;
+    open.ids.push(node.attrs.id);
+  });
+  const kept = alone ? groups : groups.filter(group => group.ids.length > 1);
+  return { ranges: kept.map(group => group.range), ids: kept.flatMap(group => group.ids),
+    all: groups.map(group => group.range), boxed, total: groups.reduce((n, group) => n + group.ids.length, boxed) };
+}
+
+/** Keep the checked scope available even if the selection does not form a run.
+ * Switching to another scope, particularly the whole paper, is then an explicit choice. */
 export function chalkLeeColumnsScopes(state: EditorState, ticked?: (id: string) => boolean): ChalkLeeColumnsScope[] {
   const { doc, selection } = state, { $from, $to } = selection;
   const paper: ChalkLeeColumnsScope = { kind: "paper", label: "整份文档" };
@@ -160,25 +169,26 @@ export function chalkLeeColumnsScopes(state: EditorState, ticked?: (id: string) 
   const index = $from.index(0), first = doc.maybeChild(index);
   const local = !chalkLeePaperInColumns(state);
   if (!first) return [paper];
-  const from = $from.posAtIndex(index, 0), lastIndex = Math.max(index, $to.depth || $to.pos === $from.pos ? $to.index(0) : $to.index(0) - 1);
-  const several = lastIndex > index;
-  if (several && local) {
-    let to = from, questions = 0, others = 0;
-    for (let at = index; at <= lastIndex; at++) {
-      const node = doc.child(at);
-      to += node.nodeSize;
+  const from = $from.posAtIndex(index, 0);
+  if (ticked && local) {
+    const { ranges, ids, all, total, boxed } = chalkLeeTickedRanges(state, ticked);
+    if (total > 1) scopes.push({ kind: "blocks", ranges, picked: { total, together: ids.length, boxed, all }, label: `勾选的 ${total} 道题` });
+  }
+  let several = false;
+  if (!selection.empty) {
+    let start = -1, to = 0, questions = 0, others = 0;
+    columnBlocks(state, (node, pos) => {
+      if (pos + node.nodeSize <= $from.pos || pos >= $to.pos) return;
+      if (start < 0) start = pos;
+      else several = true;
+      to = pos + node.nodeSize;
       if (isQuestion(node)) questions++;
-      else if (isChalkLeeColumnsRun(state, node)) node.forEach(child => { if (isQuestion(child)) questions++; else if (!isBlank(child)) others++; });
       else if (!isBlank(node)) others++;
-    }
-    const range = { from, to };
-    if (blockGroups(state, range).length) scopes.push({ kind: "blocks", ranges: [range], label: questions && !others ? `选中的 ${questions} 道题` : "选中的内容" });
+    });
+    const range = { from: start, to };
+    if (local && several && blockGroups(state, range).length) scopes.push({ kind: "blocks", ranges: [range], label: questions && !others ? `选中的 ${questions} 道题` : "选中的内容" });
   }
   const section = local ? sectionAt(doc, index) : null;
-  if (ticked && local) {
-    const { ranges, ids, wider } = chalkLeeTickedRanges(state, ticked);
-    if (ranges.length) scopes.push({ kind: "blocks", ranges, label: wider ? "勾选的题所在的这一段" : `勾选的 ${ids.length} 道题` });
-  }
   if (!several) {
     // The question the caret is in, or that is selected whole, on the page or in a box.
     const ancestors = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth + 1));
@@ -210,7 +220,11 @@ export function chalkLeeMappedColumnsScope(scope: ChalkLeeColumnsScope, mapping:
     return deletedAfter ? null : { ...scope, position: pos };
   }
   if (scope.kind !== "blocks") return scope;
-  const ranges = scope.ranges.map(range => ({ from: mapping.map(range.from, -1), to: mapping.map(range.to, 1) })).filter(range => range.to > range.from);
+  const follow = (ranges: ChalkLeeBlockRange[]) => ranges.map(range => ({
+    from: mapping.map(range.from, 1), to: mapping.map(range.to, -1)
+  })).filter(range => range.to > range.from);
+  const ranges = follow(scope.ranges);
+  if (scope.picked) return { ...scope, ranges, picked: { ...scope.picked, all: follow(scope.picked.all) } };
   return ranges.length ? { ...scope, ranges } : null;
 }
 
@@ -233,8 +247,23 @@ const unwrap = (transaction: Transaction, position: number, node: ProseMirrorNod
  * What the blocks hold is not touched, so the selection stays where it is. One undoable step; null when nothing changes.
  */
 export function chalkLeeBlocksColumnsTransaction(state: EditorState, ranges: readonly ChalkLeeBlockRange[], columns: ChalkLeeColumns | null): Transaction | null {
-  const groups = ranges.flatMap(range => blockGroups(state, range)).sort((left, right) => right[0].from - left[0].from);
   const transaction = state.tr;
+  // Reapplying the current setting to part of a run must not split it.
+  const changes = ranges.filter(range => {
+    const current = columnsOfRanges(state, [range]);
+    return current.mixed || JSON.stringify(current.columns) !== JSON.stringify(columns);
+  });
+  // Split at the edges of the selected children before joining or unwrapping. The two outside
+  // pieces keep their own layout. Split steps map the caret and are undone with the column change.
+  const edges = new Set(changes.flatMap(range => [range.from, range.to]));
+  for (const edge of [...edges].sort((a, b) => b - a)) {
+    const at = transaction.doc.resolve(edge);
+    if (at.depth !== 1 || !at.parentOffset || at.parentOffset === at.parent.content.size || !isChalkLeeColumnsRun(state, at.parent)) continue;
+    transaction.split(edge, 1, [{ type: at.parent.type, attrs: { ...at.parent.attrs, id: `node_${crypto.randomUUID()}` } }]);
+  }
+  const groups = changes.flatMap(range => blockGroups(state, {
+    from: transaction.mapping.map(range.from, 1), to: transaction.mapping.map(range.to, -1)
+  }, transaction.doc)).sort((left, right) => right[0].from - left[0].from);
   let layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null, styleRef: string | null | undefined;
   for (const group of groups) {
     const from = group[0].from;

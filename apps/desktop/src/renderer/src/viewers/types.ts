@@ -2,6 +2,7 @@ import type { QuestionPart, SourceBox, SourcePlace, SourceQuestionRegion, Source
 import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
 import type { SourceFrameReplaced } from "../editor/sourceFraming";
+import type { ChalkLeePickedColumns } from "../editor/columnOptions";
 
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
@@ -377,8 +378,8 @@ export interface PreviewController {
   questionCategories?(): Array<{ category: number; name: string }>;
   /** ChalkLee editors only: set these questions to a 题类 (第几种), or to 题目 with `null`, as one undoable step; how many changed. */
   setQuestionCategory?(ids: readonly string[], category: number | null): number;
-  /** ChalkLee editors only: whether questions can be set in columns by themselves, as on a paper not in columns as a whole. */
-  canSetQuestionColumns?(): boolean;
+  /** The checked questions eligible for local columns, or null when the paper has no such choice. */
+  questionColumnSelection?(ids: readonly string[]): ChalkLeePickedColumns | null;
   /**
    * ChalkLee editors only: set those of these questions that stand together in columns, or with 1 take their columns
    * away, as one undoable step. `ids` are the questions it is for; `changed` is false where they already were so.

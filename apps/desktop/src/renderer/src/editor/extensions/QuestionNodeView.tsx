@@ -47,7 +47,7 @@ import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../
 import { CHALKLEE_OPTION_LAYOUTS } from "../optionLayouts";
 import {
   CHALKLEE_SUBQUESTION_LAYOUTS, CHALKLEE_SUBQUESTION_STEMS, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction,
-  chalkLeeSubquestionsShownBesideStem
+  chalkLeeSubquestionFitNote, chalkLeeSubquestionsShownBesideStem
 } from "../subquestionColumns";
 import type { SubquestionColumns } from "../../../../shared/document/subquestionColumns";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
@@ -521,6 +521,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
   // 小题排列: from the question itself, or from any of its subquestions, as those are what the teacher has the caret in.
   const arranged = barShown && !inCard && editor.isEditable && position !== false ? arrangedQuestionAt(editor, position, node) : null;
+  const arrangementNote = arrangeOpen && arranged ? chalkLeeSubquestionFitNote(arranged) : "";
   useEffect(() => { if (!arranged) setArrangeOpen(false); }, [!arranged]);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
@@ -893,15 +894,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => arrangeSubquestions(editor, arranged.id, { columns: value }), true)}><SubquestionColumnsIcon columns={value} /><span>{label}</span></button>
           ))}
-          {arranged.fit < Number(arranged.layout) ? <small className="chalklee-question-arrange-note">有小题较长，现在{CHALKLEE_SUBQUESTION_LAYOUTS[arranged.fit - 1].label}</small> : null}
           {arranged.besideStem !== null ? <>
             <div className="chalklee-question-actions-divider" role="separator" />
             {/* The mark stands where the other rows have their picture, so the names line up. */}
             <button type="button" role="menuitemcheckbox" aria-checked={arranged.besideStem}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => arrangeSubquestions(editor, arranged.id, { besideStem: !arranged.besideStem }), true)}><Check size={14} style={{ opacity: arranged.besideStem ? 1 : 0 }} aria-hidden="true" /><span>题干与小题同行</span></button>
-            {arranged.besideStem && !arranged.shownBesideStem && arranged.fit === arranged.layout ? <small className="chalklee-question-arrange-note">同一行放不下，题干单独占一行</small> : null}
           </> : null}
+          {arrangementNote ? <small className="chalklee-question-arrange-note">{arrangementNote}</small> : null}
         </ChalkLeeObjectActions> : null}
         {actionsOpen ? <ChalkLeeObjectActions label={`${questionLabel}操作`} anchorSelector=".chalklee-question-bar-more" onClose={() => setActionsOpen(false)}>
           <button type="button" title="复制整题" aria-label="复制整题" onClick={run(() => withPosition(value => duplicateQuestion(editor, value)), true)}><Copy size={14} /><span>复制</span></button>
@@ -1011,6 +1011,20 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   if (parent.type.name === "box") parent.forEach(child => { if (["question", "questionGroup"].includes(child.type.name)) boxQuestions++; });
   const framedName = boxQuestions === 1 && chalkLeeNumberingFrame({ type: "box", attrs: parent.attrs }) ? context.label : undefined;
   const isGroup = context.node.type.name === "questionGroup";
+  const subquestionLayout = chalkLeeSubquestionLayoutOf(context.node);
+  const [fitNote, setFitNote] = useState("");
+  useLayoutEffect(() => {
+    if (typeof subquestionLayout !== "number" || subquestionLayout < 2) { setFitNote(""); return; }
+    const paper = editor.view.dom.closest(".chalklee-paper");
+    const sync = () => {
+      const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
+      const arranged = current && arrangedQuestionAt(editor, current.position, current.node);
+      setFitNote(arranged ? chalkLeeSubquestionFitNote(arranged) : "");
+    };
+    sync();
+    paper?.addEventListener("chalklee:pagination-change", sync);
+    return () => paper?.removeEventListener("chalklee:pagination-change", sync);
+  }, [editor, context.id, subquestionLayout, context.node]);
   // Subquestions take their group's type, as the question bank lists them.
   const questionType = paperLevel ? chalkLeeQuestionTypeChoice(editor.state.doc, context.position, context.node, typeCourse) : undefined;
   return <QuestionSettings
@@ -1049,7 +1063,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     onAnswerToggle={label => withQuestion(position => setQuestionChoiceAnswer(editor, position, label))}
     onRegionToggle={(region, present) => withQuestion(position => setQuestionRegion(editor, position, region, present))}
     onOptionLayoutChange={layout => withQuestion(position => setQuestionOptionLayout(editor, position, layout))}
-    subquestionLayout={chalkLeeSubquestionLayoutOf(context.node)}
+    subquestionLayout={subquestionLayout}
+    fitNote={fitNote}
     onSubquestionLayoutChange={columns => arrangeSubquestions(editor, context.id, { columns })}
     subquestionsBesideStem={chalkLeeSubquestionsBesideStem(context.node)}
     onSubquestionsBesideStemChange={besideStem => arrangeSubquestions(editor, context.id, { besideStem })}
@@ -1079,6 +1094,7 @@ function QuestionSettings({
   onRegionToggle,
   onOptionLayoutChange,
   subquestionLayout,
+  fitNote,
   onSubquestionLayoutChange,
   subquestionsBesideStem,
   onSubquestionsBesideStemChange,
@@ -1110,6 +1126,7 @@ function QuestionSettings({
   onOptionLayoutChange(layout: string): void;
   /** How many subquestions go to a row, `written` for parts still written on in the stem; null with none to arrange. */
   subquestionLayout: SubquestionColumns | "written" | null;
+  fitNote: string;
   onSubquestionLayoutChange(columns: SubquestionColumns): void;
   /** Whether their first row goes on the stem's line; null where that is not to be chosen. */
   subquestionsBesideStem: boolean | null;
@@ -1290,6 +1307,7 @@ function QuestionSettings({
               options={CHALKLEE_SUBQUESTION_STEMS.map(({ beside, label }) => ({ value: String(beside), label }))} />
           </div> : null}
         </div>
+        {fitNote ? <small className="chalklee-columns-note">{fitNote}</small> : null}
       </section> : null}
       {optionGroup ? <section className="chalklee-property-group" aria-label="选项">
         <header>选项</header>

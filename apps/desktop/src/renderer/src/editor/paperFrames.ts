@@ -13,14 +13,17 @@ const FRAME_X = 10, FRAME_Y = 4;
 export function chalkLeePaperFrames(view: EditorView, ranges: readonly { from: number; to: number }[], paper: HTMLElement, scale: number): ChalkLeePaperFrame[] {
   const origin = paper.getBoundingClientRect(), gapElements = Array.from(view.dom.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
   return ranges.flatMap(range => {
-    const parts: Array<{ top: number; bottom: number; left: number; right: number }> = [];
-    for (let position = range.from; position < range.to;) {
-      const node = view.state.doc.nodeAt(position), dom = view.nodeDOM(position);
-      if (!node) break;
-      position += node.nodeSize;
-      if (!(dom instanceof HTMLElement)) continue;
-      for (const rect of Array.from(dom.getClientRects())) if (rect.height > 0 && rect.width > 0) parts.push({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right });
-    }
+    const parts: Array<{ top: number; bottom: number; left: number; right: number; parent: Node | null }> = [];
+    // A selection can begin inside a run of columns and end in the next one.
+    view.state.doc.nodesBetween(range.from, range.to, (node, position) => {
+      if (position < range.from || position + node.nodeSize > range.to) return true;
+      const dom = view.nodeDOM(position);
+      if (!(dom instanceof HTMLElement)) return false;
+      for (const rect of Array.from(dom.getClientRects())) if (rect.height > 0 && rect.width > 0) {
+        parts.push({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, parent: dom.parentNode });
+      }
+      return false;
+    });
     if (!parts.length) return [];
     const first = parts[0].top, last = Math.max(...parts.map(part => part.bottom));
     const gaps = gapElements.map(gap => gap.getBoundingClientRect()).filter(gap => gap.height > 0 && gap.bottom > first && gap.top < last);
@@ -38,7 +41,8 @@ export function chalkLeePaperFrames(view: EditorView, ranges: readonly { from: n
     for (const piece of pieces) {
       const previous = merged[merged.length - 1];
       const pageBetween = previous && gaps.some(gap => across(gap, piece) && gap.top >= previous.bottom - 1 && gap.bottom <= piece.top + 1);
-      if (previous && across(previous, piece) && piece.top >= previous.top && !pageBetween) {
+      // The next full-width block must not extend a partial column's frame over its unselected neighbours.
+      if (previous && previous.parent === piece.parent && across(previous, piece) && piece.top >= previous.top && !pageBetween) {
         Object.assign(previous, { bottom: Math.max(previous.bottom, piece.bottom), left: Math.min(previous.left, piece.left), right: Math.max(previous.right, piece.right) });
       } else merged.push({ ...piece });
     }
