@@ -54,6 +54,9 @@ describe("answers printed in the question", () => {
     expect(words(chalkLeeBlankAnswers(answer("①北京；②上海"), 2))).toEqual(["北京", "上海"]);
     expect(words(chalkLeeBlankAnswers(answer([{ type: "text", text: "x=" }, { type: "mathInline", attrs: { latex: "2" } }, { type: "text", text: "；y=3" }]), 2))).toEqual(["x=[2]", "y=3"]);
     expect(words(chalkLeeBlankAnswers(answer("3", "5"), 2))).toEqual(["3", "5"]);
+    // A formula is as long as it prints, not as it is typed.
+    const vector = (name: string) => ({ type: "mathInline", attrs: { latex: `\\overrightarrow{${name}}` } }), sides = ["BC", "CD", "DA", "BE"].flatMap((name, index) => [...index ? [{ type: "text", text: "，" }] : [], vector(name)]);
+    expect(chalkLeeBlankAnswers(answer(sides, "相等"), 2)).toHaveLength(2);
     // When the parts and the lines do not agree, or a part is too long for a line, the answer stays under the question.
     expect(chalkLeeBlankAnswers(answer("3；5；7"), 2)).toBeNull();
     expect(chalkLeeBlankAnswers(answer("因为两条直线被第三条直线所截，同位角相等，所以两直线平行"), 1)).toBeNull();

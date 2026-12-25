@@ -21,9 +21,13 @@ export function chalkLeeBracketAnswer(answer: Json | null | undefined): string |
   return TRUE.test(text) ? "√" : FALSE.test(text) ? "×" : null;
 }
 
-/** How long an answer is as it is read: each formula about a third of what is typed for it. */
+/** Commands that draw over, around or in another face what follows them, taking no room of their own along the line. */
+const NO_ROOM = /\\(?:(?:over(?:right|left)arrow|overline|underline|widehat|widetilde|vec|hat|bar|dot|ddot|text\w*|math\w+|boldsymbol|bm|[dt]?frac|sqrt|left|right|[bB]igg?[lr]?|displaystyle|limits)(?![a-zA-Z])|[,;:! ])/g;
+/** How long a formula prints: half of the characters it shows, and no more than a third of what is typed for it. */
+const formulaLength = (latex: string) => Math.max(1, Math.min(Math.ceil(latex.length / 3), Math.ceil(latex.replace(NO_ROOM, "").replace(/\\[a-zA-Z]+|\\./g, "x").replace(/[{}^_\s]/g, "").length / 2)));
+/** How long an answer is as it is read. */
 const lengthOf = (inline: readonly Json[]) => inline.reduce((sum, node) =>
-  sum + (node.type === "text" ? [...node.text ?? ""].length : node.type === "mathInline" ? Math.ceil(String(node.attrs?.latex ?? "").length / 3) : 99), 0);
+  sum + (node.type === "text" ? [...node.text ?? ""].length : node.type === "mathInline" ? formulaLength(String(node.attrs?.latex ?? "")) : 99), 0);
 /** Longer than this, an answer does not stand on a line in the words: it stays under the question. */
 const LONGEST = 24;
 
