@@ -996,6 +996,9 @@
 
   & > * { min-width: 0; }
   & > .node-question { break-inside: avoid; }
+  & > .node-question :is([data-node-view-content-react] > .node-answerLines, [data-chalklee-region="stem"] > .node-answerLines:last-child) {
+    margin-top: var(--chalklee-sub-lines-offset, 0px);
+  }
   & > .chalklee-page-gap { grid-column: 1 / -1; }
 }
 [data-sub-fit="2"] { --chalklee-sub-fit: 2; }

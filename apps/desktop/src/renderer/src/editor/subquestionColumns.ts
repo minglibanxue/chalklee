@@ -219,7 +219,10 @@ export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: numbe
 
 /** The same for a question off the paper, on a card or the board, drawn at its size by a transform. */
 export function fitChalkLeeSubquestionColumnsIn(host: HTMLElement) {
-  if (host.offsetWidth && host.querySelector(ARRANGED)) fitChalkLeeSubquestionColumns(host, host.getBoundingClientRect().width / host.offsetWidth);
+  if (!host.offsetWidth || !host.querySelector(ARRANGED)) return;
+  const scale = host.getBoundingClientRect().width / host.offsetWidth;
+  fitChalkLeeSubquestionColumns(host, scale);
+  alignSubquestionLines(host.querySelectorAll<HTMLElement>(ARRANGED), scale);
 }
 
 /** The subquestions set side by side, row by row; none for a list set one under another. */
@@ -227,6 +230,36 @@ export function chalkLeeSubquestionRowElements(list: HTMLElement): HTMLElement[]
   const columns = Number(list.dataset.subFit) || 1;
   if (columns < 2 || list.dataset.subRowsOverflow === "true") return [];
   return subquestionRows(partsOf(list).filter(part => part.getClientRects().length), columns);
+}
+
+/** The writing area of a subquestion, independent of its stem and options. */
+export const subquestionLines = (part: HTMLElement) => part.querySelector<HTMLElement>(
+  '[data-node-view-content-react] > .node-answerLines, [data-chalklee-region="stem"] > .node-answerLines:last-child'
+);
+
+/** Keep the first baselines aligned by the grid. Fractions or wrapped stems can end at different heights below it. */
+function alignSubquestionLines(lists: Iterable<HTMLElement>, scale: number) {
+  if (!scale) return;
+  const property = "--chalklee-sub-lines-offset";
+  const changes: { part: HTMLElement; offset: number }[] = [];
+  for (const list of lists) {
+    for (const row of chalkLeeSubquestionRowElements(list)) {
+      const parts = row.map(part => {
+        const lines = subquestionLines(part), previous = parseFloat(part.style.getPropertyValue(property)) || 0;
+        const rect = lines?.getBoundingClientRect();
+        return { part, previous, top: rect?.height ? rect.top / scale - previous : null };
+      });
+      const start = Math.max(...parts.map(({ top }) => top ?? -Infinity));
+      for (const { part, previous, top } of parts) {
+        const offset = top === null ? 0 : Math.round((start - top) * 64) / 64;
+        if (Math.abs(offset - previous) > .02) changes.push({ part, offset });
+      }
+    }
+  }
+  for (const { part, offset } of changes) {
+    if (offset) part.style.setProperty(property, `${offset}px`);
+    else part.style.removeProperty(property);
+  }
 }
 
 /** Whether the first row stands on the line of the question's stem, on the paper as it is now. */
@@ -246,6 +279,7 @@ export function syncChalkLeeSubquestionRows(content: HTMLElement, scale: number,
   if (!lists.length) return;
   const before = lists.map(list => list.dataset.subRowsOverflow);
   for (const list of lists) if (list.dataset.subRowsOverflow) delete list.dataset.subRowsOverflow;
+  alignSubquestionLines(lists, scale);
   const overflow = lists.map(list => chalkLeeSubquestionRowElements(list).some(row => {
     const gaps = Math.max(...row.map(part => Array.from(part.querySelectorAll(".chalklee-page-gap")).reduce((sum, gap) => sum + gap.getBoundingClientRect().height, 0)));
     return (chalkLeeSubquestionRowBottom(row, scale) - Math.min(...row.map(part => part.getBoundingClientRect().top)) - gaps) / scale > contentHeight + .5;

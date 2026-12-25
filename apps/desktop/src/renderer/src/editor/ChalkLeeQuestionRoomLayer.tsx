@@ -13,12 +13,13 @@ import {
   chalkLeeRoomRemoveTransaction, chalkLeeRoomRowsTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomsBackTransaction, chalkLeeRoomsBefore, chalkLeeRoomSpacingTransaction, chalkLeeRoomsTransaction, chalkLeeSameRooms,
   chalkLeeSectionQuestionIds, chalkLeeSetRoomHeight, CHALKLEE_QUESTION_ROOM_SHOW_EVENT, type ChalkLeeRoom, type ChalkLeeRoomsBefore
 } from "./questionRoom";
-import { chalkLeeSubquestionRowsAbove } from "./subquestionColumns";
+import { chalkLeeSubquestionRowElements, chalkLeeSubquestionRowsAbove, subquestionLines } from "./subquestionColumns";
 import { chalkLeeBarOver, chalkLeePageFootAt, chalkLeePointedRoom, chalkLeeRoomOfLines, chalkLeeRoomShape, chalkLeeRoomUnder, type RoomPage, type RoomPiece, type RoomPointed } from "./questionRoomGeometry";
 import { afterPaperScroll, bindPaperToolScale, chalkLeeElementScale } from "./viewport";
 
 type Box = { left: number; top: number; width: number; height: number; clipPath?: string };
-type Drawn = { pieces: Box[]; written: Box[]; grip: { left: number; top: number }; toFoot: boolean; tools: { left: number; top: number; inside: boolean }; room: ChalkLeeRoom };
+type RoomTools = { left: number; top: number; inside: boolean; together: boolean; row?: HTMLElement };
+type Drawn = { pieces: Box[]; written: Box[]; grip: { left: number; top: number }; toFoot: boolean; tools: RoomTools; room: ChalkLeeRoom };
 type Drag = {
   startY: number; startScroll: number; lastY: number; startPt: number; maxPt: number; previousPt: number | null;
   room: ChalkLeeRoom; moved: boolean; totalPt: number; frame: number; stop(): void;
@@ -53,6 +54,9 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
   onNotice(message: string): void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const entry = useRef<{ row: HTMLElement; pointer: typeof pointer.current } | null>(null);
   const [pointed, setPointed] = useState<RoomPointed | null>(null);
   const [caret, setCaret] = useState<RoomPointed | null>(null);
   const [drawn, setDrawn] = useState<Drawn | null>(null);
@@ -77,10 +81,21 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const shape = room && chalkLeeRoomShape(editor, room, paper, scale, pageRef.current);
     if (!room || !shape) { setDrawn(null); return; }
     const origin = paper.getBoundingClientRect();
-    // The buttons that add parts to the question being edited stand in the same corner: the tools keep left of them.
-    const host = room.question && !room.rows ? editor.view.nodeDOM(room.question.pos) : null;
-    const add = host instanceof HTMLElement ? host.querySelector(".chalklee-question-add")?.getBoundingClientRect() : undefined;
-    const right = add?.width ? Math.min(shape.right, add.left - 8) : shape.right;
+    // All subquestions share these controls. Crossing a column on the way to a button must not shift it.
+    const host = room.question ? editor.view.nodeDOM(room.question.pos) : null;
+    const list = host instanceof HTMLElement && host.parentElement?.matches("[data-sub-columns]") ? host.parentElement : null;
+    const row = list && host instanceof HTMLElement ? chalkLeeSubquestionRowElements(list).find(parts => parts.includes(host)) : null;
+    let top = shape.top, right = shape.right;
+    if (row) {
+      right = row.at(-1)!.getBoundingClientRect().right;
+      top = Math.max(...row.map(part => {
+        const lines = !room.apart && room.view === "room" ? subquestionLines(part)?.getBoundingClientRect() : null;
+        return lines?.height ? lines.top : part.getBoundingClientRect().bottom;
+      }));
+    } else if (!room.rows && host instanceof HTMLElement) {
+      const add = host.querySelector(".chalklee-question-add")?.getBoundingClientRect();
+      if (add?.width) right = Math.min(right, add.left - 8);
+    }
     const box = (piece: RoomPiece): Box => ({ left: (piece.left - origin.left) / scale, top: (piece.top - origin.top) / scale,
       width: (piece.right - piece.left) / scale, height: (piece.bottom - piece.top) / scale });
     // Tools standing over the room are neither covered nor pressed through it.
@@ -96,8 +111,8 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const grip = !bar ? middle : bar.right + reach <= edge.right ? bar.right + reach : Math.max(edge.left, bar.left - reach);
     setDrawn({
       room, grip: { left: (grip - origin.left) / scale, top: (edge.bottom - origin.top) / scale }, pieces: shape.pieces.map(clear), written: shape.written.map(box), toFoot: room.blankPt > shape.blankMaxPt + 1,
-      // In the room where it is high enough, off the words above it; else over its upper edge.
-      tools: { left: (right - origin.left) / scale, top: (shape.top - origin.top) / scale, inside: shape.pieces.concat(shape.written).some(piece => piece.top <= shape.top + 6 * scale && piece.bottom - piece.top >= TOOLS_ROOM_PX) }
+      tools: { left: (right - origin.left) / scale, top: (top - origin.top) / scale, together: !!list, row: row?.[0],
+        inside: !!row || shape.pieces.concat(shape.written).some(piece => piece.top <= shape.top + 6 * scale && piece.bottom - piece.top >= TOOLS_ROOM_PX) }
     });
   }, [editor, paperRef]);
 
@@ -123,6 +138,36 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
   }, [editor, showing?.target.id, showing?.target.kind, showing?.apart, paperRef, draw]);
 
   useLayoutEffect(() => rootRef.current ? bindPaperToolScale(rootRef.current, editor) : undefined, [editor, active]);
+
+  // Measure the whole toolbar at its screen size, including optional actions. Keep it inside the editor when zoomed or panned.
+  useLayoutEffect(() => {
+    const tools = toolsRef.current, scroller = tools?.closest<HTMLElement>(".chalklee-editor-scroll");
+    if (!tools || !scroller || !drawn) { entry.current = null; return; }
+    const row = drawn.tools.row;
+    if (!row) entry.current = null;
+    else if (row !== entry.current?.row) entry.current = { row, pointer: pointer.current };
+    // Leave the spot where the teacher first paused free for a drag, even on the last short blank.
+    const avoid = entry.current?.pointer;
+    const place = () => {
+      const bounds = scroller.getBoundingClientRect(), scale = chalkLeeElementScale(tools);
+      tools.style.maxWidth = `${Math.max(0, scroller.clientWidth - 16)}px`;
+      const rect = tools.getBoundingClientRect();
+      const origin = rect.left - (parseFloat(tools.style.marginLeft) || 0) * scale;
+      const start = bounds.left + 8, end = bounds.left + scroller.clientWidth - 8 - rect.width;
+      let left = Math.max(start, Math.min(end, origin));
+      if (avoid && avoid.y >= rect.top - 6 && avoid.y <= rect.bottom + 6 && avoid.x >= left - 8 && avoid.x <= left + rect.width + 8) {
+        const before = avoid.x - rect.width - GRIP_HALF_PX, after = avoid.x + GRIP_HALF_PX;
+        left = before >= start ? before : Math.min(end, after);
+      }
+      tools.style.marginLeft = `${(left - origin) / scale}px`;
+    };
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(scroller);
+    resize.observe(tools);
+    scroller.addEventListener("scroll", place);
+    return () => { resize.disconnect(); scroller.removeEventListener("scroll", place); };
+  }, [drawn, label, settledId]);
 
   // The caret on answer lines keeps their tools up without the pointer.
   useEffect(() => {
@@ -161,7 +206,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     const look = () => {
       frame = 0;
       if (!last || dragRef.current || editor.isDestroyed) return;
-      if (rootRef.current?.contains(last.element)) { held = false; stay(); return; }
+      if (rootRef.current?.contains(last.element)) { held = false; forget(); stay(); return; }
       const found = chalkLeeRoomUnder(editor, last.element, last.x, last.y, paper, chalkLeeElementScale(paper), pageRef.current);
       if (!found) { leave(); return; }
       stay();
@@ -173,6 +218,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     };
     const move = (event: PointerEvent) => {
       if (isFinger(event) || dragRef.current) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
       if (event.buttons) { leave(); return; }
       if (!(event.target instanceof Element)) return;
       last = { x: event.clientX, y: event.clientY, element: event.target };
@@ -181,6 +227,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
     // A finger has nothing to rest on: a tap on the room shows what a resting pointer does.
     const tap = (event: MouseEvent) => {
       if (!isFinger(event as PointerEvent) || !(event.target instanceof Element) || rootRef.current?.contains(event.target)) return;
+      pointer.current = { x: event.clientX, y: event.clientY };
       stay();
       setPointed(chalkLeeRoomUnder(editor, event.target, event.clientX, event.clientY, paper, chalkLeeElementScale(paper), pageRef.current, true));
     };
@@ -358,7 +405,8 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
       {edge ? <div className="chalklee-question-room-grip" style={drawn.grip} role="separator" aria-orientation="horizontal"
         aria-label="拖动调整留白" title={dragging ? undefined : "拖动调整留白，双击恢复默认"} onPointerDown={event => startDrag(event, true)}><i /></div> : null}
       {edge && dragging ? <div className="chalklee-question-room-label" style={drawn.grip} role="status">{label}</div> : null}
-      {tools ? <div className="chalklee-question-room-tools" data-inside={drawn.tools.inside || undefined} style={{ left: drawn.tools.left, top: drawn.tools.top }} role="toolbar" aria-label="留白" onMouseDown={keep}>
+      {tools ? <div ref={toolsRef} className="chalklee-question-room-tools" data-inside={drawn.tools.inside || undefined} style={{ left: drawn.tools.left, top: drawn.tools.top }} role="toolbar" aria-label="留白" onMouseDown={keep}>
+        {drawn.tools.together ? <span title="本题的所有小题一起调整">全部小题</span> : null}
         {rows?.ruled ? null : <span>{drawn.toFoot ? "到页底" : `${centimetres(room.totalPt)} 厘米`}</span>}
         {canRule ? <button type="button" className="chalklee-question-room-word" aria-pressed={Boolean(rows?.ruled)}
           onClick={() => {
@@ -385,7 +433,7 @@ export function ChalkLeeQuestionRoomLayer({ editor, active, paperRef, page, tick
           }}>本大题都这样</button>
         </> : null}
         <i aria-hidden="true" />
-        <button type="button" className="chalklee-question-room-delete" aria-label="删除留白" title="删除留白（可撤销）"
+        <button type="button" className="chalklee-question-room-delete" aria-label="删除留白" title={drawn.tools.together ? "删除全部小题的留白（可撤销）" : "删除留白（可撤销）"}
           onMouseEnter={() => setDeletePreview(true)} onMouseLeave={() => setDeletePreview(false)}
           onFocus={() => setDeletePreview(true)} onBlur={() => setDeletePreview(false)}
           onClick={() => {
