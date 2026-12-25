@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxTitleWord } from "../document/blockKinds";
+import { CHALKLEE_COLUMNS_KIND } from "../document/columnRuns";
 import { documentNote } from "../document/note";
 import { estimateBlocksPaperSize } from "./paperSize";
 import { questionTypeFromHeading } from "./questionTypes";
@@ -123,6 +124,31 @@ export interface KnowledgeSnapshot {
 
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
+export const knowledgeColumnContent = (node: JsonNode) =>
+  node.type === "box" && node.attrs?.kind === CHALKLEE_COLUMNS_KIND && !node.attrs.knowledge && node.content?.length ? node.content : null;
+
+/** A column run changes the page, not the reading order. Read its paragraphs up to the
+ * first example or marked end, keeping the original ids for the library and basket.
+ * A mark placed on the box itself still describes that whole box. */
+export function knowledgeReadingOrder<T extends Pick<ChalkLeeDocument, "content">>(document: T): T {
+  const blocks = document.content.content as unknown as JsonNode[];
+  if (!blocks.some(knowledgeColumnContent)) return document;
+  const ends = new Map<string, string>();
+  const order = blocks.flatMap(node => {
+    const children = knowledgeColumnContent(node);
+    if (!children) return [node];
+    const last = children.at(-1)?.attrs?.id;
+    if (last && node.attrs?.id) ends.set(node.attrs.id, last);
+    return children;
+  });
+  const content = order.map(node => {
+    const mark = node.attrs?.knowledge;
+    const lastBlockId = mark?.lastBlockId && ends.get(mark.lastBlockId);
+    return lastBlockId ? { ...node, attrs: { ...node.attrs, knowledge: { ...mark, lastBlockId } } } : node;
+  });
+  return { ...document, content: { ...document.content, content } } as T;
+}
+
 const isQuestion = (node: JsonNode) => node.type === "question" || node.type === "questionGroup";
 const holdsQuestion = (node: JsonNode): boolean => isQuestion(node) || (node.content ?? []).some(holdsQuestion);
 const countNodes = (node: JsonNode, types: readonly string[]): number =>
@@ -172,7 +198,7 @@ function isAnswerPaper(blocks: readonly JsonNode[]): boolean {
  */
 export function knowledgeExplanationWords(document: Pick<ChalkLeeDocument, "content">): number {
   let words = 0;
-  for (const block of (document.content.content as unknown as JsonNode[]).slice(1)) {
+  for (const block of (knowledgeReadingOrder(document).content.content as unknown as JsonNode[]).slice(1)) {
     if (holdsQuestion(block) || block.type === "heading") continue;
     for (const line of linesOf(block)) if (!paperLine(line) && !isPassage(line)) words += line.replace(/\s+/g, "").length;
   }
@@ -318,7 +344,8 @@ function knowledgeRuns(document: Pick<ChalkLeeDocument, "content">, course: stri
       }
       continue;
     }
-    if (block.type !== "box" || holdsQuestion(block) || knowledgeKindOf(block) !== null) continue;
+    // Layout alone never gives a passage a title of its own. A section above it can still teach it.
+    if (block.type !== "box" || block.attrs?.kind === CHALKLEE_COLUMNS_KIND || holdsQuestion(block) || knowledgeKindOf(block) !== null) continue;
     const { title, titleLine } = boxTitle(block);
     const lines = linesOf(block);
     const run: KnowledgeRun = {
@@ -457,6 +484,7 @@ function knowledgeWordsHash(blocks: readonly JsonNode[]): string {
 }
 
 export function extractKnowledgeEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string }): KnowledgeEntry[] {
+  document = knowledgeReadingOrder(document);
   const blocks = document.content.content as unknown as JsonNode[];
   const note = documentNote(document.metadata?.note);
   const course = questionPaperTypeCourse(document, file.relativePath);
@@ -501,6 +529,7 @@ export function knowledgeShownBlocks(blocks: readonly JsonNode[], name?: string)
 
 /** The blocks of one piece of knowledge as the document holds them now, as {@link knowledgeShownBlocks} shows them; null once it is gone. */
 export function knowledgeBlocks(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): { title: string; blocks: JsonNode[]; tags: string[] } | null {
+  document = knowledgeReadingOrder(document);
   const course = questionPaperTypeCourse(document, relativePath);
   const run = runsOf(document, course).find(candidate => String(candidate.start.attrs?.id ?? "") === knowledgeId);
   if (!run) return null;
@@ -667,6 +696,7 @@ export function knowledgeTitleWords(title: string): string {
 
 /** Each piece of knowledge a document holds now, marked or found, by its first and last block. */
 export function knowledgeRanges(document: ChalkLeeDocument, relativePath: string): Array<{ id: string; lastId: string; title: string; tags: string[]; kind?: string }> {
+  document = knowledgeReadingOrder(document);
   const blocks = document.content.content as unknown as JsonNode[];
   return runsOf(document, questionPaperTypeCourse(document, relativePath)).map(run => ({
     id: String(run.start.attrs?.id ?? ""), lastId: String(blocks[run.end - 1]?.attrs?.id ?? ""), title: run.title, tags: runTags(blocks, run), ...(run.kind ? { kind: run.kind } : {})

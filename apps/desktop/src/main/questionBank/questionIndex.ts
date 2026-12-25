@@ -68,7 +68,7 @@ import {
 // Earlier indexes can omit whole questions previously embedded in a solution.
 const CACHE_VERSION = 26;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
-const KNOWLEDGE_RULE = 3;
+const KNOWLEDGE_RULE = 4;
 const BASKET_VERSION = 1;
 const TAG_TREE_VERSION = 1;
 const MAX_BASKET_ITEMS = 300;
@@ -1202,10 +1202,10 @@ export class QuestionBankIndex {
       if (typeof cached?.relativePath !== "string" || (!Array.isArray(cached.entries) && !Array.isArray(cached.pages))) throw new Error("Invalid cached paper");
       const relativePath = cached.relativePath;
       const file = byPath.get(relativePath);
-      // Knowledge cached before it had grades or its paper's size, or a document left to go through by an older rule, is
-      // read again from its document; other documents stay as cached.
+      // A heading and its first example in the same column run could hide a whole lesson
+      // from an older index. Packed pages don't expose headings until they are restored.
       const knowledgeCurrent = (cached.knowledge ?? []).every(entry => Array.isArray(entry?.autoGrades) && typeof entry?.paper?.widthPx === "number")
-        && (cached.knowledgeState !== "open" || cached.knowledgeRule === KNOWLEDGE_RULE);
+        && (cached.knowledgeRule === KNOWLEDGE_RULE || (!cached.knowledgeState && !cached.pages?.length && !cached.entries?.some(entry => entry.section)));
       if (file && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt && knowledgeCurrent) {
         const note = documentNote(cached.note) ?? undefined;
         const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };
@@ -1277,7 +1277,7 @@ export class QuestionBankIndex {
         return entry;
       }) } : {}),
       ...(document.knowledgeState ? { knowledgeState: document.knowledgeState } : {}),
-      ...(document.knowledgeState === "open" ? { knowledgeRule: KNOWLEDGE_RULE } : {})
+      knowledgeRule: KNOWLEDGE_RULE
     };
   }
 

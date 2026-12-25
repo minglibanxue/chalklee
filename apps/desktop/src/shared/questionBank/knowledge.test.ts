@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
+import { chalkLeeSetColumnsRuns } from "../document/columnRuns";
 import { extractKnowledgeEntries, indexKnowledgeEntry, knowledgeBlocks, knowledgeTitleWords, normalizeKnowledgeRequest, searchKnowledge, type IndexedKnowledge } from "./knowledge";
 import { prepareKnowledgeInsertion } from "./questionCopy";
 
@@ -43,6 +44,40 @@ const indexOf = (document: ChalkLeeDocument, relativePath = "物理/第03讲.cha
     .map(indexKnowledgeEntry);
 
 describe("knowledge extraction", () => {
+  it("keeps a column layout out of the library without hiding the lesson it belongs to", () => {
+    const body = [paragraph("one", "活动一　图形拼搭"), paragraph("two", "活动二　测量操场的周长，比较估算结果和实际测量值。"), paragraph("three", "活动三　设计两种购物方案。")];
+    const note = documentWith([heading("title", 1, "数学日"), ...body]);
+    expect(indexOf(note)).toEqual([]);
+    chalkLeeSetColumnsRuns(note, 1, 3, { count: 3 }, () => "cols");
+    expect(indexOf(note)).toEqual([]);
+    const lesson = documentWith([heading("key", 2, "【考点一】图形测量"), ...body]);
+    const [before] = indexOf(lesson);
+    expect(before.knowledgeId).toBe("key");
+    chalkLeeSetColumnsRuns(lesson, 1, 3, { count: 2 }, () => "cols");
+    expect(indexOf(lesson)).toMatchObject([{ knowledgeId: "key", text: before.text }]);
+  });
+
+  it("keeps explanations apart from their examples and honours marks inside a column run", () => {
+    const explanation = paragraph("method", METHOD);
+    const example = question("q", "电路怎样连接？", ["电路"]);
+    const lesson = documentWith([heading("key", 2, "【考点一】电路分析"), explanation, example]);
+    const original = indexOf(lesson);
+    expect(original).toMatchObject([{ knowledgeId: "key", tags: ["电路"] }]);
+    chalkLeeSetColumnsRuns(lesson, 1, 2, { count: 2 }, () => "cols");
+    expect(indexOf(lesson)).toEqual(original);
+    expect(knowledgeBlocks(lesson, "讲义.chalklee", "key")?.blocks.map(node => node.attrs?.id)).toEqual(["key", "method"]);
+
+    const marked = documentWith([paragraph("intro", "讲义"), { ...explanation, attrs: {
+      ...explanation.attrs, knowledge: { title: "连接方法", lastBlockId: "last", tags: ["电路分析"] }
+    } }, paragraph("last", "最后计算总电阻。"), paragraph("next", "下节预习"), example]);
+    marked.metadata.knowledgeMarked = true;
+    const before = indexOf(marked);
+    expect(before).toMatchObject([{ knowledgeId: "method", title: "连接方法", tags: ["电路分析"] }]);
+    chalkLeeSetColumnsRuns(marked, 1, 3, { count: 2 }, () => "cols");
+    expect(indexOf(marked)).toEqual(before);
+    expect(knowledgeBlocks(marked, "讲义.chalklee", "method")?.blocks.map(node => node.attrs?.id)).toEqual(["method", "last"]);
+  });
+
   it("takes a heading's explanation up to its first question, with its boxes and the tags of the questions after it", () => {
     const [entry, ...rest] = indexOf(lecture());
     expect(rest).toEqual([]);

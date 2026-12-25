@@ -1,7 +1,8 @@
-import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
+import { sameChalkLeeValue, type ChalkLeeDocument, type ChalkLeeKnowledgeMark } from "@chalklee/format";
+import { CHALKLEE_COLUMNS_HELD } from "../document/columnRuns";
 import { editCardAnchors, restoreCardAnchors, type CardAnchorChange } from "./cardSources";
 import { blocksContentKey, blocksCopyWithEdit, type QuestionAssetHashes, type QuestionContentNode, type QuestionPicture } from "./contentEdit";
-import { knowledgeKindOf, knowledgeRanges, knowledgeShownBlocks } from "./knowledge";
+import { knowledgeColumnContent, knowledgeKindOf, knowledgeRanges, knowledgeReadingOrder, knowledgeShownBlocks } from "./knowledge";
 import { knowledgeMarksShown, knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "./knowledgeMarks";
 import { nodeText } from "./search";
 
@@ -30,6 +31,8 @@ export interface KnowledgeContentChange {
   path: string;
   before: Block[];
   after: Block[];
+  /** Complete runs touched by the edit, including neighbours that must stay unchanged for undo. */
+  columnHistory?: { before: Block[]; after: Block[] };
   marks: { before: KnowledgeMarkState; after: KnowledgeMarkState };
   pictures?: QuestionPicture[];
   anchors?: CardAnchorChange[];
@@ -37,6 +40,7 @@ export interface KnowledgeContentChange {
 
 /** Where a piece of knowledge is in its document, with its blocks as they are and as its card shows them. */
 export interface KnowledgeEditTarget {
+  /** Index in reading order, with the paragraphs of a run counted separately. */
   from: number;
   blocks: Block[];
   shown: Block[];
@@ -60,13 +64,13 @@ const withoutMark = (node: Block): Block => {
 };
 
 export function knowledgeEditTarget(document: ChalkLeeDocument, relativePath: string, knowledgeId: string): KnowledgeEditTarget | null {
-  const own = (document.content.content as unknown as Block[]).find(block => idOf(block) === knowledgeId);
+  const all = knowledgeReadingOrder(document).content.content as unknown as Block[];
+  const own = all.find(block => idOf(block) === knowledgeId);
   const block = own && knowledgeKindOf(own) !== null ? own : undefined;
   const marks = block ? knowledgeMarkState(document) : knowledgeMarksShown(document, relativePath);
   const mark = marks.marks[knowledgeId] ?? (block ? {} : undefined);
   if (!mark) return null;
   const range = knowledgeRanges(withKnowledgeMarks(document, marks), relativePath).find(candidate => candidate.id === knowledgeId);
-  const all = document.content.content as unknown as Block[];
   const from = range ? all.findIndex(block => idOf(block) === range.id) : -1;
   const to = range ? all.findIndex(block => idOf(block) === range.lastId) : -1;
   if (from < 0 || to < from) return null;
@@ -81,17 +85,54 @@ function asBlock(block: Block, blocks: readonly Block[]): Block[] {
   return [{ ...(at < 0 ? block : blocks[at]), type: "box", attrs: { ...block.attrs, ...(at < 0 ? {} : blocks[at].attrs) }, content }].map(withoutMark);
 }
 
+/** Put a card's paragraphs back in their own runs. Added lines follow the preceding
+ * paragraph. Headings stay across the page, splitting a run if necessary. */
+function placeEditedBlocks(all: Block[], target: KnowledgeEditTarget, blocks: Block[], createId: () => string) {
+  const order = all.flatMap((node, at) => {
+    const children = knowledgeColumnContent(node);
+    return (children ?? [node]).map(block => ({ block, at, run: children ? node : null }));
+  });
+  const end = target.from + target.blocks.length;
+  const first = order[target.from].at, last = order[end - 1].at;
+  const places = order.slice(target.from, end);
+  if (!places.some(place => place.run)) return { first, last, placed: blocks, columns: false };
+  const runs = new Map(places.map(({ block, run }) => [idOf(block), run]));
+  let current = places[0].run;
+  const edited = blocks.map(block => {
+    if (runs.has(idOf(block))) current = runs.get(idOf(block))!;
+    return { block, run: CHALKLEE_COLUMNS_HELD.has(block.type ?? "") ? current : null };
+  });
+  const before = order.slice(0, target.from).filter(place => place.at === first);
+  const after = order.slice(end).filter(place => place.at === last);
+  const placed: Block[] = [], used = new Set<Block>();
+  let previous: Block | null = null;
+  for (const { block, run } of [...before, ...edited, ...after]) {
+    if (!run) placed.push(block);
+    else if (run === previous) placed.at(-1)!.content!.push(block);
+    else {
+      const attrs = used.has(run) ? { ...run.attrs, id: createId() } : run.attrs;
+      placed.push({ ...run, attrs, content: [block] });
+      used.add(run);
+    }
+    previous = run;
+  }
+  return { first, last, placed, columns: true };
+}
+
 /** The document with a piece of knowledge's blocks replaced and its mark moved to its new first block. */
-function replaced(document: ChalkLeeDocument, target: KnowledgeEditTarget, knowledgeId: string, blocks: Block[], renamed: boolean) {
+function replaced(document: ChalkLeeDocument, target: KnowledgeEditTarget, knowledgeId: string, blocks: Block[], renamed: boolean, createId: () => string) {
   const all = document.content.content as unknown as Block[];
-  const content = [...all.slice(0, target.from), ...blocks, ...all.slice(target.from + target.blocks.length)];
+  const { first, last, placed, columns } = placeEditedBlocks(all, target, blocks, createId);
+  const content = [...all.slice(0, first), ...placed, ...all.slice(last + 1)];
   const { [knowledgeId]: _old, ...others } = target.marks.marks;
   const mark: ChalkLeeKnowledgeMark = { ...target.mark, ...(target.block ? {} : { lastBlockId: idOf(blocks.at(-1)) }) };
   if (renamed) delete mark.title;
   const marks: KnowledgeMarkState = { marked: target.block ? target.marks.marked : true, marks: { ...others, ...(Object.keys(mark).length ? { [idOf(blocks[0])]: mark } : {}) } };
-  const next = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, marks);
+  const next = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as ChalkLeeDocument["content"]["content"] } }, marks);
   const anchors = editCardAnchors(next, target.blocks, blocks);
-  return { document: next, anchors, marks: { before: knowledgeMarkState(document), after: marks }, knowledgeId: idOf(blocks[0]) };
+  const columnHistory = columns ? structuredClone({ before: all.slice(first, last + 1),
+    after: (next.content.content as unknown as Block[]).slice(first, first + placed.length) }) : undefined;
+  return { document: next, anchors, columnHistory, marks: { before: knowledgeMarkState(document), after: marks }, knowledgeId: idOf(blocks[0]) };
 }
 
 /**
@@ -141,7 +182,7 @@ export function withEditedKnowledge(document: ChalkLeeDocument, relativePath: st
     seen.add(fresh);
     return { ...block, attrs: { ...block.attrs, id: fresh } };
   });
-  const result = replaced(document, target, knowledgeId, blocks, renamed);
+  const result = replaced(document, target, knowledgeId, blocks, renamed, createId);
   return { ...result, before: structuredClone(target.blocks).map(withoutMark), after: blocks, renamed };
 }
 
@@ -158,7 +199,7 @@ export function withKnowledgeCopyEdit(document: ChalkLeeDocument, relativePath: 
   const merged = blocksCopyWithEdit(edit.before, edit.after, target.blocks.map(withoutMark), sourceHashes, copyHashes, createId);
   if (!merged || !merged.blocks.length) return null;
   const blocks = target.block ? asBlock(target.block, merged.blocks) : merged.blocks;
-  const result = replaced(document, target, knowledgeId, blocks, edit.renamed);
+  const result = replaced(document, target, knowledgeId, blocks, edit.renamed, createId);
   return { ...result, before: structuredClone(target.blocks).map(withoutMark), after: blocks, pictures: merged.pictures };
 }
 
@@ -171,12 +212,14 @@ export const knowledgeContentKey = (blocks: readonly Block[], hashes: QuestionAs
  */
 export function withKnowledgeEditUndone(document: ChalkLeeDocument, change: Omit<KnowledgeContentChange, "path">, hashes: QuestionAssetHashes): ChalkLeeDocument | null {
   const all = document.content.content as unknown as Block[];
-  const from = all.findIndex(block => idOf(block) === idOf(change.after[0]));
+  const { before, after } = change.columnHistory ?? change;
+  const from = all.findIndex(block => idOf(block) === idOf(after[0]));
   if (from < 0) return null;
-  const now = all.slice(from, from + change.after.length);
-  if (now.map(idOf).join("\u0000") !== change.after.map(idOf).join("\u0000") || knowledgeContentKey(now, hashes) !== knowledgeContentKey(change.after, hashes)) return null;
+  const now = all.slice(from, from + after.length);
+  if (change.columnHistory && !sameChalkLeeValue(now, after)) return null;
+  if (now.map(idOf).join("\u0000") !== after.map(idOf).join("\u0000") || knowledgeContentKey(now, hashes) !== knowledgeContentKey(after, hashes)) return null;
   if (!sameKnowledgeMarks(knowledgeMarkState(document), change.marks.after)) return null;
-  const content = [...all.slice(0, from), ...structuredClone(change.before), ...all.slice(from + change.after.length)];
+  const content = [...all.slice(0, from), ...structuredClone(before), ...all.slice(from + after.length)];
   const restored = withKnowledgeMarks({ ...document, content: { ...document.content, content: content as never } }, change.marks.before);
   restoreCardAnchors(restored, change.anchors);
   return restored;

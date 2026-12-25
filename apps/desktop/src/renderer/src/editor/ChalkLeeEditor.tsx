@@ -1463,7 +1463,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [caretKnowledgeId, setCaretKnowledgeId] = useState<string | null>(null);
   useEffect(() => {
     if (!editor) return;
-    const sync = () => setCaretKnowledgeId(chalkLeeKnowledgeAt(knowledgeSpansRef.current, editor.state.selection.$from.index(0))?.id ?? null);
+    const sync = () => setCaretKnowledgeId(chalkLeeKnowledgeAt(knowledgeSpansRef.current, editor.state.selection.$from)?.id ?? null);
     sync();
     editor.on("selectionUpdate", sync);
     editor.on("update", sync);
@@ -1476,7 +1476,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !active) { setPlacedKnowledgeId(null); return; }
     const sync = () => {
       if (editor.isDestroyed) return;
-      setPlacedKnowledgeId(editorFocusedRef.current ? chalkLeeKnowledgeAt(knowledgeSpans, editor.state.selection.$from.index(0))?.id ?? null : null);
+      setPlacedKnowledgeId(editorFocusedRef.current ? chalkLeeKnowledgeAt(knowledgeSpans, editor.state.selection.$from)?.id ?? null : null);
     };
     // Registered before the editor's own focus mark below, so it marks the caret placed itself.
     const focused = () => { editorFocusedRef.current = true; sync(); };

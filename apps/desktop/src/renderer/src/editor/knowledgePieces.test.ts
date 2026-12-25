@@ -7,7 +7,7 @@ import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeImageNode, ChalkLeeP
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode, chalkLeeFrameAsTypeTransaction } from "./extensions/boxNodes";
 import { withKnowledgeDetails, withoutKnowledge } from "../../../shared/questionBank/knowledgeMarks";
-import { chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeUnframedKnowledge } from "./knowledgePieces";
+import { chalkLeeKnowledgeAt, chalkLeeKnowledgeBounds, chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeUnframedKnowledge } from "./knowledgePieces";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -42,6 +42,57 @@ const apply = (state: EditorState, change: (document: ReturnType<typeof chalkLee
 };
 
 describe("knowledge on the paper", () => {
+  it("keeps an explanation selectable across a column boundary without taking its example", () => {
+    const source = handout().doc;
+    const example = source.child(3);
+    const run = schema.nodes.box.create({ id: "run", kind: "分栏", columns: { count: 2 } }, [source.child(2), example]);
+    const doc = schema.nodes.doc.create({}, [source.child(0), source.child(1), run]);
+    let state = EditorState.create({ doc, plugins: [history()] });
+    const [piece] = chalkLeeKnowledgePieces(doc, "第03讲 动态电路", "");
+    const [moved] = chalkLeeKnowledgeSpans(doc, chalkLeeKnowledgePieces(source, "第03讲 动态电路", ""));
+    expect(moved).toEqual(piece);
+    const { from, to } = chalkLeeKnowledgeBounds(doc, piece)!;
+    expect(chalkLeeKnowledgeAt([piece], doc.resolve(to - 1))).toEqual(piece);
+    expect(chalkLeeKnowledgeAt([piece], doc.resolve(to + 3))).toBeNull();
+    const { selection } = chalkLeeSelectKnowledgeTransaction(state, piece)!;
+    expect(doc.textBetween(selection.from, selection.to, "\n")).toBe(`【考点一】滑动变阻器\n${LONG}`);
+    state = state.apply(state.tr.delete(from, to));
+    expect(state.doc.lastChild?.lastChild?.eq(example)).toBe(true);
+    expect(state.doc.lastChild?.attrs.columns).toEqual({ count: 2 });
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
+  it("keeps a columned lesson and its example when framing other explanations", () => {
+    const source = handout().doc;
+    const run = schema.nodes.box.create({ id: "run", kind: "分栏", columns: { count: 2 } }, [source.child(2), source.child(3)]);
+    const doc = schema.nodes.doc.create({}, [source.child(0), source.child(1), run, ...source.content.content.slice(4)]);
+    const state = EditorState.create({ doc });
+    const changed = state.apply(chalkLeeFrameKnowledgeTransaction(state, "第03讲", "物理/第03讲.chalklee")!);
+    expect(changed.doc.child(2).eq(run)).toBe(true);
+    expect(chalkLeeKnowledgePieces(changed.doc, "第03讲", "物理/第03讲.chalklee")).toMatchObject([
+      { id: "k1", lastId: "k1p" }, { kind: "知识要点" }
+    ]);
+  });
+
+  it("reads and changes marks on a paragraph between other material in a column", () => {
+    const marked = schema.nodes.paragraph.create({ id: "p", knowledge: { title: "变化", lastBlockId: "p" } }, schema.text(LONG));
+    const run = schema.nodes.box.create({ id: "run", kind: "分栏", columns: { count: 2 } }, [paragraph("before", "导入"), marked, paragraph("after", "练习")]);
+    const doc = schema.nodes.doc.create({ runtimeMetadata: { knowledgeMarked: true } }, [run]);
+    let state = EditorState.create({ doc, plugins: [history()] });
+    state = apply(state, paper => withKnowledgeDetails(paper, "", "p", { title: "电路变化", tags: ["电阻"] }));
+    const [piece] = chalkLeeKnowledgePieces(state.doc, "讲义", "");
+    expect(piece).toMatchObject({ id: "p", ownTitle: "电路变化", tags: ["电阻"], fromInner: 1, toInner: 1 });
+    const { selection } = chalkLeeSelectKnowledgeTransaction(state, piece)!;
+    expect(state.doc.textBetween(selection.from, selection.to)).toBe(LONG);
+    expect(chalkLeeKnowledgeAt([piece], state.doc.resolve(2))).toBeNull();
+    const removed = apply(state, paper => withoutKnowledge(paper, "", "p"));
+    expect(removed.doc.firstChild?.child(1).attrs.knowledge).toBeNull();
+    expect(removed.doc.textContent).toBe(doc.textContent);
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.eq(doc)).toBe(true);
+  });
+
   it("finds the knowledge as the question bank does, and selects all of a piece's text", () => {
     const state = handout();
     expect(pieces(state)).toEqual([["k1", "【考点一】滑动变阻器", 2, false], ["k2", "【考点二】开关通断", 3, false]]);

@@ -1,5 +1,5 @@
 import type { ChalkLeeDocument, ChalkLeeKnowledgeMark } from "@chalklee/format";
-import { knowledgeKindOf, knowledgeMarkOf, knowledgeRanges, knowledgeTitleWords } from "./knowledge";
+import { knowledgeColumnContent, knowledgeKindOf, knowledgeMarkOf, knowledgeRanges, knowledgeReadingOrder, knowledgeTitleWords } from "./knowledge";
 import { isQuestionContextTag, nodeText, questionGradeLabel, questionTagContext } from "./search";
 
 /**
@@ -208,8 +208,12 @@ export interface KnowledgeMarkState { marked: boolean; marks: Record<string, Cha
 
 export function knowledgeMarkState(document: Pick<ChalkLeeDocument, "content" | "metadata">): KnowledgeMarkState {
   const marks: Record<string, ChalkLeeKnowledgeMark> = {};
-  for (const node of document.content.content as unknown as JsonNode[]) {
+  const read = (node: JsonNode) => {
     if (node.attrs?.knowledge && typeof node.attrs.id === "string") marks[node.attrs.id] = structuredClone(node.attrs.knowledge);
+  };
+  for (const node of document.content.content as unknown as JsonNode[]) {
+    read(node);
+    knowledgeColumnContent(node)?.forEach(read);
   }
   return { marked: document.metadata?.knowledgeMarked === true, marks };
 }
@@ -219,12 +223,16 @@ export const sameKnowledgeMarks = (left: KnowledgeMarkState, right: KnowledgeMar
 
 /** The document with these marks and none other on its top-level blocks; with `marked`, they are its knowledge. */
 export function withKnowledgeMarks<T extends Pick<ChalkLeeDocument, "content" | "metadata">>(document: T, state: KnowledgeMarkState): T {
-  const content = (document.content.content as unknown as JsonNode[]).map(node => {
+  const apply = (node: JsonNode): JsonNode => {
     const id = typeof node.attrs?.id === "string" ? node.attrs.id : "";
     const mark = id ? state.marks[id] : undefined;
     if (!mark && !node.attrs?.knowledge) return node;
     const { knowledge: _old, ...attrs } = node.attrs ?? {};
     return { ...node, attrs: mark ? { ...attrs, knowledge: structuredClone(mark) } : attrs };
+  };
+  const content = (document.content.content as unknown as JsonNode[]).map(node => {
+    const children = knowledgeColumnContent(node);
+    return children ? { ...apply(node), content: children.map(apply) } : apply(node);
   });
   const { knowledgeMarked: _marked, ...metadata } = document.metadata;
   return { ...document, metadata: { ...metadata, ...(state.marked ? { knowledgeMarked: true } : {}) }, content: { ...document.content, content } } as T;
@@ -289,7 +297,7 @@ export function withoutKnowledge(document: ChalkLeeDocument, relativePath: strin
 function withoutFoundKnowledge(document: ChalkLeeDocument, relativePath: string, gone: ReadonlySet<string>): KnowledgeMarkState | null {
   const state = knowledgeMarkState(document);
   if (state.marked) {
-    const blocks = document.content.content as unknown as JsonNode[];
+    const blocks = knowledgeReadingOrder(document).content.content as unknown as JsonNode[];
     const present = [...gone].filter(id => state.marks[id] && knowledgeMarkOf(blocks.find(node => node.attrs?.id === id) ?? {}));
     if (!present.length) return null;
     const marks = { ...state.marks };

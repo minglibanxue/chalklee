@@ -1039,11 +1039,11 @@ export class AgentWorkspaceService {
       if (!target) throw new Error("这段知识已不存在，可能已被修改或删除，请重新搜索。");
       if (knowledgeContentKey(target.blocks, sourceHashes) !== edit.key) throw new Error("这段知识已在别处修改，请重新打开编辑。");
       const result = withEditedKnowledge(document, relativePath, edit.knowledgeId, edit.after);
-      Object.assign(own, { before: result.before, after: result.after, renamed: result.renamed, marks: result.marks, anchors: result.anchors, knowledgeId: result.knowledgeId });
+      Object.assign(own, { before: result.before, after: result.after, columnHistory: result.columnHistory, renamed: result.renamed, marks: result.marks, anchors: result.anchors, knowledgeId: result.knowledgeId });
       return result.document;
     }, [], "document", offered, { notice: "已修改知识，可撤销" });
     const changes: KnowledgeContentChange[] = [];
-    if (saved.saved && own.before && own.after && own.marks) changes.push({ path: saved.path, before: own.before, after: own.after, marks: own.marks, anchors: own.anchors, ...picturesTakenOut(own.before, own.after, kept) });
+    if (saved.saved && own.before && own.after && own.marks) changes.push({ path: saved.path, before: own.before, after: own.after, columnHistory: own.columnHistory, marks: own.marks, anchors: own.anchors, ...picturesTakenOut(own.before, own.after, kept) });
     const different: string[] = [], failed: string[] = [];
     let error: string | null = null;
     const others = copies.filter(copy => !(copy.path === saved.path && copy.knowledgeId === edit.knowledgeId));
@@ -1080,7 +1080,7 @@ export class AgentWorkspaceService {
             return merged.document;
           }, [], "document", copyOffered, { notice: "已修改知识，可撤销" });
           if (found.apart) different.push(questionPaperName(copy.path));
-          else if (result.saved && found.result) changes.push({ path: result.path, before: found.result.before, after: found.result.after, marks: found.result.marks, anchors: found.result.anchors, ...picturesTakenOut(found.result.before, found.result.after, copyKept) });
+          else if (result.saved && found.result) changes.push({ path: result.path, before: found.result.before, after: found.result.after, columnHistory: found.result.columnHistory, marks: found.result.marks, anchors: found.result.anchors, ...picturesTakenOut(found.result.before, found.result.after, copyKept) });
         } catch (reason) {
           failed.push(...others.slice(index).map(other => questionPaperName(other.path)));
           error = reason instanceof Error ? reason.message : String(reason);

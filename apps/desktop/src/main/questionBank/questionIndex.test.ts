@@ -154,6 +154,29 @@ describe("workspace question bank index", () => {
     expect(start).toHaveBeenCalledOnce();
   });
 
+  it("finds a lesson missing from a cached paper that placed its explanation and example in columns", async () => {
+    const paper = path.join(root, "电路讲义.chalklee");
+    await writePaper(paper, [
+      { type: "heading", attrs: { id: "key", level: 2 }, content: [text("【考点一】电路分析")] },
+      { type: "box", attrs: { id: "cols", kind: "分栏", columns: { count: 2 } }, content: [
+        paragraph("words", text("电阻串联后相当于增加了导体的长度，总电阻比任何一个分电阻都大。")),
+        question("example", "两个电阻串联后，总电阻是多少？")
+      ] }
+    ]);
+    const index = await openIndex();
+    index.close();
+    const file = path.join(root, ".chalklee", "question-bank", "index.json");
+    const cache = JSON.parse(await readFile(file, "utf8"));
+    const old = cache.documents.find((item: { relativePath: string }) => item.relativePath === "电路讲义.chalklee");
+    delete old.knowledge;
+    delete old.knowledgeRule;
+    delete old.knowledgeState;
+    await writeFile(file, JSON.stringify(cache));
+    const reopened = await openIndex();
+    expect(reopened.searchKnowledge({ query: "电阻" }).items).toMatchObject([{ knowledgeId: "key" }]);
+    expect((await reopened.knowledgeSnapshot(paper, "key")).nodes.map(node => node.attrs?.id)).toEqual(["key", "words"]);
+  });
+
   it("lists knowledge from saved lectures, keeps it in the cache and reads it back with its pictures", async () => {
     const lecture = path.join(root, "初三", "函数讲义.chalklee");
     await writePaper(lecture, [

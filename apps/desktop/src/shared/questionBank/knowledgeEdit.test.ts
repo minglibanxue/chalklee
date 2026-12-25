@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
+import { chalkLeeSetColumnsRuns } from "../document/columnRuns";
 import { extractKnowledgeEntries } from "./knowledge";
 import { knowledgeEditTarget, knowledgeContentKey, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone } from "./knowledgeEdit";
 import { knowledgeMarkState } from "./knowledgeMarks";
@@ -39,6 +40,49 @@ const named = () => documentWith([
 ], true);
 
 describe("editing a piece of knowledge on its card", () => {
+  it("edits only the explanation in a column run, preserving examples and any later changes to them", () => {
+    const example = question("q1", "闭合开关后滑片向右移动……");
+    const doc = documentWith([heading("k", 2, "【考点一】滑动变阻器"), paragraph("a", LONG), example,
+      heading("k2", 2, "【考点二】开关通断"), paragraph("b", LONG)]);
+    chalkLeeSetColumnsRuns(doc, 1, 2, { count: 2, gapPt: 16 }, () => "run");
+    const original = structuredClone(doc);
+    const target = knowledgeEditTarget(doc, file.relativePath, "k")!;
+    expect(target.shown.map(node => node.attrs?.id)).toEqual(["k", "a"]);
+    const edited = withEditedKnowledge(doc, file.relativePath, "k", [target.shown[0], paragraph("a", "先看阻值。"), paragraph("new", "再看电流。")]);
+    const run = edited.document.content.content[1];
+    if (run.type !== "box") throw new Error("Missing columns");
+    expect(run.attrs).toEqual(original.content.content[1].attrs);
+    expect(run.content).toEqual([paragraph("a", "先看阻值。"), paragraph("new", "再看电流。"), example]);
+    expect(extractKnowledgeEntries(edited.document, file).map(entry => entry.knowledgeId)).toEqual(["k", "k2"]);
+    expect(chalkLeeSchemaErrors(edited.document)).toEqual([]);
+    expect(doc).toEqual(original);
+    expect(withKnowledgeEditUndone(edited.document, edited, new Map())).toEqual(original);
+    const changed = structuredClone(edited.document);
+    const changedRun = changed.content.content[1];
+    if (changedRun.type !== "box") throw new Error("Missing columns");
+    (changedRun.content as unknown[])[2] = question("q1", "老师后来改过的题目");
+    expect(withKnowledgeEditUndone(changed, edited, new Map())).toBeNull();
+
+    const next = knowledgeEditTarget(doc, file.relativePath, "k2")!;
+    const later = withEditedKnowledge(doc, file.relativePath, "k2", [next.shown[0], paragraph("b", "开关断开。")]);
+    expect(later.document.content.content[1]).toEqual(original.content.content[1]);
+    expect(later.document.content.content.at(-1)).toEqual(paragraph("b", "开关断开。"));
+    expect(withKnowledgeEditUndone(later.document, later, new Map())).toEqual(original);
+  });
+
+  it("splits a run around a new heading and restores the original run on undo", () => {
+    const doc = documentWith([paragraph("a", "先计算电压。", { knowledge: { title: "电路分析", lastBlockId: "b" } }),
+      paragraph("b", "再计算电流。"), question("q1", "闭合开关后滑片向右移动……")], true);
+    chalkLeeSetColumnsRuns(doc, 0, 2, { count: 2 }, () => "run");
+    const [first, second] = knowledgeEditTarget(doc, file.relativePath, "a")!.shown;
+    const edited = withEditedKnowledge(doc, file.relativePath, "a", [first, heading("step", 3, "第二步"), second], () => "more");
+    expect(ids(edited.document)).toEqual(["run", "step", "more"]);
+    expect(knowledgeEditTarget(edited.document, file.relativePath, "a")!.blocks.map(node => node.attrs?.id)).toEqual(["a", "step", "b"]);
+    expect(edited.document.content.content[2]).toMatchObject({ attrs: { columns: { count: 2 } }, content: [second, { attrs: { id: "q1" } }] });
+    expect(chalkLeeSchemaErrors(edited.document)).toEqual([]);
+    expect(withKnowledgeEditUndone(edited.document, edited, new Map())).toEqual(doc);
+  });
+
   it("shows it as its card does and opens what it says now", () => {
     const target = knowledgeEditTarget(named(), file.relativePath, "k1")!;
     expect(target.blocks.map(block => block.attrs?.id)).toEqual(["k1", "p1", "lead", "p2"]);

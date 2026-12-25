@@ -1,7 +1,8 @@
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { NodeRange } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { sameChalkLeeValue, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_COLUMNS_KIND } from "../../../shared/document/columnRuns";
 import { knowledgeKindOf, knowledgeMarkOf, knowledgeOwnGrades, knowledgeRanges, knowledgeRemoved } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_HOLDS, knowledgeBlockStands, withKnowledgeBlocks } from "../../../shared/questionBank/knowledgeBlocks";
 import { isQuestionContextTag } from "../../../shared/questionBank/search";
@@ -9,7 +10,7 @@ import { knowledgeInsertLevel, knowledgeMarksShown, type KnowledgeMarkState } fr
 import { chalkLeeBoxLabel, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 
-/** A piece of knowledge on the paper, by its first and last top-level block. */
+/** A piece of knowledge on the paper, by its first and last block. */
 export interface ChalkLeeKnowledgePiece {
   id: string;
   lastId: string;
@@ -33,6 +34,27 @@ export interface ChalkLeeKnowledgePiece {
   /** Its first and last top-level block's index in the paper it was read from. */
   from: number;
   to: number;
+  /** When an end is inside a run of columns, the block it reaches within that run. */
+  fromInner?: number;
+  toInner?: number;
+}
+
+type PieceBounds = Pick<ChalkLeeKnowledgePiece, "from" | "to" | "fromInner" | "toInner">;
+type BlockPlace = { at: number; inner?: number };
+
+function eachKnowledgeBlock(doc: ProseMirrorNode, visit: (node: ProseMirrorNode, position: number, at: number, inner?: number) => void) {
+  doc.forEach((node, position, at) => {
+    visit(node, position, at);
+    if (node.type.name === "box" && node.attrs.kind === CHALKLEE_COLUMNS_KIND && !node.attrs.knowledge) {
+      node.forEach((child, offset, inner) => visit(child, position + 1 + offset, at, inner));
+    }
+  });
+}
+
+function pieceBounds(index: Map<string, BlockPlace>, piece: { id: string; lastId: string }): PieceBounds | null {
+  const start = index.get(piece.id), end = index.get(piece.lastId);
+  if (!start || !end || start.at > end.at || (start.at === end.at && (start.inner ?? 0) > (end.inner ?? 0))) return null;
+  return { from: start.at, to: end.at, fromInner: start.inner, toInner: end.inner };
 }
 
 type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
@@ -72,14 +94,16 @@ function autoTitleOf(node: ProseMirrorNode, single: boolean) {
 export function chalkLeeKnowledgePieces(doc: ProseMirrorNode, title: string, relativePath: string): ChalkLeeKnowledgePiece[] {
   const document = chalkLeeKnowledgeDocument(doc, title);
   const marked = document.metadata.knowledgeMarked === true;
-  const blocks = document.content.content as unknown as JsonNode[];
-  const index = new Map(blocks.map((block, at) => [String(block.attrs?.id ?? ""), at]));
+  const index = new Map<string, BlockPlace>();
+  eachKnowledgeBlock(doc, (node, _position, at, inner) => index.set(node.attrs.id, { at, inner }));
   return knowledgeRanges(document, relativePath).flatMap(range => {
-    const from = index.get(range.id), to = index.get(range.lastId);
-    if (from === undefined || to === undefined) return [];
-    const mark = marked || range.kind ? knowledgeMarkOf(blocks[from]) : null;
-    return [{ ...range, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(doc.child(from), from === to),
-      ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags), marked: marked || Boolean(range.kind), from, to }];
+    const bounds = pieceBounds(index, range);
+    if (!bounds) return [];
+    const outer = doc.child(bounds.from);
+    const first = bounds.fromInner === undefined ? outer : outer.child(bounds.fromInner);
+    const mark = marked || range.kind ? knowledgeMarkOf({ type: first.type.name, attrs: first.attrs }) : null;
+    return [{ ...range, ...bounds, ownTitle: mark?.title ?? null, autoTitle: autoTitleOf(first, range.id === range.lastId),
+      ownTags: Boolean(mark?.tags?.some(tag => !isQuestionContextTag(tag))), grades: knowledgeOwnGrades(mark?.tags), marked: marked || Boolean(range.kind) }];
   });
 }
 
@@ -100,25 +124,33 @@ function unlistedPiece(node: ProseMirrorNode, at: number): ChalkLeeKnowledgePiec
  * not list; a piece whose blocks are gone or out of order is left out.
  */
 export function chalkLeeKnowledgeSpans(doc: ProseMirrorNode, pieces: readonly ChalkLeeKnowledgePiece[]): ChalkLeeKnowledgePiece[] {
-  const index = new Map<string, number>();
+  const index = new Map<string, BlockPlace>();
   const listed = new Set(pieces.map(piece => piece.id));
   const others: ChalkLeeKnowledgePiece[] = [];
-  doc.forEach((node, _offset, at) => {
+  eachKnowledgeBlock(doc, (node, _offset, at, inner) => {
     if (typeof node.attrs.id !== "string") return;
-    index.set(node.attrs.id, at);
-    const other = listed.has(node.attrs.id) ? null : unlistedPiece(node, at);
+    index.set(node.attrs.id, { at, inner });
+    const other = inner !== undefined || listed.has(node.attrs.id) ? null : unlistedPiece(node, at);
     if (other) others.push(other);
   });
   const spans = pieces.flatMap(piece => {
-    const from = index.get(piece.id), to = index.get(piece.lastId);
-    return from === undefined || to === undefined || to < from ? [] : [from === piece.from && to === piece.to ? piece : { ...piece, from, to }];
+    const bounds = pieceBounds(index, piece);
+    if (!bounds) return [];
+    return [bounds.from === piece.from && bounds.to === piece.to && bounds.fromInner === piece.fromInner && bounds.toInner === piece.toInner
+      ? piece : { ...piece, ...bounds }];
   });
   return others.length ? [...spans, ...others].sort((left, right) => left.from - right.from || right.to - left.to) : spans;
 }
 
-/** The piece a top-level block is in: of two, as 方法 under a heading that is knowledge too, the smaller. */
-export const chalkLeeKnowledgeAt = (spans: readonly ChalkLeeKnowledgePiece[], index: number) =>
-  spans.reduce<ChalkLeeKnowledgePiece | null>((found, span) => span.from <= index && index <= span.to && (!found || span.to - span.from < found.to - found.from) ? span : found, null);
+/** The smallest piece containing the caret, excluding examples in the same column run. */
+export function chalkLeeKnowledgeAt(spans: readonly ChalkLeeKnowledgePiece[], position: ResolvedPos) {
+  const at = position.index(0), inner = position.depth ? position.index(1) : -1;
+  return spans.reduce<ChalkLeeKnowledgePiece | null>((found, span) => {
+    if (at < span.from || at > span.to || (at === span.from && span.fromInner !== undefined && inner < span.fromInner)
+      || (at === span.to && span.toInner !== undefined && (inner < 0 || inner > span.toInner))) return found;
+    return !found || span.to - span.from < found.to - found.from ? span : found;
+  }, null);
+}
 
 /** Where a top-level block starts and ends. */
 function blockBounds(doc: ProseMirrorNode, index: number) {
@@ -127,14 +159,22 @@ function blockBounds(doc: ProseMirrorNode, index: number) {
   return { from: position, to: position + doc.child(index).nodeSize };
 }
 
-/** The top-level blocks of a piece as positions: the start of its first and the end of its last. */
-export function chalkLeeKnowledgeBounds(doc: ProseMirrorNode, span: Pick<ChalkLeeKnowledgePiece, "from" | "to">) {
+/** Keep a partly selected run's wrapper. Take the wrapper too if all its blocks belong to the piece. */
+export function chalkLeeKnowledgeBounds(doc: ProseMirrorNode, span: PieceBounds) {
   if (span.to >= doc.childCount) return null;
-  return { from: blockBounds(doc, span.from).from, to: blockBounds(doc, span.to).to };
+  const start = blockBounds(doc, span.from), end = blockBounds(doc, span.to);
+  const first = doc.child(span.from), last = doc.child(span.to);
+  const before = span.fromInner !== undefined && span.fromInner > 0;
+  const after = span.toInner !== undefined && span.toInner < last.childCount - 1;
+  const from = span.fromInner !== undefined && (before || (span.from === span.to && after))
+    ? start.from + 1 + blockBounds(first, span.fromInner).from : start.from;
+  const to = span.toInner !== undefined && (after || (span.from === span.to && before))
+    ? end.from + 1 + blockBounds(last, span.toInner).to : end.to;
+  return { from, to };
 }
 
 /** The whole text of a piece selected, as the teacher drags over it: to copy, delete or type over it. */
-export function chalkLeeSelectKnowledgeTransaction(state: EditorState, span: Pick<ChalkLeeKnowledgePiece, "from" | "to">) {
+export function chalkLeeSelectKnowledgeTransaction(state: EditorState, span: PieceBounds) {
   const bounds = chalkLeeKnowledgeBounds(state.doc, span);
   if (!bounds) return null;
   const start = Selection.findFrom(state.doc.resolve(bounds.from), 1, true);
@@ -145,7 +185,7 @@ export function chalkLeeSelectKnowledgeTransaction(state: EditorState, span: Pic
 
 /** These knowledge marks and no others on the paper a transaction leaves, with whether its knowledge is marked. */
 export function applyChalkLeeKnowledgeMarks(transaction: Transaction, next: KnowledgeMarkState) {
-  transaction.doc.forEach((node, position) => {
+  eachKnowledgeBlock(transaction.doc, (node, position) => {
     if (!("knowledge" in node.attrs)) return;
     const wanted = typeof node.attrs.id === "string" ? next.marks[node.attrs.id] ?? null : null;
     if (JSON.stringify(node.attrs.knowledge ?? null) !== JSON.stringify(wanted)) transaction.setNodeAttribute(position, "knowledge", wanted);
@@ -226,7 +266,7 @@ export function chalkLeeKnowledgeAfter(doc: ProseMirrorNode, span: Pick<ChalkLee
  * marks), and the heading level the new piece starts at, the old one's when it opened with a heading. Its examples
  * stay after it.
  */
-export function chalkLeeKnowledgeReplacePlan(doc: ProseMirrorNode, title: string, relativePath: string, span: Pick<ChalkLeeKnowledgePiece, "id" | "from" | "to">) {
+export function chalkLeeKnowledgeReplacePlan(doc: ProseMirrorNode, title: string, relativePath: string, span: PieceBounds & { id: string }) {
   const bounds = chalkLeeKnowledgeBounds(doc, span);
   if (!bounds) return null;
   const paper = chalkLeeKnowledgeDocument(doc, title);
@@ -239,12 +279,21 @@ export function chalkLeeKnowledgeReplacePlan(doc: ProseMirrorNode, title: string
   return { ...bounds, marks: others, level };
 }
 
+/** A run already holds these paragraphs. Framing it again would erase its layout or take in examples. */
+function inColumns(doc: ProseMirrorNode, span: PieceBounds) {
+  for (let at = span.from; at <= span.to && at < doc.childCount; at++) {
+    const node = doc.child(at);
+    if (node.type.name === "box" && node.attrs.kind === CHALKLEE_COLUMNS_KIND) return true;
+  }
+  return false;
+}
+
 /**
  * The pieces whose words stand on the paper without a frame, so nothing but the bar beside the caret tells they are
  * knowledge and 排版 has no look for them: those of an older document, or put in from one.
  */
 export const chalkLeeUnframedKnowledge = (doc: ProseMirrorNode, spans: readonly ChalkLeeKnowledgePiece[]) => spans.filter(span => {
-  if (span.kind) return false;
+  if (span.kind || inColumns(doc, span)) return false;
   for (let at = span.from; at <= span.to && at < doc.childCount; at++) {
     const node = doc.child(at);
     if (KNOWLEDGE_HOLDS.has(node.type.name) && knowledgeBlockStands(node.toJSON())) return true;
@@ -263,7 +312,9 @@ export function chalkLeeFrameKnowledgeTransaction(state: EditorState, title: str
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const paper = chalkLeeKnowledgeDocument(doc, title);
   const blocks = paper.content.content as unknown as JsonNode[];
-  const items = chalkLeeKnowledgePieces(doc, title, relativePath).filter(piece => !piece.kind).map(piece => {
+  const pieces = chalkLeeKnowledgePieces(doc, title, relativePath).filter(piece => !piece.kind);
+  const held = new Set(pieces.filter(piece => inColumns(doc, piece)));
+  const items = pieces.filter(piece => !held.has(piece)).map(piece => {
     const tags = paper.metadata.knowledgeMarked ? knowledgeMarkOf(blocks[piece.from])?.tags : undefined;
     return { id: piece.id, lastBlockId: piece.lastId, ...(piece.ownTitle ? { title: piece.ownTitle } : {}), ...(tags?.length ? { tags } : {}) };
   });
@@ -291,6 +342,8 @@ export function chalkLeeFrameKnowledgeTransaction(state: EditorState, title: str
     frames.push({ from: held[0], to: held[held.length - 1], attrs: { ...block.attrs, id: `node_${crypto.randomUUID()}` } });
   }
   if (!frames.length) return null;
+  // Once the paper is marked, its other explanations still need to be found by the same headings.
+  for (const piece of held) if (!piece.marked) set(piece.from, "knowledge", { lastBlockId: piece.lastId });
   // Wrapped where they stand, the last first, so the caret and what is selected stay on the same words.
   for (const { from, to, attrs } of frames.reverse()) {
     const end = starts[to] + doc.child(to).nodeSize;

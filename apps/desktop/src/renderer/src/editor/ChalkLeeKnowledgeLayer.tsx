@@ -53,7 +53,7 @@ export function ChalkLeeKnowledgeLayer({ editor, spans, scale, active, paperRef,
     if (!shown) { setCaret(null); return; }
     const sync = () => {
       const { selection } = editor.state;
-      const span = chalkLeeKnowledgeAt(spansRef.current, selection.$from.index(0));
+      const span = chalkLeeKnowledgeAt(spansRef.current, selection.$from);
       if (!span) { setCaret(current => current && null); return; }
       const whole = !selection.empty && (chalkLeeSelectKnowledgeTransaction(editor.state, span)?.selection.eq(selection) ?? false);
       setCaret(current => current?.id === span.id && current.whole === whole ? current : { id: span.id, whole });

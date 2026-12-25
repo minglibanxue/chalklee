@@ -31,6 +31,29 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe("editing a piece of knowledge from the library", () => {
+  it("keeps separate column layouts when a card edit is saved to two papers and undone", async () => {
+    const run = (id: string, count: number) => ({
+      type: "box", attrs: { id: `run_${id}`, kind: "分栏", columns: { count }, label: "" },
+      content: [paragraph(`before_${id}`, "导入"), { ...paragraph(id, "分母不能是零。"), attrs: { id, knowledge: { title: "分母", lastBlockId: id } } }, paragraph(`after_${id}`, "练习")]
+    });
+    await write("甲", [run("p", 2)]);
+    await write("乙", [run("c", 3)]);
+    const copies = [copyOf("甲", "p"), copyOf("乙", "c")];
+    const loaded = await service.readKnowledgeForEdit(fileOf("甲"), "p", copies);
+    expect(loaded.nodes.map(node => node.attrs?.id)).toEqual(["p"]);
+    const after = [paragraph("p", "分母不等于零。")];
+    const result = await service.saveKnowledgeContent({ path: fileOf("甲"), knowledgeId: "p", key: loaded.key, after }, copies);
+    expect(result.changes).toHaveLength(2);
+    for (const [name, id, count] of [["甲", "p", 2], ["乙", "c", 3]] as const) {
+      const expected = run(id, count);
+      expected.content[1].content = after[0].content;
+      expect((await savedDocument(name)).content.content).toEqual([expected]);
+    }
+    for (const change of result.changes) expect((await service.restoreKnowledgeContent(change)).kept).toBe(false);
+    expect((await savedDocument("甲")).content.content).toEqual([run("p", 2)]);
+    expect((await savedDocument("乙")).content.content).toEqual([run("c", 3)]);
+  });
+
   it("saves it to its document and to a copy that reads the same, keeping the copy's ids, and undoes both", async () => {
     await write("甲", [heading("k", "一、知识要点", { lastBlockId: "p", title: "整除" }), paragraph("p", "能被 2 整除的数叫偶数。"), paragraph("after", "练习")]);
     await write("乙", [heading("c", "一、知识要点", { lastBlockId: "cp", title: "整除" }), paragraph("cp", "能被 2 整除的数叫偶数。")]);
