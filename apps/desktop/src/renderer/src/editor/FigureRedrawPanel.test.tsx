@@ -315,19 +315,25 @@ describe("changing the drawing by hand", () => {
     expect(colors()).toEqual(Array.from({ length: all }, () => "#c00000"));
   });
 
-  it("shows and hides the original with its own button, and keeps where it goes", async () => {
+  it("restores the previous comparison mode when the original is shown again", async () => {
     const redraws = await opened();
     act(() => { redraws.edit("fig-1"); });
     await vi.waitFor(async () => { await settle(); expect($(".figure-editor-done")).toBeTruthy(); }, { timeout: 5000 });
-    const shown = $<HTMLButtonElement>(".figure-editor-shown")!, places = [...dom.document.querySelectorAll<HTMLButtonElement>(".figure-editor-choices > button")];
-    const pressed = () => [shown, ...places].map(button => button.getAttribute("aria-pressed"));
-    expect(pressed()).toEqual(["true", "true", "false"]);
-    act(() => { places[1].click(); });
-    expect(pressed()).toEqual(["true", "false", "true"]);
-    act(() => { shown.click(); });
-    expect(pressed()).toEqual(["false", "false", "false"]);
-    act(() => { shown.click(); });
-    expect(pressed()).toEqual(["true", "false", "true"]);
+    const modes = () => [...dom.document.querySelectorAll<HTMLButtonElement>('[aria-label="怎样对照原图"] button')];
+    const choose = (name: string) => act(() => { modes().find(button => button.textContent === name)!.click(); });
+    const pressed = () => modes().filter(button => button.getAttribute("aria-pressed") === "true").map(button => button.textContent);
+    expect(pressed()).toEqual(["原图衬底"]);
+    choose("原图并排");
+    expect(pressed()).toEqual(["原图并排"]);
+    choose("隐藏原图");
+    expect(pressed()).toEqual(["隐藏原图"]);
+    choose("隐藏原图");
+    expect(pressed()).toEqual(["原图并排"]);
+    choose("原图衬底");
+    press("h");
+    expect(pressed()).toEqual(["隐藏原图"]);
+    press("h");
+    expect(pressed()).toEqual(["原图衬底"]);
   });
 
   it("writes down what was done when the window is asked to close", async () => {
