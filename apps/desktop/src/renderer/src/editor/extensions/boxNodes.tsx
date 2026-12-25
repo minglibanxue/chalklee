@@ -586,14 +586,14 @@ export const ChalkLeeBoxKeyboardExtension = Extension.create({
 
 /**
  * Boxes show their style from the document's layout, including after undo or a new 模板; so do the questions of a
- * class that has a frame (例题 in a frame), on the paper itself and not in a box.
+ * class that has a frame on the paper or in a run of columns.
  */
 export function chalkLeeBoxStyleTransaction(state: EditorState) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const cache = new Map<string, { runtimeStyle: unknown; runtimeFrame: unknown; signature: string }>();
   const frames = new Map<string, { frame: ChalkLeeClassFrame | null; signature: string }>();
   const transaction = state.tr;
-  state.doc.forEach((node, position) => {
+  const styleBlock = (node: ProseMirrorNode, position: number) => {
     if (node.type.name === "question" || node.type.name === "questionGroup") {
       const key = `${node.attrs.category ?? ""} ${node.attrs.ownLook?.boxStyleRef ?? "-"}`;
       let classFrame = frames.get(key);
@@ -607,9 +607,11 @@ export function chalkLeeBoxStyleTransaction(state: EditorState) {
       return;
     }
     if (node.type.name !== "box") return;
-    // A question in a box draws no frame of its own: the box is its frame.
+    // A run of columns only lays out the questions. A visible box supplies their frame.
+    const columns = isChalkLeeColumnsRun(state, node);
     node.forEach((child, offset) => {
-      if (child.attrs.runtimeClassFrame) transaction.setNodeMarkup(position + 1 + offset, undefined, { ...child.attrs, runtimeClassFrame: null }, child.marks);
+      if (columns) styleBlock(child, position + 1 + offset);
+      else if (child.attrs.runtimeClassFrame) transaction.setNodeMarkup(position + 1 + offset, undefined, { ...child.attrs, runtimeClassFrame: null }, child.marks);
     });
     const key = String(node.attrs.styleRef ?? "");
     let appearance = cache.get(key);
@@ -620,7 +622,8 @@ export function chalkLeeBoxStyleTransaction(state: EditorState) {
     }
     if (JSON.stringify([node.attrs.runtimeStyle, node.attrs.runtimeFrame]) === appearance.signature) return;
     transaction.setNodeMarkup(position, undefined, { ...node.attrs, runtimeStyle: appearance.runtimeStyle, runtimeFrame: appearance.runtimeFrame }, node.marks);
-  });
+  };
+  state.doc.forEach(styleBlock);
   if (!transaction.docChanged) return null;
   if (state.storedMarks) transaction.setStoredMarks(state.storedMarks);
   // Restyling a selected box or question keeps it selected.

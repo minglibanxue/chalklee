@@ -731,6 +731,24 @@ describe("editable Word export", () => {
     expect(paper).toMatch(/<w:cols w:num="2" w:space="\d+" w:sep="1"\/>/);
   });
 
+  it("preserves class and individual frame titles inside a run of columns without nesting boxes in the file", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    document.appearance.boxStyles = { "box.cols": { name: "分栏" }, "box.line": { border: { style: "solid", widthPt: .75, color: "#111111" } } };
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { "1": { boxStyleRef: "box.line" } } };
+    const first = question("a"), second = question("b");
+    Object.assign(first.attrs, { title: "已知面积为 16" });
+    Object.assign(second.attrs, { category: 2, title: "已知边长为 5", ownLook: { boxStyleRef: "box.line" } });
+    document.content.content = [{ type: "box", attrs: { id: "run", styleRef: "box.cols", kind: "分栏", label: "", columns: { count: 2 } }, content: [first, second] }];
+    const original = structuredClone(document);
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const body = await zip.file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    expect(body).toContain('<w:cols w:num="2"');
+    expect(body.match(/<w:tbl>/g)).toHaveLength(2);
+    expect(body.match(/已知面积为 16|已知边长为 5|选择正确的结果/g)).toEqual(["已知面积为 16", "选择正确的结果", "已知边长为 5", "选择正确的结果"]);
+    expect(document).toEqual(original);
+  });
+
   it("draws the lines a style has above and below its words", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = { "box.method": { paddingPt: { top: 24, right: 2, bottom: 10, left: 2 }, frame: { label: "方法", accentColor: "#218358" }, css: "[data-chalklee-box] { border-top: 1.5pt solid #218358; border-bottom: .75pt solid #218358; }" } };

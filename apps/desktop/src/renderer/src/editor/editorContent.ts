@@ -2,6 +2,7 @@ import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import type { JSONContent } from "@tiptap/core";
 import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeAnswerLineRows, chalkLeeFontFamilyWithLatin, type ChalkLeeDocument, type ChalkLeeOptionStyle, type ChalkLeeRegionStyle } from "@chalklee/format";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { chalkLeeIsColumnsRun } from "../../../shared/document/columnRuns";
 import { chalkLeeRegionRuntimeAttrs, type ChalkLeeRegionRuntimeStyles } from "./extensions/questionNodes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { setAsideUnknownAttrs } from "./unknownAttrs";
@@ -57,10 +58,11 @@ function prepareEditorRuntimeContent(
 ) {
   const regionStyles = chalkLeeRegionStyles(document);
   const layout = chalkLeeEditorLayout(document);
-  const visit = (node: JSONContent, inheritedOptionStyleRef?: string) => {
+  const visit = (node: JSONContent, inheritedOptionStyleRef?: string, allowFrame = false) => {
     if ((node.type === "question" || node.type === "questionGroup") && node.attrs) {
       const ref = String(node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef);
       Object.assign(node.attrs, chalkLeeQuestionAppearance(document.appearance.questionStyles[ref]));
+      if (allowFrame) node.attrs.runtimeClassFrame = chalkLeeClassFrame(layout, node.attrs.category, node.attrs.ownLook);
     }
     if (node.type === "box" && node.attrs) Object.assign(node.attrs, chalkLeeBoxAppearance(layout, node.attrs.styleRef));
     let childOptionStyleRef = inheritedOptionStyleRef;
@@ -82,13 +84,10 @@ function prepareEditorRuntimeContent(
       node.attrs.runtimeCss = css;
       node.attrs.runtimeLabel = label;
     }
-    node.content?.forEach((child) => visit(child, childOptionStyleRef));
+    const frameChildren = node.type === "doc" || node.type === "box" && chalkLeeIsColumnsRun(document, { type: "box", attrs: node.attrs });
+    node.content?.forEach((child) => visit(child, childOptionStyleRef, frameChildren));
   };
   visit(content);
-  // A question of a class with a frame draws it on the paper, not in a box.
-  for (const node of content.content ?? []) {
-    if ((node.type === "question" || node.type === "questionGroup") && node.attrs) node.attrs.runtimeClassFrame = chalkLeeClassFrame(layout, node.attrs.category, node.attrs.ownLook);
-  }
 }
 
 function needsTrailingEditorParagraph(type: string | undefined) {

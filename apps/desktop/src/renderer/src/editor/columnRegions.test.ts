@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   chalkLeeBlocksColumnsTransaction, chalkLeeBoxColumnsTransaction, chalkLeeColumnsOfScope, chalkLeeColumnsScopes, chalkLeeMappedColumnsScope, chalkLeeTickedRanges, type ChalkLeeColumnsScope
 } from "./columnRegions";
-import { ChalkLeeBoxNode } from "./extensions/boxNodes";
+import { ChalkLeeBoxNode, chalkLeeBoxStyleTransaction } from "./extensions/boxNodes";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -46,6 +46,21 @@ const set = (current: EditorState, scope: ChalkLeeColumnsScope, columns: Paramet
 const undone = (current: EditorState) => { let next: Transaction | undefined; undo(current, transaction => { next = transaction; }); return current.apply(next!); };
 
 describe("setting runs of the paper in columns", () => {
+  it("keeps a question's own titled frame in a columns run but not in a visible box", () => {
+    const layout = { boxStyles: { ...COLS, "box.line": { name: "边框", backgroundColor: "#eeeeee" } } };
+    const question = q("q");
+    const titled = question.type.create({ ...question.attrs, title: "已知面积为 16", ownLook: { boxStyleRef: "box.line" } }, question.content);
+    const before = state([titled], layout);
+    const columns = before.apply(chalkLeeBlocksColumnsTransaction(before, whole(before), { count: 2 })!);
+    const styled = columns.apply(chalkLeeBoxStyleTransaction(columns)!);
+    const run = styled.doc.firstChild!;
+    expect(run.firstChild!.attrs).toMatchObject({ title: "已知面积为 16", runtimeClassFrame: { name: "box.line" } });
+    expect(chalkLeeBoxStyleTransaction(styled)).toBeNull();
+    const boxed = styled.apply(styled.tr.setNodeMarkup(0, undefined, { ...run.attrs, styleRef: "box.line" }));
+    const updated = boxed.apply(chalkLeeBoxStyleTransaction(boxed)!);
+    expect(updated.doc.firstChild!.firstChild!.attrs.runtimeClassFrame).toBeNull();
+  });
+
   it("puts each run between headings in a block of 分栏 without a frame, the headings across the page, in one step", () => {
     const before = state([p("a"), h("一"), p("b"), p("blank", ""), p("c"), p("under", ""), h("二"), p("d"), p("一、选择题", "一、选择题"), p("e")]);
     const after = before.apply(chalkLeeBlocksColumnsTransaction(before, whole(before), { count: 2, rule: { style: "dashed" } })!);

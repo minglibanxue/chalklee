@@ -129,7 +129,8 @@ export const DOCX_SOLUTIONS_ID = "solutions-at-end";
 export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader, contentsPages: DocxContentsPages = {}): Promise<Uint8Array> {
   // A student version leaves its worked questions room to write in, even where the document holds none.
   // A question of a framed class is written in its frame, as a box numbered by its title (例1).
-  const zip = new JSZip(), document = chalkLeeClassFramesAsBoxes(studentAnswerSpace(archive.document, options).document), body = document.appearance.body;
+  const { document, columnContents } = chalkLeeClassFramesAsBoxes(studentAnswerSpace(archive.document, options).document);
+  const zip = new JSZip(), body = document.appearance.body;
   const fontPt = body.fontSizePt;
   const relationships: string[] = [], contentTypes = new Map<string, string>();
   let drawingId = 0;
@@ -846,6 +847,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
   const box = async (node: ChalkLeeBoxNode, width: number, breakBefore: boolean): Promise<string> => {
+    const children = columnContents.get(node) ?? node.content;
     const style = chalkLeeDocumentBoxStyle(document.appearance, node.attrs.styleRef);
     // A box its title numbers says its count, as 例1, the title being hidden or shown as on the paper.
     const numbered = boxes.get(node.attrs.id);
@@ -868,7 +870,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const columns = !framed && (page.columnCount ?? 1) <= 1 && (node.attrs.columns?.count ?? 1) >= 2 ? node.attrs.columns as ChalkLeeColumns : null;
     if (columns) {
       const count = Math.min(4, columns.count), gap = columns.gapPt ?? 18;
-      const render = () => blocks(node.content, { leftPt: 0, width: (inner - (count - 1) * gap) / count, style: words });
+      const render = () => blocks(children, { leftPt: 0, width: (inner - (count - 1) * gap) / count, style: words });
       columnRuns.push({ ...columns, count });
       return columnsMark(columnRuns.length - 1) + await render() + flushFloats() + columnsMark("end");
     }
@@ -878,10 +880,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const look = docxBoxTitleLook(style);
       if (titleRuns && look.beside) {
         const named = (first?.type === "question" || first?.type === "questionGroup") && frames.has(first.attrs.id);
-        if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns, tagged: Boolean(look.label.fill || look.number.fill) }); return blocks(node.content, { leftPt: 0, width: inner }); }
-        return blocks(node.content, { leftPt: 0, width: inner, style: words, inFrame, lead: { words: titleRuns + run(" "), slot: 0 } });
+        if (named) { titledQuestions.set(first.attrs.id, { text: look.bare ? unbracketed(label) : label, runs: titleRuns, tagged: Boolean(look.label.fill || look.number.fill) }); return blocks(children, { leftPt: 0, width: inner }); }
+        return blocks(children, { leftPt: 0, width: inner, style: words, inFrame, lead: { words: titleRuns + run(" "), slot: 0 } });
       }
-      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(node.content, { leftPt: 0, width: inner, style: words, inFrame });
+      return (titleRuns ? p(titleRuns, { afterPt: 4, keepNext: true }) : "") + await blocks(children, { leftPt: 0, width: inner, style: words, inFrame });
     };
     if (!framed) return await render() + flushFloats();
     const line = style.border && style.border.style !== "none"
