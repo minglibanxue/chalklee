@@ -150,6 +150,39 @@ describe("工具栏的填空线", () => {
     expect(blanked(over(4, 4)).doc.firstChild!.child(3).attrs.answer).toBeNull();
   });
 
+  it("长选区变回文字时完整保留首尾、空格和非 BMP 字符", () => {
+    for (const length of [199, 200, 201, 209]) {
+      const value = "甲".repeat(length - 3) + "🌍乙";
+      const start = at(line(text(value)), 1);
+      const made = blanked(start.apply(start.tr.setSelection(TextSelection.create(start.doc, 1, value.length + 1))));
+      const selected = made.apply(made.tr.setSelection(NodeSelection.create(made.doc, 1)));
+      expect(selected.apply(chalkLeeBlankToWordsTransaction(selected)!).doc.textContent).toBe(value);
+    }
+  });
+
+  it("价格和公式共存时，存盘后还原各自的文字和公式", () => {
+    const formula = { type: "mathInline", attrs: { latex: "x=2" } };
+    const contents = [text(" 原价 $20，现价 $15，"), formula, text("，折扣 $5 ")] as const;
+    const doc = mathSchema.nodeFromJSON({ type: "doc", content: [{ type: "paragraph", content: contents }] });
+    const made = blanked(EditorState.create({ doc, selection: TextSelection.create(doc, 1, 1 + doc.firstChild!.content.size) }));
+    const saved = mathSchema.nodeFromJSON(made.doc.toJSON());
+    const selected = EditorState.create({ doc: saved, selection: NodeSelection.create(saved, 1) });
+    const restored = selected.apply(chalkLeeBlankToWordsTransaction(selected)!).doc.firstChild!;
+    expect(restored.childCount).toBe(3);
+    expect(restored.child(0).text).toBe(contents[0].text);
+    expect(restored.child(1).attrs.latex).toBe("x=2");
+    expect(restored.child(2).text).toBe(contents[2].text);
+  });
+
+  it("选择含原填空或其他无法保存的行内内容时不替换选区", () => {
+    for (const node of [blank(42, "1"), { type: "hardBreak" }]) {
+      const doc = line(text("前"), node, text("后"));
+      const state = EditorState.create({ doc, selection: TextSelection.create(doc, 1, 4) });
+      expect(chalkLeeCanMakeBlank(state)).toBe(false);
+      expect(chalkLeeMakeBlankTransaction(state)).toBeNull();
+    }
+  });
+
   it("没有选中内容时在光标处加一条，不紧挨着已有的填空线", () => {
     expect(chalkLeeMakeBlankLabel(over(4, 8))).toBe("选中内容变填空");
     expect(chalkLeeMakeBlankLabel(over(4, 4))).toBe("填空线");

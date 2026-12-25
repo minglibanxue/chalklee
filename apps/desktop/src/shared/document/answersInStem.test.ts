@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeBlankAnswers, chalkLeeBlankOwnAnswer, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer } from "./answersInStem";
+import { chalkLeeBlankAnswers, chalkLeeBlankOwnAnswer, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeWriteBlankAnswer } from "./answersInStem";
 import { chalkLeeAnswerBracketFilled } from "./answerBracket";
 
 type Inline = { type: string; text?: string; attrs?: { latex: string } };
@@ -9,6 +9,17 @@ const answer = (...lines: Array<string | Inline[]>) => ({ type: "questionAnswer"
 const words = (parts: ReturnType<typeof chalkLeeBlankAnswers>) => parts?.map(part => part.map(node => node.type === "text" ? node.text : `[${node.attrs?.latex}]`).join(""));
 
 describe("a fill-in line's own answer", () => {
+  it("keeps plain backslashes and quoted dollars distinct from formula delimiters", () => {
+    const path = "\\\\server\\share\\";
+    expect(chalkLeeBlankOwnAnswer(path)).toEqual([{ type: "text", text: path }]);
+    expect(chalkLeeWriteBlankAnswer([path])).toBe(path);
+    const latex = "\\text{\\$5}";
+    expect(chalkLeeBlankOwnAnswer(chalkLeeWriteBlankAnswer([path, { latex }, "$10、$20"]))).toEqual([
+      { type: "text", text: path }, { type: "mathInline", attrs: { latex } }, { type: "text", text: "$10、$20" }
+    ]);
+    expect(chalkLeeWriteBlankAnswer([{ latex: "a$b" }])).toBeNull();
+  });
+
   it("reads its words and formulas, and finds only the lines outside the questions", () => {
     expect(chalkLeeBlankOwnAnswer("x 的范围是 $x>0$ 时")).toEqual([
       { type: "text", text: "x 的范围是 " }, { type: "mathInline", attrs: { latex: "x>0" } }, { type: "text", text: " 时" }

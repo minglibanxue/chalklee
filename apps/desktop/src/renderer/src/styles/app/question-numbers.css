@@ -317,5 +317,6 @@
 :is(.chalklee-paper:not(.hide-answers, .solutions-at-end) [data-chalklee-blank], .chalklee-paper:not(.hide-answers) [data-chalklee-blank][data-own-answer]) > .chalklee-blank-answer {
   display: inline;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

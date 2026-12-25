@@ -4,7 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
 import { renderChalkLeeMathMarkup } from "./mathMarkup";
-import { chalkLeeBlankOwnAnswer } from "../../../shared/document/answersInStem";
+import { chalkLeeBlankOwnAnswer, chalkLeeWriteBlankAnswer } from "../../../shared/document/answersInStem";
 import { chalkLeeElementScale } from "./viewport";
 
 /**
@@ -224,24 +224,29 @@ function blankPlace(state: EditorState) {
   if (!blank || !(selection instanceof TextSelection) && !(selection instanceof NodeSelection && selection.node.type.name === "mathInline")) return null;
   const { $from, $to } = selection;
   if (selection.empty && [$from.nodeBefore, $from.nodeAfter].some(node => node?.type === blank && !node.attrs.shape)) return null;
-  return $from.sameParent($to) && $from.parent.inlineContent && $from.parent.canReplaceWith($from.index(), selection.empty ? $from.index() : $to.indexAfter(), blank) ? selection : null;
+  if (!$from.sameParent($to) || !$from.parent.inlineContent || !$from.parent.canReplaceWith($from.index(), selection.empty ? $from.index() : $to.indexAfter(), blank)) return null;
+  const { from, to } = selection;
+  const answer = selection.empty ? null : writtenAnswer(state.doc, from, to);
+  return selection.empty || answer ? { from, to, answer } : null;
 }
 
 export const chalkLeeCanMakeBlank = (state: EditorState) => blankPlace(state) !== null || blankWithAnswer(state) !== null;
 
 /** What the button says: what is selected gives way to the line, or a new one goes in at the caret. */
 export const chalkLeeMakeBlankLabel = (state: EditorState | undefined) => state && blankWithAnswer(state) ? "填空变回文字"
-  : state && !state.selection.empty && chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线";
+  : !state || state.selection.empty ? "填空线"
+  : chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线仅支持同一段里的文字和公式";
 
 /** The words and formulas selected as a line's answer, its formulas in $…$; null where anything else is selected. */
 function writtenAnswer(doc: ProseMirrorNode, from: number, to: number): string | null {
-  let answer = "", plain = true;
+  const parts: (string | { latex: string })[] = [];
+  let supported = true;
   doc.nodesBetween(from, to, (node, pos) => {
-    if (node.isText) answer += node.text!.slice(Math.max(0, from - pos), to - pos);
-    else if (node.type.name === "mathInline") answer += "$" + String(node.attrs.latex ?? "") + "$";
-    else if (node.isInline) plain = false;
+    if (node.isText) parts.push(node.text!.slice(Math.max(0, from - pos), to - pos));
+    else if (node.type.name === "mathInline") parts.push({ latex: node.attrs.latex });
+    else if (node.isInline) supported = false;
   });
-  return plain && answer.trim() ? answer.trim().slice(0, 200) : null;
+  return supported ? chalkLeeWriteBlankAnswer(parts) : null;
 }
 
 /** The line selected, or the one the caret is in, when it keeps the words it was made from. */
@@ -279,10 +284,9 @@ function writtenWidthPt(doc: ProseMirrorNode, from: number, to: number) {
 export function chalkLeeMakeBlankTransaction(state: EditorState, widthPt?: number | null, room: number | null = null): Transaction | null {
   const place = blankPlace(state);
   if (!place) return null;
-  const { from, to } = place, steps = Math.round((widthPt || (from === to ? DEFAULT_WIDTH : writtenWidthPt(state.doc, from, to))) / CHALKLEE_BLANK_UNDERSCORE_PT);
+  const { from, to, answer } = place, steps = Math.round((widthPt || (from === to ? DEFAULT_WIDTH : writtenWidthPt(state.doc, from, to))) / CHALKLEE_BLANK_UNDERSCORE_PT);
   const widest = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, room ?? MAX_WIDTH));
   // The words taken out stay with the line as its answer: a teacher's paper prints them on it, and they come back from it.
-  const answer = from === to ? null : writtenAnswer(state.doc, from, to);
   const node = state.schema.nodes.blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: Math.min(widest, Math.max(MIN_WIDTH, steps * CHALKLEE_BLANK_UNDERSCORE_PT)), ...(answer ? { answer } : {}) });
   const transaction = closeHistory(state.tr).replaceRangeWith(from, to, node);
   return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));

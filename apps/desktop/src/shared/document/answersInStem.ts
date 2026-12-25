@@ -95,20 +95,40 @@ export function chalkLeeStemBlanks(stem: Json | null | undefined): Json[] {
   return found;
 }
 
+/** Only formulas introduce unescaped dollar signs. Plain lines without any
+ * dollar signs keep their original spelling, including backslashes. */
+export function chalkLeeWriteBlankAnswer(parts: readonly (string | { latex: string })[]): string | null {
+  const escape = parts.some(part => typeof part !== "string" || part.includes("$"));
+  let answer = "";
+  for (const part of parts) {
+    if (typeof part === "string") answer += escape ? part.replace(/[\\$]/g, "\\$&") : part;
+    else if (/^(?:\\.|[^\\$])+$/.test(part.latex ?? "")) answer += "$" + part.latex + "$";
+    else return null;
+  }
+  return answer.trim() ? answer : null;
+}
+
 /**
  * A fill-in line's own answer, the words it was made from: in the explanation of a lesson, a line a student fills in
  * and a teacher's paper prints filled. Kept as written, its formulas in $…$; null for none.
  */
 export function chalkLeeBlankOwnAnswer(answer: unknown): Json[] | null {
   if (typeof answer !== "string" || !answer.trim()) return null;
+  if (!answer.includes("$")) return [{ type: "text", text: answer }];
   const parts: Json[] = [];
-  let end = 0;
-  for (const match of answer.matchAll(/(?<!\\)\$([^$]+)(?<!\\)\$/g)) {
-    if (match.index! > end) parts.push({ type: "text", text: answer.slice(end, match.index) });
-    parts.push({ type: "mathInline", attrs: { latex: match[1] } });
+  let end = 0, text = "";
+  for (const match of answer.matchAll(/\\([\\$])|\$((?:\\.|[^\\$])+)\$/g)) {
+    text += answer.slice(end, match.index);
+    if (match[1]) text += match[1];
+    else {
+      if (text) parts.push({ type: "text", text });
+      text = "";
+      parts.push({ type: "mathInline", attrs: { latex: match[2] } });
+    }
     end = match.index! + match[0].length;
   }
-  if (end < answer.length) parts.push({ type: "text", text: answer.slice(end) });
+  text += answer.slice(end);
+  if (text) parts.push({ type: "text", text });
   return parts;
 }
 
