@@ -49,6 +49,17 @@ describe("answers printed in the question", () => {
     expect(chalkLeeBlankAnswers(answer([{ type: "text", text: "如图" }, { type: "imageInline" }]), 1)).toBeNull();
   });
 
+  it("keeps numbers inside answers and strips only a sequence of leading labels", () => {
+    expect(words(chalkLeeBlankAnswers(answer("图（1）", "图（2）"), 2))).toEqual(["图（1）", "图（2）"]);
+    expect(words(chalkLeeBlankAnswers(answer("f(1)", "f(2)"), 2))).toEqual(["f(1)", "f(2)"]);
+    expect(words(chalkLeeBlankAnswers(answer("图（1）；图（2）"), 2))).toEqual(["图（1）", "图（2）"]);
+    expect(words(chalkLeeBlankAnswers(answer("(1) f(1)", "(2) g(2)"), 2))).toEqual(["f(1)", "g(2)"]);
+    expect(words(chalkLeeBlankAnswers(answer("（1）", "（2）"), 2))).toEqual(["（1）", "（2）"]);
+    expect(words(chalkLeeBlankAnswers(answer("①甲", "②乙"), 2))).toEqual(["甲", "乙"]);
+    expect(words(chalkLeeBlankAnswers(answer([{ type: "text", text: "(1)" }, { type: "mathInline", attrs: { latex: "f(1)" } }], "(2) 图（2）"), 2))).toEqual(["[f(1)]", "图（2）"]);
+    expect(chalkLeeBlankAnswers(answer("f(1)g(2)"), 2)).toBeNull();
+  });
+
   it("writes the letters between the bracket's spaces, the rest of the words as they were", () => {
     const stem = [{ type: "paragraph", content: [{ type: "text", text: "下列各数中为无理数的是（\u3000\u3000）", marks: [{ type: "bold" }] }, { type: "text", text: "．" }] }];
     const filled = chalkLeeAnswerBracketFilled(stem, "B", [{ type: "textStyle", attrs: { color: "#E5484D" } }])!;

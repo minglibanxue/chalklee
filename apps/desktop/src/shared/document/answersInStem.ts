@@ -27,8 +27,7 @@ const lengthOf = (inline: readonly Json[]) => inline.reduce((sum, node) =>
 /** Longer than this, an answer does not stand on a line in the words: it stays under the question. */
 const LONGEST = 24;
 
-/** Between the parts of an answer for several lines: (1) ① and the like before each, or a ； or wide space between them. */
-const BETWEEN = /[\s\u3000]*(?:[（(]\s*\d{1,2}\s*[)）]|[①-⑳])[\s\u3000]*|[\s\u3000]*[；;][\s\u3000]*|[\s\u3000]{2,}/g;
+const LABEL = /^(?:[（(]\s*(\d{1,2})\s*[)）]|([①-⑳]))\s*/;
 
 const trimmed = (inline: Json[]) => {
   const parts = inline.map(node => ({ ...node }));
@@ -46,30 +45,46 @@ export function chalkLeeBlankAnswers(answer: Json | null | undefined, lines: num
   const blocks = answer?.content ?? [];
   if (!lines || !blocks.length || !blocks.every(block => block.type === "paragraph" && (block.content ?? []).every(node => node.type === "text" || node.type === "mathInline"))) return null;
   let parts: Json[][];
-  if (blocks.length === lines && lines > 1) parts = blocks.map(block => trimmed(splitInline(block.content ?? []).flat()));
+  let requireLabels = false;
+  if (blocks.length === lines && lines > 1) parts = blocks.map(block => trimmed(block.content ?? []));
   else {
     const inline = blocks.flatMap((block, index) => index ? [{ type: "text", text: "  " }, ...block.content ?? []] : block.content ?? []);
-    parts = lines === 1 ? [trimmed(inline)] : splitInline(inline).map(trimmed).filter(part => part.length);
+    parts = lines === 1 ? [trimmed(inline)] : splitInline(inline, /[；;]|\s{2,}/g);
+    if (parts.length !== lines) {
+      // Keep the markers until all parts have been checked. A number in f(1) or 图（2） belongs to the answer.
+      parts = splitInline(inline, /(?=[（(]\s*\d{1,2}\s*[)）]|[①-⑳])/g);
+      requireLabels = true;
+    }
   }
-  if (parts.length !== lines || parts.some(part => !part.length || lengthOf(part) > LONGEST)) return null;
+  if (parts.length !== lines) return null;
+  if (lines > 1) {
+    const unlabelled = parts.map(([first, ...rest], index) => {
+      const match = first?.text?.match(LABEL);
+      if (!match || (match[1] ? Number(match[1]) : match[2].charCodeAt(0) - 0x2460 + 1) !== index + 1) return [];
+      return trimmed([{ ...first, text: first.text!.slice(match[0].length) }, ...rest]);
+    });
+    if (unlabelled.every(part => part.length)) parts = unlabelled;
+    else if (requireLabels) return null;
+  }
+  if (parts.some(part => !part.length || lengthOf(part) > LONGEST)) return null;
   return parts;
 }
 
 /** The inline nodes parted where the text between them says so; formulas are never parted. */
-function splitInline(inline: readonly Json[]): Json[][] {
+function splitInline(inline: readonly Json[], separator: RegExp): Json[][] {
   const parts: Json[][] = [[]];
   for (const node of inline) {
     if (node.type !== "text") { parts.at(-1)!.push(node); continue; }
     const text = node.text ?? "";
     let at = 0;
-    for (const match of text.matchAll(BETWEEN)) {
+    for (const match of text.matchAll(separator)) {
       if (match.index! > at) parts.at(-1)!.push({ ...node, text: text.slice(at, match.index) });
       if (parts.at(-1)!.length) parts.push([]);
       at = match.index! + match[0].length;
     }
     if (at < text.length) parts.at(-1)!.push({ ...node, text: text.slice(at) });
   }
-  return parts.filter(part => part.length);
+  return parts.map(trimmed).filter(part => part.length);
 }
 
 /** The lines to fill in a question's stem asks for, in order: those outside its choices. */
