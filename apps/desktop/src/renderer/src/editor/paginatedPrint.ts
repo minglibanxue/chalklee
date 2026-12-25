@@ -106,7 +106,9 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
 
   const copy = paper.cloneNode(true) as HTMLElement;
   copy.querySelectorAll(".chalklee-image-text").forEach(element => element.remove());
+  // Remove both halves of the screen scaling before applying the printer's own layout density.
   copy.style.removeProperty("transform");
+  copy.style.removeProperty("zoom");
   copy.removeAttribute("data-zoom");
   copy.removeAttribute("data-pristine");
   // The paper multiplies drawings over the page or its body into the text. A PDF viewer can draw a page that blends
@@ -183,7 +185,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   }
   const needsFlow = measured && fragments?.size !== (selected?.size ?? sheets.length);
   const startParagraphs = needsFlow && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
-  const finishBlocks = needsFlow ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density) : undefined;
+  const finishBlocks = needsFlow ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density, singleColumn) : undefined;
   const prepareFormulas = needsFlow && canTrim && trimColumnFlow ? prepareOffSheetFormulas(paper, copy, sheetRange) : undefined;
   // Match the live nodes to the snapshot before stripping hidden descendants.
   // Keep the wrappers for spacing and leave authored selectors intact.
@@ -249,7 +251,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
  * the DOM for counters, sibling selectors, floats and column breaks. Never
  * constrain a visible block, or turn several column fragments into one box.
  */
-function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], density: number) {
+function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], density: number, singleColumn: boolean) {
   const view = paper.ownerDocument.defaultView;
   if (!view?.getComputedStyle) return;
   const selector = ".chalklee-editor-content :is(p, h1, h2, h3, h4, h5, h6, .node-question, .node-questionGroup, .node-box, [data-chalklee-region], .chalklee-group-solution)";
@@ -271,7 +273,10 @@ function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, shee
     // Only descendants ending earlier than their parent need a separate
     // height, e.g. finished paragraphs in an analysis spanning several pages.
     const ancestor = block.parentElement?.closest(selector);
-    if (ancestor && finished.get(ancestor) === lo) {
+    // A framed question's margins can collapse through its wrapper. Giving
+    // that wrapper a height changes the column breaks on subsequent sheets.
+    const framed = !singleColumn && block.matches(".node-question, .node-questionGroup") && block.firstElementChild?.hasAttribute("data-question-frame");
+    if (framed || ancestor && finished.get(ancestor) === lo) {
       finished.set(block, lo);
       return;
     }

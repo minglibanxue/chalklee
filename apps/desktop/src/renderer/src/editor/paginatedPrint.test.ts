@@ -64,7 +64,7 @@ describe("printing the editor's sheets", () => {
   });
 
   it("lays out a PDF's sheets larger for the printer to shrink, and draws page drawings plainly under the text", () => {
-    const { document } = parseHTML(`<article class="chalklee-paper" data-layout-density="2" data-zoom="1">
+    const { document } = parseHTML(`<article class="chalklee-paper" data-layout-density="2" data-zoom="1" style="zoom:2;transform:scale(.5)">
       <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet" style="top:0px"></div><div class="chalklee-paper-sheet" style="top:1154px"></div></div>
       <div class="chalklee-page-decoration" data-place="page" style="top:0px"></div><div class="chalklee-page-decoration" data-place="left" style="top:0px"></div>
       <div class="chalklee-editor-content"><p>第一页</p></div>
@@ -76,6 +76,10 @@ describe("printing the editor's sheets", () => {
     // Nothing inside is transformed: the whole root is zoomed, and each sheet stands at its own offset.
     expect(root.style.zoom).toBe("2");
     expect(printScaleOf(root)).toBe(.5);
+    // On a 1x display the editor also zooms its paper. Every output sheet must still fit one physical page.
+    const outputScale = Number(root.style.zoom) * printScaleOf(root);
+    expect(sheets.map(sheet => outputScale * (Number(sheet.style.zoom) || 1))).toEqual([1, 1]);
+    expect(Number(paper.style.zoom)).toBe(2);
     expect(sheets.map(sheet => sheet.style.top)).toEqual(["-0px", "-1154px"]);
     expect(sheets.map(sheet => sheet.style.transform ?? "")).toEqual(["", ""]);
     // A drawing over the page is also drawn with the sheets, under the text; one in a side margin is there already.
@@ -252,18 +256,18 @@ describe("printing the editor's sheets", () => {
   it("preserves the size of completed questions without combining column fragments or fixing the current question", () => {
     const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="1.5">
       <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
-      <div class="chalklee-editor-content"><div class="node-question">题一</div><div class="node-question">跨栏题</div><div class="node-question">当前题</div></div>
+      <div class="chalklee-editor-content"><div class="node-question">题一</div><div class="node-question"><div data-question-frame="top-left">带框题</div></div><div class="node-question">跨栏题</div><div class="node-question">当前题</div></div>
     </article>`);
     vi.stubGlobal("getComputedStyle", () => ({ display: "block", transform: "none", float: "none", position: "relative" }));
     const paper = document.querySelector("article")! as unknown as HTMLElement;
     const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
     paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 150, 145); });
-    const fragments = [[rect(5, 60)], [rect(65, 60), rect(5, 80)], [rect(155, 75)]];
+    const fragments = [[rect(5, 60)], [rect(68, 32)], [rect(102, 25), rect(5, 80)], [rect(155, 75)]];
     paper.querySelectorAll(".node-question").forEach((block, i) => { block.getClientRects = () => fragments[i] as unknown as DOMRectList; });
     const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("双栏").appearance.page, { pages: [2] }, { trimColumnFlow: true })!;
     const heights = Array.from(root.querySelectorAll<HTMLElement>(".node-question"), q => q.style.height || "");
-    expect(heights).toEqual(["40px", "", ""]);
-    expect(root.textContent).toContain("跨栏题当前题");
+    expect(heights).toEqual(["40px", "", "", ""]);
+    expect(root.textContent).toContain("带框题跨栏题当前题");
   });
 
   it("preserves the formula and its baseline near the measured page at a non-default zoom", () => {
