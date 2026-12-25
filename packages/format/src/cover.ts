@@ -30,9 +30,14 @@ export function chalkLeeCoverText(cover: ChalkLeeCover, field: ChalkLeeCoverFiel
 
 /** The cover's drawing over the whole sheet, as a picture; null when it has none. */
 export function chalkLeeCoverPicture(appearance: Pick<ChalkLeeAppearance, "page" | "cover">, title: string): string | null {
-  const drawing = appearance.cover?.style?.svg?.trim();
+  return chalkLeeSheetPicture(appearance.page, appearance.cover?.style?.svg, title);
+}
+
+/** A drawing stretched over a whole sheet, as a picture; null without one. */
+export function chalkLeeSheetPicture(page: ChalkLeeAppearance["page"], svgText: string | undefined, title: string): string | null {
+  const drawing = svgText?.trim();
   if (!drawing) return null;
-  const { width, height } = chalkLeePageSize(appearance.page);
+  const { width, height } = chalkLeePageSize(page);
   const escaped = title.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
   const layer = drawing.replace(/\{title\}/g, escaped)
     .replace(/^<svg\b([^>]*)>/i, (_, attributes: string) => `<svg${attributes.replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "")} width="100%" height="100%">`);

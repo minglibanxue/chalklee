@@ -353,8 +353,8 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
   // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
   // face as shown, the defaults of this computer's included.
   const body = document.appearance.body;
-  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, { ...body, fontFamilies: [...chalkLeePaperFontFamilies(chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(),
-    chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] });
+  const shownBody = { ...body, fontFamilies: [...chalkLeePaperFontFamilies(chalkLeeShownFontFamilies(body.fontFamilies, chalkLeeLatinFont(),
+    chalkLeeChineseFont(), chalkLeeContentHasMath(document.content)), document.appearance.design?.css)] };
   const margins = document.appearance.page.marginsPt;
   const rules: string[] = [];
   const differentOddEven = document.appearance.page.differentOddEven;
@@ -369,9 +369,9 @@ export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: numbe
       if (overriding) rules.push(...CHALKLEE_RUNNING_SLOTS.map(slot => cleared(edge, slot)));
       continue;
     }
-    const look = chalkLeeRunningLook(headerFooter, line);
+    const look = chalkLeeRunningLook(headerFooter, line), fontFamilies = chalkLeeRunningFontFamilies(headerFooter, shownBody, line);
     const marginPt = place === "header" ? margins.top : margins.bottom;
-    const gap = chalkLeeRunningGapPt(marginPt);
+    const gap = chalkLeeRunningGapPt(marginPt, line);
     const near = edge === "top" ? "bottom" : "top", far = edge;
     const ruleWidth = look.rule ? chalkLeeRunningRuleWidthPt(look.rule) : 0;
     const border = look.rule ? `${ruleWidth}pt ${look.rule.style} ${look.rule.color}` : "";

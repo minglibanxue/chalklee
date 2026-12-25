@@ -28,7 +28,7 @@ import {
   CHALKLEE_INDENTS, CHALKLEE_ORDINARY_BADGE_SLOT_PT, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionLabelValue, chalkLeeQuestionSpacePt, chalkLeeQuestionStyleKeys,
   chalkLeeStyleTableForOwnLook, isChalkLeeNumberedCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
-import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocOmitted, chalkLeeTocTitle, type ChalkLeeTocEntry, type ChalkLeeTocPart, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeColumns, type ChalkLeeRunningLine } from "@chalklee/format";
+import { CHALKLEE_RUNNING_SLOTS, chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeCoverText, chalkLeeDocumentHeadings, chalkLeeHeaderFooter, chalkLeeTocEntries, chalkLeeTocLevels, chalkLeeTocLook, chalkLeeTocMargins, chalkLeeTocOmitted, chalkLeeTocPicture, chalkLeeTocTitle, type ChalkLeeTocEntry, type ChalkLeeTocPart, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, type ChalkLeeBoxNode, type ChalkLeeBoxStyle, type ChalkLeeColumns, type ChalkLeeRunningLine } from "@chalklee/format";
 import { chalkLeeIsWavy } from "./textMarks";
 import { chalkLeeSolutionWritesNumber } from "./solutionNumbers";
 
@@ -397,7 +397,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     return styleOf(`ChalkLee${id}${own ? kind : ""}`, own ? `${chalkLeeCategoryName(styleTable, kind)}${name}` : name, base, look)!;
   };
-  const slotPt = chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
+  // A template can give the numbers more room, as its CSS says to the paper.
+  const slotPt = /^(\d+(?:\.\d+)?)pt$/.exec(chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-number-slot")?.trim() ?? "")?.slice(1).map(Number)[0]
+    ?? chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
   const subSlotPt = numbering.subStyle === "paren" ? 22 : 18;
   const paragraphProps = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place): Paragraph => {
     const props: Paragraph = { style: at.style, leftPt: at.leftPt + (attrs.indentLeftPt ?? 0), rightPt: attrs.indentRightPt, align: attrs.textAlign,
@@ -1330,16 +1332,20 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     for (const detail of details) paragraphs += framed(foot, text(detail, 12, look.color), 6);
     // The drawing lies behind the text over the whole sheet, margins included.
     const coverPicture = chalkLeeCoverPicture(document.appearance, document.metadata.title);
-    let background = "";
-    if (coverPicture) {
-      const embedded = await embed("cover", new TextEncoder().encode(decodeURIComponent(coverPicture.slice(coverPicture.indexOf(",") + 1))), "image/svg+xml");
-      const cx = Math.round(pageWidth * 12700), cy = Math.round(pageHeight * 12700), id = ++drawingId;
-      background = `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="封面底图 ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="封面底图 ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${embedded.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
-    }
+    const background = coverPicture ? sheetPicture((await embedPicture("cover", coverPicture)).id, "封面底图") : "";
     return `${paragraphs}<w:p><w:pPr>${sectionProperties("")}</w:pPr>${background}</w:p>`;
   })() : "";
-  function sectionProperties(inner: string, extra = "") {
-    return `<w:sectPr>${inner}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(page.marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${extra}</w:sectPr>`;
+  /** A drawing of the page as a file of the document's. */
+  function embedPicture(key: string, picture: string) {
+    return embed(key, new TextEncoder().encode(decodeURIComponent(picture.slice(picture.indexOf(",") + 1))), "image/svg+xml");
+  }
+  /** A picture behind the text over the whole sheet, margins included. */
+  function sheetPicture(relId: string, name: string) {
+    const cx = Math.round(pageWidth * 12700), cy = Math.round(pageHeight * 12700), id = ++drawingId;
+    return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0" behindDoc="1" locked="1" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="${name} ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${name} ${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+  }
+  function sectionProperties(inner: string, extra = "", marginsPt = page.marginsPt) {
+    return `<w:sectPr>${inner}<w:pgSz w:w="${twips(pageWidth)}" w:h="${twips(pageHeight)}" w:orient="${page.orientation}"/><w:pgMar ${Object.entries(marginsPt).map(([side, pt]) => `w:${side}="${twips(pt)}"`).join(" ")} w:header="360" w:footer="360" w:gutter="0"/>${extra}</w:sectPr>`;
   }
   // The contents is a section of its own after the cover: a Word contents field over the headings, which Word
   // updates with its own page numbers when the document opens; until then each entry has the page it is on in the paper.
@@ -1347,7 +1353,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const tocLook = toc ? chalkLeeTocLook(toc.style, chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")?.trim()) : null;
   // Contents, header and footer in faces of their own, where they have them, as on the paper.
   const ownFonts = (fontFamilies: readonly string[] | undefined) => fontFamilies?.length ? docxRFonts(docxRunFonts(fontFamilies, bodyFaces)) : "";
-  const tocFonts = ownFonts(tocLook?.fontFamilies);
+  const tocFonts = ownFonts(tocLook?.fontFamilies), tocMargins = chalkLeeTocMargins(page, toc?.style);
+  // Its drawing is on every page of its section: in a header of its own, which the body's then takes the place of.
+  const tocPicture = chalkLeeTocPicture(page, toc?.style, document.metadata.title);
+  const tocPictureTarget = tocPicture ? await embedPicture("contents", tocPicture).then(({ id }) => relationships.find(item => item.includes(`Id="${id}"`))!.match(/Target="([^"]*)"/)![1]) : null;
+  const headerPart = (part: string, contents: string) => {
+    zip.file(`word/${part}`, header + `<w:hdr xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">${contents}</w:hdr>`);
+    contentTypes.set(`/word/${part}`, "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml");
+    return relate("header", part);
+  };
   let tocTop = 1;
   const tocSection = toc && tocLook ? (() => {
     const entries = chalkLeeTocEntries(tocHeadings, toc, document.appearance.headingNumbering,
@@ -1368,7 +1382,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       ? entries.map((entry, index) => `<w:p><w:pPr><w:pStyle w:val="TOC${entry.level}"/></w:pPr>${index ? "" : begin}<w:hyperlink w:anchor="${bookmarks.get(entry.id)}" w:history="1">${numbered(entry).map(words).join("")}<w:r><w:tab/></w:r>${pageOf(entry.id)}</w:hyperlink>${index === entries.length - 1 ? end : ""}</w:p>`).join("")
       : `<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>${begin}${end}</w:p>`;
     tocTop = top;
-    return `${heading}${rows}<w:p><w:pPr>${sectionProperties("")}</w:pPr></w:p>`;
+    let tocHeaders = "";
+    if (tocPictureTarget) {
+      zip.file("word/_rels/contentsHeader.xml.rels", header + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relType("image")}" Target="${tocPictureTarget}"/></Relationships>`);
+      const id = headerPart("contentsHeader.xml", `<w:p>${sheetPicture("rId1", "目录底图")}</w:p>`);
+      tocHeaders = (page.differentOddEven ? ["default", "even"] : ["default"]).map(type => `<w:headerReference w:type="${type}" r:id="${id}"/>`).join("");
+    }
+    return `${heading}${rows}<w:p><w:pPr>${sectionProperties(tocHeaders, "", tocMargins)}</w:pPr></w:p>`;
   })() : "";
   const front = Boolean(cover || toc);
   // The paper's header and footer, with Word's own page and page-count fields.
@@ -1376,7 +1396,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const pageContentWidth = pageWidth - page.marginsPt.left - page.marginsPt.right;
   const runningLine = (line: ChalkLeeRunningLine, edge: "top" | "bottom", even = false) => {
     const look = chalkLeeRunningLook(headerFooter, line);
-    const runStyle = runProperties([ownFonts(headerFooter.fontFamilies), look.fontWeight === "bold" ? "<w:b/>" : "", look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : "", `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/>`, `<w:color w:val="${color(look.color, "1F2937")}"/>`]);
+    const runStyle = runProperties([ownFonts(line.style?.fontFamilies ?? headerFooter.fontFamilies), look.fontWeight === "bold" ? "<w:b/>" : "", look.letterSpacingEm ? `<w:spacing w:val="${Math.round(look.letterSpacingEm * look.fontSizePt * 20)}"/>` : "", `<w:sz w:val="${Math.round(look.fontSizePt * 2)}"/>`, `<w:color w:val="${color(look.color, "1F2937")}"/>`]);
     // The chapter and section are Word's own: it writes on each page the last 大标题 or 标题 1 before or on it.
     const field = (instruction: string, shown: string) => `<w:fldSimple w:instr="${xml(instruction)}"><w:r><w:t xml:space="preserve">${xml(shown)}</w:t></w:r></w:fldSimple>`;
     const text = (value = "") => chalkLeeRunningParts(value.trim()).map(part => typeof part !== "string"
@@ -1405,7 +1425,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   for (const [place, tag, edge] of [["header", "hdr", "top"], ["footer", "ftr", "bottom"]] as const) {
     for (const [type, sample] of sides) {
       const line = chalkLeeRunningLineFor(headerFooter, place, sample, page.differentOddEven);
-      if (!chalkLeeRunningLineVisible(line)) continue;
+      if (!chalkLeeRunningLineVisible(line)) {
+        // Without one of its own the body would take the header of the contents, and with it its drawing.
+        if (place === "header" && tocPicture) references.push(`<w:headerReference w:type="${type}" r:id="${headerPart(`header${sample}.xml`, "<w:p/>")}"/>`);
+        continue;
+      }
       const part = `${place}${sample}.xml`;
       const id = relate(place, part);
       zip.file(`word/${part}`, header + `<w:${tag} xmlns:w="${W}" xmlns:r="${R}">${runningLine(line, edge, sample === 2)}</w:${tag}>`);
@@ -1440,7 +1464,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   zip.file("word/document.xml", header + `<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>${coverSection}${tocSection}${bodyXml}</w:body></w:document>`);
   const { ascii, eastAsia } = bodyFaces;
   const semanticStyles = Object.values(DOCX_STYLES).map(id => styleXml(id, STYLE_NAMES[id], "Normal", id === DOCX_STYLES.solution && solutionLook.text ? { color: solutionLook.text } : {}, bodyFaces)).join("") + [...ownStyles.values()].join("");
-  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, bodyFaces, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageContentWidth, fontPt, tocFonts, tocTop) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
+  zip.file("word/styles.xml", header + `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/><w:color w:val="${color(body.color)}"/><w:sz w:val="${Math.round(fontPt * 2)}"/><w:szCs w:val="${Math.round(fontPt * 2)}"/><w:lang w:val="en-US" w:eastAsia="zh-CN" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="${twips(body.paragraphSpaceAfterPt ?? 0)}" w:line="${Math.round(bodyLineHeight * 240)}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${headingLooks.map((look, i) => styleXml(`Heading${i + 1}`, `heading ${i + 1}`, "Normal", look, bodyFaces, i)).join("")}${semanticStyles}${tocLook ? tocStyles(tocLook, pageWidth - tocMargins.left - tocMargins.right, fontPt, tocFonts, ownFonts(tocLook.firstLevelFontFamilies), tocTop) : ""}<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>${[...tableHeaders].map(style => tableHeaderStyle(style)).join("")}</w:styles>`);
   // A current Word document, not one opened in compatibility mode; tabs every two characters, as Chinese Word sets them.
   zip.file("word/settings.xml", header + `<w:settings xmlns:w="${W}" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${page.differentOddEven && page.marginsPt.left !== page.marginsPt.right ? "<w:mirrorMargins/>" : ""}<w:defaultTabStop w:val="${twips(fontPt * 2)}"/>${page.differentOddEven ? "<w:evenAndOddHeaders/>" : ""}<w:characterSpacingControl w:val="doNotCompress"/>${toc ? '<w:updateFields w:val="true"/>' : ""}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/><w:compatSetting w:name="overrideTableStyleFontSizeAndJustification" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="enableOpenTypeFeatures" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/><w:compatSetting w:name="doNotFlipMirrorIndents" w:uri="http://schemas.microsoft.com/office/word" w:val="1"/></w:compat><m:mathPr><m:mathFont m:val="Cambria Math"/><m:brkBin m:val="before"/><m:brkBinSub m:val="--"/><m:smallFrac m:val="0"/><m:dispDef/><m:lMargin m:val="0"/><m:rMargin m:val="0"/><m:defJc m:val="centerGroup"/><m:wrapIndent m:val="1440"/><m:intLim m:val="subSup"/><m:naryLim m:val="undOvr"/></m:mathPr><w:themeFontLang w:val="en-US" w:eastAsia="zh-CN"/></w:settings>`);
   contentTypes.set("/word/settings.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml");
@@ -1549,11 +1573,12 @@ const unlistedHeadingStyle = (level: number) => `<w:style w:type="paragraph" w:c
  * Word's own contents styles, with the leader to the page number at the right edge. Word sets each entry in the style of
  * its heading's level as it updates the contents, so the highest level listed, `top`, takes the look of the first.
  */
-function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number, fonts: string, top: number) {
+function tocStyles(look: ReturnType<typeof chalkLeeTocLook>, widthPt: number, bodySizePt: number, fonts: string, firstFonts: string, top: number) {
   const leader = look.leader === "dots" ? "dot" : look.leader === "line" ? "underscore" : "none";
   return [0, 1, 2].map(depth => {
     const first = depth === 0, level = top + depth;
-    const ink = color(first ? look.accentColor : look.color, "1C2024");
-    return `<w:style w:type="paragraph" w:styleId="TOC${level}"><w:name w:val="toc ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="0" w:after="0" w:line="${twips(24)}" w:lineRule="atLeast"/><w:ind w:left="${twips(depth * bodySizePt * 2)}" w:right="${twips(40)}"/></w:pPr>${runProperties([fonts, first && look.firstLevelBold ? "<w:b/>" : "", `<w:color w:val="${ink}"/>`])}</w:style>`;
+    const ink = color(first ? look.firstLevelColor : look.color, "1C2024");
+    const size = look.fontSizePt ? ["sz", "szCs"].map(name => `<w:${name} w:val="${Math.round(look.fontSizePt! * 2)}"/>`) : [];
+    return `<w:style w:type="paragraph" w:styleId="TOC${level}"><w:name w:val="toc ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:tabs><w:tab w:val="right" w:leader="${leader}" w:pos="${twips(widthPt)}"/></w:tabs><w:spacing w:before="${first ? twips(look.groupSpacePt) : 0}" w:after="0" w:line="${twips(look.rowHeightPt)}" w:lineRule="atLeast"/><w:ind w:left="${look.indent ? twips(depth * bodySizePt * 2) : 0}" w:right="${twips(40)}"/></w:pPr>${runProperties([first ? firstFonts : fonts, first && look.firstLevelBold ? "<w:b/>" : "", `<w:color w:val="${ink}"/>`, ...size])}</w:style>`;
   }).join("");
 }

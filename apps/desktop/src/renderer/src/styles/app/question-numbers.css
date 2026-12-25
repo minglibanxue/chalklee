@@ -2,6 +2,7 @@
    data-sub-number-style 属性给出。每道题的编号来自 --chalklee-number-value（自动编号与只有数字的手动编号），
    照原样显示的手动编号（如“(1)”“例1”）用 --chalklee-number-text。屏幕与打印共用。
    文档的设计 CSS 用 --design-number-color、-weight、-background、-border、-radius、-box（题号框宽度）、-align
+   和 -slot（题号占的宽度，只写在 :root 上，小题不变）
    改题号的样子，可写在 :root、[data-question-style] 或 [data-chalklee-subquestions] 上；写法只由 questionNumbering 决定。 */
 
 @counter-style chalklee-circled {
@@ -75,6 +76,9 @@
     --chalklee-number-after: ".";
   }
 }
+
+/* 模板另定的题号宽度，如宽的双段题号：题干、选项和答案都从它右边起。没定时照上面的写法。 */
+.chalklee-editor-content { --chalklee-number-slot: var(--design-number-slot, inherit); }
 
 /* Only the section resets the printed counter. Propagating a new number through every
    formula, answer and control makes deleting an early question restyle the whole paper. */
@@ -280,6 +284,8 @@
   inset: 0 var(--chalklee-answer-bracket-trail, 0em) auto 0;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
   font-weight: 600;
+  /* On the line's own baseline, whatever the paper's line height. */
+  line-height: normal;
   letter-spacing: 0;
   text-align: center;
   text-indent: 0;

@@ -123,7 +123,7 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
     return {
       picture: chalkLeePageDecorationPicture(shown, sheet, values),
       padding: `${at(m.top)} ${at(m.right)} 0 ${at(m.left)}`,
-      header: { position: "absolute", top: at(m.top - chalkLeeRunningGapPt(m.top)), left: at(m.left), right: at(m.right), margin: 0, lineHeight: 1.35, transform: "translateY(-100%)" } satisfies React.CSSProperties
+      header: { position: "absolute", top: at(m.top - chalkLeeRunningGapPt(m.top, layout.headerFooter?.header)), left: at(m.left), right: at(m.right), margin: 0, lineHeight: 1.35, transform: "translateY(-100%)" } satisfies React.CSSProperties
     };
   }, [layout.pageDecorations, layout.page, values]);
   const columns = layout.page?.columnCount && layout.page.columnCount >= 2 ? 2 : 1;

@@ -1214,6 +1214,8 @@
             "color": { "$ref": "#/$defs/color" },
             "fontWeight": { "enum": ["normal", "bold"] },
             "letterSpacingEm": { "type": "number", "minimum": 0, "maximum": 1 },
+            "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+            "gapPt": { "type": "number", "minimum": 0, "maximum": 60 },
             "rule": {
               "type": "object",
               "additionalProperties": false,
@@ -1229,8 +1231,10 @@
               "additionalProperties": false,
               "required": ["look"],
               "properties": {
-                "look": { "enum": ["circle", "ring", "square", "pill", "halo"] },
-                "color": { "$ref": "#/$defs/color" }
+                "look": { "enum": ["circle", "ring", "square", "pill", "halo", "oval"] },
+                "color": { "$ref": "#/$defs/color" },
+                "textColor": { "$ref": "#/$defs/color" },
+                "textWeight": { "enum": ["normal", "bold"] }
               }
             }
           }
@@ -1398,11 +1402,20 @@
                 "leader": { "enum": ["dots", "line", "none"] },
                 "titleAlign": { "enum": ["center", "left"] },
                 "firstLevelBold": { "type": "boolean" },
-                "titleLook": { "enum": ["plain", "blocks"] },
+                "titleLook": { "enum": ["plain", "blocks", "stack"] },
+                "titleOnEveryPage": { "type": "boolean" },
                 "firstLevelLook": { "enum": ["plain", "box"] },
                 "color": { "$ref": "#/$defs/color" },
                 "accentColor": { "$ref": "#/$defs/color" },
-                "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1 } }
+                "firstLevelColor": { "$ref": "#/$defs/color" },
+                "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1 } },
+                "firstLevelFontFamilies": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1 } },
+                "fontSizePt": { "type": "number", "minimum": 8, "maximum": 18 },
+                "rowHeightPt": { "type": "number", "minimum": 13, "maximum": 40 },
+                "groupSpacePt": { "type": "number", "minimum": 0, "maximum": 40 },
+                "indent": { "type": "boolean" },
+                "sideMarginPt": { "type": "number", "minimum": 20, "maximum": 160 },
+                "svg": { "type": "string", "minLength": 1 }
               }
             }
           }

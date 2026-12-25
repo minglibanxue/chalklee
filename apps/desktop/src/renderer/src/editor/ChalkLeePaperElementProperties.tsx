@@ -39,7 +39,7 @@ import {
 
 const NAMES: Record<ChalkLeePaperElement, string> = { cover: "封面", toc: "目录", header: "页眉", footer: "页脚", seal: "密封线", watermark: "水印", decoration: "装饰", citations: "题目出处", difficulty: "题目难度" };
 const DECORATION_ASKS = ["四角加淡雅的花边", "页面顶部加一条波浪装饰带", "左右页边画细竖条纹"] as const;
-const PAGE_NUMBER_LOOKS: readonly (readonly [ChalkLeePageNumberStyle["look"] | "plain", string])[] = [["plain", "普通"], ["circle", "实心圆"], ["ring", "圆圈"], ["square", "方块"], ["pill", "胶囊"], ["halo", "双圈"]];
+const PAGE_NUMBER_LOOKS: readonly (readonly [ChalkLeePageNumberStyle["look"] | "plain", string])[] = [["plain", "普通"], ["circle", "实心圆"], ["ring", "圆圈"], ["square", "方块"], ["pill", "胶囊"], ["halo", "双圈"], ["oval", "椭圆"]];
 /** Where the page number stands: across the body, or in the outer margin beside it (a book's even pages' left). */
 const PAGE_NUMBER_PLACES: readonly (readonly [ChalkLeeRunningSlot, string])[] = [["left", "左"], ["center", "中"], ["right", "右"], ["outer", "页边"]];
 
@@ -239,7 +239,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
                   <AppSelect className="chalklee-property-select" label="页码样式" menuWidth="fit" menuAlign="end"
                     value={current?.look ?? "plain"} options={PAGE_NUMBER_LOOKS.map(([look, name]) => ({ value: look, label: name }))}
                     renderOptionIcon={option => <span className="chalklee-page-number-sample">{option.value === "plain" ? "1"
-                      : <span className="chalklee-page-number" data-look={option.value} style={{ "--chalklee-page-number-color": colour } as React.CSSProperties}>1</span>}</span>}
+                      : <span className="chalklee-page-number" data-look={option.value} style={{ "--chalklee-page-number-color": colour, color: current?.textColor } as React.CSSProperties}>1</span>}</span>}
                     onChange={look => apply(chalkLeePageNumberTransaction(editor.state, element, look === "plain" ? null : { ...current, look: look as ChalkLeePageNumberStyle["look"] }))} />
                 </div>
                 <div className="chalklee-property-row">

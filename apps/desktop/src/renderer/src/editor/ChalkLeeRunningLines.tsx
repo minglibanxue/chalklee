@@ -72,11 +72,12 @@ export { chalkLeeRunningGapPt } from "@chalklee/format";
 import { chalkLeeRunningGapPt } from "@chalklee/format";
 
 /** Header and footer use their own fonts when set, else the body's. */
-export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance) {
+export function chalkLeeRunningFontFamilies(headerFooter: ChalkLeeHeaderFooter, body: ChalkLeeTextAppearance, line?: ChalkLeeRunningLine) {
+  const chosen = line?.style?.fontFamilies ?? headerFooter.fontFamilies;
   // Faces chosen for them apply to their own script, as in Word: page numbers and letters keep the body's Latin face
   // under a Chinese one, Chinese the body's Chinese face under a Latin one.
-  return headerFooter.fontFamilies?.length
-    ? chalkLeeChosenFamilies(headerFooter.fontFamilies, chalkLeeLatinFaces(body.fontFamilies), chalkLeeChineseFaces(body.fontFamilies)) : [...body.fontFamilies];
+  return chosen?.length
+    ? chalkLeeChosenFamilies(chosen, chalkLeeLatinFaces(body.fontFamilies), chalkLeeChineseFaces(body.fontFamilies)) : [...body.fontFamilies];
 }
 
 /** Space between the text and each rule. */
@@ -114,7 +115,9 @@ export function chalkLeeSheetRunningValues(sheet: number, front: number, pageCou
 function runningSlotContent(text: string, values: ChalkLeeRunningValues, badge: ChalkLeePageNumberStyle | undefined, colour: string) {
   return chalkLeeRunningParts(text).map((part, index) => typeof part === "string" ? part
     : part.field === "page" && badge
-    ? <span key={index} className="chalklee-page-number" data-look={badge.look} style={{ "--chalklee-page-number-color": badge.color ?? colour } as React.CSSProperties}>{values.page}</span>
+    ? <span key={index} className="chalklee-page-number" data-look={badge.look} style={{
+      "--chalklee-page-number-color": badge.color ?? colour, color: badge.textColor, fontWeight: badge.textWeight
+    } as React.CSSProperties}>{values.page}</span>
     : String(values[part.field] ?? ""));
 }
 
@@ -176,7 +179,6 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const [editing, setEditing] = useState<Editing | null>(null);
   const range = usePaperPageRange(editor);
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
-  const fontFamilies = chalkLeeRunningFontFamilies(headerFooter, body).map(quoteCssFontFamily).join(", ");
   // The cover and contents come before the body: they have no header or footer, and the body counts its pages from 1.
   const pageTop = (page: number) => page * (pageHeightPx + DOCUMENT_PAGE_GAP_PX);
   // The header and footer, and the watermark, keep to the body text; the rest of a sheet's drawing moves with the sheet.
@@ -202,8 +204,8 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
         onClick={event => { if (event.target === event.currentTarget || (event.target as HTMLElement).matches(".chalklee-running-row, .chalklee-running-slot:empty")) onSelect?.(place); }}
         style={{
           ...box,
-          [place === "header" ? "paddingBottom" : "paddingTop"]: `${chalkLeeRunningGapPt(marginPt)}pt`,
-          fontFamily: fontFamilies, fontSize: `${look.fontSizePt}pt`, color: look.color,
+          [place === "header" ? "paddingBottom" : "paddingTop"]: `${chalkLeeRunningGapPt(marginPt, line)}pt`,
+          fontFamily: chalkLeeRunningFontFamilies(headerFooter, body, line).map(quoteCssFontFamily).join(", "), fontSize: `${look.fontSizePt}pt`, color: look.color,
           fontWeight: look.fontWeight === "bold" ? 700 : 400, letterSpacing: look.letterSpacingEm ? `${look.letterSpacingEm}em` : undefined
         }}>
         <div className="chalklee-running-row" style={runningRuleStyle(look, place)}>

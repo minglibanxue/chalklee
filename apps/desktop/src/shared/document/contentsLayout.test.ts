@@ -49,6 +49,19 @@ describe("the contents' entries", () => {
     expect(pages.flat()).toHaveLength(20);
   });
 
+  it("stand in groups on low rows, each page under the title where the look says so", () => {
+    const headings = Array.from({ length: 24 }, (_, index) => [{ level: 1 as Level, content: [text(`专题${index + 1}`)] }, { level: 2 as Level, content: [text("根的判别式")] }, { level: 2 as Level, content: [text("韦达定理")] }]).flat();
+    const style = { rowHeightPt: 16, groupSpacePt: 16, titleLook: "stack" };
+    const pages = contents(headings, undefined, style), titled = contents(headings, undefined, { ...style, titleOnEveryPage: true });
+    // The space is between groups: none under the title, nor at the top of a page.
+    expect(pages[0].slice(0, 4).map(row => [row.heightPt, row.spaceBeforePt])).toEqual([[16, 0], [16, 0], [16, 0], [16, 16]]);
+    for (const page of [...pages, ...titled]) expect(page[0].spaceBeforePt).toBe(0);
+    const used = (page: typeof pages[number]) => page.reduce((sum, row) => sum + row.heightPt + row.spaceBeforePt, 0);
+    expect(used(titled[1])).toBeLessThan(used(pages[1]));
+    expect(pages.flat()).toHaveLength(72);
+    expect(titled.flat()).toHaveLength(72);
+  });
+
   it("leave out a heading taken off them with those under it, and end with the solutions collected after the body", () => {
     const heading = (level: Level, title: string, omit?: true) => ({ level, content: [text(title)], omit });
     const listed = [heading(2, "知识讲解"), heading(3, "定义域"), heading(2, "课后作业", true), heading(3, "基础巩固"), heading(2, "小结")];

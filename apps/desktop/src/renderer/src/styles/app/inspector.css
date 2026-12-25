@@ -771,6 +771,7 @@
 /* 胶囊比圆宽、双圈带外环：缩小些放进列表的 16px 图标位。 */
 .chalklee-page-number-sample .chalklee-page-number[data-look="pill"] { min-width: 2.9em; transform: scale(.68); }
 .chalklee-page-number-sample .chalklee-page-number[data-look="halo"] { transform: scale(.68); }
+.chalklee-page-number-sample .chalklee-page-number[data-look="oval"] { transform: scale(.68); }
 .chalklee-page-number-sample .chalklee-page-number[data-look="halo"]::after { border-width: 1.4px; }
 /* On the watermark's page as on the 版面 row: a short field at the row's end, its name beside it. */
 .chalklee-question-settings .chalklee-property-row > .chalklee-watermark-field { flex: none; width: 132px; min-width: 0; height: 24px; border-width: .5px; }

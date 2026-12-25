@@ -1,5 +1,7 @@
+import { chalkLeeSheetPicture } from "./cover";
 import { chalkLeePageSize } from "./decorations";
-import type { ChalkLeeAppearance, ChalkLeeDocument, ChalkLeeHeadingNode, ChalkLeeHeadingNumbering, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "./types";
+import { chalkLeeSvgIssues } from "./graphic";
+import type { ChalkLeeAppearance, ChalkLeeDocument, ChalkLeeHeadingNode, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeSpacing, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "./types";
 
 export const CHALKLEE_TOC_TITLE = "目录";
 export const CHALKLEE_TOC_TITLE_MAX_LENGTH = 20;
@@ -7,6 +9,12 @@ export const CHALKLEE_TOC_TITLE_MAX_LENGTH = 20;
 export const CHALKLEE_TOC_ROW_PT = 24;
 /** The title and the space under it, on the first contents page. */
 export const CHALKLEE_TOC_TITLE_BLOCK_PT = 56;
+/** The same for a title drawn large, in two squares over each other. */
+export const CHALKLEE_TOC_STACK_TITLE_PT = 110;
+/** Entries' sizes by their depth, where the look sets none. */
+const TOC_SIZES_PT = [12, 11, 10.5] as const;
+/** Rows lower than this stand close, their leaders running up to the words and the number. */
+const TOC_DENSE_ROW_PT = 20;
 
 /** What a heading's words are made of: text, raised or lowered as in H₂O, and formulas. */
 export type ChalkLeeTocPart = { text: string; script?: "super" | "sub" } | { latex: string };
@@ -22,6 +30,8 @@ export type ChalkLeeTocEntry = Omit<ChalkLeeTocHeading, "omitted"> & { depth: nu
 export function chalkLeeTocLook(style: ChalkLeeTableOfContentsStyle | undefined, primary?: string) {
   const color = style?.color ?? "#1c2024";
   const drawn = (style?.titleLook ?? "plain") !== "plain" || (style?.firstLevelLook ?? "plain") !== "plain";
+  const accentColor = style?.accentColor ?? (drawn && primary ? primary : color);
+  const rowHeightPt = style?.rowHeightPt ?? CHALKLEE_TOC_ROW_PT;
   return {
     leader: style?.leader ?? "dots",
     titleAlign: style?.titleAlign ?? "center",
@@ -29,9 +39,39 @@ export function chalkLeeTocLook(style: ChalkLeeTableOfContentsStyle | undefined,
     titleLook: style?.titleLook ?? "plain",
     firstLevelLook: style?.firstLevelLook ?? "plain",
     color,
-    accentColor: style?.accentColor ?? (drawn && primary ? primary : color),
-    fontFamilies: style?.fontFamilies
+    accentColor,
+    firstLevelColor: style?.firstLevelColor ?? accentColor,
+    fontFamilies: style?.fontFamilies,
+    firstLevelFontFamilies: style?.firstLevelFontFamilies ?? style?.fontFamilies,
+    titleOnEveryPage: style?.titleOnEveryPage ?? false,
+    fontSizePt: style?.fontSizePt,
+    sizesPt: style?.fontSizePt ? TOC_SIZES_PT.map(() => style.fontSizePt!) : [...TOC_SIZES_PT],
+    rowHeightPt,
+    dense: rowHeightPt < TOC_DENSE_ROW_PT,
+    groupSpacePt: style?.groupSpacePt ?? 0,
+    indent: style?.indent ?? true,
+    sideMarginPt: style?.sideMarginPt
   };
+}
+
+/** The margins of the contents pages: the page's, or at both sides the look's own. */
+export function chalkLeeTocMargins(page: Pick<ChalkLeePageAppearance, "marginsPt">, style: ChalkLeeTableOfContentsStyle | undefined): ChalkLeeSpacing {
+  const side = style?.sideMarginPt;
+  return side === undefined ? page.marginsPt : { ...page.marginsPt, left: side, right: side };
+}
+
+/** The height the title takes with the space under it. */
+export function chalkLeeTocTitleHeightPt(style: ChalkLeeTableOfContentsStyle | undefined): number {
+  return style?.titleLook === "stack" ? CHALKLEE_TOC_STACK_TITLE_PT : CHALKLEE_TOC_TITLE_BLOCK_PT;
+}
+
+/** The contents' drawing over the whole sheet, as a picture; null when it has none. */
+export function chalkLeeTocPicture(page: ChalkLeePageAppearance, style: ChalkLeeTableOfContentsStyle | undefined, title: string): string | null {
+  return chalkLeeSheetPicture(page, style?.svg, title);
+}
+
+export function chalkLeeTocIssues(toc: ChalkLeeTableOfContents | undefined): string[] {
+  return toc?.style?.svg ? chalkLeeSvgIssues(toc.style.svg).map(issue => `目录的底图${issue}`) : [];
 }
 
 export function chalkLeeTocLevels(toc: ChalkLeeTableOfContents | undefined): 1 | 2 | 3 {
@@ -135,18 +175,23 @@ export function chalkLeeHeadingNumberer(numbering: ChalkLeeHeadingNumbering | un
   };
 }
 
-/** Entries split into the pages a contents list takes, by their heights; always at least one page, the first under the title. */
-export function chalkLeeTocPages<T>(entries: T[], appearance: Pick<ChalkLeeAppearance, "page" | "tableOfContents">, heightPt: (entry: T) => number = () => CHALKLEE_TOC_ROW_PT): T[][] {
+/**
+ * Entries split into the pages a contents list takes, by their heights; always at least one page, the first under the
+ * title. `spaceBeforePt` is what an entry leaves over it, nothing at the top of a page.
+ */
+export function chalkLeeTocPages<T>(entries: T[], appearance: Pick<ChalkLeeAppearance, "page" | "tableOfContents">, heightPt: (entry: T) => number = () => CHALKLEE_TOC_ROW_PT,
+  spaceBeforePt: (entry: T) => number = () => 0): T[][] {
   const { height } = chalkLeePageSize(appearance.page);
   const body = height - appearance.page.marginsPt.top - appearance.page.marginsPt.bottom;
-  const title = appearance.tableOfContents && chalkLeeTocTitle(appearance.tableOfContents) ? CHALKLEE_TOC_TITLE_BLOCK_PT : 0;
+  const toc = appearance.tableOfContents;
+  const title = toc && chalkLeeTocTitle(toc) ? chalkLeeTocTitleHeightPt(toc.style) : 0;
   const pages: T[][] = [[]];
   let room = body - title;
   for (const entry of entries) {
     const needed = heightPt(entry);
-    if (needed > room + .01 && pages.at(-1)!.length) { pages.push([]); room = body; }
+    if (pages.at(-1)!.length && needed + spaceBeforePt(entry) > room + .01) { pages.push([]); room = body - (toc?.style?.titleOnEveryPage ? title : 0); }
+    room -= needed + (pages.at(-1)!.length ? spaceBeforePt(entry) : 0);
     pages.at(-1)!.push(entry);
-    room -= needed;
   }
   return pages;
 }

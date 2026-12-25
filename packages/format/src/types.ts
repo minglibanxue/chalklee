@@ -783,16 +783,37 @@ export type ChalkLeeTableOfContentsStyle = {
   titleAlign?: "center" | "left";
   /** Top-level entries in bold; default true. */
   firstLevelBold?: boolean;
-  /** `blocks`: each character of the title in a square of the accent colour, the second smaller and paler, then CONTENTS. */
-  titleLook?: "plain" | "blocks";
+  /**
+   * `blocks`: each character of the title in a square of the accent colour, the second smaller and paler, then CONTENTS.
+   * `stack`: the same drawn large, the second square over the corner of the first.
+   */
+  titleLook?: "plain" | "blocks" | "stack";
+  /** The title on every page the contents takes, not the first alone; default false. */
+  titleOnEveryPage?: boolean;
   /** `box`: each top-level entry in a dashed, lightly filled frame. */
   firstLevelLook?: "plain" | "box";
   /** Entries and page numbers; default #1c2024. */
   color?: string;
   /** The title and top-level entries; default the color. */
   accentColor?: string;
+  /** Top-level entries, where they are not in the title's colour; default the accentColor. */
+  firstLevelColor?: string;
   /** Default the body's. */
   fontFamilies?: string[];
+  /** Top-level entries' fonts; default those of the others. */
+  firstLevelFontFamilies?: string[];
+  /** Every entry's size, 8–18; default 12, 11 and 10.5 by level. */
+  fontSizePt?: number;
+  /** The height of an entry of one line, 13–40; default 24. */
+  rowHeightPt?: number;
+  /** Space over each top-level entry but the first on a page, 0–40; default 0. */
+  groupSpacePt?: number;
+  /** Lower levels stand in from those above them; default true. */
+  indent?: boolean;
+  /** Both side margins of the contents pages, 20–160; default the page's. */
+  sideMarginPt?: number;
+  /** A drawing over the whole sheet, under the entries; same rules as a cover's. */
+  svg?: string;
 };
 
 /**
@@ -839,6 +860,10 @@ export type ChalkLeeRunningLineStyle = {
   fontWeight?: "normal" | "bold";
   /** Space between characters, in em. */
   letterSpacingEm?: number;
+  /** Its own faces, over the header and footer's: page numbers in 宋体 under a header in 黑体. */
+  fontFamilies?: string[];
+  /** Between it and the body, 0–60; default a little over a quarter of the margin it is in, 4 to 12. */
+  gapPt?: number;
   /** Replaces the line's `rule`; absent, `rule: true` draws a thin solid line. */
   rule?: ChalkLeeRunningRule;
   /** `{page}` drawn as a badge: a filled circle, a circle's outline or a filled square. */
@@ -846,10 +871,14 @@ export type ChalkLeeRunningLineStyle = {
 };
 
 export type ChalkLeePageNumberStyle = {
-  /** `pill`: a filled capsule; `halo`: a filled circle inside a ring, broken at two corners. */
-  look: "circle" | "ring" | "square" | "pill" | "halo";
-  /** The badge's colour; default the line's. A filled badge writes the number in white. */
+  /** `pill`: a filled capsule; `halo`: a filled circle inside a ring, broken at two corners; `oval`: a filled ellipse. */
+  look: "circle" | "ring" | "square" | "pill" | "halo" | "oval";
+  /** The badge's colour; default the line's. */
   color?: string;
+  /** The number's; default white in a filled badge, the badge's colour in a ring. */
+  textColor?: string;
+  /** Default `bold`. */
+  textWeight?: "normal" | "bold";
 };
 
 export type ChalkLeeRunningRule = {

@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import { chalkLeePageDecorationIssues } from "./decorations";
 import { chalkLeeCoverIssues } from "./cover";
+import { chalkLeeTocIssues } from "./tableOfContents";
 import { chalkLeeGraphicIssues, chalkLeeRedrawIssues } from "./graphic";
 import { chalkLeeStyleTableIssues } from "./styleTable";
 
@@ -277,6 +278,9 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
 
   for (const message of chalkLeeCoverIssues(document.appearance.cover)) {
     issues.push({ code: "cover", path: "appearance.cover", message });
+  }
+  for (const message of chalkLeeTocIssues(document.appearance.tableOfContents)) {
+    issues.push({ code: "table-of-contents", path: "appearance.tableOfContents", message });
   }
   for (const message of chalkLeePageDecorationIssues(document.appearance.pageDecorations)) {
     issues.push({ code: "page-decoration", path: "appearance.pageDecorations", message });

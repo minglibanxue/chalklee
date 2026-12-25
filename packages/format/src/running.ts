@@ -109,9 +109,9 @@ export function chalkLeeRunningLook(headerFooter: ChalkLeeHeaderFooter, line: Ch
   };
 }
 
-/** Between the header and the body, and the body and the footer: a little over a quarter of the margin, 4 to 12pt. */
-export function chalkLeeRunningGapPt(marginPt: number) {
-  return Math.max(4, Math.min(12, marginPt * .28));
+/** Between the header and the body, and the body and the footer: the line's own, or a little over a quarter of the margin, 4 to 12pt. */
+export function chalkLeeRunningGapPt(marginPt: number, line?: ChalkLeeRunningLine) {
+  return line?.style?.gapPt ?? Math.max(4, Math.min(12, marginPt * .28));
 }
 
 /** The room between a header or footer rule and its words. */
@@ -124,10 +124,10 @@ export const CHALKLEE_RUNNING_RULE_PADDING_PT = 3;
  */
 export function chalkLeeRunningLineBox(page: Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "marginsPt" | "differentOddEven">, headerFooter: ChalkLeeHeaderFooter, place: "header" | "footer", pageNumber = 1) {
   const sheet = chalkLeePageSize(page), margins = chalkLeePageMargins(page, pageNumber);
-  const look = chalkLeeRunningLook(headerFooter, chalkLeeRunningLineFor(headerFooter, place, pageNumber, page.differentOddEven));
+  const line = chalkLeeRunningLineFor(headerFooter, place, pageNumber, page.differentOddEven), look = chalkLeeRunningLook(headerFooter, line);
   const rule = look.rule ? CHALKLEE_RUNNING_RULE_PADDING_PT + chalkLeeRunningRuleWidthPt(look.rule) : 0;
   const height = look.fontSizePt * 1.4 + rule * (look.rule?.bothSides ? 2 : 1);
-  const top = place === "header" ? margins.top - chalkLeeRunningGapPt(margins.top) - height : sheet.height - margins.bottom + chalkLeeRunningGapPt(margins.bottom);
+  const top = place === "header" ? margins.top - chalkLeeRunningGapPt(margins.top, line) - height : sheet.height - margins.bottom + chalkLeeRunningGapPt(margins.bottom, line);
   const round = (value: number) => Math.round(value * 10) / 10;
   return { leftPt: round(margins.left), rightPt: round(sheet.width - margins.right), topPt: round(top), bottomPt: round(top + height) };
 }

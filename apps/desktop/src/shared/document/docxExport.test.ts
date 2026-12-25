@@ -1056,6 +1056,30 @@ describe("editable Word export", () => {
     expect(text(await parseDocx(bytes))).toContain("正文第一段");
   });
 
+  it("draws the contents' picture on the pages of the contents alone, its entries in their own sizes and rows", async () => {
+    const document = createEmptyChalkLeeDocument("期中");
+    const heading = (id: string, level: 1 | 2 | 3, words: string) => ({ type: "heading" as const, attrs: { id, level }, content: [{ type: "text" as const, text: words }] });
+    document.content.content = [heading("a", 1, "专题1 函数"), heading("a1", 2, "定义域"), heading("b", 1, "专题2 方程"), paragraph("body", "正文第一段")];
+    document.appearance.headerFooter = {};
+    document.appearance.tableOfContents = { style: { svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#e0f7fe"/></svg>', sideMarginPt: 99, rowHeightPt: 15.75, groupSpacePt: 16, indent: false, fontSizePt: 10.5, firstLevelColor: "#111111", accentColor: "#ed9043" } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const read = (path: string) => zip.file(path)!.async("text");
+    const source = await read("word/document.xml"), relationships = await read("word/_rels/document.xml.rels"), styles = await read("word/styles.xml");
+    const [contents, body] = source.split("<w:sectPr>").slice(1);
+    const header = (section: string) => new RegExp(`Id="${/headerReference w:type="default" r:id="(\w+)"/.exec(section)![1]}"[^>]*Target="([^"]+)"`).exec(relationships)![1];
+    const picture = await read(`word/${header(contents)}`);
+    expect(XMLValidator.validate(picture)).toBe(true);
+    expect(picture).toContain('r:embed="rId1"');
+    expect(zip.file(`word/${/Target="([^"]+)"/.exec(await read(`word/_rels/${header(contents)}.rels`))![1]}`)).not.toBeNull();
+    // Without a header of its own the body would go on with the contents'.
+    expect(await read(`word/${header(body)}`)).not.toContain("<w:drawing>");
+    expect(contents).toContain('w:left="1980"');
+    const first = /<w:style [^>]*w:styleId="TOC1">.*?<\/w:style>/.exec(styles)![0], second = /<w:style [^>]*w:styleId="TOC2">.*?<\/w:style>/.exec(styles)![0];
+    expect(first).toContain('w:before="320" w:after="0" w:line="315"');
+    expect(first).toContain('<w:color w:val="111111"/><w:sz w:val="21"/>');
+    expect(second).toContain('<w:ind w:left="0"');
+  });
+
   it("lists formulas and pages in the contents, leaves out headings taken off it, and ends with the collected solutions", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     const heading = (id: string, level: 1 | 2 | 3, words: string, omitFromContents?: true) => ({ type: "heading" as const, attrs: { id, level, ...(omitFromContents ? { omitFromContents } : {}) }, content: [{ type: "text" as const, text: words }] });

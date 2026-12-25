@@ -100,6 +100,8 @@
 .chalklee-page-number[data-look="square"] { border-radius: 2pt; background: var(--chalklee-page-number-color); color: #fff; }
 /* 胶囊：横向的实心圆角条；双圈：实心圆外隔一圈白，再套一圈在两侧断开的细环。 */
 .chalklee-page-number[data-look="pill"] { min-width: 3.2em; height: 1.8em; border-radius: .9em; background: var(--chalklee-page-number-color); color: #fff; }
+/* 椭圆：比数字宽松得多的实心椭圆。 */
+.chalklee-page-number[data-look="oval"] { min-width: 3.1em; height: 2.35em; border-radius: 50%; background: var(--chalklee-page-number-color); color: #fff; }
 .chalklee-page-number[data-look="halo"] { position: relative; margin: 0 .3em; background: var(--chalklee-page-number-color); color: #fff; }
 .chalklee-page-number[data-look="halo"]::after {
   content: "";
@@ -200,8 +202,11 @@
   cursor: default;
 }
 .chalklee-toc-page[data-selected="true"] { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .42); outline-offset: -2px; }
+/* 整页底图衬在标题和条目下面。 */
+.chalklee-toc-picture { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.chalklee-toc-title, .chalklee-toc-entries, .chalklee-toc-empty { position: relative; }
+/* 高度随样式，由 chalkLeeTocTitleHeightPt 给出。 */
 .chalklee-toc-title {
-  height: 56pt;
   box-sizing: border-box;
   padding-top: 4pt;
   overflow: hidden;
@@ -258,6 +263,23 @@
   font-weight: 900;
   letter-spacing: .03em;
 }
+/* 叠放的大方块：第二个字的方块压在第一个的右下角，CONTENTS 的底边在第二个方块内。 */
+.chalklee-toc-title[data-look="stack"] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  /* The squares weigh more than the letters after them, so the whole stands a little right of the middle. */
+  padding: 0 0 0 30pt;
+  margin-top: -2.7pt;
+  letter-spacing: 0;
+  text-indent: 0;
+  line-height: 1;
+}
+.chalklee-toc-page[data-title-align="left"] .chalklee-toc-title[data-look="stack"] { justify-content: flex-start; padding-left: 0; }
+.chalklee-toc-title[data-look="stack"] .chalklee-toc-title-block { width: 66.5pt; height: 65pt; margin: 0; font-family: "Songti SC", SimSun, "Noto Serif SC", serif; font-size: 47pt; font-weight: 900; }
+.chalklee-toc-title[data-look="stack"] .chalklee-toc-title-block:nth-child(even) { position: relative; width: 51pt; height: 53.5pt; margin: 28.5pt 0 0 -9.5pt; font-size: 34pt; }
+.chalklee-toc-title[data-look="stack"] .chalklee-toc-title-block:nth-child(odd):nth-child(n + 3) { margin-left: 6pt; }
+.chalklee-toc-title[data-look="stack"] .chalklee-toc-title-latin { margin: 46.4pt 0 0 1.5pt; font-family: "Arial Black", "Noto Sans SC Black", "PingFang SC", sans-serif; font-size: 32pt; line-height: 23pt; letter-spacing: 0; }
 /* 一级条目：虚线浅底框（行高不变，框在行内），或除第一条外上方一条主色细线。 */
 .chalklee-toc-page[data-first-look="box"] .chalklee-toc-entry[data-depth="0"] {
   box-sizing: border-box;
@@ -274,16 +296,16 @@
 .chalklee-toc-entry {
   display: flex;
   align-items: last baseline;
-  font-size: 11pt;
   white-space: nowrap;
   border-radius: 2pt;
   cursor: pointer;
 }
 .chalklee-toc-entry:hover { background: var(--cm-theme-hover-bg); }
-.chalklee-toc-entry[data-depth="0"] { color: var(--chalklee-toc-accent); font-size: 12pt; }
+.chalklee-toc-entry[data-depth="0"] { color: var(--chalklee-toc-first); }
 .chalklee-toc-page[data-first-bold="true"] .chalklee-toc-entry[data-depth="0"] { font-weight: 700; }
 .chalklee-toc-entry[data-depth="1"] { padding-left: 2em; }
-.chalklee-toc-entry[data-depth="2"] { padding-left: 4em; font-size: 10.5pt; }
+.chalklee-toc-entry[data-depth="2"] { padding-left: 4em; }
+.chalklee-toc-page[data-indent="none"] .chalklee-toc-entry:not([data-depth="0"]) { padding-left: 0; }
 .chalklee-toc-number { flex: none; margin-right: .4em; }
 .chalklee-toc-number[aria-hidden="true"] { visibility: hidden; }
 /* “一、”“（一）”自带间隔，与正文标题编号一样不再留空。 */
@@ -321,6 +343,9 @@
 .chalklee-toc-page[data-leader="dots"] .chalklee-toc-leader { border-bottom: 1.5px dotted currentColor; opacity: .7; }
 .chalklee-toc-page[data-leader="line"] .chalklee-toc-leader { border-bottom: .5pt solid currentColor; opacity: .5; }
 .chalklee-toc-page-number { flex: none; min-width: 1.5em; text-align: right; font-variant-numeric: tabular-nums; }
+/* 行距紧的目录，引导线一直排到文字和页码旁。 */
+.chalklee-toc-page[data-dense="true"] .chalklee-toc-leader { margin: 0 1pt 0 3pt; }
+.chalklee-toc-page[data-dense="true"] .chalklee-toc-page-number { min-width: 0; }
 
 /* 前置页占位：封面、目录各占整页，正文从其后一页开始；多栏时每页占满第一栏，其余栏跳过。 */
 .chalklee-front-spacer { display: block; pointer-events: none; user-select: none; }

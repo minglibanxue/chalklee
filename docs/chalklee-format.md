@@ -467,7 +467,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 }
 ```
 
-每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`outer` 是写在外侧页边里的文字，居中于页边、离纸边至少 10 毫米：单数页在右，纸张设为奇偶页不同时双数页在左，常用来把页码放在笔记栏下。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）、`square`（实心方块）、`pill`（实心胶囊）或 `halo`（实心圆外隔一圈白、再套一圈两侧断开的细环），`color` 默认用这一行的颜色。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。纸张设为奇偶页不同（`appearance.page.differentOddEven`）时，双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
+每一行可以有 `left`、`center`、`right` 三段文字，以及与正文之间的可选分隔线 `rule`。`outer` 是写在外侧页边里的文字，居中于页边、离纸边至少 10 毫米：单数页在右，纸张设为奇偶页不同时双数页在左，常用来把页码放在笔记栏下。`{page}`、`{pages}` 和 `{title}` 分别替换为页码、总页数和文档标题；`{chapter}` 和 `{section}` 替换为这一页所在的大标题（h1）和标题 1（h2）：取在这一页开始的第一个，没有就取之前最后一个，新的大标题开始后，之前的标题 1 不再沿用。一行的 `style.pageNumber` 把 `{page}` 印成页码章，`look` 为 `circle`（实心圆）、`ring`（圆圈）、`square`（实心方块）、`pill`（实心胶囊）、`halo`（实心圆外隔一圈白、再套一圈两侧断开的细环）或 `oval`（实心椭圆），`color` 默认用这一行的颜色；`textColor` 是数字的颜色，实心的默认白色；`textWeight` 为 `normal` 或 `bold`（默认）。`differentFirstPage` 让第一页（例如封面）不显示页眉和页脚。纸张设为奇偶页不同（`appearance.page.differentOddEven`）时，双数页（书的左手页）使用 `evenHeader`、`evenFooter` 中的文字，外观沿用单数页；没有这两项时，双数页显示单数页左右对调后的文字，页码始终在外侧。`fontFamilies`、`fontSizePt`、`color` 和 `ruleColor` 可选。
 
 没有 `headerFooter` 的文档在页脚居中显示 `第 {page} 页／共 {pages} 页`，`{}` 表示页眉页脚都不显示。编辑器、打印、PDF 和 Word 使用同一设置，打印时的页眉页脚由页边距区域生成。
 
@@ -478,7 +478,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
   "rule": { "style": "double", "widthPt": 0.5, "color": "#111111" } } }
 ```
 
-`fontWeight` 为 `normal` 或 `bold`，`letterSpacingEm`（0–1）设置字间距。`rule` 替代这一行的 `rule` 开关：`style` 为 `solid`（默认）、`dashed`、`dotted` 或 `double`；`widthPt` 是每条线的宽度，默认 0.5；`color` 默认取 `ruleColor`；`bothSides: true` 在文字另一侧再加一条线，让文字夹在两条线之间。页眉页脚只包含文字和线条，因此无论是否打印背景都会显示。
+`fontWeight` 为 `normal` 或 `bold`，`letterSpacingEm`（0–1）设置字间距，`fontFamilies` 是这一行自己的字体。`gapPt`（0–60）是这一行与正文的距离，省略时随页边距取 4–12。`rule` 替代这一行的 `rule` 开关：`style` 为 `solid`（默认）、`dashed`、`dotted` 或 `double`；`widthPt` 是每条线的宽度，默认 0.5；`color` 默认取 `ruleColor`；`bothSides: true` 在文字另一侧再加一条线，让文字夹在两条线之间。页眉页脚只包含文字和线条，因此无论是否打印背景都会显示。
 
 ## 封面
 
@@ -504,7 +504,9 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 { "levels": 2, "title": "目录", "style": { "leader": "dots", "titleAlign": "center", "firstLevelBold": true, "color": "#1c2024", "accentColor": "#1c2024", "fontFamilies": ["Songti SC"] } }
 ```
 
-所有属性都可选。正文以一级标题开头、且全文只有这一个一级标题时，它是文档标题，不列入目录。`levels`（1–3，默认 2）从列出的最高一级标题往下数；开启 `headingNumbering` 时条目带自动编号。`title` 最多 20 个字符，`""` 不显示标题。`leader` 是条目通向页码的引导线：`dots`、`line` 或 `none`。`accentColor` 是目录标题和顶层条目的颜色。`titleLook` 为 `blocks` 时目录标题的每个字写在一块主色方块上（大小相间），后面跟英文 CONTENTS；默认 `plain`。`firstLevelLook` 为 `box` 时每个顶层条目套一个浅色虚线圆角框；默认 `plain`。目录标题画成方块或条目套框时，`accentColor` 默认用模板的主色。
+所有属性都可选。正文以一级标题开头、且全文只有这一个一级标题时，它是文档标题，不列入目录。`levels`（1–3，默认 2）从列出的最高一级标题往下数；开启 `headingNumbering` 时条目带自动编号。`title` 最多 20 个字符，`""` 不显示标题。`leader` 是条目通向页码的引导线：`dots`、`line` 或 `none`。`accentColor` 是目录标题和顶层条目的颜色。`titleLook` 为 `blocks` 时目录标题的每个字写在一块主色方块上（大小相间），后面跟英文 CONTENTS；`stack` 是同样的方块放大近一倍，第二块叠在第一块的右下角；默认 `plain`。`titleOnEveryPage` 为 `true` 时目录有几页就在每页都印标题。`firstLevelLook` 为 `box` 时每个顶层条目套一个浅色虚线圆角框；默认 `plain`。目录标题画成方块或条目套框时，`accentColor` 默认用模板的主色。`firstLevelColor` 和 `firstLevelFontFamilies` 是顶层条目自己的颜色和字体，默认分别同 `accentColor` 和 `fontFamilies`。
+
+条目的疏密用这几项设置：`fontSizePt`（8–18）是各级统一的字号，默认逐级为 12、11、10.5；`rowHeightPt`（13–40）是一行条目的高度，默认 24；`groupSpacePt`（0–40）是每个顶层条目上方多留的空，一页的第一条不留；`indent` 为 `false` 时下级条目不缩进；`sideMarginPt`（20–160）是目录页左右的页边距，默认与正文相同。`svg` 画满整张目录页、位于文字之下，规则与[页面装饰](#页面装饰)相同；在 Word 中它放在目录这一节的页眉里。
 
 标题的 `attrs.omitFromContents` 为 `true` 时，这个标题和它下面的各级标题都不列入目录，正文和自动编号不变；省略时照常列入。
 
@@ -544,7 +546,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 
 题号只在显示和输出时生成，不属于题目文字。固定题号（`number: { mode: "fixed", label }`）只含数字时，无论写成 `3`、`3.`、`3、`、`(3)`、`（3）` 还是 `③`，都按样式显示；带字母或文字的标号（如 `例1`）按原样印出。
 
-文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。导出 Word 时保留写法、粗细和边框，题号用黑色。
+文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。`--design-number-slot` 只在 `:root` 上设置，用 pt 写出题号一共占的宽度，也就是题干文字的起点。导出 Word 时保留写法、粗细、边框和题号占的宽度，题号用黑色。
 
 文档 CSS 可以在 `:root` 上用以下变量重新设计答案和解析，题后的答案、解析和题组汇总的答案一起变：`--design-solution-color`（答案标签）、`--design-solution-analysis-color`（解析标签，默认同答案）、`--design-solution-text`（答案和解析的文字，默认同正文或区域样式的颜色）、`--design-solution-label-background`、`--design-solution-label-text`、`--design-solution-label-radius`、`--design-solution-label-padding`（填色标签）、`--design-solution-divider`（标签右侧的竖线）、`--design-solution-background` 和 `--design-solution-border`（答案块的底色和边线）。应用自带的答案解析样式写在 `/* chalklee-solutions: 名称 */` 与 `/* end chalklee-solutions */` 之间，换一种时整段替换。
 

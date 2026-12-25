@@ -136,14 +136,17 @@ const RunningLineStyle = Type.Object({
   fontSizePt: Type.Optional(Type.Number({ minimum: 6, maximum: 24 })), color: Type.Optional(Color),
   fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")])),
   letterSpacingEm: Type.Optional(Type.Number({ minimum: 0, maximum: 1, description: "字距，单位 em" })),
+  fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 1, maxItems: 8, description: "这一行自己的字体，不写用页眉页脚共同的字体" })),
+  gapPt: Type.Optional(Type.Number({ minimum: 0, maximum: 60, description: "与正文的距离，默认随页边距取 4–12" })),
   rule: Type.Optional(Type.Object({
     style: Type.Optional(Type.Union(["solid", "dashed", "dotted", "double"].map(value => Type.Literal(value)), { description: "默认 solid；double 为两条细线" })),
     widthPt: Type.Optional(Type.Number({ minimum: .25, maximum: 3, description: "默认 0.5；double 时为每条线的粗细" })), color: Type.Optional(Color),
     bothSides: Type.Optional(Type.Boolean({ description: "文字上下各一条线" }))
   }, strict)),
   pageNumber: Type.Optional(Type.Object({
-    look: Type.Union(["circle", "ring", "square", "pill", "halo"].map(value => Type.Literal(value)), { description: "circle 实心圆、ring 圆圈、square 实心方块、pill 横向胶囊、halo 实心圆外套一圈断开的细环，数字居中，实心的数字为白色" }),
-    color: Type.Optional(Color)
+    look: Type.Union(["circle", "ring", "square", "pill", "halo", "oval"].map(value => Type.Literal(value)), { description: "circle 实心圆、ring 圆圈、square 实心方块、pill 横向胶囊、halo 实心圆外套一圈断开的细环、oval 实心椭圆，数字居中，实心的数字默认白色" }),
+    color: Type.Optional(Color),
+    textColor: Type.Optional(Color), textWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "数字的粗细，默认 bold" }))
   }, { ...strict, description: "{page} 印成页码章；不写为普通数字" }))
 }, strict);
 const RunningText = Type.Object({
@@ -287,10 +290,18 @@ const StyleUpdate = Type.Object({
       leader: Type.Optional(Type.Union([Type.Literal("dots"), Type.Literal("line"), Type.Literal("none")], { description: "条目到页码之间：dots 点线（默认）、line 细线、none 无" })),
       titleAlign: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
       firstLevelBold: Type.Optional(Type.Boolean()),
-      titleLook: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("blocks")], { description: "blocks：标题每个字一个 accentColor 方块（第二个小而浅），后接 CONTENTS" })),
+      titleLook: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("blocks"), Type.Literal("stack")], { description: "blocks：标题每个字一个 accentColor 方块（第二个小而浅），后接 CONTENTS；stack：同样的方块放大近一倍、叠放" })),
+      titleOnEveryPage: Type.Optional(Type.Boolean({ description: "目录有几页时每页都印标题" })),
       firstLevelLook: Type.Optional(Type.Union([Type.Literal("plain"), Type.Literal("box")], { description: "一级条目：box 虚线浅底框" })),
-      color: Type.Optional(Color), accentColor: Type.Optional(Color),
-      fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 }))
+      color: Type.Optional(Color), accentColor: Type.Optional(Color), firstLevelColor: Type.Optional(Color),
+      fontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
+      firstLevelFontFamilies: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 6 })),
+      fontSizePt: Type.Optional(Type.Number({ minimum: 8, maximum: 18, description: "各级条目统一的字号，默认逐级 12、11、10.5" })),
+      rowHeightPt: Type.Optional(Type.Number({ minimum: 13, maximum: 40, description: "每条的行高，默认 24" })),
+      groupSpacePt: Type.Optional(Type.Number({ minimum: 0, maximum: 40, description: "每个一级条目上方多留的空，默认 0" })),
+      indent: Type.Optional(Type.Boolean({ description: "下级条目缩进，默认 true" })),
+      sideMarginPt: Type.Optional(Type.Number({ minimum: 20, maximum: 160, description: "目录页左右页边距，默认与正文相同" })),
+      svg: Type.Optional(Type.String({ minLength: 4, maxLength: 60_000, description: "铺满整张目录页的底图，要求与封面的 svg 相同" }))
     }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))
   }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
   pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
