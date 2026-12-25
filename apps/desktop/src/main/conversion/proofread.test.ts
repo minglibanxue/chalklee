@@ -29,6 +29,30 @@ const stemText = (block: any) => block.content[0].content[0].content[0].text;
 const ids = (document: ChalkLeeDocument) => blocks(document).map(block => block.attrs.id);
 
 describe("merging a proofread into the teacher's draft", () => {
+  it("keeps the rest of a merged question when the teacher's edit prevents accepting the replacement", () => {
+    const draft = paper([question("a", "1", "求甲。"), question("b", "挑战1", "求乙。"), question("c", "2", "求丙。"), paragraph("extra", "页眉")]);
+    const again = paper([question("new-a", "1", "求甲。挑战1 求乙。"), question("new-c", "2", "求丙。")]);
+    const teacher = structuredClone(draft);
+    blocks(teacher)[0] = question("a", "1", "求甲。（必做）");
+    const merged = mergeProofread(side(draft), side(again), side(teacher));
+    expect(ids(merged.document)).toEqual(["a", "b", "c"]);
+    expect(blocks(merged.document).map(stemText)).toEqual(["求甲。（必做）", "求乙。", "求丙。"]);
+    expect(merged).toMatchObject({ kept: ["a"], applied: 1 });
+
+    // With no conflict the two blocks really do become one. Do not repeat 乙.
+    const clean = mergeProofread(side(draft), side(again), side(structuredClone(draft)));
+    expect(ids(clean.document)).toEqual(["a", "c"]);
+    expect(blocks(clean.document).map(stemText)).toEqual(["求甲。挑战1 求乙。", "求丙。"]);
+    expect(clean.kept).toEqual([]);
+  });
+
+  it("does not erase a neighbour when the destination of a merge was deleted", () => {
+    const draft = paper([question("a", "1", "第一题"), paragraph("b", "保留的说明")]);
+    const teacher = paper([paragraph("b", "保留的说明")]);
+    const again = paper([question("new-a", "1", "第一题 保留的说明")]);
+    expect(mergeProofread(side(draft), side(again), side(teacher)).document.content).toEqual(teacher.content);
+  });
+
   it("takes every correction when the teacher left the draft as it was, keeping ids", () => {
     const draft = paper([paragraph("title", "期中试卷"), question("q1", "1", "计算 $a-b$"), question("q2", "2", "第二题"), { type: "heading", attrs: { id: "extra", level: 2 }, content: [text("页眉")] }]);
     const proofread = paper([paragraph("t-title", "期中试卷"), question("t-q1", "1", "计算 $a+b$"), question("t-q2", "2", "第二题"), paragraph("t-note", "补上的说明")]);

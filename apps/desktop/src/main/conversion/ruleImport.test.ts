@@ -899,6 +899,20 @@ describe("converting again by other markers", () => {
     };
   }
 
+  it("keeps both questions through removing and restoring a marker after the teacher edited the first", async () => {
+    const paper = await setUp(["# 计算练习", "1. 求甲数的值。", "挑战1 求乙数的值。", "2. 求丙数的值。"]);
+    const first = await paper.convert([["question", "挑战1"]]);
+    const file = first.file.path;
+    await paper.change(file, (_document, text) => { text("求甲").text += "（必做）"; });
+    const before = await paper.read(file);
+    const again = await paper.convert([], file);
+    expect(again.file.path).toBe(file);
+    expect(await paper.read(file)).toEqual(before);
+    expect(again.record.conversion?.followUp?.items).toEqual(expect.arrayContaining([expect.objectContaining({ reason: expect.stringContaining("保留了你的版本") })]));
+    await paper.convert([["question", "挑战1"]], file);
+    expect(await paper.read(file)).toEqual(before);
+  });
+
   it("writes the new reading into the same document and keeps what the teacher changed or added", async () => {
     const paper = await setUp(["# 讲义", "1. 计算 1+1", "2. 计算 2+2", "## 提高", "巧练1 求最小值", "点拨：配方", "3. 计算 3+3"]);
     const first = await paper.convert([]);

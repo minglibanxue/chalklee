@@ -155,8 +155,8 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
   const draftKeys = drafted.map(node => stable(canonical(node, base.bytes)));
   const proofreadKeys = proofread.map(node => stable(canonical(node, theirs.bytes)));
   // What became of each proofread block: unchanged, a revision of a drafted block, or new.
-  const fate: Array<{ kind: "same" | "revised"; draft: Node } | { kind: "added" }> = [];
-  const removed: Node[] = [];
+  const fate: Array<{ kind: "same"; draft: Node } | { kind: "revised"; draft: Node; stretch: number } | { kind: "added" }> = [];
+  const removed: { draft: Node; stretch: number }[] = [];
   // Within a stretch that differs, a revision is the next block of the same kind (and question number).
   const alike = (left: Node, right: Node) => left.type === right.type && (!isQuestion(left) || stable(left.attrs?.number) === stable(right.attrs?.number));
   const pairStretch = (draftFrom: number, draftTo: number, proofreadFrom: number, proofreadTo: number) => {
@@ -164,9 +164,9 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     for (let index = draftFrom; index < draftTo; index++) {
       let match = next;
       while (match < proofreadTo && !(part ? drafted[index].attrs?.id && drafted[index].attrs.id === proofread[match].attrs?.id : alike(drafted[index], proofread[match]))) match++;
-      if (match === proofreadTo) { removed.push(drafted[index]); continue; }
+      if (match === proofreadTo) { removed.push({ draft: drafted[index], stretch: proofreadFrom }); continue; }
       for (; next < match; next++) fate[next] = { kind: "added" };
-      fate[match] = { kind: "revised", draft: drafted[index] }; next = match + 1;
+      fate[match] = { kind: "revised", draft: drafted[index], stretch: proofreadFrom }; next = match + 1;
     }
     for (; next < proofreadTo; next++) fate[next] = { kind: "added" };
   };
@@ -212,6 +212,10 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
   const byId = new Map(current.map(node => [node.attrs?.id, node]));
   const untouched = (original: Node, teacher: Node) => covers(canonical(asShown(original, draftNumbered, teacher), base.bytes), canonical(teacher, ours.bytes));
   const replaced = new Map<string, Node>(), dropped = new Set<string>(), teacherKept: string[] = [];
+  // A changed marker can fold several draft blocks into a single revision.
+  // If we cannot take it, keep the unmatched originals up to the next common
+  // block. Deletions in independent stretches still apply.
+  const skipped = new Set<number>();
   // Questions the part completes, whole, for after the teacher's changed version of their beginning.
   const completed = new Map<string, Node>();
   let applied = 0;
@@ -220,7 +224,7 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     if (entry.kind === "same") { mapIds(node, entry.draft); return; }
     if (entry.kind === "added") return;
     const teacher = byId.get(entry.draft.attrs?.id);
-    if (!teacher) return;
+    if (!teacher) { skipped.add(entry.stretch); return; }
     if (untouched(entry.draft, teacher)) { replaced.set(teacher.attrs.id, adopt(node, entry.draft, teacher)); applied++; return; }
     if (part?.extended.has(node.attrs?.id)) {
       const whole = structuredClone(node), suffix = randomUUID().slice(0, 8);
@@ -233,22 +237,47 @@ export function mergeProofread(base: ProofreadSide, theirs: ProofreadSide & { as
     const answered = part && withAddedSolutions(entry.draft, node, teacher, { base: base.bytes, theirs: theirs.bytes });
     if (answered) { replaced.set(teacher.attrs.id, answered); applied++; return; }
     ids.set(node.attrs?.id, teacher.attrs.id);
-    if (!covers(canonical(asShown(node, proofreadNumbered, teacher), theirs.bytes), canonical(teacher, ours.bytes))) teacherKept.push(teacher.attrs.id);
+    if (!covers(canonical(asShown(node, proofreadNumbered, teacher), theirs.bytes), canonical(teacher, ours.bytes))) {
+      teacherKept.push(teacher.attrs.id);
+      skipped.add(entry.stretch);
+    }
   });
-  for (const original of removed) {
+  for (const { draft: original, stretch } of removed) {
     const teacher = byId.get(original.attrs?.id);
     if (!teacher) continue;
-    if (untouched(original, teacher)) { dropped.add(teacher.attrs.id); applied++; }
-    else teacherKept.push(teacher.attrs.id);
+    if (!untouched(original, teacher)) teacherKept.push(teacher.attrs.id);
+    else if (!skipped.has(stretch)) { dropped.add(teacher.attrs.id); applied++; }
   }
   const merged = current.filter(node => !dropped.has(node.attrs?.id)).map(node => replaced.get(node.attrs?.id) ?? node);
   // New blocks follow the block that precedes them in the proofread copy, wherever the teacher has moved it.
   const present = new Set(merged.map(node => node.attrs?.id));
   const insertions = new Map<string | null, Node[]>();
+  // Restoring a marker can split a question back into the very blocks the
+  // teacher kept. Reuse only an identical neighbour of a rejected revision,
+  // never a block already accounted for in the draft or a repeated question elsewhere.
+  const neighbours = new Map<string, Node>();
+  if (!part && skipped.size) {
+    const draftedIds = new Set(drafted.map(node => node.attrs?.id));
+    current.forEach((node, i) => {
+      if (i && !draftedIds.has(node.attrs?.id)) neighbours.set(current[i - 1].attrs.id, node);
+    });
+  }
   let anchor: string | null = null;
+  let split = false;
   proofread.forEach((node, index) => {
     const entry = fate[index];
-    if (entry.kind !== "added") { if (present.has(entry.draft.attrs?.id)) anchor = entry.draft.attrs.id; return; }
+    if (entry.kind !== "added") {
+      split = entry.kind === "revised" && skipped.has(entry.stretch) && present.has(entry.draft.attrs.id) && !replaced.has(entry.draft.attrs.id);
+      if (present.has(entry.draft.attrs?.id)) anchor = entry.draft.attrs.id;
+      return;
+    }
+    const neighbour = split && anchor && neighbours.get(anchor);
+    if (neighbour && covers(canonical(asShown(node, proofreadNumbered, neighbour), theirs.bytes), canonical(neighbour, ours.bytes))) {
+      mapIds(node, neighbour);
+      anchor = neighbour.attrs.id;
+      return;
+    }
+    split = false;
     const block = structuredClone(node);
     walk(block, child => { if (child.attrs?.id) ids.set(child.attrs.id, child.attrs.id); });
     insertions.set(anchor, [...insertions.get(anchor) ?? [], block]); applied++;
