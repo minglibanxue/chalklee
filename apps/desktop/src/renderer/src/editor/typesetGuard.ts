@@ -5,6 +5,10 @@ import { useEffect } from "react";
 /** What would work on the words in writing: placing a caret, opening a formula, ticking, dragging, a menu of edits. */
 const EDITING_EVENTS = ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu", "dragstart"] as const;
 
+/** An explicit action for the same answer as the one in 整理. */
+export const isWaitingAnswerButton = (target: EventTarget | null) =>
+  target instanceof Element && Boolean(target.closest(".chalklee-waiting-answer button"));
+
 /**
  * While the paper is laid out it is looked at and picked from, never written on: presses and clicks on the words stop
  * at the paper's edge, before a formula, a blank or a button among them can take them up. A press still picks the kind
@@ -12,7 +16,11 @@ const EDITING_EVENTS = ["mousedown", "mouseup", "click", "dblclick", "auxclick",
  */
 export function guardTypesetPaper(editor: Editor): () => void {
   const dom = editor.view.dom as HTMLElement;
-  const stop = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  const stop = (event: Event) => {
+    if (event.type === "click" && isWaitingAnswerButton(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
   for (const name of EDITING_EVENTS) dom.addEventListener(name, stop, true);
   const { state } = editor;
   // A formula, a picture or a question held as an object lets go, its tools with it.

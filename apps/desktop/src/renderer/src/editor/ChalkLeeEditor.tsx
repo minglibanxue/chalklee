@@ -151,7 +151,7 @@ import { ChalkLeeRulesPanel } from "./ChalkLeeRulesPanel";
 import { chalkLeeTidyIndexAt, chalkLeeTidyKey, chalkLeeTidyShow } from "./tidyMode";
 import { ChalkLeeCategoryDetail, ChalkLeeStyleDetail } from "./ChalkLeeParagraphStyles";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
-import { useTypesetGuard } from "./typesetGuard";
+import { isWaitingAnswerButton, useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetTableId, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeOwnLookOf, chalkLeeOwnLooksIn, chalkLeeQuestionAt, type ChalkLeeOwnLookEntry } from "./questionOwnLook";
@@ -5891,13 +5891,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 const found = findLayoutSampleTarget(event.target, editor?.view.dom ?? null);
                 showSampleHover(found?.element ?? null, found?.label ?? "");
               } : typesetting ? (event) => {
+                if (isWaitingAnswerButton(event.target)) { setSampleHover(null); return; }
                 const found = chalkLeeTypesetTarget(event.target, editor?.view.dom ?? null, (editor?.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles, typesetKindRef.current?.kind);
                 showSampleHover(found?.element ?? null, found?.label ?? "");
               } : undefined}
               onPointerLeave={isSample || typesetting ? () => setSampleHover(null) : undefined}
               // 排版 takes a click on the paper before anything on it does (an image's drag, a formula): it picks a kind.
               onPointerDownCapture={typesetting && !isSample ? (event) => {
-                  if (event.button !== 0 || !editor) return;
+                  if (event.button !== 0 || !editor || isWaitingAnswerButton(event.target)) return;
                   // A framed question's 小标题 is typed where it prints: the click picks its class and goes on to the
                   // title, an empty one opening as it does from 添加 › 小标题.
                   const caption = event.target instanceof Element
@@ -6043,7 +6044,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           {editor && !isSample ? <ChalkLeeBlockTypeTag editor={editor} active={active} typesetting={typesetting} pick={typesetting ? typesetKind : null}
             shortcut={modAltKey} kindShortcut={questionKindKey} typesetKey={typesetKey()} onTypeset={typesetPick}
             onRepick={next => { if (next) pickTypesetKind(next); else setTypesetKind(null); }} onNotice={setEditorNotice} /> : null}
-          {editor && !isSample ? <ChalkLeePutIntoQuestion editor={editor} active={active} /> : null}
+          {editor && !isSample ? <ChalkLeePutIntoQuestion editor={editor} active={active} onNotice={setEditorNotice} /> : null}
         </div>
         {basketDropLine ? <div className="chalklee-basket-drop-line" style={basketDropLine} aria-hidden="true" /> : null}
         {editor && !isSample ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}

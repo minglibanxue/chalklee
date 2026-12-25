@@ -301,6 +301,8 @@ export function chalkLeeFindPlaces(places: readonly ChalkLeePutPlace[], typed: s
   // A number finds questions by their words only where no question has it.
   if (!key.numbers.length || !found.length) {
     const said = new Set(places.filter(place => plainWords(place.words.map(({ text }) => text).join("")).includes(words)));
+    // A number in the stem is useful for searching, but cannot identify whose answer this is.
+    if (key.numbers.length) return { found: [...said], best: null };
     const numbered = new Set(found);
     found = places.filter(place => numbered.has(place) || said.has(place));
   }
@@ -369,9 +371,11 @@ function placeOf(doc: ProseMirrorNode, { inside, lines, near, waiting }: ChalkLe
     const only = ownerOf(doc, waiting[0]?.path ?? [label], near);
     if (only) return only.id;
     // Of several with the number, the first that has no answer yet.
-    const { numbers } = keyOf(label), named = chalkLeeFindPlaces(chalkLeePutPlaces(doc), label, null).found.filter(({ key }) => numbers.length && key.numbers.length === numbers.length);
+    const { numbers } = keyOf(label), matches = chalkLeeFindPlaces(chalkLeePutPlaces(doc), label, null);
+    const named = matches.best ? matches.found.filter(({ key }) => numbers.length && key.numbers.length === numbers.length) : [];
     const numbered = named.find(({ has }) => !has.size) ?? named[0];
     if (numbered) return numbered.id;
+    if (waiting.length || numbers.length) return null;
   }
   const questions = topQuestions(doc), next = questions.find(({ position }) => position >= near), before = questions.findLast(({ position }) => position < near);
   // Under a title of their own, the words go with what follows it.

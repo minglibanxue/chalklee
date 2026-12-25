@@ -31,8 +31,8 @@ export const chalkLeeTidyGroupName = (group: ChalkLeeTidyGroup) => GROUP_NAMES[g
 
 /** A question printed on the paper that is still words: `from`/`to` are its blocks'. */
 export type ChalkLeeTidyQuestion = { group: "question" } & ChalkLeeMissedQuestion;
-/** An answer a conversion left waiting, whose question is there with none: `name` is the question's. */
-export type ChalkLeeTidyAnswer = { group: "answer"; from: number; to: number; id: string; name: string; words: string };
+/** Manual answers are reviewable alongside the others, but never part of a batch. */
+export type ChalkLeeTidyAnswer = { group: "answer"; from: number; to: number; id: string; name: string; words: string; manual: boolean };
 /** A run of spaces to clear, or to fold into one. */
 export type ChalkLeeTidySpace = {
   group: "space"; kind: Exclude<ChalkLeeCleanupKind, "blank">;
@@ -93,7 +93,10 @@ export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidy
   // One whose question is still words goes in with that question, listed above.
   for (const answer of waiting) {
     const place = chalkLeeWaitingPlace(doc, answer);
-    if (place && !place.words && chalkLeeWaitingIsSure(doc, answer)) items.push({ group: "answer", from: answer.from, to: answer.to, id: answer.id, name: place.name, words: chalkLeeWaitingWords(answer) });
+    if (place?.words) continue;
+    const manual = !place || !chalkLeeWaitingIsSure(doc, answer);
+    const name = manual ? doc.nodeAt(answer.from)!.textContent : place.name;
+    items.push({ group: "answer", from: answer.from, to: answer.to, id: answer.id, name, words: chalkLeeWaitingWords(answer), manual });
   }
   for (const item of chalkLeeCleanupScan(doc).items) {
     if (item.kind === "blank") items.push({ group: "blank", from: item.from, to: item.to });
@@ -419,7 +422,7 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
   // The answers a conversion left waiting for them go in with them, and those whose question is there already.
   const made = chalkLeeMakeMissedQuestions(transaction, items.filter(item => item.group === "question"));
   chalkLeePlaceAnswersOfMade(transaction, made);
-  const answers = new Set(items.flatMap(item => item.group === "answer" ? [item.id] : []));
+  const answers = new Set(items.flatMap(item => item.group === "answer" && !item.manual ? [item.id] : []));
   if (answers.size) chalkLeePlaceWaitingIn(transaction, answers);
   if (!transaction.docChanged) return null;
   if (state.selection.from <= transaction.doc.content.size) transaction.setSelection(state.selection.map(transaction.doc, transaction.mapping));

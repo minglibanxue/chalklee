@@ -7,6 +7,7 @@ import { markerExample } from "../../../shared/conversion/markerRules";
 import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeCleanupKindName } from "./cleanup";
 import { paperViewport } from "./paperViewport";
+import { openChalkLeePut } from "./putIntoQuestion";
 import {
   CHALKLEE_TIDY_GROUPS, chalkLeeTidyFindings, chalkLeeTidyGroupName, chalkLeeTidyTransaction,
   type ChalkLeeTidyGroup, type ChalkLeeTidyItem
@@ -202,9 +203,8 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
   for (const item of found ?? []) counts[item.group] = (counts[item.group] ?? 0) + 1;
   const groups = CHALKLEE_TIDY_GROUPS.filter(name => counts[name]);
   const looked = (found ?? []).filter(item => !group || item.group === group);
-  // What the one button does: a writing that does not say which class it is (A1．) waits for the teacher to say so, in a
-  // line of its own.
-  const ready = looked.filter(item => item.group !== "kind" || item.category);
+  // Keep answers awaiting a choice of question and markers awaiting a category out of the batch.
+  const ready = looked.filter(item => item.group === "kind" ? item.category : item.group !== "answer" || !item.manual);
   const unsettled = new Map<string, number>();
   for (const item of looked) if (item.group === "kind" && !item.category) unsettled.set(item.writing, (unsettled.get(item.writing) ?? 0) + 1);
   // The document's kinds of question by name, and the one the writing says where the document has none of it yet.
@@ -281,7 +281,9 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
             <button type="button" className="is-primary" disabled={!item.category} onClick={() => settle(item)}>
               {item.category ? `设为${item.category}` : "设为…"}
             </button>
-          </> : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "answer" ? `放进${item.name}` : item.group === "blank" ? "删掉" : "清掉"}</button>}
+          </> : item.group === "answer" && item.manual ? (
+            <button type="button" className="is-primary" onClick={event => openChalkLeePut(editor.view, event.currentTarget, item.id)}>选择题目</button>
+          ) : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "answer" ? `放进${item.name}` : item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>
           {item.group === "heading" ? <button type="button" className="chalklee-tidy-ai" disabled={asking} onClick={() => void askAi()}>
             {asking ? "正在核对…" : "ChalkLee AI 核对"}
@@ -294,7 +296,8 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
           options={classOptions()} onChange={value => setCategories(now => new Map(now).set(writing, value))} />
       </div>)}
       {ready.length && looked.length > 1 ? <button type="button" className="chalklee-tidy-all" onClick={tidyAll}>
-        {`${group ? `整理${chalkLeeTidyGroupName(group)}` : "全部整理"}（${ready.length} 处）`}
+        {looked.some(item => item.group === "answer" && item.manual) ? `整理可直接处理的 ${ready.length} 处`
+          : `${group ? `整理${chalkLeeTidyGroupName(group)}` : "全部整理"}（${ready.length} 处）`}
       </button> : null}
     </div>
   </section>;
@@ -331,7 +334,7 @@ export function ChalkLeeTypesetHint({ editor, kind }: { editor: Editor; kind: st
 
 function itemName(item: ChalkLeeTidyItem) {
   if (item.group === "question") return "像题目的段落";
-  if (item.group === "answer") return `${item.name}的答案`;
+  if (item.group === "answer") return item.manual ? item.name : `${item.name}的答案`;
   if (item.group === "space") return chalkLeeCleanupKindName(item.kind);
   if (item.group === "blank") return "多余空行";
   if (item.group === "heading") return "像标题的段落";

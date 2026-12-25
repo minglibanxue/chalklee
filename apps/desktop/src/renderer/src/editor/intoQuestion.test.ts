@@ -95,7 +95,7 @@ describe("放进答案和解析", () => {
 
   it("待关联的答案换一道题放，也能指定只作解析", () => {
     const state = paper(question("q1", "1", "甲"), question("q2", "2", "乙"), ...waiting("w", "9", [p("a", "C")], [p("x", "略")]), heading("h", "二、填空题")), found = chalkLeePutWords(state, "w")!;
-    expect(chalkLeePutStart(state.doc, found)).toMatchObject({ place: "q2", part: null });
+    expect(chalkLeePutStart(state.doc, found)).toMatchObject({ place: null, part: null });
     const done = apply(state, chalkLeePutTransaction(state, found, "q1", null));
     expect(done.placed).toEqual([{ id: "w", number: "9" }]);
     expect(read(done.state.doc)).toEqual([{ n: "1", stem: "甲", answer: "C", analysis: "略" }, { n: "2", stem: "乙" }, "二、填空题"]);
@@ -212,6 +212,19 @@ describe("题目列表", () => {
     for (const typed of ["3(2)", "3（2）", "3-2", "第3题(2)"]) expect(find(typed)).toEqual([["g2"], "g2"]);
     expect(find("第3题")).toEqual([["g", "g1", "g2"], "g"]);
     expect(find("第十二题")).toEqual([["q12"], "q12"]);
+  });
+
+  it("缺这个题号时可以手选题干里有这个数的题，不能直接回车放进去", () => {
+    const state = paper(question("q3", "3", "2 个物体"), ...waiting("w", "2", [p("a", "5")]));
+    const places = chalkLeePutPlaces(state.doc);
+    expect(chalkLeePutStart(state.doc, chalkLeePutWords(state, "w")!).place).toBeNull();
+    for (const number of ["2", "２"]) {
+      const result = chalkLeeFindPlaces(places, number, "q3");
+      expect(result.found.map(place => place.id)).toEqual(["q3"]);
+      expect(result.best).toBeNull();
+    }
+    expect(chalkLeeFindPlaces(places, "2 个物体", null).best).toBe("q3");
+    expect(chalkLeeFindPlaces(places, "3", null).best).toBe("q3");
   });
 
   it("也按题干里的字找，没有题号的题也找得到", () => {

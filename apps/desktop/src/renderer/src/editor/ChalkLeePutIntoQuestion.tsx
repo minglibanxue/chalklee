@@ -2,6 +2,7 @@ import type { Editor } from "@tiptap/core";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChalkLeeContentPreview } from "./ChalkLeeContentPreview";
+import { topQuestions } from "./answerPlacing";
 import {
   CHALKLEE_PUT_PARTS, chalkLeeFindPlaces, chalkLeePutPlaces, chalkLeePutStart, chalkLeePutTransaction, chalkLeePutWords,
   type ChalkLeePutPart, type ChalkLeePutPlace, type ChalkLeePutStart, type ChalkLeePutWords
@@ -20,7 +21,7 @@ type Open = { request: ChalkLeePutRequest; words: ChalkLeePutWords; start: Chalk
  * press on a question puts them in, one step to undo. What is typed narrows the list by number or by the question's words.
  * The words are tinted on the paper while it is open.
  */
-export function ChalkLeePutIntoQuestion({ editor, active }: { editor: Editor; active: boolean }) {
+export function ChalkLeePutIntoQuestion({ editor, active, onNotice }: { editor: Editor; active: boolean; onNotice(message: string): void }) {
   const [open, setOpen] = useState<Open | null>(null);
   const [part, setPart] = useState<ChalkLeePutPart | null>(null);
   const [typed, setTyped] = useState("");
@@ -35,7 +36,10 @@ export function ChalkLeePutIntoQuestion({ editor, active }: { editor: Editor; ac
     const request = (event: Event) => {
       const { detail } = event as CustomEvent<ChalkLeePutRequest>, { state } = editor;
       const words = editor.isEditable ? chalkLeePutWords(state, detail.waiting) : null;
-      if (!words) return;
+      if (!words) {
+        if (detail.waiting && !topQuestions(state.doc).length) onNotice("请先把题干设为题目");
+        return;
+      }
       const start = chalkLeePutStart(state.doc, words, last.current?.doc === state.doc ? last.current.part : null);
       setPart(start.part);
       setTyped("");
@@ -44,7 +48,7 @@ export function ChalkLeePutIntoQuestion({ editor, active }: { editor: Editor; ac
     };
     dom.addEventListener(CHALKLEE_PUT_EVENT, request);
     return () => dom.removeEventListener(CHALKLEE_PUT_EVENT, request);
-  }, [active, editor]);
+  }, [active, editor, onNotice]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,25 +88,32 @@ export function ChalkLeePutIntoQuestion({ editor, active }: { editor: Editor; ac
   const { found, best } = useMemo(() => open ? chalkLeeFindPlaces(open.places, typed, open.start.place) : { found: [], best: null }, [open, typed]);
   // Words already in that part of a question have nowhere to go there.
   const stays = ({ id }: ChalkLeePutPlace) => Boolean(open?.words.inside) && open!.words.inside!.id === id && open!.words.inside!.part === part;
-  const chosen = found.find(place => place.id === picked && !stays(place)) ?? found.find(place => place.id === best && !stays(place)) ?? found.find(place => !stays(place)) ?? null;
+  const chooseManually = !best && found.length > 0;
+  const chosen = found.find(place => place.id === picked && !stays(place))
+    ?? (chooseManually ? null : found.find(place => place.id === best && !stays(place)) ?? found.find(place => !stays(place)) ?? null);
   const chosenId = chosen?.id;
   useLayoutEffect(() => {
     if (open) card.current?.querySelector(`[data-place="${CSS.escape(chosenId ?? "")}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, chosenId]);
   if (!open || editor.isDestroyed) return null;
 
-  const close = () => { setOpen(null); editor.view.focus(); };
+  const focusPaper = () => {
+    const dom = editor.view.dom;
+    if (dom.closest('[data-typesetting="true"]')) dom.closest<HTMLElement>(".chalklee-editor-scroll")?.focus({ preventScroll: true });
+    else editor.view.focus();
+  };
+  const close = () => { setOpen(null); focusPaper(); };
   const put = (place: ChalkLeePutPlace) => {
     const made = chalkLeePutTransaction(editor.state, open.words, place.id, part, open.start.likely);
     if (!made) return;
     setOpen(null);
     chalkLeePlace(editor.view, made);
     last.current = part ? { doc: editor.state.doc, part } : null;
-    editor.view.focus();
+    focusPaper();
   };
   const move = (by: number) => {
     const free = found.filter(place => !stays(place)), at = free.findIndex(place => place === chosen);
-    if (free.length) setPicked(free[(at + by + free.length) % free.length].id);
+    if (free.length) setPicked(free[at < 0 ? (by > 0 ? 0 : free.length - 1) : (at + by + free.length) % free.length].id);
   };
   const lit = (name: ChalkLeePutPart) => part === null ? open.start.written.has(name) : part === name;
   const sections: Array<{ title: string; places: ChalkLeePutPlace[] }> = [];
@@ -131,16 +142,17 @@ export function ChalkLeePutIntoQuestion({ editor, active }: { editor: Editor; ac
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); move(event.key === "ArrowUp" ? -1 : 1); }
-        else if (event.key === "Enter" && chosen) { event.preventDefault(); put(chosen); }
+        else if (event.key === "Enter") { event.preventDefault(); if (chosen) put(chosen); }
       }} />
     <div id="chalklee-put-list" className="chalklee-put-list" role="listbox" aria-label="题目">
+      {chooseManually ? <p role="status">{typed.trim() ? "没有这个题号，以下是题干匹配的题目" : "没有找到对应题号，请选择题目"}</p> : null}
       {sections.map(({ title, places }) => <div key={places[0].id} className="app-select-group" role="group" aria-label={title || undefined}>
         {title ? <span className="app-select-group-label" aria-hidden="true">{title}</span> : null}
         {places.map(place => {
           const answer = lit("questionAnswer") && place.has.has("questionAnswer"), analysis = lit("questionAnalysis") && place.has.has("questionAnalysis");
           return <button key={place.id} type="button" role="option" id={`chalklee-put-${place.id}`} className="app-select-option" tabIndex={-1} data-place={place.id} data-part={place.part || undefined}
-            aria-selected={false} disabled={stays(place)} data-highlighted={place === chosen}
-            onMouseDown={event => event.preventDefault()} onPointerMove={() => { if (!stays(place)) setPicked(place.id); }} onClick={() => put(place)}>
+            aria-selected={place === chosen} disabled={stays(place)} data-highlighted={place === chosen}
+            onMouseDown={event => event.preventDefault()} onPointerMove={() => { if (!chooseManually && !stays(place)) setPicked(place.id); }} onClick={() => put(place)}>
             {place.label ? <b>{place.label}</b> : null}
             <ChalkLeeContentPreview parts={place.words} empty="" />
             {answer || analysis ? <small className="app-select-meta">{answer ? "已有答案" : "已有解析"}</small> : null}
