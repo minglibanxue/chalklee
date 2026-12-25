@@ -510,7 +510,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       // The first skill brings its folder with it.
       if (markdown !== undefined && isSkillsFolder(directory)) await host.documents.info(SKILLS_FOLDER).catch(() => host.documents.createFolder(".", SKILLS_FOLDER));
       const filter = blocks && !teacherTags ? await filterBlockTags(host, blocks, course, undefined, name) : undefined;
-      const created = markdown !== undefined ? await host.documents.createPage(directory ?? ".", name, markdown, true) : html !== undefined ? await host.documents.createPage(directory ?? ".", name, html) : await host.documents.createDocument(directory ?? ".", name, blocks);
+      const created = markdown !== undefined ? await host.documents.createPage(directory ?? ".", name, markdown, true) : html !== undefined ? await host.documents.createPage(directory ?? ".", name, html) : await host.documents.createDocument(directory ?? ".", name, blocks, pictureSources(host));
       await filter?.placed();
       if (host.app) await host.app.ui({ action: "open", path: created.path }).catch(() => undefined);
       return output({ created: relative(host.root, created.path), ...("revision" in created ? { revision: created.revision } : {}),

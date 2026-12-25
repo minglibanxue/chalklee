@@ -266,10 +266,12 @@ export class AgentWorkspaceService {
   createFolder(directory: string, name: string) {
     return this.run(async () => { const entry = await this.entry(directory, true), result = await createWorkspaceDirectory(entry.root, entry.path, name); this.options.changed(result.path); return result; });
   }
-  createDocument(directory: string, name: string, blocks?: unknown[]) {
+  async createDocument(directory: string, name: string, blocks?: unknown[], pictures?: ImagePictures) {
+    // Read before the document is begun: a page of an original is read as any other tool reads it.
+    const { value, assets } = await this.withImages(blocks ?? [], pictures);
     return this.run(async () => {
       const entry = await this.entry(directory, true), title = name.replace(/\.chalklee$/i, "").trim();
-      const empty = createEmptyChalkLeeDocument(title), nodes = blocks?.length ? agentContentBlocks(blocks) : [];
+      const empty = createEmptyChalkLeeDocument(title), nodes = value.length ? agentContentBlocks(value) : [];
       // Content opening with a first-level heading names the document: it becomes the title line,
       // in the title's standard look, instead of a second title under it.
       const [first] = nodes, heading = empty.content.content[0];
@@ -278,7 +280,7 @@ export class AgentWorkspaceService {
         if (text && first.content?.every(node => node.type === "text")) { heading.content = [{ ...heading.content[0], text }]; nodes.shift(); }
       }
       const document = nodes.length ? insertAgentBlocks(empty, nodes, { at: "end" }) : empty;
-      const bytes = await validatedImportArchive(document, []);
+      const bytes = await validatedImportArchive(document, assets);
       const result = await createWorkspaceChalkLee(entry.root, entry.path, name, Uint8Array.from(bytes).buffer);
       this.options.changed(result.path); return { ...result, previewUrl: this.options.editorUrl(result.path) };
     });

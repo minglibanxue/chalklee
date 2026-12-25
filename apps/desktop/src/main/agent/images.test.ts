@@ -42,6 +42,15 @@ describe("pictures from image files", () => {
     expect(JSON.stringify(outline.value).match(/"type":"image"/g)).toHaveLength(2);
   });
 
+  it("go into a new document with its first content", async () => {
+    const blocks = [{ type: "question", stem: ["如图，求面积。", { type: "image", path: "素材/图1.png" }] }];
+    const created = await tool("document_create").execute(toolArguments(tool("document_create"), { name: "测验", blocks }), host("assistant"));
+    expect(created.value).toMatchObject({ created: "测验.chalklee" });
+    const outline = await tool("document_questions").execute(toolArguments(tool("document_questions"), { path: "测验.chalklee", includeContent: true }), host("mcp"));
+    expect(JSON.stringify(outline.value)).toContain('"type":"image"');
+    await expect(tool("document_create").execute(toolArguments(tool("document_create"), { name: "缺图", blocks: [{ type: "image", path: "素材/没有.png" }] }), host("assistant"))).rejects.toThrow("找不到图片文件");
+  });
+
   it("does not read the app's own files", async () => {
     await mkdir(path.join(root, ".chalklee"));
     await writeFile(path.join(root, ".chalklee", "图.png"), "png");
