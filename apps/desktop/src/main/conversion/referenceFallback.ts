@@ -141,7 +141,10 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       && !importPrintedExampleLabel(importQuestionLabel(entry.text)?.label ?? "") && !compiled?.questionPrefixes.some(pattern => pattern.exec(entry.text)?.index === 0);
     // A teacher's marker opens a question even where the lines after a solution were all read as that solution
     // ("【解答】…", then "例2 …"), unless the line itself opens with an answer label.
-    const marked = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
+    const marker = compiled && entry.role !== "body" && !wordAnswerLabel.test(entry.text) && matchQuestionPrefix(entry.text, compiled) ? questionStartAt(entry.text, compiled) : undefined;
+    // A key labelled "例1" belongs to the answer the source already assigned
+    // to 例1. Only a new marker can end the preceding question's solution.
+    const marked = marker !== entry.questionNumber ? marker : undefined;
     let printed = marked ?? (entry.role !== "body" ? undefined : compiled ? questionStartAt(entry.text, compiled) : importPunctuatedQuestionStart(entry.text));
     // "要求：1．简单介绍…" and then "2．景点或者物产；": a list begun inside a line goes on in the lines after it, as its items.
     const before = entries[at - 1];

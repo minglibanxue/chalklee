@@ -102,6 +102,8 @@ export function importQuestionLabel(text: string): { label: string; number: stri
   const rest = text.slice(found[0].length);
   // "第6题图" is the caption of a question's picture, under it or beside its neighbour's; "例3 图中…" opens a question.
   if (name === "第" && /^图/.test(rest)) return undefined;
+  // A space before 的 does not turn a mention in an explanation into the next question.
+  if (!bracket && /^(?:的|[中里]的)/.test(rest)) return undefined;
   let label = found[0];
   if (bracket) {
     const close = rest.match(/^[】\]］〕][ \t]*/);
@@ -109,7 +111,7 @@ export function importQuestionLabel(text: string): { label: string; number: stri
     label += close[0];
   } else if (!/\s$/.test(label)) {
     // Run on into the words: "例1已知…", but "例1的方法", "例1中", "例1、例2" speak of it.
-    if (/^(?:[的中里]|[和与及、][ \t]*(?:例|变式|练|辨|拓|习题|第)|[.．][0-9０-９])/.test(rest)) return undefined;
+    if (/^(?:[中里]|[和与及、][ \t]*(?:例|变式|练|辨|拓|习题|第)|[.．][0-9０-９])/.test(rest)) return undefined;
     label += rest.match(/^[.．、:：][ \t]*/)?.[0] ?? "";
   }
   return { label: label.trim(), number: number.normalize("NFKC") };

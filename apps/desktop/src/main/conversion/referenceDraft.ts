@@ -2,7 +2,7 @@ import { validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/form
 import { importSchemaErrors } from "../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../shared/conversion/types";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
-import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft } from "./autonomous/state";
+import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
 import { takeInvalidApart } from "./draft";
 
 export function referenceSourceEntries(input: PreparedImport) {
@@ -104,7 +104,20 @@ export function takenItems<T>(items: T[], keyOf: (item: T) => string, refusal: (
 /** Paragraphs the agent has not placed yet stay where they were printed, so an unfinished run still delivers the whole paper. */
 export function withOriginalParagraphs(input: PreparedImport, draft: AutonomousDraft): AutonomousDraft {
   const used = new Set(draft.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
-  const rest = referenceSourceEntries(input).flatMap((entry, index) => used.has(entry.ref) ? [] : [{ key: `original_${index + 1}`, order: index, unitIds: [entry.unitId], blocks: [{ ref: entry.ref }], continuesPrevious: false, warnings: [] }]);
+  const entries = referenceSourceEntries(input), rest: AutonomousFragment[] = [];
+  entries.forEach((entry, index) => {
+    if (used.has(entry.ref)) return;
+    // Keep the explanation immediately following a labelled key with the
+    // answer it explains, so the two can be assigned in one operation.
+    const previous = rest.at(-1);
+    if (input.splitRules && entry.role === "analysis" && entry.questionNumber && /\p{L}/u.test(entry.questionNumber)
+      && previous && previous.order + previous.blocks.length === index && previous.unitIds[0] === entry.unitId
+      && entries[previous.order].role === "answer" && entries[previous.order].questionNumber === entry.questionNumber) {
+      previous.blocks.push({ ref: entry.ref });
+      return;
+    }
+    rest.push({ key: `original_${index + 1}`, order: index, unitIds: [entry.unitId], blocks: [{ ref: entry.ref }], continuesPrevious: false, warnings: [] });
+  });
   return { ...draft, fragments: [...draft.fragments, ...rest] };
 }
 

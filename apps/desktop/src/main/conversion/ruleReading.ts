@@ -223,7 +223,9 @@ export function previewRuleConversion(prepared: PreparedImport): RulePreview {
       const text = entry.text.replace(/\[图片 ([^\]]*)\]/g, (_, id: string) => formulas.has(id) ? "［公式］" : tables.has(id) ? "［表格］" : "［图片］").split("\n").map(line => line.trim()).filter(Boolean).join(" ");
       if (!text) return [];
       const part = filled.parts.get(entry.ref);
-      const kind = part?.part === "section" ? "heading" : part ? part.part : entry.role === "heading" ? "heading" : isConfiguredNonQuestion(text, compiled) ? "ignore" : "paragraph";
+      const kind = part?.part === "section" ? "heading" : part ? part.part : entry.role === "heading" ? "heading"
+        : isConfiguredNonQuestion(text, compiled) ? "ignore"
+        : entry.questionNumber && (entry.role === "answer" || entry.role === "analysis") ? entry.role : "paragraph";
       const box = cut.get(entry.ref)?.box ?? boxes.get(entry.ref) ?? boxes.get(entry.ref.replace(/_figure$|_choice_[A-H]$/, "")), page = cut.get(entry.ref)?.page ?? unit.page;
       return [{ text, kind, ...(part?.part === "question" ? { label: part.label } : {}), ...(doubts.has(entry.ref) ? { doubt: doubts.get(entry.ref) } : {}),
         ...(page ? { page } : {}), ...(box ? { box } : {}) }];

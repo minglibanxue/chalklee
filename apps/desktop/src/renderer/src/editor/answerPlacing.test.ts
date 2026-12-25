@@ -10,6 +10,16 @@ import { chalkLeeTidyFindings, chalkLeeTidyTransaction } from "./tidyFindings";
 import { chalkLeeMissedToQuestions, chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 
 describe("待关联的答案", () => {
+  it("解析中提到带空格的例题编号仍一起放入，后面的新例题留在原位", () => {
+    const state = paper(question("q", "例2", "求乙的值"), p("w", "例2 答案（待关联）"), p("a", "答案"), p("v", "200"),
+      p("x", "解析"), p("m", "例2 的结果大于例1。"), p("next", "例3 中国古代数学"));
+    const done = apply(state, chalkLeePlaceWaitingTransaction(state, ["w"]));
+    expect(read(done.state.doc)).toEqual([
+      { n: "例2", stem: "求乙的值", answer: "200", analysis: "例2 的结果大于例1。" }, "例3 中国古代数学"
+    ]);
+    expect(read(undone(done.state).doc)).toEqual(read(state.doc));
+  });
+
   it("放进同题号的题：答案、解析和图各归各位，标题行去掉，一步撤销", () => {
     const state = paper(question("q3", "3", "求浮力"), ...waiting("w3", "3", [image("fig"), p("a1", "A 3N")], [p("x1", "[1]重力"), p("x2", "所以")]), question("q4", "4", "下一题"));
     const [answer] = chalkLeeWaitingAnswers(state.doc);

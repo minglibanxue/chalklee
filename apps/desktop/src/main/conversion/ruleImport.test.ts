@@ -556,6 +556,30 @@ describe("a question whose choices begin again", () => {
 });
 
 describe("converting by rules", () => {
+  it.each(["例", "挑战"])("keeps %s labels in a separate answer key out of the question count", async prefix => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
+    const explanation = prefix + "1 的方法还可以用于下一道题。";
+    const lines = ["# 练习", prefix + "1 求甲的值。", prefix + "2 求乙的值。", "## 参考答案", prefix + "1 100", "【解析】" + explanation, prefix + "2 200"];
+    const bytes = new TextEncoder().encode(lines.join("\n\n")), sourcePath = path.join(root, "练习.md");
+    await writeFile(sourcePath, bytes);
+    const markers = defaultMarkerRules();
+    if (prefix === "挑战") markers.rules.push(markerRuleFromExample("question", "挑战1")!);
+    const signal = new AbortController().signal;
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules: compileMarkerRules(markers) },
+      parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+    const preview = previewRuleConversion(input);
+    if (!("lines" in preview)) throw new Error("not read");
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    const blocks = document.content.content;
+    expect(blocks.filter(block => block.type === "question")).toHaveLength(2);
+    expect(blocks.filter(block => block.type === "paragraph").map(block => importText(block).trim())).toEqual([
+      prefix + "1 答案（待关联）", "答案", "100", "解析", explanation, prefix + "2 答案（待关联）", "答案", "200"
+    ]);
+    expect(preview.questions).toBe(2);
+    expect(preview.lines.map(line => line.kind)).toEqual(["heading", "question", "question", "heading", "answer", "analysis", "answer"]);
+  });
+
   it("turns the teacher's markers into questions and saves the document beside the original, without a model", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));
     const text = "# 第一课\n\n例1．计算 3+5。\n\nA. 8\n\nB. 9\n\n【点拨】先算个位。\n\n例2．计算 7+8。\n\n【点拨】凑十。\n";

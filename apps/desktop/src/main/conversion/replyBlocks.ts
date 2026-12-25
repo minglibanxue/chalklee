@@ -10,8 +10,9 @@ import { expandPdfImportBlocks } from "./pdfReply";
 import { assertWordImportPlan, normalizeWordImportPlan, plainTitlesInQuestions, type MisprintedAnswers, type WordPaperContext } from "./wordPlan";
 import { withoutEmptyParts, withPartsBeside } from "./replyParts";
 import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
-import { importAnswerBracket, importQuestionAnchors, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
+import { importAnswerBracket, importQuestionAnchors, importQuestionLabel, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { answerEntryPlan } from "./answers";
+import { dropLeadingText, leadingText } from "./importNumbers";
 import { importImageAsset } from "./importImageBytes";
 import { chalkLeeMarksWithoutFont } from "../../shared/document/textMarks";
 
@@ -162,6 +163,28 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
   let blocks = canonicalChalkLeeKinds(regenerateImportIds(hydrate(structuredClone(unit.page || unit.nativeReferences || plan.entries.length ? expandPdfImportBlocks(plan.blocks, unit.images) : plan.blocks)),
     undefined, (before, after) => { if (originals.has(before)) sourceNodes.set(after, before); })) as ChalkLeeBlockNode[];
   takePrintedAnswers(blocks);
+  // The key already carries the printed label as its number. Remove that
+  // label only from the corresponding original answer line, before moving it.
+  for (const { index } of plan.entries) {
+    const entry = blocks[index];
+    if (entry.type !== "question" || entry.attrs.number.mode !== "fixed") continue;
+    const label = entry.attrs.number.label;
+    if (!/\p{L}/u.test(label) || !/\p{N}/u.test(label)) continue;
+    for (const region of entry.content) {
+      if (region.type !== "questionAnswer" && region.type !== "questionAnalysis") continue;
+      const first = region.content[0];
+      if (first?.type !== "paragraph") continue;
+      const ref = sourceNodes.get(first.attrs.id);
+      // A mention after 【解析】 is part of the explanation, even though the
+      // region heading was removed when the paragraph was read.
+      if (!ref || unit.sourceQuestionNumbers?.[ref] !== label || !wordSourceText(originals.get(ref)).trimStart().startsWith(label)) continue;
+      const opening = leadingText(first), text = opening.trimStart();
+      const rest = text.slice(label.length);
+      if (!text.startsWith(label) || rest && !/^[\s.．、:：]/.test(rest) && importQuestionLabel(text)?.label !== label) continue;
+      const stop = rest.match(/^[.．、:：]/)?.[0] ?? "";
+      dropLeadingText(first, opening.length - text.length + label.length + stop.length);
+    }
+  }
   const answers = plan.entries.map(({ index, parents, rootOnly }) => ({ nodeId: blocks[index].attrs.id, parents, ...(rootOnly ? { rootOnly } : {}), continuesPrevious: index === 0 && reply.continuesPrevious, unit: unit.id, unitIndex }));
   const questions = plan.blocks.flatMap((block: any, index) => {
     if (!["question", "questionGroup"].includes(block.type) || plan.entries.some(entry => entry.index === index)) return [];
