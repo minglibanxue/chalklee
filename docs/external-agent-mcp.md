@@ -202,7 +202,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 预览检查
 
-用 `document_preview` 检查修改后的实际页面，需要检查卷面结构时可以请求 `html: true`；返回的 HTML 只用于检查，不能代替 `.chalklee` 中的文档树。照着参考排版时传 `compareWith`（PDF 原稿的一页 `{path, page}`，或工作区中的 PNG、JPG 图片 `{path}`），每张截图左边是参考、右边是文档的页面，两者同样高度，便于逐处对照。除所选页面的截图外，结果中的 `layout` 覆盖全部页面：
+用 `document_preview` 检查修改后的实际页面，需要检查卷面结构时可以请求 `html: true`；返回的 HTML 只用于检查，不能代替 `.chalklee` 中的文档树。照着参考排版时传 `compareWith`（PDF 原稿的一页 `{path, page}`，或工作区中的 PNG、JPG 图片 `{path}`），每张截图左边是参考、右边是文档的页面，两者同样高度，便于逐处对照；参考是 PDF 时另返回 `measured`，每页的 `differences` 列出与参考的差别（字号、字体、颜色、左边位置、与上一行的距离、色块和线条，单位磅），`sameText` 是两页对得上的文字处数，两页文字不同时改为并列两边各种文字的样子（`reference`、`page`）。`measure: true` 直接量出 PDF 原稿或 ChalkLee 每页的尺寸 `measured`：各种文字的字号、字体、颜色、行距（`styles`），每一行的基线和左右位置（`lines`），色块、线条和图片（`shapes`），从页面左上角算起；扫描页和图片没有文字层，量不出。除所选页面的截图外，结果中的 `layout` 覆盖全部页面：
 
 | 字段 | 内容 |
 | --- | --- |

@@ -1,4 +1,5 @@
 import { BrowserWindow } from "electron";
+import type { PageMeasure } from "../../shared/document/pageMeasure";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertPdfPageCount, validatedPdfPage, validatedPrintScale } from "../workspace/pdfExport";
@@ -11,7 +12,7 @@ export interface AutonomousPreview { pdf: Buffer; pageCount: number; audit: Impo
 /** What the paper shows, as the answer and analysis toggles do before exporting. */
 export type PreviewView = DocumentOutputOptions;
 /** `region`, for a page read in parts: where this part lies on the page, as fractions [x, y, width, height]. */
-export interface SourcePages { count: number; images: { page: number; dataUrl: string; text?: string; region?: [number, number, number, number] }[] }
+export interface SourcePages { count: number; images: { page: number; dataUrl: string; text?: string; region?: [number, number, number, number]; measure?: PageMeasure }[] }
 /**
  * Runs a script in the preview window. executeJavaScript alone never settles once the window is
  * destroyed or its renderer dies, so a stop, a timeout or a crash would leave the caller waiting.
@@ -125,21 +126,21 @@ export class ImportPreviewHost {
     } catch (error) { this.close(); throw error; }
     finally { signal.removeEventListener("abort", abort); }
   }
-  /** Images of `pages` of a PDF drawn for a preview, in the window that drew it or, for one drawn before, a window of its own. */
-  async pages(pdf: Buffer, pages: number[], signal: AbortSignal): Promise<{ count: number; images: { page: number; dataUrl: string }[] }> {
+  /** Images of `pages` of a PDF drawn for a preview, each with where everything on it is when asked to `measure`, in the window that drew it or, for one drawn before, a window of its own. */
+  async pages(pdf: Buffer, pages: number[], signal: AbortSignal, measure = false): Promise<{ count: number; images: { page: number; dataUrl: string; measure?: PageMeasure }[] }> {
     signal.throwIfAborted();
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
-      return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)})`, signal);
+      return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)},false,false,${measure})`, signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
   /** Page images and text of an original PDF, outside any conversion; `forOcr` renders them as a conversion sends them to OCR, without text. */
-  async source(pdf: Uint8Array, pages: number[], signal: AbortSignal, forOcr = false): Promise<SourcePages> {
+  async source(pdf: Uint8Array, pages: number[], signal: AbortSignal, forOcr = false, measure = false): Promise<SourcePages> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
-      return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},${!forOcr},${forOcr})`, signal);
+      return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},${!forOcr},${forOcr},${measure})`, signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
   close() { if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.window = undefined; }

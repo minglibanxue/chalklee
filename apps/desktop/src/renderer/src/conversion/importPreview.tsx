@@ -17,7 +17,9 @@ import { disableQuestionStripesInThisWindow } from "../editor/questionStripes";
 import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "../editor/solutionsAppendix";
 import { importPdfPageImageScale, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
+import { measurePage, type PageMeasure } from "../../../shared/document/pageMeasure";
 import { pdfNativeGeometry } from "./pdfNativeText";
+import { measurePdfPage } from "./pdfMeasure";
 
 /** Byte by byte: Uint8Array.from would first list every byte, which runs out of memory on a textbook-sized PDF. */
 const decode = (value: string) => {
@@ -168,12 +170,12 @@ export function startImportPreview() {
       return { page: archive.document.appearance.page, audit, layout, unmatchedCss,
         renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
     },
-    /** `forOcr` renders each page as a conversion sends it to OCR. */
-    async pages(base64: string, selected: number[] = [], withText = false, forOcr = false) {
+    /** `forOcr` renders each page as a conversion sends it to OCR; `measure` adds where everything on the page is. */
+    async pages(base64: string, selected: number[] = [], withText = false, forOcr = false, measure = false) {
       const task = getDocument({ data: decode(base64), isEvalSupported: false, ...PDF_DECODERS });
       const pdf = await task.promise;
       try {
-        const images: { page: number; dataUrl: string; text?: string; region?: PdfSourceRegion }[] = [];
+        const images: { page: number; dataUrl: string; text?: string; region?: PdfSourceRegion; measure?: PageMeasure }[] = [];
         for (const number of selected) {
           // Reading an original asks for its first pages without knowing how many there are.
           if ((withText || forOcr) && number > pdf.numPages) continue;
@@ -184,7 +186,7 @@ export function startImportPreview() {
           await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
           if (forOcr) { images.push(...await ocrPageImages(page, number, canvas)); continue; }
           const text = withText ? (await page.getTextContent()).items.map(item => "str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : "").join("").trim() : undefined;
-          images.push({ page: number, dataUrl: canvas.toDataURL("image/png"), ...(withText ? { text } : {}) });
+          images.push({ page: number, dataUrl: canvas.toDataURL("image/png"), ...(withText ? { text } : {}), ...(measure ? { measure: measurePage(await measurePdfPage(page)) } : {}) });
         }
         return { count: pdf.numPages, images };
       } finally { await task.destroy(); }

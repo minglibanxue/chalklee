@@ -284,13 +284,13 @@ async function drawPreview(host: ImportPreviewHost, bytes: Uint8Array, signal: A
 }
 
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
-export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal) {
+export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal, measure = false) {
   const host = new ImportPreviewHost(), signal = stop ? AbortSignal.any([shutdown, stop]) : shutdown;
   try {
     const value = await drawPreview(host, bytes, signal);
     const selected = pages ?? Array.from({ length: Math.min(3, value.pageCount) }, (_, i) => i + 1);
     if (selected.some(page => page > value.pageCount)) throw new Error(`文档共 ${value.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
-    const images = await host.pages(value.pdf, selected, signal);
+    const images = await host.pages(value.pdf, selected, signal, measure);
     // The editor's pages print as the same pages; should they ever differ, the printed count stands.
     const layout = value.layout && value.layout.used.length !== value.pageCount
       ? { ...value.layout, note: `编辑区分为 ${value.layout.used.length} 页，打印为 ${value.pageCount} 页，页数以 pageCount 为准` } : value.layout;
@@ -304,10 +304,10 @@ export async function renderChalkLeePdf(bytes: Uint8Array, view: PreviewView, si
   return host.exportPdf(bytes, AbortSignal.any([signal, AbortSignal.timeout(120_000)]), view);
 }
 
-/** Page images and text of an original PDF; `forOcr` renders them as a conversion sends them to OCR. */
-export async function renderSourcePages(pdf: Uint8Array, pages: number[], shutdown: AbortSignal, stop?: AbortSignal, forOcr = false) {
+/** Page images and text of an original PDF; `forOcr` renders them as a conversion sends them to OCR, `measure` adds where everything on them is. */
+export async function renderSourcePages(pdf: Uint8Array, pages: number[], shutdown: AbortSignal, stop?: AbortSignal, { forOcr = false, measure = false }: { forOcr?: boolean; measure?: boolean } = {}) {
   const host = new ImportPreviewHost();
-  try { return await host.source(pdf, pages, AbortSignal.any([shutdown, ...(stop ? [stop] : []), AbortSignal.timeout(60_000)]), forOcr); }
+  try { return await host.source(pdf, pages, AbortSignal.any([shutdown, ...(stop ? [stop] : []), AbortSignal.timeout(60_000)]), forOcr, measure); }
   finally { host.close(); }
 }
 
@@ -328,15 +328,15 @@ export class ExternalImportService {
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
-      ...options, renderPreview: (bytes, pages, signal) => renderChalkLeePreview(bytes, pages, this.controller.signal, signal),
+      ...options, renderPreview: (bytes, pages, signal, measure) => renderChalkLeePreview(bytes, pages, this.controller.signal, signal, measure),
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),
-      renderSource: (pdf, pages, signal) => renderSourcePages(pdf, pages, this.controller.signal, signal),
+      renderSource: (pdf, pages, signal, measure) => renderSourcePages(pdf, pages, this.controller.signal, signal, { measure }),
       recognizeSource: async (pdf, pages, root, signal) => {
         const chosen = await externalOcr(), going = this.goingOn(chosen);
         const result = await recognizeSourcePages({ pdf, pages, root, ocr: chosen?.ocr, name: chosen?.name, fallback: going?.fallback, signal,
-          render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true) });
+          render: (bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, { forOcr: true }) });
         const hash = createHash("sha256").update(pdf).digest("hex");
         for (const [page, service] of result.readBy) this.noteOcr(hash, service, [page]);
         if (going && result.readBy.size) this.ocrSpent.delete(going.current());
@@ -680,7 +680,7 @@ export class ExternalImportService {
     let service: string | undefined, error: string | undefined, switched: { from: string; to: string } | undefined;
     try {
       const pdf = new Uint8Array((await readConversionSource(session.root, session.input.sourceSnapshotPath ?? session.input.sourcePath, session.input.sourceHash)).bytes.data);
-      const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, true));
+      const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, { forOcr: true }));
       for (let at = 0; at < pages.length && Date.now() < until; at += START_OCR_BATCH) {
         const found = await readSourcePages({ pdf, root: session.root, ocr, name, render, signal, fallback: going?.fallback, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
         service = found.service; ocr = found.ocr;

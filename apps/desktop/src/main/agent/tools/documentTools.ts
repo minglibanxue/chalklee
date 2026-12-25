@@ -34,6 +34,7 @@ import { CHALKLEE_DECORATION_PRESETS } from "../../../shared/document/decoration
 import { CHALKLEE_HEADING_PRESETS, chalkLeeHeadingLevelPresets } from "../../../shared/document/headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS } from "../../../shared/document/solutionPresets";
 import { picturesSideBySide } from "../images";
+import { comparePages, describePage, type PageMeasure } from "../../../shared/document/pageMeasure";
 
 /** What an AI is told of an EE document, the one kind in the workspace no one in the app can read. */
 
@@ -403,6 +404,15 @@ type ReferencePageArgs = { path?: string; page?: number; attachment?: number };
 const referenceName = (reference: ReferencePageArgs) => reference.attachment !== undefined ? `附带图片 ${reference.attachment}`
   : reference.page !== undefined || !/\.(png|jpe?g)$/i.test(reference.path ?? "") ? `${reference.path} 第 ${reference.page ?? 1} 页` : reference.path!;
 
+/** A page's sizes; one with no words of its own is a scan, which has none to read. */
+const measuredPage = (measure: PageMeasure) => measure.pieces.length ? describePage(measure) : "这一页是扫描图，量不出尺寸，请看截图";
+/** A page's own sizes, or how it differs from the reference beside it. */
+function measuredBeside({ page, measure }: { page: number; measure?: PageMeasure }, reference?: { measure?: PageMeasure }) {
+  if (!measure) return { page };
+  if (!reference) return { page, ...describePage(measure) };
+  return reference.measure?.pieces.length ? { page, ...comparePages(reference.measure, measure) } : { page, note: "参考是图片，量不出尺寸，请对照截图" };
+}
+
 const dataImage = (dataUrl: string): ImageContent[] => {
   const match = dataUrl.match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
   return match ? [{ type: "image", mimeType: match[1], data: match[2] }] : [];
@@ -751,12 +761,13 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read",
-    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排，逐处对照差别；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
+    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
       path: PathParam, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
       html: Type.Optional(Type.Boolean({ default: false })),
       compareWith: Type.Optional(Type.Array(ReferencePage, { minItems: 1, maxItems: 3, description: "只用于 ChalkLee：与页面并排的参考，{path, page} 是 PDF 原稿的一页，{path} 是工作区中的 PNG、JPG 图片，{attachment} 是对话中附带的图片；按顺序与 pages 一一对应，参考比页面少时，其余页面都与最后一项并排" })),
+      measure: Type.Optional(Type.Boolean({ description: "PDF 原稿和 ChalkLee：量出每页的尺寸 measured：各种文字的字号、字体、颜色、行距，每一行的基线和左右位置，色块、线条、图片的位置和颜色；单位磅，从页面左上角算起。照一份 PDF 排版前先量它，直接按读数设置，不要估" })),
       sourceOffset: Type.Optional(Type.Integer({ minimum: 0, description: "HTML 网页和 Markdown：从原文的这个位置继续读，取上次返回的 nextSourceOffset" })),
       steps: Type.Optional(Type.Array(Type.Union([
         Type.Object({ click: Type.String({ minLength: 1, maxLength: 300, description: "CSS 选择器，或按钮、链接等控件上的文字" }) }, strict),
@@ -766,7 +777,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ wait: Type.Integer({ minimum: 0, maximum: 5000, description: "等待毫秒数" }) }, strict)
       ]), { minItems: 1, maxItems: HTML_PAGE_MAX_STEPS }))
     }, strict),
-    execute: async ({ path: candidate, pages, expectedRevision, html, compareWith, sourceOffset, steps }, host, signal) => {
+    execute: async ({ path: candidate, pages, expectedRevision, html, compareWith, measure, sourceOffset, steps }, host, signal) => {
       const info = await host.documents.info(candidate);
       if (compareWith && (isHtmlKind(info.kind) || isConvertibleKind(info.kind))) throw new Error("compareWith 只用于 ChalkLee 文档：把这份文档的页面和参考并排。");
       if (isHtmlKind(info.kind)) {
@@ -785,33 +796,34 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       if (steps) throw new Error("steps 只用于 HTML 网页。");
       if (sourceOffset && !isMarkdownKind(info.kind)) throw new Error("sourceOffset 只用于 HTML 网页和 Markdown。");
       if (isConvertibleKind(info.kind)) {
-        const source = await host.documents.previewSource(info.path, pages, signal);
+        const source = await host.documents.previewSource(info.path, pages, signal, measure === true);
         signal?.throwIfAborted();
         const shots = ("images" in source ? source.images : undefined) ?? [];
         return output({
           path: relative(host.root, source.path), kind: source.kind,
-          ...("pageCount" in source ? { pageCount: source.pageCount, pages: shots.map(shot => ({ page: shot.page, text: shot.text || "（本页没有文字层，可能是扫描件，请看截图）" })) } : {}),
+          ...("pageCount" in source ? { pageCount: source.pageCount, pages: shots.map(shot => ({ page: shot.page, text: shot.text || "（本页没有文字层，可能是扫描件，请看截图）", ...(shot.measure ? { measured: measuredPage(shot.measure) } : {}) })) } : {}),
           ...("text" in source ? { paragraphs: source.paragraphs, ...(isMarkdownKind(source.kind)
             ? (({ part, paging }) => ({ text: part, truncated: false, ...paging }))(sourcePart(source.text ?? "", sourceOffset ?? 0, host.surface === "mcp" ? Number.POSITIVE_INFINITY : ASSISTANT_SOURCE_CHARS))
             : { text: source.text, truncated: source.truncated }) } : {}),
           ...("revision" in source ? { revision: source.revision } : {})
         }, { documents: [documentRef(source.path)] }, shots.flatMap(shot => dataImage(shot.dataUrl)));
       }
-      const preview = await host.documents.previewDocument(candidate, pages, expectedRevision, signal) as unknown as {
-        path: string; revision: string; pageCount: number; audit?: unknown; layout?: unknown; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean; previewUrl?: string; images?: Array<{ page: number; dataUrl: string }>;
+      const preview = await host.documents.previewDocument(candidate, pages, expectedRevision, signal, measure === true || !!compareWith) as unknown as {
+        path: string; revision: string; pageCount: number; audit?: unknown; layout?: unknown; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean; previewUrl?: string; images?: Array<{ page: number; dataUrl: string; measure?: PageMeasure }>;
       };
       signal?.throwIfAborted();
       // A skill is read through, so its words come whole rather than only as pictures of its pages.
       const skill = await isWorkspaceSkill(host.root, preview.path) ? await host.documents.readText(preview.path) : null;
       const shown = preview.images ?? [];
       // The reference read once for all the pages beside it.
-      const references = compareWith ? await Promise.all(compareWith.map(reference => host.documents.referencePicture(reference, pictureSources(host)))) : [];
+      const references = compareWith ? await Promise.all(compareWith.map(reference => host.documents.referencePicture(reference, pictureSources(host), signal))) : [];
       signal?.throwIfAborted();
       const besides = (index: number) => Math.min(index, references.length - 1);
-      const images = shown.flatMap((image, index) => dataImage(references.length ? picturesSideBySide(references[besides(index)], image.dataUrl) : image.dataUrl));
+      const images = shown.flatMap((image, index) => dataImage(references.length ? picturesSideBySide(references[besides(index)].dataUrl, image.dataUrl) : image.dataUrl));
       return output({
         path: relative(host.root, preview.path), revision: preview.revision, pageCount: preview.pageCount, pages: shown.map(image => image.page), audit: preview.audit,
         ...(compareWith ? { compared: shown.map((image, index) => `第 ${image.page} 页（右）对照 ${referenceName(compareWith[besides(index)])}（左）`) } : {}),
+        ...(compareWith || measure ? { measured: shown.map((image, index) => measuredBeside(image, compareWith && references[besides(index)])) } : {}),
         ...(skill ? { text: skill.text, ...(skill.truncated ? { textTruncated: true } : {}) } : {}),
         ...(preview.layout ? { layout: preview.layout } : {}), ...(preview.unmatchedCss?.length ? { unmatchedCss: preview.unmatchedCss } : {}),
         ...(html ? { renderedHtml: preview.renderedHtml, htmlTruncated: preview.htmlTruncated } : {}), ...(host.surface === "mcp" && preview.previewUrl ? { previewUrl: preview.previewUrl } : {})

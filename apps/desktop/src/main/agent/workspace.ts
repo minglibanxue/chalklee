@@ -43,6 +43,7 @@ import type { ImportHistory } from "../../shared/conversion/types";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { questionReviewNotices } from "../../shared/conversion/questionReview";
 import type { PreviewView, SourcePages } from "../conversion/previewHost";
+import type { PageMeasure } from "../../shared/document/pageMeasure";
 import { pictureOnWhite } from "../conversion/visionImage";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
@@ -71,13 +72,14 @@ export interface AgentWorkspaceOptions {
   editorUrl(file?: string): string;
   changed(path: string, kind?: "added" | "changed"): void;
   editors?: AgentEditorBridge;
-  renderPreview?(bytes: Uint8Array, pages?: number[], signal?: AbortSignal): Promise<unknown>;
+  /** `measure` adds to each page where everything on it is. */
+  renderPreview?(bytes: Uint8Array, pages?: number[], signal?: AbortSignal, measure?: boolean): Promise<unknown>;
   /** The real print path, as the toolbar's 导出 with answers or analysis shown or hidden. */
   renderPdf?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   renderWsd?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   renderDocx?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   /** Page images and text of an original PDF. */
-  renderSource?(pdf: Uint8Array, pages: number[], signal?: AbortSignal): Promise<SourcePages>;
+  renderSource?(pdf: Uint8Array, pages: number[], signal?: AbortSignal, measure?: boolean): Promise<SourcePages>;
   /** Words and figure places of an original PDF's pages, read by the OCR chosen in settings. */
   recognizeSource?(pdf: Uint8Array, pages: number[] | undefined, root: string, signal?: AbortSignal): Promise<SourceOcrResult>;
   /** Screens of a workspace HTML page as it runs, with the errors it reported. */
@@ -515,16 +517,18 @@ export class AgentWorkspaceService {
     if (!hasAgentImages(value)) return { value, assets: [] as ChalkLeeArchiveAssetInput[] };
     return resolveAgentImages(value, this.imageSources(pictures));
   }
-  /** A page or picture to lay a preview beside, named as a picture is: a page of a PDF, an image file, or a picture sent in the conversation. */
-  async referencePicture(reference: { path?: string; page?: number; attachment?: number }, pictures: ImagePictures = {}): Promise<string> {
+  /** A page or picture to lay a preview beside, named as a picture is: a page of a PDF, measured too, an image file, or a picture sent in the conversation. */
+  async referencePicture(reference: { path?: string; page?: number; attachment?: number }, pictures: ImagePictures = {}, signal?: AbortSignal): Promise<{ dataUrl: string; measure?: PageMeasure }> {
     if (reference.attachment !== undefined) {
       const image = pictures.attachment?.(reference.attachment);
       if (!image) throw new Error(`找不到图片 ${reference.attachment}：请用消息“附带图片”中的编号。`);
-      return `data:${image.mimeType};base64,${image.data}`;
+      return { dataUrl: `data:${image.mimeType};base64,${image.data}` };
     }
     if (!reference.path) throw new Error("参考需要 path（工作区中的 PDF 或图片）或 attachment（对话中附带的图片）。");
-    const sources = this.imageSources(pictures);
-    return AGENT_IMAGE_FILE.test(reference.path) && reference.page === undefined ? sources.file(reference.path) : sources.page(reference.path, reference.page ?? 1);
+    if (AGENT_IMAGE_FILE.test(reference.path) && reference.page === undefined) return { dataUrl: await this.imageSources(pictures).file(reference.path) };
+    const source = await this.previewSource(reference.path, [reference.page ?? 1], signal, true), page = "images" in source ? source.images?.[0] : undefined;
+    if (!page) throw new Error("参考只能是 PDF 的一页或图片。");
+    return { dataUrl: page.dataUrl, ...(page.measure ? { measure: page.measure } : {}) };
   }
   private imageSources(pictures: ImagePictures): AgentImageSources {
     return { attachment: pictures.attachment, page: async (candidate, page) => {
@@ -1196,7 +1200,7 @@ export class AgentWorkspaceService {
     await this.options.layouts.save(chalkLeeLayoutFromDocument(current.document, saveLayoutAs, await this.templateOf(current.document)));
     return { ...(changed ?? { path: current.info.path, revision: current.revision, saved: false, changed: false, updatedQuestionIds: [] }), savedLayout: saveLayoutAs.trim() };
   }
-  previewDocument(candidate: string, pages?: number[], expectedRevision?: string, signal?: AbortSignal) {
+  previewDocument(candidate: string, pages?: number[], expectedRevision?: string, signal?: AbortSignal, measure = false) {
     return this.run(async () => {
       if (pages && (pages.length < 1 || pages.length > 3 || pages.some(p => !Number.isInteger(p) || p < 1))) throw new Error("每次预览 1–3 页，页码从 1 开始。");
       const current = await this.currentDocument(candidate, undefined, true);
@@ -1205,12 +1209,12 @@ export class AgentWorkspaceService {
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
       const bytes = await createChalkLeeArchive(current.document, assets);
-      const result = await this.options.renderPreview(bytes, pages, signal);
+      const result = await (measure ? this.options.renderPreview(bytes, pages, signal, true) : this.options.renderPreview(bytes, pages, signal));
       return { ...(result as object), path: current.info.path, revision: current.revision, source: current.source, previewUrl: this.options.editorUrl(current.info.path) };
     });
   }
   /** Pages of an original PDF, or native Word/Markdown text. */
-  previewSource(candidate: string, pages?: number[], signal?: AbortSignal) {
+  previewSource(candidate: string, pages?: number[], signal?: AbortSignal, measure = false) {
     return this.run(async () => {
       const info = await this.info(candidate);
       const data = (await readWorkspaceDocument(await this.options.workspace(), info.path)).data;
@@ -1245,7 +1249,7 @@ export class AgentWorkspaceService {
       if (info.kind !== "pdf") throw new Error("只能查看 PDF、DOC、DOCX、EE、LaTeX 或 Markdown 原稿。");
       if (pages && (pages.length < 1 || pages.length > 3 || pages.some(p => !Number.isInteger(p) || p < 1))) throw new Error("每次查看 1–3 页，页码从 1 开始。");
       if (!this.options.renderSource) throw new Error("当前应用未启用原稿预览。");
-      const rendered = await this.options.renderSource(new Uint8Array(data), pages ?? [1, 2, 3], signal);
+      const rendered = await (measure ? this.options.renderSource(new Uint8Array(data), pages ?? [1, 2, 3], signal, true) : this.options.renderSource(new Uint8Array(data), pages ?? [1, 2, 3], signal));
       if (pages?.some(page => page > rendered.count)) throw new Error(`原稿共 ${rendered.count} 页，请选择有效页码。`);
       return { path: info.path, kind: info.kind, pageCount: rendered.count, images: rendered.images };
     });
