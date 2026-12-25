@@ -2,7 +2,7 @@ import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
-  QUESTION_BANK_SORTS,
+  QUESTION_BANK_SORTS, QUESTION_FILTER_CHOICE,
   type QuestionBankCount,
   type QuestionBankLocation,
   type QuestionBankResult,
@@ -407,6 +407,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const highlight = useMemo(() => questionBankHighlight(shownQuery, tokens ?? []), [shownQuery, tokens]);
   const status = knowledgeMode ? knowledge?.status : response?.status;
   const facets = response?.facets;
+  const groupedChoices = facets?.types.some(option => option.value === QUESTION_FILTER_CHOICE);
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
   // Knowledge keeps the grade chosen for questions; the questions' other properties wait until questions are shown again.
   const filterRows = knowledgeMode ? KNOWLEDGE_FILTER_ROWS : FILTER_ROWS;
@@ -519,7 +520,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
         id={key}
         name={label}
         options={(entries ?? []).map(entry => ({
-          key: String(entry.value), label: filterLabel(key, entry.value), count: entry.count, on: chosen === entry.value, disabled: entry.count === 0
+          key: String(entry.value), label: filterLabel(key, entry.value, groupedChoices), count: entry.count, on: chosen === entry.value, disabled: entry.count === 0
         }))}
         onPick={picked => setFilter(key, (picked == null ? null : entries?.find(entry => String(entry.value) === picked)?.value ?? null) as QuestionLibraryFilters[typeof key])}
         hint={key === "difficulty" && facets && !facets.rated ? <span className="question-library-filter-hint">在右侧题目属性中设置难度后，即可按难度筛选</span> : null}
@@ -696,7 +697,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
               ) : null}
               {(tagConditions.length || scopeCondition) && filterConditions.length ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {filterConditions.map(condition => (
-                <ConditionChip key={condition.key} label={`${filterRows.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value)}`}
+                <ConditionChip key={condition.key} label={`${filterRows.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value, groupedChoices)}`}
                   onRemove={() => setFilter(condition.key, null)} />
               ))}
               {barConditionCount > 1 ? <button type="button" className="question-filter-clear" onClick={clearAll}>清除全部</button> : null}

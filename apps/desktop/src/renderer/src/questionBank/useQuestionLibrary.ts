@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_CHOICE, QUESTION_FILTER_CHOICE_LABEL, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
+  QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, questionTypeFilterLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
@@ -35,12 +35,12 @@ export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: 
 /** Knowledge is of a kind and for a grade; years, types, difficulty and answers are the questions' own. */
 export const KNOWLEDGE_FILTER_ROWS: typeof LIBRARY_FILTER_ROWS = [{ key: "kind", label: "种类" }, ...LIBRARY_FILTER_ROWS.filter(row => row.key === "grade")];
 
-export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number) {
+export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number, groupedChoices = true) {
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
-  if (key === "type" && value === QUESTION_FILTER_CHOICE) return QUESTION_FILTER_CHOICE_LABEL;
+  if (key === "type") return groupedChoices ? questionTypeFilterLabel(String(value)) : String(value);
   if (key === "year") return String(value);
   if (key === "grade") return questionGradeLabel(Number(value));
-  if (key === "type" || key === "kind") return String(value);
+  if (key === "kind") return String(value);
   if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }

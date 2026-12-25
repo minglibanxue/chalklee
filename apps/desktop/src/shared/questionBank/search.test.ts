@@ -580,6 +580,23 @@ describe("question bank search", () => {
     expect(search(questions, { query: "乙卷" }).items.map(item => item.questionId).sort()).toEqual(["b1", "b2"]);
   });
 
+  it("offers the union of choice kinds and keeps each exact type independently searchable", () => {
+    const mixed = index(documentWith(["选择题", "单选题", "多选题", "单项选择", "填空题"].map((typeName, i) => {
+      const item = choice("q" + i, [text("练习 " + i)], ["1", "2"], { typeName });
+      // With no answer, the first question leaves the number of correct choices open.
+      item.content = item.content.filter(part => part.type !== "questionAnswer");
+      return item;
+    })), "练习.chalklee");
+    const all = search(mixed, { query: "" });
+    expect(all.facets.types).toContainEqual({ value: QUESTION_FILTER_CHOICE, count: 4 });
+    const choices = search(mixed, { query: "", type: QUESTION_FILTER_CHOICE });
+    expect(choices.items.map(item => item.questionId).sort()).toEqual(["q0", "q1", "q2", "q3"]);
+    for (const [i, type] of ["选择题", "单选题", "多选题", "单项选择"].entries()) {
+      expect(search(mixed, { query: "", type }).items.map(item => item.questionId)).toEqual(["q" + i]);
+    }
+    expect(all.total).toBe(5);
+  });
+
   it("counts facets against the other active filters and always lists every difficulty", () => {
     const all = search(questions, { query: "" });
     expect(all.total).toBe(4);

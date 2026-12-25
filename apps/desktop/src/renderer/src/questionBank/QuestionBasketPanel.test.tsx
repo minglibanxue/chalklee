@@ -58,6 +58,30 @@ const rows = () => [...document.querySelectorAll(".question-basket-row .question
 const button = (selector: string) => document.querySelector(selector)!;
 
 describe("QuestionBasketPanel", () => {
+  it("composes or clears every choice kind together without including other questions or knowledge", () => {
+    const mixed = [knowledge("k1"), question("1", "单选题"), question("2", "填空题"), question("3", "选择题"), question("4", "多选题")];
+    const props = render({ basket: mixed });
+    expect(filter("全部选择题").textContent).toBe("全部选择题3");
+    click(filter("选择题（未细分）"));
+    expect(rows()).toEqual(["4"]);
+    click(filter("单选题"));
+    expect(rows()).toEqual(["2"]);
+    click(filter("多选题"));
+    expect(rows()).toEqual(["5"]);
+    click(filter("全部选择题"));
+    expect(rows()).toEqual(["2", "4", "5"]);
+    click(button(".question-basket-compose"));
+    expect(props.onCompose).toHaveBeenCalledWith([mixed[1], mixed[3], mixed[4]].map(basketItemKey));
+    // Even if only one choice remains, clearing this filter must not remove unrelated items.
+    render({ basket: mixed.slice(0, 3), onChange: props.onChange });
+    expect(rows()).toEqual(["2"]);
+    click(button(".question-pane-text-button"));
+    click(button(".question-pane-text-button"));
+    expect(props.onChange).toHaveBeenCalledWith([mixed[0], mixed[2]]);
+    click(filter("全部选择题"));
+    expect(rows()).toEqual(["1", "2", "3"]);
+  });
+
   it("shows one kind picked in the summary and acts on just those items", () => {
     const props = render();
     expect(rows()).toEqual(["1", "2", "3", "4"]);

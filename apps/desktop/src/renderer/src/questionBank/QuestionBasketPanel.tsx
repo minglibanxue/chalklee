@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { chalkLeeGraphicPicture } from "@chalklee/format";
 import { AlertTriangle, BookOpenText, CheckCircle2, ChevronDown, ChevronRight, CornerDownLeft, FilePlus2, GripVertical, LocateFixed, Replace, ShoppingBasket, SquareLibrary, X } from "lucide-react";
-import { basketItemUsable, draftQuestionSnapshot, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
+import { basketItemUsable, draftQuestionSnapshot, matchesQuestionTypeFilter, questionTypeFilterValues, questionTypeFilterLabel, QUESTION_FILTER_CHOICE, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketDraft, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import type { KnowledgeEntry } from "../../../shared/questionBank/knowledge";
 import { KnowledgePreview } from "./KnowledgeList";
 import { CHALKLEE_BASKET_DRAG_TYPE } from "../editor/questionBasket";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { compareQuestionTypes } from "../../../shared/questionBank/questionTypes";
+import { isChoiceTypeName } from "../../../shared/questionBank/questionTypes";
 import { printedCitation } from "../../../shared/document/citation";
 import { DifficultyStars, QuestionBankText, QuestionPreview, QuestionSnapshotView, QuestionTypeTag, questionSourceLabel } from "./QuestionBankContent";
 import { basketItemKey, questionLocationOf, replaceQuestionLabel, type QuestionReplaceTarget } from "./questionPresentation";
@@ -42,6 +42,10 @@ const NO_HIGHLIGHT = { words: [], tokens: [] };
 const KNOWLEDGE_KIND = "\u0000knowledge";
 /** What an item is counted as in the summary: knowledge or its question type; null while it cannot be inserted. */
 const basketItemKind = (item: QuestionBasketItem) => !basketItemUsable(item) ? null : item.knowledgeId ? KNOWLEDGE_KIND : item.entry!.type;
+const matchesBasketFilter = (item: QuestionBasketItem, filter: string) => {
+  const kind = basketItemKind(item);
+  return kind !== null && matchesQuestionTypeFilter(kind, filter);
+};
 
 /** Cache the small thumbnails, not the original pictures. Each mounted row
  * owns its own URL so evicting another row never breaks the visible image. */
@@ -173,19 +177,25 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
       if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
     }
     const knowledge = counts.get(KNOWLEDGE_KIND);
+    const names = [...counts.keys()].filter(value => value !== KNOWLEDGE_KIND);
+    const choices = names.filter(isChoiceTypeName).reduce((sum, name) => sum + counts.get(name)!, 0);
+    const types = questionTypeFilterValues(names, choices && filter === QUESTION_FILTER_CHOICE ? filter : null);
+    const grouped = types.includes(QUESTION_FILTER_CHOICE);
     const kinds = [
       ...knowledge ? [{ value: KNOWLEDGE_KIND, label: "知识", count: knowledge }] : [],
-      ...[...counts.keys()].filter(value => value !== KNOWLEDGE_KIND).sort(compareQuestionTypes).map(value => ({ value, label: value, count: counts.get(value)! }))
+      ...types.map(value => ({
+        value, label: grouped ? questionTypeFilterLabel(value) : value, count: value === QUESTION_FILTER_CHOICE ? choices : counts.get(value)!
+      }))
     ];
     const questions = basket.filter(item => basketItemKind(item) && item.entry && !item.knowledgeId);
     const scored = questions.length > 0 && questions.every(item => item.entry!.score != null);
     return { kinds, score: scored ? questions.reduce((total, item) => total + item.entry!.score!, 0) : null };
-  }, [basket]);
+  }, [basket, filter]);
   // A kind picked in the summary shows only its items, and the actions below act on what is shown.
   // With one kind left there is nothing to pick between, and a kind that is gone lets the filter go.
   const activeFilter = filter && summary.kinds.length > 1 && summary.kinds.some(kind => kind.value === filter) ? filter : null;
   useEffect(() => { if (filter && !activeFilter) setFilter(null); }, [filter, activeFilter]);
-  const shown = activeFilter ? basket.filter(item => basketItemKind(item) === activeFilter) : basket;
+  const shown = activeFilter ? basket.filter(item => matchesBasketFilter(item, activeFilter)) : basket;
   const usable = shown.filter(basketItemUsable);
   const usableKnowledge = usable.filter(item => item.knowledgeId).length;
   const usableQuestions = usable.length - usableKnowledge;
@@ -245,7 +255,7 @@ export function QuestionBasketPanel({ basket, target, inserting, onChange, onIns
         <SidebarOverlayScrollArea className="question-basket-scroll">
           <ol className="question-basket-list">
             {basket.map((item, index) => {
-              if (activeFilter && basketItemKind(item) !== activeFilter) return null;
+              if (activeFilter && !matchesBasketFilter(item, activeFilter)) return null;
               const key = basketItemKey(item);
               const entry = item.entry;
               const draft = item.draft;

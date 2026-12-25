@@ -23,10 +23,26 @@ export type QuestionBankType = string;
  * whether one choice is correct or several counts as given none, where the subject tells them apart.
  */
 export const QUESTION_FILTER_UNSET = "unset";
-/** For agents and plugins, which ask for 选择题 and mean 单选题 and 多选题 too. */
+/** All choice questions, including those identified as single or multiple choice. */
 export const QUESTION_FILTER_CHOICE = "any-choice";
 export const QUESTION_FILTER_CHOICE_LABEL = "全部选择题";
 export const QUESTION_FILTER_UNSET_LABEL = "未标";
+
+/** Keep the precise filters alongside their union when more than one kind of choice occurs. */
+export function questionTypeFilterValues(names: Iterable<string>, active?: string | null) {
+  const exact = new Set(names);
+  // A saved search can name a type no longer in the workspace.
+  if (active && active !== QUESTION_FILTER_CHOICE && active !== QUESTION_FILTER_UNSET) exact.add(active);
+  const values = [...exact].sort(compareQuestionTypes);
+  if (active === QUESTION_FILTER_CHOICE || values.filter(isChoiceTypeName).length > 1) values.unshift(QUESTION_FILTER_CHOICE);
+  return values;
+}
+
+export const questionTypeFilterLabel = (value: string) => value === QUESTION_FILTER_CHOICE ? QUESTION_FILTER_CHOICE_LABEL
+  : value === "选择题" ? "选择题（未细分）" : value;
+
+export const matchesQuestionTypeFilter = (name: string, value: string) =>
+  value === QUESTION_FILTER_CHOICE ? isChoiceTypeName(name) : name === value;
 
 /** Older searches and agents filtered by these broad groups. */
 const LEGACY_TYPE_NAMES: Record<string, string> = {
@@ -2278,7 +2294,7 @@ export function prepareQuestionBankSearch(
     const yearMatches = !request.year || group.years.includes(request.year);
     const gradeMatches = !request.grade || group.grades.includes(request.grade);
     const typeMatches = !request.type || (request.type === QUESTION_FILTER_UNSET ? !activeCopy.typeGiven
-      : request.type === QUESTION_FILTER_CHOICE ? isChoiceTypeName(type) : type === request.type);
+      : matchesQuestionTypeFilter(type, request.type));
     const difficultyMatches = !request.difficulty || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(aiCopy) : matchesQuestionSolutionFilter(solutionState, request.solution));
@@ -2343,9 +2359,7 @@ export function prepareQuestionBankSearch(
   const unset = (shown: boolean) => shown ? [QUESTION_FILTER_UNSET] as const : [];
   const types = [
     ...unset(universe.typed && universe.untyped || request.type === QUESTION_FILTER_UNSET),
-    // Listed only while chosen, as when a search of ChalkLee AI's is opened in the library.
-    ...(request.type === QUESTION_FILTER_CHOICE ? [QUESTION_FILTER_CHOICE] : []),
-    ...[...new Set([...universe.types, ...(request.type && request.type !== QUESTION_FILTER_UNSET && request.type !== QUESTION_FILTER_CHOICE ? [request.type] : [])])].sort(compareQuestionTypes)
+    ...questionTypeFilterValues(universe.types, request.type)
   ].map(value => ({ value, count: typeCounts.get(value) ?? 0 }));
   const difficulties = [...unset(universe.rated && universe.unrated || request.difficulty === QUESTION_FILTER_UNSET), ...CHALKLEE_DIFFICULTIES]
     .map(value => ({ value, count: difficultyCounts.get(value === QUESTION_FILTER_UNSET ? null : value) ?? 0 }));
