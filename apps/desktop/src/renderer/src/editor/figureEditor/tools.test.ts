@@ -186,6 +186,8 @@ describe("signs on a figure on squared paper", () => {
     expect(at("right", 1.9, 3.2)).toBe("BAC");
     expect(at("angle", 2.5, 3.3)).toBe("BAC");
     expect(at("angle", 3.4, 2.9)).toBe("CAB");
+    // Both vertices are within reach. The nearer acute angle cannot take a right-angle mark.
+    expect(at("right", 3.4, 2.9)).toBeNull();
     expect(at("angle", 0.6, 0.8)).toBe("ABC");
     // Not right, and the right angles of the paper are not meant.
     expect(at("right", 0.6, 0.8)).toBeNull();

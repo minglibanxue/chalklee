@@ -116,15 +116,12 @@ export function markAt(kind: MarkKind, count: number, all: readonly TikzPart[], 
     const near = edgesOf(all, text).sides.filter(({ a, b }) => nearestOnSide(spot, a, b).away < Math.max(reach, 4 * text));
     // The figure comes first. Only where the place is in none of its angles, those with the paper under it count.
     for (const sides of [near.filter(({ back }) => !back), near]) {
-      let within = false;
       for (const { at, rays } of meetings(sides, spot, Math.max(reach, 4 * text))) {
         const heading = unit(at, spot), pairs = rays.flatMap((one, i) => rays.slice(i + 1).map(other => ({ one, other, angle: degrees(one.along, other.along) })))
           .filter(({ one, other, angle }) => angle > 4 && angle < 176 && Math.abs(degrees(one.along, heading) + degrees(heading, other.along) - angle) < 0.5).sort((a, b) => kind === "right" ? Math.abs(a.angle - 90) - Math.abs(b.angle - 90) : a.angle - b.angle);
-        within ||= pairs.length > 0;
-        const sign = pairs[0] && inAngle(kind, count, all, at, pairs[0].one, pairs[0].other, text);
-        if (sign) return sign;
+        // Meetings are nearest first. Reject a non-right angle at its own vertex.
+        if (pairs.length) return inAngle(kind, count, all, at, pairs[0].one, pairs[0].other, text);
       }
-      if (within) return null;
     }
     return null;
   }
