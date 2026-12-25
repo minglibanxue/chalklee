@@ -30,6 +30,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import {
   createEmptyWhiteboardData,
+  WHITEBOARD_BLANK,
   DEFAULT_WHITEBOARD_QUESTION_LAYOUT,
   type WhiteboardAxesItem,
   type WhiteboardBackground,
@@ -352,10 +353,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     };
   }, [flushSave]);
 
+  /** No question is on this board. */
+  const isBlank = currentQuestionId === WHITEBOARD_BLANK;
+
   const currentQuestionIndex = useMemo(() => {
     if (!session.questionList?.length) return -1;
     return session.questionList.findIndex(item => item.questionId === currentQuestionId);
   }, [session.questionList, currentQuestionId]);
+  const questionsBefore = currentQuestionIndex - (session.questionList?.[0]?.questionId === WHITEBOARD_BLANK ? 1 : 0);
 
   // Load current question snapshot + persisted board state.
   useEffect(() => {
@@ -453,7 +458,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   }, [currentQuestionId, session.documentPath, session.liveDocument, session.liveAssets, session.questionList, session.questionNumber, requestRedraw]);
 
   const solutionsInfo = useMemo(
-    () => (loaded ? inspectQuestionSolutions(loaded.document, loaded.questionId) : { hasAnswer: false, hasAnalysis: false }),
+    () => (loaded && loaded.questionId !== WHITEBOARD_BLANK ? inspectQuestionSolutions(loaded.document, loaded.questionId) : { hasAnswer: false, hasAnalysis: false }),
     [loaded]
   );
 
@@ -1442,7 +1447,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   /** A page as it is exported, the first with its question whichever page is shown. */
   const pagePicture = useCallback((index: number) => {
     const { width, height } = stageRef.current!.getBoundingClientRect(), question = index === 0 ? questionElRef.current : null;
-    if (index === 0 && !question) throw new Error("题目还没有显示出来，请稍后重试。");
+    if (index === 0 && !question && !isBlank) throw new Error("题目还没有显示出来，请稍后重试。");
     return exportWhiteboardPageToPng({
       width,
       height,
@@ -1455,7 +1460,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       questionElement: question,
       questionLayout: question ? questionLayout : null
     });
-  }, [effectiveBackground, lightPictures, pages, prefs.showGrid, questionLayout, viewport]);
+  }, [effectiveBackground, isBlank, lightPictures, pages, prefs.showGrid, questionLayout, viewport]);
 
   const handleCopyPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
@@ -1505,13 +1510,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       const numPart = loaded?.questionNumber ? `-${chalkLeeQuestionNumberName(loaded.questionNumber).replace(/\s/g, "")}` : "";
       const suggestedName = `${session.documentTitle || "未命名文档"}${numPart}板书.pdf`;
       const result = await window.chalkLee.exportWhiteboardPdf({ sourcePath: session.documentPath, suggestedName, pages: renderedPages });
-      if (!result.canceled) flashNotice("已导出本题板书 PDF");
+      if (!result.canceled) flashNotice(isBlank ? "已导出板书 PDF" : "已导出本题板书 PDF");
     } catch (error) {
       flashNotice(`导出失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setExporting(false);
     }
-  }, [exporting, flashNotice, loaded?.questionNumber, pagePicture, pages.length, session.documentPath, session.documentTitle]);
+  }, [exporting, flashNotice, isBlank, loaded?.questionNumber, pagePicture, pages.length, session.documentPath, session.documentTitle]);
 
   const editingTextItem = useMemo(
     () => editingTextId ? displayItems.find((item): item is WhiteboardTextItem => item.id === editingTextId && item.kind === "text") : undefined,
@@ -1616,7 +1621,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         onWheel={handleWheel}
       >
         {/* Question layer sits on page 1 and follows the canvas viewport. On other pages it is only out of sight, for exports. */}
-        {loaded ? (
+        {loaded && loaded.questionId !== WHITEBOARD_BLANK ? (
           <div
             className="wb-question-layer"
             style={{ visibility: activePageIndex === 0 ? undefined : "hidden", transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`, transformOrigin: "0 0" }}
@@ -1908,11 +1913,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       <footer className="wb-bottom-bar" aria-label="白板控制栏">
         {session.questionList && session.questionList.length > 1 ? (
           <div className="wb-bar-group">
-            <button type="button" title="上一题" aria-label="上一题" disabled={currentQuestionIndex <= 0} onClick={() => void handleSwitchQuestion(-1)}>
+            <button type="button" title={currentQuestionIndex === 1 && session.questionList[0].questionId === WHITEBOARD_BLANK ? "空白白板" : "上一题"} aria-label="上一题" disabled={currentQuestionIndex <= 0} onClick={() => void handleSwitchQuestion(-1)}>
               <ChevronLeft size={15} />
             </button>
             <span className="wb-bar-meta">
-              {loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : `${currentQuestionIndex + 1} / ${session.questionList.length}`}
+              {isBlank ? "空白白板" : loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : `${questionsBefore + 1} / ${session.questionList.length - (session.questionList[0].questionId === WHITEBOARD_BLANK ? 1 : 0)}`}
             </span>
             <button type="button" title="下一题" aria-label="下一题" disabled={currentQuestionIndex < 0 || currentQuestionIndex >= session.questionList.length - 1} onClick={() => void handleSwitchQuestion(1)}>
               <ChevronRight size={15} />
@@ -1920,7 +1925,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           </div>
         ) : null}
 
-        <div className="wb-bar-group">
+        {isBlank ? null : <><div className="wb-bar-group">
           <button
             type="button"
             className={questionUnlocked ? "active" : ""}
@@ -1977,7 +1982,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           >
             {showAnalysis ? "隐藏解析" : "显示解析"}
           </button>
-        </div>
+        </div></>}
 
         <div className="wb-bar-group">
           <button type="button" title="上一页" aria-label="上一页" disabled={activePageIndex <= 0} onClick={() => setActivePageIndex(i => Math.max(0, i - 1))}>
@@ -2001,13 +2006,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         </div>
 
         <div className="wb-bar-group">
-          <button type="button" title="一起缩小题目和板书" aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
+          <button type="button" title={isBlank ? "缩小" : "一起缩小题目和板书"} aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
             <ZoomOut size={15} />
           </button>
           <button type="button" className="wb-bar-text-btn" title="恢复 100% 视野" onClick={() => setViewport({ x: 0, y: 0, zoom: 1 })}>
             {Math.round(viewport.zoom * 100)}%
           </button>
-          <button type="button" title="一起放大题目和板书" aria-label="放大画布" onClick={() => zoomAt(1.2)}>
+          <button type="button" title={isBlank ? "放大" : "一起放大题目和板书"} aria-label="放大画布" onClick={() => zoomAt(1.2)}>
             <ZoomIn size={15} />
           </button>
         </div>
@@ -2076,7 +2081,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
                   className="wb-page-jump"
                   onClick={() => { setActivePageIndex(index); setSelectedIds(new Set()); setEditingTextId(null); setPopover(null); }}
                 >
-                  <span>{index === 0 ? "第 1 页（题面）" : `第 ${index + 1} 页`}</span>
+                  <span>{index === 0 && !isBlank ? "第 1 页（题面）" : `第 ${index + 1} 页`}</span>
                   <span className="wb-page-count">{page.items.length ? `${page.items.length} 项` : "空白"}</span>
                 </button>
                 {index > 0 ? (
@@ -2109,10 +2114,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             <Download size={14} /><span>导出当前页（PNG）</span>
           </button>
           <button type="button" className="wb-popover-action" onClick={() => void handleExportPdf()}>
-            <Download size={14} /><span>导出本题讲义（PDF）</span>
+            <Download size={14} /><span>{isBlank ? "导出全部页（PDF）" : "导出本题讲义（PDF）"}</span>
           </button>
           {pages.length > 1 ? <div className="wb-popover-label">
-            PDF 共 {pages.length} 页，首页{revealed ? `含${revealed}` : "不含答案和解析"}
+            PDF 共 {pages.length} 页{isBlank ? "" : `，首页${revealed ? `含${revealed}` : "不含答案和解析"}`}
           </div> : null}
         </div>
       ) : null}

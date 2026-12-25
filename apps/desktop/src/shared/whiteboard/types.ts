@@ -198,6 +198,9 @@ export interface WhiteboardData {
   activePageIndex: number;
 }
 
+/** Stands for the question on a document's board without one, for teaching what no question asks yet. */
+export const WHITEBOARD_BLANK = "blank";
+
 export interface WhiteboardTarget {
   documentPath: string;
   documentId: string;

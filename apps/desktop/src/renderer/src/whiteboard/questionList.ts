@@ -1,6 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import { printedQuestionNumber } from "../../../shared/questionBank/search";
+import { WHITEBOARD_BLANK } from "../../../shared/whiteboard/types";
 import type { WhiteboardQuestionDescriptor } from "./WhiteboardOverlay";
 
 type Node = { type?: string; attrs?: { id?: unknown }; content?: Node[] };
@@ -15,3 +16,6 @@ export function whiteboardQuestionList(document: ChalkLeeDocument): WhiteboardQu
   });
   return visit(content);
 }
+
+/** What a document's board goes through: a blank one for what no question is about, then the questions. */
+export const whiteboardStops = (document: ChalkLeeDocument): WhiteboardQuestionDescriptor[] => [{ questionId: WHITEBOARD_BLANK }, ...whiteboardQuestionList(document)];

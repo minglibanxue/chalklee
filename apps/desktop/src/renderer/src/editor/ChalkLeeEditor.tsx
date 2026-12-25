@@ -123,7 +123,8 @@ import type { PictureOriginal } from "../../../shared/recognize/pictureQuestions
 import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } from "./questionWhiteboard";
 import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
-import { whiteboardQuestionList } from "../whiteboard/questionList";
+import { WHITEBOARD_BLANK } from "../../../shared/whiteboard/types";
+import { whiteboardStops } from "../whiteboard/questionList";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
@@ -2482,13 +2483,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const bytes = archiveRef.current.assets[descriptor.id];
       if (bytes) liveAssets.set(descriptor.id, { id: descriptor.id, mediaType: descriptor.mediaType, data: bytes, sha256: descriptor.sha256 });
     }
-    const questionList = whiteboardQuestionList(liveDocument);
-    const targetId = (questionId && questionList.some(q => q.questionId === questionId)) ? questionId : questionList[0]?.questionId;
-    if (!targetId) {
-      setEditorNotice("当前文档中还没有可讲解的题目");
-      onAfterClose?.();
-      return;
-    }
+    const questionList = whiteboardStops(liveDocument);
+    const targetId = questionId && questionList.some(q => q.questionId === questionId) ? questionId : WHITEBOARD_BLANK;
     const targetNumber = questionList.find(q => q.questionId === targetId)?.number;
     openWhiteboard({
       source,
@@ -2501,6 +2497,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       questionList
     }, onAfterClose);
   }, [editor, filePath, openWhiteboard]);
+  const openBlankWhiteboard = useMemo(() => openWhiteboard ? () => openDocumentQuestionInWhiteboard(null, "document") : undefined, [openDocumentQuestionInWhiteboard, openWhiteboard]);
   const whiteboardBinding = useMemo(
     () => (openWhiteboard ? (questionId: string) => openDocumentQuestionInWhiteboard(questionId, "document") : null),
     [openDocumentQuestionInWhiteboard, openWhiteboard]
@@ -4582,6 +4579,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
+    openBlankWhiteboard,
     waitForPrintLayout,
     imageCaptureTarget,
     applyCapturedImage,
@@ -5006,7 +5004,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, openBlankWhiteboard, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

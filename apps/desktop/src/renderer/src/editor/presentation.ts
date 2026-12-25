@@ -253,7 +253,6 @@ export function presentChalkLeePaper(
     const stageRect = stage.getBoundingClientRect();
     const candidates = Array.from(sheet.querySelectorAll<HTMLElement>("[data-chalklee-question], [data-chalklee-question-group]"))
       .filter(el => !el.parentElement?.closest("[data-chalklee-question], [data-chalklee-question-group]"));
-    if (!candidates.length) return null;
     let best: { id: string; score: number } | null = null;
     for (const el of candidates) {
       const id = el.dataset.nodeId;
@@ -265,7 +264,7 @@ export function presentChalkLeePaper(
       const score = Math.abs(r.top - stageRect.top);
       if (!best || score < best.score) best = { id, score };
     }
-    return best?.id ?? candidates[0]?.dataset.nodeId ?? null;
+    return best?.id ?? null;
   };
 
   let view: ChalkLeePresentationView = { page: Math.max(1, Math.min(pageCount, startPage)), top: 0 };

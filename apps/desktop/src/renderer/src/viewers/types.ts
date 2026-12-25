@@ -402,6 +402,8 @@ export interface PreviewController {
   waitForPrintLayout?(): Promise<HTMLElement>;
   /** ChalkLee editors only: 放映 the pages full screen, one per screen, from the current page. */
   present?(): void;
+  /** Opens a board to draw on for what no question is about. */
+  openBlankWhiteboard?(): void;
   /** ChalkLee editors only: where the caret or selection is, for “这里”“这段”“这页” in a message to ChalkLee AI. */
   describeSelection?(): AssistantSelection | null;
 }
