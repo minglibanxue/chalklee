@@ -174,6 +174,7 @@ function MathToolsPopover({ anchor, placement, align = "start", className, label
     panel.popover = "manual";
     panel.showPopover();
     const wanted = { width: panel.offsetWidth, height: panel.offsetHeight };
+    const field = label && placement === "toolbar" && document.activeElement?.matches("math-field") ? document.activeElement : null;
     const place = () => {
       const currentButton = anchorRef.current();
       if (!currentButton) return;
@@ -181,11 +182,19 @@ function MathToolsPopover({ anchor, placement, align = "start", className, label
       const bounds = placement === "toolbar" ? currentButton.closest(".chalklee-editor-toolbar")?.getBoundingClientRect() : null;
       const min = Math.max(margin, (bounds?.left ?? 0) + margin), max = Math.min(window.innerWidth, bounds?.right ?? window.innerWidth) - margin;
       const width = Math.min(wanted.width, max - min);
-      const left = Math.max(min, Math.min(align === "end" ? at.right - width : at.left, max - width));
+      let left = Math.max(min, Math.min(align === "end" ? at.right - width : at.left, max - width));
       const below = (bounds?.bottom ?? at.bottom) + gap, under = window.innerHeight - margin - below, over = at.top - gap - margin;
       const up = !bounds && wanted.height > under && over > under;
       const height = Math.min(wanted.height, up ? over : under);
-      Object.assign(panel.style, { left: `${left}px`, top: `${up ? at.top - gap - height : below}px`, maxWidth: `${max - min}px`, maxHeight: `${Math.max(120, height)}px` });
+      let top = up ? at.top - gap - height : below;
+      // A formula near the top of the paper can be directly under the open palette.
+      const editing = field?.getBoundingClientRect();
+      if (editing && editing.left < left + width && editing.right > left && editing.top < top + height && editing.bottom > top) {
+        if (editing.right + margin + width <= max) left = editing.right + margin;
+        else if (editing.left - margin - width >= min) left = editing.left - margin - width;
+        else if (editing.bottom + margin + height <= window.innerHeight - margin) top = editing.bottom + margin;
+      }
+      Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, maxWidth: `${max - min}px`, maxHeight: `${Math.max(120, height)}px` });
     };
     place();
     window.addEventListener("resize", place);

@@ -352,6 +352,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     };
     const focusOut = (event: Event) => { event.preventDefault(); leave(sideOf(event)); };
     const input = () => {
+      if (listOpen.current) setList(null);
       lastSurface.current = "visual";
       change(readDraft());
       if (deletingThrough && !readChalkLeeMathFieldValue(field).trim()) current.current.onCommit("", true, deletingThrough === "Backspace" ? "before" : "after");
