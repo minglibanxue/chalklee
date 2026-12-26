@@ -4,7 +4,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
  * A number typed at the start of a heading, as part of its words: 第1讲 第三章 专题一 题型二 一、 （一） 1. 1.2. With the
  * separator after it (：、), without the space. A year or a measure (2024年, 1.5倍) is not a number of the heading.
  */
-const TYPED = /^\s*(?:第\s*[一二三四五六七八九十百零〇\d]+\s*[章节讲课单元部分篇]|(?:微专题|专题|题型|考点|模块|类型|板块|课时|知识点)\s*[一二三四五六七八九十百零〇\d]+|[一二三四五六七八九十百]+\s*[、.．]|[（(]\s*[一二三四五六七八九十百\d]+\s*[)）]|\d+(?:\.\d+)*\s*[、．]|\d+\.(?!\d)|\d+(?:\.\d+)*(?=\s))\s*[：:、]?/;
+const TYPED = /^\s*(?:第\s*[一二三四五六七八九十百零〇\d]+\s*(?:单元|部分|课时|节课|[章节讲课部篇])|(?:微专题|专题|题型|考点|模块|类型|板块|课时|知识点)\s*[一二三四五六七八九十百零〇\d]+|[一二三四五六七八九十百]+\s*[、.．]|[（(]\s*[一二三四五六七八九十百\d]+\s*[)）]|\d+(?:\.\d+)*\s*[、．]|\d+\.(?!\d)|\d+(?:\.\d+)*(?=\s))\s*[：:、]?/;
 
 /** Where a heading's typed number is in its words; null where it has none, or is nothing but one. */
 export function chalkLeeHeadingTypedNumber(text: string): { from: number; to: number } | null {
