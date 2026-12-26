@@ -888,6 +888,24 @@ describe("editable Word export", () => {
     expect(styles).not.toContain("<w:pageBreakBefore/>");
   });
 
+  it("shades what a question asks alone, where its ground stops there", async () => {
+    const shaded = async (groundScope?: "asked") => {
+      const document = createEmptyChalkLeeDocument("讲义"), example = question("example");
+      Object.assign(example.attrs, { category: 2 });
+      document.content.content = [example];
+      document.appearance.styles = { version: 1, paragraphs: { "q.2": { id: "q.2", name: "例题", look: { background: "#e5e5e5" } } }, categories: { "2": { label: "例", ...(groundScope ? { groundScope } : {}) } } };
+      const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader));
+      const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+      return (words: string) => {
+        const own = body.split("<w:p>").find(item => item.includes(words))!, style = own.match(/<w:pStyle w:val="([^"]+)"/)?.[1];
+        return `${own}${styles.split("<w:style ").find(item => item.includes(`w:styleId="${style}"`)) ?? ""}`.toLowerCase().includes('w:fill="e5e5e5"');
+      };
+    };
+    const whole = await shaded(), asked = await shaded("asked");
+    expect(["选择正确的结果", "正确答案甲", "推理过程乙"].map(whole)).toEqual([true, true, true]);
+    expect(["选择正确的结果", "正确答案甲", "推理过程乙"].map(asked)).toEqual([true, false, false]);
+  });
+
   it("makes a template's look and 排版's kinds Word styles of their own, and a class's badge two tags", async () => {
     let document = createEmptyChalkLeeDocument("讲义");
     const example = question("q1");

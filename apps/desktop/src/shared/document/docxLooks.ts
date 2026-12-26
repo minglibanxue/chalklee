@@ -191,6 +191,8 @@ export function docxQuestionLook(table: ChalkLeeStyleTable | undefined, category
   const look = chalkLeeParagraphLooks(table, own.length > 1 ? [own[0], `q.${category}`, own[1]] : own);
   // A class starts a page once. Only a break explicitly set on the part belongs in its paragraph style.
   if (own.length > 1) look.pageBreakBefore = chalkLeeParagraphLooks(table, own).pageBreakBefore;
+  // A ground behind what is asked alone leaves the answer and the analysis on the paper, but for one of their own.
+  if ((region === "answer" || region === "analysis") && !look.border && table?.categories?.[String(category)]?.groundScope === "asked") look.background = chalkLeeParagraphLooks(table, own).background;
   return docxTableLook(look);
 }
 
