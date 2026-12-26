@@ -83,7 +83,13 @@ describe("answer and analysis headings on the paper", () => {
       get state() { return state; }, schema,
       view: { dispatch: (tr: Transaction) => { state = state.apply(closeHistory(tr)); } }
     } as unknown as Editor;
-    const toggle = (present: boolean) => ChalkLeeQuestionProperties({ editor, context: findChalkLeeQuestionContext(state.doc, "first")! }).props.onRegionToggle(type, present);
+    const toggle = (present: boolean) => {
+      let properties: ReturnType<typeof ChalkLeeQuestionProperties> | undefined;
+      // Called while rendering, where its hooks work.
+      const Panel = () => { properties = ChalkLeeQuestionProperties({ editor, context: findChalkLeeQuestionContext(state.doc, "first")! }); return null; };
+      renderToStaticMarkup(createElement(Panel));
+      properties!.props.onRegionToggle(type, present);
+    };
     toggle(false);
     expect(renderedRegion()).toBeNull();
     toggle(true);
