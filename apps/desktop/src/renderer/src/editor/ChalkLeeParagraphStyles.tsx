@@ -281,6 +281,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
       {askAssistant ? <div className="chalklee-style-detail-ask">
         <ChalkLeeStyleAsk onAsk={wish => askAssistant(`给${partName}设计样式：${wish}`)} />
       </div> : null}
+      {/* How the two are labelled comes first, as a heading's looks do: a click on an answer on the paper opens this page. */}
+      {part === "answer" || part === "analysis" ? <ChalkLeeSolutionStyles editor={editor} category={apart ? category : undefined} row /> : null}
       <ChalkLeeStyleDetail key={key} editor={editor} body={body} css={css} styleKey={key} ask={false} />
     </>;
   }

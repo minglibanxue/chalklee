@@ -169,7 +169,8 @@ describe("paragraph types under a look", () => {
     expect(part("答案").textContent).toBe("答案同整道题");
     press(part("答案"));
     expect(page.querySelector(".inspector-subpage-back")?.textContent).toBe("练习的答案");
-    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
+    // How answers are labelled is chosen here as well, over the words.
+    expect(groups()).toEqual(["答案解析", "文字", "段落", "边框与底色", "分页"]);
     toggle("加粗");
     expect(layoutOf(editor)?.paragraphs["q.3.answer"]?.look).toEqual({ fontWeight: "bold" });
     press(page.querySelector<HTMLButtonElement>(".inspector-subpage-back")!);
@@ -183,7 +184,7 @@ describe("paragraph types under a look", () => {
     expect(worded().map(item => item.textContent)).toEqual(["答案已改", "解析同整道题"]);
     press(worded()[1]);
     expect(title()).toBe("练习的解析");
-    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
+    expect(groups()).toEqual(["答案解析", "文字", "段落", "边框与底色", "分页"]);
     back();
     expect(title()).toBe("练习的答案解析");
     back();
