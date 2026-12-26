@@ -5,6 +5,7 @@ import { chalkLeeDesignHeadingLevelRules, compileChalkLeeDesign, type ChalkLeeDe
 import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelColour, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
   type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
+import { chalkLeeDesignedLooks } from "../../../shared/document/designedLooks";
 import { chalkLeeHandNumberLength } from "../../../shared/document/layouts";
 import { chalkLeeHeadingsHaveTypedNumbers } from "../../../shared/document/headingNumberParts";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
@@ -188,9 +189,13 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   const hover = useLookHover(show);
   const css = (editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  const looks = useMemo(() => chalkLeeHeadingLevelPresets(level).map(look => ({ look, css: chalkLeeDesignWithHeadingLevelPreset(css, look) })), [css, level]);
+  // The document's own looks first: the one it was designed with, still there to go back to once another is chosen.
+  const kept = layout?.designedLooks;
+  const designed = useMemo(() => chalkLeeDesignedLooks(kept, { css }, `h${level}`), [kept, css, level]);
+  const looks = useMemo(() => [...designed.map(({ id, name, look }): ChalkLeeHeadingLevelPreset => ({ id, name, level, css: look.css, alike: [], needsBackground: /\bbackground\s*:/.test(look.css), numbered: false })),
+    ...chalkLeeHeadingLevelPresets(level)].map(look => ({ look, css: chalkLeeDesignWithHeadingLevelPreset(css, look) })), [css, level, designed]);
   if (!looks.length) return null;
-  const current = chalkLeeCurrentHeadingLevelPreset(css, level);
+  const current = designed.find(look => look.current) ?? chalkLeeCurrentHeadingLevelPreset(css, level);
   const { apply, withNumbering, stripNotice } = headingNumberingActions(editor, text => onNotice?.(text));
   // A look that sets the number apart brings numbering with it when the document has none.
   const pick = (look: ChalkLeeHeadingLevelPreset) => {

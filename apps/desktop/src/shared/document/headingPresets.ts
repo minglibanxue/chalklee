@@ -402,6 +402,9 @@ const COLOUR_CLOSE = "end chalklee-heading-colour";
 const COLOUR_BLOCKS = new RegExp(`/\\* ${COLOUR_OPEN} \\d \\*/[\\s\\S]*?/\\* ${COLOUR_CLOSE} \\*/\\n?`, "g");
 const colourBlock = (level: number) => new RegExp(`/\\* ${COLOUR_OPEN} ${level} \\*/\\n?([\\s\\S]*?)/\\* ${COLOUR_CLOSE} \\*/\\n?`);
 
+/** The CSS without the levels' own colours, which are no part of how they are drawn. */
+export const chalkLeeWithoutHeadingColours = (css: string): string => css.replace(COLOUR_BLOCKS, "");
+
 /** A change to the headings' look that leaves each level's own colour as it was. */
 function keepingColours(css: string | undefined, change: (rest: string) => string): string {
   const text = css ?? "";

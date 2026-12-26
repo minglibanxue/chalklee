@@ -1361,6 +1361,27 @@
         "answerSpaceAmount": { "enum": ["less", "more"] },
         "pictureAlign": { "enum": ["left", "center", "right"] },
         "tableAlign": { "enum": ["left", "center", "right"] },
+        "designedLooks": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "required": ["for", "css"],
+            "properties": {
+              "for": { "type": "string", "pattern": "^(h[1-6]|solutions|number\\.[0-9]{1,2})$" },
+              "css": { "type": "string", "maxLength": 100000 },
+              "numbering": {
+                "type": "object",
+                "properties": {
+                  "numberLook": { "enum": ["filled", "duo", "slash", "pill", "outline"] },
+                  "color": { "$ref": "#/$defs/color" },
+                  "labelColor": { "$ref": "#/$defs/color" }
+                }
+              },
+              "questionNumbering": { "$ref": "#/$defs/questionNumbering" }
+            }
+          }
+        },
         "headerFooter": { "$ref": "#/$defs/headerFooter" },
         "headingNumbering": { "$ref": "#/$defs/headingNumbering" },
         "questionNumbering": { "$ref": "#/$defs/questionNumbering" },

@@ -1,5 +1,5 @@
 import type { ChalkLeeDifficulty } from "./kinds";
-import type { ChalkLeeParagraphLook, ChalkLeeStyleTable } from "./styleTable";
+import type { ChalkLeeCategoryNumberBadge, ChalkLeeParagraphLook, ChalkLeeStyleTable } from "./styleTable";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -651,6 +651,17 @@ export interface ChalkLeeDifficultyStyle {
   colorBy?: "level";
 }
 
+/** A look the document's CSS designed for one thing, kept whole: what drew it, and the number settings that went with it. */
+export interface ChalkLeeDesignedLook {
+  /** `h1`…`h6`; `solutions`, how answers and analyses are marked; `number.3`, how questions of class 3 are numbered (1: the paper's). */
+  for: string;
+  css: string;
+  /** With a class's numbers: its settings the CSS was drawn for. */
+  numbering?: { numberLook?: ChalkLeeCategoryNumberBadge; color?: string; labelColor?: string };
+  /** With the paper's numbers. */
+  questionNumbering?: ChalkLeeQuestionNumbering;
+}
+
 export type ChalkLeeAppearance = {
   /** Document-owned CSS. Structured content remains the source for editing. */
   design?: ChalkLeeDesign;
@@ -712,6 +723,8 @@ export type ChalkLeeAppearance = {
   pictureAlign?: "left" | "center" | "right";
   /** Where the document's tables stand, chosen for all of them as pictures are, each written with it. Absent: at the left. */
   tableAlign?: "left" | "center" | "right";
+  /** Looks designed for this document that another look has taken the place of, to be chosen again. */
+  designedLooks?: ChalkLeeDesignedLook[];
   /** Running header and footer; absent means a centred "第 {page} 页／共 {pages} 页" footer. */
   headerFooter?: ChalkLeeHeaderFooter;
   /** Automatic heading numbers, generated at display and not stored in the heading text. */

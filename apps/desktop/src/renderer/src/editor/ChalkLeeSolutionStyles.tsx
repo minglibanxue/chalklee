@@ -2,16 +2,25 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState } from "@tiptap/pm/state";
 import { useEffect, useReducer, useRef } from "react";
-import { CHALKLEE_ORDINARY_QUESTION, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeDesign } from "@chalklee/format";
+import { CHALKLEE_ORDINARY_QUESTION, chalkLeeCssDeclarations, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeDesign, type ChalkLeeDesignedLook } from "@chalklee/format";
 import {
   CHALKLEE_SOLUTION_PRESETS, chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset, type ChalkLeeSolutionPreset
 } from "../../../shared/document/solutionPresets";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
-import { chalkLeeSolutionPresetTransaction } from "./documentLooks";
+import { chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeSolutionPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeApplyStyle } from "./styleSteps";
 
 /** The first choice of a class's labels: the document's, which are 普通题's unless those have their own. */
 const FOLLOW = { id: "follow", name: "同普通题", variables: {} } as const satisfies ChalkLeeSolutionPreset;
+
+/** An answer and an analysis in miniature, marked with a look's variables. */
+const SolutionThumb = ({ variables }: { variables: Readonly<Record<string, string>> }) => <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
+  <span className="chalklee-solution-thumb" style={variables as React.CSSProperties}>
+    <span><b>答案</b><i /></span>
+    <span><b>解析</b><i /></span>
+  </span>
+</span>;
 
 /** What a kind's answers and analyses are marked with now, by its name in the choices. */
 export function chalkLeeSolutionStyleName(state: EditorState, category?: number): string {
@@ -20,7 +29,7 @@ export function chalkLeeSolutionStyleName(state: EditorState, category?: number)
   if (own === null) return "自定义";
   if (own !== "document") return own.name;
   // 普通题 with no labels of its own has the document's, whatever else of it is set apart.
-  if (category === undefined || !isChalkLeeNumberedCategory(category)) return chalkLeeCurrentSolutionPreset(css)?.name ?? "自定义";
+  if (category === undefined || !isChalkLeeNumberedCategory(category)) return chalkLeeCurrentSolutionPreset(css)?.name ?? chalkLeeDesignedLooksIn(state, "solutions").find(look => look.current)?.name ?? "自定义";
   return isChalkLeeOrdinaryApart((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles) ? "默认" : FOLLOW.name;
 }
 
@@ -78,20 +87,27 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
   // 普通题 marked its own way is none the rest follow.
   const apart = isChalkLeeOrdinaryApart((editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles);
   const nameOf = (preset: ChalkLeeSolutionPreset) => preset === FOLLOW && apart ? "默认" : preset.name;
+  // The document's own look, there to go back to once another is chosen; a class's page has it as 同普通题.
+  const designed = category === undefined ? chalkLeeDesignedLooksIn(editor.state, "solutions") : [];
+  const putBack = (look: ChalkLeeDesignedLook) => {
+    preview(null);
+    chalkLeeApplyStyle(editor, chalkLeeDesignedSolutionTransaction(editor.state, look));
+  };
+  const ownThumbs = designed.map(({ id, name, look, current: inUse }) => (
+        <button key={id} type="button" className="chalklee-box-style-thumb" aria-pressed={inUse} title={name} onClick={() => putBack(look)}>
+          <SolutionThumb variables={Object.fromEntries([...chalkLeeCssDeclarations(look.css, [":root"])].filter(([key]) => key.startsWith("--design-")))} />
+          <small>{name}</small>
+        </button>
+      ));
   const thumbs = choices.map(preset => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb" aria-pressed={current === preset.id} title={nameOf(preset)}
           onMouseEnter={() => preview(preset)} onMouseLeave={() => preview(null)}
           onFocus={() => preview(preset)} onBlur={() => preview(null)}
           onClick={() => pick(preset)}>
-          <span className="chalklee-box-style-thumb-paper" aria-hidden="true">
-            <span className="chalklee-solution-thumb" style={(preset === FOLLOW ? documentPreset?.variables ?? {} : preset.variables) as React.CSSProperties}>
-              <span><b>答案</b><i /></span>
-              <span><b>解析</b><i /></span>
-            </span>
-          </span>
+          <SolutionThumb variables={preset === FOLLOW ? documentPreset?.variables ?? {} : preset.variables} />
           <small>{nameOf(preset)}</small>
         </button>
       ));
-  return row ? <ChalkLeeLookChoices title="答案解析" label="答案解析标签" current={current ?? ""}>{thumbs}</ChalkLeeLookChoices>
-    : <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">{thumbs}</div>;
+  return row ? <ChalkLeeLookChoices title="答案解析" label="答案解析标签" current={current ?? ""}>{ownThumbs}{thumbs}</ChalkLeeLookChoices>
+    : <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">{ownThumbs}{thumbs}</div>;
 }

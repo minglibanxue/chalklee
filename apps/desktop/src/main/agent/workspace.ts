@@ -27,7 +27,7 @@ import { isChalkLeePagePicture } from "../../shared/document/pagePictures";
 import { chalkLeeDecorationPresetOf } from "../../shared/document/decorationPresets";
 import { chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset } from "../../shared/document/headingPresets";
 import { chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset } from "../../shared/document/solutionPresets";
-import { agentBlockKinds, agentDecorationsOn, agentTemplateClasses } from "../../shared/agent/looks";
+import { agentBlockKinds, agentDecorationsOn, agentDesignedLooks, agentTemplateClasses } from "../../shared/agent/looks";
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
@@ -1113,6 +1113,8 @@ export class AgentWorkspaceService {
       const { appearance } = current.document;
       const layouts = await this.options.layouts?.list().catch(() => []) ?? [], css = appearance.design?.css;
       const { parent: template } = await this.templateOf(current.document).catch(() => ({ parent: undefined }));
+      const designed = agentDesignedLooks(current.document, ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", ...chalkLeeKindsOfQuestion(appearance.styles, chalkLeeUsedClasses(current.document)).map(category => `number.${category}`)]);
+      const inUse = (target: string) => designed[target]?.find(look => look.current)?.name ?? null;
       return { path: current.info.path, revision: current.revision, source: current.source, design: appearance.design ?? null,
         page: appearance.page, body: appearance.body,
         paragraphStyles: Object.fromEntries(Object.entries(appearance.styles?.paragraphs ?? {}).map(([key, style]) => [key, style.look])),
@@ -1126,8 +1128,10 @@ export class AgentWorkspaceService {
         })),
         // The template the document is in and the styles it offers a kind of question; what it is in by name, null where it was written by hand.
         template: template ? { name: template.name, classes: agentTemplateClasses(template) } : null,
-        headingLook: chalkLeeCurrentHeadingPreset(css)?.name ?? Object.fromEntries([1, 2, 3, 4].map(level => [`h${level}`, chalkLeeCurrentHeadingLevelPreset(css, level)?.name ?? null])),
-        solutionLook: chalkLeeCurrentSolutionPreset(css)?.name ?? null, kinds: agentBlockKinds(current.document),
+        headingLook: chalkLeeCurrentHeadingPreset(css)?.name ?? Object.fromEntries([1, 2, 3, 4].map(level => [`h${level}`, chalkLeeCurrentHeadingLevelPreset(css, level)?.name ?? inUse(`h${level}`)])),
+        solutionLook: chalkLeeCurrentSolutionPreset(css)?.name ?? inUse("solutions"),
+        // 本文档: the looks the document's own CSS drew, to go back to by name.
+        ...(Object.keys(designed).length ? { designedLooks: Object.fromEntries(Object.entries(designed).map(([target, looks]) => [target, looks.map(look => look.name)])) } : {}), kinds: agentBlockKinds(current.document),
         boxStyles: appearance.boxStyles ?? {}, boxStyleRef: appearance.defaults.boxStyleRef ?? null,
         questionStyles: appearance.questionStyles, questionStyleRef: appearance.defaults.questionStyleRef,
         headerFooter: appearance.headerFooter ?? null, headingNumbering: appearance.headingNumbering ?? null, questionNumbering: appearance.questionNumbering ?? null,

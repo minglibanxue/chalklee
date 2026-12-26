@@ -30,6 +30,7 @@ import { CHALKLEE_QUESTION_SPACE_PT, chalkLeeQuestionLookForKindTransaction, cha
 import { chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeLevelStyleTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction } from "./kindLook";
 import { chalkLeeClassFrameName, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeFrameTitleIn, ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
+import { chalkLeeDesignedLooksIn, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction } from "./documentLooks";
 import { ChalkLeeCategoryNumberLooks, chalkLeeNumberLookName } from "./ChalkLeeQuestionNumbering";
 import { useChalkLeeInspector } from "./inspectorContext";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
@@ -322,7 +323,9 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
     ...numbering || numbers ? [{ key: "number", name: "题号", changed: changedIn("题号"),
       value: chalkLeeNumberLookName(numbering ? numbering.badge : chalkLeeOrdinaryNumbering(stylesIn(editor))?.badge) ?? chalkLeeCategoryFirstNumber(editor.state.doc, category),
       page: { title: `${name}的题号`, content: () => numbering ? <>
-        <ChalkLeeCategoryNumberLooks category={category} look={numbering} css={css} ordinary={layout?.questionNumbering} onPick={badge => number({ numberLook: badge })} onColour={color => number({ color })} />
+        <ChalkLeeCategoryNumberLooks category={category} look={numbering} css={css} ordinary={layout?.questionNumbering} designed={chalkLeeDesignedLooksIn(editor.state, `number.${category}`)}
+          onPick={badge => chalkLeeApplyStyle(editor, chalkLeeNumberLookTransaction(editor.state, category, badge))} onDesigned={own => chalkLeeApplyStyle(editor, chalkLeeNumberLookTransaction(editor.state, category, own))}
+          onColour={color => chalkLeeApplyStyle(editor, chalkLeeNumberColourTransaction(editor.state, category, color))} />
         <section className="chalklee-inspector-section" aria-label="编号">
           <header><strong>编号</strong><span>{chalkLeeCategoryNumberText(numbering, 1, 1)}、{chalkLeeCategoryNumberText(numbering, 2, 1)}</span></header>
           <div className="chalklee-property-card">

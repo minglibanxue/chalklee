@@ -1,11 +1,12 @@
 import {
-  CHALKLEE_INDENTS, CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeeCategoryName, chalkLeeQuestionCategoryOf, chalkLeeStyleTableWithoutCategory, isChalkLeeNumberedCategory,
-  type ChalkLeeBlockText, type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeHeadingNumbering, type ChalkLeeParagraphLook, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
+  CHALKLEE_INDENTS, CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeeCategoryName, chalkLeeCategoryNumberingWith, chalkLeeDesignNumberRules, chalkLeeDesignWithoutVariables, chalkLeeQuestionCategoryOf, chalkLeeStyleTableWithoutCategory,
+  isChalkLeeNumberedCategory, type ChalkLeeBlockText, type ChalkLeeBoxStyle, type ChalkLeeCategoryNumberBadge, type ChalkLeeDocument, type ChalkLeeHeadingNumbering, type ChalkLeeParagraphLook, type ChalkLeeQuestionOwnLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import { quoteCssFontFamily } from "../document/bodyFonts";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeClassStyles, chalkLeeClassStyleForKind, chalkLeeKindAttrsIn } from "../document/blockKinds";
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../document/boxPresets";
 import { chalkLeeBlockTextWith } from "../document/blockText";
+import { CHALKLEE_DESIGNED_LOOK_NAME, chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned } from "../document/designedLooks";
 import { chalkLeeClassStyleName, chalkLeeWithFramedClassLook } from "../document/classLooks";
 import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings } from "../document/decorationPresets";
 import { chalkLeeMostHeadingsTyped } from "../document/headingNumberParts";
@@ -18,7 +19,7 @@ import { chalkLeeOwnLookLikeClass } from "../document/ownLooks";
 import { chalkLeePagePictureOf, chalkLeeWithPageDecoration } from "../document/pagePictures";
 import { chalkLeePaperWithDecorationPreset } from "../document/paperMarks";
 import { chalkLeeColourVariables, chalkLeeLookPalette } from "../document/palettes";
-import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
+import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithDesignedSolutions, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
 import { chalkLeeHeadingLevelName } from "../document/specialParagraphs";
 import { chalkLeeWithIndentPoints } from "../document/styleEdits";
 import type { AgentOptionLayout } from "./editing";
@@ -66,6 +67,53 @@ export function setAgentHeadingNumbering(next: ChalkLeeDocument, numbering: Chal
   }
 }
 
+/** Puts the document's own looks away before others take their place, as 排版 does, so the teacher can choose them again. */
+export function putAwayAgentLooks(next: ChalkLeeDocument, targets: readonly string[]) {
+  const { design, styles, questionNumbering, designedLooks } = next.appearance;
+  const looks = chalkLeeKeepingDesigned(designedLooks, { css: design?.css, styles, questionNumbering }, targets);
+  if (looks?.length) next.appearance.designedLooks = looks;
+}
+
+/** The document's own looks by name, for each thing that has any: those in use and those put away. */
+export function agentDesignedLooks(document: Pick<ChalkLeeDocument, "appearance">, targets: readonly string[]) {
+  const { design, styles, questionNumbering, designedLooks } = document.appearance;
+  return Object.fromEntries(targets.map(target => [target, chalkLeeDesignedLooks(designedLooks, { css: design?.css, styles, questionNumbering }, target)] as const).filter(([, looks]) => looks.length));
+}
+
+/**
+ * How a class's numbers are drawn, chosen by name or taken back from the document's own (`document`): what its CSS drew
+ * them with is put away with the colours meant for it.
+ */
+export function setAgentNumberLook(next: ChalkLeeDocument, table: ChalkLeeStyleTable | undefined, category: number, look: ChalkLeeCategoryNumberBadge | "document" | null): ChalkLeeStyleTable | undefined {
+  const target = `number.${category}`, css = next.appearance.design?.css;
+  const drawn = Boolean(chalkLeeDesignNumberRules(css, category).own);
+  const source = { ...next, appearance: { ...next.appearance, styles: table } };
+  const designed = look === "document" ? designedAgentLook(source, target, CHALKLEE_DESIGNED_LOOK_NAME) : null;
+  if (!drawn && !designed) return chalkLeeCategoryNumberingWith(table, category, { numberLook: look === "document" ? null : look });
+  const looks = chalkLeeKeepingDesigned(next.appearance.designedLooks, { css, styles: table, questionNumbering: next.appearance.questionNumbering }, [target]);
+  if (looks?.length) next.appearance.designedLooks = looks;
+  setCss(next, chalkLeeDesignWithNumberRules(css, category, designed?.css ?? ""));
+  if (designed?.questionNumbering) next.appearance.questionNumbering = designed.questionNumbering;
+  const { numberLook = null, color = null, labelColor = null } = designed?.numbering ?? { numberLook: look === "document" ? null : look };
+  return chalkLeeCategoryNumberingWith(table, category, { numberLook, color, labelColor });
+}
+
+/** The figures of a class coloured by its setting alone, over what the document's CSS says of them. */
+export function freeAgentNumberColour(next: ChalkLeeDocument, category: number) {
+  const css = next.appearance.design?.css, { own } = chalkLeeDesignNumberRules(css, category);
+  if (own.includes("--design-number-color")) setCss(next, chalkLeeDesignWithNumberRules(css, category, chalkLeeDesignWithoutVariables(own, "--design-number-color")));
+}
+
+/** One of the document's own looks by its name (本文档, 本文档 2), or null where `name` is not one. */
+function designedAgentLook(next: ChalkLeeDocument, target: string, name: string) {
+  if (!name.trim().startsWith(CHALKLEE_DESIGNED_LOOK_NAME)) return null;
+  const { design, styles, questionNumbering, designedLooks } = next.appearance;
+  const looks = chalkLeeDesignedLooks(designedLooks, { css: design?.css, styles, questionNumbering }, target);
+  const found = looks.find(look => look.name.replace(/\s/g, "") === name.replace(/\s/g, "")) ?? (name.trim() === CHALKLEE_DESIGNED_LOOK_NAME ? looks.findLast(look => !look.current) ?? looks[0] : undefined);
+  if (!found) throw new Error(looks.length ? `没有“${name.trim().slice(0, 20)}”，文档自己的样式有：${looks.map(look => look.name).join("、")}。` : "文档没有自己设计过的样式。");
+  return found.look;
+}
+
 export type AgentHeadingLook = string | Record<string, string | { look?: string; color?: string | null }>;
 /** 标题's styles: one of them for every level, or a level's own with its colour. */
 export function setAgentHeadingLook(next: ChalkLeeDocument, wanted: AgentHeadingLook) {
@@ -78,6 +126,7 @@ export function setAgentHeadingLook(next: ChalkLeeDocument, wanted: AgentHeading
   };
   if (typeof wanted === "string") {
     const preset = named(CHALKLEE_HEADING_PRESETS, wanted, "标题样式");
+    putAwayAgentLooks(next, ["h1", "h2", "h3", "h4", "h5", "h6"]);
     setCss(next, chalkLeeDesignWithHeadingPreset(css(), preset));
     if (preset.needsBackground) printsFills(next);
     return numbers(preset, level => level >= 2);
@@ -86,7 +135,10 @@ export function setAgentHeadingLook(next: ChalkLeeDocument, wanted: AgentHeading
     const level = Number(/^h([1-6])$/.exec(key)?.[1]);
     if (!level) throw new Error(`headingLook 的键“${key}”须是 h1 至 h6：h1 大标题，h2 标题 1，h3 标题 2……`);
     const { look: name, color } = typeof value === "string" ? { look: value, color: undefined } : value;
-    if (name !== undefined) {
+    const own = name === undefined ? null : designedAgentLook(next, `h${level}`, name);
+    if (name !== undefined) putAwayAgentLooks(next, [`h${level}`]);
+    if (own) setCss(next, chalkLeeDesignWithHeadingLevelPreset(css(), { id: "document", name: CHALKLEE_DESIGNED_LOOK_NAME, level, css: own.css, alike: [], needsBackground: false, numbered: false }));
+    else if (name !== undefined) {
       const look = named(chalkLeeHeadingLevelPresets(level), name, `${chalkLeeHeadingLevelName(level)}的样式`);
       setCss(next, chalkLeeDesignWithHeadingLevelPreset(css(), look));
       if (look.needsBackground) printsFills(next);
@@ -98,6 +150,9 @@ export function setAgentHeadingLook(next: ChalkLeeDocument, wanted: AgentHeading
 
 /** 答案解析's styles, for the whole document or for one kind of question; null has the kind follow the document again. */
 export function setAgentSolutionLook(next: ChalkLeeDocument, name: string | null, category?: number) {
+  const own = name === null || category !== undefined ? null : designedAgentLook(next, "solutions", name);
+  if (category === undefined) putAwayAgentLooks(next, ["solutions"]);
+  if (own) return setCss(next, chalkLeeDesignWithDesignedSolutions(next.appearance.design?.css, own.css));
   const preset = name === null ? null : named(CHALKLEE_SOLUTION_PRESETS, name, "答案解析样式"), css = next.appearance.design?.css;
   if (category === undefined) { if (preset) setCss(next, chalkLeeDesignWithSolutionPreset(css, preset)); }
   else setCss(next, chalkLeeDesignWithClassSolutionPreset(css, category, preset));

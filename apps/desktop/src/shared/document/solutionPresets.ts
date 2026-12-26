@@ -78,6 +78,20 @@ export function chalkLeeDesignWithSolutionPreset(css: string | undefined, preset
   return [rest, own ? `/* chalklee-solutions: ${preset.id} */\n${own}\n/* end chalklee-solutions */` : "", ...classes].filter(Boolean).join("\n");
 }
 
+/** The rules a look of the document's own marks answers and analyses with; null where a preset does, or where they are not told apart. */
+export function chalkLeeDesignedSolutionCss(css: string | undefined): string | null {
+  const block = [...withoutClasses(css ?? "").matchAll(OPEN)].at(-1);
+  if (!block || CHALKLEE_SOLUTION_PRESETS.some(preset => preset.id === block[1])) return null;
+  return block[0].replace(/^\/\*[^*]*\*\/\n?/, "").replace(/\n?\/\* end chalklee-solutions \*\/\n?$/, "").trim() || null;
+}
+
+/** The document CSS with answers and analyses marked by rules of its own again, in place of a preset. */
+export function chalkLeeDesignWithDesignedSolutions(css: string | undefined, own: string): string {
+  const classes = [...(css ?? "").matchAll(CLASS)].map(match => match[0].trim());
+  const rest = withoutClasses(chalkLeeDesignWithSolutionPreset(css, CHALKLEE_SOLUTION_PRESETS[0])).trim();
+  return [rest, `/* chalklee-solutions: custom */\n${own}\n/* end chalklee-solutions */`, ...classes].filter(Boolean).join("\n");
+}
+
 /**
  * How a class of question (例题, by its number) marks its answers and analyses: a preset of its own, or `"document"`
  * where it marks them as 普通题 do, the document's.

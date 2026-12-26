@@ -122,6 +122,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.answersInStem ? { answersInStem: layout.answersInStem } : {}),
       ...(layout.subquestionSolutions ? { subquestionSolutions: layout.subquestionSolutions } : {}),
       ...(layout.tableOfContentsStyle ? { tableOfContents: { style: layout.tableOfContentsStyle } } : {}),
+      ...(layout.designedLooks ? { designedLooks: layout.designedLooks } : {}),
       ...(layout.styles ? { styles: layout.styles } : {})
     }
   };

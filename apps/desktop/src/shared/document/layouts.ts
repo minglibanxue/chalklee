@@ -1,10 +1,11 @@
 export { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_BOX_ROLE_KEYWORDS, chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
-import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableOfContentsStyle, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableOfContentsStyle, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeClassesForTemplate, chalkLeeStyleNames, chalkLeeTakeClasses } from "./classLooks";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleRows, chalkLeeBoxStyleShows, chalkLeeBoxStyleWords, chalkLeeBoxTitleWord, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
+import { chalkLeeDesignedLooksForTemplate, chalkLeeDesignedLooksInTemplate } from "./designedLooks";
 import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeLayoutNameNow } from "./builtinLayouts";
@@ -73,6 +74,8 @@ export type ChalkLeeLayout = {
   answerBracketWidth?: number;
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
+  /** Looks designed for the document it was made of that another took the place of there, to be chosen again. */
+  designedLooks?: ChalkLeeDesignedLook[];
   /** The template prints a group's answers and analyses under each subquestion; absent leaves a document's own. */
   subquestionSolutions?: "each";
   /** How the template's contents page looks, taken by a contents page the document has or is given later. */
@@ -172,6 +175,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
   const boxes = keepContent ? { styles: appearance.boxStyles ?? {}, defaultRef: appearance.defaults.boxStyleRef } : boxStylesForTemplate(document);
   const classes = keepContent ? null : chalkLeeClassesForTemplate(document, appearance.styles, parent?.styles, { own: appearance.boxStyles, parent: parent?.boxStyles });
   const styles = classes ? withParentFrames(classes, parent, boxes.styles) : appearance.styles;
+  const designedLooks = chalkLeeDesignedLooksForTemplate(appearance.designedLooks);
   return structuredClone({
     name,
     ...(appearance.design ? { design: { ...appearance.design, name, css: classes ? classes.css(appearance.design.css) : appearance.design.css } } : {}),
@@ -192,7 +196,8 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
     ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {}),
     ...(appearance.subquestionSolutions ? { subquestionSolutions: appearance.subquestionSolutions } : {}),
-    ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {})
+    ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {}),
+    ...(designedLooks.length ? { designedLooks } : {})
   });
 }
 
@@ -435,6 +440,10 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
     else delete node.attrs.ownLook.boxStyleRef;
   }
   const appearance = next.appearance;
+  // Nothing on the paper shows them: a preview has no need of what is put away.
+  const designed = mode === "preview" ? undefined
+    : chalkLeeDesignedLooksInTemplate(before.designedLooks, { ...before, css: before.design?.css }, previous && { ...previous, css: previous.design?.css }, layout.designedLooks);
+  if (designed) appearance.designedLooks = structuredClone(designed);
   if (layout.design?.css.trim()) appearance.design = { ...layout.design, name: layout.name };
   // 无 leaves no name: the document is in no template, as one that never took any.
   else if (layout.name && !CHALKLEE_RESERVED_LAYOUT_NAMES.includes(layout.name)) appearance.design = { name: layout.name, css: "" };

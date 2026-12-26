@@ -9,7 +9,7 @@ import { chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset } from "../d
 import { patchAgentDesign } from "./design";
 import { updateAgentBlocks } from "./documentEditing";
 import { patchAgentQuestions } from "./editing";
-import { agentBlockKinds, agentDecorationsOn } from "./looks";
+import { agentBlockKinds, agentDecorationsOn, agentDesignedLooks } from "./looks";
 
 const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
 const question = (id: string, category?: number) => { const node = createQuestionTemplate("free-response"); Object.assign(node.attrs!, { id }, category ? { category } : {}); return node; };
@@ -76,6 +76,32 @@ describe("built-in looks by name", () => {
     const notes = patchAgentDesign(base, { decorations: { 笔记栏: true } });
     expect(notes.appearance.page.marginsPt.right).toBeGreaterThan(base.appearance.page.marginsPt.right);
     expect(patchAgentDesign(notes, { decorations: { 笔记栏: false } }).appearance.page).toEqual(base.appearance.page);
+  });
+});
+
+describe("the document's own looks", () => {
+  const css = `/* chalklee-headings: custom */
+h2 { border-left: 4pt solid #c25e00; }
+/* end chalklee-headings */
+[data-chalklee-category="2"] { --design-number-background: #c25e00; --design-number-color: #fff; }`;
+
+  it("are put away by a look chosen by name and drawn again by theirs", () => {
+    const start = patchAgentDesign(handout(), { design: { css } });
+    const changed = patchAgentDesign(start, { headingLook: { h2: "双线" }, classes: { "2": { numberLook: "pill" } } });
+    expect(changed.appearance.designedLooks?.map(look => look.for)).toEqual(["h2", "number.2"]);
+    expect(changed.appearance.design?.css).not.toContain("--design-number-");
+    expect(agentDesignedLooks(changed, ["h2", "h3"])).toMatchObject({ h2: [{ name: "本文档", current: false }] });
+    const back = patchAgentDesign(changed, { headingLook: { h2: "本文档" }, classes: { "2": { numberLook: "document" } } });
+    expect(back.appearance.design?.css).toContain("4pt solid #c25e00");
+    expect(back.appearance.design?.css).toContain("--design-number-background: #c25e00");
+    expect(back.appearance.styles?.categories?.["2"]?.numberLook).toBeUndefined();
+    expect(() => patchAgentDesign(handout(), { headingLook: { h2: "本文档" } })).toThrow("没有自己设计过");
+  });
+
+  it("are drawn over the number look given in the same change", () => {
+    const both = patchAgentDesign(handout(), { design: { css }, classes: { "2": { numberLook: "filled" } } });
+    expect(both.appearance.design?.css).toContain("--design-number-background");
+    expect(both.appearance.designedLooks).toBeUndefined();
   });
 });
 

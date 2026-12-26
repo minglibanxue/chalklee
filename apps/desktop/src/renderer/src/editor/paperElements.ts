@@ -3,7 +3,7 @@ import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_SLOTS, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeRunningSlot, type ChalkLeeRunningText,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
-  chalkLeeDesignWithoutVariables, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
+  chalkLeeDesignNumberRules, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
   chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeePaperWithDecorationPreset, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
@@ -15,6 +15,7 @@ import { chalkLeeDecorationPresetOf } from "../../../shared/document/decorationP
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
 import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
+import { putAwayDesigned } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** Cover, contents, header, footer and the questions' citations and difficulty: what a teacher turns on or off for the paper itself. */
@@ -262,14 +263,14 @@ export function chalkLeeRunningStyleTransaction(state: EditorState, place: "head
 }
 
 /**
- * One undoable step that numbers every question of the document another way. The --design-number-* variables
- * ChalkLee AI decorated the numbers with go too, so the chosen look shows as it is.
+ * One undoable step that numbers every question of the document another way. What the document's CSS drew the numbers
+ * with is put away, so the chosen look shows as it is; 例题 and the other classes keep how theirs are drawn.
  */
 export function chalkLeeQuestionNumberingTransaction(state: EditorState, numbering: ChalkLeeQuestionNumbering) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout) return null;
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
-  const css = chalkLeeDesignWithoutVariables(design?.css ?? "", "--design-number-");
+  const css = chalkLeeDesignNumberRules(design?.css, 1).rest;
   const sameNumbers = JSON.stringify(layout.questionNumbering ?? {}) === JSON.stringify(numbering);
   const sameCss = css === (design?.css ?? "");
   if (sameNumbers && sameCss) return null;
@@ -278,7 +279,10 @@ export function chalkLeeQuestionNumberingTransaction(state: EditorState, numberi
     const { questionNumbering: _questionNumbering, ...rest } = layout;
     transaction.setDocAttribute("runtimeLayout", Object.keys(numbering).length ? { ...rest, questionNumbering: { ...numbering } } : rest);
   }
-  if (!sameCss) transaction.setDocAttribute("runtimeDesign", css.trim() || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  if (!sameCss) {
+    transaction.setDocAttribute("runtimeDesign", css.trim() || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+    putAwayDesigned(transaction, state, ["number.1"]);
+  }
   return transaction;
 }
 

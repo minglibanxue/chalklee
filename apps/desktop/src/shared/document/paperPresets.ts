@@ -1,5 +1,5 @@
 import {
-  chalkLeeCoverLook, chalkLeeQuestionNumberLook, chalkLeeRunningLook, chalkLeeTocLook,
+  chalkLeeCoverLook, chalkLeeDesignNumberRules, chalkLeeQuestionNumberLook, chalkLeeRunningLook, chalkLeeTocLook,
   type ChalkLeeQuestionNumbering, type ChalkLeeCover, type ChalkLeeCoverStyle, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle, type ChalkLeeHeaderFooter, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle
 } from "@chalklee/format";
 
@@ -225,7 +225,7 @@ export function chalkLeeQuestionNumberingWithPreset(preset: ChalkLeeQuestionNumb
 /** The preset the numbers look like, judged by how they are drawn rather than how the setting is written. */
 export function chalkLeeCurrentQuestionNumberingPreset(numbering: ChalkLeeQuestionNumbering | null | undefined, css?: string) {
   // Numbers ChalkLee AI decorated with the --design-number-* variables are none of the presets.
-  if (css?.includes("--design-number-")) return null;
+  if (css?.includes("--design-number-") && chalkLeeDesignNumberRules(css, 1).own) return null;
   const look = numberingLook(numbering ?? undefined);
   return CHALKLEE_QUESTION_NUMBERING_PRESETS.find(preset => numberingLook(preset.numbering) === look) ?? null;
 }

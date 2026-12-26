@@ -1,15 +1,20 @@
 import type { JSONContent } from "@tiptap/core";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { chalkLeeCssDeclarations, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeTextAppearance } from "@chalklee/format";
+import {
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDesignNumberRules, chalkLeeDesignWithoutVariables, type ChalkLeeCategoryNumberBadge, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeDocument,
+  type ChalkLeePageAppearance, type ChalkLeeQuestionCategory, type ChalkLeeTextAppearance
+} from "@chalklee/format";
+import { chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned, type ChalkLeeDesignedSource } from "../../../shared/document/designedLooks";
 import { CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeEditorDocumentInLayout, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeColourVariables, chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
-import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
+import { chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithDesignedSolutions, chalkLeeDesignWithSolutionPreset, type ChalkLeeSolutionPreset } from "../../../shared/document/solutionPresets";
 import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperMarks";
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentDocumentTransaction, replaceChalkLeeContent } from "./agentTransaction";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, type ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeBoxStyleName, chalkLeeEditorLayout, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
 
 /** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the page geometry, the paper parts, every box and the body text. */
 export interface ChalkLeeLookPreview {
@@ -84,7 +89,7 @@ const asBefore = (look: string) => look.replaceAll(" background-clip: text !impo
  * on the paper.
  */
 function lookOf(document: ChalkLeeDocument): string {
-  const { boxStyles, defaults, styles, design, pageDecorations, ...appearance } = document.appearance;
+  const { boxStyles, defaults, styles, design, pageDecorations, designedLooks: _putAway, ...appearance } = document.appearance;
   const drawn = (ref: string | undefined) => {
     const { name: _name, appliesTo: _appliesTo, basedOn: _basedOn, frame, ...style } = chalkLeeDocumentBoxStyle({ boxStyles, defaults }, ref);
     const { label: _label, ...lines } = frame ?? {};
@@ -165,6 +170,67 @@ function lookTransaction(state: EditorState, before: ChalkLeeDocument, next: Cha
   return { document: next, transaction: replaceChalkLeeContent(state, transaction, state.doc.copy(Fragment.fromArray(blocks))) };
 }
 
+/** What draws the document's own looks now, for telling them from the application's. */
+export function chalkLeeDesignedSourceOf(state: EditorState): ChalkLeeDesignedSource {
+  const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  return { css: (state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, styles: layout?.styles, questionNumbering: layout?.questionNumbering };
+}
+
+/** Puts the document's own looks of the targets away, in the step that gives them others, so they can be chosen again. */
+export function putAwayDesigned(transaction: Transaction, state: EditorState, targets: readonly string[]) {
+  const layout = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout) return;
+  const looks = chalkLeeKeepingDesigned(layout.designedLooks, chalkLeeDesignedSourceOf(state), targets);
+  if (looks !== layout.designedLooks) transaction.setDocAttribute("runtimeLayout", { ...layout, designedLooks: looks });
+}
+
+/** The document's own looks for one thing, those put away and the one in use, for its row on the panel. */
+export const chalkLeeDesignedLooksIn = (state: EditorState, target: string) =>
+  chalkLeeDesignedLooks((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.designedLooks, chalkLeeDesignedSourceOf(state), target);
+
+/** One undoable step that marks answers and analyses with a look of the document's own again. */
+export function chalkLeeDesignedSolutionTransaction(state: EditorState, look: ChalkLeeDesignedLook) {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const css = chalkLeeDesignWithDesignedSolutions(design?.css, look.css);
+  if (css === (design?.css ?? "")) return null;
+  const transaction = state.tr.setDocAttribute("runtimeDesign", { ...(design?.name ? { name: design.name } : {}), css });
+  putAwayDesigned(transaction, state, ["solutions"]);
+  return transaction;
+}
+
+/**
+ * One undoable step that draws a class's numbers in one of the application's ways, or in a look of the document's own
+ * again. Numbers the document's CSS drew give that up whole, with the colours chosen for it: white figures meant for
+ * a filled square would not show without it.
+ */
+export function chalkLeeNumberLookTransaction(state: EditorState, category: ChalkLeeQuestionCategory, look: ChalkLeeCategoryNumberBadge | null | ChalkLeeDesignedLook): Transaction | null {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null, target = `number.${category}`;
+  const designed = look !== null && typeof look === "object" ? look : null;
+  const own = chalkLeeDesignNumberRules(design?.css, category).own;
+  if (!own && !designed) return chalkLeeCategoryNumberTransaction(state, category, { numberLook: look as ChalkLeeCategoryNumberBadge | null });
+  const { numberLook = null, color = null, labelColor = null } = designed?.numbering ?? { numberLook: look as ChalkLeeCategoryNumberBadge | null };
+  const transaction = chalkLeeCategoryNumberTransaction(state, category, { numberLook, color, labelColor }) ?? state.tr;
+  const css = chalkLeeDesignWithNumberRules(design?.css, category, designed?.css ?? "");
+  if (css !== (design?.css ?? "")) transaction.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  if (category === CHALKLEE_ORDINARY_CATEGORY) {
+    const { questionNumbering: was, ...rest } = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout, { color: _color, ...plain } = was ?? {};
+    const numbering = designed ? designed.questionNumbering : plain;
+    transaction.setDocAttribute("runtimeLayout", numbering && Object.keys(numbering).length ? { ...rest, questionNumbering: numbering } : rest);
+  }
+  putAwayDesigned(transaction, state, [target]);
+  return transaction.docChanged ? transaction : null;
+}
+
+/** One undoable step that colours a class's figures alone, whatever draws them. */
+export function chalkLeeNumberColourTransaction(state: EditorState, category: ChalkLeeQuestionCategory, color: string | null): Transaction | null {
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+  const { own } = chalkLeeDesignNumberRules(design?.css, category);
+  const transaction = chalkLeeCategoryNumberTransaction(state, category, { color });
+  if (!own.includes("--design-number-color")) return transaction;
+  const css = chalkLeeDesignWithNumberRules(design?.css, category, chalkLeeDesignWithoutVariables(own, "--design-number-color"));
+  return (transaction ?? state.tr).setDocAttribute("runtimeDesign", { ...(design?.name ? { name: design.name } : {}), css });
+}
+
 /** The document's CSS with a heading preset. */
 export function chalkLeeHeadingLookCss(design: ChalkLeeDesign | null | undefined, preset: ChalkLeeHeadingPreset) {
   return chalkLeeDesignWithHeadingPreset(design?.css, preset);
@@ -179,6 +245,7 @@ export function chalkLeeHeadingPresetTransaction(state: EditorState, preset: Cha
   const css = chalkLeeHeadingLookCss(design, preset);
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  putAwayDesigned(transaction, state, ["h1", "h2", "h3", "h4", "h5", "h6"]);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (preset.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
@@ -190,6 +257,7 @@ export function chalkLeeHeadingLevelPresetTransaction(state: EditorState, look: 
   const css = chalkLeeDesignWithHeadingLevelPreset(design?.css, look);
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  putAwayDesigned(transaction, state, [`h${look.level}`]);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (look.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
@@ -211,6 +279,7 @@ export function chalkLeeSolutionPresetTransaction(state: EditorState, preset: Ch
     : chalkLeeDesignWithClassSolutionPreset(design?.css, category, preset);
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+  if (category === undefined) putAwayDesigned(transaction, state, ["solutions"]);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (preset?.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;

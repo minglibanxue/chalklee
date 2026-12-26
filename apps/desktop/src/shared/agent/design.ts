@@ -19,7 +19,7 @@ import { chalkLeeUsedClasses } from "../document/classLooks";
 import type { AgentOptionLayout } from "./editing";
 import {
   freeAgentHeadings, setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
-  type AgentDecorationPatch, type AgentHeadingLook
+  type AgentDecorationPatch, type AgentHeadingLook, freeAgentNumberColour, setAgentNumberLook
 } from "./looks";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeLookHasColours, chalkLeePaletteNamed, chalkLeeShippedInPalette, type ChalkLeePalette } from "../document/palettes";
 import {
@@ -153,7 +153,8 @@ export type AgentClassPatch = {
   label?: string | null;
   numberStyle?: ChalkLeeCategoryNumbering["numberStyle"] | null;
   brackets?: boolean | null;
-  numberLook?: ChalkLeeCategoryNumbering["numberLook"] | null;
+  /** `document`: drawn again as the document's own CSS drew it. */
+  numberLook?: ChalkLeeCategoryNumbering["numberLook"] | "document" | null;
   color?: string | null;
   labelColor?: string | null;
   frame?: string | ChalkLeeBoxStyle | null;
@@ -456,7 +457,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
       continue;
     }
-    const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, ...numbering } = change;
+    const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, numberLook, ...numbering } = change;
     if (remove) { table = withoutAgentQuestionKind(next, table, category); continue; }
     if (look !== undefined) table = setAgentClassLook(next, table, category, look, patch.layout ?? patch.template);
     if (name !== undefined) table = withKindNamed(next, table, category, name);
@@ -471,6 +472,14 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       boxStyleRef = ref;
     }
     table = chalkLeeCategoryNumberingWith(table, category, { ...numbering, ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(appliesTo ? { appliesTo: normalizeChalkLeeBoxKeywords(appliesTo) } : {}) });
+    // CSS written in the same change is drawn over the look chosen, not put away with what it takes the place of.
+    const drawnHere = patch.design !== undefined || Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
+    if (numbering.color !== undefined && !drawnHere) freeAgentNumberColour(next, category);
+    if (numberLook !== undefined) {
+      table = drawnHere && numberLook !== "document" ? chalkLeeCategoryNumberingWith(table, category, { numberLook }) : setAgentNumberLook(next, table, category, numberLook);
+      const { color, labelColor } = numbering;
+      if (color !== undefined || labelColor !== undefined) table = chalkLeeCategoryNumberingWith(table, category, { ...(color !== undefined ? { color } : {}), ...(labelColor !== undefined ? { labelColor } : {}) });
+    }
     if (solutionLook !== undefined) setAgentSolutionLook(next, solutionLook, category);
     if (optionLayout !== undefined) setAgentOptionLayout(next, optionLayout, category);
   }
