@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WhiteboardAxesItem, WhiteboardAxesRow } from "../../../../shared/whiteboard/types";
-import { axesScene, countsInPi, extended, fitted, newAxes, onAxes, onBoard, showsAll, ticksOf, withLetters } from "./axes";
+import { axesScene, axisNear, countsInPi, extended, fitted, newAxes, onAxes, onBoard, showsAll, slidAxes, ticksOf, withLetters, zoomedAxes } from "./axes";
 
 const row = (latex: string, more: Partial<WhiteboardAxesRow> = {}): WhiteboardAxesRow => ({ id: latex, latex, hue: "blue", ...more });
 const plane = (...rows: WhiteboardAxesRow[]): WhiteboardAxesItem => withLetters({ ...newAxes("a", false, { x: 100, y: 50, width: 400, height: 400 }, { color: "#111", grid: true, numbers: true }), rows });
@@ -75,6 +75,40 @@ describe("coordinate systems", () => {
     expect(onBoard(wider, [2, 3])[0]).toBeCloseTo(onBoard(item, [2, 3])[0]);
     expect(onBoard(wider, [2, 3])[1]).toBeCloseTo(onBoard(item, [2, 3])[1]);
     expect(wider.xMax).toBeCloseTo(8);
+  });
+
+  it("is taken hold of by its axes", () => {
+    const item = plane();
+    expect(axisNear(item, [120, 256], 10)).toBe("x");
+    expect(axisNear(item, [296, 70], 10)).toBe("y");
+    expect(axisNear(item, [306, 244], 10)).toBe("origin");
+    expect(axisNear(item, [200, 150], 10)).toBeNull();
+    expect(axisNear({ ...item, xMin: 2, xMax: 12 }, [105, 150], 10)).toBeNull();
+    expect(axisNear(line(), [340, 112], 10)).toBeNull();
+  });
+
+  it("moves its axes and keeps its box and scale", () => {
+    const item = plane(), range = ({ xMin, xMax, yMin, yMax }: WhiteboardAxesItem) => [xMin, xMax, yMin, yMax].map(value => Number(value.toFixed(4)));
+    expect(range(slidAxes(item, "origin", [-90, 50], 12))).toEqual([-2.75, 7.25, -3.75, 6.25]);
+    expect(slidAxes(item, "origin", [-90, 50], 12)).toMatchObject({ x: 100, y: 50, width: 400, height: 400 });
+    // One axis at a time, unless the hand goes on along it.
+    expect(range(slidAxes(item, "y", [-90, 10], 12))).toEqual([-2.75, 7.25, -5, 5]);
+    expect(range(slidAxes(item, "x", [-62, 0], 12))).toEqual([-3.75, 6.25, -5, 5]);
+    // Close to a whole number it goes there.
+    expect(range(slidAxes(item, "y", [-83, 0], 12))).toEqual([-3, 7, -5, 5]);
+  });
+
+  it("keeps the axis that is held in sight, also along the edge", () => {
+    const corner = slidAxes(plane(), "origin", [-900, 900], 12);
+    expect(corner).toMatchObject({ xMin: 0, xMax: 10, yMin: 0, yMax: 10 });
+    expect(axisNear(corner, [100, 450], 10)).toBe("origin");
+    expect(showsAll(corner)).toBe(true);
+    expect(zoomedAxes(corner, 2)).toMatchObject({ xMin: 0, xMax: 20, yMin: 0, yMax: 20 });
+    // Along the axis there is no end, and the axis itself leads back.
+    const far = slidAxes(plane(), "x", [-812, 0], 12);
+    expect(far).toMatchObject({ xMin: 15, xMax: 25, yMin: -5, yMax: 5 });
+    expect(axisNear(far, [300, 250], 10)).toBe("x");
+    expect(slidAxes(far, "x", [812, 0], 12)).toMatchObject({ xMin: -5, xMax: 5 });
   });
 
   it("numbers its axes at even steps, also in parts of π", () => {

@@ -49,7 +49,7 @@ import {
 } from "../../../shared/whiteboard/types";
 import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, selectionFrame, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
 import { eraseItems, hitTestItem, insideShape, isBehindInk, itemAt, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, whiteboardZoomPivot, type RectBounds } from "./geometry";
-import { curveSpotNear } from "./figures/axes";
+import { axisNear, curveSpotNear, onBoard, slidAxes, type HeldAxis } from "./figures/axes";
 import { AxesPanel } from "./figures/AxesPanel";
 import { loadFigureFonts } from "./figures/drawFigures";
 import { FigureIcon } from "./figures/FigureIcon";
@@ -86,6 +86,8 @@ const TAP_SLACK = 5;
 const MENU_EDGE = 12;
 /** How close a press must come to a place a figure is taken hold of by. A finger covers more than it points at. */
 const HOLD_REACH = { mouse: 10, pen: 14, touch: 20 };
+/** How far an axis is moved across itself, in screen pixels, before it goes along itself as well. */
+const ALONG_SLACK = 12;
 /** The room the toolbar takes at the right edge. */
 const TOOLBAR_ROOM = 72;
 /** How far a copy is put from what it was made of. */
@@ -247,6 +249,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [dragging, setDragging] = useState(false);
   /** The coordinate system just drawn, whose first formula is typed next. */
   const [newAxesId, setNewAxesId] = useState<string | null>(null);
+  // Chosen again later, it is there to be moved or deleted, not typed into.
+  useEffect(() => { if (newAxesId && !selectedIds.has(newAxesId)) setNewAxesId(null); }, [newAxesId, selectedIds]);
   /** The run of changes that is still one step to undo, such as a formula being typed. */
   const stepRef = useRef<string | null>(null);
   /** The last press came from a finger or a pen. */
@@ -259,6 +263,9 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const holdAnchorRef = useRef<[number, number] | null>(null);
   const heldShapeRef = useRef<{ shape: WhiteboardShapeItem; at: [number, number]; onFigure: boolean; marks: LineMark[] } | null>(null);
   const lineMarksRef = useRef<LineMark[]>([]);
+  const heldAxisRef = useRef<{ id: string; axis: HeldAxis } | null>(null);
+  /** Coordinate systems whose axes were moved by hand. */
+  const [placedAxes, setPlacedAxes] = useState<ReadonlySet<string>>(() => new Set());
   const laserRef = useRef<LaserTrailPoint[]>([]);
   const marqueeRef = useRef<RectBounds | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -678,6 +685,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         imageCache: imageCacheRef.current,
         lightPictures: activePageIndex === 0 ? lightPictures : [],
         lineMarks: lineMarksRef.current,
+        heldAxis: heldAxisRef.current,
         editingTextId,
         skipCanvasText: true
       });
@@ -1206,6 +1214,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           window.removeEventListener("pointerup", onUp);
           window.removeEventListener("pointercancel", onUp);
           lineMarksRef.current = [];
+          heldAxisRef.current = null;
           setDragging(false);
           requestRedraw();
           if (e.type !== "pointercancel") end?.(moved);
@@ -1266,14 +1275,35 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           follow((x, y) => showItems(itemsNow.map(item => moved.has(item.id) ? translateItem(item, x - wx, y - wy) : item)), end);
         };
         const spot = hit === only && hit.kind === "axes" ? curveSpotNear(hit, [wx, wy], reachHere) : null;
+        // The axes of a coordinate system are taken hold of by themselves. Anywhere else moves the whole.
+        const axis = hit.kind === "axes" && spot?.marked === undefined && !event.shiftKey && !(selectedIds.size > 1 && selectedIds.has(hit.id)) ? axisNear(hit, [wx, wy], reachHere) : null;
+        const slideAxes = (end?: (moved: boolean) => void) => {
+          if (!axis || hit.kind !== "axes") return;
+          const [ox, oy] = onBoard(hit, [0, 0]), ink = withInkOnPictures(new Set([hit.id]), itemsNow);
+          heldAxisRef.current = { id: hit.id, axis };
+          requestRedraw();
+          follow((x, y) => {
+            // What was written on it stays where it is in the plane.
+            const next = slidAxes(hit, axis, [x - wx, y - wy], ALONG_SLACK / viewport.zoom), [nx, ny] = onBoard(next, [0, 0]);
+            showItems(itemsNow.map(item => item === hit ? next : ink.has(item.id) ? translateItem(item, nx - ox, ny - oy) : item));
+          }, moved => { if (moved) setPlacedAxes(placed => new Set([...placed, hit.id])); end?.(moved); });
+        };
         if (spot && hit.kind === "axes") {
           // A place on a curve of the selected coordinate system: a click marks it, or takes the mark there away.
           const withSpots = (change: (spots: [number, number][]) => [number, number][]): WhiteboardAxesItem => ({ ...hit, rows: hit.rows.map((row, i) => i === spot.row ? { ...row, spots: change(row.spots ?? []) } : row) });
-          if (spot.marked === undefined) move(new Set(selectedIds), dragged => { if (!dragged) changeItem(withSpots(spots => [...spots, spot.spot])); });
+          if (spot.marked === undefined) {
+            const mark = (dragged: boolean) => { if (!dragged) changeItem(withSpots(spots => [...spots, spot.spot])); };
+            if (axis) slideAxes(mark); else move(new Set(selectedIds), mark);
+          }
           else follow((x, y) => {
             const on = curveSpotNear(hit, [x, y], 6 / viewport.zoom, spot.row);
             if (on) showItems(itemsNow.map(item => item === hit ? withSpots(spots => spots.map((one, i) => i === spot.marked ? on.spot : one)) : item));
           }, dragged => { if (!dragged) changeItem(withSpots(spots => spots.filter((_, i) => i !== spot.marked))); });
+          return;
+        }
+        if (axis) {
+          setSelectedIds(new Set([hit.id]));
+          slideAxes();
           return;
         }
         const nextSelection = event.shiftKey
@@ -1315,7 +1345,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if (!stage || event.buttons || event.pointerType === "touch") return;
     if (tool !== "select" || (event.target as HTMLElement).closest(".wb-axes-panel, .wb-selection-bar, .wb-popover")) {
       if (stage.style.cursor) stage.style.cursor = "";
-      if (tool === "select" && lineMarksRef.current.length) { lineMarksRef.current = []; requestRedraw(); }
+      if (tool === "select" && (lineMarksRef.current.length || heldAxisRef.current)) { lineMarksRef.current = []; heldAxisRef.current = null; requestRedraw(); }
       return;
     }
     const [x, y] = clientToWorld(event.clientX, event.clientY), items = pagesRef.current[activePageIndexRef.current]?.items ?? [], holds = holdsOf(onlySelected, viewport.zoom), reach = HOLD_REACH.mouse / viewport.zoom;
@@ -1324,11 +1354,21 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const corner = box ? ([[box.x, box.y], [box.x + box.width, box.y + box.height], [box.x + box.width, box.y], [box.x, box.y + box.height]] as const).findIndex(near) : -1;
     const under = itemAt(items, x, y, 8 / viewport.zoom), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
     const spot = hold < 0 && corner < 0 && under && under === onlySelected && under.kind === "axes" ? curveSpotNear(under, [x, y], reach) : null;
-    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : under || inside ? "move" : "";
+    const axis = hold < 0 && corner < 0 && under?.kind === "axes" && spot?.marked === undefined && !(selectedIds.size > 1 && selectedIds.has(under.id)) ? axisNear(under, [x, y], reach) : null;
+    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : axis ? { x: "row-resize", y: "col-resize", origin: "all-scroll" }[axis] : under || inside ? "move" : "";
     const marks: LineMark[] = spot && spot.marked === undefined ? [{ at: spot.at, name: plainPlace(spot.spot, under?.kind === "axes" && Boolean(under.pi)) }] : [];
-    if (marks.length || lineMarksRef.current.length) { lineMarksRef.current = marks; requestRedraw(); }
+    const was = heldAxisRef.current;
+    if (marks.length || lineMarksRef.current.length || was?.axis !== (axis ?? undefined) || axis && was?.id !== under?.id) {
+      lineMarksRef.current = marks;
+      heldAxisRef.current = axis && under ? { id: under.id, axis } : null;
+      requestRedraw();
+    }
   };
-  useEffect(() => { if (tool !== "select" && stageRef.current) stageRef.current.style.cursor = ""; }, [tool]);
+  useEffect(() => {
+    if (tool === "select") return;
+    if (stageRef.current) stageRef.current.style.cursor = "";
+    if (heldAxisRef.current) { heldAxisRef.current = null; requestRedraw(); }
+  }, [requestRedraw, tool]);
 
   const handleStageDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (tool !== "select") return;
@@ -1732,7 +1772,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       {aroundSelected && onlySelected?.kind === "axes" ? (
         <AxesPanel
           key={onlySelected.id} item={onlySelected} colors={colors} around={aroundSelected} right={TOOLBAR_ROOM} isNew={onlySelected.id === newAxesId} byTouch={byTouchRef.current} away={dragging || popover === "shape"}
-          hasInk={inkOnPicture(onlySelected, (activePage?.items ?? []).slice((activePage?.items ?? []).indexOf(onlySelected) + 1)).size > 0}
+          staysPut={placedAxes.has(onlySelected.id) || inkOnPicture(onlySelected, (activePage?.items ?? []).slice((activePage?.items ?? []).indexOf(onlySelected) + 1)).size > 0}
           onChange={changeItem} onDelete={deleteSelected}
         />
       ) : aroundSelected && !dragging && !popover ? (

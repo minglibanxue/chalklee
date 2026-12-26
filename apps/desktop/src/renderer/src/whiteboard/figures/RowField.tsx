@@ -68,6 +68,10 @@ export function RowField({ latex, label, placeholder, touch, focused, ...handler
       detachTyping(); detachKeyboard(); detachEmptyBox();
       holder.removeEventListener("keydown", keys, true);
       holder.removeEventListener("keydown", enter, true);
+      field.removeEventListener("focusin", focus);
+      field.removeEventListener("focusout", blur);
+      // A field taken away with the caret in it would be asked for its formula when the next one gets the caret, and fail.
+      if (field.hasFocus()) field.blur();
       field.remove();
       fieldRef.current = null;
     };

@@ -1,5 +1,5 @@
 import type { WhiteboardAxesItem, WhiteboardHue, WhiteboardShapeItem, WhiteboardSolidItem } from "../../../../shared/whiteboard/types";
-import { axesScene, axesView, LINE_FOOT, LINE_HEIGHT, onBoard, ticksOf, type Tick } from "./axes";
+import { axesScene, axesView, LINE_FOOT, LINE_HEIGHT, onBoard, ticksOf, type HeldAxis, type Tick } from "./axes";
 import { levelOf, numbersBeside } from "./axesLabels";
 import type { Spot } from "./curves";
 import { shapeLetters } from "./flatShapes";
@@ -190,6 +190,21 @@ function drawPlane(ctx: CanvasRenderingContext2D, item: WhiteboardAxesItem, { bo
     const place = at(spot);
     if (place[0] >= x - 1 && place[0] <= right + 1 && place[1] >= y - 1 && place[1] <= floor + 1) dot(ctx, place, hollow ? 4 : 4.75, hues[row.hue].line, hollow ? board : undefined);
   }
+}
+
+/** Shows which axis is held, or would be by a press. */
+export function drawHeldAxis(ctx: CanvasRenderingContext2D, item: WhiteboardAxesItem, held: HeldAxis, zoom: number, color: string): void {
+  const [ox, oy] = onBoard(item, [0, 0]);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 6 / zoom;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  if (held !== "y") { ctx.moveTo(item.x, oy); ctx.lineTo(item.x + item.width, oy); }
+  if (held !== "x") { ctx.moveTo(ox, item.y); ctx.lineTo(ox, item.y + item.height); }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawNumberLine(ctx: CanvasRenderingContext2D, item: WhiteboardAxesItem, { board, hues }: FigureColors): void {

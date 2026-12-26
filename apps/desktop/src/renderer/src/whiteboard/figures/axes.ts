@@ -256,12 +256,15 @@ export function showsAll(item: WhiteboardAxesItem): boolean {
     const wide = drawnScene({ ...item, xMin: -300, xMax: 300 });
     return wide.rows.every(({ dots, stretches }) => [...dots.map(({ at }) => at[0]), ...stretches.flatMap(({ from, to }) => [from, to])].every(x => !Number.isFinite(x) || x > item.xMin && x < item.xMax));
   }
-  return placesToShow(item).every(([x, y]) => x > item.xMin && x < item.xMax && y > item.yMin && y < item.yMax);
+  // What lies on an axis is in sight where that axis runs along the edge.
+  const inside = (at: number, low: number, high: number) => at > low && at < high || Math.abs(at) < 1e-9 && holdsZero(low, high);
+  return placesToShow(item).every(([x, y]) => inside(x, item.xMin, item.xMax) && inside(y, item.yMin, item.yMax));
 }
+const holdsZero = (low: number, high: number) => { const slack = (high - low) * 1e-9; return low <= slack && high >= -slack; };
 
 /** With the axes drawn closer together or further apart about the origin, or the middle where that is out of sight. */
 export function zoomedAxes(item: WhiteboardAxesItem, factor: number): WhiteboardAxesItem {
-  const about = (low: number, high: number) => { const middle = low < 0 && high > 0 ? 0 : (low + high) / 2; return [middle + (low - middle) * factor, middle + (high - middle) * factor]; };
+  const about = (low: number, high: number) => { const middle = holdsZero(low, high) ? 0 : (low + high) / 2; return [middle + (low - middle) * factor, middle + (high - middle) * factor]; };
   const [xMin, xMax] = about(item.xMin, item.xMax), [yMin, yMax] = item.line ? [item.yMin, item.yMax] : about(item.yMin, item.yMax);
   if (xMax - xMin < 0.2 || xMax - xMin > 1e5 || !item.line && (yMax - yMin < 0.2 || yMax - yMin > 1e5)) return item;
   return { ...item, xMin, xMax, yMin, yMax };
@@ -276,6 +279,38 @@ export function extended(item: WhiteboardAxesItem, side: "left" | "right" | "top
     case "top": { const y = Math.min(to, item.y + item.height - least); return { ...item, y, height: item.y + item.height - y, yMax: item.yMax - (y - item.y) / uy }; }
     case "bottom": { const height = Math.max(least, to - item.y); return { ...item, height, yMin: item.yMax - height / uy }; }
   }
+}
+
+/** What of a coordinate system is taken hold of to set where its axes run. */
+export type HeldAxis = "x" | "y" | "origin";
+export function axisNear(item: WhiteboardAxesItem, [x, y]: Spot, reach: number): HeldAxis | null {
+  if (item.line || x < item.x - reach || x > item.x + item.width + reach || y < item.y - reach || y > item.y + item.height + reach) return null;
+  const [ox, oy] = onBoard(item, [0, 0]);
+  const across = holdsZero(item.yMin, item.yMax) && Math.abs(y - oy) <= reach, up = holdsZero(item.xMin, item.xMax) && Math.abs(x - ox) <= reach;
+  return across && up ? "origin" : across ? "x" : up ? "y" : null;
+}
+
+/** How close to a whole number, or to the edge, an axis is before it goes there. */
+const SETTLES = 5;
+/** Where a range starts once zero has moved so far along it, no further than its ends with `kept`. */
+function slidStart(start: number, span: number, size: number, by: number, whole: boolean, kept: boolean): number {
+  if (!by) return start;
+  const unit = size / span, to = kept ? Math.max(0, Math.min(size, by - start * unit)) : by - start * unit;
+  if (Math.abs(to) <= SETTLES) return 0;
+  if (Math.abs(to - size) <= SETTLES) return -span;
+  const next = -to / unit, near = Math.round(next);
+  return whole && unit >= 16 && Math.abs(near - next) * unit <= SETTLES ? near : next;
+}
+
+/**
+ * With its axes moved by so much on the board while its box stays. An axis goes across itself at once, up to the edge, where
+ * it can still be taken hold of. Along itself it goes only after `slack`, so that a hand that is not quite steady moves the
+ * one axis alone, and then as far as one likes.
+ */
+export function slidAxes(item: WhiteboardAxesItem, held: HeldAxis, [dx, dy]: Spot, slack: number): WhiteboardAxesItem {
+  const eased = (by: number) => Math.sign(by) * Math.max(0, Math.abs(by) - slack), wide = item.xMax - item.xMin, tall = item.yMax - item.yMin;
+  const xMin = slidStart(item.xMin, wide, item.width, held === "x" ? eased(dx) : dx, !item.pi, held !== "x"), yMin = slidStart(item.yMin, tall, item.height, -(held === "y" ? eased(dy) : dy), true, held !== "y");
+  return { ...item, xMin, xMax: xMin + wide, yMin, yMax: yMin + tall };
 }
 
 const LINE_UNIT = 48;

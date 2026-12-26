@@ -51,7 +51,7 @@ function NumberInput({ value, label, onChange }: { value: number; label: string;
  * mark, sliders for letters and what of the axes is shown. `step` names a run of changes that are undone together; null
  * for a change of its own.
  */
-export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, hasInk, onChange, onDelete }: {
+export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, staysPut, onChange, onDelete }: {
   item: WhiteboardAxesItem; colors: FigureColors; around: { left: number; top: number; right: number; bottom: number }; right: number;
   /** Just drawn, so the first formula can be typed at once. */
   isNew: boolean;
@@ -59,8 +59,8 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, h
   byTouch: boolean;
   /** Out of the way while something is dragged. */
   away: boolean;
-  /** Something was written on it, which the axes must not slip away from by themselves. */
-  hasInk: boolean;
+  /** Something was written on it, or its axes were put where they are, so that they must not move by themselves. */
+  staysPut: boolean;
   onChange(item: WhiteboardAxesItem, step: string | null): void; onDelete(): void;
 }) {
   const panel = useRef<HTMLDivElement>(null), field = useRef<MathfieldElement | null>(null), scene = axesScene(item);
@@ -74,6 +74,8 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, h
   const setDraft = (id: string, draft: { latex: string; error: string } | null) => { const { [id]: _, ...rest } = pending.current; pending.current = draft ? { ...rest, [id]: draft } : rest; setDrafts(pending.current); };
   // Letters whose value is meant: those set by hand or in a formula that was done with. The others start anew as the formula grows, from y = a to y = a^x.
   const meant = useRef(new Set(Object.keys(item.params)));
+  /** The range was typed, and is meant to stay. */
+  const ranged = useRef(false);
   const change = (next: WhiteboardAxesItem, step: string | null) => { latest.current = next; onChange(next, step); };
   const rows = [...item.rows, { id: blank, latex: "", hue: nextHue(item.rows) } satisfies WhiteboardAxesRow], all = useMemo(() => showsAll(item), [item]);
   const drawn = scene.rows.filter(({ curve }) => curve), activeRow = drawn.find(({ row }) => row.id === active) ?? (drawn.length === 1 || !active ? drawn[drawn.length - 1] : undefined);
@@ -108,11 +110,11 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, h
     if (!row) return;
     if (!row.latex.trim()) { change(withLetters({ ...now, rows: now.rows.filter(one => one !== row) }), `row:${id}`); return; }
     const { rows: read } = axesScene(now), self = read.find(one => one.row.id === id), others = read.filter(one => one !== self && one.statement);
-    if (!self?.statement || self.error || others.length || hasInk) return;
+    if (!self?.statement || self.error || others.length) return;
     // The first formula decides how the axes are divided and what of them is seen.
     const counted = !now.line && countsInPi(now) ? { ...now, pi: true as const } : now;
-    if (counted.pi && !now.pi) change({ ...counted, ...aroundWaves(counted) }, `row:${id}`);
-    else if (!showsAll(now)) change(fitted(now), `row:${id}`);
+    if (counted.pi && !now.pi) change(staysPut || ranged.current ? counted : { ...counted, ...aroundWaves(counted) }, `row:${id}`);
+    else if (!staysPut && !ranged.current && !showsAll(now)) change(fitted(now), `row:${id}`);
   };
   const write = (id: string, latex: string) => {
     const now = latest.current, known = now.rows.some(row => row.id === id);
@@ -146,7 +148,7 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, h
         <span>{item.line ? "数轴" : "坐标系"}</span>
         <button type="button" title="缩小刻度，看到更大范围" aria-label="缩小刻度" onClick={() => change(zoomedAxes(item, 1.25), "zoom")}><ZoomOut size={15} /></button>
         <button type="button" title="放大刻度，看得更细" aria-label="放大刻度" onClick={() => change(zoomedAxes(item, 0.8), "zoom")}><ZoomIn size={15} /></button>
-        <button type="button" className={all ? "" : "wb-asks"} title={all ? "调到合适的范围" : "有内容在图外，点一下全部显示"} aria-label="全部显示" disabled={!item.rows.length} onClick={() => change(fitted(item), null)}><Maximize size={14} /></button>
+        <button type="button" className={all ? "" : "wb-asks"} title={all ? "调到合适的范围" : "有内容在图外，点一下全部显示"} aria-label="全部显示" disabled={!item.rows.length && all} onClick={() => change(fitted(item), null)}><Maximize size={14} /></button>
         <button type="button" className={settings ? "active" : ""} title="网格、刻度和范围" aria-label="网格、刻度和范围" aria-expanded={settings} onClick={() => setSettings(!settings)}><SlidersHorizontal size={15} /></button>
         <button type="button" className="danger" title={item.line ? "删除数轴" : "删除坐标系"} aria-label="删除" onClick={onDelete}><Trash2 size={15} /></button>
       </header>
@@ -160,7 +162,7 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, h
             {item.line ? null : <button type="button" className={item.pi ? "active" : ""} aria-pressed={Boolean(item.pi)} title="横轴按 π 标刻度" onClick={() => { const { pi, ...rest } = item; change(pi ? rest : { ...item, pi: true }, null); }}>按 π 标</button>}
           </div>
           {(item.line ? ["x"] as const : ["x", "y"] as const).map(axis => {
-            const [low, high] = axis === "x" ? [item.xMin, item.xMax] : [item.yMin, item.yMax], set = (low: number, high: number) => { if (high - low > 1e-3) change(axis === "x" ? { ...item, xMin: low, xMax: high } : { ...item, yMin: low, yMax: high }, null); };
+            const [low, high] = axis === "x" ? [item.xMin, item.xMax] : [item.yMin, item.yMax], set = (low: number, high: number) => { if (high - low <= 1e-3) return; ranged.current = true; change(axis === "x" ? { ...item, xMin: low, xMax: high } : { ...item, yMin: low, yMax: high }, null); };
             return <div key={axis} className="wb-axes-range"><Formula latex={axis} /><span>从</span><NumberInput label={`${axis} 从`} value={low} onChange={value => set(value, high)} /><span>到</span><NumberInput label={`${axis} 到`} value={high} onChange={value => set(low, value)} /></div>;
           })}
         </div>

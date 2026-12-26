@@ -12,8 +12,8 @@ import { base64 } from "../editor/imageDisplayUrls";
 import { renderMath } from "../markdown/render";
 import { chalkPicture } from "./chalkPicture";
 import { axesLabels, LABEL_SIZE } from "./figures/axesLabels";
-import { axesScene } from "./figures/axes";
-import { dashOf, dotRadius, drawAxes, drawDot, drawShapeLetters, drawSolid, type FigureColors } from "./figures/drawFigures";
+import { axesScene, type HeldAxis } from "./figures/axes";
+import { dashOf, dotRadius, drawAxes, drawDot, drawHeldAxis, drawShapeLetters, drawSolid, type FigureColors } from "./figures/drawFigures";
 import { sectorArc, shapeCorners } from "./figures/flatShapes";
 import type { Holds } from "./figures/holds";
 import { buildStrokeOutline, exportFrame, itemBounds, rectsIntersect, unionBounds, unionRects, type RectBounds } from "./geometry";
@@ -55,6 +55,8 @@ export interface RenderWhiteboardOptions {
   lightPictures?: readonly RectBounds[];
   /** Where the line being drawn is lined up with a figure. */
   lineMarks?: readonly LineMark[];
+  /** The axis of a coordinate system that is being moved, or would be. */
+  heldAxis?: { id: string; axis: HeldAxis } | null;
   editingTextId?: string | null;
   /** When true, text items are rendered by the DOM text layer instead of Canvas. */
   skipCanvasText?: boolean;
@@ -326,7 +328,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   const {
     ctx, width, height, dpr, background, showGrid, viewport, items,
     activeStroke, previewShape, laserPoints, now = Date.now(),
-    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, editingTextId, skipCanvasText, exportMode
+    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, heldAxis, editingTextId, skipCanvasText, exportMode
   } = options;
   const surface = WHITEBOARD_SURFACES[background], colors = figureColors(background);
 
@@ -353,7 +355,10 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     const drawing = previewShape ?? activeStroke;
     drawCasings(ctx, drawing ? [...items, drawing] : items, [...lightPictures, ...lightCanvasPictures(items, imageCache)], surface.background, () => false);
   }
-  for (const item of items) drawBehind(ctx, item, colors);
+  for (const item of items) {
+    if (!exportMode && item.kind === "axes" && item.id === heldAxis?.id) drawHeldAxis(ctx, item, heldAxis.axis, viewport.zoom, SELECTION);
+    drawBehind(ctx, item, colors);
+  }
   if (previewShape) drawBehind(ctx, previewShape, colors);
   for (const item of items) {
     if (item.kind === "stroke") drawStroke(ctx, item);
