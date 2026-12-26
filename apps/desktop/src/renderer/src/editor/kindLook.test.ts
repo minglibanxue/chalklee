@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { chalkLeeExtensions } from "./editorSchema";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction, chalkLeeParagraphKindAt
+  chalkLeeKindLookOffer, chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeKindLookWords, chalkLeeLevelStyleTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction, chalkLeeParagraphKindAt
 } from "./kindLook";
 
 const schema = getSchema(chalkLeeExtensions);
@@ -166,5 +166,30 @@ describe("只这一处的标题", () => {
     expect(stylesOf(spread)?.paragraphs.h2.look).toEqual({ fontSizePt: 18, color: "#1f5fbf", textAlign: "center" });
     expect(chalkLeeOneHeadingLook(spread, positionOf(spread, "two"))).toMatchObject({ look: { fontSizePt: 18 }, changed: false });
     expect(chalkLeeOneHeadingLook(spread, 999)).toBeNull();
+  });
+});
+
+describe("a heading level set on its page", () => {
+  const big = { type: "textStyle", attrs: { fontSizePt: 18 } };
+
+  it("takes the place of what every heading of the level carries alike", () => {
+    const before = paper([heading("t", 1, [words("勾股定理", [big])], { textAlign: "center", lineHeight: 1.95 }), heading("a", 2, [words("一")], { textAlign: "center" })]);
+    const after = before.apply(chalkLeeLevelStyleTransaction(before, "h1", { textAlign: "right", fontSizePt: 22 })!);
+    expect(stylesOf(after)?.paragraphs.h1.look).toEqual({ textAlign: "right", fontSizePt: 22 });
+    expect(nodeOf(after, "t").attrs).toMatchObject({ textAlign: null, lineHeight: 1.95 });
+    expect(textMarks(after, "t")).toEqual([]);
+    expect(nodeOf(after, "a").attrs.textAlign).toBe("center");
+  });
+
+  it("keeps a heading formatted apart from the others", () => {
+    const before = paper([heading("a", 2, [words("一")], { textAlign: "center" }), heading("b", 2, [words("二")])]);
+    const after = before.apply(chalkLeeLevelStyleTransaction(before, "h2", { textAlign: "right" })!);
+    expect(nodeOf(after, "a").attrs.textAlign).toBe("center");
+  });
+
+  it("does nothing where the level already looks so", () => {
+    const before = paper([heading("a", 2, [words("一")])]);
+    const after = before.apply(chalkLeeLevelStyleTransaction(before, "h2", { textAlign: "right" })!);
+    expect(chalkLeeLevelStyleTransaction(after, "h2", { textAlign: "right" })).toBeNull();
   });
 });

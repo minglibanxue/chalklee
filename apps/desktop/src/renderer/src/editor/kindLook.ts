@@ -1,13 +1,13 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import {
-  chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeLookOver, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
+  CHALKLEE_INDENTS, chalkLeeCategoryNumberingWith, chalkLeeCategoryStyleKey, chalkLeeLookOver, chalkLeeParagraphLook, chalkLeeResolvedFontFaces, chalkLeeStyleKeyFor, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, CHALKLEE_ORDINARY_CATEGORY,
   isChineseFontFamily, isLatinFontFamily, type ChalkLeeParagraphLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { chalkLeeChosenSpanFontFamily, documentFontParts, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { applyChalkLeeTextStyleAttributeToRange, type ChalkLeeTextStyleAttribute, type ChalkLeeTextStyleValue } from "./editing";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
-import { chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, type ChalkLeeStylePatch } from "./paragraphStyleEdits";
+import { chalkLeeStyleKeyLabel, chalkLeeStylePatchProblem, chalkLeeStyleTableWith, chalkLeeStyleTransaction, type ChalkLeeStylePatch } from "./paragraphStyleEdits";
 
 /**
  * 改好一段，全文同类都改成这样: a paragraph formatted by hand gives its look to every paragraph of its kind — every
@@ -162,6 +162,50 @@ function withoutHandLook(transaction: Transaction, node: ProseMirrorNode, positi
     if (Object.keys(kept).length) transaction.addMark(from, to, textStyle.type.create(kept));
   });
   if (hand.block.length) transaction.setNodeMarkup(position, undefined, { ...node.attrs, ...Object.fromEntries(hand.block.map(field => [field, null])) }, node.marks);
+}
+
+const WORD_FIELDS: Readonly<Record<string, string>> = { fontFamilies: "fontFamily", fontSizePt: "fontSizePt", color: "color", fontWeight: "fontWeight" };
+
+/** Only the part of a hand look that says the given fields; an indent is one thing in points or in characters. */
+function handLookOn(hand: HandLook, fields: ReadonlySet<string>): HandLook {
+  const said = (field: string) => fields.has(field) || CHALKLEE_INDENTS.some(({ points, characters }) => (field === points || field === characters) && (fields.has(points) || fields.has(characters)));
+  return {
+    patch: Object.fromEntries(Object.entries(hand.patch).filter(([field]) => said(field))),
+    block: hand.block.filter(said),
+    runs: {
+      styleFields: hand.runs.styleFields.filter(field => Object.entries(WORD_FIELDS).some(([name, written]) => written === field && fields.has(name))),
+      bold: hand.runs.bold && fields.has("fontWeight"), italic: hand.runs.italic && fields.has("italic"), underline: hand.runs.underline && fields.has("underline")
+    }
+  };
+}
+
+/**
+ * A heading level's style set on its page. Formatting every heading of the level carries alike — the title's own
+ * centring, a size a converted paper wrote on each — is how the level looks, not an exception to it, so what the page
+ * sets takes its place; a heading formatted apart from the others keeps its own.
+ */
+export function chalkLeeLevelStyleTransaction(state: EditorState, key: string, patch: ChalkLeeStylePatch): Transaction | null {
+  const written = chalkLeeStyleTransaction(state, key, patch);
+  if (!isHeadingKey(key) || !written && chalkLeeStylePatchProblem(patch)) return written;
+  const fonts = shownLook(state, key).fontFamilies ?? bodyFonts(state);
+  const headings: { node: ProseMirrorNode; position: number; hand: HandLook }[] = [];
+  state.doc.descendants((node, position) => {
+    if (!node.isTextblock) return true;
+    if (node.textContent.trim() && chalkLeeStyleKeyFor(node) === key) headings.push({ node, position, hand: handLookOf(node, key, fonts) });
+    return false;
+  });
+  const alike = new Set(Object.keys(headings[0]?.hand.patch ?? {}).filter(field => {
+    const [first, ...rest] = headings.map(({ hand }) => JSON.stringify((hand.patch as Record<string, unknown>)[field]));
+    return rest.every(value => value === first);
+  }));
+  const set = new Set(Object.entries(patch).filter(([, value]) => value != null).map(([field]) => field));
+  const transaction = written ?? state.tr;
+  for (const { node, position, hand } of headings) {
+    const own = handLookOn({ ...hand, patch: Object.fromEntries(Object.entries(hand.patch).filter(([field]) => alike.has(field))) }, set);
+    const shared = handLookOn(own, new Set(Object.keys(own.patch)));
+    if (Object.keys(shared.patch).length) withoutHandLook(transaction, node, position, shared);
+  }
+  return transaction.docChanged ? transaction : null;
 }
 
 /** The paragraph the caret is in, alone: a selection over several paragraphs gives no one look. */

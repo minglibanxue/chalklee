@@ -18,7 +18,7 @@ import { chalkLeeKindName, chalkLeeKindsOfQuestion, normalizeChalkLeeBoxKeywords
 import { chalkLeeUsedClasses } from "../document/classLooks";
 import type { AgentOptionLayout } from "./editing";
 import {
-  setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
+  freeAgentHeadings, setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
   type AgentDecorationPatch, type AgentHeadingLook
 } from "./looks";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeLookHasColours, chalkLeePaletteNamed, chalkLeeShippedInPalette, type ChalkLeePalette } from "../document/palettes";
@@ -435,6 +435,8 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     // null takes off all the kind's own style says.
     const stated = (look === null ? Object.fromEntries(Object.keys(table?.paragraphs[key]?.look ?? {}).map(field => [field, null])) : fields) as ChalkLeeStylePatch;
     const change = chalkLeeWithIndentPoints(stated, stated.fontSizePt ?? chalkLeeParagraphLook(table, key).fontSizePt ?? appearance.body.fontSizePt);
+    const level = /^h([1-6])$/.exec(key)?.[1];
+    if (level) freeAgentHeadings(next.content, Number(level), change);
     const ordinary = chalkLeeCategoryStyleKey(key)?.category === 1 ? chalkLeeCategoryStyleKey(key)!.region : null;
     // 普通题 set apart leaves the other kinds as they are, which start from the same stems and options.
     table = ordinary === null ? chalkLeeStyleTableWith(table, key, change) : chalkLeeStyleTableWithOrdinary(table, ordinary, change);

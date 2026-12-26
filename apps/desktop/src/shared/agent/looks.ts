@@ -319,6 +319,32 @@ export function setAgentBlockLook(node: JsonNode, asked: AgentBlockLook | null, 
   if (look.underline !== undefined) mark("underline", Boolean(look.underline));
 }
 
+/**
+ * What a heading level's style is given takes the place of formatting every heading of the level carries alike — the
+ * title's own centring — which is how the level looks; a heading formatted apart from the others keeps its own.
+ */
+export function freeAgentHeadings(content: JsonNode, level: number, patch: Readonly<Record<string, unknown>>) {
+  const headings: JsonNode[] = [];
+  const walk = (node: JsonNode) => { if (node.type === "heading") { if (Number(node.attrs?.level ?? 1) === level && node.content?.length) headings.push(node); } else node.content?.forEach(walk); };
+  walk(content);
+  const own = (heading: JsonNode, field: string): unknown => {
+    if ((BLOCK_FIELDS as readonly string[]).includes(field)) return heading.attrs?.[field] ?? null;
+    const texts = heading.content!.filter(child => child.type === "text" && child.text?.trim());
+    const marked = (type: string) => texts.length > 0 && texts.every(child => child.marks?.some(mark => mark.type === type && !mark.attrs?.style));
+    if (field === "italic" || field === "underline") return marked(field) || null;
+    const name = field === "fontFamilies" ? "fontFamily" : field;
+    if (!(WORD_FIELDS as readonly string[]).includes(name)) return null;
+    const [first, ...rest] = texts.map(child => child.marks?.find(mark => mark.type === "textStyle")?.attrs?.[name] ?? null);
+    return first != null && rest.every(value => value === first) ? first : field === "fontWeight" && marked("bold") ? "bold" : null;
+  };
+  const set = new Set(Object.entries(patch).filter(([, value]) => value != null).map(([field]) => field));
+  for (const { points, characters } of CHALKLEE_INDENTS) if (set.has(points) || set.has(characters)) set.add(points).add(characters);
+  for (const field of set) {
+    const values = headings.map(heading => own(heading, field));
+    if (values.length && values[0] !== null && values.every(value => value === values[0])) for (const heading of headings) setAgentBlockLook(heading, { [field]: null }, 0);
+  }
+}
+
 /** What a template offers a kind of question to look as, for the model to choose from. */
 export const agentTemplateClasses = (template: Pick<ChalkLeeLayout, "styles">) => [1, ...chalkLeeClassStyles(template.styles)].map(category => {
   const { numberLook, boxStyleRef } = template.styles?.categories?.[String(category)] ?? {}, kind = category === 1 ? "普通题" : chalkLeeCategoryName(template.styles, category);

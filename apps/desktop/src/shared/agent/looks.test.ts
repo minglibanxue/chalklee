@@ -31,6 +31,18 @@ const nodeOf = (document: ChalkLeeDocument, id: string) => {
   return found;
 };
 
+describe("a heading level's style", () => {
+  it("takes the place of what every heading of the level carries alike, and leaves one formatted apart", () => {
+    const document = handout(), marks = [{ type: "textStyle", attrs: { fontSizePt: 16, color: "#c00000" } }];
+    Object.assign(nodeOf(document, "h_1"), { attrs: { id: "h_1", level: 2, textAlign: "center", lineHeight: 1.95 }, content: [{ type: "text", text: "一", marks }] });
+    Object.assign(nodeOf(document, "h_2"), { attrs: { id: "h_2", level: 2, textAlign: "center", lineHeight: 1.5 }, content: [{ type: "text", text: "二", marks }] });
+    const next = patchAgentDesign(document, { paragraphStyles: { h2: { textAlign: "right", lineHeight: 2, fontSizePt: 14 } } });
+    expect(nodeOf(next, "h_1").attrs).toEqual({ id: "h_1", level: 2, lineHeight: 1.95 });
+    expect(nodeOf(next, "h_2").attrs).toEqual({ id: "h_2", level: 2, lineHeight: 1.5 });
+    expect(nodeOf(next, "h_1").content[0].marks).toEqual([{ type: "textStyle", attrs: { color: "#c00000" } }]);
+  });
+});
+
 describe("built-in looks by name", () => {
   it("gives headings a look, one level another, and a level a colour of its own", () => {
     const all = patchAgentDesign(handout(), { headingLook: "胶囊" });

@@ -27,7 +27,7 @@ import { chalkLeeClassWords } from "../../../shared/document/blockKinds";
 import { chalkLeeTemplateCalled, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeRememberKind } from "./kindMemory";
 import { CHALKLEE_QUESTION_SPACE_PT, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction, type ChalkLeeQuestionOwnLookPatch } from "./questionOwnLook";
-import { chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction } from "./kindLook";
+import { chalkLeeKindLookRestoreTransaction, chalkLeeKindLookTransaction, chalkLeeLevelStyleTransaction, chalkLeeOneHeadingLook, chalkLeeOneHeadingLookTransaction } from "./kindLook";
 import { chalkLeeClassFrameName, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeFrameTitleIn, ChalkLeeFrameGallery, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLeeBoxProperties";
 import { ChalkLeeCategoryNumberLooks, chalkLeeNumberLookName } from "./ChalkLeeQuestionNumbering";
@@ -553,7 +553,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
   const { askAssistant } = useChalkLeeInspector();
   useChalkLeeStyleRevision(editor);
   const onApply = (transaction: Transaction | null) => chalkLeeApplyStyle(editor, transaction);
-  const onPatch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) onApply(chalkLeeStyleTransaction(editor.state, styleKey, next)); };
+  const onPatch = (next: ChalkLeeStylePatch) => { if (!chalkLeeStylePatchProblem(next)) onApply(chalkLeeLevelStyleTransaction(editor.state, styleKey, next)); };
   const look = chalkLeeStyleLookIn(editor.state, styleKey);
   const own = chalkLeeStyleIsOwn(editor.state, styleKey);
   const name = chalkLeeStyleKeyLabel(styleKey, stylesIn(editor));
