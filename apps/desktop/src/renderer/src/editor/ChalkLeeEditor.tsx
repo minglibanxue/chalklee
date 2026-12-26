@@ -124,7 +124,7 @@ import { ChalkLeeQuestionWhiteboardBindingContext, QuestionWhiteboardContext } f
 import { ChalkLeeQuestionReplaceBindingContext, QuestionReplaceContext, chalkLeeQuestionReplaceRequest, usePaperQuestionReplace, type ChalkLeeQuestionReplaceBinding } from "./questionReplace";
 import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView";
 import { WHITEBOARD_BLANK } from "../../../shared/whiteboard/types";
-import { whiteboardStops } from "../whiteboard/questionList";
+import { whiteboardQuestionAt, whiteboardQuestionInView, whiteboardStops } from "../whiteboard/questionList";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
@@ -2503,7 +2503,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       questionList
     }, onAfterClose);
   }, [editor, filePath, openWhiteboard]);
-  const openBlankWhiteboard = useMemo(() => openWhiteboard ? () => openDocumentQuestionInWhiteboard(null, "document") : undefined, [openDocumentQuestionInWhiteboard, openWhiteboard]);
+  const openWhiteboardHere = useMemo(() => openWhiteboard && editor ? () => {
+    const scroller = scrollerRef.current;
+    const questions = Array.from(scroller?.querySelectorAll<HTMLElement>(".chalklee-question-object[data-node-id]") ?? [])
+      .filter(element => !element.parentElement?.closest(".chalklee-question-object") && element.getClientRects().length)
+      .map(element => { const { top, bottom } = element.getBoundingClientRect(); return { id: element.dataset.nodeId!, top, bottom }; });
+    openDocumentQuestionInWhiteboard(scroller ? whiteboardQuestionInView(questions, scroller.getBoundingClientRect(), whiteboardQuestionAt(editor.state.selection)) : null, "document");
+  } : undefined, [editor, openDocumentQuestionInWhiteboard, openWhiteboard]);
   const whiteboardBinding = useMemo(
     () => (openWhiteboard ? (questionId: string) => openDocumentQuestionInWhiteboard(questionId, "document") : null),
     [openDocumentQuestionInWhiteboard, openWhiteboard]
@@ -4595,7 +4601,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     ...(figureRedraws ? { figures: (request: FigureAgentRequest) => answerFigures(figureRedraws, request) } : {}),
     present,
-    openBlankWhiteboard,
+    openWhiteboard: openWhiteboardHere,
     waitForPrintLayout,
     imageCaptureTarget,
     applyCapturedImage,
@@ -5020,7 +5026,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, openBlankWhiteboard, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, openWhiteboardHere, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

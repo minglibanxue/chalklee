@@ -377,7 +377,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
         <button type="button" title="适合页宽" aria-label="适合页宽" aria-pressed={state.zoomMode === "fit-width"}
           disabled={!controller} onClick={() => controller?.fitWidth()}><Fullscreen size={14} /></button>
         {controller?.present ? <button type="button" title="全屏放映" aria-label="放映" disabled={!state.pageCount} onClick={() => controller.present?.()}><ScanEye size={14} /></button> : null}
-        {controller?.openBlankWhiteboard ? <button type="button" title="空白白板" aria-label="空白白板" onClick={() => controller.openBlankWhiteboard?.()}><Presentation size={14} /></button> : null}
+        {controller?.openWhiteboard ? <button type="button" title="讲解白板" aria-label="讲解白板" onClick={() => controller.openWhiteboard?.()}><Presentation size={14} /></button> : null}
       </span>
     </div>
   );

@@ -203,7 +203,7 @@ interface LoadedQuestionBundle {
   questionNumber?: string;
 }
 
-type OpenPopover = "pen" | "shape" | "eraser" | "pages" | "surface" | "export" | null;
+type OpenPopover = "pen" | "shape" | "eraser" | "questions" | "pages" | "surface" | "export" | null;
 
 export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -218,6 +218,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [prefs, setPrefs] = useState<WhiteboardPrefs>(() => readWhiteboardPrefs(fallbackBackground));
   const [tool, setTool] = useState<WhiteboardTool>("pen");
   const [popover, setPopover] = useState<OpenPopover>(null);
+  const questionsMenuRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [notice, setNotice] = useState<{ message: string; firstPage: boolean } | null>(null);
 
@@ -360,7 +361,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if (!session.questionList?.length) return -1;
     return session.questionList.findIndex(item => item.questionId === currentQuestionId);
   }, [session.questionList, currentQuestionId]);
-  const questionsBefore = currentQuestionIndex - (session.questionList?.[0]?.questionId === WHITEBOARD_BLANK ? 1 : 0);
+  /** Where a question without a number is among the document's. */
+  const questionPlace = (index: number) => {
+    const blanks = session.questionList?.[0]?.questionId === WHITEBOARD_BLANK ? 1 : 0;
+    return `${index - blanks + 1} / ${(session.questionList?.length ?? 0) - blanks}`;
+  };
 
   // Load current question snapshot + persisted board state.
   useEffect(() => {
@@ -607,12 +612,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     flashNotice(`已删除第 ${index + 1} 页，可撤销恢复`);
   }, [commitPages, flashNotice]);
 
-  const handleSwitchQuestion = useCallback(async (delta: -1 | 1) => {
-    if (!session.questionList?.length) return;
-    const nextIdx = currentQuestionIndex + delta;
-    if (nextIdx < 0 || nextIdx >= session.questionList.length) return;
+  const goToQuestion = useCallback(async (index: number) => {
+    const question = session.questionList?.[index];
+    if (!question || index === currentQuestionIndex) return;
     await flushSave();
-    setCurrentQuestionId(session.questionList[nextIdx].questionId);
+    setCurrentQuestionId(question.questionId);
   }, [currentQuestionIndex, flushSave, session.questionList]);
 
   const handleClose = useCallback(async () => {
@@ -1542,6 +1546,11 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return () => window.removeEventListener("resize", place);
   });
 
+  // The questions open at the one on the board.
+  useLayoutEffect(() => {
+    if (popover === "questions") questionsMenuRef.current?.querySelector(".active")?.scrollIntoView({ block: "center" });
+  }, [popover, currentQuestionId]);
+
   const changeFontScale = (value: number) => {
     const fontScale = Math.max(0.7, Math.min(2, Number(value.toFixed(2))));
     if (fontScale === questionLayout.fontScale) return;
@@ -1913,13 +1922,19 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       <footer className="wb-bottom-bar" aria-label="白板控制栏">
         {session.questionList && session.questionList.length > 1 ? (
           <div className="wb-bar-group">
-            <button type="button" title={currentQuestionIndex === 1 && session.questionList[0].questionId === WHITEBOARD_BLANK ? "空白白板" : "上一题"} aria-label="上一题" disabled={currentQuestionIndex <= 0} onClick={() => void handleSwitchQuestion(-1)}>
+            <button type="button" title={currentQuestionIndex === 1 && session.questionList[0].questionId === WHITEBOARD_BLANK ? "空白白板" : "上一题"} aria-label="上一题" disabled={currentQuestionIndex <= 0} onClick={() => void goToQuestion(currentQuestionIndex - 1)}>
               <ChevronLeft size={15} />
             </button>
-            <span className="wb-bar-meta">
-              {isBlank ? "空白白板" : loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : `${questionsBefore + 1} / ${session.questionList.length - (session.questionList[0].questionId === WHITEBOARD_BLANK ? 1 : 0)}`}
-            </span>
-            <button type="button" title="下一题" aria-label="下一题" disabled={currentQuestionIndex < 0 || currentQuestionIndex >= session.questionList.length - 1} onClick={() => void handleSwitchQuestion(1)}>
+            <button
+              type="button"
+              className={`wb-bar-text-btn${popover === "questions" ? " active" : ""}`}
+              aria-expanded={popover === "questions"}
+              title="切换题目"
+              onClick={() => setPopover(current => (current === "questions" ? null : "questions"))}
+            >
+              {isBlank ? "空白白板" : loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : questionPlace(currentQuestionIndex)}
+            </button>
+            <button type="button" title="下一题" aria-label="下一题" disabled={currentQuestionIndex < 0 || currentQuestionIndex >= session.questionList.length - 1} onClick={() => void goToQuestion(currentQuestionIndex + 1)}>
               <ChevronRight size={15} />
             </button>
           </div>
@@ -2066,6 +2081,22 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             <input type="checkbox" checked={prefs.showGrid} onChange={event => updatePrefs({ showGrid: event.target.checked })} />
             <span>显示方格底纹</span>
           </label>
+        </div>
+      ) : null}
+
+      {/* The blank board and the questions, to go straight to one */}
+      {popover === "questions" && session.questionList ? (
+        <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="切换题目">
+          <div ref={questionsMenuRef} className="wb-pages-list">
+            {session.questionList.map((question, index) => (
+              <div key={question.questionId} className={`wb-page-row${index === currentQuestionIndex ? " active" : ""}`}>
+                <button type="button" className="wb-page-jump" aria-current={index === currentQuestionIndex ? "true" : undefined}
+                  onClick={() => { setPopover(null); void goToQuestion(index); }}>
+                  {question.questionId === WHITEBOARD_BLANK ? "空白白板" : question.number ? chalkLeeQuestionNumberName(String(question.number)) : questionPlace(index)}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 

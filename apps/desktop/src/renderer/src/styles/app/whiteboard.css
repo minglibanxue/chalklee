@@ -381,13 +381,6 @@
   cursor: default;
 }
 
-.wb-bar-meta {
-  font-size: var(--cm-font-size-small);
-  color: var(--wb-chrome-muted);
-  padding: 0 5px;
-  white-space: nowrap;
-}
-
 /* Popovers */
 .wb-popover {
   position: fixed;

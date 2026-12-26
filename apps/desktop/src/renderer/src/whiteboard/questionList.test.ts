@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { whiteboardQuestionList, whiteboardStops } from "./questionList";
+import { whiteboardQuestionInView, whiteboardQuestionList, whiteboardStops } from "./questionList";
 
 const question = (id: string, attrs: Record<string, unknown> = {}) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...attrs }, content: [] });
 
@@ -24,5 +24,19 @@ describe("the whiteboard's questions", () => {
     expect(whiteboardStops(document).map(each => each.questionId)).toEqual(["blank"]);
     document.content.content = [question("first")] as never;
     expect(whiteboardStops(document).map(each => each.questionId)).toEqual(["blank", "first"]);
+  });
+
+  it("open at the one being read", () => {
+    const view = { top: 100, bottom: 900 };
+    const past = { id: "past", top: -400, bottom: 160 }, first = { id: "first", top: 180, bottom: 400 }, second = { id: "second", top: 420, bottom: 700 };
+    expect(whiteboardQuestionInView([past, first, second], view, null)).toBe("first");
+    expect(whiteboardQuestionInView([past, first, second], view, "second")).toBe("second");
+    // The caret was left in one scrolled past.
+    expect(whiteboardQuestionInView([past, first, second], view, "past")).toBe("first");
+    // Two long ones, neither half shown.
+    expect(whiteboardQuestionInView([{ id: "a", top: -900, bottom: 440 }, { id: "b", top: 520, bottom: 2000 }], view, null)).toBe("b");
+    // Notes, with the edge of a question under them.
+    expect(whiteboardQuestionInView([{ id: "below", top: 860, bottom: 1400 }], view, null)).toBeNull();
+    expect(whiteboardQuestionInView([], view, null)).toBeNull();
   });
 });
