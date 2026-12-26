@@ -842,7 +842,8 @@ function askedGroundRules(selector: string, { background, paddingPt, ...look }: 
   const pt = (value: number) => `${trimNumber(value)}pt`;
   return [
     ...chalkLeeParagraphRules(selector, look),
-    `${parts} { background: ${background}; box-shadow: ${pt(-left)} 0 ${background}, ${pt(right)} 0 ${background}; }`,
+    // Subquestions set in line with the stem start further in: their ground still starts where the stem's does.
+    `${parts} { background: ${background}; box-shadow: calc(${pt(-left)} - var(--chalklee-sub-indent, 0pt)) 0 ${background}, ${pt(right)} 0 ${background}; }`,
     // The first and the last of them carry the room above and below; the gap between two is the ground's.
     `${parts}:not(${asked} ~ *) { padding-top: ${pt(top)}; }`,
     `${parts}:has(~ ${asked}) { margin-bottom: calc(-1 * var(--chalklee-question-gap, 0px)); padding-bottom: var(--chalklee-question-gap, 0px); }`,

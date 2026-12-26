@@ -376,7 +376,8 @@ describe("ChalkLee style table", () => {
     const paper = (more: object, own: object = look) => ({ ...table({}), paragraphs: { "q.2": { id: "q.2", name: "例题", look: own } }, categories: { 2: more } }) as ChalkLeeStyleTable;
     const asked = paper({ groundScope: "asked" }), css = chalkLeeStyleTableCss(asked);
     expect(chalkLeeStyleTableIssues(asked)).toEqual([]);
-    expect(css).toMatch(/\[data-chalklee-options\][^{}]*\{ background: #e5e5e5; box-shadow: -3pt 0 #e5e5e5, 4pt 0 #e5e5e5; \}/);
+    // As far left behind subquestions set in line with the stem as behind the stem itself.
+    expect(css).toMatch(/\[data-chalklee-subquestions\]\) \{ background: #e5e5e5; box-shadow: calc\(-3pt - var\(--chalklee-sub-indent, 0pt\)\) 0 #e5e5e5, 4pt 0 #e5e5e5; \}/);
     expect(css).not.toMatch(/\[data-chalklee-category="2"\] \{[^}]*background/);
     expect(css).toContain("line-height: 1.9");
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
