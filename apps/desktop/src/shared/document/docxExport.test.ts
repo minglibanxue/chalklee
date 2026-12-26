@@ -568,6 +568,23 @@ describe("editable Word export", () => {
     expect(await labels()).toBe("(1)【答案】【解析】(2)【答案】【解析】");
   });
 
+  it("starts a group's answers and its note in line with those of the questions around it", async () => {
+    const document = createEmptyChalkLeeDocument("组卷");
+    const single = question("single");
+    single.attrs.note = "单题备注";
+    document.content.content.push(single, { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" }, note: "题组备注" }, content: [
+      { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("passage", "公共材料")] },
+      { type: "subQuestionList", attrs: { id: "children" }, content: [question("child1"), question("child2")] }
+    ] });
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader))).file("word/document.xml")!.async("string");
+    const lefts = (words: string) => (body.match(/<w:p>.*?<\/w:p>/gs) ?? []).filter(each => each.includes(words)).map(each => /<w:ind [^>]*w:left="(\d+)"/.exec(each)?.[1]);
+    for (const words of ["【答案】", "【解析】", "【备注】"]) {
+      const [own, group] = lefts(words);
+      expect(Number(own)).toBeGreaterThan(0);
+      expect(group).toBe(own);
+    }
+  });
+
   it("numbers a group's answers as its subquestions, and not where those print no number or the answer opens with its own", async () => {
     const written = async (numbers: ChalkLeeQuestionNode["attrs"]["number"][], answers: string[] = []) => {
       const document = createEmptyChalkLeeDocument("综合题");

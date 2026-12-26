@@ -419,13 +419,18 @@
   z-index: 2;
 }
 
-/* 题组的汇总与普通题的框相同，只是不缩进：材料和小题都从页边起排，框也从页边起。
+/* 题组的汇总与普通题的框相同，也从题干文字那一列起，前后几道题的框左边对齐。汇总里的题号宽度是小题的，
+   所以在题组上先取好。材料自己写着题号的题组从页边起，与行内题号的题一样。
    打印副本把汇总移到题组正文之后的一块里。 */
+.chalklee-question-object.group > .chalklee-question-object-content { --chalklee-group-solution-start: var(--chalklee-number-slot, 18pt); }
+.chalklee-question-object.group[data-material-number="true"] > .chalklee-question-object-content { --chalklee-group-solution-start: 0pt; }
+
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution {
   --chalklee-solution-pad: 2px;
   --chalklee-solution-pad-bottom: 2px;
   --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + var(--chalklee-group-solution-indent));
   --chalklee-group-solution-label-left: calc(var(--chalklee-solution-gutter) + .5px);
+  margin-left: var(--chalklee-group-solution-start);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not([data-heading=""]) {
@@ -509,6 +514,10 @@
   min-width: 0;
 }
 
+.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution {
+  flex-basis: calc(100% - var(--chalklee-group-solution-start));
+}
+
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"] {
   --chalklee-answer-columns: 1;
   --chalklee-answer-lead: calc(8px + var(--chalklee-group-solution-indent));
@@ -519,8 +528,9 @@
   --chalklee-solution-edge-bottom: 0px;
   --chalklee-solution-pad-bottom: 2px;
   box-sizing: border-box;
-  flex: 0 0 calc((100% - var(--chalklee-answer-lead)) / var(--chalklee-answer-columns));
+  flex: 0 0 calc((100% - var(--chalklee-group-solution-start) - var(--chalklee-answer-lead)) / var(--chalklee-answer-columns));
   margin-bottom: 0;
+  margin-left: 0;
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-last-child(1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
@@ -533,7 +543,8 @@
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-inset-left: var(--chalklee-answer-lead);
   --chalklee-solution-edge-left: .5px;
-  flex-basis: calc((100% - var(--chalklee-answer-lead)) / 5 + var(--chalklee-answer-lead));
+  flex-basis: calc((100% - var(--chalklee-group-solution-start) - var(--chalklee-answer-lead)) / 5 + var(--chalklee-answer-lead));
+  margin-left: var(--chalklee-group-solution-start);
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
@@ -571,7 +582,8 @@
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
   --chalklee-solution-inset-left: var(--chalklee-answer-lead);
   --chalklee-solution-edge-left: .5px;
-  flex-basis: calc((100% - var(--chalklee-answer-lead)) / 3 + var(--chalklee-answer-lead));
+  flex-basis: calc((100% - var(--chalklee-group-solution-start) - var(--chalklee-answer-lead)) / 3 + var(--chalklee-answer-lead));
+  margin-left: var(--chalklee-group-solution-start);
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
@@ -641,7 +653,7 @@
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns] > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution[data-solution-region="questionAnswer"] + .chalklee-page-gap:has(+ .chalklee-group-solution[data-solution-region="questionAnswer"])::after {
   content: "";
   position: absolute;
-  left: var(--chalklee-gap-ml, 0px);
+  left: calc(var(--chalklee-gap-ml, 0px) + var(--chalklee-group-solution-start));
   right: var(--chalklee-gap-mr, 0px);
   height: 4px;
   box-sizing: border-box;

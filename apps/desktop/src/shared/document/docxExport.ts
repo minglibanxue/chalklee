@@ -1209,6 +1209,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // A question a box names by its title above it (例1) has no number column either.
     const namedByBox = !inGroup && frames.has(node.attrs.id) && !lead?.number;
     let leftPt = node.type === "questionGroup" || ownsBlank || unnumberedEssay || namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
+    // A group's answers and its note start where its words do after the number, in line with those of the questions around it.
+    const groupLeftPt = namedByBox ? 0 : Math.max(slot, lead?.number ? lead.slot : 0);
     const bracket = bracketOf(node, context.group);
     if (bracket?.moved && bracketPlace === "beforeNumber") {
       // （　　）1. in the number's column, which the question's lines start after.
@@ -1292,9 +1294,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     }
     const pair = pairRows.get(node.attrs.id);
     if (pair) parts.push(await pairRow(pair, width));
-    if ((!inGroup || solutionsUnderEach) && solutionsAfter) parts.push(await solutions(node, node.type === "questionGroup" ? 0 : leftPt, width, undefined, category, ownLook));
+    if ((!inGroup || solutionsUnderEach) && solutionsAfter) parts.push(await solutions(node, node.type === "questionGroup" ? groupLeftPt : leftPt, width, undefined, category, ownLook));
     if (afterQuestion.has(node.attrs.id)) await anchorPictures(node.attrs.id, width, afterQuestion);
-    if (!inGroup && options.notes !== false) parts.push(noteParagraphs(node, node.type === "questionGroup" ? 0 : leftPt));
+    if (!inGroup && options.notes !== false) parts.push(noteParagraphs(node, node.type === "questionGroup" ? groupLeftPt : leftPt));
     parts.push(flushFloats());
     // Room under the question is space after a line of no height: Word drops what runs past the foot of a page.
     const roomPt = savedQuestionRoomPt(node as never, roomView);
