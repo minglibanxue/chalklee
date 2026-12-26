@@ -3384,17 +3384,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       notify(`未能加入选题篮：${errorMessage(error)}`);
     }
   }
-  function locateQuestion(location: QuestionBankLocation, terms?: QuestionBankHighlight) {
+  function locateQuestion(location: Pick<QuestionBankLocation, "path" | "relativePath" | "documentTitle" | "questionId">, terms?: QuestionBankHighlight): boolean {
     const file = workspaceIndex.byPath.get(location.path);
     if (!file) {
       notify("文档已不在工作区中，请刷新目录后再试");
-      return;
+      return false;
     }
     // Question properties shown in the library stay on the right for the revealed question.
     if (libraryPlace && inspectorShown) inspectorByPlaceRef.current.documents = { open: true, explicit: inspectorExplicitOpen };
     openFile(file);
     setQuestionRevealRequest({ fileId: file.fileId, questionId: location.questionId, terms });
     showPlace("documents");
+    return true;
   }
 
   async function saveQuestionAttributes(question: QuestionBankResult, attrs: QuestionAttributePatch) {

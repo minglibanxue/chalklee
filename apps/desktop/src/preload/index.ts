@@ -274,6 +274,7 @@ const api: ChalkLeeDesktopApi = {
   countOrphanQuestions: paths => ipcRenderer.invoke("question-bank:orphans", paths),
   keepOrphanQuestions: paths => ipcRenderer.invoke("question-bank:keep-orphans", paths),
   locateQuestions: questionIds => ipcRenderer.invoke("question-bank:locate", questionIds),
+  readQuestionPapers: (path, questionId) => ipcRenderer.invoke("question-bank:question-papers", path, questionId),
   updateQuestionAttributes: (path, questionId, attrs) => ipcRenderer.invoke("question-bank:update-question", path, questionId, attrs),
   setQuestionsCategory: (targets, name) => ipcRenderer.invoke("question-bank:set-questions-category", targets, name),
   undoQuestionAttributes: undoId => ipcRenderer.invoke("question-bank:undo-question-edit", undoId),

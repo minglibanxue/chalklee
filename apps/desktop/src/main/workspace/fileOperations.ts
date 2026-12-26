@@ -1,5 +1,7 @@
-import { cp, link, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { cp, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { WorkspaceCombineResult, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceImportResult, WorkspaceSplitPart } from "../../shared/contracts";
 import { mergeFiles, splitFile, type CombinedFiles } from "./documentCombine";
 import { workspaceRenameName } from "../../shared/workspace/names";
@@ -193,8 +195,39 @@ export class WorkspaceFileOperations {
     try {
       const prepared = path.join(staging, "entry");
       await cp(source, prepared, { recursive: true, dereference: false, verbatimSymlinks: true, preserveTimestamps: true, errorOnExist: true, force: false, ...(filter ? { filter: (from: string) => from === source || filter(from) } : {}) });
-      return await claimName(prepared, directory, path.basename(source), (await lstat(source)).isDirectory());
+      const target = await claimName(prepared, directory, path.basename(source), (await lstat(source)).isDirectory());
+      await renewCopiedComposedPaperIds(target);
+      return target;
     } finally { await rm(staging, { recursive: true, force: true }); }
+  }
+}
+
+/**
+ * A copied or pasted composed paper (组卷) is a new paper of its own: give it a fresh document id so its counts and
+ * paper list never point at two files with the same paperId. Copies of ordinary papers keep their ids as before.
+ */
+async function renewCopiedComposedPaperIds(target: string): Promise<void> {
+  const stats = await lstat(target).catch(() => null);
+  if (!stats) return;
+  if (stats.isDirectory()) {
+    for (const entry of await readdir(target, { withFileTypes: true })) {
+      if (isIgnoredName(entry.name) || entry.isSymbolicLink()) continue;
+      await renewCopiedComposedPaperIds(path.join(target, entry.name));
+    }
+    return;
+  }
+  if (!stats.isFile() || documentKind(target) !== "chalklee") return;
+  try {
+    const archive = await readChalkLeeArchive(await readFile(target));
+    if (archive.document.metadata.paperKind !== "composed") return;
+    const document = { ...archive.document, id: `document_${randomUUID()}` };
+    const assets = archive.manifest.assets.flatMap(asset => {
+      const data = archive.assets[asset.id];
+      return data ? [{ id: asset.id, path: asset.path, mediaType: asset.mediaType, data }] : [];
+    });
+    await writeFile(target, await createChalkLeeArchive(document, assets));
+  } catch {
+    // Not a readable paper, or not marked as composed: leave the copied bytes as they are.
   }
 }
 

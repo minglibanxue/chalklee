@@ -37,7 +37,19 @@ export async function paperIndexData({ bytes, location }: IndexJob, known: Aspec
   const knowledge = extractKnowledgeEntries(document, location);
   const knowledgeState = document.metadata.knowledgeMarked === true ? "marked" as const
     : knowledge.some(entry => !entry.kind) || mayHoldKnowledge(document) ? "open" as const : undefined;
-  return { entries, knowledge, knowledgeState, added, note: documentNote(document.metadata.note) ?? undefined };
+  // The question each copied node came from, whether or not its source still sits at the recorded path.
+  const questionOrigins: Record<string, string> = {};
+  for (const anchor of document.provenance?.anchors ?? []) {
+    if (anchor.locator.kind === "chalklee" && anchor.locator.nodeId && anchor.nodeId) questionOrigins[anchor.nodeId] = anchor.locator.nodeId;
+  }
+  const composed = document.metadata.paperKind === "composed";
+  const created = Date.parse(document.metadata.createdAt ?? "");
+  return {
+    entries, knowledge, knowledgeState, added, note: documentNote(document.metadata.note) ?? undefined,
+    paperId: document.id,
+    ...(composed ? { composed: true, composedAt: Number.isFinite(created) ? created : undefined } : {}),
+    ...(Object.keys(questionOrigins).length ? { questionOrigins } : {})
+  };
 }
 
 export type PaperData = NonNullable<Awaited<ReturnType<typeof paperIndexData>>> & {

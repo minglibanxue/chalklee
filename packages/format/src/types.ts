@@ -49,6 +49,8 @@ export type ChalkLeeMetadata = {
    * reusable knowledge. Omitted, ChalkLee finds it by the headings and questions, as in an older document.
    */
   knowledgeMarked?: boolean;
+  /** `composed`: a paper put together from questions chosen in the library (a 组卷), not an original paper. */
+  paperKind?: "composed";
   createdAt: string;
   updatedAt: string;
 };

@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink
 import path from "node:path";
 import os from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../renderer/src/editor/editing";
 import { WorkspaceFileOperations } from "./fileOperations";
 
@@ -40,6 +40,29 @@ describe("workspace file operations", () => {
     expect(await readFile(file, "utf8")).toBe("original");
     expect(operations.getClipboard()?.operation).toBe("copy");
     expect((await readdir(root)).some(name => name.startsWith(".chalklee-copy-"))).toBe(false);
+  });
+
+  it("gives a copied composed paper a fresh document id while ordinary papers keep theirs", async () => {
+    const { root, operations } = await setup();
+    const composed = createEmptyChalkLeeDocument("组卷一");
+    composed.metadata.paperKind = "composed";
+    const source = path.join(root, "组卷一.chalklee");
+    await writeFile(source, await createChalkLeeArchive(composed, []));
+    const result = await operations.duplicate(root, source);
+    const original = await readChalkLeeArchive(await readFile(source));
+    const copied = await readChalkLeeArchive(await readFile(result.targetPath!));
+    expect(original.document.id).toBe(composed.id);
+    expect(copied.document.metadata.paperKind).toBe("composed");
+    expect(copied.document.id).not.toBe(composed.id);
+    expect(copied.document.id).toMatch(/^document_[0-9a-f-]{36}$/);
+    expect(copied.manifest.documentId).toBe(copied.document.id);
+    expect(copied.document.metadata.title).toBe("组卷一");
+
+    const ordinary = createEmptyChalkLeeDocument("讲义");
+    const ordinaryPath = path.join(root, "讲义.chalklee");
+    await writeFile(ordinaryPath, await createChalkLeeArchive(ordinary, []));
+    const ordinaryCopy = await operations.duplicate(root, ordinaryPath);
+    expect((await readChalkLeeArchive(await readFile(ordinaryCopy.targetPath!))).document.id).toBe(ordinary.id);
   });
 
   it("copies entire folders, including non-document and hidden files, without following symlinks", async () => {

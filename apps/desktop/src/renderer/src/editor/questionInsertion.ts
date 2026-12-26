@@ -90,6 +90,7 @@ export function createQuestionPaper(
   const [heading, ...rest] = document.content.content;
   document.content.content = [heading, ...prepared.nodes, ...rest] as ChalkLeeDocument["content"]["content"];
   document.provenance = prepared.provenance;
+  document.metadata = { ...document.metadata, paperKind: "composed" };
   return { document, assets: prepared.assets, questionIds: prepared.questionIds };
 }
 
@@ -112,6 +113,6 @@ export function createBasketPaper(
   document.content.content = [heading, ...nodes, ...rest] as ChalkLeeDocument["content"]["content"];
   document.provenance = prepared.provenance;
   // Marked, so each piece is what its mark says rather than what its headings would make of it.
-  document.metadata = { ...document.metadata, knowledgeMarked: true };
+  document.metadata = { ...document.metadata, knowledgeMarked: true, paperKind: "composed" };
   return { document, assets: prepared.assets, questionIds: prepared.questionIds };
 }

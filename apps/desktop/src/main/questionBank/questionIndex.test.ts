@@ -36,6 +36,28 @@ async function writePaper(file: string, questions: unknown[], assets: Array<{ id
   await writeFile(file, await createChalkLeeArchive(document, assets.map(asset => ({ id: asset.id, path: `assets/${asset.id}.png`, mediaType: "image/png", data: asset.data }))));
 }
 
+/** A paper put together in the library (组卷), with fresh question ids and anchors to their sources. */
+async function writeComposedPaper(file: string, title: string, parts: Array<{ id: string; stem: string; origin?: string }>,
+  options: { createdAt?: string; id?: string; composed?: boolean; sourcePath?: string } = {}) {
+  const document: ChalkLeeDocument = createEmptyChalkLeeDocument(title);
+  if (options.id) document.id = options.id;
+  if (options.composed !== false) document.metadata.paperKind = "composed";
+  if (options.createdAt) document.metadata.createdAt = options.createdAt;
+  document.content.content = parts.map(part => question(part.id, part.stem)) as ChalkLeeDocument["content"]["content"];
+  const anchored = parts.filter(part => part.origin);
+  if (anchored.length) {
+    const sourcePath = options.sourcePath ?? "初三/函数卷.chalklee";
+    document.provenance = {
+      method: "manual",
+      sources: [{ id: "src", type: "chalklee", fileName: path.basename(sourcePath), relativePath: sourcePath }],
+      anchors: anchored.map(part => ({ nodeId: part.id, sourceId: "src", locator: { kind: "chalklee", nodeId: part.origin! } }))
+    };
+  }
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, await createChalkLeeArchive(document, []));
+  return document.id;
+}
+
 let root: string;
 const indices = new Set<QuestionBankIndex>();
 function createIndex(options: ConstructorParameters<typeof QuestionBankIndex>[0] = {}) {
@@ -327,7 +349,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(26);
+    expect(cache.version).toBe(27);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -342,7 +364,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(26);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(27);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -915,6 +937,82 @@ describe("workspace question bank index", () => {
     expect(listed.items[0].duplicates.map(copy => copy.questionId)).toEqual(["r1"]);
     expect(index.search({ query: "", document: "高三/复习卷.chalklee", sort: "document" }).items.map(item => item.questionId)).toEqual(["r1", "r2"]);
     expect(index.search({ query: "归纳", document: "高三/复习卷.chalklee" }).items.map(item => item.questionId)).toEqual(["r2"]);
+  });
+
+  it("lists the composed papers holding a question, newest first, by content copy and by copied-from anchor", async () => {
+    const original = path.join(root, "初三", "函数卷.chalklee");
+    const first = path.join(root, "组卷", "组卷一.chalklee");
+    const second = path.join(root, "组卷", "组卷二.chalklee");
+    const plain = path.join(root, "备份", "备份卷.chalklee");
+    const firstId = await writeComposedPaper(first, "组卷一", [
+      { id: "c1", stem: "反比例函数的图象经过点 A", origin: "q1" },
+      { id: "c2", stem: "二次函数的顶点坐标", origin: "q2" }
+    ], { createdAt: "2026-12-01T08:00:00.000Z" });
+    // No anchor: the copy is still matched through the library's content group.
+    const secondId = await writeComposedPaper(second, "组卷二", [
+      { id: "d2", stem: "二次函数的顶点坐标" }
+    ], { createdAt: "2026-12-02T08:00:00.000Z" });
+    await writeComposedPaper(plain, "备份卷", [{ id: "p1", stem: "反比例函数的图象经过点 A", origin: "q1" }], { composed: false });
+    const shortFile = path.join(root, "短题.chalklee");
+    await writePaper(shortFile, [question("short1", "化简")]);
+    const shortCopy = path.join(root, "组卷", "短题组卷.chalklee");
+    // The recorded source path is stale, so only the anchor's question id can find it.
+    await writeComposedPaper(shortCopy, "短题组卷", [{ id: "s1", stem: "化简", origin: "short1" }],
+      { createdAt: "2026-12-03T08:00:00.000Z", sourcePath: "旧目录/旧函数卷.chalklee" });
+    const index = await openIndex();
+    const result = index.questionPapers({ path: original, questionId: "q2" });
+    expect(result.papers.map(paper => [paper.paperId, paper.documentTitle, paper.questionId, paper.relativePath])).toEqual([
+      [secondId, "组卷二", "d2", "组卷/组卷二.chalklee"],
+      [firstId, "组卷一", "c2", "组卷/组卷一.chalklee"]
+    ]);
+    expect(result.papers[0].composedAt).toBe(Date.parse("2026-12-02T08:00:00.000Z"));
+    expect(index.questionPapers({ path: original, questionId: "q1" }).papers.map(paper => paper.documentTitle)).toEqual(["组卷一"]);
+    expect(index.questionPapers({ path: shortFile, questionId: "short1" }).papers.map(paper => [paper.documentTitle, paper.questionId])).toEqual([["短题组卷", "s1"]]);
+    expect(index.questionPapers({ path: original, questionId: "未知" }).papers).toEqual([]);
+  });
+
+  it("updates composed-paper counts when a question is removed, a paper renamed, cached or deleted", async () => {
+    const original = path.join(root, "初三", "函数卷.chalklee");
+    const first = path.join(root, "组卷", "组卷一.chalklee");
+    const second = path.join(root, "组卷", "组卷二.chalklee");
+    const stamp = "2026-12-01T08:00:00.000Z";
+    const firstId = await writeComposedPaper(first, "组卷一", [
+      { id: "c1", stem: "反比例函数的图象经过点 A", origin: "q1" },
+      { id: "c2", stem: "二次函数的顶点坐标", origin: "q2" }
+    ], { createdAt: stamp });
+    const secondId = await writeComposedPaper(second, "组卷二", [
+      { id: "d1", stem: "反比例函数的图象经过点 A", origin: "q1" }
+    ], { createdAt: "2026-12-02T08:00:00.000Z" });
+    const index = await openIndex();
+    expect(index.questionPapers({ path: original, questionId: "q2" }).papers).toHaveLength(1);
+    // Take q2 out of 组卷一 and save: its count drops at once.
+    await writeComposedPaper(first, "组卷一", [{ id: "c1", stem: "反比例函数的图象经过点 A", origin: "q1" }], { createdAt: stamp, id: firstId });
+    await index.update(first);
+    await index.flush();
+    expect(index.questionPapers({ path: original, questionId: "q2" }).papers).toEqual([]);
+    expect(index.questionPapers({ path: original, questionId: "q1" }).papers).toHaveLength(2);
+    // Rename 组卷二: the same paperId, now shown with its new name and path.
+    const renamed = path.join(root, "组卷", "组卷二（终版）.chalklee");
+    await rename(second, renamed);
+    await index.remove(second);
+    await index.update(renamed);
+    await index.flush();
+    expect(index.questionPapers({ path: original, questionId: "q1" }).papers.map(paper => [paper.paperId, paper.documentTitle, paper.path])).toEqual([
+      [secondId, "组卷二（终版）", renamed],
+      [firstId, "组卷一", first]
+    ]);
+    // Reopening from the cache keeps the reverse index without reparsing.
+    const reopened = await openIndex();
+    expect(reopened.questionPapers({ path: original, questionId: "q1" }).papers.map(paper => paper.paperId)).toEqual([secondId, firstId]);
+    // Deleting a paper removes it and lowers the count.
+    await rm(renamed);
+    await reopened.remove(renamed);
+    await reopened.flush();
+    expect(reopened.questionPapers({ path: original, questionId: "q1" }).papers.map(paper => paper.paperId)).toEqual([firstId]);
+    await rm(first);
+    await reopened.remove(first);
+    await reopened.flush();
+    expect(reopened.questionPapers({ path: original, questionId: "q1" }).papers).toEqual([]);
   });
 });
 

@@ -3,7 +3,7 @@ import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult, type QuestionPaperRef } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
@@ -22,7 +22,8 @@ interface QuestionEditing {
   onSave(question: QuestionBankResult, attrs: QuestionAttributePatch): Promise<QuestionAttributeSaveResult>;
   /** Puts back an edit that reached several papers; the question shows `previous` again. */
   onUndo(question: QuestionBankResult, undoId: string, previous: QuestionValues): Promise<QuestionAttributeUndoResult>;
-  onOpenPaper(location: QuestionBankLocation): void;
+  /** Returns false when the paper is no longer in the workspace, so the caller can refresh its list. */
+  onOpenPaper(location: Pick<QuestionBankLocation, "path" | "relativePath" | "documentTitle" | "questionId">): void | boolean;
 }
 
 export function QuestionLibraryInspector({ width, hidden, question, knowledge, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
@@ -196,6 +197,12 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
 const paperNames = (names: readonly string[]) => names.map(name => `《${name}》`).join("、");
 // A section heading as plain words, its formulas without their delimiters, as “每小题 3 分”.
 const plainSection = (section: string) => section.replace(/\$([^$]*)\$/g, "$1").trim();
+const composedDate = (time: number) => {
+  const date = new Date(time);
+  if (!Number.isFinite(time) || Number.isNaN(date.getTime())) return "";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
 
 function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   question: QuestionBankResult;
@@ -210,6 +217,19 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
   const [noteFocused, setNoteFocused] = useState(false);
   // What the last edit did when it reached beyond one paper, and its undo; or what undoing it did.
   const [outcome, setOutcome] = useState<(QuestionAttributeSaveResult & { previous: QuestionValues }) | { undone: QuestionAttributeUndoResult } | null>(null);
+  // The composed papers (组卷) holding this question, newest first; refreshed whenever the question index changes.
+  const [paperList, setPaperList] = useState<{ papers: QuestionPaperRef[]; revision: number }>({ papers: [], revision: 0 });
+  const refreshPapers = () => setPaperList(current => ({ papers: current.papers, revision: current.revision + 1 }));
+  useEffect(() => window.chalkLee.onQuestionBankChange?.(() => refreshPapers()), []);
+  useEffect(() => {
+    let cancelled = false;
+    const read = window.chalkLee.readQuestionPapers;
+    if (!read) { setPaperList(current => ({ papers: [], revision: current.revision })); return; }
+    void read(question.path, question.questionId).then(result => {
+      if (!cancelled) setPaperList(current => ({ papers: result.papers ?? [], revision: current.revision }));
+    }, () => { if (!cancelled) setPaperList(current => ({ papers: [], revision: current.revision })); });
+    return () => { cancelled = true; };
+  }, [question.path, question.questionId, paperList.revision]);
   // Every document holding the question, the one shown first; tags and difficulty apply to all of them.
   const sources: QuestionBankCopy[] = [{ ...questionLocationOf(question), section: question.section, copied: Boolean(question.copiedFrom) }, ...question.duplicates];
   const hiddenSources = Math.max(0, sources.length - INITIAL_VISIBLE_SOURCES);
@@ -324,6 +344,25 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
               {sourcesExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
             </button>
           ) : null}
+        </div>
+      </section>
+      <section className="chalklee-property-group question-library-source question-library-papers" aria-label="组卷记录">
+        <header>
+          <span>组卷记录</span>
+          <small>{paperList.papers.length} 次组卷</small>
+        </header>
+        <div className="chalklee-property-card">
+          {paperList.papers.length ? paperList.papers.map(paper => (
+            <button key={paper.paperId} type="button" className="chalklee-property-row chalklee-property-link question-library-source-row question-library-paper-row"
+              title={[`打开组卷并选中这道题`, paper.relativePath].filter(Boolean).join("\n")}
+              onClick={() => {
+                const opened = onOpenPaper({ path: paper.path, relativePath: paper.relativePath, documentTitle: paper.documentTitle, questionId: paper.questionId });
+                if (opened === false) refreshPapers();
+              }}>
+              <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{paper.documentTitle}</span>
+              {composedDate(paper.composedAt) ? <small>{composedDate(paper.composedAt)}</small> : null}<ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+          )) : <div className="chalklee-property-row question-library-paper-empty"><span>尚未被组卷</span></div>}
         </div>
       </section>
     </div>

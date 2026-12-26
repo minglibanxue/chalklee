@@ -35,6 +35,8 @@ import {
   type QuestionBankRemovals,
   type QuestionBankSearchRequest,
   type QuestionBankSearchResponse,
+  type QuestionPaperRef,
+  type QuestionPapersResult,
   type QuestionBasketDraft,
   type QuestionBasketItem,
   type QuestionBasketReference,
@@ -65,7 +67,7 @@ import {
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 // Earlier indexes can omit whole questions previously embedded in a solution.
-const CACHE_VERSION = 26;
+const CACHE_VERSION = 27;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 3;
 const BASKET_VERSION = 1;
@@ -98,6 +100,26 @@ interface IndexedDocument {
   knowledgeState?: KnowledgeState;
   surroundings?: ReturnType<typeof questionSurroundings>;
   repeatedQuestionIds?: boolean;
+  /** The document's own id, kept as the paperId of a composed paper. */
+  paperId?: string;
+  /** Marked `metadata.paperKind === "composed"`. */
+  composed?: boolean;
+  /** The document's creation time (`metadata.createdAt`), ms since the epoch. */
+  composedAt?: number;
+  /** Each copied question node's id → the question node id it was copied from. */
+  questionOrigins?: Record<string, string>;
+}
+interface ComposedPaperRecord {
+  paperId: string;
+  path: string;
+  relativePath: string;
+  composedAt: number;
+  /** Question node ids actually in this paper. */
+  questionIds: Set<string>;
+  /** Their ids plus the source question ids they were copied from. */
+  lookupIds: Set<string>;
+  /** The source question id of each copied question node in this paper. */
+  origins: Record<string, string>;
 }
 type IndexUpdate = { path: string; root: string; generation: number; cancelled: boolean; done: Array<() => void> };
 interface IndexCache {
@@ -112,7 +134,7 @@ interface IndexCache {
 /** Entries leave out the document's note, kept once per document. */
 type CachedKnowledge = Omit<KnowledgeEntry, "path" | "documentNote">;
 type KnowledgeState = "marked" | "open";
-type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState; knowledgeRule?: number };
+type CachedDocument = { relativePath: string; size: number; modifiedAt: number; fingerprint?: string; failed: boolean; note?: string; entries?: CachedEntry[]; pages?: string[]; searchData?: CachedSearchData; knowledge?: CachedKnowledge[]; knowledgeState?: KnowledgeState; knowledgeRule?: number; paperId?: string; composed?: boolean; composedAt?: number; questionOrigins?: Record<string, string> };
 type IndexOverlay = {
   version: number; baseId: string;
   removed: string[];
@@ -134,6 +156,19 @@ const CACHE_OVERLAY_FIGURES = 2_000;
 
 type JsonNode = { type?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
+function addToIndex(map: Map<string, Set<string>>, key: string, value: string) {
+  let set = map.get(key);
+  if (!set) { set = new Set(); map.set(key, set); }
+  set.add(value);
+}
+
+function removeFromIndex(map: Map<string, Set<string>>, key: string, value: string) {
+  const set = map.get(key);
+  if (!set) return;
+  set.delete(value);
+  if (!set.size) map.delete(key);
+}
+
 /**
  * Workspace-wide question index. Saved ChalkLee content only: unsaved editor
  * changes appear after the document is saved. Results are cached under
@@ -144,6 +179,14 @@ export class QuestionBankIndex {
   private generation = 0;
   private opening: Promise<void> = Promise.resolve();
   private documents = new Map<string, IndexedDocument>();
+  /** Composed papers (组卷), by paperId, with where each is now. */
+  private composedPapers = new Map<string, ComposedPaperRecord>();
+  /** Question node id (a copy's own or the source it was copied from) → composed papers holding it. */
+  private papersByQuestion = new Map<string, Set<string>>();
+  /** Copied question node id → source question node ids (all documents), for copies made from copies. */
+  private originsByQuestion = new Map<string, Set<string>>();
+  /** Source question node id → copied question node ids (all documents). */
+  private questionsByOrigin = new Map<string, Set<string>>();
   private readonly partitions = new DuplicatePartitions();
   private readonly candidates = new WeakSet<IndexedQuestion>();
   private dirtyPartitions = new Set<number>();
@@ -196,6 +239,7 @@ export class QuestionBankIndex {
     this.cacheState = emptyCacheState();
     this.root = root;
     this.documents.clear();
+    this.clearQuestionPapers();
     this.partitions.clear();
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
@@ -276,6 +320,7 @@ export class QuestionBankIndex {
     this.cacheState = emptyCacheState();
     this.root = null;
     this.documents.clear();
+    this.clearQuestionPapers();
     this.partitions.clear();
     this.dirtyPartitions.clear();
     this.waitingFigurePartitions.clear();
@@ -545,6 +590,54 @@ export class QuestionBankIndex {
     // Group by what is saved now, not by the last debounced rebuild.
     if (this.rebuildTimer) this.rebuild();
     return this.savedCopies(filePath, questionId).map(publicQuestionBankEntry);
+  }
+
+  /**
+   * The composed papers (组卷) that hold this question, newest first. Copies are matched first by the library's
+   * content group, then by the copied-from question ids so a copy of a copy, or a short question that content grouping
+   * cannot join, still finds every paper. A paper no longer in the workspace is never returned.
+   */
+  questionPapers(input: unknown): QuestionPapersResult {
+    this.requireRoot();
+    const value = (input && typeof input === "object" ? input : {}) as { path?: unknown; questionId?: unknown };
+    const filePath = typeof value.path === "string" ? value.path : "";
+    const questionId = typeof value.questionId === "string" ? value.questionId : "";
+    if (!filePath || !questionId) return { revision: this.revision, papers: [] };
+    // Group by what is saved now, not by the last debounced rebuild.
+    if (this.rebuildTimer) this.rebuild();
+    const copies = questionCopies(this.questions, filePath, questionId);
+    const queue = copies.length ? copies.map(copy => copy.questionId) : [questionId];
+    const seen = new Set<string>(), matched = new Map<string, string>();
+    while (queue.length) {
+      const id = queue.pop()!;
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      for (const paperId of this.papersByQuestion.get(id) ?? []) {
+        const paper = this.composedPapers.get(paperId);
+        if (!paper) continue;
+        if (paper.questionIds.has(id)) matched.set(paperId, id);
+        else if (!matched.has(paperId)) matched.set(paperId, id);
+      }
+      for (const origin of this.originsByQuestion.get(id) ?? []) if (!seen.has(origin)) queue.push(origin);
+      for (const copy of this.questionsByOrigin.get(id) ?? []) if (!seen.has(copy)) queue.push(copy);
+    }
+    const papers: QuestionPaperRef[] = [];
+    for (const [paperId, matchedId] of matched) {
+      const paper = this.composedPapers.get(paperId);
+      if (!paper) continue;
+      // The row opens the copy actually inside this paper, not the source id it was matched by.
+      const inside = paper.questionIds.has(matchedId) ? matchedId
+        : Object.entries(paper.origins).find(([ownId, originId]) => originId === matchedId && paper.questionIds.has(ownId))?.[0]
+          ?? paper.questionIds.values().next().value;
+      if (!inside) continue;
+      papers.push({
+        paperId: paper.paperId, path: paper.path, relativePath: paper.relativePath,
+        documentTitle: documentTitle(paper.path), composedAt: paper.composedAt, questionId: inside
+      });
+    }
+    papers.sort((left, right) => right.composedAt - left.composedAt
+      || left.path.localeCompare(right.path, "zh-Hans-CN", { numeric: true }));
+    return { revision: this.revision, papers };
   }
 
   /**
@@ -951,7 +1044,10 @@ export class QuestionBankIndex {
         this.cacheState.dirtyAspects.add(hash);
       }
       this.setIndexedDocument(filePath, { relativePath, size: fileStats.size, modifiedAt: fileStats.mtimeMs, fingerprint, createdAt, failed: false,
-        ...(note ? { note } : {}), questions, knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}) });
+        ...(note ? { note } : {}), questions, knowledge: knowledge.map(indexKnowledgeEntry), ...(knowledgeState ? { knowledgeState } : {}),
+        paperId: data.paperId,
+        ...(data.composed ? { composed: true, composedAt: data.composedAt ?? createdAt } : {}),
+        ...(data.questionOrigins ? { questionOrigins: data.questionOrigins } : {}) });
     } catch (error) {
       if (!current()) return false;
       if ((error as NodeJS.ErrnoException).code === "ENOENT" && !this.documents.has(filePath)) return false;
@@ -994,7 +1090,10 @@ export class QuestionBankIndex {
 
   private setIndexedDocument(filePath: string, document: IndexedDocument | undefined, dirty = true) {
     const before = this.documents.get(filePath);
-    if (before) this.appendFrom = undefined;
+    if (before) {
+      this.appendFrom = undefined;
+      this.removeDocumentIndex(filePath, before);
+    }
     if (dirty) this.cacheState.dirtyDocuments.add(document?.relativePath ?? before?.relativePath ?? this.relative(filePath));
     for (const question of before?.questions ?? []) {
       const key = questionDuplicateBucket(question);
@@ -1004,10 +1103,64 @@ export class QuestionBankIndex {
     if (!document) { this.documents.delete(filePath); return; }
     document.repeatedQuestionIds = new Set(document.questions.map(question => question.questionId)).size !== document.questions.length;
     this.documents.set(filePath, document);
+    this.addDocumentIndex(filePath, document);
     for (const question of document.questions) {
       const changed = this.partitions.add(question);
       if (changed !== undefined) this.dirtyPartitions.add(changed);
     }
+  }
+
+  /** Keep the composed-paper reverse index in step with every document added, changed or removed. */
+  private removeDocumentIndex(filePath: string, document: IndexedDocument) {
+    if (document.questionOrigins) {
+      for (const [copyId, originId] of Object.entries(document.questionOrigins)) {
+        removeFromIndex(this.originsByQuestion, copyId, originId);
+        removeFromIndex(this.questionsByOrigin, originId, copyId);
+      }
+    }
+    if (!document.composed || !document.paperId) return;
+    const paper = this.composedPapers.get(document.paperId);
+    if (!paper || paper.path !== filePath) return;
+    for (const questionId of paper.lookupIds) removeFromIndex(this.papersByQuestion, questionId, paper.paperId);
+    this.composedPapers.delete(paper.paperId);
+  }
+
+  private addDocumentIndex(filePath: string, document: IndexedDocument) {
+    if (document.questionOrigins) {
+      for (const [copyId, originId] of Object.entries(document.questionOrigins)) {
+        addToIndex(this.originsByQuestion, copyId, originId);
+        addToIndex(this.questionsByOrigin, originId, copyId);
+      }
+    }
+    if (!document.composed || !document.paperId) return;
+    const previous = this.composedPapers.get(document.paperId);
+    if (previous) {
+      for (const questionId of previous.lookupIds) removeFromIndex(this.papersByQuestion, questionId, previous.paperId);
+      this.composedPapers.delete(previous.paperId);
+    }
+    const origins = document.questionOrigins ?? {};
+    const questionIds = new Set<string>(), lookupIds = new Set<string>(), ownOrigins: Record<string, string> = {};
+    for (const question of document.questions) {
+      const id = String(question.questionId ?? "");
+      if (!id) continue;
+      questionIds.add(id);
+      lookupIds.add(id);
+      const origin = origins[id];
+      if (origin) { lookupIds.add(origin); ownOrigins[id] = origin; }
+    }
+    const paper: ComposedPaperRecord = {
+      paperId: document.paperId, path: filePath, relativePath: document.relativePath,
+      composedAt: document.composedAt ?? 0, questionIds, lookupIds, origins: ownOrigins
+    };
+    this.composedPapers.set(paper.paperId, paper);
+    for (const questionId of lookupIds) addToIndex(this.papersByQuestion, questionId, paper.paperId);
+  }
+
+  private clearQuestionPapers() {
+    this.composedPapers.clear();
+    this.papersByQuestion.clear();
+    this.originsByQuestion.clear();
+    this.questionsByOrigin.clear();
   }
 
   private rebuild() {
@@ -1204,9 +1357,16 @@ export class QuestionBankIndex {
       if (file && !cached.failed && cached.size === file.size && cached.modifiedAt === file.modifiedAt && knowledgeCurrent) {
         const note = documentNote(cached.note) ?? undefined;
         const location = { path: file.path, relativePath, ...(note ? { documentNote: note } : {}) };
+        const paperId = typeof cached.paperId === "string" && cached.paperId ? cached.paperId : undefined;
+        const questionOrigins = cached.questionOrigins && typeof cached.questionOrigins === "object"
+          ? Object.fromEntries(Object.entries(cached.questionOrigins).filter(([copyId, originId]) => copyId && typeof originId === "string" && originId))
+          : undefined;
         documents.set(relativePath, { relativePath, size: cached.size, modifiedAt: cached.modifiedAt, createdAt: file.createdAt, failed: cached.failed,
           fingerprint: typeof cached.fingerprint === "string" ? cached.fingerprint : undefined,
           ...(note ? { note } : {}),
+          ...(paperId ? { paperId } : {}),
+          ...(cached.composed === true && paperId ? { composed: true, composedAt: typeof cached.composedAt === "number" && Number.isFinite(cached.composedAt) ? cached.composedAt : file.createdAt ?? 0 } : {}),
+          ...(questionOrigins && Object.keys(questionOrigins).length ? { questionOrigins } : {}),
           questions: Array.isArray(cached.pages) ? this.questionStorage.restore(cached.pages, location, cached.searchData)
             : this.questionStorage.index(cached.entries!.map(entry => ({ ...entry, ...location }))),
           knowledge: (cached.knowledge ?? []).map(entry => indexKnowledgeEntry({ ...entry, path: file.path, relativePath, ...(note ? { documentNote: note } : {}) })),
@@ -1262,6 +1422,9 @@ export class QuestionBankIndex {
     return {
       relativePath: document.relativePath, size: document.size, modifiedAt: document.modifiedAt, failed: document.failed,
       fingerprint: document.fingerprint,
+      ...(document.paperId ? { paperId: document.paperId } : {}),
+      ...(document.composed ? { composed: true, composedAt: document.composedAt ?? 0 } : {}),
+      ...(document.questionOrigins && Object.keys(document.questionOrigins).length ? { questionOrigins: document.questionOrigins } : {}),
       ...(document.note ? { note: document.note } : {}),
       ...(pages ?? { entries: document.questions.map(question => {
         const { path: _path, documentNote: _note, ...entry } = storedQuestionBankEntry(question);

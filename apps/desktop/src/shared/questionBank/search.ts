@@ -304,6 +304,25 @@ export interface QuestionBankOverview {
 
 export interface QuestionBankChange { revision: number; status: QuestionBankIndexStatus }
 
+/** One composed paper (组卷) holding a question. */
+export interface QuestionPaperRef {
+  paperId: string;
+  /** Where the paper is now; follows a rename. */
+  path: string;
+  relativePath: string;
+  documentTitle: string;
+  /** When the paper was made (`metadata.createdAt`), in milliseconds since the epoch. */
+  composedAt: number;
+  /** The question inside this paper, for opening it in the editor on that question. */
+  questionId: string;
+}
+
+/** The composed papers holding one question, newest first. */
+export interface QuestionPapersResult {
+  revision: number;
+  papers: QuestionPaperRef[];
+}
+
 /** The questions out of the library after taking some out or putting them back. */
 /**
  * Questions held only by files about to go to the bin, with the year, grade and tags the library gives them there;

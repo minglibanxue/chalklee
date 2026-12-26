@@ -19,7 +19,7 @@ import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
-import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsCategoryResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
+import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsCategoryResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionPapersResult, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -590,6 +590,8 @@ export interface ChalkLeeDesktopApi {
   keepOrphanQuestions?(paths: string[]): Promise<KeptQuestions>;
   /** Where questions with these IDs are saved in the workspace, as the library index knows them. */
   locateQuestions?(questionIds: string[]): Promise<Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }>>;
+  /** The composed papers (组卷) holding this saved question, newest first; desktop window only. */
+  readQuestionPapers?(path: string, questionId: string): Promise<QuestionPapersResult>;
   /**
    * Changes tags, difficulty or score of a saved question from the library. An open paper
    * is saved first and updates in place (undoable); the paper before the change is kept as a version.

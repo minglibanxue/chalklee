@@ -1232,6 +1232,18 @@ function registerIpc(): void {
       }
     }
     if (result.kind === "trash") await dropFavorites(root, result.sourcePath).catch(error => console.error("[workspace:favorites]", error));
+    // Update the question index now instead of waiting for the watcher's settle delay, so a rename, delete or copy
+    // shows in the library right away; the watcher's later event is a no-op once the fingerprint matches.
+    const updateIndex = (file: string | undefined) => { if (file) void questionBank.update(file).catch(error => console.error("[question-bank] 更新失败", error)); };
+    if (result.kind === "trash") void questionBank.remove(result.sourcePath).catch(error => console.error("[question-bank] 更新失败", error));
+    else if (result.kind === "rename" || result.kind === "move") {
+      void questionBank.remove(result.sourcePath).catch(error => console.error("[question-bank] 更新失败", error));
+      updateIndex(result.targetPath);
+    } else if (result.kind === "copy") {
+      updateIndex(result.targetPath);
+      const copied = result as { created?: string[]; imported?: string[] };
+      for (const file of [...(copied.created ?? []), ...(copied.imported ?? [])]) updateIndex(file);
+    }
     // The disk operation has succeeded even if a concurrent external change makes the full scan fail.
     return { ...result, snapshot: await scanWorkspace(root).catch(() => undefined) };
   };
@@ -1627,6 +1639,7 @@ function registerIpc(): void {
     const result = await writeWorkspaceDocument(workspaceRoot, filePath, data, expectedModifiedAt,
       { reason: "edit", createWorker: () => createVersionWorker({ resourceLimits: { maxYoungGenerationSizeMb: 8 } }) });
     applicationWrites.record(filePath, result);
+    void questionBank.update(filePath).catch(error => console.error("[question-bank] 更新失败", error));
     localAgentServer?.publish("workspace:changed", { kind: "changed", path: filePath, at: Date.now() } satisfies WorkspaceChange);
     return result;
   });
@@ -1851,6 +1864,8 @@ function registerIpc(): void {
   }));
   handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
     questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));
+  handleDesktop("question-bank:question-papers", (_event, filePath: unknown, questionId: unknown) =>
+    questionBank.questionPapers({ path: typeof filePath === "string" ? filePath : "", questionId: typeof questionId === "string" ? questionId : "" }));
   // The teacher's own edits in the library: the same path as the assistant's, so an open paper updates in place and
   // can be undone there. They run one at a time, so an edit reaching several papers never interleaves with the next.
   const queueLibraryEdit = <T>(task: () => Promise<T>) => { const next = libraryEditing.then(task, task); libraryEditing = next.catch(() => undefined); return next; };
@@ -2194,7 +2209,9 @@ function registerIpc(): void {
 
   handleDesktop("document:create-chalklee", async (_event, directoryPath: string, fileName: string, data: ArrayBuffer) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
-    return createWorkspaceChalkLee(workspaceRoot, directoryPath, fileName, data);
+    const entry = await createWorkspaceChalkLee(workspaceRoot, directoryPath, fileName, data);
+    void questionBank.update(entry.path).catch(error => console.error("[question-bank] 更新失败", error));
+    return entry;
   });
 
   handleDesktop("workspace:create-directory", async (_event, directoryPath: string, name: string) => {

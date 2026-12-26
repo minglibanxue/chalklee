@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { QuestionBankCopy, QuestionBankResult } from "../../../shared/questionBank/search";
+import type { QuestionBankCopy, QuestionBankResult, QuestionPaperRef } from "../../../shared/questionBank/search";
 import { QuestionLibraryInspector } from "./QuestionLibraryInspector";
 
 let root: Root;
@@ -146,5 +146,71 @@ describe("QuestionLibraryInspector sources list", () => {
     render(second, 1);
     expect(sourceRows()).toHaveLength(3);
     expect(moreButton()?.textContent).toBe("展开其余 1 份");
+  });
+});
+
+const paperRows = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".question-library-paper-row"));
+const paperCount = () => document.querySelector(".question-library-papers > header > small")?.textContent;
+
+function stubPaperReads(readQuestionPapers: ReturnType<typeof vi.fn>, onQuestionBankChange?: (listener: () => void) => () => void) {
+  (window as unknown as { chalkLee: Record<string, unknown> }).chalkLee = { platform: "darwin", readQuestionPapers, ...(onQuestionBankChange ? { onQuestionBankChange } : {}) };
+}
+
+describe("QuestionLibraryInspector composed papers", () => {
+  it("shows the compose count and newest-first paper list, opening the paper on its question", async () => {
+    const readQuestionPapers = vi.fn(async () => ({
+      revision: 4,
+      papers: [
+        { paperId: "document-2", path: "/workspace/组卷 二.chalklee", relativePath: "组卷/组卷 二.chalklee", documentTitle: "组卷 二", composedAt: Date.parse("2026-12-02T08:00:00.000Z"), questionId: "copy-2" },
+        { paperId: "document-1", path: "/workspace/组卷 一.chalklee", relativePath: "组卷/组卷 一.chalklee", documentTitle: "组卷 一", composedAt: Date.parse("2026-12-01T08:00:00.000Z"), questionId: "copy-1" }
+      ]
+    }));
+    stubPaperReads(readQuestionPapers);
+    const { onOpenPaper } = render(questionWithCopies([]));
+    await act(async () => { await Promise.resolve(); });
+    expect(readQuestionPapers).toHaveBeenCalledWith("/workspace/paper-1.chalklee", "q-1");
+    expect(paperCount()).toBe("2 次组卷");
+    expect(paperRows().map(row => row.querySelector("span")?.textContent)).toEqual(["组卷 二", "组卷 一"]);
+    expect(paperRows().map(row => row.querySelector("small")?.textContent)).toEqual(["2026-12-02", "2026-12-01"]);
+    act(() => paperRows()[0].click());
+    expect(onOpenPaper).toHaveBeenCalledWith({
+      path: "/workspace/组卷 二.chalklee", relativePath: "组卷/组卷 二.chalklee", documentTitle: "组卷 二", questionId: "copy-2"
+    });
+  });
+
+  it("shows an empty state when the question is in no composed paper and refreshes on index changes", async () => {
+    const readQuestionPapers = vi.fn(async (): Promise<{ revision: number; papers: QuestionPaperRef[] }> => ({ revision: 1, papers: [] }));
+    let listener: (() => void) | undefined;
+    stubPaperReads(readQuestionPapers, change => { listener = change; return () => {}; });
+    render(questionWithCopies([]));
+    await act(async () => { await Promise.resolve(); });
+    expect(paperCount()).toBe("0 次组卷");
+    expect(paperRows()).toHaveLength(0);
+    expect(document.querySelector(".question-library-paper-empty")?.textContent).toBe("尚未被组卷");
+    readQuestionPapers.mockResolvedValueOnce({
+      revision: 2,
+      papers: [{ paperId: "document-3", path: "/workspace/组卷 三.chalklee", relativePath: "组卷 三.chalklee", documentTitle: "组卷 三", composedAt: Date.parse("2026-12-03T08:00:00.000Z"), questionId: "copy-3" }]
+    });
+    await act(async () => { listener?.(); await Promise.resolve(); });
+    expect(readQuestionPapers).toHaveBeenCalledTimes(2);
+    expect(paperCount()).toBe("1 次组卷");
+    expect(paperRows().map(row => row.querySelector("span")?.textContent)).toEqual(["组卷 三"]);
+  });
+
+  it("refreshes the list when the paper is no longer in the workspace", async () => {
+    const readQuestionPapers = vi.fn()
+      .mockResolvedValueOnce({ revision: 1, papers: [{ paperId: "document-1", path: "/workspace/旧组卷.chalklee", relativePath: "旧组卷.chalklee", documentTitle: "旧组卷", composedAt: Date.now(), questionId: "copy-1" }] })
+      .mockResolvedValueOnce({ revision: 2, papers: [] });
+    stubPaperReads(readQuestionPapers);
+    const onOpenPaper = vi.fn(() => false);
+    render(questionWithCopies([]), 0, onOpenPaper);
+    await act(async () => { await Promise.resolve(); });
+    expect(paperRows()).toHaveLength(1);
+    act(() => paperRows()[0].click());
+    expect(onOpenPaper).toHaveReturnedWith(false);
+    await act(async () => { await Promise.resolve(); });
+    expect(readQuestionPapers).toHaveBeenCalledTimes(2);
+    expect(paperRows()).toHaveLength(0);
+    expect(document.querySelector(".question-library-paper-empty")?.textContent).toBe("尚未被组卷");
   });
 });

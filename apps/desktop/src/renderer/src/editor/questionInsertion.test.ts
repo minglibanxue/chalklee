@@ -195,6 +195,7 @@ describe("question bank insertion", () => {
     expect(blocks[1].attrs.level).toBe(2);
     expect(blocks[1].attrs.knowledge).toEqual({ title: "反比例函数的图象", tags: ["反比例函数"], lastBlockId: blocks[3].attrs.id });
     expect(reopened.document.metadata.knowledgeMarked).toBe(true);
+    expect(reopened.document.metadata.paperKind).toBe("composed");
     // One picture shown by both.
     expect(reopened.manifest.assets).toHaveLength(1);
     expect(blocks[3].attrs.assetId).toBe(blocks[4].content[0].content[1].attrs.assetId);
@@ -202,7 +203,10 @@ describe("question bank insertion", () => {
     expect(reopened.document.provenance?.anchors?.map(anchor => anchor.locator)).toEqual([{ kind: "chalklee", nodeId: "q1" }]);
     expect(validateChalkLeeSemantics(reopened.document, reopened.manifest)).toEqual([]);
     // Questions alone make the paper they always did.
-    expect(createBasketPaper("组卷", [{ kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1")) }]).document.metadata.knowledgeMarked).toBe(true);
+    const assembled = createBasketPaper("组卷", [{ kind: "question", snapshot: snapshot("甲.chalklee", "q1", choice("q1")) }]);
+    expect(assembled.document.metadata.knowledgeMarked).toBe(true);
+    expect(assembled.document.metadata.paperKind).toBe("composed");
+    expect(createQuestionPaper("组卷", [snapshot("甲.chalklee", "q1", choice("q1"))]).document.metadata.paperKind).toBe("composed");
   });
 
   it("keeps the citation each copied question carries, which the new paper prints after its number", async () => {
