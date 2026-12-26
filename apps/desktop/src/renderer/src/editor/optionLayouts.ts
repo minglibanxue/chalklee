@@ -15,10 +15,14 @@ export type ChalkLeeOptionScope = { category?: ChalkLeeQuestionCategory; id?: st
 function forEachOptionGroup(doc: ProseMirrorNode, { category, id }: ChalkLeeOptionScope, visit: (group: ProseMirrorNode, position: number) => void) {
   forEachTopQuestion(doc, (question, position) => {
     if (category !== undefined && chalkLeeQuestionCategoryOf(question.attrs.category) !== category || id !== undefined && String(question.attrs.id) !== id) return;
-    question.descendants((node, offset) => {
-      if (node.type.name === "optionGroup") visit(node, position + 1 + offset);
-      return !node.isTextblock;
-    });
+    forEachOptionGroupOf(question, position, visit);
+  });
+}
+
+function forEachOptionGroupOf(question: ProseMirrorNode, position: number, visit: (group: ProseMirrorNode, position: number) => void) {
+  question.descendants((node, offset) => {
+    if (node.type.name === "optionGroup") visit(node, position + 1 + offset);
+    return !node.isTextblock;
   });
 }
 
@@ -29,6 +33,22 @@ export function chalkLeeOptionLayoutIn(doc: ProseMirrorNode, scope: ChalkLeeOpti
   const found = new Set<string>();
   forEachOptionGroup(doc, scope, group => found.add(layoutOf(group)));
   return found.size > 1 ? "mixed" : [...found][0] ?? null;
+}
+
+/** The same of one question or subquestion, a group's subquestions with it, where any of them has options written. */
+export function chalkLeeQuestionOptionLayoutOf(question: ProseMirrorNode): string | null {
+  const found = new Set<string>();
+  forEachOptionGroupOf(question, 0, group => { if (group.childCount) found.add(layoutOf(group)); });
+  return found.size > 1 ? "mixed" : [...found][0] ?? null;
+}
+
+/** Lays out the options of the question at `position` alone, a group's subquestions with it; null when they already are. */
+export function chalkLeeQuestionOptionLayoutTransaction(state: EditorState, position: number, layout: string): Transaction | null {
+  const question = state.doc.nodeAt(position);
+  if (!question || !CHALKLEE_OPTION_LAYOUTS.some(item => item.value === layout)) return null;
+  const transaction = state.tr;
+  forEachOptionGroupOf(question, position, (group, at) => { if (layoutOf(group) !== layout) transaction.setNodeAttribute(at, "layout", layout); });
+  return transaction.docChanged ? transaction : null;
 }
 
 /** All of them laid out alike, as one undoable step; null when they already are. */

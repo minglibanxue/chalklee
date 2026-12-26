@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -44,7 +44,7 @@ import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
-import { CHALKLEE_OPTION_LAYOUTS } from "../optionLayouts";
+import { CHALKLEE_OPTION_LAYOUTS, chalkLeeQuestionOptionLayoutOf, chalkLeeQuestionOptionLayoutTransaction } from "../optionLayouts";
 import {
   CHALKLEE_SUBQUESTION_LAYOUTS, CHALKLEE_SUBQUESTION_STEMS, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction,
   chalkLeeSubquestionFitNote, chalkLeeSubquestionsShownBesideStem
@@ -131,13 +131,28 @@ function arrangeSubquestions(editor: Editor, id: string, change: { columns: Subq
   editor.view.dispatch(closeHistory(editor.state.tr));
 }
 
-/** A row of the arrangement, as many blocks as subquestions. */
-function SubquestionColumnsIcon({ columns }: { columns: number }) {
-  const gap = 2, width = (14 - gap * (columns - 1)) / columns;
+/** Lays out the options of one question, or those of all the subquestions of a group, as one undoable step. */
+function arrangeOptions(editor: Editor, position: number, layout: string) {
+  if (editor.isDestroyed) return;
+  const transaction = chalkLeeQuestionOptionLayoutTransaction(editor.state, position, layout);
+  if (!transaction) return;
+  editor.view.dispatch(closeHistory(transaction));
+  editor.view.dispatch(closeHistory(editor.state.tr));
+}
+
+/** Two rows of an arrangement, a block for each subquestion or option in it, by their widths. */
+function ArrangementIcon({ rows }: { rows: readonly (readonly number[])[] }) {
   return <svg width={14} height={14} viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
-    {[1.5, 8].flatMap(y => Array.from({ length: columns }, (_, index) => <rect key={`${y}-${index}`} x={index * (width + gap)} y={y} width={width} height={4.5} rx={1} />))}
+    {rows.flatMap((widths, row) => widths.map((width, index) => <rect key={`${row}-${index}`} x={widths.slice(0, index).reduce((x, before) => x + before + 2, 0)} y={row ? 8 : 1.5} width={width} height={4.5} rx={1} />))}
   </svg>;
 }
+
+const columnsRow = (columns: number) => Array.from({ length: columns }, () => (14 - 2 * (columns - 1)) / columns);
+const columnsRows = (columns: number) => [columnsRow(columns), columnsRow(columns)];
+/** 自动 sets as many to a row as fit; 行内 runs them on by their own widths. */
+const OPTION_LAYOUT_ROWS: Record<typeof CHALKLEE_OPTION_LAYOUTS[number]["value"], number[][]> = {
+  auto: [columnsRow(4), columnsRow(2)], inline: [[3, 5, 2], [6, 3]], "one-column": columnsRows(1), "two-column": columnsRows(2), "four-column": columnsRows(4)
+};
 
 /** A subquestion, which the library lists with its group. */
 function isNestedQuestion(editor: Editor, position: number) {
@@ -261,12 +276,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const materialHasNumber = isGroup && !!fixedNumber && [".", "．", "、"].some(mark => materialStart.startsWith(`${fixedNumber}${mark}`));
   const [actionsOpen, setActionsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [arrangeOpen, setArrangeOpen] = useState(false);
+  const [arrangeOpen, setArrangeOpen] = useState<"subquestions" | "options" | null>(null);
   const [editing, setEditing] = useState(false);
   const outsideImages = useQuestionPictures(node.attrs.id, editing);
   const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
-  const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen || replaceTarget;
+  const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen !== null || replaceTarget;
   const moveAvailability = !barShown || position === false
     ? null
     : questionMoveAvailability(editor, position);
@@ -467,7 +482,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     };
   }, [editor, editing]);
   // The header gives the bar its place only while the bar shows.
-  const menuOpen = actionsOpen || addOpen || arrangeOpen;
+  const menuOpen = actionsOpen || addOpen || arrangeOpen !== null;
   const barStepsAside = typing && !menuOpen;
   useLayoutEffect(() => { barSyncRef.current?.(); }, [barStepsAside, outsideImages.length]);
   useEffect(() => {
@@ -476,7 +491,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       if (controlsRef.current?.contains(event.target as globalThis.Node)) return;
       setActionsOpen(false);
       setAddOpen(false);
-      setArrangeOpen(false);
+      setArrangeOpen(null);
       setAddPreview(null);
     };
     document.addEventListener("pointerdown", dismiss, true);
@@ -519,10 +534,19 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     return `添加${names.length > 1 ? `${names.slice(0, -1).join("、")}或${names.at(-1)}` : names[0] ?? ""}`;
   })();
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
+  // 选项排列: of this question, a group's of all its subquestions.
+  const canArrange = barShown && !inCard && editor.isEditable && position !== false;
+  const optionLayout = canArrange ? chalkLeeQuestionOptionLayoutOf(node) : null;
   // 小题排列: from the question itself, or from any of its subquestions, as those are what the teacher has the caret in.
-  const arranged = barShown && !inCard && editor.isEditable && position !== false ? arrangedQuestionAt(editor, position, node) : null;
-  const arrangementNote = arrangeOpen && arranged ? chalkLeeSubquestionFitNote(arranged) : "";
-  useEffect(() => { if (!arranged) setArrangeOpen(false); }, [!arranged]);
+  // On a subquestion with options only those are offered: two arrangements there would have to be told apart.
+  const arranged = canArrange && (wholeQuestion || optionLayout === null) ? arrangedQuestionAt(editor, position, node) : null;
+  const arrangements = [
+    ...arranged ? [{ of: "subquestions", name: "小题排列", title: "小题排列：每行几个，等宽对齐", Icon: ListOrdered }] as const : [],
+    ...optionLayout !== null ? [{ of: "options", name: "选项排列", title: isGroup ? "选项排列：每行几项，各小题一起改" : "选项排列：每行几项", Icon: LayoutGrid }] as const : []
+  ];
+  const arrangementNote = arrangeOpen === "subquestions" && arranged ? chalkLeeSubquestionFitNote(arranged) : "";
+  const arrangementGone = arrangeOpen !== null && !arrangements.some(item => item.of === arrangeOpen);
+  useEffect(() => { if (arrangementGone) setArrangeOpen(null); }, [arrangementGone]);
   useEffect(() => { if (!hasAddMenuItems) setAddOpen(false); }, [hasAddMenuItems]);
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
   const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
@@ -570,7 +594,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     if (dismiss) {
       setActionsOpen(false);
       setAddOpen(false);
-      setArrangeOpen(false);
+      setArrangeOpen(null);
       setAddPreview(null);
     }
     action();
@@ -580,7 +604,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   return (
     <NodeViewWrapper
       as="section"
-      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${actionsOpen || addOpen || arrangeOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
+      className={`chalklee-question-object${selected ? " selected" : ""}${isGroup ? " group" : ""}${linkedPlaceholder ? " linked-placeholder" : ""}${menuOpen ? " menu-open" : ""}${editing ? " is-editing" : ""}${picking ? " is-picking" : ""}${picked ? " is-picked" : ""}${replaceTarget ? " is-replace-target" : ""}${deletePreview ? " is-delete-preview" : ""}`}
       data-node-id={node.attrs.id}
       data-typing={barStepsAside ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
@@ -646,9 +670,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           event.stopPropagation();
           setActionsOpen(false);
           setAddOpen(false);
-          setArrangeOpen(false);
+          setArrangeOpen(null);
           setAddPreview(null);
-          if (arrangeOpen) controlsRef.current?.querySelector<HTMLButtonElement>(".chalklee-question-bar-arrange")?.focus({ preventScroll: true });
+          if (arrangeOpen) controlsRef.current?.querySelector<HTMLButtonElement>(`.chalklee-question-bar-arrange[data-arrange="${arrangeOpen}"]`)?.focus({ preventScroll: true });
           else editor.view.focus();
           return;
         }
@@ -754,7 +778,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={15} strokeWidth={1.9} aria-hidden="true" />下移</button>
-            {arranged ? <button type="button" className="text chalklee-question-bar-arrange" title="小题排列：每行几个，等宽对齐" aria-label="小题排列" aria-haspopup="menu" aria-expanded={arrangeOpen}
+            {arrangements.map(({ of, name, title, Icon }) => <button key={of} type="button" className="text chalklee-question-bar-arrange" data-arrange={of} title={title} aria-label={name} aria-haspopup="menu" aria-expanded={arrangeOpen === of}
               onMouseDown={(event) => event.preventDefault()}
               onClick={(event) => {
                 event.preventDefault();
@@ -762,9 +786,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 setActionsOpen(false);
                 setAddOpen(false);
                 setAddPreview(null);
-                setArrangeOpen(!arrangeOpen);
-                if (arrangeOpen) editor.view.focus();
-              }}><LayoutGrid size={15} strokeWidth={1.9} aria-hidden="true" />排列<ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button> : null}
+                setArrangeOpen(arrangeOpen === of ? null : of);
+                if (arrangeOpen === of) editor.view.focus();
+              }}><Icon size={15} strokeWidth={1.9} aria-hidden="true" />{name}<ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button>)}
           </> : null}
           {hasBarContentTools ? <>
             {leadingTools || editor.isEditable ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
@@ -779,7 +803,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 event.preventDefault();
                 event.stopPropagation();
                 setActionsOpen(false);
-                setArrangeOpen(false);
+                setArrangeOpen(null);
                 const nextOpen = !addOpen;
                 setAddOpen(nextOpen);
                 if (!nextOpen) {
@@ -830,7 +854,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               event.preventDefault();
               event.stopPropagation();
               setAddOpen(false);
-              setArrangeOpen(false);
+              setArrangeOpen(null);
               setAddPreview(null);
               selectWholeQuestion();
               const nextOpen = !actionsOpen;
@@ -888,11 +912,19 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 ?.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
             }, false, false)}><Plus size={14} strokeWidth={1.9} /><span>小标题</span></button> : null}
         </ChalkLeeObjectActions> : null}
-        {arrangeOpen && arranged ? <ChalkLeeObjectActions role="menu" label="小题排列" anchorSelector=".chalklee-question-bar-arrange" onClose={() => setArrangeOpen(false)}>
+        {arrangeOpen === "options" && optionLayout !== null ? <ChalkLeeObjectActions role="menu" label="选项排列" anchorSelector='.chalklee-question-bar-arrange[data-arrange="options"]' onClose={() => setArrangeOpen(null)}>
+          {CHALKLEE_OPTION_LAYOUTS.map(({ value, label }) => (
+            <button key={value} type="button" role="menuitemradio" aria-checked={optionLayout === value} className={optionLayout === value ? "chalklee-question-arrange-current" : undefined}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={run(() => withPosition(at => arrangeOptions(editor, at, value)), true)}><ArrangementIcon rows={OPTION_LAYOUT_ROWS[value]} /><span>{label}</span></button>
+          ))}
+          {optionLayout === "mixed" ? <small className="chalklee-question-arrange-note">各小题目前不统一</small> : null}
+        </ChalkLeeObjectActions> : null}
+        {arrangeOpen === "subquestions" && arranged ? <ChalkLeeObjectActions role="menu" label="小题排列" anchorSelector='.chalklee-question-bar-arrange[data-arrange="subquestions"]' onClose={() => setArrangeOpen(null)}>
           {CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => (
             <button key={value} type="button" role="menuitemradio" aria-checked={arranged.layout === value} className={arranged.layout === value ? "chalklee-question-arrange-current" : undefined}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={run(() => arrangeSubquestions(editor, arranged.id, { columns: value }), true)}><SubquestionColumnsIcon columns={value} /><span>{label}</span></button>
+              onClick={run(() => arrangeSubquestions(editor, arranged.id, { columns: value }), true)}><ArrangementIcon rows={columnsRows(value)} /><span>{label}</span></button>
           ))}
           {arranged.besideStem !== null ? <>
             <div className="chalklee-question-actions-divider" role="separator" />
@@ -1295,7 +1327,7 @@ function QuestionSettings({
         <header>小题</header>
         <div className="chalklee-property-card">
           <div className="chalklee-property-row">
-            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" /><span>排列</span>
+            <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>排列</span>
             <AppSelect className="chalklee-property-select" label="小题排列" menuWidth="fit" menuAlign="end" placeholder="连着写" value={subquestionLayout === "written" ? "" : String(subquestionLayout)}
               onChange={value => onSubquestionLayoutChange(Number(value) as SubquestionColumns)}
               options={CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => ({ value: String(value), label }))} />
