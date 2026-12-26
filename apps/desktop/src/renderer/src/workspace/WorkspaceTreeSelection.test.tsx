@@ -105,6 +105,30 @@ it.each([1200, 5150])("locates a distant file and selects across %i rows includi
   expect(conversion.countEntries).toHaveBeenCalledWith(files);
 });
 
+it("goes along with a picked tab only when its file is out of sight, without taking the focus", () => {
+  const path = "/workspace/试卷.chalklee";
+  const { render } = mount({ activePath: path });
+  const scroll = vi.mocked(win.HTMLElement.prototype.scrollIntoView), focus = vi.mocked(win.HTMLElement.prototype.focus);
+  vi.mocked(win.requestAnimationFrame).mockImplementation(frame => { frame(0); return 1; });
+  let top = 100;
+  const geometry = vi.spyOn(win.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return (this.dataset.workspacePath === path ? { top, bottom: top + 26 } : { top: 0, bottom: 260 }) as DOMRect;
+  });
+  try {
+    render([], "", { id: 1, path, follow: true });
+    expect(scroll).not.toHaveBeenCalled();
+    top = 400;
+    render([], "", { id: 2, path, follow: true });
+    expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block: "center" }));
+    // Another file is the current one by now.
+    render([], "", { id: 3, path: "/workspace/二模.pdf", follow: true });
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(focus).not.toHaveBeenCalled();
+  } finally {
+    geometry.mockRestore();
+  }
+});
+
 it("keeps distant search results reachable and decorates them when they scroll into view", () => {
   const files = Array.from({ length: 160 }, (_, index) => file("/workspace/讲义", `练习 ${String(index).padStart(3, "0")}.chalklee`));
   const rootNode = folder("/workspace", [folder("/workspace/讲义", files)]);

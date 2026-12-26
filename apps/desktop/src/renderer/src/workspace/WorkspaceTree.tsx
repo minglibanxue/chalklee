@@ -34,6 +34,8 @@ export interface WorkspaceTreeRevealRequest {
   focus?: boolean;
   /** The row under this kept entry in 收藏夹, not the tree's own. */
   kept?: string;
+  /** The tree goes along with a tab: only while its file is the current one, leaving the focus where it is. */
+  follow?: boolean;
 }
 
 interface WorkspaceTreeProps {
@@ -332,12 +334,21 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
 
   useEffect(() => {
     if (!revealRequest || creationControls || renameControls) return;
+    // Shown again later, the tree does not go back to a tab left since.
+    if (revealRequest.follow && revealRequest.path !== activePath) return;
     const frame = window.requestAnimationFrame(() => {
       // The row in the tree itself, or under 收藏夹 the one under the kept entry asked for.
       const target = Array.from(shellRef.current?.querySelectorAll<HTMLElement>("[data-workspace-path]") ?? [])
         .find((element) => element.dataset.workspacePath === revealRequest.path
           && (revealRequest.kept ? inFavorites(element) && keptRootOf(element) === revealRequest.kept : !inFavorites(element)));
       if (!target) return;
+      if (revealRequest.follow) {
+        // A row in sight stays put; one brought from elsewhere shows with its neighbours, at once: a smooth scroll past
+        // thousands of files would still be under way when the teacher looks.
+        const view = treeRef.current!.getBoundingClientRect(), rect = target.getBoundingClientRect();
+        if (rect.top < view.top || rect.bottom > view.bottom) target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        return;
+      }
       target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
       if (revealRequest.focus !== false) target.focus({ preventScroll: true });
     });

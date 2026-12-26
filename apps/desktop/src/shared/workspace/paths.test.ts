@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkspaceFileNode } from "../contracts";
-import { isKeptOriginal, sameWorkspaceDirectory, workspaceOriginalOf } from "./paths";
+import { isKeptOriginal, sameWorkspaceDirectory, workspaceOriginalOf, workspaceTreePlace } from "./paths";
 
 const file = (path: string, convertedTo?: string[]): WorkspaceFileNode => ({
   kind: "file", id: `file:${path}`, fileId: path, path, name: path.split("/").pop()!, extension: "pdf", size: 1, modifiedAt: 1, status: "unparsed", ...(convertedTo ? { convertedTo } : {})
@@ -27,4 +27,11 @@ describe("the teacher's own original of a ChalkLee", () => {
     expect(isKeptOriginal("C:\\w\\.chalklee\\sources\\abc.pdf")).toBe(true);
     expect(isKeptOriginal("/w/sources/abc.pdf")).toBe(false);
   });
+});
+
+it("places a hidden original at its ChalkLee in the tree, an open one first", () => {
+  const byPath = new Map([file("/w/甲.chalklee"), file("/w/乙.chalklee"), file("/w/卷.pdf", ["/w/已删.chalklee", "/w/甲.chalklee", "/w/乙.chalklee"]), file("/w/笔记.pdf")].map(node => [node.path, node]));
+  expect(workspaceTreePlace(byPath, "/w/卷.pdf", () => false)).toBe("/w/甲.chalklee");
+  expect(workspaceTreePlace(byPath, "/w/卷.pdf", path => path === "/w/乙.chalklee")).toBe("/w/乙.chalklee");
+  for (const path of ["/w/甲.chalklee", "/w/笔记.pdf", "/w/不在.pdf"]) expect(workspaceTreePlace(byPath, path, () => true)).toBe(path);
 });

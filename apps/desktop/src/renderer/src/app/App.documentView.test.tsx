@@ -26,7 +26,8 @@ vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, 
 } }));
 vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
 vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
-vi.mock("../workspace/WorkspaceTree", () => ({ WorkspaceTree: () => <div data-testid="tree" /> }));
+let treeProps: import("react").ComponentProps<typeof import("../workspace/WorkspaceTree").WorkspaceTree>;
+vi.mock("../workspace/WorkspaceTree", () => ({ WorkspaceTree: (props: any) => { treeProps = props; return <div data-testid="tree" />; } }));
 vi.mock("../ui/IconTooltipLayer", () => ({ IconTooltipLayer: () => null }));
 vi.mock("../conversion/SingleImport", () => ({ AiSettingsDialog: () => null, SingleImportControls: () => null }));
 vi.mock("../conversion/useImportHistory", () => ({ useImportHistory: () => null }));
@@ -572,6 +573,40 @@ describe("independent browser document view", () => {
     expect(document.querySelectorAll(".unified-document-tab")).toHaveLength(1);
     pointer(tabs[0], "auxclick", 30, 20, 1);
     expect(document.querySelectorAll(".unified-document-tab")).toHaveLength(0);
+  });
+
+  it("takes the tree along to a picked tab's file, and to the ChalkLee a hidden original is behind", async () => {
+    const inside = (name: string, folder: string, more = {}): WorkspaceFileNode => ({ ...file(name), id: `${folder}/${name}`, fileId: `${folder}/${name}`, path: `${folder}/${name}`, ...more });
+    const directory = (path: string, children: WorkspaceDirectoryNode["children"]): WorkspaceDirectoryNode => ({ kind: "directory", id: path, name: path.split("/").pop()!, path, children });
+    const paper = inside("期中.chalklee", "/workspace/高一/期中"), original = inside("期中.pdf", "/workspace/高一/期中", { convertedTo: [paper.path] });
+    const lesson = inside("讲义.chalklee", "/workspace/高二");
+    const unset = async () => { throw new Error("没有设置"); };
+    const root = directory("/workspace", [directory("/workspace/高一", [directory("/workspace/高一/期中", [paper, original])]), directory("/workspace/高二", [lesson]), other]);
+    Object.assign(window.chalkLee, { restoreWorkspace: async () => ({ ...snapshot, root }), getAiSettings: unset, getOcrSettings: unset, listAiServices: unset });
+    storage.set("chalklee.expanded:/workspace", JSON.stringify(["/workspace"]));
+    storage.set(sessionKey, JSON.stringify({ paths: [other.path, original.path], activePath: other.path }));
+    window.location.search = "";
+    await mount(false);
+    const pick = async (name: string) => {
+      const tab = Array.from(document.querySelectorAll<HTMLElement>(".unified-tab-target")).find(tab => tab.textContent!.includes(name))!;
+      await act(async () => { tab.click(); });
+    };
+    expect(treeProps.revealRequest).toBeNull();
+    // Opened from the tree, a file leaves it as it is.
+    await act(async () => { treeProps.onOpen(lesson, true); });
+    expect(treeProps.activePath).toBe(lesson.path);
+    expect(treeProps.revealRequest).toBeNull();
+    expect([...treeProps.expanded]).toEqual(["/workspace"]);
+
+    await pick("期中");
+    expect(treeProps.activePath).toBe(paper.path);
+    expect(treeProps.revealRequest).toMatchObject({ path: paper.path, follow: true });
+    expect([...treeProps.expanded]).toEqual(["/workspace", "/workspace/高一", "/workspace/高一/期中"]);
+    const last = treeProps.revealRequest!.id;
+    await pick("讲义");
+    expect(treeProps.revealRequest).toMatchObject({ path: lesson.path, follow: true });
+    expect(treeProps.revealRequest!.id).toBeGreaterThan(last);
+    expect(treeProps.expanded.has("/workspace/高二")).toBe(true);
   });
 
   it("saves browser edits before handing off the exact file and current page, then releases the editor", async () => {

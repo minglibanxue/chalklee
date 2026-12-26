@@ -28,5 +28,11 @@ export function workspaceOriginalsOf(files: readonly WorkspaceFileNode[], docume
   return files.filter(file => sameWorkspaceDirectory(file.path, documentPath) && file.convertedTo?.includes(documentPath));
 }
 
+/** Where the tree shows a file: a hidden original at the ChalkLee it is behind, one that is open if there are several. */
+export function workspaceTreePlace(byPath: ReadonlyMap<string, WorkspaceFileNode>, filePath: string, isOpen: (path: string) => boolean): string {
+  const results = byPath.get(filePath)?.convertedTo?.filter(result => byPath.has(result)) ?? [];
+  return results.find(isOpen) ?? results[0] ?? filePath;
+}
+
 /** A copy ChalkLee keeps of an original at conversion time, outside the visible tree. */
 export const isKeptOriginal = (file: string) => /[\\/]\.chalklee[\\/]sources[\\/]/.test(file);

@@ -49,7 +49,7 @@ import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow"
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { addWorkspaceEntry, defaultWorkspaceEntryName, workspaceCreationDirectory } from "../workspace/creation";
 import { BrowserConnectionNotice } from "./BrowserConnectionNotice";
-import { relocateWorkspacePath, workspaceOriginalOf, workspaceOriginalsOf, workspacePathContains } from "../../../shared/workspace/paths";
+import { relocateWorkspacePath, workspaceOriginalOf, workspaceOriginalsOf, workspacePathContains, workspaceTreePlace } from "../../../shared/workspace/paths";
 import { relocateAcross, relocateWorkspaceFile, workspaceMutationSnapshot } from "../workspace/mutations";
 import { prepareWorkspaceEditors, workspaceEditorDirty } from "../workspace/editorSessions";
 import { nextPaint } from "./afterNextPaint";
@@ -2978,6 +2978,24 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     if (tab && !tab.content && !tab.loading) void readTab(tab.file);
   }
 
+  /** A tab the teacher picks takes the tree along to its file; files opened from the tree itself leave it as it is. */
+  function pickTab(fileId: string) {
+    activateTab(fileId);
+    const tab = tabsRef.current.find(candidate => candidate.file.fileId === fileId);
+    // A search or a name being entered keeps the tree.
+    if (!tab || !workspace || query.trim() || treeCreation || treeRename) return;
+    const path = treePlaceOf(tab.file.path);
+    if (!workspaceIndex.byPath.has(path)) return;
+    const trail = findWorkspaceDirectoryTrail(workspace.root, path) ?? [];
+    setExpanded(current => trail.every(folder => current.has(folder)) ? current : new Set([...current, ...trail]));
+    selectTreePath(path);
+    setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path, follow: true }));
+  }
+
+  function treePlaceOf(path: string) {
+    return workspaceTreePlace(workspaceIndex.byPath, path, result => tabs.some(tab => tab.file.path === result));
+  }
+
   function showBlankTab(side: SplitSide) {
     setBlankTabOpen(true, side);
     setActiveTabId(blankTabId(side));
@@ -4780,7 +4798,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const shown = area.view.shown[side], inFront = sideVisible(side);
     return areaTabs(area).filter(item => item.side === side).map((item): StripTab => {
       const active = inFront && item.id === shown, tab = tabs.find(tab => tab.file.fileId === item.id);
-      if (tab) return documentStripTab(tab, active, () => activateTab(item.id), () => closeTab(item.id));
+      if (tab) return documentStripTab(tab, active, () => pickTab(item.id), () => closeTab(item.id));
       if (item.kind === "search") return {
         dragId: item.id, key: item.id, title: searchTitle(item.id), icon: <Search size={16} strokeWidth={1.8} aria-hidden="true" />, active,
         onActivate: () => showSearch(item.id), onClose: () => closeSearchTab(item.id)
@@ -4823,7 +4841,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
             frontId={frontId}
             recentFiles={recentFiles}
             onActivate={id => {
-              if (area.searches.some(search => search.id === id)) showSearch(id); else activateTab(id);
+              if (area.searches.some(search => search.id === id)) showSearch(id); else pickTab(id);
               setTabMenuSide(null);
             }}
             onClose={id => { if (area.searches.some(search => search.id === id)) closeSearchTab(id); else closeTab(id); }}
@@ -5202,7 +5220,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   {organizeNotice ? <OrganizeNotice key={organizeNotice.id} record={organizeNotice} onUndo={() => undoOrganizeNotice(organizeNotice)} onDismiss={() => setOrganizeNotice(null)} /> : null}
                   {importedTargets ? <ImportedOriginalsNotice count={importedTargets.start.length} onDismiss={() => setImportedEntries(null)}
                     onConvert={() => { setImportedEntries(null); convertTargets(importedTargets); }} /> : null}
-                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={replacingTab?.path ?? activeTab?.file.path ?? null} query={query} notes={documentNotes} sort={treeSort} revealRequest={treeRevealRequest}
+                  <WorkspaceTree root={workspace.root} expanded={expanded} activePath={replacingTab?.path ?? (activeTab ? query.trim() ? activeTab.file.path : treePlaceOf(activeTab.file.path) : null)} query={query} notes={documentNotes} sort={treeSort} revealRequest={treeRevealRequest}
                     creationControls={treeCreation ? { creation: treeCreation, onCreate: createTreeEntry, onCancel: () => setTreeCreation(null) } : undefined}
                     renameControls={treeRename ? { ...treeRename, onRename: async name => { await mutateTreeEntry(treeRename.node.path, false, () => window.chalkLee.renameWorkspaceEntry(treeRename.node.path, name)); }, onCancel: () => setTreeRename(null) } : undefined}
                     fileActions={workspaceContextActions.fileActions}
