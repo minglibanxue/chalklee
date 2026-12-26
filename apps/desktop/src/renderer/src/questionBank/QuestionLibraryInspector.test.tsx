@@ -91,12 +91,13 @@ function render(question: QuestionBankResult, expandSourcesRequest = 0, onOpenPa
 }
 
 const sourceRows = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".question-library-source-row"));
+const headings = () => Array.from(document.querySelectorAll(".question-library-source > header")).map(header => header.textContent);
 const moreButton = () => document.querySelector<HTMLButtonElement>(".question-library-source-more");
 
 describe("QuestionLibraryInspector sources list", () => {
   it("omits the copy count for a single source and opens that document on click", () => {
     const { onOpenPaper } = render(questionWithCopies([]));
-    expect(document.querySelector(".question-library-source > header")?.textContent).toBe("来源");
+    expect(headings()).toEqual(["用在还没用过", "来源"]);
     expect(sourceRows()).toHaveLength(1);
     expect(moreButton()).toBeNull();
     act(() => sourceRows()[0].click());
@@ -112,7 +113,7 @@ describe("QuestionLibraryInspector sources list", () => {
     ]);
     render(question);
 
-    expect(document.querySelector(".question-library-source > header > small")?.textContent).toBe("5 份文档");
+    expect(headings()).toEqual(["用在还没用过", "来源5 份文档"]);
     expect(sourceRows().map(row => row.querySelector("span")?.textContent)).toEqual([
       "九年级数学试卷 1",
       "九年级数学试卷 2",
@@ -135,8 +136,8 @@ describe("QuestionLibraryInspector sources list", () => {
       uses: [copy(2, { copied: true }), { ...copy(4, { copied: true }), changed: true }, { ...copy(5, { copied: true }), part: true }]
     }));
     const groups = Array.from(document.querySelectorAll(".question-library-source"));
-    expect(groups.map(group => group.querySelector("header")?.textContent)).toEqual(["来源2 份文档", "用在3 份文档"]);
-    const rows = Array.from(groups[1].querySelectorAll<HTMLButtonElement>(".question-library-source-row"));
+    expect(groups.map(group => group.querySelector("header")?.textContent)).toEqual(["用在3 份文档", "来源2 份文档"]);
+    const rows = Array.from(groups[0].querySelectorAll<HTMLButtonElement>(".question-library-source-row"));
     expect(rows.map(row => row.querySelector("small")?.textContent)).toEqual(["第 2 题", "第 4 题，改过", "第 5 题，部分小题"]);
     act(() => rows[1].click());
     expect(onOpenPaper).toHaveBeenCalledWith(expect.objectContaining({ path: "/workspace/paper-4.chalklee", questionId: "q-4" }));
@@ -146,7 +147,7 @@ describe("QuestionLibraryInspector sources list", () => {
     const put = { copiedFrom: { relativePath: "paper-9.chalklee", questionId: "q-9" }, uses: [{ ...copy(1, { copied: true }), changed: true as const }] };
     const titles = () => Array.from(document.querySelectorAll(".question-library-source")).map(group => `${group.querySelector("header > span")?.textContent}:${group.querySelector(".question-library-source-row > span")?.textContent}`);
     render(questionWithCopies([], { ...put, origin: copy(9) }));
-    expect(titles()).toEqual(["来源:九年级数学试卷 9", "用在:九年级数学试卷 1"]);
+    expect(titles()).toEqual(["用在:九年级数学试卷 1", "来源:九年级数学试卷 9"]);
     render(questionWithCopies([], put));
     expect(titles()).toEqual(["用在:九年级数学试卷 1"]);
   });

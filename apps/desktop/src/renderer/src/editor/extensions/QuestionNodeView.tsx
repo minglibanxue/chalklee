@@ -1031,7 +1031,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   typeCourse?: string | null;
   /** The paper's years, grades and citation, set in its properties or read from it. */
   paperContext?: QuestionContext & { citation?: string | null };
-  /** Shown last for a question of the paper: the documents it is in. */
+  /** For a question of the paper: the documents it is in, above its options, where they are seen without scrolling. */
   whereabouts?: ReactNode;
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
@@ -1328,6 +1328,7 @@ function QuestionSettings({
           </div>
         </>}
       </section>
+      {whereabouts}
       {subquestionLayout ? <section className="chalklee-property-group" aria-label="小题">
         <header>小题</header>
         <div className="chalklee-property-card">
@@ -1368,7 +1369,6 @@ function QuestionSettings({
           </button>
         </div>
       </section> : null}
-      {whereabouts}
     </div>
   );
 }

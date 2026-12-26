@@ -13,8 +13,9 @@ export const FOLDED_QUESTION_PLACES: ExpandedQuestionPlaces = { sources: false, 
 const plainSection = (section: string) => section.replace(/\$([^$]*)\$/g, "$1").trim();
 
 /**
- * Where the question is, each document a row like the document's original: under 来源 those it belongs to, under 用在
- * those it was put into. Opening one selects the question there. `current` is the document whose properties show it.
+ * Where the question is, each document a row like the document's original: under 用在 those it was put into, or that
+ * there are none yet, and under 来源 those it belongs to. Opening one selects the question there. `current` is the
+ * document whose properties show it.
  */
 export function QuestionWhereaboutsGroups({ places, current, expanded, onToggle, onOpen }: {
   places: QuestionWhereabouts;
@@ -23,21 +24,20 @@ export function QuestionWhereaboutsGroups({ places, current, expanded, onToggle,
   onToggle(list: QuestionPlaceList): void;
   onOpen(location: QuestionBankLocation): void;
 }) {
-  // A list of nothing but the document being looked at has nowhere to go.
-  const elsewhere = <Place extends QuestionBankCopy>(list: Place[]) => list.some(place => place.path !== current) ? list : [];
-  const sources = elsewhere(places.sources), uses = elsewhere(places.uses);
+  const { sources, uses } = places;
   return <>
-    {sources.length ? <PlaceGroup title="来源" count={sources.length > 1 ? sources.length : 0} rows={sources} current={current}
+    <PlaceGroup title="用在" note={uses.length ? `${uses.length} 份文档` : "还没用过"} rows={uses} current={current}
+      expanded={expanded.uses} onToggle={() => onToggle("uses")} onOpen={onOpen} />
+    {/* In its own document, a question that is nowhere else has no source to go to. */}
+    {sources.some(source => source.path !== current) ? <PlaceGroup title="来源" note={sources.length > 1 ? `${sources.length} 份文档` : ""} rows={sources} current={current}
       expanded={expanded.sources} onToggle={() => onToggle("sources")} onOpen={onOpen} /> : null}
-    {uses.length ? <PlaceGroup title="用在" count={uses.length} rows={uses} current={current}
-      expanded={expanded.uses} onToggle={() => onToggle("uses")} onOpen={onOpen} /> : null}
   </>;
 }
 
-function PlaceGroup({ title, count, rows, current, expanded, onToggle, onOpen }: {
+function PlaceGroup({ title, note, rows, current, expanded, onToggle, onOpen }: {
   title: string;
-  /** Said beside the title; 0 leaves it out. */
-  count: number;
+  /** Said beside the title. */
+  note: string;
   rows: ReadonlyArray<QuestionBankCopy & Pick<QuestionBankUse, "changed" | "part">>;
   current?: string;
   expanded: boolean;
@@ -51,9 +51,9 @@ function PlaceGroup({ title, count, rows, current, expanded, onToggle, onOpen }:
     <section className="chalklee-property-group question-library-source" aria-label={title}>
       <header>
         <span>{title}</span>
-        {count ? <small>{count} 份文档</small> : null}
+        {note ? <small>{note}</small> : null}
       </header>
-      <div className="chalklee-property-card">
+      {rows.length ? <div className="chalklee-property-card">
         {(expanded ? ordered : ordered.slice(0, INITIAL_VISIBLE)).map(row => {
           const here = row.path === current;
           const where = [here ? "当前文档" : row.number ? chalkLeeQuestionNumberName(row.number) : "", row.part ? "部分小题" : row.changed ? "改过" : ""].filter(Boolean).join("，");
@@ -69,7 +69,7 @@ function PlaceGroup({ title, count, rows, current, expanded, onToggle, onOpen }:
             {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
           </button>
         ) : null}
-      </div>
+      </div> : null}
     </section>
   );
 }
