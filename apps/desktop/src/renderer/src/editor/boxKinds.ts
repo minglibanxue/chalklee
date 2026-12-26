@@ -4,7 +4,7 @@ import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../../../share
 import { chalkLeeBoxLabel, chalkLeeBoxStyle, chalkLeeBoxStyleName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionFrameStyles } from "../../../shared/document/layouts";
 import {
-  CHALKLEE_COMMON_BODY_KINDS, CHALKLEE_COMMON_KNOWLEDGE_KINDS, chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxTitleWord, chalkLeeKindName, chalkLeeLabelKind, type ChalkLeeBoxGroup
+  CHALKLEE_COMMON_BODY_KINDS, CHALKLEE_COMMON_KNOWLEDGE_KINDS, chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleUntitledFor, chalkLeeBoxTitleWord, chalkLeeKindName, chalkLeeLabelKind, type ChalkLeeBoxGroup
 } from "../../../shared/document/blockKinds";
 
 /** A key such as box.points, which a style with no name of its own is kept under. */
@@ -190,6 +190,11 @@ export function chalkLeeBoxKindChoices(doc: ProseMirrorNode, remembered: readonl
   for (const { count: _count, position: _position, questions: _questions, ...kind } of paper) if (!has(kind.word)) list.push({ ...kind, common: true });
   // 口诀, a style under a name of its own; a second one for what the list has already (归纳 beside 方法) waits under 更多.
   for (const { name } of template) if (!has(name)) list.push(choice(name, { common: !chalkLeeLabelKind(name) }));
+  // 旁注, a style named for its kind that prints no title: nothing on the paper would say the template has it.
+  for (const [ref, style] of Object.entries(layout?.boxStyles ?? {})) {
+    const name = style.name?.trim() ?? "";
+    if (ref !== layout?.boxStyleRef && !ownCopy(ref, style) && style.appliesTo?.includes(name) && chalkLeeBoxStyleUntitledFor(style, name) && !has(name)) list.push(choice(name));
+  }
   for (const word of remembered) if (word && !has(word)) list.push(choice(word, { remembered: true }));
   return list;
 }

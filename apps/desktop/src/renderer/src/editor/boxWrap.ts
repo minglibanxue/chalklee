@@ -18,3 +18,19 @@ export function chalkLeeBoxWrapTransaction(state: EditorState, id: string, layou
   if (!box || (box.node.attrs.layout ?? null) === layout) return null;
   return state.tr.setNodeMarkup(box.position, undefined, { ...box.node.attrs, layout, ...(layout ? {} : { widthPt: null }) });
 }
+
+/** The narrowest a block beside the text is dragged: a few characters to a line. One already narrower goes no further. */
+const DRAGGED_MIN_PT = 60;
+
+/** How wide a block beside the text becomes with the pointer moved `dx` on the edge that faces the text, in points. */
+export function chalkLeeBoxWrapDragWidth(layout: ChalkLeeBoxWrapLayout, widthPt: number, dxPt: number, maxPt: number): number {
+  const next = widthPt + (layout === "wrap-right" ? -dxPt : dxPt);
+  return Math.round(Math.max(Math.min(DRAGGED_MIN_PT, widthPt), Math.min(maxPt, next)) * 10) / 10;
+}
+
+/** Sets the width of a block beside the text, or gives it back to what its words need (`null`). */
+export function chalkLeeBoxWrapWidthTransaction(state: EditorState, id: string, widthPt: number | null) {
+  const box = findChalkLeeBox(state.doc, id);
+  if (!box || !chalkLeeBoxWrap(box.node.attrs) || (box.node.attrs.widthPt ?? null) === widthPt) return null;
+  return state.tr.setNodeMarkup(box.position, undefined, { ...box.node.attrs, widthPt });
+}

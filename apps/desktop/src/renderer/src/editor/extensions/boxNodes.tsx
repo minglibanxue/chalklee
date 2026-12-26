@@ -16,7 +16,7 @@ import { commonIdAttribute, knowledgeAttribute } from "./nodes";
 import { chalkLeeFrameWrapperAttrs, chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { applyChalkLeeFixedNumberRuns } from "../fixedNumberRuns";
 import { chalkLeeBoxNumberOf } from "../autoNumbers";
-import { chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeKindName, CHALKLEE_KNOWLEDGE_KIND } from "../../../../shared/document/blockKinds";
+import { chalkLeeBoxStyleShows, chalkLeeBoxStyleUntitledFor, chalkLeeBoxTitleWord, chalkLeeKindName, CHALKLEE_KNOWLEDGE_KIND } from "../../../../shared/document/blockKinds";
 import { chalkLeeBoxKindMembers, chalkLeeBoxKindOfKey, chalkLeeBoxKindReader, chalkLeeIsKnowledgeBlock, chalkLeeStyleForBoxKind } from "../boxKinds";
 import { knowledgeOnceFramed } from "../../../../shared/questionBank/knowledgeBlocks";
 import { chalkLeeKnowledgeDocument } from "../knowledgePieces";
@@ -24,6 +24,7 @@ import { chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from ".
 import { chalkLeeLiteralNumberSource } from "../numberedBlocks";
 import { chalkLeeBoxColumns, chalkLeeBoxColumnsStyle } from "../boxColumns";
 import { chalkLeeBoxWrap } from "../boxWrap";
+import { ChalkLeeBoxWidthHandle } from "../ChalkLeeBoxWidthHandle";
 import { ChalkLeeBoxWrapButtons } from "../ChalkLeeBoxWrapButtons";
 import { chalkLeeBoxColumnsTransaction, isChalkLeeColumnsRun } from "../columnRegions";
 import { TextColumns } from "../../ui/lucideBackports";
@@ -95,7 +96,7 @@ function chalkLeeBoxStopEvent({ event }: { event: Event }) {
   const box = target.closest(".chalklee-box");
   // Content inside the box is the editor's as usual.
   if (target.closest(".chalklee-box-content") && box?.contains(target.closest(".chalklee-box-content"))) return false;
-  if (target.closest("[data-chalklee-frame-label], .chalklee-box-head")) return true;
+  if (target.closest("[data-chalklee-frame-label], .chalklee-box-head, .chalklee-box-width-controls")) return true;
   if (BOX_EDITOR_EVENTS.test(event.type)) return false;
   return !event.type.startsWith("drag") && event.type !== "drop";
 }
@@ -254,6 +255,7 @@ function BoxNodeView({ editor, node, getPos, selected, decorations }: NodeViewPr
         </div>
       </div> : null}
       <ChalkLeeNodeViewContent nodeView={{ editor, node, getPos }} className="chalklee-box-content" />
+      {wrap && editor.isEditable && !isTemplate && (current || selected) ? <ChalkLeeBoxWidthHandle editor={editor} boxId={id} layout={wrap.layout} /> : null}
     </NodeViewWrapper>
   );
 }
@@ -297,7 +299,12 @@ export function chalkLeeBoxBodyTransaction(state: EditorState, id: string) {
 function kindAttrs(doc: ProseMirrorNode, word: string) {
   const layout = doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const style = chalkLeeStyleForBoxKind(doc, word);
-  return { kind: word, styleRef: style, label: kindLabel(layout, style, word) };
+  // A style of the kind's own that prints no title gives none, unless the paper's blocks of the kind print one.
+  const read = chalkLeeBoxKindReader(doc);
+  let titled = false;
+  doc.forEach(node => { titled ||= node.type.name === "box" && read(node.attrs).word === word && Boolean(chalkLeeBoxLabel(layout, node.attrs).trim()); });
+  const untitled = !titled && chalkLeeBoxStyleUntitledFor(chalkLeeBoxStyle(layout, style), word);
+  return { kind: word, styleRef: style, label: untitled ? null : kindLabel(layout, style, word) };
 }
 
 /** The title a block of a kind is given in a style: none where the style prints that title, else the kind's own name. */

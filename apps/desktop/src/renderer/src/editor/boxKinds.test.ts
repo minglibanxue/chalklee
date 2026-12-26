@@ -2,7 +2,9 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
 import { chalkLeeBoxKindChoices, chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeTemplateBoxStyles } from "./boxKinds";
-import { ChalkLeeBoxNode } from "./extensions/boxNodes";
+import { EditorState } from "@tiptap/pm/state";
+import { chalkLeeKindAttrsIn } from "../../../shared/document/blockKinds";
+import { ChalkLeeBoxNode, chalkLeeFrameAsTypeTransaction } from "./extensions/boxNodes";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -47,6 +49,24 @@ describe("带框的类型", () => {
     expect(choices.find(kind => kind.name === "知识要点")).toMatchObject({ style: null, word: "知识要点" });
     const remembered = chalkLeeBoxKindChoices(doc, ["记忆口诀", "注意"]);
     expect(remembered.filter(kind => kind.remembered).map(kind => kind.name)).toEqual(["记忆口诀"]);
+  });
+
+  it("offers a kind the template has a card for that prints no title, and makes it without one", () => {
+    const card = { name: "旁注", appliesTo: ["旁注", "提示"], backgroundColor: "#F2F2F2", frame: { label: "" } };
+    const layout = { boxStyles: { "box.sidenote": card, "box.columns": { name: "分栏", appliesTo: ["分栏"] }, "box.mine-1": { ...card, name: "口诀", appliesTo: ["口诀"], basedOn: "box.sidenote" } } } as unknown as ChalkLeeEditorLayout;
+    const paper = (...blocks: ReturnType<typeof box>[]) => EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: layout }, [p("x"), ...blocks]) });
+    const names = chalkLeeBoxKindChoices(paper().doc).map(kind => kind.name);
+    expect(names).toContain("旁注");
+    expect(names).not.toContain("分栏");
+    expect(names).not.toContain("口诀");
+    expect(chalkLeeFrameAsTypeTransaction(paper(), "旁注")!.doc.firstChild!.attrs).toMatchObject({ kind: "旁注", styleRef: "box.sidenote", label: null });
+    // One that prints its name there already keeps the next like it.
+    const titled = paper(box("n", { kind: "旁注", styleRef: "box.sidenote", label: "旁注" }));
+    expect(chalkLeeFrameAsTypeTransaction(titled, "旁注")!.doc.firstChild!.attrs.label).toBe("旁注");
+    const saved = (label?: string) => ({ appearance: { boxStyles: layout.boxStyles }, content: { type: "doc", content: label === undefined ? [] : [{ type: "box", attrs: { id: "n", kind: "旁注", styleRef: "box.sidenote", label } }] } }) as never;
+    expect(chalkLeeKindAttrsIn(saved(), "旁注")).toEqual({ kind: "旁注", styleRef: "box.sidenote" });
+    expect(chalkLeeKindAttrsIn(saved(""), "旁注")).toEqual({ kind: "旁注", styleRef: "box.sidenote" });
+    expect(chalkLeeKindAttrsIn(saved("旁注"), "旁注").label).toBe("旁注");
   });
 
   it("offers the template's styles for 知识, the default always, though 例题 are framed in it too", () => {

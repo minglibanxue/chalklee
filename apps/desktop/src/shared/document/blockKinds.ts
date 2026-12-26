@@ -158,11 +158,19 @@ export function chalkLeeBoxStyleForKind(styles: BoxStyles, defaultRef: string | 
   return chalkLeeRowForName(chalkLeeBoxStyleRows(styles, defaultRef, chalkLeeBoxGroup(name)), name);
 }
 
+/**
+ * Whether a style is a kind's own and prints no title by design, as a 旁注 set beside the text is only its card: it is
+ * named for the kind, says no title, and can be seen without one.
+ */
+export function chalkLeeBoxStyleUntitledFor(style: ChalkLeeBoxStyle | undefined, kind: string): boolean {
+  return Boolean(style && kind && style.name?.trim() === kind && !trimmed(style.frame?.label) && chalkLeeBoxStyleShows(style));
+}
+
 type JsonBox = { type?: string; attrs?: Record<string, unknown> };
 /**
  * What a block made or put in a saved document as one of a kind is there: the kind, the look of the kind's blocks it
- * has or else its style for the name, and its title, the kind's own name where the look prints another. A title of its
- * own, cleared included, is kept.
+ * has or else its style for the name, and its title, the kind's own name where the look prints another; none in a style
+ * of the kind's own that prints none, unless its blocks there print one. A title of its own, cleared included, is kept.
  */
 export function chalkLeeKindAttrsIn(document: Pick<ChalkLeeDocument, "appearance" | "content">, kind: string, label?: unknown): { kind: string; styleRef?: string; label?: string } {
   const styles = document.appearance.boxStyles ?? {}, defaultRef = document.appearance.defaults?.boxStyleRef;
@@ -172,7 +180,9 @@ export function chalkLeeKindAttrsIn(document: Pick<ChalkLeeDocument, "appearance
   const ref = same ? same.attrs?.styleRef : chalkLeeBoxStyleForKind(styles, defaultRef, kind);
   const styleRef = typeof ref === "string" && styles[ref] && ref !== defaultRef ? ref : undefined;
   const own = typeof label === "string" && chalkLeeBoxTitleWord(label) !== kind ? label : null;
-  const title = own ?? (chalkLeeBoxTitleWord(printed(styleRef)) === kind ? null : kind);
+  const untitled = chalkLeeBoxStyleUntitledFor(styles[styleRef ?? defaultRef ?? ""], kind)
+    && !(same && trimmed(typeof same.attrs?.label === "string" ? same.attrs.label : ""));
+  const title = own ?? (untitled || chalkLeeBoxTitleWord(printed(styleRef)) === kind ? null : kind);
   return { kind, ...(styleRef ? { styleRef } : {}), ...(title === null ? {} : { label: title }) };
 }
 

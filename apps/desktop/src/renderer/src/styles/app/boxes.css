@@ -537,6 +537,8 @@
 .chalklee-box-content > [data-node-view-content-react] > .node-graphic[data-graphic-layout^="wrap-"] ~ :not(p, .node-graphic[data-graphic-layout^="wrap-"], .node-table:has([data-chalklee-table][data-borderless="true"]), .chalklee-page-gap, .ProseMirror-gapcursor, .ProseMirror-widget) { clear: both; }
 /* A box holds a drawing set beside its text within its frame. */
 .chalklee-box-content > [data-node-view-content-react]:has(> .node-graphic[data-graphic-layout^="wrap-"]) { display: flow-root; }
+/* Dragging its width, the measure stands below the block, clear of its words. */
+.chalklee-box-width-controls > .chalklee-image-size-hint { top: calc(100% + 6px); bottom: auto; }
 /* Two boxes side by side: one set on the left and the next on the right make a pair, as two cards in a row. Each takes
    half the column unless given a width, and what follows starts below both. */
 .chalklee-editor-content > .node-box[data-box-layout="wrap-left"]:has(+ .node-box[data-box-layout="wrap-right"]):not([data-box-width="true"]),
