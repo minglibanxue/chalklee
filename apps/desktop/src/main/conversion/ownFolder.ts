@@ -4,6 +4,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE, chalkLeeRequiredCapabilities, type ChalkLeeDocument } from "@chalklee/format";
 import { figureTextScale } from "../../shared/conversion/printedText";
+import { imageMediaType } from "../../shared/markdown/localImages";
 
 /**
  * A document an external AI makes as a folder: `document.json` as a .chalklee stores it and its pictures in `assets/`,
@@ -162,12 +163,14 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
   const assets: { id: string; path: string; mediaType: string; data: Uint8Array }[] = [...cuts.assets];
   let total = Buffer.byteLength(text) + cuts.assets.reduce((sum, asset) => sum + asset.data.byteLength, 0);
   for (const id of [...used].sort()) {
-    const file = pictures.get(id)!, mediaType = MEDIA_TYPES[path.extname(file).toLowerCase()];
-    if (!mediaType) throw new Error(`不支持的图片格式：${file}。请用 PNG、JPEG、GIF、WebP 或 SVG。`);
+    const file = pictures.get(id)!, named = MEDIA_TYPES[path.extname(file).toLowerCase()];
+    if (!named) throw new Error(`不支持的图片格式：${file}。请用 PNG、JPEG、GIF、WebP 或 SVG。`);
     const data = await readFile(path.join(folder, ...file.split("/")));
     total += data.byteLength;
     if (total > maxBytes) throw new Error(`文档超过 ${Math.round(maxBytes / 1024 / 1024)} MB，请压缩其中的图片后再交付。`);
-    assets.push({ id, path: file, mediaType, data });
+    // A picture is what its bytes say, whatever its file is called.
+    const holds = imageMediaType(data);
+    assets.push({ id, path: file, mediaType: holds && EXTENSIONS[holds] ? holds : named, data });
   }
   const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
   const manifest = {

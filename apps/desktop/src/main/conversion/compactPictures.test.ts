@@ -10,21 +10,26 @@ const pixels = (colours: number, seeThrough = false) => {
   if (seeThrough) data[3] = 128;
   return data;
 };
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const bytes = (...start: number[]) => { const data = new Uint8Array(1000); data.set(start); return data; };
 
 it("keeps scans and photographs as JPEG and leaves drawings, see-through and other pictures as they were", async () => {
   const pictures = new Map<ChalkLeeArchiveAssetInput, { pixels: Uint8Array; jpeg: number } | "unreadable">();
-  const png = (id: string, picture: { pixels: Uint8Array; jpeg: number } | "unreadable") => {
-    const asset = { id, path: `assets/${id}.png`, mediaType: "image/png", data: new Uint8Array(1000) };
+  const png = (id: string, picture: { pixels: Uint8Array; jpeg: number } | "unreadable", named = { extension: "png", mediaType: "image/png" }) => {
+    const asset = { id, path: `assets/${id}.${named.extension}`, mediaType: named.mediaType, data: bytes(...PNG) };
     pictures.set(asset, picture);
     return asset;
   };
   const assets = [
     png("scan", { pixels: pixels(1000), jpeg: 300 }),
-    png("drawing", { pixels: pixels(200), jpeg: 100 }),
+    png("grey_scan", { pixels: pixels(200), jpeg: 300 }),
+    png("smooth_drawing", { pixels: pixels(200), jpeg: 400 }),
+    png("drawing", { pixels: pixels(100), jpeg: 100 }),
+    png("called_jpeg", { pixels: pixels(200), jpeg: 300 }, { extension: "jpg", mediaType: "image/jpeg" }),
     png("see_through", { pixels: pixels(1000, true), jpeg: 300 }),
     png("barely_smaller", { pixels: pixels(1000), jpeg: 800 }),
     png("unreadable", "unreadable"),
-    { id: "photo", path: "assets/photo.jpg", mediaType: "image/jpeg", data: new Uint8Array(1000) }
+    { id: "photo", path: "assets/photo.jpg", mediaType: "image/jpeg", data: bytes(0xff, 0xd8, 0xff) }
   ];
   const read = vi.fn<PictureReader>(data => {
     const picture = pictures.get(assets.find(asset => asset.data === data)!);
@@ -35,11 +40,14 @@ it("keeps scans and photographs as JPEG and leaves drawings, see-through and oth
   const kept = await compactConvertedPictures(assets, undefined, read);
   expect(kept.map(({ id, path, mediaType, data }) => [id, path, mediaType, data.byteLength])).toEqual([
     ["scan", "assets/scan.jpg", "image/jpeg", 300],
+    ["grey_scan", "assets/grey_scan.jpg", "image/jpeg", 300],
+    ["smooth_drawing", "assets/smooth_drawing.png", "image/png", 1000],
     ["drawing", "assets/drawing.png", "image/png", 1000],
+    ["called_jpeg", "assets/called_jpeg.jpg", "image/jpeg", 300],
     ["see_through", "assets/see_through.png", "image/png", 1000],
     ["barely_smaller", "assets/barely_smaller.png", "image/png", 1000],
     ["unreadable", "assets/unreadable.png", "image/png", 1000],
     ["photo", "assets/photo.jpg", "image/jpeg", 1000]
   ]);
-  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenCalledTimes(8);
 });

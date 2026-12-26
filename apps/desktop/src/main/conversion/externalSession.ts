@@ -994,7 +994,9 @@ export class ExternalImportService {
     const record = (status: "converted" | "draft") => ({ strategy: "autonomous-v1" as const, status, ...delivery.conversion, structureModel: `external:${agentName}`, calls: [], cachedUnits: 0,
       ...(ocrPages.length ? { ocrPages } : {}) });
     if (session.result && proofreadable(session)) {
-      const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices, { ...record("converted"), proofread: "done" });
+      // Its scans are kept as the first delivery's were, so a picture the agent left alone is not taken for a changed one.
+      const assets = await runConversionWork("compactPictures", [delivery.assets], this.controller.signal);
+      const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, assets, delivery.notices, { ...record("converted"), proofread: "done" });
       const updated = await applyProofread({ root: session.root, file: session.result.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);
       session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = revision; await this.store(session);
       this.notify({ kind: "finished", sessionId: id, result: session.result });

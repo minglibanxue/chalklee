@@ -135,6 +135,33 @@ describe("external-agent conversion sessions", () => {
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
+  it("keeps the scans in a delivered document as JPEG, whatever their files are called, and in its proofread", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    const own = (text: string) => {
+      const document = makeDocument("自己整理", input, "paper.pdf");
+      document.content.content = [{ type: "question", attrs: { id: "q1", kind: "choice", number: { mode: "fixed", label: "1" } }, content: [{ type: "questionStem", attrs: { id: "q1_stem" }, content: [
+        { type: "paragraph", attrs: { id: "q1_p" }, content: [{ type: "text", text }] }, { type: "image", attrs: { id: "q1_img", assetId: "fig_1", widthPt: 100, heightPt: 80 } }] }] }] as any;
+      return document;
+    };
+    const png = new Uint8Array(1000);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const deliver = async (text: string, tags?: { tags: {} }): Promise<any> => {
+      const file = path.join(starts, "自己整理.chalklee");
+      await writeFile(file, await createChalkLeeArchive(own(text), [{ id: "fig_1", path: "assets/fig_1.jpg", mediaType: "image/jpeg", data: png }]));
+      return service.finishOwn(sessionId, "Codex", { document: file }, false, tags);
+    };
+    const scan = Uint8Array.from({ length: 4000 }, (_, index) => index % 4 === 3 ? 255 : (index >> 2) % 200), blank = image.toBitmap;
+    Object.assign(image, { isEmpty: () => false, toBitmap: () => scan, toJPEG: () => Buffer.alloc(200, 7) });
+    try {
+      const kept = [expect.objectContaining({ id: "fig_1", path: "assets/fig_1.jpg", mediaType: "image/jpeg", byteLength: 200 })];
+      const saved = async (delivered: any) => await readChalkLeeArchive(await readFile(delivered.file.path));
+      expect((await saved(await deliver("原文", { tags: {} }))).manifest.assets).toEqual(kept);
+      const proofread = await saved(await deliver("原文，改过"));
+      expect(JSON.stringify(proofread.document.content)).toContain("原文，改过");
+      expect(proofread.manifest.assets).toEqual(kept);
+    } finally { Object.assign(image, { isEmpty: undefined, toBitmap: blank, toJPEG: undefined }); }
+  });
+
   it("sends a document the agent made back once with what of the original's text it lacks, goes on with its draft, and converts into the original's document", async () => {
     const sentences = ["1．小明从家出发沿一条笔直的公路向东走了三千米到达学校", "2．把一张长方形纸片沿虚线折叠，使两条边互相重合"];
     input.units[0].pdfText = { candidate: true, reason: "", blocks: [], omittedMargins: [], lines: sentences.map((text, index) => ({ ref: `l${index}`, text, box: [80, 200 + index * 100, 800, 30] as [number, number, number, number] })) };

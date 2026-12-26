@@ -49,6 +49,14 @@ describe("a document delivered as a folder", () => {
     expect((await packOwnFolder(folder, 200 * MB, "期中测试")).revision).not.toBe(packed.revision);
   });
 
+  it("tells a picture's kind from its bytes when its file is called something else", async () => {
+    await writeFile(path.join(folder, "document.json"), JSON.stringify(handWritten));
+    await mkdir(path.join(folder, "assets"));
+    await writeFile(path.join(folder, "assets", "fig_1.jpg"), PNG);
+    const archive = await readChalkLeeArchive((await packOwnFolder(folder, 200 * MB, "卷")).bytes);
+    expect(archive.manifest.assets).toEqual([expect.objectContaining({ id: "fig_1", path: "assets/fig_1.jpg", mediaType: "image/png" })]);
+  });
+
   it("says which picture is missing or named twice, and what a picture's file name means", async () => {
     await writeFile(path.join(folder, "document.json"), JSON.stringify(handWritten));
     await expect(packOwnFolder(folder, 200 * MB, "卷")).rejects.toThrow(/fig_1[\s\S]*文件名去掉扩展名就是 assetId/);
