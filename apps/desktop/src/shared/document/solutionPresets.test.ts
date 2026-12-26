@@ -1,3 +1,4 @@
+import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { compileChalkLeeBoxStyleCss, compileChalkLeeDesign } from "@chalklee/format";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeDesignWithHeadingPreset } from "./headingPresets";
@@ -96,5 +97,27 @@ describe("answer and analysis looks of a class of question", () => {
   it("put back the application's look for what the class's preset leaves out", () => {
     const css = chalkLeeDesignWithClassSolutionPreset(chalkLeeDesignWithSolutionPreset("", look("red")), 2, look("standard"));
     expect(css).toMatch(/\[data-chalklee-category="2"\] \{[^}]*--design-solution-color: initial;/);
+  });
+
+  it("take a class out of the rules ChalkLee AI designed for the whole document, and put it back when it follows again", () => {
+    const { document } = parseHTML(`<html><body><div data-chalklee-design="paper"><div class="chalklee-editor-content">
+      ${[2, 3].map(category => `<div class="chalklee-question-object" data-chalklee-category="${category}"><div data-chalklee-region="analysis"><p id="p${category}">令 y=0</p></div></div>`).join("")}
+    </div></div></body></html>`);
+    const designed = `/* chalklee-solutions: custom */
+:root { --design-solution-color: #ff0080; }
+[data-chalklee-region="analysis"] > p { margin-left: 13pt !important; }
+/* end chalklee-solutions */
+[data-chalklee-region="analysis"] > p { line-height: 1.5; }`;
+    const drawn = (css: string, property: string) => {
+      const rules = [...compileChalkLeeDesign(css, "paper").matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(rule => rule[2].includes(property));
+      expect(rules).toHaveLength(1);
+      return ["p2", "p3"].filter(id => document.getElementById(id)!.matches(rules[0][1].replace(/\/\*[\s\S]*?\*\//g, "").trim()));
+    };
+    expect(drawn(designed, "margin-left")).toEqual(["p2", "p3"]);
+    const own = chalkLeeDesignWithClassSolutionPreset(designed, 3, look("card"));
+    expect(drawn(own, "margin-left")).toEqual(["p2"]);
+    // What the document says of analyses elsewhere is not their marks'.
+    expect(drawn(own, "line-height")).toEqual(["p2", "p3"]);
+    expect(drawn(chalkLeeDesignWithClassSolutionPreset(own, 3, null), "margin-left")).toEqual(["p2", "p3"]);
   });
 });

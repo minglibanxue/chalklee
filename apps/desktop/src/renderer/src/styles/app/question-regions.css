@@ -243,9 +243,11 @@
 }
 
 /* 文档 CSS 用 --design-solution-* 变量重新设计答案与解析（见 shared/document/solutionPresets.ts），缺省时是这里的样子：
-   标签用模板的主色（与标题、题号一致），没有模板时是蓝色。盒子样式可以给盒子里的题另设这些变量，所以盒子上再算一次。 */
+   标签用模板的主色（与标题、题号一致），没有模板时是蓝色。盒子样式可以给盒子里的题、某一种题（例题）可以给自己
+   另设这些变量，所以盒子和题上各再算一次。 */
 .chalklee-paper,
 .chalklee-box,
+.chalklee-question-object,
 .chalklee-solution-thumb {
   --chalklee-solution-accent: var(--design-solution-color, var(--design-primary, #0d74ce));
   --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--chalklee-solution-accent));
@@ -268,7 +270,8 @@
 }
 
 /* 带框的题和盒子本身就是框：里面的答案与解析不再画自己的框线，免得框里套框；标签和底色照旧。 */
-:is(.chalklee-box, .chalklee-question-object)[data-question-frame] {
+:is(.chalklee-box, .chalklee-question-object)[data-question-frame],
+[data-question-frame] .chalklee-question-object {
   --chalklee-solution-rule: transparent;
 }
 

@@ -1,7 +1,7 @@
 import postcss, { type Container, type Declaration, type Root, type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
-import { chalkLeeCssForOrdinaryQuestions } from "./styleTable";
+import { CHALKLEE_ORDINARY_QUESTION, chalkLeeCssForOrdinaryQuestions } from "./styleTable";
 import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariableDeclarations } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
@@ -78,6 +78,25 @@ export function mergeChalkLeeDesignStyles(...sheets: ReadonlyArray<ChalkLeeDesig
   };
 }
 
+/**
+ * The rules that design how answers and analyses are marked all over the paper, and the selector that keeps them off
+ * the kinds of question marked their own way: those set the marks' variables alone, and the rules would still show.
+ */
+function solutionRules(sheet: Root): { rules: ReadonlySet<Rule>; apart: string } {
+  const rules = new Set<Rule>(), kinds: string[] = [];
+  let within = false;
+  sheet.each(node => {
+    if (node.type === "comment") {
+      const text = node.text.trim(), kind = /^chalklee-solutions-class-([0-9]+): /.exec(text)?.[1];
+      if (kind) kinds.push(kind === "1" ? CHALKLEE_ORDINARY_QUESTION : `[data-chalklee-category="${kind}"]`);
+      else if (text.startsWith("chalklee-solutions: ")) within = true;
+      else if (text === "end chalklee-solutions") within = false;
+    } else if (within && node.type === "rule") rules.add(node);
+    else if (within && node.type === "atrule") node.walkRules(rule => { rules.add(rule); });
+  });
+  return { rules, apart: kinds.length ? `:not(:where(${kinds.flatMap(kind => [kind, `${kind} *`]).join(", ")}))` : "" };
+}
+
 function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true, ownSheet = false) {
   if (typeof css !== "string" || css.length > CHALKLEE_DESIGN_MAX_LENGTH) throw new Error("文档 CSS 不能超过 100000 字符。");
   if (!/^[a-zA-Z0-9_-]+$/.test(scopeId)) throw new Error("无效的文档样式作用域。");
@@ -85,7 +104,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
   if (css.includes("\\") || css.includes("\0")) throw new Error("文档 CSS 暂不支持转义字符。");
   const scope = `[data-chalklee-design="${scopeId}"]`;
   const sheet = postcss.parse(chalkLeeCssForOrdinaryQuestions(css));
-  const variables = chalkLeeCssVariables(sheet);
+  const variables = chalkLeeCssVariables(sheet), solutions = solutionRules(sheet);
   let affectsLayout = false;
   let localLayout = true;
   const rootRules = new Map<Rule, string>();
@@ -116,7 +135,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
             localSelectors &&= isLocalLayoutSelector(selector, heading);
           }
           // Intersect the final target with the content subtree, regardless of ancestor/sibling selectors.
-          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${keepControls ? protectedSelector : ""}${pseudoElement}`);
+          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${solutions.rules.has(rule) ? solutions.apart : ""}${keepControls ? protectedSelector : ""}${pseudoElement}`);
         }
       });
     }).processSync(rule.selector);
