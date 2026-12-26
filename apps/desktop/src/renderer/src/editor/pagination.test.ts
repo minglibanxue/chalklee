@@ -79,6 +79,64 @@ describe("ChalkLee pagination", () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it("pages the text of the solutions collected at the end, each question's label with its answer", () => {
+    const entry = '<article class="chalklee-print-solution-entry"><h3 hidden></h3><h4>第 1 题</h4><div class="chalklee-output-appendix-contents"><section data-chalklee-region="answer"><p>略</p></section></div></article>';
+    const { document, window } = parseHTML(`<main><p>题干</p><section data-chalklee-output-appendix contenteditable="false"><h2>参考答案</h2><div class="chalklee-output-appendix-contents">${entry.repeat(3)}</div></section></main>`);
+    const content = document.querySelector("main")!;
+    const paper = createEmptyChalkLeeDocument("试卷"), height = pageContentHeightPx(paper);
+    const schema = new Schema({ nodes: { doc: { content: "block+" }, paragraph: { group: "block", content: "text*" }, text: {},
+      outputAppendix: { group: "block", content: "outputAppendixEntry+" }, outputAppendixEntry: { content: "questionAnswer+" }, questionAnswer: { content: "paragraph+" } } });
+    const { doc: root, paragraph, outputAppendix, outputAppendixEntry, questionAnswer } = schema.nodes;
+    const collected = [0, 1, 2].map(() => outputAppendixEntry.create(null, questionAnswer.create(null, paragraph.create(null, schema.text("略")))));
+    const doc = root.create(null, [paragraph.create(null, schema.text("题干")), outputAppendix.create(null, collected)]);
+    const articles = [...content.querySelectorAll("article")], starts = articles.map((_, index) => 5 + index * collected[0].nodeSize);
+    const editor = { state: EditorState.create({ doc }), view: { dom: content, posAtDOM: (node: Node, offset: number) => {
+      const element = (node.nodeType === 3 ? node.parentElement : node) as Element, index = articles.findIndex(article => article.contains(element));
+      if (index < 0) return 1 + offset;
+      return starts[index] + (element.matches("p") ? 3 : element.matches("section") ? 2 : 1) + offset;
+    } } } as unknown as Editor;
+    const place = (element: Element, top: number, tall: number) => {
+      element.getBoundingClientRect = () => ({ top, bottom: top + tall, height: tall, left: 0, width: 400 }) as DOMRect;
+      element.getClientRects = () => (tall ? [element.getBoundingClientRect()] : []) as unknown as DOMRectList;
+    };
+    content.querySelectorAll("*").forEach(element => place(element, 0, 20));
+    place(content, 0, height + 100);
+    const measure = (tops: number[]) => {
+      place(content.querySelector("[data-chalklee-output-appendix]")!, 40, height);
+      articles.forEach((article, index) => {
+        place(article, tops[index], 60);
+        place(article.querySelector("h3")!, 0, 0);
+        place(article.querySelector("h4")!, tops[index], 20);
+        for (const part of article.querySelectorAll("section, p")) place(part, tops[index] + 25, 20);
+      });
+      return measureChalkLeePagination(editor, content, paper, 1).gaps.map(gap => gap.pos);
+    };
+    document.createRange = () => {
+      let text: Node;
+      return { selectNodeContents: (node: Node) => { text = node; }, setStart() {}, setEnd() {}, getClientRects: () => text.parentElement!.getClientRects() } as unknown as Range;
+    };
+    document.createTreeWalker = ((from: Node, _show: number, filter: { acceptNode(node: Node): number }) => {
+      const found: Node[] = [];
+      const visit = (node: Node) => node.childNodes.forEach(child => {
+        const accepted = filter.acceptNode(child);
+        if (accepted === 2) return;
+        if (accepted === 1) found.push(child);
+        visit(child);
+      });
+      visit(from);
+      return { nextNode: () => found.shift() ?? null };
+    }) as unknown as typeof document.createTreeWalker;
+    vi.stubGlobal("Element", window.Element);
+    vi.stubGlobal("Text", window.Text);
+    vi.stubGlobal("NodeFilter", { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 });
+    try {
+      expect(measure([80, 160, 240])).toEqual([]);
+      // Its label would still fit on the page, the answer would not.
+      expect(measure([80, 160, height - 40])).toEqual([starts[2]]);
+      expect(measure([80, height - 40, height + 40])).toEqual([starts[1]]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it.each(["chalklee-auto-image-cell", "chalklee-image-lift"])("measures %s after pictures move out of their separate blocks", async cell => {
     const { document, window } = parseHTML(`<main>
       <img><img>

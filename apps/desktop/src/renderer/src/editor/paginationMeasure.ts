@@ -21,7 +21,11 @@ import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInl
 const PAGINATION_TEXT_EXCLUSIONS = [
   ".chalklee-page-gap",
   ".chalklee-question-object-head",
-  "[contenteditable='false']",
+  // The solutions collected at the end of the paper are read only, but their text is laid out as the rest of it.
+  "[contenteditable='false']:not([data-chalklee-output-appendix])",
+  // Their headings are drawn around what the document holds, and measured with the solutions they open.
+  "[data-chalklee-output-appendix] > h2",
+  ".chalklee-print-solution-entry > :is(h3, h4)",
   "[data-linked-placeholder='true']",
   "[data-pagination-keep-together='true']",
   ".chalklee-question-object.group[data-question-role='matching']:not([data-pagination-overflow='true'])",
@@ -1442,6 +1446,13 @@ function collectChalkLeeFlowItems(
     if (from == null || to == null || to <= from || bottom <= top || bottom - top > contentHeight * .65) return;
     keptRanges.push({ from, to, top, bottom });
   };
+  /** A long solution's label with its opening two blocks. */
+  const keepOpening = (region: HTMLElement, from: number | null, top: number) => {
+    const last = Array.from(region.children).filter(child => !child.matches(".chalklee-page-gap") && child.getClientRects().length).slice(0, 2).at(-1) as HTMLElement | undefined;
+    const lastPos = last ? chalkLeeNodeStartPosition(editor, last) : null;
+    const lastNode = lastPos == null ? undefined : editor.state.doc.nodeAt(lastPos);
+    if (last && lastNode) keepRange(from, lastPos! + lastNode.nodeSize, top, flowRect(last).bottom);
+  };
   const regionType = (region: HTMLElement) => region.dataset.chalkleeRegion === "answer" ? "questionAnswer" : "questionAnalysis";
   for (const question of content.querySelectorAll<HTMLElement>(".chalklee-question-object:not(.group)")) {
     const solutions = chalkLeeQuestionSolutions(question);
@@ -1453,10 +1464,24 @@ function collectChalkLeeFlowItems(
     for (const region of solutions) {
       const from = chalkLeeNodeStartPosition(editor, region, regionType(region)), { top, bottom } = flowRect(region);
       if (question.dataset.paginationKeepRegions?.split(" ").includes(region.dataset.chalkleeRegion ?? "")) { keepRange(from, chalkLeeNodeEndPosition(editor, region, regionType(region)), top, bottom); continue; }
-      const last = Array.from(region.children).filter(child => !child.matches(".chalklee-page-gap") && child.getClientRects().length).slice(0, 2).at(-1) as HTMLElement | undefined;
-      const lastPos = last ? chalkLeeNodeStartPosition(editor, last) : null;
-      const lastNode = lastPos == null ? undefined : editor.state.doc.nodeAt(lastPos);
-      if (last && lastNode) keepRange(from, lastPos! + lastNode.nodeSize, top, flowRect(last).bottom);
+      keepOpening(region, from, top);
+    }
+  }
+  // The solutions collected at the end of the paper keep the same rules, and each question's headings go to a page
+  // with the opening of its solutions. The first takes the title of them all along.
+  const solutionHeadings: { from: number; to: number }[] = [];
+  for (const entry of content.querySelectorAll<HTMLElement>(".chalklee-print-solution-entry")) {
+    const label = entry.querySelector<HTMLElement>(":scope > h4"), from = chalkLeeNodeStartPosition(editor, entry, "outputAppendixEntry");
+    if (from == null || !label?.getClientRects().length) continue;
+    const appendix = entry.closest<HTMLElement>("[data-chalklee-output-appendix]");
+    const opens = appendix?.querySelector(".chalklee-print-solution-entry") === entry ? appendix : entry;
+    items.push({ pos: from, top: flowRect(opens).top, bottom: flowRect(label).bottom });
+    solutionHeadings.push({ from, to: from + 1 });
+    for (const solution of entry.querySelectorAll<HTMLElement>(":scope > .chalklee-output-appendix-contents > [data-chalklee-region]")) {
+      if (!solution.getClientRects().length) continue;
+      const type = regionType(solution), start = chalkLeeNodeStartPosition(editor, solution, type), { top, bottom } = flowRect(solution);
+      if (bottom - top <= contentHeight / 3) keepRange(start, chalkLeeNodeEndPosition(editor, solution, type), top, bottom);
+      else keepOpening(solution, start, top);
     }
   }
   items = replaceChalkLeeFlowRanges(items, keptRanges);
@@ -1656,13 +1681,13 @@ function collectChalkLeeFlowItems(
   // A box in columns breaks between the blocks it holds, each page's part of it set in its own columns: what is
   // measured inside it, column beside column, gives way to one step for each of its blocks.
   const columned = chalkLeeColumnBoxFlow(editor, content, scale, contentHeight, contentTop, gapHeightAbove);
-  if (!columned.length) return { items, openings, notes, headings: [...headings, ...closings, ...wraps], frames, questionStarts };
+  if (!columned.length) return { items, openings, notes, headings: [...headings, ...solutionHeadings, ...closings, ...wraps], frames, questionStarts };
   const inside = (pos: number) => columned.some(box => pos > box.from && pos < box.to);
   return {
     items: [...items.filter(item => !inside(item.pos)), ...columned.flatMap(box => box.items)],
     openings: openings.filter(opening => !inside(opening.from)),
     notes: notes.filter(note => !inside(note.from)),
-    headings: [...headings, ...closings, ...wraps].filter(heading => !inside(heading.from)),
+    headings: [...headings, ...solutionHeadings, ...closings, ...wraps].filter(heading => !inside(heading.from)),
     frames: frames.filter(frame => !inside(frame.pos)),
     questionStarts: questionStarts.filter(start => !inside(start.from))
   };

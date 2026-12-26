@@ -60,6 +60,7 @@
 .chalklee-output-pages { margin-right: auto; align-self: center; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; }
 #chalklee-print-root .chalklee-print-appendix { break-before: page; }
 #chalklee-print-root .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid-page; }
+.chalklee-paper .chalklee-print-appendix :is(h2, h3, h4) { break-after: avoid; }
 :is(#chalklee-print-root, .chalklee-paper) .chalklee-print-appendix > h2 {
   margin: 0 0 14pt;
   font-size: 14pt;
@@ -76,10 +77,7 @@
 :is(#chalklee-print-root, .chalklee-paper) .chalklee-print-appendix > h2 + h3,
 :is(#chalklee-print-root, .chalklee-paper) .chalklee-print-solution-entry:first-of-type > h3 { margin-top: 0; }
 :is(#chalklee-print-root, .chalklee-paper) .chalklee-print-solution-entry > h4 {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
+  position: relative;
   margin: 0 0 4pt;
   font-size: 10.5pt;
   font-weight: 600;
@@ -93,8 +91,11 @@
 .chalklee-output-appendix { cursor: default; }
 .chalklee-output-appendix-contents { display: contents; }
 .chalklee-print-solution-entry > h3[hidden] { display: none; }
+/* Beside the label without making its line taller: it does not print, and what follows stays where it is on the paper. */
 .chalklee-appendix-edit-btn {
-  flex: none;
+  position: absolute;
+  top: calc(50% - 11px);
+  right: 0;
   height: 22px;
   padding: 0 7px;
   border: 0;
