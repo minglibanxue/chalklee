@@ -81,6 +81,7 @@ const ready = (service: StoredService) => service.models.length > 0 && (Boolean(
 const convertsOriginals = (service: StoredService) => ready(service) && aiConvertsOriginals(service.provider);
 export const CLI_CONVERSION = "这个命令行工具看不到图片，只用于对话，转换原稿请选择其他模型配置。";
 const CLI_REDRAW = "这个命令行工具看不到图片，只用于对话，重画题图请选择其他模型配置。";
+const KIMI_CHAT_ONLY = "Kimi Code 订阅只用于个人对话，请在设置的“ChalkLee AI”中另选模型。";
 /** Stands for a command-line tool where a conversion tells models apart by address, as its cache and its records do. */
 const cliAddress = (provider: string) => `cli:${provider}`;
 
@@ -252,7 +253,7 @@ function validateDraft(draft: AiServiceDraft, requireModel: boolean): ValidatedD
   const name = (draft.name ?? "").trim() || defaultAiServiceName(preset.id, models[0]);
   if (name.length > 60) throw new Error("配置名称不能超过 60 个字。");
   const proxy: AiProxyMode = AI_PROXY_MODES.some(mode => mode.value === draft.proxy) ? draft.proxy : "direct";
-  const structureModel = draft.structureModel?.trim();
+  const structureModel = aiConvertsOriginals(preset.id) ? draft.structureModel?.trim() : undefined;
   const apiKey = draft.apiKey?.trim() || undefined;
   if (apiKey && (apiKey.length > 4096 || /\s/.test(apiKey))) throw new Error("API Key 格式不正确，请检查是否多复制了空格或换行。");
   return {
@@ -325,7 +326,10 @@ async function chooseModel(settings: StoredSettings, serviceId: string, model: s
   if (!service) throw new Error("该模型服务已被删除，请重新选择。");
   if (!service.models.includes(model)) throw new Error("该模型已从服务中移除，请重新选择。");
   if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
-  if (purpose !== "assistant" && !aiConvertsOriginals(service.provider)) throw new Error(purpose === "redraw" ? CLI_REDRAW : CLI_CONVERSION);
+  if (purpose !== "assistant" && !aiConvertsOriginals(service.provider)) {
+    if (service.provider === "kimi-code") throw new Error(KIMI_CHAT_ONLY);
+    throw new Error(purpose === "redraw" ? CLI_REDRAW : CLI_CONVERSION);
+  }
   const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model }
     : purpose === "redraw" ? { ...settings, redrawId: serviceId, redrawModel: model } : { ...settings, activeId: serviceId, activeModel: model };
   if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
@@ -459,7 +463,10 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   const settings = await readSettings();
   const { service: active, model } = chosenFor(settings, purpose);
   if (!active || !model) {
-    if (purpose !== "assistant" && settings.services.some(ready)) throw new Error(CLI_CONVERSION);
+    if (purpose !== "assistant" && settings.services.some(ready)) {
+      if (settings.services.some(service => service.provider === "kimi-code" && ready(service))) throw new Error(KIMI_CHAT_ONLY);
+      throw new Error(CLI_CONVERSION);
+    }
     throw new Error(settings.services.length ? "请先在设置的“ChalkLee AI”中填写 API Key 和模型。" : "请先在设置的“ChalkLee AI”中添加模型服务。");
   }
   const requirements = purpose === "conversion" && settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {};
@@ -519,6 +526,7 @@ export async function listAiModels(draft: AiServiceDraft): Promise<string[]> {
   const headers: Record<string, string> = anthropic
     ? { "x-api-key": credentials.apiKey, "anthropic-version": "2023-06-01" }
     : { Authorization: `Bearer ${credentials.apiKey}` };
+  if (credentials.provider === "kimi-code") headers["User-Agent"] = "ChalkLee";
   let response: Response;
   try {
     response = await (credentials.fetch ?? fetch)(url, { headers, signal: AbortSignal.timeout(15000) });

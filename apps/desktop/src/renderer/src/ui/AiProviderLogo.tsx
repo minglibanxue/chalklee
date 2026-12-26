@@ -32,6 +32,7 @@ const LOGOS: Record<AiProviderId, { src: string; monochrome?: boolean } | null> 
   gemini: { src: gemini },
   deepseek: { src: deepseek },
   moonshot: { src: kimi, monochrome: true },
+  "kimi-code": { src: kimi, monochrome: true },
   zhipu: { src: zhipu },
   minimax: { src: minimax },
   qianwen: { src: qwen },

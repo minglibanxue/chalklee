@@ -12,6 +12,7 @@ const CATALOGS = {
   deepseek: () => import("@earendil-works/pi-ai/providers/deepseek.models").then(module => module.DEEPSEEK_MODELS),
   moonshotai: () => import("@earendil-works/pi-ai/providers/moonshotai.models").then(module => module.MOONSHOTAI_MODELS),
   "moonshotai-cn": () => import("@earendil-works/pi-ai/providers/moonshotai-cn.models").then(module => module.MOONSHOTAI_CN_MODELS),
+  "kimi-coding": () => import("@earendil-works/pi-ai/providers/kimi-coding.models").then(module => module.KIMI_CODING_MODELS),
   zai: () => import("@earendil-works/pi-ai/providers/zai.models").then(module => module.ZAI_MODELS),
   minimax: () => import("@earendil-works/pi-ai/providers/minimax.models").then(module => module.MINIMAX_MODELS),
   "minimax-cn": () => import("@earendil-works/pi-ai/providers/minimax-cn.models").then(module => module.MINIMAX_CN_MODELS),
@@ -25,6 +26,7 @@ type CatalogId = keyof typeof CATALOGS;
 const THINKING_CATALOG_FALLBACKS: Partial<Record<CatalogId, Record<string, string>>> = {
   moonshotai: { "kimi-k3.1-pro": "kimi-k3", "kimi-k3.1-pro-highspeed": "kimi-k3" },
   "moonshotai-cn": { "kimi-k3.1-pro": "kimi-k3", "kimi-k3.1-pro-highspeed": "kimi-k3" },
+  "kimi-coding": { "k3.2-flash": "k3.1-pro" },
   anthropic: { "claude-fable-5-2": "claude-fable-5-1" }
 };
 
@@ -38,6 +40,7 @@ function catalogsFor(provider: AiProviderId, baseUrl: string): CatalogId[] {
     case "gemini": return ["google"];
     case "deepseek": return ["deepseek"];
     case "moonshot": return regional("moonshotai-cn", "moonshotai");
+    case "kimi-code": return ["kimi-coding"];
     case "zhipu": return ["zai"];
     case "minimax": return regional("minimax-cn", "minimax");
     case "qianwen":
@@ -90,6 +93,8 @@ const DOCUMENTED: Partial<Record<AiProviderId, readonly [RegExp, ModelThinking][
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
 export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string, cliCatalog: "load" | "cached" = "load"): Promise<ModelThinking> {
   if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command, cliCatalog);
+  // Kimi Code's K2.7 high-speed model has no adjustable effort.
+  if (service.provider === "kimi-code" && model === "kimi-for-coding-highspeed") return { levels: [] };
   // Qwen4-Max shipped after the bundled catalog; its final release changed the effort levels.
   // https://platform.qianwenai.com/docs/developer-guides/getting-started/latest-model
   if ((service.provider === "qianwen" || service.provider === "qianwen-token-plan") && model === "qwen4-max") {

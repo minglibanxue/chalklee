@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFauxCore, fauxAssistantMessage, fauxText, fauxToolCall, getCurrentSystemPrompt, getCurrentTools, type TranscriptContext } from "@earendil-works/pi-ai";
 import { normalizeAssistantSendRequest, type AssistantConversation, type AssistantEvent, type AssistantUiContext } from "../../../shared/agent/assistant";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { AssistantMemory } from "./memory";
 import { AgentEditorBridge } from "../editorBridge";
 import { assistantContextBlock } from "./prompt";
@@ -117,6 +118,45 @@ describe("AssistantService on the Pi coding-agent session", () => {
     const reopened = await reloaded.open(conversationId);
     expect(reopened.messages.map(message => [message.role, message.role === "user" ? message.text : null])).toEqual(conversation.messages.map(message => [message.role, message.role === "user" ? message.text : null]));
     expect(reopened.title).toBe("选题篮里有什么？");
+  });
+
+  it("uses Kimi Code for interactive tool calls but leaves batch answers and background titles off the subscription", async () => {
+    const document = createEmptyChalkLeeDocument("期中试卷");
+    document.content.content = [{ type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [
+      { type: "questionStem", attrs: { id: "stem" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "1+1=?" }] }] }
+    ] }];
+    const fillCredentials = vi.fn(async () => null);
+    const requests: Request[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      requests.push(new Request(input, init));
+      const call = { index: 0, id: "answer", type: "function", function: { name: "question_fill_answers", arguments: JSON.stringify({ path: "期中试卷.chalklee" }) } };
+      const first = requests.length === 1;
+      const delta = first ? { role: "assistant", reasoning_content: "检查试卷", tool_calls: [call] } : { role: "assistant", content: "请先选择转换模型。" };
+      const chunk = (part: object) => `data: ${JSON.stringify({ choices: [{ index: 0, ...part }] })}\n\n`;
+      return new Response(chunk({ delta }) + chunk({ delta: {}, finish_reason: first ? "tool_calls" : "stop" }) + "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } });
+    };
+    service = new AssistantService({
+      root: () => root, stateDirectory: state, memory, emit: event => events.push(event), fillCredentials,
+      credentials: async () => ({ provider: "kimi-code", model: "k3.2-flash", baseUrl: "https://api.kimi.com/coding/v1", apiKey: "test-only", serviceThinking: true, fetch }),
+      toolContext: () => {
+        const tools = toolContext(root);
+        tools.documents.readCurrent = async (path: string) => ({ path, document });
+        return tools;
+      }
+    });
+    const { conversationId } = await service.send({ text: "给试卷补答案", context });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    expect(conversation.title).toBe("给试卷补答案");
+    expect(fillCredentials).toHaveBeenCalledOnce();
+    expect(requests).toHaveLength(2);
+    expect(requests[0].url).toBe("https://api.kimi.com/coding/v1/chat/completions");
+    expect(requests[0].headers.get("user-agent")).toBe("ChalkLee");
+    const followUp = await requests[1].json();
+    expect(followUp).toMatchObject({ model: "k3.2-flash", stream: true });
+    expect(followUp).not.toHaveProperty("reasoning_effort");
+    expect(followUp.messages.at(-2)).toMatchObject({ role: "assistant", reasoning_content: "检查试卷" });
   });
 
   it("shows page previews to the reply that took them and leaves them out of the saved conversation", async () => {

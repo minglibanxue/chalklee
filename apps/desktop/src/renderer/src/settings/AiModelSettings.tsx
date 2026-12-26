@@ -34,7 +34,7 @@ import { SearchForm } from "./SearchSettings";
  * OCR and search forms take an added configuration's id, or "current" for the one in use (an empty form when none is).
  * A new form takes a model or command-line provider, or an OCR or search provider marked with its prefix.
  */
-export type AiRoute = { view: "list" } | { view: "new"; provider?: string } | { view: "edit"; serviceId: string } | { view: "ocr"; configId: string } | { view: "search"; configId: string };
+export type AiRoute = { view: "list" } | { view: "new"; provider?: string; forDocuments?: boolean } | { view: "edit"; serviceId: string } | { view: "ocr"; configId: string } | { view: "search"; configId: string };
 /** The open form, so the settings window can ask about unsaved changes wherever the person leaves from. */
 export interface LeaveGuard {
   dirty(): boolean;
@@ -44,10 +44,11 @@ export interface LeaveGuard {
   save(): Promise<boolean>;
 }
 
-const defaultProviderPlan = (provider: AiProviderId): AiProviderId =>
+const defaultProviderPlan = (provider: AiProviderId, forDocuments = false): AiProviderId =>
+  provider === "moonshot" && !forDocuments ? "kimi-code" :
   provider === "qianwen" || provider === "bailian" ? `${provider}-token-plan` : provider;
-const planOptions = (provider: "bailian" | "qianwen"): AppSelectOption[] => [
-  { value: defaultProviderPlan(provider), label: "Token Plan" },
+const planOptions = (provider: "bailian" | "qianwen" | "moonshot"): AppSelectOption[] => [
+  { value: defaultProviderPlan(provider), label: provider === "moonshot" ? "Kimi Code 订阅" : "Token Plan" },
   { value: provider, label: "按量付费" }
 ];
 
@@ -119,6 +120,7 @@ export function AiModelSettings({ workspaceRoot, services, loadError, route, con
     if (type === "search") return search ? <SearchForm key={provider} view={search} provider={provider.slice(SEARCH_PREFIX.length) as SearchProviderId} jobs={[]} leaveGuard={leaveGuard} onBack={back} />
       : <Loading error={addedError.search} onBack={back} />;
     return <ConfigForm key={provider} services={services.services} installed={installed} initialProvider={provider as AiProviderId} conversionGuide={conversionGuide} onExternalApps={onExternalApps} conversionHandOff={conversionHandOff} jobs={[]}
+      forDocuments={route.view === "new" && route.forDocuments}
       onBack={back} onServices={onServices} onSaved={onSaved} onNotice={setSaveNotice} leaveGuard={leaveGuard} />;
   };
   if (route.view === "new") return add(route.provider);
@@ -274,7 +276,7 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
         onChoose={chooseSearch} onAdd={() => add(`${SEARCH_PREFIX}${DEFAULT_SEARCH_PROVIDER}`)} />
     </SettingsGroup>
     <SettingsGroup id="ai-conversion" title="转换原稿">
-      <ModelRow id="ai-conversion-model" name="转换模型" purpose="conversion" services={services} onServices={onServices} onAdd={() => add()} />
+      <ModelRow id="ai-conversion-model" name="转换模型" purpose="conversion" services={services} onServices={onServices} onAdd={() => onRoute({ view: "new", forDocuments: true })} />
       {/* OCR is an extra the conversion can do without: without it the conversion model reads scanned pages itself. Named
           after that model, the choice looked like an OCR that model's maker offers. */}
       <ChoiceRow id="ai-conversion-ocr" label="文字识别（OCR）" description="选填，识别扫描件和图片页更快、裁图更准" view={ocr} prefix={OCR_PREFIX} addLabel="添加文字识别…" error={chooseError.ocr || errors.ocr}
@@ -290,7 +292,7 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
         saved={services.conversionRequirements} onServices={onServices} />
     </SettingsGroup>
     <SettingsGroup id="ai-redraw" title="重画题图">
-      <ModelRow id="ai-redraw-model" name="重画模型" purpose="redraw" services={services} onServices={onServices} onAdd={() => add()} />
+      <ModelRow id="ai-redraw-model" name="重画模型" purpose="redraw" services={services} onServices={onServices} onAdd={() => onRoute({ view: "new", forDocuments: true })} />
       <RedrawRequirementsRow id="ai-redraw-requirements"
         description="选填，直接用自然语言写下额外要求（如颜色、字体或线条粗细），每次重画都照做，没提到的仍照原图"
         saved={services.redrawRequirements} onServices={onServices} />
@@ -423,7 +425,7 @@ function ServiceRow({ settingId, icon, name, kind, detail, warning, onOpen }: {
 function ConfigRow({ service, onOpen }: { service: AiServiceView; onOpen(): void }) {
   const preset = aiProviderPreset(service.provider);
   const region = aiProviderRegion(preset, service.baseUrl);
-  const label = aiProviderPreset(aiProviderGroup(service.provider)).label;
+  const label = service.provider === "kimi-code" ? preset.label : aiProviderPreset(aiProviderGroup(service.provider)).label;
   // A typed address tells two compatible services apart; a configuration named after its model or tool already shows it.
   const source = preset.cli ? service.name === label ? "" : label : region ? `${label}（${region.label}）` : label;
   const detail = [source, ...(preset.custom ? [hostOf(service.baseUrl)] : []),
@@ -461,13 +463,14 @@ function providerFields(provider: AiProviderId, region: "cn" | "global" = "cn"):
   return { provider: preset.id, baseUrl, api: preset.apis[0], models: model ? [model] : [] };
 }
 
-function ConfigForm({ service, services, installed, initialProvider, conversionGuide, onExternalApps, conversionHandOff, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
+function ConfigForm({ service, services, installed, initialProvider, conversionGuide, forDocuments, onExternalApps, conversionHandOff, jobs, onBack, onServices, onSaved, onNotice, leaveGuard }: {
   service?: AiServiceView;
   services: readonly AiServiceView[];
   /** Command-line tools on this computer, listed first among the providers. */
   installed: readonly AiCliInstallation[];
   initialProvider: AiProviderId;
   conversionGuide: boolean;
+  forDocuments?: boolean;
   onExternalApps?(): void; conversionHandOff?(): Promise<void>;
   /** What the configuration is used for, said before it is deleted. */
   jobs: readonly Job[];
@@ -479,8 +482,9 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
 }) {
   const ids = useId();
   const others = services.filter(item => item.id !== service?.id);
+  const needsDocumentModel = conversionGuide || forDocuments || jobs.includes("conversion") || jobs.includes("redraw");
   const initial = useMemo<FormFields>(() => {
-    const fields = providerFields(defaultProviderPlan(initialProvider));
+    const fields = providerFields(defaultProviderPlan(initialProvider, needsDocumentModel));
     return service
     ? { name: service.name, nameIsCustom: service.nameIsCustom ?? true, provider: service.provider, baseUrl: service.baseUrl, api: service.api,
       models: service.models.slice(0, 1).filter(model => !(isAiCliProvider(service.provider) && model === AI_CLI_DEFAULT_MODEL))
@@ -489,7 +493,7 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
     : { ...fields, name: defaultConfigName(defaultAiServiceName(fields.provider, fields.models[0]), others), nameIsCustom: false, proxy: "direct", proxyUrl: "", command: "" };
   },
     // Fixed per form: the form is keyed by configuration, and saving returns to the list.
-  [service?.id, initialProvider]);
+  [service?.id, initialProvider, needsDocumentModel]);
   const [form, setForm] = useState(initial);
   const [apiKey, setApiKey] = useState("");
   // The saved key, once the person has asked to see it; showing it is not an edit.
@@ -502,9 +506,10 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
   const [models, setModels] = useState<{ key: string; items: string[]; loading: boolean; error?: string }>({ key: "", items: [], loading: false });
   const preset = aiProviderPreset(form.provider);
   const providerOption = aiProviderGroup(form.provider);
-  const planProvider = providerOption === "bailian" || providerOption === "qianwen" ? providerOption : undefined;
+  const planProvider = providerOption === "bailian" || providerOption === "qianwen" || providerOption === "moonshot" ? providerOption : undefined;
   // A saved key belongs to the provider it was entered for.
-  const savedKeyApplies = Boolean(service?.hasApiKey) && form.provider === service?.provider;
+  const savedKeyApplies = Boolean(service?.hasApiKey) && form.provider === service?.provider
+    && (providerOption !== "moonshot" || form.baseUrl === service.baseUrl);
   const savedKeyMasked = savedKeyApplies && !showKey && !keyTouched && !apiKey;
   const keyChanged = apiKey.trim() !== "" && apiKey.trim() !== storedKey;
   const dirty = keyChanged || !sameFields(form, initial);
@@ -518,17 +523,18 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
     setForm(current => withAutoName({ ...current, [key]: value, ...(key === "name" ? { nameIsCustom: true } : {}) }));
     changed();
   };
-  const clearEnteredKey = () => { setApiKey(""); setStoredKey(null); setShowKey(false); setKeyTouched(false); };
+  const keyRequest = useRef(0);
+  const clearEnteredKey = () => { keyRequest.current++; setApiKey(""); setStoredKey(null); setShowKey(false); setKeyTouched(false); };
   const chooseProvider = (provider: AiProviderId) => {
     if (provider === providerOption) return;
     // Opening the model list can send the entered key to the selected provider.
     clearEnteredKey();
-    setForm(current => withAutoName({ ...current, ...providerFields(defaultProviderPlan(provider)) }));
+    setForm(current => withAutoName({ ...current, ...providerFields(defaultProviderPlan(provider, needsDocumentModel)) }));
     changed();
   };
   const choosePlan = (provider: AiProviderId) => {
     if (provider === form.provider) return;
-    if (planProvider === "qianwen") clearEnteredKey();
+    if (planProvider === "qianwen" || planProvider === "moonshot") clearEnteredKey();
     const region = aiProviderRegion(preset, form.baseUrl)?.id ?? "cn";
     setForm(current => withAutoName({ ...current, ...providerFields(provider, region) }));
     changed();
@@ -542,6 +548,7 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
     ...everyProvider.filter(option => !programs.has(option.value)).map(option => programs.size && isAiCliProvider(option.value) ? { ...option, group: "其他命令行工具" } : option)
   ];
   const chooseRegion = (regionId: "cn" | "global") => {
+    if (providerOption === "moonshot" && presetBaseUrl(preset, regionId) !== form.baseUrl) clearEnteredKey();
     setForm(current => {
       const baseUrl = presetBaseUrl(preset, regionId);
       const previous = presetModels(preset, current.baseUrl);
@@ -560,14 +567,17 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
     apiKey: keyChanged ? apiKey.trim() : undefined, ...(preset.cli && form.command.trim() ? { command: form.command.trim() } : {})
   });
   const changeKey = (value: string) => {
+    keyRequest.current++;
     setKeyTouched(true);
     setApiKey(savedKeyMasked ? value.replaceAll("•", "") : value);
     setStatus(null);
   };
   const toggleKey = async () => {
     if (!showKey && service && savedKeyApplies && storedKey === null && !apiKey) {
+      const request = ++keyRequest.current;
       try {
         const key = await window.chalkLee.revealAiKey(service.id);
+        if (request !== keyRequest.current) return;
         setStoredKey(key); setApiKey(key);
       } catch (error) { setStatus({ kind: "error", title: settingsErrorMessage(error) }); return; }
     }
@@ -678,7 +688,9 @@ function ConfigForm({ service, services, installed, initialProvider, conversionG
   return <div className="settings-form" data-tour={service ? undefined : "ai-new"}>
     <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
     <SettingsPageHeader title={service ? "修改 AI 大模型配置" : "添加 AI 大模型配置"} description={conversionGuide ? conversionGuideNode(onExternalApps, conversionHandOff) : window.chalkLee.browser?.server ? "配置保存在远程电脑上。" : undefined} />
-    <SettingsGroup footnote={form.provider === "doubao-cli"
+    <SettingsGroup footnote={form.provider === "kimi-code"
+      ? "Kimi Code 订阅只用于个人对话。转换原稿、重画题图和批量补答案请另选模型。"
+      : form.provider === "doubao-cli"
       ? window.chalkLee.browser?.server ? "豆包可能保留对话和原稿内容，也可能读取远程电脑上工作区外的文件。" : "豆包可能保留对话和原稿内容，也可能读取工作区外的本机文件。"
       : form.provider === "antigravity"
         ? "Antigravity 可能保留对话和原稿内容。"

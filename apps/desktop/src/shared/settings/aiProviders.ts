@@ -3,7 +3,7 @@ export type AiApiStyle = "openai-completions" | "openai-responses" | "anthropic-
 export type AiProxyMode = "direct" | "system" | "custom";
 
 export type AiProviderId =
-  | "qianwen" | "qianwen-token-plan" | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "zhipu" | "volcengine" | "tokenhub" | "dtmaas" | "minimax" | "siliconflow"
+  | "qianwen" | "qianwen-token-plan" | "bailian-token-plan" | "bailian" | "deepseek" | "moonshot" | "kimi-code" | "zhipu" | "volcengine" | "tokenhub" | "dtmaas" | "minimax" | "siliconflow"
   | "openai" | "anthropic" | "gemini" | "openrouter"
   | "ollama" | "openai-compatible" | "anthropic-compatible" | "custom" | AiCliProviderId;
 
@@ -102,12 +102,20 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     keyRequired: true, keyUrl: "https://platform.deepseek.com/api_keys"
   },
   {
-    id: "moonshot", official: true, label: "Kimi", mark: "K", description: "Moonshot AI 开放平台",
+    id: "moonshot", official: true, label: "Kimi", mark: "K", description: "Kimi Code 订阅或开放平台按量付费",
     regions: regions(
       { baseUrl: "https://api.moonshot.cn/v1", keyUrl: "https://platform.moonshot.cn/console/api-keys" },
       { baseUrl: "https://api.moonshot.ai/v1", keyUrl: "https://platform.moonshot.ai/console/api-keys" }),
     baseUrl: "https://api.moonshot.cn/v1", apis: CHAT,
     model: "kimi-k3.1-pro", models: ["kimi-k3.1-pro", "kimi-k3"], keyRequired: true
+  },
+  {
+    id: "kimi-code", label: "Kimi Code", mark: "K", description: "Kimi Code 会员订阅",
+    regions: regions(
+      { baseUrl: "https://api.kimi.com/coding/v1", keyUrl: "https://www.kimi.com/code/console" },
+      { baseUrl: "https://api.kimi.ai/coding/v1", keyUrl: "https://www.kimi.ai/code/console" }),
+    baseUrl: "https://api.kimi.com/coding/v1", apis: CHAT,
+    model: "k3.2-flash", models: ["k3.2-flash", "k3.1-pro"], keyRequired: true
   },
   {
     id: "zhipu", official: true, label: "智谱", mark: "智", description: "GLM 系列，国际站为 Z.AI",
@@ -247,14 +255,15 @@ function cliPresets(items: ReadonlyArray<Pick<AiProviderPreset, "id" | "label" |
 
 /** Billing plans share one provider option in the settings form. */
 export function aiProviderGroup(provider: AiProviderId): AiProviderId {
+  if (provider === "kimi-code") return "moonshot";
   if (provider === "bailian-token-plan") return "bailian";
   if (provider === "qianwen-token-plan") return "qianwen";
   return provider;
 }
 
 export const isAiCliProvider = (id: string): id is AiCliProviderId => Boolean(AI_PROVIDER_PRESETS.find(preset => preset.id === id)?.cli);
-/** Whether a configuration of this provider can convert originals: every model service, and the tools that take pictures. */
-export const aiConvertsOriginals = (id: string) => !isAiCliProvider(id) || Boolean(aiProviderPreset(id).cli?.pictures);
+/** Kimi Code subscriptions are for personal interactive use. Conversion also needs a tool that accepts pictures. */
+export const aiConvertsOriginals = (id: string) => id !== "kimi-code" && (!isAiCliProvider(id) || Boolean(aiProviderPreset(id).cli?.pictures));
 /**
  * What to know before converting with this provider, where a conversion is started and where its model is chosen: Doubao
  * takes many times as long as a model service on each request, and CodeBuddy about twice as long.
@@ -274,7 +283,7 @@ const AUTO_NAME_LENGTH = 56;
  * elsewhere (Token Plan shares its provider name), and the provider alone until a model is chosen.
  */
 export function defaultAiServiceName(provider: AiProviderId, model?: string): string {
-  const label = aiProviderPreset(aiProviderGroup(provider)).label;
+  const label = aiProviderPreset(provider === "kimi-code" ? provider : aiProviderGroup(provider)).label;
   const id = aiModelLabel(provider, model?.trim() ?? "");
   if (!id || id === AI_CLI_DEFAULT_MODEL && isAiCliProvider(provider)) return label;
   return (aiProviderPreset(provider).official ? id : `${label} ${id}`).slice(0, AUTO_NAME_LENGTH).trim();

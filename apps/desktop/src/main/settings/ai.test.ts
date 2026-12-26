@@ -79,6 +79,31 @@ describe("AI service settings", () => {
     expect(await getAiCredentials("conversion")).toMatchObject({ provider: pay.provider, baseUrl: pay.baseUrl, model: "qwen3.8-flash", apiKey: "sk-ws-test" });
   });
 
+  it("keeps a Kimi Code subscription in chat and its key separate from the open platform and other regions", async () => {
+    const subscription = draft({ provider: "kimi-code", name: "", baseUrl: "https://api.kimi.com/coding/v1", models: ["k3.2-flash"], apiKey: "sk-kimi-test" });
+    const chat = await saveAiService(subscription);
+    expect(chat.current).toEqual({ serviceId: chat.savedId, model: "k3.2-flash" });
+    expect(chat.reasoningLevels).toEqual(["default", "low", "high", "max"]);
+    expect(chat.conversion).toBeNull();
+    expect(JSON.stringify(await stored())).not.toContain("sk-kimi-test");
+    expect(await getAiCredentials()).toMatchObject({ provider: "kimi-code", apiKey: "sk-kimi-test", serviceThinking: true });
+    for (const job of ["conversion", "redraw"] as const) {
+      await expect(getAiCredentials(job)).rejects.toThrow("Kimi Code 订阅");
+      await expect(selectAiModel(chat.savedId, "k3.2-flash", job)).rejects.toThrow("Kimi Code 订阅");
+    }
+    const pay = draft({ provider: "moonshot", name: "", baseUrl: "https://api.moonshot.cn/v1", models: ["kimi-k3.1-pro"] });
+    await expect(saveAiService({ ...pay, id: chat.savedId })).rejects.toThrow("重新输入");
+    await expect(draftAiCredentials({ ...subscription, apiKey: undefined, id: chat.savedId, baseUrl: "https://api.kimi.ai/coding/v1" }, true)).rejects.toThrow("重新输入");
+    const other = await saveAiService({ ...pay, apiKey: "sk-platform" });
+    expect(other.conversion?.serviceId).toBe(other.savedId);
+    expect(other.current).toEqual(chat.current);
+    await setConversionFallback(true);
+    expect(await switchConversionForBalance(other.savedId, [])).toBeUndefined();
+    expect(await getAiCredentials("conversion")).toMatchObject({ provider: "moonshot", apiKey: "sk-platform" });
+    await setAiReasoning("off");
+    expect(await getAiCredentials()).toMatchObject({ model: "k3.2-flash", reasoningEffort: "low" });
+  });
+
   it("keeps the conversion model apart from the AI panel's model", async () => {
     const chat = await saveAiService(draft({ apiKey: "sk-chat" }));
     const vision = await saveAiService(draft({ provider: "bailian", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen3-vl-plus"], apiKey: "sk-vision" }));

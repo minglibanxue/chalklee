@@ -68,6 +68,8 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "百灵", "Ling", "AntDigital", "兼容服务", "命令行", "cli", "doubao", "agy", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
   ai("ai-name", "配置名称", "选择模型时显示，默认使用提供商名称，手动输入后保持不变", ["名称", "重名", "改名"], "current"),
   ai("ai-provider", "提供商", "配置使用的服务商", ["服务商", "提供商", "provider", "切换"], "current"),
+  { ...ai("ai-moonshot-plan", "服务方案", "Kimi Code 订阅或开放平台按量付费", ["Kimi订阅", "Kimi 会员", "月之暗面", "moonshot", "套餐", "计费"], "current"),
+    target: { page: "ai", anchor: "ai-moonshot-plan", service: "current", provider: "moonshot" } },
   { ...ai("ai-bailian-plan", "服务方案", "阿里云百炼按量付费或 Token Plan", ["百炼", "token plan", "套餐", "方案", "计费"], "current"),
     target: { page: "ai", anchor: "ai-bailian-plan", service: "current", provider: "bailian" } },
   { ...ai("ai-qianwen-plan", "服务方案", "千问AI平台按量付费或 Token Plan", ["千问", "qianwen", "token plan", "套餐", "方案", "计费"], "current"),

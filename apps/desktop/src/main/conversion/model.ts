@@ -41,7 +41,7 @@ export type ImportCredentials = {
   baseUrl: string; model: string; apiKey: string; structureModel?: string;
   /** Wire format of the chosen service; omitted means OpenAI Chat Completions. */
   api?: AiApiStyle;
-  /** Settings preset id, for display only. */
+  /** Settings preset id, for display and provider-specific request options. */
   provider?: string;
   /** Proxy-aware transport; omitted uses Node's direct fetch. */
   fetch?: typeof fetch;
@@ -75,6 +75,7 @@ type ImportApi = AiApiStyle;
 export function importModel(credentials: ImportCredentials): Model<ImportApi> {
   const api = credentials.api ?? "openai-completions";
   const { thinking } = credentials;
+  const kimiCode = credentials.provider === "kimi-code";
   const base = {
     id: credentials.model, name: credentials.model, provider: "chalklee", baseUrl: credentials.baseUrl,
     reasoning: thinking ? thinking.reasoning : Boolean(credentials.reasoningEffort), ...(thinking?.levelMap ? { thinkingLevelMap: thinking.levelMap } : {}),
@@ -83,8 +84,11 @@ export function importModel(credentials: ImportCredentials): Model<ImportApi> {
   };
   if (api === "openai-completions") return {
     ...base, api,
+    ...(kimiCode ? { headers: { "User-Agent": "ChalkLee" } } : {}),
     compat: {
       supportsStore: false, supportsDeveloperRole: false, maxTokensField: credentials.reasoningEffort ? "max_completion_tokens" : "max_tokens",
+      // Subscription requests also need these for tool replies when effort is left at the service default.
+      ...(kimiCode ? { requiresReasoningContentOnAssistantMessages: true, maxTokensField: "max_tokens" as const } : {}),
       // A model the catalog knows takes its levels, "off" included, as reasoning_effort unless its format says otherwise.
       supportsReasoningEffort: thinking ? thinking.reasoning : Boolean(credentials.reasoningEffort), ...thinking?.compat
     }
@@ -109,7 +113,7 @@ function sharedOptions(credentials: ImportCredentials, options: StreamOptions) {
 
 /** A low temperature keeps non-thinking output steady; thinking, the service's own default, or a model without the setting go without. */
 const fixedTemperature = (credentials: ImportCredentials) =>
-  credentials.reasoningEffort || credentials.serviceThinking || credentials.thinking?.compat?.supportsTemperature === false ? undefined : 0.1;
+  credentials.reasoningEffort || credentials.serviceThinking || credentials.provider === "kimi-code" || credentials.thinking?.compat?.supportsTemperature === false ? undefined : 0.1;
 
 /** Load the selected transport only when a model request is needed. */
 export async function importStream(credentials: ImportCredentials, json = false) {

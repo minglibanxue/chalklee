@@ -1192,6 +1192,58 @@ describe("settings window", () => {
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "qianwen-token-plan", api: "openai-completions", baseUrl: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", models: ["qwen4-max"], apiKey: "sk-sp-test" }));
   });
 
+  it("adds a Kimi Code subscription through Kimi, changing the key, endpoint and models with the plan", async () => {
+    const { chalkLee } = await mount();
+    await addFromMenu();
+    await menu("ai-provider");
+    await pick("Kimi");
+    const field = (id: string) => container.querySelector<HTMLInputElement>(`[data-setting-id="${id}"] input`)!;
+    const keyLink = () => container.querySelector('[data-setting-id="ai-key"] a')?.getAttribute("href");
+    expect(trigger("ai-moonshot-plan").textContent).toBe("Kimi Code 订阅");
+    expect(field("ai-model").value).toBe("k3.2-flash");
+    expect(field("ai-base-url").value).toBe("https://api.kimi.com/coding/v1");
+    expect(keyLink()).toBe("https://www.kimi.com/code/console");
+    await type(field("ai-key"), "sk-kimi-cn");
+    await menu("ai-region");
+    await pick("国际");
+    expect(field("ai-key").value).toBe("");
+    expect(keyLink()).toBe("https://www.kimi.ai/code/console");
+    await menu("ai-moonshot-plan");
+    await pick("按量付费");
+    expect(field("ai-model").value).toBe("kimi-k3.1-pro");
+    expect(field("ai-base-url").value).toBe("https://api.moonshot.ai/v1");
+    await type(field("ai-key"), "sk-platform");
+    await menu("ai-moonshot-plan");
+    await pick("Kimi Code 订阅");
+    expect(field("ai-key").value).toBe("");
+    await menu("ai-model");
+    await pick("k3.1-pro");
+    expect(chalkLee.listAiModels).not.toHaveBeenCalled();
+    await type(field("ai-key"), "sk-kimi-test");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({
+      provider: "kimi-code", api: "openai-completions", baseUrl: "https://api.kimi.ai/coding/v1",
+      name: "Kimi Code k3.1-pro", models: ["k3.1-pro"], apiKey: "sk-kimi-test"
+    }));
+  });
+
+  it("offers a saved Kimi Code model only for chat and starts Kimi on pay-as-you-go from conversion", async () => {
+    const chalkLee = api();
+    const name = "Kimi Code k3.2-flash";
+    chalkLee.listAiServices.mockResolvedValue({ ...services, services: [...services.services,
+      { ...services.services[0], id: "kimi", name, provider: "kimi-code", baseUrl: "https://api.kimi.com/coding/v1", models: ["k3.2-flash"] }] });
+    await mount(chalkLee);
+    expect(await menu("ai-chat-model")).toContain(name);
+    await click(trigger("ai-chat-model"));
+    expect(await menu("ai-redraw-model")).not.toContain(name);
+    await click(trigger("ai-redraw-model"));
+    expect(await menu("ai-conversion-model")).not.toContain(name);
+    await pick("添加 AI 大模型…");
+    await menu("ai-provider");
+    await pick("Kimi");
+    expect(trigger("ai-moonshot-plan").textContent).toBe("按量付费");
+  });
+
   it("adds DTMaaS with its own key and offers visual models before fetching the account list", async () => {
     const { chalkLee } = await mount();
     await addFromMenu();
@@ -1218,6 +1270,7 @@ describe("settings window", () => {
     chalkLee.listAiServices.mockResolvedValue({ ...services, services: [{ ...services.services[0], provider: "moonshot", baseUrl: "https://api.moonshot.ai/v1", name: "国际 Kimi", models: ["kimi-k3"] }] });
     await mount(chalkLee);
     await click(container.querySelector(".settings-service-row")!);
+    expect(trigger("ai-moonshot-plan").textContent).toBe("按量付费");
     expect(trigger("ai-region").textContent).toBe("国际");
     expect(button("保存").disabled).toBe(true);
     await click(container.querySelector(".settings-back")!);

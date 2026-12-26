@@ -30,7 +30,7 @@ export interface AssistantServiceOptions {
   /** The window's current workspace; conversations live with their workspace. */
   root(): string | null;
   credentials(): Promise<ImportCredentials>;
-  /** Fallback API model credentials (e.g. conversion model) when the conversation uses a CLI tool. */
+  /** Conversion model credentials when the conversation cannot run batch requests. */
   fillCredentials?(): Promise<ImportCredentials | null>;
   /**
    * The workspace's documents and the window actions tools may use. `client` is where the teacher sent the message:
@@ -161,6 +161,9 @@ function serviceLabel(credentials: ImportCredentials | undefined): string {
   if (credentials.cli) return `命令行工具 ${credentials.cli.provider}`;
   return [credentials.provider, credentials.model].filter(Boolean).join(" ") || "未知模型";
 }
+
+/** Run only the conversation itself with a command-line session or a personal Kimi Code subscription. */
+const chatOnly = (credentials: ImportCredentials) => Boolean(credentials.cli) || credentials.provider === "kimi-code";
 
 export function repeatedStepKey(name: string, input: unknown): string {
   const { expectedRevision: _revision, ...rest } = input && typeof input === "object" ? input as Record<string, unknown> : { value: input };
@@ -626,7 +629,7 @@ export class AssistantService {
     this.lastRuns.set(conversation.id, documents);
     return { surface: "assistant", root: conversation.root, conversationId: conversation.id, documents,
       attachment: index => conversation.pictures.get(index) ?? this.conversationPictures(conversation)[index - 1],
-      fillCredentials: async () => credentials && !credentials.cli && credentials.apiKey ? credentials : (await this.options.fillCredentials?.() ?? null),
+      fillCredentials: async () => credentials?.apiKey && !chatOnly(credentials) ? credentials : (await this.options.fillCredentials?.() ?? null),
       progress: onProgress,
       app: { ...app, memory: this.options.memory, ui: action => {
       if (this.options.root() !== conversation.root) return Promise.reject(new Error("工作区已切换，请回到原工作区或新建对话。"));
@@ -955,7 +958,7 @@ export class AssistantService {
    * first line of the first message stays. A failed request is not asked again at once.
    */
   private nameConversation(conversation: Conversation, credentials: ImportCredentials) {
-    if (this.closed || conversation.named || conversation.naming || conversation.titleTries >= TITLE_TRIES || credentials.cli || this.options.titleStreamFn === null) return;
+    if (this.closed || conversation.named || conversation.naming || conversation.titleTries >= TITLE_TRIES || chatOnly(credentials) || this.options.titleStreamFn === null) return;
     const messages = conversation.manager.getBranch().flatMap(entry => entry.type === "message" ? [entry.message as AgentMessage] : []);
     const asked = messages.flatMap(message => {
       const view = message.role === "user" ? assistantChatMessage("", message) : null;
