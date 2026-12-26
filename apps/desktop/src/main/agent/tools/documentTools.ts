@@ -107,11 +107,20 @@ const ParagraphLook = Type.Object(Object.fromEntries(Object.entries({
   borderRadiusPt: Type.Number({ minimum: 0, maximum: 144 }),
   paddingPt: Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict),
   pageBreakBefore: Type.Boolean(), keepWithNext: Type.Boolean(),
+  number: Type.Object(Object.fromEntries(Object.entries({
+    fontFamilies: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 1, maxItems: 8 }), fontSizePt: Type.Number({ minimum: 5, maximum: 72 }),
+    fontWeight: Type.Union([Type.Literal("normal"), Type.Literal("bold")]), italic: Type.Boolean(), underline: Type.Boolean(), color: Color
+  }).map(([key, schema]) => [key, Type.Optional(Type.Union([schema, Type.Null()]))])), { ...strict, description: "只用于 h1–h6：标题编号（“第一讲”“一、”或自动编号）与标题文字不同的字体、字号、颜色等；没写的不变，null 与标题文字一样" }),
   css: Type.String({ maxLength: 4000, description: "上面字段说不了的装饰，写 CSS 声明（不带选择器）" })
 }).map(([key, schema]) => [key, Type.Optional(Type.Union([schema, Type.Null()]))])), strict);
 /** How the words of a block, a question or one paragraph are written. */
 const BlockText = { fontFamilies: ParagraphLook.properties.fontFamilies, fontSizePt: ParagraphLook.properties.fontSizePt, fontWeight: ParagraphLook.properties.fontWeight, italic: ParagraphLook.properties.italic,
   underline: ParagraphLook.properties.underline, color: ParagraphLook.properties.color, lineHeight: ParagraphLook.properties.lineHeight };
+const TableDrawing = {
+  headerFill: Type.Optional(Type.Union([Color, Type.Null()], { description: "表头底色 #RRGGBB，任何样子都可以加，深色上自动印白字；null 按样子自己的" })),
+  lineWidthPt: Type.Optional(Type.Union([Type.Number({ minimum: .25, maximum: 6 }), Type.Null()], { description: "普通线的粗细，磅，默认 0.75；三线表、外框的粗线按比例一起变" }))
+};
+const SolutionLabel = Type.String({ minLength: 1, maxLength: 8, pattern: "^[^\\u0000-\\u001f<>\"\\\\]+$" });
 const NUMBER_LOOKS = ["filled", "duo", "slash", "pill", "outline"];
 const BoxStyle = Type.Object({
   backgroundColor: Type.Optional(Color),
@@ -205,14 +214,17 @@ const StyleUpdate = Type.Object({
   answerBracketWidth: Type.Optional(Type.Union([Type.Number({ minimum: 1, maximum: 8 }), Type.Null()], { description: "作答括号里留几个字宽（老师说“括号宽一点”“窄一点”“统一括号宽度”），全文一起变，题干文字不改；null 按题干里各自的空格，题号前为 2" })),
   answersInStem: Type.Optional(Type.Union([Type.Object({ color: Type.Optional(Color) }, strict), Type.Null()], { description: "教师版答案填进题中（老师说“答案写在括号里”“红色答案”“教师用书那样”）：选择题、判断题的字母印进作答括号，填空题的答案印在横线上，默认红色，题下的【答案】就不再印，解析照常；学生版和答案放在文档末尾时不显示。只填得进的才填：括号里是字母或√×，横线数与答案份数对得上，其余照常印在题下。题干文字不改。{} 打开，null 关闭" })),
   subquestionSolutions: Type.Optional(Type.Union([Type.Literal("each"), Type.Literal("together")], { description: "题组里各小题的答案解析印在哪里，全文一起变（老师说“解析放到每个小题下面”用 each）：together 一起排在大题末尾（默认）；each 紧跟在各小题下面，小题并排时也在自己那一栏" })),
+  solutionLabels: Type.Optional(Type.Union([Type.Object({ answer: Type.Optional(Type.Union([SolutionLabel, Type.Null()])), analysis: Type.Optional(Type.Union([SolutionLabel, Type.Null()])) }, strict), Type.Null()],
+    { description: "答案、解析前印的标签文字，全文一起变（老师说“解析改成解：”写 {analysis:\"解：\"}）；没写的不变，null 恢复“答案”“解析”。样子用 solutionLook，不要用 CSS 的 content 另画标签" })),
   answerSpaceStyle: Type.Optional(Type.Union([Type.Literal("lines"), Type.Literal("blank"), Type.Null()], { description: "学生版和不印答案解析时，解答题下自动留出的留白画成 lines 横线或 blank 空白，全文一起变；null 照文档里多数留白，没有时语文、英语、历史、地理、政治用横线，其他学科空白" })),
   answerSpaceAmount: Type.Optional(Type.Union([Type.Literal("less"), Type.Literal("normal"), Type.Literal("more")], { description: "自动留白多少（老师说“留白太多”“作答区太多”“行数太多”“卷子页数太多”用 less，“不够写”用 more）：less 少、normal 适中（默认）、more 多，全文一起变；题目自己的留白不变，只改某几道题用 question_update 的 roomCm。改完用 document_preview 看学生版页数" })),
   tableStyle: Type.Optional(Type.Union([Type.Object({
-    look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame"].map(value => Type.Literal(value)), { description: "grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
+    look: Type.Optional(Type.Union(["grid", "threeLine", "header", "stripes", "frame", "document"].map(value => Type.Literal(value)), { description: "document 换回文档自己的 CSS 画的样子（designedLooks 里有 tables 时）；grid 网格：处处细线（默认）；threeLine 三线表：上下粗线、表头下细线，没有竖线；header 表头：表头印在浅色底上、字加粗；stripes 斑马：只有横线，隔行浅底；frame 外框：粗外框、细内线" })),
     color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "颜色 #RRGGBB；不写时网格、三线、外框为近黑色，表头和斑马用模板主色" })),
     header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)), { description: "表头在哪：row 首行（默认）、column 首列、both 首行和首列、none 没有；网格和外框不区分表头" })),
     filled: Type.Optional(Type.Boolean({ description: "true：表头和斑马的表头改成颜色本身作底、白字" })),
-    ruled: Type.Optional(Type.Boolean({ description: "true：三线表的各行之间加细线" }))
+    ruled: Type.Optional(Type.Boolean({ description: "true：三线表的各行之间加细线" })),
+    ...TableDrawing
   }, strict), Type.Null()], { description: "全文表格的样子（没写的不变），单独设过样子的表格和不画线的表格不受影响；null 恢复细线网格" })),
   pictureAlign: Type.Optional(Type.Union(["left", "center", "right"].map(value => Type.Literal(value)), { description: "全文图片放在哪（老师说“图片都居中”）：单独成行的图片和图片行都居左、居中或居右，以后插入的图片也这样；文字绕排、并排、拖动过位置的和选项、表格里的图不变。只改几张用 content_update 的 {pictures:[ids], align}" })),
   tableAlign: Type.Optional(Type.Union(["left", "center", "right"].map(value => Type.Literal(value)), { description: "全文表格放在哪（老师说“表格都居中”）：比正文窄的表格居左、居中或居右，以后插入的表格也这样，不画线的表格不变；占满整行的表格看不出变化。只改一张用 content_update 的 {id:表格id, align}" })),
@@ -369,7 +381,7 @@ const StyleParts = {
   watermark: [Type.Union([Type.String(), Keyed]), "水印：文字，\"\" 去掉；或写明位置、大小、角度、深浅、颜色、页面和平铺"],
   kinds: [Keyed, "知识和正文的每一种（方法、学习目标等）整种换样式"],
   citationStyle: [LooseObject, "题号后出处的样子和颜色，null 恢复圆括号"],
-  tableStyle: [LooseObject, "全文表格的样子（网格、三线表、表头、斑马、外框）、颜色和表头位置，null 恢复细线网格"],
+  tableStyle: [LooseObject, "全文表格的样子（网格、三线表、表头、斑马、外框）、颜色、表头位置和底色、线的粗细，null 恢复细线网格"],
   difficultyStyle: [LooseObject, "印出难度的样子和颜色，null 恢复黑色星号"]
 } satisfies Partial<Record<keyof typeof StyleUpdate.properties, [TSchema, string]>>;
 type StylePart = keyof typeof StyleParts;
@@ -667,7 +679,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
             color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$" })),
             header: Type.Optional(Type.Union(["row", "column", "both", "none"].map(value => Type.Literal(value)))),
             filled: Type.Optional(Type.Boolean()),
-            ruled: Type.Optional(Type.Boolean())
+            ruled: Type.Optional(Type.Boolean()),
+            ...TableDrawing
           }, strict), Type.Null()], { description: "只改这一张表格的样子，写法同 document_style_update 的 tableStyle（没写的不变）；null 改回全文的样子。改全部表格用 document_style_update" })),
           borderless: Type.Optional(Type.Boolean({ description: "只用于表格：true 不画线，用来把几项对齐排成几列（如 ①②③④ 两两一行）；false 画回表格线" })),
           align: Type.Optional(Type.Union(["left", "center", "right"].map(value => Type.Literal(value)), { description: "只用于表格：比正文窄的这张表格居左、居中或居右。全部表格用 document_style_update 的 tableAlign" })) }, strict),
@@ -743,7 +756,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。要改说明中写着“写法见 parts”的项，先用 document_style_read 的 parts 读这几项的写法。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；其他样式小改动（题间距、颜色、装饰等）用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。能按名称挑的先挑：标题 headingLook、答案解析 solutionLook、装饰 decorations、每种知识 kinds、每种题 classes 的 look，老师在排版面板里看得到、改得了，没有合适的再写 CSS。选项排列全文用 optionLayout，某一种题写在 classes 里，一道题用 question_update。只改一道题、一块知识、一个标题的样子分别用 question_update 的 look 和 content_update 的 style、look。CSS 支持字体、色彩、边框、底色、渐变、间距和网格，自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。要改说明中写着“写法见 parts”的项，先用 document_style_read 的 parts 读这几项的写法。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；面板上有的一律写成设置，老师才看得到、改得了（见 guide.settingsFirst），CSS 只画设置里没有的图形和装饰。CSS 的小改动用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。能按名称挑的先挑：标题 headingLook、答案解析 solutionLook、装饰 decorations、每种知识 kinds、每种题 classes 的 look，没有合适的再写 paragraphStyles、tableStyle 等设置，设置说不了的图形才写 CSS。选项排列全文用 optionLayout，某一种题写在 classes 里，一道题用 question_update。只改一道题、一块知识、一个标题的样子分别用 question_update 的 look 和 content_update 的 style、look。CSS 自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: StyleUpdate, brief: StyleUpdateBrief,
     execute: async ({ path: candidate, expectedRevision, page: pageInput, layout, saveLayoutAs, ...changes }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>), { design, cssEdits, appendCss } = changes;

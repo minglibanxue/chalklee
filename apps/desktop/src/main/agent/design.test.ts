@@ -192,6 +192,25 @@ li::marker, p::marker { content: "▸ "; }
     await api.updateStyle(file, undefined, { tableStyle: null });
     expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("tableStyle");
   });
+  it("sets a table's header and lines, a heading's number and the answers' labels as the panel does", async () => {
+    const api = service(), appearance = async () => (await readChalkLeeArchive(await readFile(file))).document.appearance;
+    await api.updateStyle(file, undefined, { appendCss: "[data-chalklee-table] td { border: 1pt solid #fac8a0; padding: 3pt; }" });
+    expect(await api.readStyle(file)).toMatchObject({ designedLooks: { tables: ["本文档"] } });
+    await api.updateStyle(file, undefined, { tableStyle: { headerFill: "#FDEADA", lineWidthPt: 1.5 } });
+    expect((await appearance()).tableStyle).toEqual({ headerFill: "#fdeada", lineWidthPt: 1.5 });
+    expect((await appearance()).design!.css).not.toContain("#fac8a0");
+    await api.updateStyle(file, undefined, { tableStyle: { look: "document" } });
+    expect((await appearance()).design!.css).toContain("#fac8a0");
+    expect(await appearance()).not.toHaveProperty("tableStyle");
+    // What is not written of a number's words, or of the labels, stays.
+    await api.updateStyle(file, undefined, { paragraphStyles: { h1: { number: { fontSizePt: 14, color: "#ff7242" } } } });
+    await api.updateStyle(file, undefined, { paragraphStyles: { h1: { number: { fontSizePt: null as never, fontWeight: "normal" } } }, solutionLabels: { answer: "答：", analysis: "解：" } });
+    expect((await appearance()).styles!.paragraphs.h1.look.number).toEqual({ color: "#ff7242", fontWeight: "normal" });
+    await api.updateStyle(file, undefined, { paragraphStyles: { h1: { number: null } }, solutionLabels: { answer: null } });
+    expect((await appearance()).styles?.paragraphs.h1?.look.number).toBeUndefined();
+    expect((await appearance()).solutionLabels).toEqual({ analysis: "解：" });
+    await expect(api.updateStyle(file, undefined, { paragraphStyles: { "q.stem": { number: { fontSizePt: 14 } } } })).rejects.toThrow("只能给标题");
+  });
   it("prints the questions' difficulty on the paper and stops again", async () => {
     const api = service();
     await api.updateStyle(file, undefined, { showDifficulty: true });

@@ -85,6 +85,15 @@ h2 { border-left: 4pt solid #c25e00; }
 /* end chalklee-headings */
 [data-chalklee-category="2"] { --design-number-background: #c25e00; --design-number-color: #fff; }`;
 
+  it("take a heading's settings away with them and bring them back", () => {
+    const start = patchAgentDesign(handout(), { design: { css }, paragraphStyles: { h2: { fontSizePt: 22, number: { color: "#ff0080" } } } });
+    const changed = patchAgentDesign(start, { headingLook: { h2: "双线" }, paragraphStyles: { h2: { textAlign: "center" } } });
+    // The new look is sized as it was drawn, with what the same call sets over it.
+    expect(changed.appearance.styles?.paragraphs.h2.look).toEqual({ textAlign: "center" });
+    const back = patchAgentDesign(changed, { headingLook: { h2: "本文档" } });
+    expect(back.appearance.styles?.paragraphs.h2.look).toEqual({ fontSizePt: 22, number: { color: "#ff0080" } });
+  });
+
   it("are put away by a look chosen by name and drawn again by theirs", () => {
     const start = patchAgentDesign(handout(), { design: { css } });
     const changed = patchAgentDesign(start, { headingLook: { h2: "双线" }, classes: { "2": { numberLook: "pill" } } });
