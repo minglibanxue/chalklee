@@ -28,6 +28,7 @@ import { chalkLeeIsInSelection } from "../selectedObjects";
 import { imageTextFind } from "../imageText";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
+import { tabStopsAttribute } from "../tabStops";
 
 export const commonIdAttribute = {
   id: { default: null },
@@ -66,6 +67,7 @@ export const ChalkLeeParagraphNode = Node.create({
     indentRightPt: { default: null },
     firstLineIndentPt: { default: null },
     firstLineIndentChars: { default: null },
+    tabStops: tabStopsAttribute,
     listType: { default: null, rendered: false },
     listStart: { default: null, rendered: false, keepOnSplit: false },
     separateFromQuestion: {
@@ -105,6 +107,7 @@ export const ChalkLeeHeadingNode = Node.create({
     indentRightPt: { default: null },
     firstLineIndentPt: { default: null },
     firstLineIndentChars: { default: null },
+    tabStops: tabStopsAttribute,
     lineHeight: { default: null },
     spaceBeforePt: { default: null },
     spaceAfterPt: { default: null },

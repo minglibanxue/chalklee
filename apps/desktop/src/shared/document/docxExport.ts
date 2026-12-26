@@ -111,6 +111,8 @@ type Lead = { number?: string; slot: number; words?: string; fromPt?: number };
 /** Where a run of blocks stands: how far in from the left, the style its paragraphs take, and their opening. */
 type Place = {
   leftPt: number; width: number; style?: string; optionStyle?: string; inCell?: boolean;
+  /** Where the paragraphs' own indents and tab stops count from, when not from `leftPt`: a stem's start under its number. */
+  zeroPt?: number;
   /** A frame's blocks, which keep no space of their own above the first and under the last. */
   inFrame?: boolean;
   lead?: Lead; inQuestion?: boolean; keepLines?: boolean;
@@ -426,7 +428,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     ?? chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
   const subSlotPt = numbering.subStyle === "paren" ? 22 : 18;
   const paragraphProps = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place): Paragraph => {
-    const props: Paragraph = { style: at.style, leftPt: at.leftPt + (attrs.indentLeftPt ?? 0), rightPt: attrs.indentRightPt, align: attrs.textAlign ?? (at.centred ? "center" : undefined),
+    const zeroPt = attrs.listType ? at.leftPt : at.zeroPt ?? at.leftPt;
+    const props: Paragraph = { style: at.style, leftPt: attrs.indentLeftPt == null ? at.leftPt : zeroPt + attrs.indentLeftPt, rightPt: attrs.indentRightPt, align: attrs.textAlign ?? (at.centred ? "center" : undefined),
       beforePt: attrs.spaceBeforePt, afterPt: attrs.spaceAfterPt, lineHeight: attrs.lineHeight, keepLines: at.keepLines };
     if (attrs.listType) {
       props.leftPt! += (at.inQuestion ? 0 : slotPt) + listMarkerPt;
@@ -439,6 +442,12 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (attrs.firstLineIndentPt === 0 || attrs.firstLineIndentPt == null && (attrs.textAlign === "center" || attrs.textAlign === "right")) props.ownFirst = true;
     if (attrs.indentLeftPt === 0) props.ownLeft = true;
     return props;
+  };
+  /** A paragraph's tab stops, once `props` says where its lines start: one they start past already would catch the tab after a number or a list's mark. */
+  const tabStops = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place, props: Paragraph, numbered = false): NonNullable<Paragraph["tabs"]> => {
+    if (props.align === "center" || props.align === "right") return [];
+    const left = props.leftPt ?? 0, zeroPt = at.zeroPt ?? (numbered ? left : at.leftPt);
+    return (attrs.tabStops ?? []).map(stop => ({ val: stop.align ?? "left" as const, pos: zeroPt + stop.positionPt })).filter(tab => tab.pos > left + .5);
   };
   const listMarker = (attrs: Partial<ChalkLeeParagraphAttrs>) => {
     if (attrs.listType === "ordered") { orderedNumber = attrs.listStart ?? orderedNumber + 1; return run(`${orderedNumber}.\t`); }
@@ -603,6 +612,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const props = paragraphProps(node.attrs, at);
           if (at.inFrame && index === 0) props.beforePt ??= 0;
           if (at.inFrame && index === nodes.length - 1) props.afterPt ??= 0;
+          // Set in further, the first line takes the number hanging before it along, as on the paper.
+          if (open.numbered && !node.attrs.listType && node.attrs.indentLeftPt != null) open.props.leftPt = Math.max(open.props.leftPt!, props.leftPt!);
+          const stops = tabStops(node.attrs, at, leading(props), open.numbered);
+          if (stops.length) props.tabs = stops;
           let ending = "";
           if (at.bracket?.block === index) {
             const right = at.width - (node.attrs.indentRightPt ?? 0) - (beside?.side === "right" ? beside.width : 0), left = Math.max(at.leftPt, open.props.leftPt ?? 0);
@@ -610,7 +623,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const filled = await inlineWidthPt(content) % Math.max(1, right - left), room = (docxTextWidthEm(at.bracket.text) + 1) * fontPt;
             ending = (filled + room > right - left ? "<w:r><w:br/></w:r>" : "") + TAB + bracketRuns(at.bracket);
             // The number's own tab, which Word finds in the hanging indent, is said too for readers that do not.
-            props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), { val: "right", pos: right }];
+            // Only the stops the words use: the bracket's own tab goes on to the right end.
+            const used = (JSON.stringify(content ?? []).match(/\\t/g) ?? []).length;
+            props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), ...stops.slice(0, used).filter(tab => tab.pos < right), { val: "right", pos: right }];
           }
           const style = at.style ?? paragraphStyle(node.attrs.role, at.inCell);
           parts.push(p(open.runs + listMarker(node.attrs) + await inline(content, facesIn(style)) + ending, leading({ ...props, style })));
@@ -1299,7 +1314,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const keep: [number, number] | undefined = keepTogether ? [0, part.content.length] : !material && choiceGroups.length ? [Math.max(0, part.content.length - 3), part.content.length] : undefined;
         const next = node.content[index + 1];
         const wrapChoices = !material && next?.type === "optionGroup" && next.content.every(option => oneLine(option.content));
-        parts.push(await blocks(content, { leftPt: material ? 0 : leftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
+        parts.push(await blocks(content, { leftPt: material ? 0 : leftPt, zeroPt: material ? 0 : fromPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
           bracket: bracketPlace === "right" ? bracket?.moved ?? undefined : undefined },
           wrapChoices ? picture => { choicePicture = picture; } : undefined));
         lead = undefined;

@@ -148,6 +148,12 @@ export type ChalkLeeParagraphNode = {
   content?: ChalkLeeInlineNode[];
 };
 
+/**
+ * 制表位: where the text after a tab character goes, measured from the edge the paragraph's left indent is measured from.
+ * The text starts there, or with `align` is centred on it or ends at it. A paragraph's stops are in order, no two alike.
+ */
+export type ChalkLeeTabStop = { positionPt: number; align?: "center" | "right" };
+
 export type ChalkLeeParagraphAttrs = {
   id: ChalkLeeId;
   /** Ordinary body text, excluded from automatic grouping with a following question. */
@@ -158,6 +164,7 @@ export type ChalkLeeParagraphAttrs = {
   firstLineIndentPt?: number;
   /** 首行缩进 in characters of its own words, which it follows when their size changes; drawn rather than the points beside it. */
   firstLineIndentChars?: number;
+  tabStops?: ChalkLeeTabStop[];
   listType?: "bullet" | "ordered";
   /** Restart an ordered list at this number; subsequent items omit it. */
   listStart?: number;
@@ -181,6 +188,7 @@ export type ChalkLeeHeadingNode = {
     indentRightPt?: number;
     firstLineIndentPt?: number;
     firstLineIndentChars?: number;
+    tabStops?: ChalkLeeTabStop[];
     lineHeight?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;

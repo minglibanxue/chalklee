@@ -31,14 +31,19 @@ function isRunningText(state: EditorState, { node, position }: Line) {
   return true;
 }
 
+/** Whether a line can have a first-line indent: never list items, options, centred lines or a line after a question's number. */
+export function chalkLeeTakesFirstLineIndent(state: EditorState, { node, position }: Line) {
+  return node.attrs.listType == null && !["center", "right"].includes(node.attrs.textAlign)
+    && state.doc.resolve(position).parent.type.name !== "option" && !followsNumber(state, position);
+}
+
 /**
  * The selected paragraphs a first-line indent is for, never list items, options, centred lines or a line after a
  * question's number. A selection over more than running text sets that in alone, the questions, tables and headings in
  * it staying as they are; they take an indent where they are all that is selected, headings last.
  */
 export function chalkLeeFirstLines(state: EditorState): Line[] {
-  const lines = selectedTextBlocks(state).filter(({ node, position }) => node.attrs.listType == null && !["center", "right"].includes(node.attrs.textAlign)
-    && state.doc.resolve(position).parent.type.name !== "option" && !followsNumber(state, position));
+  const lines = selectedTextBlocks(state).filter(line => chalkLeeTakesFirstLineIndent(state, line));
   const running = lines.filter(line => isRunningText(state, line));
   if (running.length) return running;
   const paragraphs = lines.filter(({ node }) => node.type.name === "paragraph");

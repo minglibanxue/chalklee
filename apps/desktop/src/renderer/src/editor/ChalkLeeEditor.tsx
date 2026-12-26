@@ -77,6 +77,8 @@ import { presentChalkLeePaper } from "./presentation";
 import { onPress } from "./press";
 import { useTouchWriting } from "./touchWriting";
 import { ChalkLeePartDeleteButton } from "./ChalkLeePartDeleteButton";
+import { ChalkLeeRuler } from "./ChalkLeeRuler";
+import { useRulerPreference } from "./ruler";
 import { ChalkLeeColumnsMenu } from "./ChalkLeeColumnsMenu";
 import { chalkLeeBlocksColumnsTransaction, chalkLeeColumnsOfScope, chalkLeePaperInColumns, chalkLeeTickedRanges } from "./columnRegions";
 import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
@@ -606,6 +608,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // Alternate shading is one choice for every paper; a template's sample paper shows as it prints.
   const [stripePreference, setStripePreference] = useQuestionStripesPreference();
   const showStripes = !layoutSample && stripePreference;
+  const [rulerPreference, setRulerPreference] = useRulerPreference();
   const [zoom, setZoom] = useState(initialDormantView?.zoom ?? 100);
   const displayStyle = usePaperDisplayStyle(zoom / 100);
   const zoomScheduler = useMemo(() => createChalkLeeFrameTaskScheduler(
@@ -4869,6 +4872,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     showOutput: options => updatePaperView((view, present) => paperViewFromOptions(view, options, present)),
     setQuestionStripesVisible: setStripePreference,
+    setRulerVisible: setRulerPreference,
     goToPage: (requestedPage) => {
       const scroller = scrollerRef.current;
       const paper = paperRef.current;
@@ -5054,8 +5058,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   useLayoutEffect(() => {
     if (visible) onState({ zoom, zoomMode, partialPages, currentPage: pageMetrics.currentPage, pageCount: paginationReady ? pageMetrics.pageCount : 0,
-      paperView, solutionsPresent, notesPresent: hasQuestionNotes, aiMarksPresent: hasAiSolutions, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined });
-  }, [visible, onState, pageMetrics, paginationReady, partialPages, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, zoom, zoomMode]);
+      paperView, solutionsPresent, notesPresent: hasQuestionNotes, aiMarksPresent: hasAiSolutions, answerSpacePresent: hasOwnAnswerSpace, showQuestionStripes: hasStripeChoice ? showStripes : undefined,
+      showRuler: isSample ? undefined : rulerPreference });
+  }, [visible, onState, pageMetrics, paginationReady, partialPages, paperView, solutionsPresent, hasQuestionNotes, hasAiSolutions, hasOwnAnswerSpace, showStripes, hasStripeChoice, isSample, rulerPreference, zoom, zoomMode]);
 
   const page = pageStyle(layoutDocument, pageMetrics.pageCount);
   const { width: pageWidth, height: pageHeight } = pageSizePx(layoutDocument);
@@ -5880,6 +5885,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </div>
       ) : null}
       {editor ? <ChalkLeeMathEditingHost editor={editor} active={active && !typesetting} toolbar={mathToolbarSlot} onSave={() => void save("manual")} onNotice={setEditorNotice} /> : null}
+      {editor && !isSample && rulerPreference && !typesetting ? <ChalkLeeRuler editor={editor} active={active && layoutVisible} paperRef={paperRef} /> : null}
       <div className="chalklee-editor-scroll-shell">
         {!layoutVisible ? <div className="chalklee-editor-loading chalklee-editor-layout-pending" aria-hidden="true"><span className="loading-spinner" /></div> : null}
         {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onNotice={setEditorNotice} onClose={() => setFindRequest(null)} /> : null}

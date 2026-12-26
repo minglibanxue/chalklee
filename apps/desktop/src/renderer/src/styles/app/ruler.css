@@ -1,0 +1,72 @@
+/* The ruler: a strip of its own between the toolbar and the paper, on for as long as 标尺 is. The paper's width is a
+   shade darker than the strip and the paragraph's own is white. The first line's indent points down from the top; under
+   it are the hanging indent, on the left indent's block, and the right indent; tab stops stand on the lower edge. */
+.chalklee-ruler {
+  position: relative;
+  z-index: 21;
+  flex: 0 0 22px;
+  height: 22px;
+  border-bottom: .5px solid var(--cm-ui-divider);
+  background: var(--cm-ui-surface);
+  user-select: none;
+}
+.chalklee-ruler-track { position: absolute; inset: 0; overflow: hidden; }
+.chalklee-ruler-paper { position: absolute; top: 3px; bottom: 3px; background: var(--cm-theme-hover-bg); }
+.chalklee-ruler-range {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  background:
+    repeating-linear-gradient(90deg, var(--cm-ui-subtle) 0 .5px, transparent .5px calc(var(--chalklee-ruler-char) * 5)) left center / 100% 8px no-repeat,
+    repeating-linear-gradient(90deg, var(--cm-ui-subtle) 0 .5px, transparent .5px var(--chalklee-ruler-char)) left center / 100% 4px no-repeat,
+    var(--cm-ui-surface-bright);
+}
+.chalklee-ruler-range[data-tabs] { cursor: cell; touch-action: none; }
+.chalklee-ruler[data-idle] .chalklee-ruler-range { opacity: .6; }
+.chalklee-ruler-marker,
+.chalklee-ruler-tab {
+  position: absolute;
+  z-index: 1;
+  width: 13px;
+  transform: translateX(-50%);
+  color: var(--cm-ui-muted);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.chalklee-ruler-marker::after { content: ""; position: absolute; left: 1px; right: 1px; background: currentColor; }
+:is(.chalklee-ruler-marker, .chalklee-ruler-tab):is(:hover, [data-dragging]) { z-index: 2; color: var(--cm-theme-accent-ink); }
+.chalklee-ruler-marker[data-marker="first"] { top: 0; height: 9px; }
+.chalklee-ruler-marker[data-marker="first"]::after { top: 1px; height: 7px; clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.chalklee-ruler-marker[data-marker="hanging"] { top: 9px; height: 8px; }
+.chalklee-ruler-marker[data-marker="hanging"]::after { bottom: .5px; height: 7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.chalklee-ruler-marker[data-marker="indent"] { top: 17px; height: 5px; }
+.chalklee-ruler-marker[data-marker="indent"]::after { top: 0; height: 4px; }
+.chalklee-ruler-marker[data-marker="right"] { top: 11px; height: 11px; }
+.chalklee-ruler-marker[data-marker="right"]::after { bottom: 1px; height: 7px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* A tab stop is the corner the text lines up with: └ from the left, ┴ in the middle, ┘ to the right. */
+.chalklee-ruler-tab { top: 4px; height: 18px; color: var(--cm-ui-text); }
+.chalklee-ruler-tab::before,
+.chalklee-ruler-tab::after { content: ""; position: absolute; background: currentColor; }
+.chalklee-ruler-tab::before { left: 5.75px; bottom: 4px; width: 1.5px; height: 7px; }
+.chalklee-ruler-tab::after { left: 5.75px; bottom: 4px; width: 6px; height: 1.5px; }
+.chalklee-ruler-tab[data-align="center"]::after { left: 2.5px; width: 8px; }
+.chalklee-ruler-tab[data-align="right"]::after { left: 1.25px; }
+.chalklee-ruler-tab[data-off] { opacity: .3; }
+/* While something is dragged a dashed line runs down the page where the text will start. */
+.chalklee-ruler-guide { position: absolute; top: 100%; border-left: .5px dashed var(--cm-theme-accent-ink); pointer-events: none; }
+.chalklee-ruler-value {
+  position: absolute;
+  top: calc(100% + 4px);
+  margin-left: 6px;
+  padding: 2px 6px;
+  color: var(--cm-ui-text);
+  font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
+  white-space: nowrap;
+  border: .5px solid var(--cm-ui-border);
+  border-radius: 5px;
+  background: var(--cm-ui-surface-raised);
+  pointer-events: none;
+}
+/* Text after a tab lines up with the paragraph's stops; past the last, a tab is two characters. */
+.chalklee-tab { tab-size: 2em; white-space: break-spaces; }
+@media print { .chalklee-ruler { display: none !important; } }

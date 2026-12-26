@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { XMLValidator } from "fast-xml-parser";
 import { describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { createChalkLeeDocx, DOCX_SOLUTIONS_ID, type DocxExportOptions } from "./docxExport";
@@ -28,6 +28,41 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("writes a paragraph's tab stops, leaving out one the lines start past", async () => {
+    const document = createEmptyChalkLeeDocument("制表位");
+    const line = (id: string, attrs: Partial<ChalkLeeParagraphAttrs>) => ({ type: "paragraph" as const, attrs: { id, ...attrs }, content: [{ type: "text" as const, text: `${id}\t后` }] });
+    document.content.content = [
+      line("plain", { tabStops: [{ positionPt: 72 }, { positionPt: 144, align: "center" }, { positionPt: 300, align: "right" }] }),
+      line("listed", { listType: "bullet", tabStops: [{ positionPt: 6 }, { positionPt: 144 }] }),
+      line("none", {})
+    ];
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const tabs = (id: string) => body.split("<w:p>").find(part => part.includes(`>${id}<`))!.match(/<w:tabs>.*<\/w:tabs>/)?.[0];
+    expect(tabs("plain")).toBe('<w:tabs><w:tab w:val="left" w:pos="1440"/><w:tab w:val="center" w:pos="2880"/><w:tab w:val="right" w:pos="6000"/></w:tabs>');
+    expect(tabs("listed")).toBe('<w:tabs><w:tab w:val="left" w:pos="2880"/></w:tabs>');
+    expect(tabs("none")).toBeUndefined();
+  });
+
+  it("counts a stem's indents and tab stops from under its number, as the paper does", async () => {
+    const document = createEmptyChalkLeeDocument("题干");
+    const stem = (id: string, attrs: Partial<ChalkLeeParagraphAttrs>) => ({ type: "paragraph" as const, attrs: { id, ...attrs }, content: [{ type: "text" as const, text: `${id}\t后` }] });
+    const asked = question("q");
+    asked.content[0].content = [stem("first", { tabStops: [{ positionPt: 150 }] }), stem("later", { tabStops: [{ positionPt: 6 }, { positionPt: 150 }] }), stem("under", { indentLeftPt: 0 }), stem("further", { indentLeftPt: 36 })];
+    const deep = question("d");
+    deep.content[0].content = [stem("deep", { indentLeftPt: 36 })];
+    document.content.content = [asked, deep];
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    const props = (id: string) => body.split("<w:p>").find(part => part.includes(`>${id}<`))!.match(/<w:pPr>.*?<\/w:pPr>/)![0];
+    expect(props("first")).toContain('<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>');
+    expect(props("later")).toContain('<w:tabs><w:tab w:val="left" w:pos="3000"/></w:tabs>');
+    // The stem's style has no indent, so none is the edge.
+    expect(props("under")).not.toContain("<w:ind");
+    expect(props("further")).toMatch(/w:left="720"/);
+    // The number goes in with the words it hangs before.
+    expect(props("deep")).toMatch(/w:left="720"[^>]*w:hanging="360"/);
+  });
+
   it("sets subquestions side by side in columns of one width, each with its room, and reads them back", async () => {
     const document = createEmptyChalkLeeDocument("计算");
     const part = (id: string, words: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" }, roomPt: 60 }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, words)] }] });

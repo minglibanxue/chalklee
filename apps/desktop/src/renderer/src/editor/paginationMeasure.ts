@@ -15,6 +15,7 @@ import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, chalkLeeSubquestionsShownBesideStem, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
+import { fitChalkLeeTabStops } from "./tabStops";
 import { chalkLeeColumnPieces, chalkLeeColumnSteps, chalkLeeEvenColumnHeight, type ChalkLeeColumnPiece } from "./columnSteps";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
 
@@ -96,7 +97,8 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     }
   }
   for (const { render, zoom } of changes) render.style.zoom = zoom;
-  return broken || changes.length > 0;
+  // Last: a tab makes room for the formulas after it as they are now drawn.
+  return fitChalkLeeTabStops(content, scale) || broken || changes.length > 0;
 }
 
 /** Draws a formula as its parts, with a place to break between each; the formula's text is its label. */

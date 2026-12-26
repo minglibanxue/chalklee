@@ -3,9 +3,10 @@ import "mathlive/static.css";
 import type { JSONContent } from "@tiptap/core";
 import { renderChalkLeeMathMarkup } from "../editor/mathMarkup";
 import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Star } from "lucide-react";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeSpanFontFamily, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, chalkLeeQuestionNumberName, type ChalkLeeDifficulty } from "@chalklee/format";
+import { chalkLeeTabStopsAttribute, fitChalkLeeTabStops } from "../editor/tabStops";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { highlightText } from "../ui/highlightText";
@@ -80,6 +81,7 @@ export function QuestionBankText({ text, highlight, formatFormulas = true }: { t
 
 type Node = { type?: string; text?: string; attrs?: Record<string, any>; marks?: Array<{ type: string; attrs?: Record<string, any> }>; content?: Node[] };
 
+const useCardLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 const NEAR_BLACK = /^(#0{3}(0{3})?|black|rgb\(0,\s*0,\s*0\))$/i;
 /** The look a text run carries on the paper. Plain black follows the card, so it stays readable in dark appearance. */
 const WAVY: CSSProperties = { textDecoration: "underline wavy", textDecorationThickness: ".06em", textUnderlineOffset: ".16em" };
@@ -158,10 +160,16 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
   const assets = useMemo(() => new Map(snapshot.assets.map(asset => [asset.id, asset])), [snapshot]);
   const urls = useMemo(() => new Map<string, string>(), [preview]);
 
-  const inline = (nodes: Node[] | undefined): ReactNode => (nodes ?? []).map((node, index) => {
+  // As on the paper, the text after a tab lines up with the paragraph's stops, where the card is wide enough for them.
+  const richRef = useRef<HTMLDivElement>(null);
+  useCardLayoutEffect(() => { if (richRef.current) fitChalkLeeTabStops(richRef.current, 1); });
+
+  const inline = (nodes: Node[] | undefined, tabStops = false): ReactNode => (nodes ?? []).map((node, index) => {
     switch (node.type) {
       case "text": {
-        let content: ReactNode = highlightText(node.text ?? "", highlight.words);
+        let content: ReactNode = tabStops && node.text?.includes("\t")
+          ? node.text.split(/(\t)/).map((part, at) => part === "\t" ? <span key={at} className="chalklee-tab">{part}</span> : <Fragment key={at}>{highlightText(part, highlight.words)}</Fragment>)
+          : highlightText(node.text ?? "", highlight.words);
         for (const mark of node.marks ?? []) {
           if (mark.type === "bold") content = <strong>{content}</strong>;
           else if (mark.type === "italic") content = <em>{content}</em>;
@@ -212,12 +220,13 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     let listNumber = 0;
     return (nodes ?? []).map((node, index) => {
     const listType = node.type === "paragraph" ? node.attrs?.listType : undefined;
+    const tabStops = chalkLeeTabStopsAttribute(node.attrs?.tabStops) ?? undefined;
     if (listType === "ordered") listNumber = nodes![index - 1]?.attrs?.listType === "ordered" ? listNumber + 1 : Number(node.attrs?.listStart ?? 1);
     switch (node.type) {
-      case "paragraph": return <p key={index} style={blockStyle(node.attrs)} className={listType ? "question-bank-list-item" : undefined}>
-        {listType ? <span className="question-bank-list-mark">{listType === "ordered" ? `${listNumber}.` : "•"}</span> : null}{inline(node.content)}
+      case "paragraph": return <p key={index} style={blockStyle(node.attrs)} data-tab-stops={tabStops} className={listType ? "question-bank-list-item" : undefined}>
+        {listType ? <span className="question-bank-list-mark">{listType === "ordered" ? `${listNumber}.` : "•"}</span> : null}{inline(node.content, Boolean(tabStops))}
       </p>;
-      case "heading": return <p key={index} className="question-bank-heading" style={blockStyle(node.attrs)}>{inline(node.content)}</p>;
+      case "heading": return <p key={index} className="question-bank-heading" style={blockStyle(node.attrs)} data-tab-stops={tabStops}>{inline(node.content, Boolean(tabStops))}</p>;
       case "blockMath": return <div key={index} className="question-bank-math-row" style={{ textAlign: node.attrs?.textAlign ?? "center" }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
       case "image": return <div key={index} className="question-bank-figure" style={node.attrs?.textAlign ? { justifyContent: figureAlign(node.attrs.textAlign) } : undefined}>{image(node, index)}</div>;
       case "graphic": {
@@ -281,7 +290,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     ? chalkLeeShownFontFamilies(snapshot.paper.fontFamilies, latinFont, chineseFont, snapshot.paper.hasMath ?? chalkLeeContentHasMath(snapshot.node as JSONContent)) : null;
   // As on the paper: text in faces named for one script keeps the paper's face for the other, words in formulas its faces.
   const paperType = shownFonts ? chalkLeePaperFontStyle(shownFonts) as CSSProperties : undefined;
-  return <div className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
+  return <div ref={richRef} className="question-bank-rich" style={paperType}>{question(snapshot.node as Node)}</div>;
 }
 
 /**

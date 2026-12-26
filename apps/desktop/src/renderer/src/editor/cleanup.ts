@@ -150,8 +150,10 @@ function scanSpaces(block: ProseMirrorNode, position: number, kinds: ReadonlySet
   const text = inlineText(block, position);
   const { plain } = text;
   if (!plain || /^[ \t\u3000]*$/.test(plain)) return;
+  // 段落设了制表位，制表符就是用来对齐的，不算多余的空格。
+  const aligned = Array.isArray(block.attrs.tabStops) && block.attrs.tabStops.length > 0;
   const push = (kind: ChalkLeeCleanupKind, from: number, to: number, keep: number) => {
-    if (!kinds.has(kind) || to <= from) return;
+    if (!kinds.has(kind) || to <= from || aligned && plain.slice(from, to).includes("\t")) return;
     items.push({
       kind,
       from: docPositionOf(text, from),

@@ -199,7 +199,7 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
  * consistent settings button for both versions' details. A pure blank paper (without answers, analysis or notes)
  * stays one paper with its room to write in. The shading only helps reading on screen and never prints.
  */
-function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disabled, onChange, onStripes }: {
+function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, ruler, disabled, onChange, onStripes, onRuler }: {
   view: PaperView;
   /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
   present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
@@ -209,9 +209,12 @@ function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disa
   ownAnswerSpace: boolean;
   /** Absent with fewer than two questions. */
   stripes?: boolean;
+  /** Absent for a paper that is not written in. */
+  ruler?: boolean;
   disabled: boolean;
   onChange(change: Partial<PaperView>): void;
   onStripes(visible: boolean): void;
+  onRuler(visible: boolean): void;
 }) {
   const versions = outputHasVersions({ ...present, notes });
   const customized = paperViewDetailsCustomized(view, present, notes, ownAnswerSpace);
@@ -232,13 +235,15 @@ function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, disa
         {toggle("answerSpace", "留白", "显示题目下方的留白", "隐藏留白")}
         {notes ? toggle("notes", "备注", "显示备注", "隐藏备注") : null}
       </>}
-      {typeof stripes === "boolean" ? <>
-        <i className="chalklee-visibility-divider" aria-hidden="true" />
-        <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
-          <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
-          <span>交替底色</span>
-        </label>
-      </> : null}
+      {typeof stripes === "boolean" || typeof ruler === "boolean" ? <i className="chalklee-visibility-divider" aria-hidden="true" /> : null}
+      {typeof stripes === "boolean" ? <label title={stripes ? "去掉交替底色" : "隔一道题加浅灰底色，方便区分题目"}>
+        <input type="checkbox" checked={stripes} disabled={disabled} aria-label="题目交替底色" onChange={(event) => onStripes(event.currentTarget.checked)} />
+        <span>交替底色</span>
+      </label> : null}
+      {typeof ruler === "boolean" ? <label title={ruler ? "收起标尺" : "在卷面上方显示标尺，调缩进和制表位"}>
+        <input type="checkbox" checked={ruler} disabled={disabled} aria-label="标尺" onChange={(event) => onRuler(event.currentTarget.checked)} />
+        <span>标尺</span>
+      </label> : null}
     </span>
   );
 }
@@ -322,6 +327,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   const barRef = useRef<HTMLDivElement>(null);
   const versions = state.paperView ? outputHasVersions({ ...state.solutionsPresent ?? { answers: false, analysis: false }, notes: Boolean(state.notesPresent) }) : null;
   const striped = typeof state.showQuestionStripes === "boolean";
+  const ruled = typeof state.showRuler === "boolean";
   usePopoverLayoutEffect(() => {
     const bar = barRef.current, room = bar?.parentElement;
     if (!pages || !bar || !room || typeof ResizeObserver === "undefined") return;
@@ -330,7 +336,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     const observer = new ResizeObserver(fit);
     observer.observe(room);
     return () => observer.disconnect();
-  }, [pages, controller, activeFileId, state.pageCount, versions, striped]);
+  }, [pages, controller, activeFileId, state.pageCount, versions, striped, ruled]);
 
   if (file && isMarkdownKind(file.extension) && !original) return null;
   const controls = (
@@ -345,7 +351,8 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
           ownAnswerSpace={Boolean(state.answerSpacePresent)}
           stripes={state.showQuestionStripes} disabled={!controller}
           onChange={change => controller?.changePaperView?.(change)}
-          onStripes={visible => controller?.setQuestionStripesVisible?.(visible)} />
+          onStripes={visible => controller?.setQuestionStripesVisible?.(visible)}
+          ruler={state.showRuler} onRuler={visible => controller?.setRulerVisible?.(visible)} />
       ) : null}
       <span className="app-global-zoom-controls">
         <button type="button" title="缩小" disabled={!controller} onClick={() => controller?.zoomOut()}><ZoomOut size={14} /></button>

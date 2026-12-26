@@ -73,6 +73,8 @@ export interface PreviewState {
   answerSpacePresent?: boolean;
   /** Every second question shaded, to tell them apart while reading; absent with fewer than two questions. */
   showQuestionStripes?: boolean;
+  /** ChalkLee only: the ruler above the paper, with the indents and tab stops of the paragraph at the caret. */
+  showRuler?: boolean;
 }
 
 export function displayZoomPercent(zoom: number): number {
@@ -230,6 +232,7 @@ export interface PreviewController {
   /** ChalkLee editors only: shows the paper as these output options put it out. */
   showOutput?(options: import("../../../shared/document/output").DocumentOutputOptions): void;
   setQuestionStripesVisible?(visible: boolean): void;
+  setRulerVisible?(visible: boolean): void;
   goToPage(page: number): void;
   /** Word and Markdown originals: go to these printed words and mark them, the `occurrence`-th time they are printed
    * counting from 0 (the first time when printed fewer times); false when they are not in the document. */

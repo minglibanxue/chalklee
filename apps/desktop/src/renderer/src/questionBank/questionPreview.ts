@@ -6,6 +6,7 @@ import { chalkLeeExtensions } from "../editor/editorSchema";
 import { readOnlyMathView } from "../editor/mathNodeView";
 import { chalkLeeMathPunctuationDecorations } from "../editor/mathPunctuation";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypePlugin } from "../editor/questionTypeMarks";
+import { chalkLeeTabStopsPlugin } from "../editor/tabStops";
 import { chalkLeeSearchDecorations, type ChalkLeeSearchTerms } from "../editor/searchHighlight";
 
 /** Text and formulas use the paper schema directly. Interactive objects,
@@ -59,7 +60,7 @@ export function mountQuestionPreview(host: HTMLElement, content: JSONContent, hi
   const hits = chalkLeeSearchDecorations(doc, doc.firstChild!.attrs.id, highlight);
   const decorations = hits.add(doc, chalkLeeMathPunctuationDecorations(doc));
   const view = new EditorView(host, {
-    state: EditorState.create({ doc, plugins: [chalkLeeQuestionTypePlugin()] }),
+    state: EditorState.create({ doc, plugins: [chalkLeeQuestionTypePlugin(), chalkLeeTabStopsPlugin()] }),
     editable: () => false,
     attributes: { class: "chalklee-editor-content", "aria-label": "题目内容" },
     handleDOMEvents: { mousedown: () => true },
