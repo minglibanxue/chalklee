@@ -270,7 +270,7 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const frames = template ? layout : templateLook;
   const classFrames = useMemo(() => frames ? chalkLeeClassFrames(frames) : undefined, [frames]);
-  // 题干 opened from 文字 goes back to it; one question's page has none of these open.
+  // 题干 opened from 文字 goes back to it, 答案 from 答案解析 to that; one question's page has none of these open.
   const opened = useState<string | null>(null), [, closePart] = opened;
   const oneAlone = Boolean(question?.alone);
   useEffect(() => { if (oneAlone) closePart(null); }, [oneAlone, closePart]);
@@ -337,9 +337,12 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
       page: { title: `${name}的文字`, content: () => <QuestionWords editor={editor} body={body} css={css} name={name} styleKey={whole} parts={partRows} onOpenPart={onOpenPart} onPatch={setWhole}
         onReset={wordsSet.length && !style ? () => setWhole(Object.fromEntries(wordsSet.map(key => [key, null]))) : undefined} /> } },
     // 答案 and 解析 are marked by a label (标签, 红字), chosen with the kind's look, not on their own pages: 普通题's
-    // are the document's until it has a look of its own, the rest may have their own.
+    // are the document's until it has a look of its own, the rest may have their own. Their words are set from here too.
     { key: "solutions", name: "答案解析", value: chalkLeeSolutionStyleName(editor.state, apart ? category : undefined), changed: changedIn("答案解析"),
-      page: { title: `${name}的答案解析`, content: () => <ChalkLeeSolutionStyles editor={editor} category={apart ? category : undefined} row /> } }
+      page: { title: `${name}的答案解析`, content: () => <>
+        <ChalkLeeSolutionStyles editor={editor} category={apart ? category : undefined} row />
+        <PartLinks title="文字和段落" parts={partRows.filter(item => item.part === "answer" || item.part === "analysis")} onOpenPart={onOpenPart} />
+      </> } }
   ];
   return <>
     {scope}
@@ -411,15 +414,24 @@ function QuestionWords({ editor, body, css, name, styleKey, parts, onOpenPart, o
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} body={body} onPatch={onPatch} />
       </div>
     </section>
-    <section className="chalklee-inspector-section" aria-label="单独设置">
-      <header><strong>单独设置</strong></header>
-      <div className="chalklee-property-card">
-        {parts.map(item => <button key={item.part} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onOpenPart(item.part)}>
-          <span>{item.name}</span><small>{item.value}</small><ChevronRight size={14} aria-hidden="true" />
-        </button>)}
-      </div>
-    </section>
+    <PartLinks title="单独设置" parts={parts} onOpenPart={onOpenPart} />
   </>;
+}
+
+/** Parts of a kind of question, each a row saying whether it is set apart from the whole and opening its own page. */
+function PartLinks({ title, parts, onOpenPart }: {
+  title: string;
+  parts: ReadonlyArray<{ part: Exclude<ChalkLeeClassPart, "">; name: string; value: string }>;
+  onOpenPart(part: Exclude<ChalkLeeClassPart, "">): void;
+}) {
+  return <section className="chalklee-inspector-section" aria-label={title}>
+    <header><strong>{title}</strong></header>
+    <div className="chalklee-property-card">
+      {parts.map(item => <button key={item.part} type="button" className="chalklee-property-row chalklee-property-link" onClick={() => onOpenPart(item.part)}>
+        <span>{item.name}</span><small>{item.value}</small><ChevronRight size={14} aria-hidden="true" />
+      </button>)}
+    </div>
+  </section>;
 }
 
 /**

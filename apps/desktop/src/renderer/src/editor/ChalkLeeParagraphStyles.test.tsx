@@ -177,6 +177,16 @@ describe("paragraph types under a look", () => {
     expect(part("答案").textContent).toBe("答案已改");
     back();
     expect(partRows()[2]).toBe("文字已改");
+    // 答案 and 解析 are reached from 答案解析 as well, the same pages, and go back to it.
+    openPart("答案解析");
+    const worded = () => [...page.querySelectorAll<HTMLButtonElement>("[aria-label='文字和段落'] button")];
+    expect(worded().map(item => item.textContent)).toEqual(["答案已改", "解析同整道题"]);
+    press(worded()[1]);
+    expect(title()).toBe("练习的解析");
+    expect(groups()).toEqual(["文字", "段落", "边框与底色", "分页"]);
+    back();
+    expect(title()).toBe("练习的答案解析");
+    back();
     toggle("每道另起一页");
     expect(layoutOf(editor)?.paragraphs["q.3"]?.look).toEqual({ fontWeight: "bold", pageBreakBefore: true });
     // Taking the words off leaves that as it is.
