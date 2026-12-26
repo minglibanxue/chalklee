@@ -258,6 +258,11 @@ describe("ChalkLee layouts", () => {
     const byHand = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
     byHand.content.content.push(heading("一、知识回顾"), heading("二、典型例题"));
     expect(applyChalkLeeLayout(byHand, numbered).appearance.headingNumbering).toBeUndefined();
+    // The smaller headings under them may have none.
+    const under = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
+    const smaller = (value: string) => { const node = heading(value); return { ...node, attrs: { ...node.attrs, level: 3 as const } }; };
+    under.content.content.push(heading("一、定义"), smaller("夹角"), smaller("数量积"), smaller("性质"), heading("二、坐标表示"), smaller("公式"));
+    expect(applyChalkLeeLayout(under, numbered).appearance.headingNumbering).toBeUndefined();
     const plain = createEmptyChalkLeeDocument("讲义", () => `node_${++next}`);
     plain.content.content.push(heading("知识回顾"), heading("典型例题"));
     expect(applyChalkLeeLayout(plain, numbered).appearance.headingNumbering).toEqual({ style: "chinese", fromLevel: 2 });

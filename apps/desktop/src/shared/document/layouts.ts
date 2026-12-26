@@ -321,14 +321,20 @@ export function chalkLeeHandNumberLength(text: string): number {
   return REPLACEABLE_NUMBER.exec(text)?.[0].length ?? 0;
 }
 
-/** Whether the headings that would be numbered already start with a number written by hand. */
+/**
+ * Whether the headings that would be numbered already start with a number written by hand: half of them, or half of the
+ * outermost ones, as 一、 and 二、 over smaller headings that have none.
+ */
 export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromLevel = 2): boolean {
-  const texts: string[] = [];
+  const headings: Array<{ level: number; byHand: boolean }> = [];
   for (const node of document.content.content) {
     if (node.type !== "heading" || Number(node.attrs?.level) < fromLevel) continue;
-    texts.push(((node.content ?? []) as Array<{ text?: string }>).map(child => child.text ?? "").join(""));
+    const level = Number(node.attrs?.level);
+    headings.push({ level, byHand: HAND_NUMBER.test(((node.content ?? []) as Array<{ text?: string }>).map(child => child.text ?? "").join("")) });
   }
-  return texts.length > 0 && texts.filter(text => HAND_NUMBER.test(text)).length * 2 >= texts.length;
+  const outermost = Math.min(...headings.map(heading => heading.level));
+  const mostly = (list: typeof headings) => list.length > 0 && list.filter(heading => heading.byHand).length * 2 >= list.length;
+  return mostly(headings) || mostly(headings.filter(heading => heading.level === outermost));
 }
 
 /** What the application wrote on every new document's title until 2026-12-18, the same as the paper draws a title anyway. */
