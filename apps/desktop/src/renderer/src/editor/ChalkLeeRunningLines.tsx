@@ -191,7 +191,10 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     const visible = chalkLeeRunningLineVisible(line);
     const marginPt = place === "header" ? margins.top : margins.bottom;
     const top = pageTop(page) + (place === "header" ? 0 : pageHeightPx - marginPt * 4 / 3);
-    const box = { top, left: margins.left * 4 / 3, width: pageWidthPx - (margins.left + margins.right) * 4 / 3, height: marginPt * 4 / 3 };
+    // The band is the whole margin from edge to edge of the sheet, as the guides show it, so words in the outer margin
+    // are in it too; the row of words keeps to the body's width.
+    const bodyWidth = pageWidthPx - (margins.left + margins.right) * 4 / 3, before = margins.left * 4 / 3 - sheetLeft(page);
+    const box = { top, left: sheetLeft(page), width: pageWidthPx, height: marginPt * 4 / 3, paddingLeft: before, paddingRight: pageWidthPx - before - bodyWidth };
     const name = place === "header" ? "页眉" : "页脚";
     // Without a header or footer the margin stays blank: one is added from the properties or the Insert menu.
     if (!visible || (headerFooter.differentFirstPage && page === 0)) return null;
@@ -229,7 +232,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
             if (slot !== "outer") return shown;
             // The outer margin: the right one, a book's even pages' left. Centred in it, 10 mm or a quarter of it
             // from the paper's edge at most; longer words reach in towards the body, from the edge's side.
-            const outerPt = margins.right, inset = Math.min(28.35, outerPt / 4), left = even ? -outerPt + inset : box.width * 3 / 4 + inset;
+            const outerPt = margins.right, inset = Math.min(28.35, outerPt / 4), left = even ? -outerPt + inset : bodyWidth * 3 / 4 + inset;
             return <span key={slot} className="chalklee-running-outer" data-edge={even ? "left" : "right"}
               style={{ left: `${left}pt`, width: `${Math.max(0, outerPt - inset * 2)}pt` }}>{shown}</span>;
           })}

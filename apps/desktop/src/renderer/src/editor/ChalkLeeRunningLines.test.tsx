@@ -79,3 +79,25 @@ it("moves a book's left-hand sheets round the body text when the margins mirror"
     vi.unstubAllGlobals();
   }
 });
+
+it("takes a header or footer as the whole band across its sheet, words in the outer margin included", () => {
+  const { window, document } = parseHTML("<html><body><aside></aside></body></html>");
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.querySelector("aside")!);
+  const paper = createEmptyChalkLeeDocument("讲义");
+  const page = { ...paper.appearance.page, differentOddEven: true, marginsPt: { top: 60, right: 54, bottom: 60, left: 90 } };
+  const layout = { ...chalkLeeEditorLayout(paper), page, headerFooter: { footer: { outer: "{page}" } } };
+  try {
+    act(() => root.render(<ChalkLeeRunningLines editor={null} editable={false} layout={layout} body={paper.appearance.body} title="讲义"
+      pageCount={2} front={0} pageWidthPx={800} pageHeightPx={1100} page={page} selected="footer" onSelect={() => {}} />));
+    const bands = Array.from(document.querySelectorAll<HTMLElement>('[data-place="footer"]'), band => band.style);
+    // An even page's sheet stands 48 px further right; the words between the two margins keep one place down the paper.
+    expect(bands.map(band => [band.left, band.width])).toEqual([["0", "800px"], ["48px", "800px"]]);
+    expect(bands.map(band => [band.paddingLeft, band.paddingRight])).toEqual([["120px", "72px"], ["72px", "120px"]]);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
