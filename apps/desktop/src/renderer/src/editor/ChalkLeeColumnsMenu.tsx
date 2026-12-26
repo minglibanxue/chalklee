@@ -142,7 +142,8 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
   }, [open, editor, scope?.kind, ticked]);
   useEffect(() => { if (open && !scope) close(); }, [open, scope]);
 
-  // Over everything else and inside the window, whether the button is on the toolbar or folded into 更多编辑工具.
+  // Under its button like the toolbar's other menus and inside the window, whether the button is on the toolbar or
+  // folded into 更多编辑工具.
   useLayoutEffect(() => {
     const panel = panelRef.current, button = menuRef.current;
     if (!open || !panel || !button || !toolbar) return;
@@ -151,9 +152,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
     const place = () => {
       const anchor = columnTrigger(button, toolbar);
       const at = anchor.getBoundingClientRect(), { width, height } = panel.getBoundingClientRect();
-      const right = paper?.closest(".chalklee-editor-scroll")?.getBoundingClientRect().right;
-      const left = right && right + width + EDGE <= window.innerWidth ? right : at.left;
-      panel.style.left = `${Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - width))}px`;
+      panel.style.left = `${Math.max(EDGE, Math.min(at.left, window.innerWidth - EDGE - width))}px`;
       panel.style.top = `${Math.max(EDGE, Math.min(at.bottom + 6, window.innerHeight - EDGE - height))}px`;
     };
     place();
@@ -167,7 +166,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
       window.removeEventListener("resize", place);
       if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) panel.hidePopover();
     };
-  }, [open, toolbar, paper]);
+  }, [open, toolbar]);
 
   // Framed on the paper after it is laid out, and again as its pages settle.
   useLayoutEffect(() => {
@@ -247,7 +246,8 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
       <button
         type="button"
         className={`chalklee-line-height-trigger${open ? " active" : ""}`}
-        title="分栏"
+        // Open, its name would cover the menu under it.
+        title={open ? undefined : "分栏"}
         aria-label="分栏"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -276,8 +276,8 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
               // Once the whole paper is in columns, its blocks are not set apart in it.
               if (!item || !state || chalkLeePaperInColumns(state) && (item.kind === "blocks" || item.kind === "box")) return null;
               const now = chalkLeeColumnsOfScope(state, item), of = now.mixed ? null : now.columns?.count;
-              return <button key={index} type="button" role="radio" aria-checked={index === chosen} tabIndex={index === chosen ? 0 : -1} title={item.label} onMouseDown={keep} onClick={() => setChosen(index)}>
-                <Check size={12} className="chalklee-menu-check" aria-hidden="true" /><span>{item.label}</span>
+              return <button key={index} type="button" role="radio" aria-checked={index === chosen} tabIndex={index === chosen ? 0 : -1} onMouseDown={keep} onClick={() => setChosen(index)}>
+                <Check size={12} className="chalklee-menu-check" aria-hidden="true" /><span data-overflow-tooltip={item.label}>{item.label}</span>
                 {of && of > 1 ? <small>{item.kind === "parts" ? `每行${PER_ROW[of - 1]}个` : CHALKLEE_COLUMN_LABELS[of - 1]}</small> : null}
               </button>;
             })}
