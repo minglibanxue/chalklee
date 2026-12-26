@@ -2,14 +2,81 @@
 ; the old uninstaller with --updated would move every file to the system temp
 ; directory, including files that do not belong to the application.
 
+; An external AI app runs the standalone bridge under the same executable.
+; Never kill a process. Only a same-directory upgrade can leave a bridge
+; running: it renames the old images and can roll back a sharing violation.
+!macro detectRunningApp
+  StrCpy $runningApp "unknown"
+  ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+  ${nsProcess::Unload}
+  ${If} $0 == 603
+    StrCpy $runningApp "idle"
+  ${ElseIf} $0 == 0
+    System::Call 'kernel32::GetCurrentProcessId() i.r1'
+    nsExec::Exec /TIMEOUT=8000 '"$SYSDIR\cscript.exe" //B //NoLogo //E:JScript "$PLUGINSDIR\windows-processes.js" "$appExe" "$upgradeDir\old\${APP_EXECUTABLE_FILENAME}" $1'
+    Pop $0
+    ${If} $0 == 10
+      StrCpy $runningApp "idle"
+    ${ElseIf} $0 == 11
+    ${AndIf} ${FileExists} "$INSTDIR\resources\mcp-bridge.mjs"
+      StrCpy $runningApp "bridge"
+      ; If the AI client omitted ELECTRON_RUN_AS_NODE, the same arguments
+      ; can open an editor. The standalone script never needs app.asar.
+      System::Call 'kernel32::CreateFileW(w "$INSTDIR\resources\app.asar", i 0x80000000, i 0, p 0, i 3, i 0, p 0) p.r1'
+      ${If} $1 == -1
+        StrCpy $runningApp "unknown"
+      ${Else}
+        System::Call 'kernel32::CloseHandle(p r1)'
+      ${EndIf}
+    ${ElseIf} $0 == 12
+      StrCpy $runningApp "desktop"
+    ${Else}
+      ; The last process may have exited while the script was starting.
+      ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
+      ${nsProcess::Unload}
+      ${If} $0 == 603
+        StrCpy $runningApp "idle"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+!macroend
+
 !macroundef uninstallOldVersion
 !macro uninstallOldVersion ROOT_KEY
-  ReadRegStr $R0 ${ROOT_KEY} "${INSTALL_REGISTRY_KEY}" InstallLocation
+  !if "${ROOT_KEY}" == "SHELL_CONTEXT"
+    ReadRegStr $R0 ${ROOT_KEY} "${INSTALL_REGISTRY_KEY}" InstallLocation
+    ${If} $R0 == $INSTDIR
+    ${AndIf} ${FileExists} "$appExe"
+    ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
+      StrCpy $upgradeDir "in-place"
+    ${EndIf}
+
+    ; Extract once, before the rollback-sensitive part of the install.
+    File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}/resources/windows-processes.js"
+    checkRunning:
+      !insertmacro detectRunningApp
+      StrCmp $runningApp "idle" checkDone
+      ${If} $runningApp == "bridge"
+        ${If} $upgradeDir == "in-place"
+          ; A machine-wide install may also have to uninstall a per-user copy.
+          StrCmp $installMode "all" 0 checkDone
+          ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+          StrCmp $0 "" checkDone
+        ${EndIf}
+        StrCpy $0 "请先退出已连接 ChalkLee 的 AI 应用，再点“重试”。"
+      ${ElseIf} $runningApp == "desktop"
+        StrCpy $0 "请保存文档并退出 ChalkLee，再点“重试”。$\r$\n如果已关闭窗口，请在右下角托盘中右键点击 ChalkLee，选择“退出 ChalkLee”。"
+      ${Else}
+        StrCpy $0 "无法确认 ChalkLee 是否已退出。请保存文档，退出 ChalkLee 和已连接的 AI 应用，再点“重试”。"
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$0" /SD IDCANCEL IDRETRY checkRunning
+      SetErrorLevel 1
+      Quit
+    checkDone:
+  !endif
   ${If} "${ROOT_KEY}" == "SHELL_CONTEXT"
-  ${AndIf} $R0 == $INSTDIR
-  ${AndIf} ${FileExists} "$appExe"
-  ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
-    StrCpy $upgradeDir "in-place"
+  ${AndIf} $upgradeDir == "in-place"
     StrCpy $R0 0
     ClearErrors
   ${Else}
@@ -40,6 +107,15 @@
   StrCpy $upgradeFile "${NAME}"
   Call ReplaceUpgradeFile
   IfErrors rollbackUpgrade
+  !if "${NAME}" == "${APP_EXECUTABLE_FILENAME}"
+    ; During extraction a bridge could have launched the desktop again.
+    ; Check after removing the entry point, before changing any other file.
+    !insertmacro detectRunningApp
+    ${If} $runningApp != "idle"
+    ${AndIf} $runningApp != "bridge"
+      Goto rollbackUpgrade
+    ${EndIf}
+  !endif
 !macroend
 
 !macroundef installApplicationFiles
@@ -49,6 +125,7 @@
     GetTempFileName $upgradeDir "$INSTDIR"
     IfErrors cannotStage
     Delete "$upgradeDir"
+    StrCpy $upgradeDir "$upgradeDir.chalklee-update"
     System::Call 'kernel32::CreateDirectoryW(w "$upgradeDir", p 0) i.r0'
     StrCmp $0 0 cannotStage
     SetOutPath "$upgradeDir\new"
@@ -65,7 +142,14 @@
     !define payloadAction checkFile
     !include /CHARSET=UTF8 "${payload}"
 
+    Goto replacePayload
     retryUpgrade:
+    !insertmacro detectRunningApp
+    ${If} $runningApp != "idle"
+    ${AndIf} $runningApp != "bridge"
+      Goto upgradeBlocked
+    ${EndIf}
+    replacePayload:
     Push ""
     !define /redef payloadAction replaceFile
     !include /CHARSET=UTF8 "${payload}"
@@ -81,7 +165,17 @@
     discardBackup:
       Pop $0
       StrCmp $0 "" 0 discardBackup
-    RMDir /r "$upgradeDir"
+    ; Windows can keep an old image mapped until the external client exits.
+    ; Mark only committed upgrades for cleanup on a later launch. Failed
+    ; rollbacks must remain intact even if some files are still in use.
+    ${If} $installMode == "all"
+      RMDir /r /REBOOTOK "$upgradeDir"
+    ${Else}
+      RMDir /r "$upgradeDir"
+      IfFileExists "$upgradeDir\old\*.*" 0 +2
+      CreateDirectory "$upgradeDir\installed"
+    ${EndIf}
+    ClearErrors
   ${EndIf}
 
   ; Retain the installer cache used by electron-builder.
@@ -106,7 +200,15 @@
   rollbackUpgrade:
     Call RestoreUpgradeFiles
     IfErrors keepBackup
-    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "无法替换以下文件，已恢复旧版。$\r$\n$INSTDIR\$upgradeFile$\r$\n请关闭占用该文件的程序，确认有写入权限后重试。" /SD IDCANCEL IDRETRY retryUpgrade
+  upgradeBlocked:
+    ${If} $runningApp == "bridge"
+      StrCpy $0 "请退出已连接 ChalkLee 的 AI 应用后重试。"
+    ${ElseIf} $runningApp != "idle"
+      StrCpy $0 "请保存文档，退出 ChalkLee 和已连接的 AI 应用后重试。"
+    ${Else}
+      StrCpy $0 "请关闭占用该文件的程序，确认有写入权限后重试。"
+    ${EndIf}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "无法替换以下文件，已恢复旧版。$\r$\n$INSTDIR\$upgradeFile$\r$\n$0" /SD IDCANCEL IDRETRY retryUpgrade
   cancelUpgrade:
     RMDir /r "$upgradeDir"
     SetErrorLevel 2

@@ -19,23 +19,11 @@ ManifestSupportedOS all
 !macroend
 
 !ifndef BUILD_UNINSTALLER
-  ; This hook is expanded after electron-builder loads its install macros and
-  ; before it invokes them. The elevated instance skips the runtime check, but
-  ; the same upgrade macros are compiled for both installation modes.
+  ; The elevated installer skips this hook at run time. Check from the shared
+  ; uninstallOldVersion macro below, once the replacement mode is known.
   !macro customCheckAppRunning
+    Var /GLOBAL runningApp
     !include "windows-upgrade.nsh"
-
-    ; Closing a window may leave unsaved work in the tray. Never force-kill it.
-    StrCmp $EXEFILE "${APP_EXECUTABLE_FILENAME}" checkDone
-    checkRunning:
-      ${nsProcess::FindProcess} "${APP_EXECUTABLE_FILENAME}" $0
-      ${nsProcess::Unload}
-      ${If} $0 == 0
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "请保存文档并退出 ChalkLee，再点“重试”。$\r$\n如果已关闭窗口，请检查右下角托盘，并退出已连接 ChalkLee 的 AI 应用。" /SD IDCANCEL IDRETRY checkRunning
-        SetErrorLevel 1
-        Quit
-      ${EndIf}
-    checkDone:
   !macroend
 
   !macro customHeader

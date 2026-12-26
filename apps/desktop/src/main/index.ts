@@ -141,6 +141,7 @@ import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/web
 import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./diagnostics/log";
+import { cleanWindowsUpgradeFiles } from "./windowsUpgrade";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
@@ -177,6 +178,7 @@ function startDiagnostics(): void {
   logMcpDesktopInvocation(process.argv);
   crashReporter.start({ uploadToServer: false });
   void removeOldCrashDumps(app.getPath("crashDumps"));
+  if (app.isPackaged && process.platform === "win32") void cleanWindowsUpgradeFiles(path.dirname(process.execPath));
 }
 
 /** If a client drops ELECTRON_RUN_AS_NODE, the bridge command opens the desktop instead. */
