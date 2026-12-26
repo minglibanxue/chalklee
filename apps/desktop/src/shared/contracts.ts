@@ -486,7 +486,7 @@ export interface ChalkLeeDesktopApi {
   restoreWorkspace(): Promise<WorkspaceListing | null>;
   refreshWorkspace(): Promise<WorkspaceListing>;
   revealWorkspaceEntry(path: string): Promise<void>;
-  /** Opens an EE document with its registered system application. */
+  /** Opens a document other than a ChalkLee in the app this computer uses for its type, such as Word or WPS. */
   openInDefaultApp(path: string): Promise<void>;
   /** Marks an original as kept for reading (`needed` false) or brings it back to conversion; returns the new scan. */
   setAnswerLinks(paper: string, answers: string[]): Promise<WorkspaceSnapshot>;

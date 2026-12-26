@@ -47,3 +47,30 @@ describe("文件树的存为模板", () => {
     expect(menuWith(document, { onSaveAsTemplate, busy: true }).find(item => item.label === "存为模板…")!.disabled).toBe(true);
   });
 });
+
+describe("文件树的用默认应用打开", () => {
+  const original = (name: string, convertedTo?: string[]): WorkspaceFileNode => ({
+    ...document, id: name, fileId: name, name, path: `/workspace/${name}`, extension: name.split(".").at(-1) as WorkspaceFileNode["extension"], ...(convertedTo ? { convertedTo } : {})
+  });
+  const menuIn = (children: WorkspaceFileNode[], node: WorkspaceFileNode | WorkspaceDirectoryNode, onOpenInDefaultApp?: (path: string) => void) =>
+    workspaceContextMenuItems({ root: { ...root, children }, node, fileActions: actions(), onOpen: vi.fn(), onOpenInDefaultApp });
+
+  it("opens a file in this computer's app for it, but not a ChalkLee or a folder", () => {
+    const open = vi.fn();
+    const paper = original("期中.docx");
+    menuIn([paper], paper, open).find(item => item.label === "用默认应用打开")!.onSelect();
+    expect(open).toHaveBeenCalledWith(paper.path);
+    for (const node of [document, folder]) expect(labels(menuIn([document], node, open)).join()).not.toContain("用默认应用打开");
+    expect(labels(menuIn([paper], paper)).join()).not.toContain("用默认应用打开");
+  });
+
+  it("opens the originals a ChalkLee stands for, by name when there are several", () => {
+    const open = vi.fn();
+    const paper = original("期中.docx", [document.path]);
+    const answers = original("期中答案.pdf", [document.path]);
+    menuIn([document, paper], document, open).find(item => item.label === "用默认应用打开原稿")!.onSelect();
+    expect(open).toHaveBeenCalledWith(paper.path);
+    menuIn([document, paper, answers], document, open).find(item => item.label === "用默认应用打开原稿《期中答案.pdf》")!.onSelect();
+    expect(open).toHaveBeenLastCalledWith(answers.path);
+  });
+});

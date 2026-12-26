@@ -1,5 +1,5 @@
 import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
-import { Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot } from "lucide-react";
+import { Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot, SquareArrowOutUpRight } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
@@ -51,6 +51,8 @@ export interface WorkspaceContextMenuActions {
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
   /** Opens the file on the other side of the split, next to the current document. */
   onOpenBeside?(file: WorkspaceFileNode): void;
+  /** Opens the file in the app this computer uses for its type, such as Word or WPS. */
+  onOpenInDefaultApp?(path: string): void;
   onCreate?(kind: WorkspaceCreationKind, targetPath: string, options?: { template: "pick" }): void;
   onRefresh?(): void;
   onReveal?(path: string): void;
@@ -85,7 +87,7 @@ export interface WorkspaceTreeConversion {
   onSetNeeded?(node: WorkspaceFileNode, needed: boolean): void;
 }
 
-export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onOpenBeside, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
+export function workspaceContextMenuItems({ root, node, canManage = true, naming, fileActions, onOpen, onOpenBeside, onOpenInDefaultApp, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onSwitchWorkspace, conversion, favorites }: WorkspaceContextMenuActions & {
   root: WorkspaceDirectoryNode; node: WorkspaceNode; canManage?: boolean;
 }): AppContextMenuItem[] {
   const contextItems: AppContextMenuItem[] = [];
@@ -96,7 +98,9 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   if (node.kind === "file") contextItems.push(
     { value: "open", label: "打开", icon: <FileInput size={14} />, onSelect: () => onOpen(node) },
     { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) },
-    ...(onOpenBeside ? [{ value: "open-beside", label: "在旁边打开", icon: <Columns2 size={14} />, onSelect: () => onOpenBeside(node) }] : [])
+    ...(onOpenBeside ? [{ value: "open-beside", label: "在旁边打开", icon: <Columns2 size={14} />, onSelect: () => onOpenBeside(node) }] : []),
+    // ChalkLee is itself the app for its own documents.
+    ...(onOpenInDefaultApp && node.extension !== "chalklee" ? [{ value: "open-default-app", label: "用默认应用打开", icon: <SquareArrowOutUpRight size={14} />, onSelect: () => onOpenInDefaultApp(node.path) }] : [])
   );
   // The originals this ChalkLee hides in the tree, opened beside it like "查看原稿" in its properties.
   const files = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file" ? [item] : item.children.flatMap(files);
@@ -104,6 +108,9 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   if (originals.length) {
     contextItems.push(...originals.map(original => ({ value: `open-original:${original.path}`, label: originals.length > 1 ? `查看原稿《${original.name}》` : "查看原稿",
       icon: <FileSearch size={14} />, onSelect: () => onOpen(original, true) })));
+    if (onOpenInDefaultApp) contextItems.push(...originals.map(original => ({ value: `open-original-default-app:${original.path}`,
+      label: originals.length > 1 ? `用默认应用打开原稿《${original.name}》` : "用默认应用打开原稿",
+      icon: <SquareArrowOutUpRight size={14} />, onSelect: () => onOpenInDefaultApp(original.path) })));
   }
   if (canManage && node.kind === "directory" && onCreate) {
     contextItems.push(

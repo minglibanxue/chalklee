@@ -1662,13 +1662,17 @@ function registerIpc(): void {
     } else shell.showItemInFolder(entry.path);
   });
 
-  // Offer the registered EE application if this WSD revision cannot be previewed.
+  // Only the document types the tree lists; ChalkLee is itself the app for its own.
   handleDesktop("workspace:open-in-default-app", async (_event, entryPath: string) => {
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const entry = await resolveWorkspaceEntry(workspaceRoot, entryPath);
-    if (entry.kind !== "file" || documentKind(entry.path) !== "wsd") throw new Error("这个文件请在 ChalkLee 中打开。");
+    const kind = entry.kind === "file" ? documentKind(entry.path) : null;
+    if (!kind || kind === "chalklee") throw new Error("这个文件请在 ChalkLee 中打开。");
     const error = await shell.openPath(entry.path);
-    if (error) throw new Error(`无法打开：${error}`);
+    if (error) {
+      console.error("[workspace:open-in-default-app]", error);
+      throw new Error(`《${path.basename(entry.path)}》没能打开。请确认电脑上装有能打开这类文件的应用，并已设为默认应用。`);
+    }
   });
 
   handleDesktop("workspace:set-answer-links", async (_event, paper: string, answers: string[]) => {

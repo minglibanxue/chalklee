@@ -3967,6 +3967,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onOpenBeside: phone ? undefined : openFileBeside,
+    // The other app reads what is on disk, so an open Markdown's changes are saved first.
+    onOpenInDefaultApp: window.chalkLee.browser ? undefined : path => {
+      void (async () => {
+        (await prepareWorkspaceEditors(path, true))();
+        await window.chalkLee.openInDefaultApp(path);
+      })().catch(error => notify(errorMessage(error), true));
+    },
     onCreate: startTreeCreation,
     onRefresh: () => { void refreshWorkspace({ announce: true }); },
     ...(!window.chalkLee.browser || remoteTitle && recentWorkspaces.length ? { onSwitchWorkspace: openWorkspaceMenu } : {}),
@@ -5201,7 +5208,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     fileActions={workspaceContextActions.fileActions}
                     onSelectPath={selectTreePath} onToggle={toggleDirectory} onOpen={workspaceContextActions.onOpen}
                     onCreate={workspaceContextActions.onCreate} onRefresh={workspaceContextActions.onRefresh}
-                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onDownload={workspaceContextActions.onDownload} onOpenBeside={workspaceContextActions.onOpenBeside} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
+                    onReveal={workspaceContextActions.onReveal} onCopyPath={workspaceContextActions.onCopyPath} onDownload={workspaceContextActions.onDownload} onOpenBeside={workspaceContextActions.onOpenBeside} onOpenInDefaultApp={workspaceContextActions.onOpenInDefaultApp} onSwitchWorkspace={workspaceContextActions.onSwitchWorkspace} conversion={workspaceContextActions.conversion}
                     favorites={{ has: path => favoriteSet.has(path), onSet: setFavoriteEntries }}
                     favoriteList={{ paths: favorites, open: favoritesOpen, onOpenChange: setFavoritesOpen, expanded: favoriteExpanded, onToggle: toggleFavoriteFolder, onDockedChange: setFavoritesDocked }} convertingPaths={convertingTreePaths} redrawingPaths={redrawingTreePaths}
                     onImport={(paths, directoryPath) => { void importTreeEntries(paths, directoryPath).catch(error => notify(errorMessage(error))); }}

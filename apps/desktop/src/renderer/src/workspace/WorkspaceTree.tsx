@@ -57,6 +57,7 @@ interface WorkspaceTreeProps {
   /** On another device: saves the entries there, a folder or several as a ZIP. */
   onDownload?(paths: string[]): void;
   onOpenBeside?(file: WorkspaceFileNode): void;
+  onOpenInDefaultApp?(path: string): void;
   onSwitchWorkspace?(): void;
   conversion?: WorkspaceTreeConversion;
   favorites?: WorkspaceTreeFavorites;
@@ -74,7 +75,7 @@ interface WorkspaceTreeProps {
   onOpen(file: WorkspaceFileNode, newTab?: boolean): void;
 }
 
-export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onOpenBeside, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onUpload, onToggle, onOpen }: WorkspaceTreeProps) {
+export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, revealRequest, creationControls, renameControls, fileActions, onSelectPath, onCreate, onRefresh, onReveal, onCopyPath, onDownload, onOpenBeside, onOpenInDefaultApp, onSwitchWorkspace, conversion, favorites, favoriteList, convertingPaths, redrawingPaths, onImport, onUpload, onToggle, onOpen }: WorkspaceTreeProps) {
   const iconPrefix = useId();
   const shellRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLElement>(null);
@@ -235,7 +236,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
   } : undefined;
   const contextItems = !contextMenu ? [] : contextMenu.nodes
     ? workspaceSelectionMenuItems({ nodes: contextMenu.nodes, naming, fileActions: contextFileActions, conversion: contextConversion, favorites: contextFavorites, onDownload: contextDownload })
-    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onOpenBeside, onCreate, onRefresh, onReveal, onCopyPath, onDownload: contextDownload, onSwitchWorkspace, conversion, favorites });
+    : workspaceContextMenuItems({ root, node: contextMenu.node, naming, fileActions: contextFileActions, onOpen, onOpenBeside, onOpenInDefaultApp, onCreate, onRefresh, onReveal, onCopyPath, onDownload: contextDownload, onSwitchWorkspace, conversion, favorites });
   const endPress = () => { if (pressRef.current) window.clearTimeout(pressRef.current.timer); pressRef.current = null; };
 
   /** Plain clicks open as before; Shift picks a run of rows from the last one clicked, ⌘／Ctrl adds or removes one. */
