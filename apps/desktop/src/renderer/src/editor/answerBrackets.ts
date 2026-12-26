@@ -1,6 +1,6 @@
 import { Extension } from "@tiptap/core";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import {
   ANSWER_BRACKET_INLINE, ANSWER_BRACKET_PICTURE, answerBracketWritten, CHALKLEE_ANSWER_BRACKET_WIDTH, chalkLeeAnswerBracketOf, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket,
@@ -149,9 +149,9 @@ function answerOf(question: ProseMirrorNode, position: number) {
   return found as { node: ProseMirrorNode; position: number } | null;
 }
 
-/** The answer under a question is printed in it instead: it shows again while the question is edited. */
+/** The answer under a question is printed in it instead: it shows again only while the caret is at it (`openedAnswer`). */
 const answerAway = (answer: { node: ProseMirrorNode; position: number }) =>
-  Decoration.node(answer.position, answer.position + answer.node.nodeSize, { "data-answer-in-stem": "" }, { answerBracket: "inStem" });
+  Decoration.node(answer.position, answer.position + answer.node.nodeSize, { "data-answer-in-stem": "" }, { answerBracket: "inStem", answerAway: true });
 
 /** A fill-in question's answer on its lines, a part on each, where it parts as the stem has lines. */
 function blankAnswers(question: ProseMirrorNode, position: number, answer: { node: ProseMirrorNode; position: number }): Decoration[] {
@@ -301,6 +301,32 @@ function outOfSight(state: EditorState) {
   return mark ? { from: mark.from, to: mark.to, at, spaces: mark.spec.answerBracket === "spaces" } : null;
 }
 
+/** The answer of the question `$at` is in, where it is printed in the question instead of under it. */
+function printedAnswer(state: EditorState, $at: ResolvedPos) {
+  const decorations = bracketsKey.getState(state)?.decorations;
+  let depth = $at.depth;
+  while (depth > 0 && $at.node(depth).type.name !== "question") depth--;
+  if (!depth || !decorations) return null;
+  const start = $at.before(depth), end = $at.after(depth);
+  return decorations.find(start, end, spec => spec.answerAway === true).find(mark => mark.from > start && mark.to < end) ?? null;
+}
+
+/**
+ * The answer printed in its question that the caret has come to, in the answer or in the bracket or line it is printed
+ * on. It shows under the question meanwhile, to be changed; anywhere else in the question, the paper stays as printed.
+ */
+function openedAnswer(state: EditorState) {
+  const { selection } = state, { from, to } = selection;
+  const answer = printedAnswer(state, selection.$from);
+  if (!answer || from >= answer.from && to <= answer.to) return answer;
+  const decorations = bracketsKey.getState(state)!.decorations;
+  const printed = selection instanceof NodeSelection
+    ? decorations.find(from, to, spec => Boolean(spec.chalkLeeBlankAnswer)).some(mark => mark.from === from && mark.to === to)
+    : decorations.find(from, to).some(mark => mark.from < from && mark.to > to && printsLetters(mark));
+  return printed ? answer : null;
+}
+const printsLetters = (mark: Decoration) => Boolean((mark as unknown as { type: { attrs?: Record<string, string> } }).type.attrs?.["data-answer-in-bracket"]);
+
 export const ChalkLeeAnswerBracketExtension = Extension.create({
   name: "chalkLeeAnswerBrackets",
   addProseMirrorPlugins: () => [new Plugin<BracketState>({
@@ -324,7 +350,20 @@ export const ChalkLeeAnswerBracketExtension = Extension.create({
       return state.tr.setSelection(TextSelection.create(state.doc, hidden.from)).setStoredMarks(state.storedMarks);
     },
     props: {
-      decorations: state => bracketsKey.getState(state)?.decorations,
+      decorations: state => {
+        const decorations = bracketsKey.getState(state)?.decorations, opened = decorations && openedAnswer(state);
+        return opened ? decorations.add(state.doc, [Decoration.node(opened.from, opened.to, { class: "is-answer-open" })]) : decorations;
+      },
+      // A click on the letters printed in a bracket is for the answer they come from: the caret goes on in it.
+      handleClick: (view, position, event) => {
+        if (!view.editable || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || !(event.target instanceof Element)) return false;
+        if (!event.target.closest("[data-answer-in-bracket], .chalklee-answer-bracket-front") || view.dom.closest(".hide-answers, .solutions-at-end")) return false;
+        const answer = printedAnswer(view.state, view.state.doc.resolve(position));
+        if (!answer) return false;
+        view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(answer.to), -1)).scrollIntoView());
+        view.focus();
+        return true;
+      },
       // After a formula there is no text for an input method to write in but the bracket's own: it shows until the words are in.
       handleDOMEvents: {
         compositionstart: view => { if (outOfSight(view.state) && !view.state.selection.$from.nodeBefore?.isText) view.dom.dataset.composingAtBracket = ""; return false; },

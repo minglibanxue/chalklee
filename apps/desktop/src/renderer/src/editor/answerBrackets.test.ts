@@ -121,6 +121,22 @@ describe("the bracket to answer in, on the paper", () => {
     expect(marks(inStem(undefined, "right"))).toEqual(["（）A:1.7em", "（　　）B:0em", "（　）ACD:1.05em"]);
   });
 
+  it("shows the answer printed in a bracket under its question only while the caret is at it", () => {
+    const stem = schema.nodes.questionStem.create(null, paragraph("正确的是（　　）"));
+    const answered = schema.nodes.question.create({ id: "q" }, [stem, options("甲", "乙"), schema.nodes.questionAnswer.create(null, paragraph("B"))]);
+    const state = EditorState.create({ doc: schema.nodes.doc.create({ runtimeLayout: { boxStyles: {}, answersInStem: true } }, [answered]), plugins: [brackets] });
+    const opened = (position: number) => {
+      const at = state.apply(state.tr.setSelection(TextSelection.create(state.doc, position)));
+      return (brackets.props.decorations!.call(brackets, at) as DecorationSet).find()
+        .filter(mark => (mark as unknown as { type: { attrs?: { class?: string } } }).type.attrs?.class === "is-answer-open").map(mark => state.doc.textBetween(mark.from, mark.to));
+    };
+    expect(opened(at(state, "正确") + 1)).toEqual([]);
+    expect(opened(at(state, "（"))).toEqual([]);
+    expect(opened(at(state, "（") + 2)).toEqual(["B"]);
+    expect(opened(at(state, "B") + 1)).toEqual(["B"]);
+    expect(opened(at(state, "甲"))).toEqual([]);
+  });
+
   it("follows 判断题 named by a heading, and stops when the heading no longer says so", () => {
     const heading = schema.nodes.heading.create({ level: 2 }, schema.text("二、判断题"));
     let state = paper("beforeNumber", heading, question("q1", "直角都相等。"));

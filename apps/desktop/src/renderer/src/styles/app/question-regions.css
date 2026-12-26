@@ -871,8 +871,9 @@
   .chalklee-paper.hide-analysis .chalklee-group-solution:not(:has([data-chalklee-region="answer"])),
   /* Collected at the end of the paper: not under the questions. */
   .chalklee-paper.solutions-at-end .chalklee-question-object :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution),
-  /* Printed in the question itself, in its bracket or on its lines: back while the question is edited. */
-  .chalklee-paper .chalklee-question-object:not(.is-editing) [data-chalklee-region="answer"][data-answer-in-stem] {
+  /* Printed in the question itself, in its bracket or on its lines: back only while the caret is at the answer, so
+     that a click elsewhere in the question moves nothing on the paper. */
+  .chalklee-paper .chalklee-question-object [data-chalklee-region="answer"][data-answer-in-stem]:not(.is-answer-open) {
     display: none !important;
   }
 }

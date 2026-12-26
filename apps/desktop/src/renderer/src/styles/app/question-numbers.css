@@ -293,7 +293,7 @@
 }
 
 /* 答案填在题中（appearance.answersInStem）：有答案的卷面把选择题、判断题的字母印进作答括号，把填空题的答案印在横线上，用答案的颜色，
-   题下的答案就不再印出，点进这道题编辑时才显示出来好改。学生版和答案印在文档末尾时照常。题干文字不改，由 editor/answerBrackets.ts 画出。 */
+   题下的答案就不再印出，光标到了印出的答案上（括号里、横线上）或答案里时才显示出来好改；点题里别处，卷面不变。学生版和答案印在文档末尾时照常。题干文字不改，由 editor/answerBrackets.ts 画出。 */
 .chalklee-paper:not(.hide-answers, .solutions-at-end) [data-answer-in-bracket]:not(.chalklee-answer-bracket-right) { position: relative; }
 .chalklee-paper:not(.hide-answers, .solutions-at-end) [data-answer-in-bracket]::after {
   content: attr(data-answer-in-bracket);

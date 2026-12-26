@@ -139,8 +139,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     preserveFormulaParagraphHeights(paper, copy, density);
   }
   for (const node of copy.querySelectorAll<HTMLElement>("[contenteditable]")) node.setAttribute("contenteditable", "false");
-  for (const node of copy.querySelectorAll(".selected, .ProseMirror-selectednode, .is-editing, .has-caret")) {
-    node.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret");
+  for (const node of copy.querySelectorAll(".selected, .ProseMirror-selectednode, .is-editing, .has-caret, .is-answer-open")) {
+    node.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret", "is-answer-open");
   }
   for (const node of copy.querySelectorAll("[data-selected], [data-editing], [data-question-drop], [data-chalklee-active-cell]")) {
     for (const attr of ["data-selected", "data-editing", "data-question-drop", "data-chalklee-active-cell"]) node.removeAttribute(attr);
