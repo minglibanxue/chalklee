@@ -287,6 +287,7 @@ const api: ChalkLeeDesktopApi = {
   saveKnowledgeContent: (path, knowledgeId, key, after, pictures) => ipcRenderer.invoke("question-bank:update-knowledge-content", path, knowledgeId, key, after, pictures),
   undoKnowledgeContent: undoId => ipcRenderer.invoke("question-bank:undo-knowledge-content", undoId),
   readQuestionThumbnail: (path, questionId) => ipcRenderer.invoke("question-bank:thumbnail", path, questionId),
+  readQuestionWhereabouts: (path, questionId) => ipcRenderer.invoke("question-bank:whereabouts", path, questionId),
   readQuestionBankEntry: (path, questionId) => ipcRenderer.invoke("question-bank:entry", path, questionId),
   readQuestionBasket: () => ipcRenderer.invoke("question-basket:read"),
   writeQuestionBasket: items => ipcRenderer.invoke("question-basket:write", items),

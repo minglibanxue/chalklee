@@ -1143,6 +1143,8 @@ export type ChalkLeeSource = {
   /** A long PDF converted some pages at a time: how many pages it has, and those converted so far, each run as one part. */
   pageCount?: number;
   convertedParts?: ChalkLeeConvertedPart[];
+  /** For a `chalklee` source: merging or splitting files brought its questions here, rather than someone putting them into this document. */
+  combined?: true;
 };
 
 /** Pages `from` to `to` of a PDF, converted together. */
@@ -1166,6 +1168,8 @@ export type ChalkLeeSourceAnchor = {
     box?: [number, number, number, number];
     /** For `chalklee` sources: the copied question's ID in the source document. */
     nodeId?: ChalkLeeId;
+    /** For `chalklee` sources: the ID there of the group a subquestion copied by itself belongs to. */
+    groupId?: ChalkLeeId;
     note?: string;
   };
 };

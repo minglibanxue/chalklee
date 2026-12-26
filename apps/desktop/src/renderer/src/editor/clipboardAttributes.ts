@@ -5,7 +5,7 @@ import type { EditorProps } from "@tiptap/pm/view";
 import { chalkLeeNumberStart, chalkLeeSvgText, isChalkLeeSvgText, sameSvgLabelKinds, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeNumberWithStart } from "../../../shared/document/numbering";
 import { remapPictureAnchors } from "../../../shared/document/pictureAnchor";
-import { QUESTION_STYLE_TABLES } from "../../../shared/questionBank/questionCopy";
+import { QUESTION_STYLE_TABLES, type QuestionOrigin } from "../../../shared/questionBank/questionCopy";
 import type { ChalkLeeImageAsset } from "./imageDisplayUrls";
 import { imageFromDataUrl } from "./imageFiles";
 import { pastePictures } from "./imagePaste";
@@ -19,10 +19,29 @@ export interface ChalkLeePasteDocument {
   pictures(): Iterable<readonly [id: string, picture: ChalkLeeImageAsset]>;
   /** Adds a picture and returns the name it has there. */
   addPicture(picture: ChalkLeeImageAsset): string;
+  /** Its file; questions copied out of it are known to come from there. */
+  file?(): ChalkLeeCopyFile | null;
+  /** Where a question of it came from, when that was another document. */
+  originOf?(questionId: string): QuestionOrigin | null;
+  /** Notes where a question about to be pasted comes from. One that is not pasted after all is dropped on saving. */
+  noteOrigin?(questionId: string, origin: QuestionOrigin): void;
 }
 
+/** A document's file: its full path, and the path in its workspace that the library knows it by. */
+export interface ChalkLeeCopyFile { path: string; relativePath: string }
+
+/** The folder of a file's workspace, for telling whether two files are in the same one. */
+const workspaceOf = ({ path, relativePath }: ChalkLeeCopyFile) => path.slice(0, path.length - relativePath.length);
+
 /** One copy or cut: what its nodes carry beyond their HTML, and the editor it was made in. */
-type Copy = { key: string; cut: boolean; source: object; attrs: Attrs[]; blanks: Set<unknown> };
+type Copy = {
+  key: string; cut: boolean; source: object; attrs: Attrs[]; blanks: Set<unknown>;
+  file: ChalkLeeCopyFile | null;
+  /** The group the selection was inside, whose subquestions were copied without it. */
+  groupId: string | null;
+  /** Where its questions had come from themselves, by their IDs. */
+  origins: Map<unknown, QuestionOrigin>;
+};
 
 /**
  * A question's score, tags, note and the like are not drawn in its HTML. A copy keeps them here, in this window, and
@@ -107,13 +126,15 @@ function carried(node: ProseMirrorNode): Attrs | null {
 }
 
 /** The schema's own HTML, with a reference on every node that carries more than it shows. */
-function copySerializer(schema: Schema, begin: () => Copy) {
+function copySerializer(schema: Schema, begin: () => Copy, originOf: ChalkLeePasteDocument["originOf"]) {
   const stock = DOMSerializer.fromSchema(schema);
   let copy: Copy | null = null;
   const nodes = Object.fromEntries(Object.entries(stock.nodes).map(([name, write]) => [name, (node: ProseMirrorNode) => {
     const spec = write(node), attrs = carried(node);
     if (!copy || !attrs || !Array.isArray(spec)) return spec;
     if (name === "blank") copy.blanks.add(node.attrs.id);
+    const origin = QUESTIONS.has(name) && originOf ? originOf(String(node.attrs.id)) : null;
+    if (origin) copy.origins.set(node.attrs.id, origin);
     const reference = { [REFERENCE]: `${copy.key}:${copy.attrs.push(attrs) - 1}` };
     const [tag, first, ...rest] = spec as [string, ...unknown[]];
     return first !== null && typeof first === "object" && !Array.isArray(first) && !("nodeType" in first)
@@ -176,11 +197,26 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
   const source = {};
   let cut = false;
   const serializer = copySerializer(schema, () => {
-    const copy: Copy = { key: crypto.randomUUID(), cut, source, attrs: [], blanks: new Set() };
+    const { $from } = editor.state.selection;
+    let groupId: string | null = null;
+    for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type.name === "questionGroup") groupId = String($from.node(depth).attrs.id);
+    const copy: Copy = { key: crypto.randomUUID(), cut, source, attrs: [], blanks: new Set(), file: into.file?.() ?? null, groupId, origins: new Map() };
     copies.unshift(copy);
     copies.length = Math.min(copies.length, KEPT_COPIES);
     return copy;
-  });
+  }, into.originOf);
+
+  /**
+   * Copied into another document, a question comes from the one it was copied in. Moved there, or copied within its own
+   * document, it only keeps where it had come from itself.
+   */
+  const originOf = (copy: Copy, id: unknown, moved: boolean): QuestionOrigin | null => {
+    if (moved || copy.source === source) return copy.origins.get(id) ?? null;
+    const file = into.file?.();
+    if (!copy.file || !file || workspaceOf(copy.file) !== workspaceOf(file)) return null;
+    if (copy.file.path === file.path) return copy.origins.get(id) ?? null;
+    return { relativePath: copy.file.relativePath, questionId: String(id), ...(copy.groupId && copy.groupId !== id ? { groupId: copy.groupId } : {}) };
+  };
 
   let present = new Set<unknown>(), renamed = new Map<unknown, string>();
   const targets = new Map<string, string>();
@@ -200,6 +236,10 @@ export function chalkLeeClipboardAttributes(editor: Editor, schema: Schema, into
     if (id === undefined) return own;
     if (type === "blank") return { ...own, id: placed(id) };
     if (copy.source === source) placedHere.add(placed(id));
+    // A group brings its subquestions; it is the group that comes from somewhere.
+    const inGroup = element.parentElement?.closest("[data-chalklee-question-group]");
+    const origin = into.noteOrigin && !(inGroup && carriedBy(inGroup)) ? originOf(copy, id, moved(id)) : null;
+    if (origin) into.noteOrigin!(String(placed(id)), origin);
     return {
       ...own, id: placed(id), number: pastedStart(pastedNumber(own.number as QuestionNumber, element, moved(id), copy.source === source), element) ?? { mode: "auto" },
       // The blank it answers: copied with it, or still in this paper.

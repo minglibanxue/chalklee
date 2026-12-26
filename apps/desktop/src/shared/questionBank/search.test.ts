@@ -29,7 +29,8 @@ import {
   prepareQuestionBankSearch,
   searchQuestionBank,
   summarizeQuestionBank,
-  type IndexedQuestion
+  type IndexedQuestion,
+  questionWhereabouts
 } from "./search";
 import { structuralQuestionType } from "./questionTypes";
 
@@ -300,6 +301,58 @@ describe("question bank search", () => {
       anchors: links.map(([nodeId, original]) => ({ nodeId, sourceId: "bank", locator: { kind: "chalklee", nodeId: original } })) };
     return document;
   };
+  describe("the documents a question was put into", () => {
+    const ORIGINAL = "node_1a0d2825-e749-4208-a22d-f95cb3254e8a";
+    const stem = [text("反比例函数经过点 A，求函数的解析式")];
+    const paper = (relativePath: string, id: string, words = stem, taken?: { from: string; id?: string; combined?: true; groupId?: string }) => {
+      const document = documentWith([choice(id, words, ["1", "2"])]);
+      if (taken) document.provenance = { method: "manual", sources: [{ id: "s", type: "chalklee", fileName: taken.from.split("/").pop()!, relativePath: taken.from, ...(taken.combined ? { combined: true } : {}) }],
+        anchors: [{ nodeId: id, sourceId: "s", locator: { kind: "chalklee", nodeId: taken.id ?? ORIGINAL, ...(taken.groupId ? { groupId: taken.groupId } : {}) } }] };
+      return index(document, relativePath);
+    };
+    const grouped = (...papers: IndexedQuestion[][]) => { const all = papers.flat(); assignDuplicateGroups(all); return all; };
+    const usesOf = (all: IndexedQuestion[], relativePath: string) => {
+      const item = search(all, { query: "", document: relativePath }).items[0];
+      return { uses: (item.uses ?? []).map(use => `${use.relativePath}${use.changed ? " 改过" : ""}${use.part ? " 部分" : ""}`), origin: item.origin?.relativePath };
+    };
+
+    it("counts those it was put into, changed or not, and not other copies of its paper", () => {
+      const all = grouped(paper("原卷.chalklee", ORIGINAL), paper("原卷 重新转换.chalklee", "again"),
+        paper("周测.chalklee", "u1", stem, { from: "原卷.chalklee" }), paper("月考.chalklee", "u2", [text("反比例函数经过点 B，求函数的解析式")], { from: "原卷.chalklee" }),
+        paper("合并.chalklee", ORIGINAL, stem, { from: "原卷.chalklee" }), paper("合并二.chalklee", "m2", stem, { from: "原卷.chalklee", combined: true }),
+        paper("收录题目/2026年12月.chalklee", "k1", stem, { from: "原卷.chalklee" }));
+      expect(usesOf(all, "原卷.chalklee")).toEqual({ uses: ["月考.chalklee 改过", "周测.chalklee"], origin: undefined });
+      // The changed one is a question of its own, used where it is, which still says what it was taken from.
+      expect(usesOf(all, "月考.chalklee")).toEqual({ uses: ["月考.chalklee"], origin: "原卷.chalklee" });
+      const places = questionWhereabouts(all, "/w/周测.chalklee", "u1")!;
+      expect(places.sources.map(source => source.relativePath).sort()).toEqual(["原卷.chalklee", "原卷 重新转换.chalklee", "合并.chalklee", "合并二.chalklee", "收录题目/2026年12月.chalklee"].sort());
+      expect(places.uses).toHaveLength(2);
+      expect(usesOf(grouped(paper("原卷.chalklee", ORIGINAL), paper("原卷 重新转换.chalklee", "again")), "原卷.chalklee")).toEqual({ uses: [], origin: undefined });
+    });
+
+    it("follows the original when its document is renamed or moved, and what was kept of it when that is deleted", () => {
+      const uses = [paper("周测.chalklee", "u1", stem, { from: "原卷.chalklee" }), paper("月考.chalklee", "u2", [text("改过的另一道题目")], { from: "旧名.chalklee" })];
+      expect(usesOf(grouped(paper("初三/期中卷.chalklee", ORIGINAL), ...uses), "初三/期中卷.chalklee").uses).toEqual(["月考.chalklee 改过", "周测.chalklee"]);
+      expect(usesOf(grouped(...uses), "周测.chalklee")).toEqual({ uses: ["周测.chalklee"], origin: undefined });
+      // What 收录题目 kept of a deleted paper stands for its question.
+      const collected = paper("收录题目/2026年12月.chalklee", "k1", stem, { from: "原卷.chalklee" });
+      expect(usesOf(grouped(collected, ...uses), "收录题目/2026年12月.chalklee").uses).toEqual(["月考.chalklee 改过", "周测.chalklee"]);
+      // An ID like q1 is in many papers: under another path it is not taken for the same question.
+      const plain = grouped(paper("别的卷.chalklee", "q1"), paper("月考.chalklee", "u2", [text("改过的另一道题目")], { from: "原卷.chalklee", id: "q1" }));
+      expect(usesOf(plain, "别的卷.chalklee").uses).toEqual([]);
+      // Too short to be known by its words, a copy still joins its original wherever that was moved.
+      const short = grouped(paper("新名.chalklee", ORIGINAL, [text("计算")]), paper("周测.chalklee", "u1", [text("计算")], { from: "原卷.chalklee" }));
+      expect(usesOf(short, "新名.chalklee").uses).toEqual(["周测.chalklee"]);
+    });
+
+    it("counts a document once, follows a copy taken on from another, and marks a subquestion taken by itself", () => {
+      const twice = paper("周测.chalklee", "u1", [text("改过的一道题目文字")], { from: "原卷.chalklee" }).concat(paper("周测.chalklee", "u3", stem, { from: "原卷.chalklee" }));
+      const on = paper("月考.chalklee", "u2", [text("又改了一次的题目文字")], { from: "周测.chalklee", id: "u1" });
+      const part = paper("作业.chalklee", "u4", [text("只选了其中一道小题")], { from: "原卷.chalklee", id: "sub", groupId: ORIGINAL });
+      expect(usesOf(grouped(paper("原卷.chalklee", ORIGINAL), twice, on, part), "原卷.chalklee").uses).toEqual(["月考.chalklee 改过", "周测.chalklee", "作业.chalklee 部分"]);
+    });
+  });
+
   const withoutSolutions = (node: ReturnType<typeof choice>) => ({ ...node, content: node.content.filter(region => region.type !== "questionAnswer") });
   const withAnalysis = (node: ReturnType<typeof choice>, analysis: string) => ({ ...node, content: [...node.content, { type: "questionAnalysis", attrs: { id: `${node.attrs.id}_an` }, content: [paragraph(`${node.attrs.id}_anp`, text(analysis))] }] });
 

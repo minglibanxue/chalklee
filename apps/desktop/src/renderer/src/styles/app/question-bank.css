@@ -452,6 +452,7 @@
   flex: none; height: 24px; display: inline-flex; align-items: center; margin-left: -6px; padding: 0 6px;
   border: 0; border-radius: 6px; color: var(--cm-ui-subtle); background: transparent; font: inherit; font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
 }
+.question-card-spread { flex: none; display: inline-flex; gap: 8px; }
 .question-card-actions { flex: none; display: flex; align-items: center; gap: 4px; margin-left: auto; }
 /* The same basket toggle as the paper margin: one icon, pressed in the shared selected look once collected. */
 .question-card-basket {
@@ -571,8 +572,8 @@
 .question-library-inspector .question-library-properties { flex: 1 1 auto; min-height: 0; }
 /* The question's properties look as they do in its document: the same groups, cards and rows. */
 .chalklee-question-settings.question-library-settings { gap: 16px; }
-.question-library-settings .question-library-source > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.question-library-settings .question-library-source > header > small { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; font-variant-numeric: tabular-nums; }
+.chalklee-property-group.question-library-source > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.chalklee-property-group.question-library-source > header > small { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; font-variant-numeric: tabular-nums; }
 /* The type, only shown, ends where the difficulty's value does, before its chevron. */
 .question-library-settings .chalklee-property-count > small { padding-right: 17px; }
 /* A document's title gives way, cut short, to where in it the question is. */

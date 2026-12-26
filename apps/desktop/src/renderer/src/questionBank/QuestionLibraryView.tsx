@@ -945,6 +945,12 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
 }
 
 
+/** How widely a question is spread, in few words; pressed, it shows the documents. */
+function QuestionCardSpread({ text, title, onShow }: { text: string; title: string; onShow?(): void }) {
+  return onShow ? <button type="button" className="question-card-copies" title={`${title}，点击查看`} onClick={onShow}>{text}</button>
+    : <span className="question-card-copies" title={title}>{text}</span>;
+}
+
 function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, onDragToTag, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
   item: QuestionBankResult;
   active: boolean;
@@ -1106,6 +1112,8 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
     : BODY_INSET + (foldLong && shown > QUESTION_CARD_FOLD_BEYOND ? QUESTION_CARD_FOLD_HEIGHT + QUESTION_CARD_UNFOLD_ROOM : shown);
   const cardTags = questionCardTags(item);
+  // The documents it was put into are counted by themselves.
+  const otherSources = item.duplicates.filter(copy => !copy.copied).length;
   const hasSolutions = Boolean(item.answer || item.analysis || item.solutionState?.ai
     || (!item.writing && item.solutionState && (!item.solutionState.missingAnswer || !item.solutionState.missingAnalysis)));
   const canConfirmAi = !editing && reviewAi && Boolean(item.solutionState?.ai);
@@ -1188,11 +1196,12 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           </button>
         )}
         <div className="question-card-head-end">
-          {item.duplicates.length ? onShowSources ? (
-            <button type="button" className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题，点击查看`} onClick={onShowSources}>
-              另 {item.duplicates.length} 份
-            </button>
-          ) : <span className="question-card-copies" title={`另有 ${item.duplicates.length} 份文档包含这道题`}>另 {item.duplicates.length} 份</span> : null}
+          {otherSources || item.uses?.length ? (
+            <span className="question-card-spread">
+              {otherSources ? <QuestionCardSpread text={`另 ${otherSources} 份`} title={`另有 ${otherSources} 份文档包含这道题`} onShow={onShowSources} /> : null}
+              {item.uses?.length ? <QuestionCardSpread text={`用过 ${item.uses.length} 次`} title={`用在 ${item.uses.length} 份文档里`} onShow={onShowSources} /> : null}
+            </span>
+          ) : null}
           {besideCard ? (
             <div className="question-card-actions">
               {besideCard.isTarget ? <span className="question-card-here">就是这道题</span> : besideCard.inDocument ? <span className="question-card-here" title="这份文档里已经有这道题">已在本文档</span> : null}

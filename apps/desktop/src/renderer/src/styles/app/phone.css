@@ -60,7 +60,7 @@
 .app-shell.is-phone .question-card:not(.editing) .question-card-head-start { grid-area: 1 / 1 / 2 / -1; min-width: 0; flex-wrap: wrap; row-gap: 2px; contain: inline-size; }
 .app-shell.is-phone .question-card:not(.editing) .question-card-head-end { display: contents; }
 .app-shell.is-phone .question-card:not(.editing) .question-card-source { grid-area: 2 / 1; justify-self: start; max-width: calc(100% + 6px); margin-left: -6px; }
-.app-shell.is-phone .question-card:not(.editing) .question-card-copies { grid-area: 2 / 2; }
+.app-shell.is-phone .question-card:not(.editing) :is(.question-card-spread, .question-card-copies) { grid-area: 2 / 2; }
 .app-shell.is-phone .question-card:not(.editing) .question-card-actions { grid-area: 2 / 3; justify-self: end; }
 .app-shell.is-phone .question-card:not(.selected) :is(.question-card-edit, .question-card-similar, .question-card-whiteboard, .question-card-remove, .question-card-insert, .question-card-replace-in) { display: none; }
 .app-shell.is-phone .question-card-basket.is-quiet { opacity: 1; }

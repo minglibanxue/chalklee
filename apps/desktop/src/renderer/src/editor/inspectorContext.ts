@@ -3,6 +3,7 @@ import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
+import type { QuestionBankLocation } from "../../../shared/questionBank/search";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
@@ -193,6 +194,8 @@ export const ChalkLeeInspectorContext = createContext<{
   typesetBox?(position: number): void;
   /** The question bank's knowledge opened on a piece, by its name. Absent where there is no bank. */
   showKnowledgeInBank?(title: string): void;
+  /** Opens a question's document and selects it there. Absent where there is no workspace to open it in. */
+  openQuestion?(location: QuestionBankLocation): void;
   /** A request to ChalkLee AI in the teacher's words; a draft waits in the message box. Absent without the assistant. */
   askAssistant?(text: string, options?: { draft?: boolean }): void;
   /** A template's sample paper: what its styles keep is the template's, not a document's. */

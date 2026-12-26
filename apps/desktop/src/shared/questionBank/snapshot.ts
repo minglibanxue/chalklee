@@ -68,6 +68,7 @@ export async function snapshotFromArchive(archive: ChalkLeeArchiveReader, source
   const { provenance: _provenance, ...shell } = archive.document;
   return {
     location,
+    ...(taken?.groupId ? { groupId: taken.groupId } : {}),
     contentHash,
     node: copy,
     assets,

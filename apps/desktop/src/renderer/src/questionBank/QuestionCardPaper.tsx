@@ -167,6 +167,8 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const readAsset = useCallback((id: string) => assets.get(id), [assets]);
   const documentRef = useRef(snapshot.document);
   documentRef.current = snapshot.document;
+  const fileRef = useRef({ path: item.path, relativePath: item.relativePath });
+  fileRef.current = { path: item.path, relativePath: item.relativePath };
   const [displayUrls] = useState(() => createChalkLeeImageDisplayUrls(readAsset));
   const redrawsBehindRef = useRef(false);
   const addPicture = useCallback((image: CardAsset & { fileName?: string }) => {
@@ -176,7 +178,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     return id;
   }, [assets, made]);
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readAsset, {
-    appearance: () => documentRef.current.appearance, pictures: () => assets, addPicture
+    appearance: () => documentRef.current.appearance, pictures: () => assets, addPicture, file: () => fileRef.current
   }), cardGuard(questionId, assets)], [assets, questionId, readAsset, addPicture]);
   const content = useMemo(() => cardContent(snapshot.document, questionId, item.number), [snapshot, questionId, item.number]);
   // Pasted or dropped pictures go in as on the paper; the files are read before anything else happens.

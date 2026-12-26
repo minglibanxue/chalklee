@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, pruneChalkLeeProvenance, validateChalkLeeSemantics, type ChalkLeeDocument, mergeChalkLeeTextRuns } from "@chalklee/format";
+import { createChalkLeeArchive, pruneChalkLeeProvenance, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument, mergeChalkLeeTextRuns } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { mergeChalkLeeDocuments, splitChalkLeeDocument } from "../../shared/document/combine";
+import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
 import { QuestionBankIndex } from "./questionIndex";
 import { PaperReader } from "./paperIndexData";
 import { scanWorkspace } from "../workspace/files";
@@ -350,7 +352,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(26);
+    expect(cache.version).toBe(27);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -365,7 +367,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(26);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(27);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -938,6 +940,84 @@ describe("workspace question bank index", () => {
     expect(listed.items[0].duplicates.map(copy => copy.questionId)).toEqual(["r1"]);
     expect(index.search({ query: "", document: "高三/复习卷.chalklee", sort: "document" }).items.map(item => item.questionId)).toEqual(["r1", "r2"]);
     expect(index.search({ query: "归纳", document: "高三/复习卷.chalklee" }).items.map(item => item.questionId)).toEqual(["r2"]);
+  });
+});
+
+describe("documents a question was put into", () => {
+  const ORIGINAL = "node_1a0d2825-e749-4208-a22d-f95cb3254e8a", GROUP = "node_2b0d2825-e749-4208-a22d-f95cb3254e8a";
+  const original = () => path.join(root, "原卷.chalklee"), test = () => path.join(root, "组卷", "周测.chalklee"), exam = () => path.join(root, "组卷", "月考.chalklee");
+  /** A new document made of questions as the basket puts them in. */
+  const putInto = async (index: QuestionBankIndex, file: string, ids: Array<[file: string, id: string, part?: boolean]>, edit?: (document: ChalkLeeDocument) => void) => {
+    const document = createEmptyChalkLeeDocument(path.basename(file));
+    const prepared = prepareQuestionInsertion(await Promise.all(ids.map(([from, id, part]) => index.snapshot(from, id, true, part))), { document, manifest: { assets: [] } });
+    document.content.content = prepared.nodes as ChalkLeeDocument["content"]["content"];
+    document.provenance = prepared.provenance;
+    edit?.(document);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, await createChalkLeeArchive(document, []));
+    await index.update(file);
+    return prepared.questionIds;
+  };
+  const uses = (index: QuestionBankIndex, file: string, id = ORIGINAL) => (index.whereabouts(file, id)?.uses ?? []).map(use => `${use.documentTitle}${use.changed ? " 改过" : use.part ? " 部分" : ""}`).sort();
+
+  it("counts saves, edits, deletions and renames as they happen, and the same after reopening", async () => {
+    const sub = (id: string, stem: string) => ({ ...question(id, stem), attrs: { id, number: { mode: "fixed", label: "(1)" } } });
+    await writePaper(original(), [question(ORIGINAL, "已知抛物线经过原点，求它的解析式"), { type: "questionGroup", attrs: { id: GROUP, number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("mp", text("根据下面的材料回答问题"))] },
+      { type: "subQuestionList", attrs: { id: "l" }, content: [sub("s1", "材料中的人物是谁"), sub("s2", "材料发生在什么地方")] }] }]);
+    const index = await openIndex();
+    expect(uses(index, original())).toEqual([]);
+    await putInto(index, test(), [[original(), ORIGINAL], [original(), "s2", true]]);
+    const [copy] = await putInto(index, exam(), [[original(), ORIGINAL]]);
+    expect(uses(index, original())).toEqual(["周测", "月考"]);
+    expect(uses(index, original(), GROUP)).toEqual(["周测 部分"]);
+    expect(index.search({ query: "抛物线" }).items).toMatchObject([{ relativePath: "原卷.chalklee", uses: [{ copied: true }, { copied: true }] }]);
+
+    // Changed where it was put, it is still a use of the original.
+    const archive = await index.snapshot(exam(), copy);
+    const changed = structuredClone(archive.node) as unknown as { content: Array<{ content: Array<{ content: unknown[] }> }> };
+    changed.content[0].content[0].content = [text("已知抛物线经过点 A，求它的解析式")];
+    await putInto(index, exam(), [[original(), ORIGINAL]], document => { document.content.content = [{ ...changed, attrs: { ...archive.node.attrs, id: copy } }] as never; document.provenance!.anchors![0].nodeId = copy; });
+    expect(uses(index, original())).toEqual(["周测", "月考 改过"]);
+    expect(index.whereabouts(exam(), copy)?.sources).toMatchObject([{ relativePath: "原卷.chalklee" }]);
+
+    const renamed = path.join(root, "初三", "期中卷.chalklee");
+    await rename(original(), renamed);
+    await index.remove(original());
+    await index.update(renamed);
+    expect(uses(index, renamed)).toEqual(["周测", "月考 改过"]);
+    expect(uses(index, renamed, GROUP)).toEqual(["周测 部分"]);
+    await rename(test(), path.join(root, "单元测.chalklee"));
+    await index.remove(test());
+    await index.update(path.join(root, "单元测.chalklee"));
+    expect(uses(index, renamed)).toEqual(["单元测", "月考 改过"]);
+    await index.flush();
+    expect(uses(await openIndex(), renamed)).toEqual(["单元测", "月考 改过"]);
+
+    await rm(exam());
+    await index.remove(exam());
+    expect(uses(index, renamed)).toEqual(["单元测"]);
+    await writePaper(path.join(root, "单元测.chalklee"), [question("other", "换成了别的题目")]);
+    await index.update(path.join(root, "单元测.chalklee"));
+    expect(uses(index, renamed)).toEqual([]);
+    expect(index.whereabouts(renamed, "missing")).toBeNull();
+  });
+
+  it("does not take merged or split files for uses, also those made before it was recorded", async () => {
+    await writePaper(original(), [question(ORIGINAL, "已知抛物线经过原点，求它的解析式")]);
+    const index = await openIndex();
+    const archive = await readChalkLeeArchive(new Uint8Array(await readFile(original())));
+    const source = { relativePath: "原卷.chalklee", document: archive.document, assets: [], data: {} };
+    const [part] = splitChalkLeeDocument(source, [{ name: "第一讲", firstId: ORIGINAL }]), merged = mergeChalkLeeDocuments([source, source], "合并");
+    const old = structuredClone(part.document);
+    for (const item of old.provenance!.sources) delete item.combined;
+    for (const [name, document] of [["拆分", part.document], ["合并", merged.document], ["以前的拆分", old]] as const) {
+      const file = path.join(root, `${name}.chalklee`);
+      await writeFile(file, await createChalkLeeArchive(document, []));
+      await index.update(file);
+    }
+    expect(uses(index, original())).toEqual([]);
+    expect(new Set(index.whereabouts(original(), ORIGINAL)!.sources.map(item => item.documentTitle))).toEqual(new Set(["以前的拆分", "原卷", "合并", "拆分"]));
   });
 });
 

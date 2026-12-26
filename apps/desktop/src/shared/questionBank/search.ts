@@ -1,4 +1,4 @@
-import type { ChalkLeeDocument, ChalkLeeSvgLabel } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeeProvenance, ChalkLeeSvgLabel } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryPlace, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
@@ -180,8 +180,11 @@ export interface QuestionBankEntry {
   renderHash: string;
   /** The room it takes on its document's page, for holding its place in the list. */
   paper: QuestionPaperSize;
-  /** Set when this question was inserted from another ChalkLee through the question bank. */
-  copiedFrom: { relativePath: string; questionId: string } | null;
+  /**
+   * Set when this question came from another ChalkLee: put in from the library or pasted, or brought along when files
+   * were merged or split (`combined`). `part`: only one subquestion of the group it names was taken.
+   */
+  copiedFrom: { relativePath: string; questionId: string; combined?: true; part?: true } | null;
   /**
    * The figures of the question itself, answers and analysis left out, in order: `sha256:` names a
    * picture by its bytes, `svg:` a drawn graphic by its drawing.
@@ -240,13 +243,28 @@ export interface QuestionBankLocation {
 /** Another saved copy of a library question. */
 export interface QuestionBankCopy extends QuestionBankLocation {
   section: string;
-  /** Inserted into this paper from the question bank. */
+  /** Put into this document from another one, which is what counts as using a question. */
   copied: boolean;
 }
+
+/** A document a question was put into. */
+export interface QuestionBankUse extends QuestionBankCopy {
+  /** The question reads differently there. */
+  changed?: true;
+  /** Only one subquestion of it went there. */
+  part?: true;
+}
+
+/** Where a question is: the documents it belongs to, and those it was put into, one entry each. */
+export interface QuestionWhereabouts { sources: QuestionBankCopy[]; uses: QuestionBankUse[] }
 
 export interface QuestionBankResult extends QuestionBankEntry {
   /** Other documents holding the same question, e.g. repeated conversions of one paper, in the library's order of preference. */
   duplicates: QuestionBankCopy[];
+  /** Every document it was put into, those where it was then changed too; left out when there are none. */
+  uses?: QuestionBankUse[];
+  /** For a question changed where it was put: the one it was taken from, which is a question of its own. */
+  origin?: QuestionBankCopy;
 }
 
 export interface QuestionBankCount<T extends string | number = string> { value: T; count: number }
@@ -345,6 +363,8 @@ export interface QuestionThumbnail { mediaType: string; data: ArrayBuffer }
 /** A copy of one saved question with the image assets it references. */
 export interface QuestionSnapshot {
   location: QuestionBankLocation;
+  /** For a subquestion taken by itself: its group's ID in that document. */
+  groupId?: string;
   contentHash: string;
   node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] };
   assets: QuestionSnapshotAsset[];
@@ -1220,17 +1240,27 @@ const nodeTags = (attrs: Record<string, unknown> | undefined): string[] =>
 const subQuestionTags = (sub: JsonNode): string[] => [...new Set([...nodeTags(sub.attrs),
   ...(region(sub, "subQuestionList")?.content ?? []).flatMap(subQuestionTags)])];
 
+/** The question each one copied from another ChalkLee came from, by its ID in this document. */
+export function questionOrigins(provenance: ChalkLeeProvenance | undefined): Map<string, NonNullable<QuestionBankEntry["copiedFrom"]>> {
+  const sources = new Map((provenance?.sources ?? []).filter(source => source.type === "chalklee" && source.relativePath).map(source => [source.id, source]));
+  const origins = new Map<string, NonNullable<QuestionBankEntry["copiedFrom"]>>();
+  if (sources.size) for (const { nodeId, sourceId, locator } of provenance?.anchors ?? []) {
+    const source = sources.get(sourceId);
+    if (!source || locator.kind !== "chalklee" || !locator.nodeId) continue;
+    // Files merged or split before this was recorded are known by their questions' IDs, which only they keep.
+    const combined = source.combined || locator.nodeId === nodeId;
+    origins.set(nodeId, { relativePath: source.relativePath!, questionId: locator.groupId ?? locator.nodeId,
+      ...(combined ? { combined: true as const } : {}), ...(locator.groupId ? { part: true as const } : {}) });
+  }
+  return origins;
+}
+
 /** `assetHashes` gives each picture's sha256 by asset id, so the same picture in another paper is known as such; `assetAspects` its height over width where the document does not say. */
 export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string; assetHashes?: ReadonlyMap<string, string>; assetAspects?: ReadonlyMap<string, number> }): QuestionBankEntry[] {
   const entries: QuestionBankEntry[] = [];
   const nodes = document.content.content as JsonNode[];
   const look = cyrb53(JSON.stringify(document.appearance) ?? "");
-  const bankSources = new Map((document.provenance?.sources ?? []).filter(source => source.type === "chalklee" && source.relativePath).map(source => [source.id, source.relativePath!]));
-  const copies = new Map<string, { relativePath: string; questionId: string }>();
-  for (const anchor of document.provenance?.anchors ?? []) {
-    const relativePath = bankSources.get(anchor.sourceId);
-    if (relativePath && anchor.locator.kind === "chalklee" && anchor.locator.nodeId) copies.set(anchor.nodeId, { relativePath, questionId: anchor.locator.nodeId });
-  }
+  const copies = questionOrigins(document.provenance);
   const paper = questionPaperContext(document, file.relativePath);
   const note = documentNote(document.metadata?.note);
   const paperCitation = questionPaperCitationOf(document, file.relativePath);
@@ -1523,11 +1553,19 @@ export function assignDuplicateGroups(questions: IndexedQuestion[], sameFigure: 
     && a.figures.every((figure, index) => figure === b.figures[index] || sameFigure(figure, b.figures[index]));
   for (const question of questions) parent.set(question.key, question.key);
   const distinctKeys = parent.size === questions.length;
-  // An unchanged bank copy joins its original even when the question is too short to match on content.
-  const located = new Map(questions.map(question => [`${question.relativePath}\u0000${question.questionId}`, question]));
-  for (const question of questions) {
-    const original = question.copiedFrom && located.get(`${question.copiedFrom.relativePath}\u0000${question.copiedFrom.questionId}`);
-    if (original && !separate(original, question) && sameCore(original, question) && sameFigures(original, question)) union(original, question);
+  // An unchanged bank copy joins its original even when the question is too short to match on content. The original is
+  // known by its ID, wherever its document has been moved; when it is gone, its copies still join each other.
+  const kin = new Map<string, IndexedQuestion>();
+  if (questions.some(question => question.copiedFrom)) {
+    for (const question of questions) if (!kin.has(question.questionId)) kin.set(question.questionId, question);
+    const located = new Map(questions.map(question => [`${question.relativePath}\u0000${question.questionId}`, question]));
+    for (const question of questions) {
+      if (!question.copiedFrom) continue;
+      const { relativePath, questionId } = question.copiedFrom;
+      const original = located.get(`${relativePath}\u0000${questionId}`) ?? kin.get(questionId);
+      if (!original) { kin.set(questionId, question); continue; }
+      if (!separate(original, question) && sameCore(original, question) && sameFigures(original, question)) union(original, question);
+    }
   }
   const buckets = new Map<string, IndexedQuestion[]>();
   for (const question of questions) {
@@ -1722,10 +1760,17 @@ export function createTagTreeCounter(tree: QuestionTagTree) {
   };
 }
 
-const copyLocation = (question: IndexedQuestion): QuestionBankCopy => ({
+/** Where one saved copy of a question is, and whether it was put into that document. */
+export const questionCopyOf = (question: QuestionBankEntry): QuestionBankCopy => ({
   path: question.path, relativePath: question.relativePath, documentTitle: question.documentTitle, questionId: question.questionId, number: question.number, contentHash: question.contentHash,
-  section: question.section, copied: Boolean(question.copiedFrom)
+  section: question.section, copied: questionPutIn(question)
 });
+
+/**
+ * Whether someone put the question into its document from another one. Not what merging or splitting files brought
+ * along, nor what 收录题目 keeps from documents that were deleted.
+ */
+const questionPutIn = (question: Pick<QuestionBankEntry, "copiedFrom" | "relativePath">) => Boolean(question.copiedFrom && !question.copiedFrom.combined && !isQuestionCollectionPath(question.relativePath));
 
 /** The persisted fields of a single indexed record. Index storage treats these values as read-only. */
 export function storedQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
@@ -1778,6 +1823,84 @@ const preferCopy = (left: IndexedQuestion, right: IndexedQuestion) => solutionCo
 type GroupedQuestion = IndexedQuestion | QuestionGroup;
 const copiesOf = (group: GroupedQuestion) => "copies" in group ? group.copies : [group];
 
+/** What was taken from each question, by copy group; only questions taken from another document, and what they were taken from, are in either. */
+interface QuestionLineage {
+  /** Copies put into documents: the question's own, and those taken from it and changed there. In the order of the documents. */
+  uses: ReadonlyMap<string, readonly IndexedQuestion[]>;
+  /** The question a changed one began as, while it is in the workspace. */
+  originals: ReadonlyMap<string, IndexedQuestion>;
+}
+const lineageCache = new WeakMap<readonly IndexedQuestion[], QuestionLineage>();
+/** An ID made for one question, unlike the q1 a conversion may have written, says which question it is in any document. */
+const OWN_ID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
+const fileNameIn = (relativePath: string) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
+
+function questionLineage(questions: readonly IndexedQuestion[]): QuestionLineage {
+  const cached = lineageCache.get(questions);
+  if (cached) return cached;
+  const uses = new Map<string, IndexedQuestion[]>(), originals = new Map<string, IndexedQuestion>();
+  const lineage = { uses, originals };
+  lineageCache.set(questions, lineage);
+  const taken = questions.filter(question => question.copiedFrom);
+  if (!taken.some(questionPutIn)) return lineage;
+  const held = new Map<string, IndexedQuestion[]>(taken.map(question => [question.copiedFrom!.questionId, []]));
+  for (const question of questions) held.get(question.questionId)?.push(question);
+  // Copies files brought along or 收录题目 keeps stand for an original that is gone.
+  const kept = new Map(taken.filter(question => !questionPutIn(question)).map(question => [question.copiedFrom!.questionId, question]));
+  const originOf = (question: IndexedQuestion): IndexedQuestion | undefined => {
+    if (!question.copiedFrom) return undefined;
+    const { relativePath, questionId } = question.copiedFrom;
+    const candidates = held.get(questionId)!.filter(candidate => candidate !== question);
+    const exact = candidates.find(candidate => candidate.relativePath === relativePath);
+    if (exact || !OWN_ID.test(questionId)) return exact;
+    // Its document was moved or renamed.
+    return candidates.find(candidate => fileNameIn(candidate.relativePath) === fileNameIn(relativePath))
+      ?? candidates.find(candidate => !candidate.copiedFrom) ?? candidates[0] ?? kept.get(questionId);
+  };
+  for (const question of taken) {
+    // Taken on from document to document, it is a use of every question on the way.
+    const groups = new Set<string>(), seen = new Set<IndexedQuestion>();
+    let first = question;
+    for (let at: IndexedQuestion | undefined = question; at && !seen.has(at); at = originOf(at)) {
+      seen.add(at);
+      groups.add(at.duplicateGroup);
+      first = at;
+    }
+    if (!questionPutIn(first) && !originals.has(question.duplicateGroup)) originals.set(question.duplicateGroup, first);
+    if (questionPutIn(question)) for (const group of groups) {
+      const list = uses.get(group);
+      if (list) list.push(question); else uses.set(group, [question]);
+    }
+  }
+  for (const list of uses.values()) list.sort((left, right) => collator.compare(left.relativePath, right.relativePath) || left.order - right.order);
+  return lineage;
+}
+
+/** The documents a question was put into, and the question it was taken from where no copy of that one is among `copies`. */
+function questionUses(questions: readonly IndexedQuestion[], copies: readonly IndexedQuestion[]): Pick<QuestionBankResult, "uses" | "origin"> {
+  const lineage = questionLineage(questions);
+  if (!lineage.uses.size) return {};
+  const group = copies[0].duplicateGroup, original = lineage.originals.get(group);
+  const uses = new Map<string, QuestionBankUse>();
+  for (const use of lineage.uses.get(group) ?? []) {
+    const changed = use.duplicateGroup !== group, part = changed && Boolean(use.copiedFrom!.part);
+    const known = uses.get(use.path);
+    // A document that has it twice is one use, unchanged where either is.
+    if (known && (changed || !known.changed && !known.part)) continue;
+    uses.set(use.path, { ...questionCopyOf(use), ...(part ? { part: true as const } : changed ? { changed: true as const } : {}) });
+  }
+  return {
+    ...(uses.size ? { uses: [...uses.values()] } : {}),
+    ...(original && copies.every(questionPutIn) ? { origin: questionCopyOf(original) } : {})
+  };
+}
+
+/** The documents a card lists under 来源 and under 用在. */
+export function questionWhereaboutsOf(shown: QuestionBankCopy, { duplicates, uses, origin }: Pick<QuestionBankResult, "duplicates" | "uses" | "origin">): QuestionWhereabouts {
+  const sources = [shown, ...duplicates].filter(copy => !copy.copied);
+  return { sources: sources.length || !origin ? sources : [origin], uses: uses ?? [] };
+}
+
 // Grouping and facets live for one published revision of the index.
 const groupCache = new WeakMap<readonly IndexedQuestion[], { groups: readonly GroupedQuestion[]; byKey?: Map<string, GroupedQuestion> }>();
 const groupCandidates = new WeakMap<readonly IndexedQuestion[], WeakSet<IndexedQuestion>>();
@@ -1786,6 +1909,7 @@ export function invalidateQuestionGroups(questions: readonly IndexedQuestion[]) 
   groupCache.delete(questions);
   groupCandidates.delete(questions);
   universeCache.delete(questions);
+  lineageCache.delete(questions);
 }
 
 /** The index has checked that keys are unique within each paper. Only rows
@@ -1893,6 +2017,14 @@ export function questionCopies(questions: readonly IndexedQuestion[], path: stri
   }
   if (!group) return [];
   return [...copiesOf(group)].sort((left, right) => Number(right.key === key) - Number(left.key === key));
+}
+
+/** Where a saved question is, itself included; null when it is not indexed. */
+export function questionWhereabouts(questions: readonly IndexedQuestion[], path: string, questionId: string): QuestionWhereabouts | null {
+  const copies = questionCopies(questions, path, questionId);
+  if (!copies.length) return null;
+  const [shown, ...duplicates] = copies.map(questionCopyOf);
+  return questionWhereaboutsOf(shown, { duplicates, ...questionUses(questions, copies) });
 }
 
 /**
@@ -2385,7 +2517,8 @@ export function prepareQuestionBankSearch(
           const { copy, group } = best[index];
           items.push({
             ...shownCopy(group, copy),
-            duplicates: "copies" in group ? group.copies.filter(other => other.key !== copy.key).map(copyLocation) : []
+            duplicates: "copies" in group ? group.copies.filter(other => other.key !== copy.key).map(questionCopyOf) : [],
+            ...questionUses(questions, copiesOf(group))
           });
         }
       }

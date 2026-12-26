@@ -9,7 +9,7 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { goToQuestionPicture, useQuestionPictures } from "../questionPictures";
 import { ChalkLeeImageDisplayContext } from "../imageDisplayUrls";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -1022,7 +1022,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext, onRevealSolutions }: {
+export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext, onRevealSolutions, whereabouts }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
   /** Available while answers are folded after presenting the student paper. */
@@ -1031,6 +1031,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   typeCourse?: string | null;
   /** The paper's years, grades and citation, set in its properties or read from it. */
   paperContext?: QuestionContext & { citation?: string | null };
+  /** Shown last for a question of the paper: the documents it is in. */
+  whereabouts?: ReactNode;
 }) {
   const withQuestion = (action: (position: number, node: ProseMirrorNode) => void) => {
     const current = findChalkLeeQuestionContext(editor.state.doc, context.id);
@@ -1104,6 +1106,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     onOptionMove={(index, direction) => withQuestion(position => moveQuestionOption(editor, position, index, direction))}
     onOptionDelete={index => withQuestion(position => deleteQuestionOption(editor, position, index))}
     onReturnToEditor={() => editor.view.focus()}
+    whereabouts={paperLevel ? whereabouts : null}
   />;
 }
 
@@ -1140,7 +1143,8 @@ function QuestionSettings({
   onCitationChange,
   yearAndGrade,
   onYearOrGradeChange,
-  role
+  role,
+  whereabouts
 }: {
   ownerNodeId: string;
   onRevealSolutions?(): void;
@@ -1178,6 +1182,7 @@ function QuestionSettings({
   onYearOrGradeChange?(kind: "year" | "grade", value: number | null): void;
   /** What the question's type means for answering, as a 多选题 taking several letters. */
   role: QuestionTypeRole | null;
+  whereabouts: ReactNode;
 }) {
   const [pendingRegionDelete, setPendingRegionDelete] = useState<"questionAnswer" | "questionAnalysis" | null>(null);
   const number = node.attrs.number && typeof node.attrs.number === "object"
@@ -1363,6 +1368,7 @@ function QuestionSettings({
           </button>
         </div>
       </section> : null}
+      {whereabouts}
     </div>
   );
 }

@@ -1846,6 +1846,7 @@ function registerIpc(): void {
     return addFigureStep(workspaceRoot, assertWorkspaceChalkLeePath(workspaceRoot, filePath), String(documentId), String(imageId), step);
   });
   handleDesktop("question-bank:thumbnail", (_event, filePath: string, questionId: string) => currentWorkspace().questionBank.thumbnail(String(filePath), String(questionId)));
+  handleDesktop("question-bank:whereabouts", (_event, filePath: string, questionId: string) => currentWorkspace().questionBank.whereabouts(String(filePath), String(questionId)));
   handleDesktop("question-bank:entry", (_event, filePath: string, questionId: string) => currentWorkspace().questionBank.entry(String(filePath), String(questionId)));
   handleDesktop("question-basket:read", () => currentWorkspace().questionBank.readBasket());
   handleDesktop("question-basket:write", (_event, items: unknown) => currentWorkspace().questionBank.writeBasket(items));

@@ -25,7 +25,9 @@ import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFram
 import { detectedPaperCitation, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
 import { keepReplacedQuestionPlace, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
-import { prepareKnowledgeInsertion } from "../../../shared/questionBank/questionCopy";
+import { prepareKnowledgeInsertion, questionOriginIn, withQuestionOrigins } from "../../../shared/questionBank/questionCopy";
+import type { ChalkLeeCopyFile } from "./clipboardAttributes";
+import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
@@ -703,10 +705,20 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, []);
   const [imageDisplayUrls] = useState(() => createChalkLeeImageDisplayUrls(readImageAsset));
   const redrawsBehindRef = useRef(false);
+  // Its file in the workspace, which a question copied out of it is known to come from; a sample paper has none.
+  const copyFileRef = useRef<ChalkLeeCopyFile | null>(null);
+  copyFileRef.current = !isSample && inspector.workspaceRoot && filePath.startsWith(inspector.workspaceRoot) && /\.chalklee$/i.test(filePath)
+    ? { path: filePath, relativePath: workspaceRelativePath(inspector.workspaceRoot, filePath) } : null;
   const extensions = useMemo(() => [...chalkLeeExtensions, ChalkLeeQuestionKeysExtension, chalkLeeClipboardExtension(readImageAsset, {
     appearance: () => archiveRef.current.document.appearance,
     pictures: () => archiveRef.current.manifest.assets.flatMap(({ id }) => { const picture = readImageAsset(id); return picture ? [[id, picture] as const] : []; }),
-    addPicture: picture => addImageAsset({ fileName: "粘贴的图片", ...picture })
+    addPicture: picture => addImageAsset({ fileName: "粘贴的图片", ...picture }),
+    file: () => copyFileRef.current,
+    originOf: id => questionOriginIn(archiveRef.current.document.provenance, id),
+    noteOrigin: (nodeId, origin) => {
+      const { document } = archiveRef.current;
+      archiveRef.current = { ...archiveRef.current, document: { ...document, provenance: withQuestionOrigins(document.provenance, [{ nodeId, origin }], () => `source_${crypto.randomUUID()}`) } };
+    }
   })], [readImageAsset]);
   const latinFont = useChalkLeeLatinFont();
   const chineseFont = useChalkLeeChineseFont();
@@ -3987,7 +3999,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         ...current.manifest,
         assets: [...current.manifest.assets, ...prepared.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: asset.sha256 }))]
       },
-      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) }
+      assets: { ...current.assets, ...Object.fromEntries(prepared.assets.map(asset => [asset.id, asset.data])) },
+      document: { ...current.document, provenance: prepared.provenance }
     };
     const content = prepareInsertedEditorContent(placed, nextArchive.document);
     const nodes = content.map(node => editor.schema.nodeFromJSON(node));
@@ -5219,6 +5232,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onRevealSolutions={inspectorSolutionsHidden ? () => setInspectorSolutionsHidden(false) : undefined}
           typeCourse={typeCourse}
           paperContext={paperContext}
+          whereabouts={!isSample && inspector.openQuestion ? <DocumentQuestionWhereabouts key={subjectQuestion.id} filePath={filePath} questionId={subjectQuestion.id} onOpen={inspector.openQuestion} /> : null}
         />
       ) : null}
       {active && editor && subjectPaperElement && !paperElementPageClosed && inspector.propertiesVisible ? (

@@ -20,6 +20,7 @@ import {
   QUESTION_COLLECTION_FOLDER,
   questionCollectionDocumentName,
   questionCopies,
+  questionWhereabouts,
   questionDuplicatePartition,
   questionDuplicateBucket,
   questionSurroundings,
@@ -41,6 +42,7 @@ import {
   type QuestionBasketReference,
   type QuestionSnapshot,
   type QuestionThumbnail,
+  type QuestionWhereabouts,
   normalizeQuestionFolder
 } from "../../shared/questionBank/search";
 import { paperIndexData, type PaperData, type PaperReader } from "./paperIndexData";
@@ -66,7 +68,7 @@ import {
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
 // Earlier indexes can omit whole questions previously embedded in a solution.
-const CACHE_VERSION = 26;
+const CACHE_VERSION = 27;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 4;
 const BASKET_VERSION = 1;
@@ -550,6 +552,13 @@ export class QuestionBankIndex {
     // Group by what is saved now, not by the last debounced rebuild.
     if (this.rebuildTimer) this.rebuild();
     return this.savedCopies(filePath, questionId).map(publicQuestionBankEntry);
+  }
+
+  /** The documents a saved question belongs to and those it was put into; null when it is not indexed. */
+  whereabouts(filePath: string, questionId: string): QuestionWhereabouts | null {
+    this.requireRoot();
+    if (this.rebuildTimer) this.rebuild();
+    return questionWhereabouts(this.questions, filePath, questionId);
   }
 
   /**

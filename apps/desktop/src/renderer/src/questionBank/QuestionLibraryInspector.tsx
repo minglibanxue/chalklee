@@ -1,9 +1,9 @@
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import { ArrowUpRight, Award, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
-import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
+import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, questionCopyOf, questionWhereaboutsOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
@@ -11,10 +11,7 @@ import { chalkLeeContextTags, normalizeChalkLeeTags, type ChalkLeeTagChange } fr
 import { AppSelect } from "../ui/AppSelect";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
-import { questionLocationOf } from "./questionPresentation";
-
-/** The library's right pane: the chosen question's source and the properties that can change without opening the paper. */
-const INITIAL_VISIBLE_SOURCES = 3;
+import { FOLDED_QUESTION_PLACES, QuestionWhereaboutsGroups, type ExpandedQuestionPlaces, type QuestionPlaceList } from "./QuestionWhereabouts";
 
 type QuestionValues = Pick<QuestionBankResult, "tags" | "difficulty" | "score">;
 interface QuestionEditing {
@@ -25,6 +22,7 @@ interface QuestionEditing {
   onOpenPaper(location: QuestionBankLocation): void;
 }
 
+/** The library's right pane: the chosen question's documents and the properties that can change without opening the paper. */
 export function QuestionLibraryInspector({ width, hidden, question, knowledge, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   width: number;
   hidden: boolean;
@@ -35,16 +33,17 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
   expandSourcesRequest?: number;
 }) {
   const questionKey = question ? `${question.path}\u0000${question.questionId}` : null;
-  const [sourceList, setSourceList] = useState({
+  const placesAsked = (asked: boolean): ExpandedQuestionPlaces => asked ? { sources: true, uses: true } : FOLDED_QUESTION_PLACES;
+  const [placeLists, setPlaceLists] = useState({
     key: questionKey,
     expandRequest: expandSourcesRequest,
-    expanded: expandSourcesRequest > 0
+    expanded: placesAsked(expandSourcesRequest > 0)
   });
-  if (sourceList.key !== questionKey || sourceList.expandRequest !== expandSourcesRequest) {
-    setSourceList({
+  if (placeLists.key !== questionKey || placeLists.expandRequest !== expandSourcesRequest) {
+    setPlaceLists({
       key: questionKey,
       expandRequest: expandSourcesRequest,
-      expanded: sourceList.expandRequest !== expandSourcesRequest && expandSourcesRequest > 0
+      expanded: placesAsked(placeLists.expandRequest !== expandSourcesRequest && expandSourcesRequest > 0)
     });
   }
   if (knowledge) return (
@@ -78,8 +77,8 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
         <div className="inspector-section-content">
           <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
             {question ? <QuestionProperties key={questionKey!} question={question}
-              sourcesExpanded={sourceList.expanded}
-              onToggleSources={() => setSourceList(current => ({ ...current, expanded: !current.expanded }))}
+              placesExpanded={placeLists.expanded}
+              onTogglePlaces={list => setPlaceLists(current => ({ ...current, expanded: { ...current.expanded, [list]: !current.expanded[list] } }))}
               onSave={onSave} onUndo={onUndo} onOpenPaper={onOpenPaper} />
               : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择题目"><p>在中间点选一道题，查看和修改它的属性。</p></PanelEmptyNote>}
           </SidebarOverlayScrollArea>
@@ -194,13 +193,11 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
 }
 
 const paperNames = (names: readonly string[]) => names.map(name => `《${name}》`).join("、");
-// A section heading as plain words, its formulas without their delimiters, as “每小题 3 分”.
-const plainSection = (section: string) => section.replace(/\$([^$]*)\$/g, "$1").trim();
 
-function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave, onUndo, onOpenPaper }: QuestionEditing & {
+function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   question: QuestionBankResult;
-  sourcesExpanded: boolean;
-  onToggleSources(): void;
+  placesExpanded: ExpandedQuestionPlaces;
+  onTogglePlaces(list: QuestionPlaceList): void;
 }) {
   const [tags, setTags] = useState(question.tags);
   const [difficulty, setDifficulty] = useState(question.difficulty ?? "");
@@ -210,10 +207,6 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
   const [noteFocused, setNoteFocused] = useState(false);
   // What the last edit did when it reached beyond one paper, and its undo; or what undoing it did.
   const [outcome, setOutcome] = useState<(QuestionAttributeSaveResult & { previous: QuestionValues }) | { undone: QuestionAttributeUndoResult } | null>(null);
-  // Every document holding the question, the one shown first; tags and difficulty apply to all of them.
-  const sources: QuestionBankCopy[] = [{ ...questionLocationOf(question), section: question.section, copied: Boolean(question.copiedFrom) }, ...question.duplicates];
-  const hiddenSources = Math.max(0, sources.length - INITIAL_VISIBLE_SOURCES);
-  const visibleSources = sourcesExpanded || !hiddenSources ? sources : sources.slice(0, INITIAL_VISIBLE_SOURCES);
   // Saved changes come back through the index; keep showing them until they do.
   useEffect(() => { setTags(question.tags); setDifficulty(question.difficulty ?? ""); setScore(question.score == null ? "" : String(question.score)); }, [question]);
 
@@ -235,7 +228,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
     finally { setSaving(false); }
   };
   const note = saving ? "正在保存到文档…"
-    : noteFocused && sources.length > 1 ? `备注只记在《${question.documentTitle}》中的这道题上`
+    : noteFocused && question.duplicates.length ? `备注只记在《${question.documentTitle}》中的这道题上`
     : !outcome ? "修改直接保存到文档；文档已打开时可在其中撤销。"
     : "undone" in outcome ? (!outcome.undone.kept.length ? "已撤销这次修改"
       : `${outcome.undone.restored ? "已撤销，" : ""}${paperNames(outcome.undone.kept)}之后又改过，保留了新的修改`)
@@ -302,30 +295,7 @@ function QuestionProperties({ question, sourcesExpanded, onToggleSources, onSave
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
       </p> : null}
-      {/* Where the question is, each document a row like the document's original: opening it selects the question. */}
-      <section className="chalklee-property-group question-library-source" aria-label="来源">
-        <header>
-          <span>来源</span>
-          {sources.length > 1 ? <small>{sources.length} 份文档</small> : null}
-        </header>
-        <div className="chalklee-property-card">
-          {visibleSources.map(source => {
-            const section = source.copied ? "" : plainSection(source.section);
-            const where = [source.number ? chalkLeeQuestionNumberName(source.number) : "", source.copied ? "从题库插入" : ""].filter(Boolean).join("，");
-            return <button key={`${source.path}\u0000${source.questionId}`} type="button" className="chalklee-property-row chalklee-property-link question-library-source-row"
-              title={[`打开文档并选中这道题`, source.relativePath, section].filter(Boolean).join("\n")} onClick={() => onOpenPaper(source)}>
-              <FileText size={16} strokeWidth={1.75} aria-hidden="true" /><span>{source.documentTitle}</span>
-              {where ? <small>{where}</small> : null}<ArrowUpRight size={14} aria-hidden="true" />
-            </button>;
-          })}
-          {hiddenSources ? (
-            <button type="button" className="chalklee-property-row chalklee-property-link question-library-source-more" aria-expanded={sourcesExpanded} onClick={onToggleSources}>
-              <span>{sourcesExpanded ? "收起" : `展开其余 ${hiddenSources} 份`}</span>
-              {sourcesExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-            </button>
-          ) : null}
-        </div>
-      </section>
+      <QuestionWhereaboutsGroups places={questionWhereaboutsOf(questionCopyOf(question), question)} expanded={placesExpanded} onToggle={onTogglePlaces} onOpen={onOpenPaper} />
     </div>
   );
 }

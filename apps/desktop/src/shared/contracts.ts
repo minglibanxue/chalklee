@@ -19,7 +19,7 @@ import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
-import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
+import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail, QuestionWhereabouts } from "./questionBank/search";
 import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -597,6 +597,8 @@ export interface ChalkLeeDesktopApi {
   readQuestionThumbnail(path: string, questionId: string): Promise<QuestionThumbnail | null>;
   /** Re-reads the saved document; null when the question is not in its saved content. */
   readQuestionBankEntry(path: string, questionId: string): Promise<QuestionBankEntry | null>;
+  /** The documents a saved question belongs to and those it was put into, as the library index knows them; null when it is not in the index. */
+  readQuestionWhereabouts?(path: string, questionId: string): Promise<QuestionWhereabouts | null>;
   readQuestionBasket(): Promise<QuestionBasketItem[]>;
   writeQuestionBasket(items: QuestionBasketReference[]): Promise<QuestionBasketItem[]>;
   /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */

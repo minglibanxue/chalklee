@@ -7,7 +7,8 @@ import { validateChalkLeeSemantics, type ChalkLeeDocument, type ChalkLeeManifest
 import { parseHTML } from "linkedom";
 import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
-import { chalkLeeClipboardAttributes } from "./clipboardAttributes";
+import type { QuestionOrigin } from "../../../shared/questionBank/questionCopy";
+import { chalkLeeClipboardAttributes, type ChalkLeePasteDocument } from "./clipboardAttributes";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { ChalkLeeStableIdExtension } from "./extensions/questionNodes";
@@ -26,8 +27,9 @@ const AUTO = { mode: "auto" };
 describe("questions on the clipboard", () => {
   const { appearance } = createEmptyChalkLeeDocument("讲义");
   const paper = (...content: JSONContent[]) => styledPaper(appearance, ...content);
-  const styledPaper = (styles: ChalkLeeDocument["appearance"], ...content: JSONContent[]) => heldPaper(styles, new Map(), ...content);
-  const heldPaper = (styles: ChalkLeeDocument["appearance"], pictures: Map<string, ChalkLeeImageAsset>, ...content: JSONContent[]) => {
+  const styledPaper = (styles: ChalkLeeDocument["appearance"], ...content: JSONContent[]) => openPaper(styles, new Map(), content);
+  const heldPaper = (styles: ChalkLeeDocument["appearance"], pictures: Map<string, ChalkLeeImageAsset>, ...content: JSONContent[]) => openPaper(styles, pictures, content);
+  const openPaper = (styles: ChalkLeeDocument["appearance"], pictures: Map<string, ChalkLeeImageAsset>, content: JSONContent[], origins: Partial<ChalkLeePasteDocument> = {}) => {
     const editor = {
       state: EditorState.create({
         doc: schema.nodeFromJSON({ type: "doc", content: [...content, { type: "paragraph", attrs: { id: "end" } }] }),
@@ -37,9 +39,14 @@ describe("questions on the clipboard", () => {
     };
     const clipboard = chalkLeeClipboardAttributes(editor as unknown as Editor, schema, {
       appearance: () => styles, pictures: () => pictures,
-      addPicture: picture => { const id = `added_${pictures.size}`; pictures.set(id, picture); return id; }
+      addPicture: picture => { const id = `added_${pictures.size}`; pictures.set(id, picture); return id; },
+      ...origins
     });
     return { ...clipboard, serializer: createChalkLeeImageClipboardSerializer(schema, id => pictures.get(id), clipboard.serializer), editor };
+  };
+  const filed = (path: string, origins: Record<string, QuestionOrigin>, ...content: JSONContent[]) => {
+    const noted: Record<string, QuestionOrigin> = {};
+    return { ...openPaper(appearance, new Map(), content, { file: () => ({ path: `/w/${path}`, relativePath: path }), originOf: id => origins[id] ?? null, noteOrigin: (id, origin) => { noted[id] = origin; } }), noted };
   };
   type Paper = ReturnType<typeof paper>;
   const place = ({ editor }: Paper, id: string) => {
@@ -117,6 +124,35 @@ describe("questions on the clipboard", () => {
     paste(page, html, String(page.editor.state.doc.lastChild!.attrs.id));
     expect(numbers(page)).toEqual(["other:auto", "q:例1", "q:例2"]);
     expect(new Set(questions(page).map(node => node.attrs.id)).size).toBe(3);
+  });
+
+  it("notes the document a question was copied from, not for one moved there or copied within its document", () => {
+    const from = { relativePath: "原卷.chalklee", questionId: "o" };
+    const source = filed("甲.chalklee", { taken: from }, question("own", AUTO), question("taken", AUTO), question("kept", AUTO));
+    const target = filed("初三/乙.chalklee", {});
+    paste(target, write(source, "own", false));
+    paste(target, write(source, "taken", false));
+    expect(Object.fromEntries(questions(target).map(node => [node.firstChild!.textContent, target.noted[String(node.attrs.id)]]))).toEqual({
+      own: { relativePath: "甲.chalklee", questionId: "own" }, taken: { relativePath: "甲.chalklee", questionId: "taken" } });
+    // Within its document, a copy only comes from where the question had come from.
+    paste(source, write(source, "own", false));
+    paste(source, write(source, "taken", false));
+    expect(Object.values(source.noted)).toEqual([from]);
+    // Moved, it is the same question, taken from no document but the one it had come from.
+    const moved = filed("丙.chalklee", {});
+    paste(moved, write(source, "kept", true));
+    paste(moved, write(source, "taken", true));
+    expect(moved.noted).toEqual({ taken: from });
+  });
+
+  it("names the group a subquestion was copied out of, and only the group where both were copied", () => {
+    const group = { type: "questionGroup", attrs: { id: "g", number: AUTO }, content: [
+      { type: "questionMaterial", content: [text("材料")] }, { type: "subQuestionList", content: [question("s1", fixed("(1)")), question("s2", fixed("(2)"))] }] };
+    const source = filed("甲.chalklee", {}, group), whole = filed("乙.chalklee", {}), part = filed("丙.chalklee", {});
+    paste(whole, write(source, "g", false));
+    expect(Object.values(whole.noted)).toEqual([{ relativePath: "甲.chalklee", questionId: "g" }]);
+    paste(part, write(source, "s2", false));
+    expect(Object.values(part.noted)).toEqual([{ relativePath: "甲.chalklee", questionId: "s2", groupId: "g" }]);
   });
 
   it("begins numbers again at a pasted question only along with its section's heading", () => {

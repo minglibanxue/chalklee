@@ -766,6 +766,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const typesetSide = useCallback((on: boolean) => typesetSideRef.current(on), []);
   const pluginCenter = usePluginCenter({ notify: message => notify(message), onInstalled: id => { pluginCenter.setSelectedId(id); showPlaceRef.current("plugins"); } });
   const showKnowledgeInBankRef = useRef<(title: string) => void>(() => undefined);
+  const locateQuestionRef = useRef<(location: QuestionBankLocation) => void>(() => undefined);
   const rulesPaneRef = useRef<{ open(): void; close(): void }>({ open: () => undefined, close: () => undefined });
   const openDocumentRules = useCallback(() => rulesPaneRef.current.open(), []), closeDocumentRules = useCallback(() => rulesPaneRef.current.close(), []);
   const questionInspector = useMemo(() => ({
@@ -791,6 +792,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     showProperties: showQuestionProperties,
     typesetSide,
     showKnowledgeInBank: !documentOnly && workspace ? (title: string) => showKnowledgeInBankRef.current(title) : undefined,
+    openQuestion: !documentOnly && workspace ? (location: QuestionBankLocation) => locateQuestionRef.current(location) : undefined,
     askAssistant: documentOnly ? undefined : askAssistant
   }), [rulesHost, openDocumentRules, closeDocumentRules, documentOnly, Boolean(workspace), questionSettingsHost, documentStylesHost, documentTidyHost, tidyShown, subpageHosts, setSubpageHosts, updateInspectorTarget, releaseInspectorTarget, workspace?.root.path, inspectorShown, libraryPlace, inspectorPage, showQuestionProperties, typesetSide, typesetOn, askAssistant]);
   // The paper's "属性" and "样式" stay offered until the question's or box's page itself shows.
@@ -3430,6 +3432,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     setQuestionRevealRequest({ fileId: file.fileId, questionId: location.questionId, terms });
     showPlace("documents");
   }
+  locateQuestionRef.current = location => locateQuestion(location);
 
   async function saveQuestionAttributes(question: QuestionBankResult, attrs: QuestionAttributePatch) {
     try {

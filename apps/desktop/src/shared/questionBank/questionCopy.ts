@@ -1,5 +1,5 @@
 import { remapPictureAnchors } from "../document/pictureAnchor";
-import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeeManifest, ChalkLeeProvenance, ChalkLeeSourceAnchor } from "@chalklee/format";
 import { chalkLeeKindAttrsIn } from "../document/blockKinds";
 import { knowledgeKindOf, type KnowledgeSnapshot } from "./knowledge";
 import type { QuestionSnapshot, QuestionSnapshotAsset } from "./search";
@@ -16,6 +16,50 @@ export interface PreparedQuestionInsertion {
   assets: PreparedQuestionAsset[];
   provenance: ChalkLeeProvenance;
   questionIds: string[];
+}
+
+/** The question another one was copied from; `combined` where its file was merged or split rather than the question put in. */
+export interface QuestionOrigin { relativePath: string; questionId: string; groupId?: string; combined?: true }
+
+/** What a document says of where its question came from, as it is recorded; null when it came from no other document. */
+export function questionOriginIn(provenance: ChalkLeeProvenance | undefined, questionId: string): QuestionOrigin | null {
+  for (const { nodeId, sourceId, locator } of provenance?.anchors ?? []) {
+    if (nodeId !== questionId || locator.kind !== "chalklee" || !locator.nodeId) continue;
+    const source = provenance!.sources.find(item => item.id === sourceId);
+    if (source?.type !== "chalklee" || !source.relativePath) return null;
+    return { relativePath: source.relativePath, questionId: locator.nodeId, ...(locator.groupId ? { groupId: locator.groupId } : {}),
+      ...(source.combined || locator.nodeId === nodeId ? { combined: true } : {}) };
+  }
+  return null;
+}
+
+/** A document's provenance with where these questions of it came from, one source for each file they were taken from. */
+export function withQuestionOrigins(previous: ChalkLeeProvenance | undefined, taken: ReadonlyArray<{ nodeId: string; origin: QuestionOrigin }>, createId: () => string): ChalkLeeProvenance {
+  const sources = [...(previous?.sources ?? [])];
+  const renewed = new Set(taken.map(item => item.nodeId));
+  const anchors = (previous?.anchors ?? []).filter(anchor => !(renewed.has(anchor.nodeId) && anchor.locator.kind === "chalklee"));
+  for (const { nodeId, origin: { relativePath, questionId, groupId, combined } } of taken) {
+    let source = sources.find(candidate => candidate.type === "chalklee" && candidate.relativePath === relativePath && Boolean(candidate.combined) === Boolean(combined));
+    if (!source) {
+      source = { id: createId(), type: "chalklee", fileName: relativePath.split("/").pop() ?? relativePath, relativePath, ...(combined ? { combined } : {}) };
+      sources.push(source);
+    }
+    const locator: ChalkLeeSourceAnchor["locator"] = { kind: "chalklee", nodeId: questionId, ...(groupId ? { groupId } : {}) };
+    anchors.push({ nodeId, sourceId: source.id, locator });
+  }
+  return { method: previous?.method ?? "manual", ...previous, sources, anchors };
+}
+
+const isWorkspaceChalkLee = (relativePath: string) => relativePath.toLowerCase().endsWith(".chalklee");
+
+/** The questions among copied blocks, each with its ID where it was; `copies` stand as `nodes` do. */
+function copiedQuestions(nodes: readonly QuestionCopyNode[], copies: readonly QuestionCopyNode[]): Array<{ from: string; to: string }> {
+  return nodes.flatMap((node, index) => {
+    const copy = copies[index];
+    if (!copy) return [];
+    if (node.type !== "question" && node.type !== "questionGroup") return copiedQuestions(node.content ?? [], copy.content ?? []);
+    return typeof node.attrs?.id === "string" && typeof copy.attrs?.id === "string" ? [{ from: node.attrs.id, to: copy.attrs.id }] : [];
+  });
 }
 
 /** Where a question and its parts find the style they name; a document must hold every style named in it. */
@@ -103,8 +147,8 @@ function blockCopier(
   };
 }
 
-/** A piece of knowledge to copy: its blocks as saved and, when known, the knowledge points it is about. */
-export type KnowledgeCopySource = Pick<KnowledgeSnapshot, "nodes" | "assets"> & { tags?: readonly string[] };
+/** A piece of knowledge to copy: its blocks as saved and, when known, the knowledge points it is about and where its questions are from. */
+export type KnowledgeCopySource = Pick<KnowledgeSnapshot, "nodes" | "assets"> & { tags?: readonly string[]; location?: Pick<KnowledgeSnapshot["location"], "relativePath"> };
 
 /** One thing of a batch going into a document in order, as the question basket holds them. */
 export type BasketInsertionPart = { kind: "question"; snapshot: QuestionSnapshot } | { kind: "knowledge"; snapshot: KnowledgeCopySource };
@@ -138,15 +182,18 @@ export function prepareBasketInsertion(
   createAssetId: () => string = () => `asset_${crypto.randomUUID()}`
 ): PreparedBasketInsertion {
   const copier = blockCopier(target, createId, createAssetId);
-  const previous = target.document.provenance;
-  const sources = [...(previous?.sources ?? [])];
-  const anchors = [...(previous?.anchors ?? [])];
+  const taken: Array<{ nodeId: string; origin: QuestionOrigin }> = [];
   const parts: PreparedBasketInsertion["parts"] = [];
   const questionIds: string[] = [];
 
   for (const item of items) {
     if (item.kind === "knowledge") {
       const nodes = copier.copy(item.snapshot.nodes as QuestionCopyNode[], item.snapshot.assets, "知识");
+      const relativePath = item.snapshot.location?.relativePath;
+      // The questions explained with it are put in along with it.
+      if (relativePath && isWorkspaceChalkLee(relativePath)) for (const { from, to } of copiedQuestions(item.snapshot.nodes as QuestionCopyNode[], nodes)) {
+        taken.push({ nodeId: to, origin: { relativePath, questionId: from } });
+      }
       markKnowledgeCopy(nodes, item.snapshot.tags);
       // A block that is knowledge by its kind is the same kind here, in this document's look for it.
       for (const node of nodes) {
@@ -168,17 +215,12 @@ export function prepareBasketInsertion(
     questionIds.push(questionId);
 
     // Standalone snapshots (such as AI-generated similar questions) become first-class questions with no paper anchor.
-    if (snapshot.location.relativePath.toLowerCase().endsWith(".chalklee")) {
-      let sourceRecord = sources.find(candidate => candidate.type === "chalklee" && candidate.relativePath === snapshot.location.relativePath);
-      if (!sourceRecord) {
-        sourceRecord = { id: createId(), type: "chalklee", fileName: snapshot.location.relativePath.split("/").pop() ?? snapshot.location.relativePath, relativePath: snapshot.location.relativePath };
-        sources.push(sourceRecord);
-      }
-      anchors.push({ nodeId: questionId, sourceId: sourceRecord.id, locator: { kind: "chalklee", nodeId: snapshot.location.questionId } });
-    }
+    if (isWorkspaceChalkLee(snapshot.location.relativePath)) taken.push({ nodeId: questionId, origin: {
+      relativePath: snapshot.location.relativePath, questionId: snapshot.location.questionId, ...(snapshot.groupId ? { groupId: snapshot.groupId } : {})
+    } });
   }
 
-  return { parts, assets: copier.assets, provenance: { method: previous?.method ?? "manual", ...previous, sources, anchors }, questionIds };
+  return { parts, assets: copier.assets, provenance: withQuestionOrigins(target.document.provenance, taken, createId), questionIds };
 }
 
 /** The mark on a copied piece of knowledge's first block: its range, its name where its heading does not say it, its knowledge points. */
@@ -214,8 +256,8 @@ export function prepareKnowledgeInsertion(
   target: { document: ChalkLeeDocument; manifest: Pick<ChalkLeeManifest, "assets"> },
   createId: () => string = () => `node_${crypto.randomUUID()}`,
   createAssetId: () => string = () => `asset_${crypto.randomUUID()}`
-): { nodes: QuestionCopyNode[]; assets: PreparedQuestionAsset[]; blockIds: string[] } {
+): { nodes: QuestionCopyNode[]; assets: PreparedQuestionAsset[]; provenance: ChalkLeeProvenance; blockIds: string[] } {
   const prepared = prepareBasketInsertion([{ kind: "knowledge", snapshot }], target, createId, createAssetId);
   const nodes = prepared.parts.flatMap(part => part.kind === "knowledge" ? part.nodes : []);
-  return { nodes, assets: prepared.assets, blockIds: nodes.map(node => String(node.attrs?.id ?? "")) };
+  return { nodes, assets: prepared.assets, provenance: prepared.provenance, blockIds: nodes.map(node => String(node.attrs?.id ?? "")) };
 }

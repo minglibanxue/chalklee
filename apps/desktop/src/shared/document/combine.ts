@@ -205,7 +205,7 @@ function carryStyles(target: ChalkLeeDocument, source: ChalkLeeDocument, blocks:
   });
 }
 
-/** Records where each copied question came from, as a question inserted from the library does. */
+/** Records where each copied question came from, as a question inserted from the library does, but as brought along with its file. */
 class ProvenanceRecorder {
   readonly sources: ChalkLeeSource[] = [];
   readonly anchors: ChalkLeeSourceAnchor[] = [];
@@ -213,7 +213,7 @@ class ProvenanceRecorder {
   add(relativePath: string, blocks: readonly Node[], originalIds: ReadonlyMap<string, string>) {
     const questions = paperQuestions(blocks);
     if (!questions.length) return;
-    const source: ChalkLeeSource = { id: this.createId(), type: "chalklee", fileName: fileNameOf(relativePath), relativePath };
+    const source: ChalkLeeSource = { id: this.createId(), type: "chalklee", fileName: fileNameOf(relativePath), relativePath, combined: true };
     this.sources.push(source);
     for (const question of questions) {
       const id = String(question.attrs?.id);

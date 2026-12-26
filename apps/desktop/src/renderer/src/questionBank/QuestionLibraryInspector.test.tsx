@@ -105,7 +105,7 @@ describe("QuestionLibraryInspector sources list", () => {
 
   it("shows the copy count and collapses beyond 3 sources until expanded", () => {
     const question = questionWithCopies([
-      copy(2, { copied: true, number: "5" }),
+      copy(2, { number: "5" }),
       copy(3),
       copy(4),
       copy(5)
@@ -118,8 +118,8 @@ describe("QuestionLibraryInspector sources list", () => {
       "九年级数学试卷 2",
       "九年级数学试卷 3"
     ]);
-    // One line each, the title then where in the document; a copy says it was inserted from the library.
-    expect(sourceRows()[1].querySelector("small")?.textContent).toBe("第 5 题，从题库插入");
+    // One line each, the title then where in the document.
+    expect(sourceRows()[1].querySelector("small")?.textContent).toBe("第 5 题");
     expect(moreButton()?.textContent).toBe("展开其余 2 份");
 
     act(() => moreButton()!.click());
@@ -128,6 +128,27 @@ describe("QuestionLibraryInspector sources list", () => {
 
     act(() => moreButton()!.click());
     expect(sourceRows()).toHaveLength(3);
+  });
+
+  it("lists the documents the question was put into by themselves, saying which changed it", () => {
+    const { onOpenPaper } = render(questionWithCopies([copy(2, { copied: true }), copy(3)], {
+      uses: [copy(2, { copied: true }), { ...copy(4, { copied: true }), changed: true }, { ...copy(5, { copied: true }), part: true }]
+    }));
+    const groups = Array.from(document.querySelectorAll(".question-library-source"));
+    expect(groups.map(group => group.querySelector("header")?.textContent)).toEqual(["来源2 份文档", "用在3 份文档"]);
+    const rows = Array.from(groups[1].querySelectorAll<HTMLButtonElement>(".question-library-source-row"));
+    expect(rows.map(row => row.querySelector("small")?.textContent)).toEqual(["第 2 题", "第 4 题，改过", "第 5 题，部分小题"]);
+    act(() => rows[1].click());
+    expect(onOpenPaper).toHaveBeenCalledWith(expect.objectContaining({ path: "/workspace/paper-4.chalklee", questionId: "q-4" }));
+  });
+
+  it("names the original of a question changed where it was put, and no source when that is gone", () => {
+    const put = { copiedFrom: { relativePath: "paper-9.chalklee", questionId: "q-9" }, uses: [{ ...copy(1, { copied: true }), changed: true as const }] };
+    const titles = () => Array.from(document.querySelectorAll(".question-library-source")).map(group => `${group.querySelector("header > span")?.textContent}:${group.querySelector(".question-library-source-row > span")?.textContent}`);
+    render(questionWithCopies([], { ...put, origin: copy(9) }));
+    expect(titles()).toEqual(["来源:九年级数学试卷 9", "用在:九年级数学试卷 1"]);
+    render(questionWithCopies([], put));
+    expect(titles()).toEqual(["用在:九年级数学试卷 1"]);
   });
 
   it("expands all sources when requested via card copy badge and resets when selecting another question", () => {

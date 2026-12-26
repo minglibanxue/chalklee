@@ -1492,7 +1492,8 @@
         "coverage": { "enum": ["whole", "partial"] },
         "label": { "type": "string", "minLength": 1 },
         "pageCount": { "type": "integer", "minimum": 1 },
-        "convertedParts": { "type": "array", "items": { "$ref": "#/$defs/convertedPart" } }
+        "convertedParts": { "type": "array", "items": { "$ref": "#/$defs/convertedPart" } },
+        "combined": { "const": true }
       }
     },
     "convertedPart": {
@@ -1524,6 +1525,7 @@
             "page": { "type": "integer", "minimum": 1 },
             "box": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1000 }, "minItems": 4, "maxItems": 4 },
             "nodeId": { "$ref": "#/$defs/id" },
+            "groupId": { "$ref": "#/$defs/id" },
             "note": { "type": "string" }
           }
         }
