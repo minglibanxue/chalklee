@@ -5,6 +5,9 @@ import { figureFromSource } from "../../redraw/figureRedraw";
 import { CHALKLEE_TOOLS, chalkLeeTools, toolArguments } from "./catalog";
 import type { ToolHost } from "./toolKit";
 
+const saved = vi.hoisted(() => ({ requirements: "" }));
+vi.mock("../../settings/ai", () => ({ redrawRequirements: async () => saved.requirements }));
+
 const size = { width: 400, height: 300 };
 const figure = (body: string) => `\\begin{tikzpicture}\n${body}\n\\end{tikzpicture}`;
 const first = figure("\\draw (0,0) rectangle (8,6);\n\\node at (4,3) {$D$};");
@@ -57,6 +60,19 @@ describe("figure_redraw", () => {
 
     const crossed = figure("\\draw (0,0) rectangle (8,6);\n\\draw (0,3)--(8,3);\n\\node at (4,3) {标注};");
     expect((await call({ imageId: "i1", tikz: crossed })).value).toMatchObject({ problems: ["标注“标注”压在线或别的文字上"] });
+  });
+
+  it("tells what the teacher wants of every picture, and draws a new one with lines and text as they want", async () => {
+    const { call, requests } = setup();
+    expect((await call({ imageId: "i1" })).value).not.toHaveProperty("requirements");
+    saved.requirements = "线条粗一点";
+    try { expect((await call({ imageId: "i1" })).value).toMatchObject({ requirements: "线条粗一点", rules: expect.stringContaining("照原样") }); }
+    finally { saved.requirements = ""; }
+    const lineScale = async (args: object) => { await call({ imageId: "i1", tikz: first, ...args }); return (requests.at(-1) as Extract<FigureAgentRequest, { operation: "keep" }>).redraw.lineScale!; };
+    const usual = await lineScale({});
+    expect(await lineScale({ style: { lines: 1.5 } }) / usual).toBeCloseTo(1.5, 1);
+    // A change to a drawing keeps its look, so this is not the way to ask for another.
+    await expect(call({ imageId: "i1", tikz: first.replace("$D$", "$E$"), said: "把 D 改成 E", style: { lines: 1.5 } })).rejects.toThrow("不写 said");
   });
 
   it("says where a source is wrong, and keeps nothing of it", async () => {

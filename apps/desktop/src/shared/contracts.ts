@@ -403,6 +403,10 @@ export interface ChalkLeeDesktopApi {
   setConversionFallback(enabled: boolean): Promise<AiServicesView>;
   /** The 转换要求 each converted paper is tidied by; empty text clears them. */
   setConversionRequirements(text: string): Promise<AiServicesView>;
+  /** The model chosen in settings for redrawing pictures; without one, the conversion model redraws them. */
+  selectRedrawModel(choice: { serviceId: string; model: string } | null): Promise<AiServicesView>;
+  /** The 重画要求 every picture drawn anew keeps to; empty text clears them. */
+  setRedrawRequirements(text: string): Promise<AiServicesView>;
   /** How much the AI panel's model thinks before answering. */
   setAiReasoning(level: AiReasoning): Promise<AiServicesView>;
   testAiService(draft: AiServiceDraft): Promise<AiServiceTestResult>;

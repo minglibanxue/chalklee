@@ -62,6 +62,8 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-knowledge", "自动补充内置知识点标签", "关闭后，只使用当前工作区已有的标签", ["自动打标签", "知识点", "只用已有标签", "标签", "分类", "教材", "转换", "tag"]),
   ai("ai-conversion-fallback", "余额不足时自动切换", "转换模型或文字识别余额用完时，改用已添加的其他配置继续转换", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "换模型", "转换", "文字识别", "ocr"]),
   ai("ai-conversion-requirements", "转换要求", "选填，用自然语言写下额外要求，每次转换后自动按此整理", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "prompt"]),
+  ai("ai-redraw-model", "重画模型", "重画题图使用的模型，需支持图片输入，默认与转换模型相同", ["重画", "重绘", "题图", "图片", "模型", "重画模型", "大模型", "AI 重画", "识图", "图像", "视觉", "tikz"]),
+  ai("ai-redraw-requirements", "重画要求", "选填，用自然语言写下额外要求，每次重画题图都照做", ["重画", "重绘", "题图", "图片", "要求", "提示词", "自然语言", "指令", "额外", "颜色", "黑白", "线条", "粗细", "字体", "斜体", "prompt"]),
   // Opens an empty AI model configuration at its provider dropdown.
   { ...ai("ai-provider", "添加 AI 大模型配置", "DeepSeek、Kimi、智谱、MiniMax、OpenAI 等 AI 大模型", ["添加配置", "新增", "新建", "类型", "AI 大模型", "AI 模型", "大模型", "服务商", "provider", "OCR", "百度", "Claude", "GLM", "百灵", "Ling", "AntDigital", "兼容服务", "命令行", "cli", "doubao", "agy", ...AI_PROVIDER_PRESETS.map(preset => preset.label)], "new"), id: "ai-add" },
   ai("ai-name", "配置名称", "选择模型时显示，默认使用提供商名称，手动输入后保持不变", ["名称", "重名", "改名"], "current"),
@@ -88,6 +90,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   mcp("mcp-ocr-fallback", "外部 AI 文字识别余额不足时自动切换", "所选文字识别余额用完时，改用已添加的其他配置继续识别", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "ocr", "文字识别", "识别", "外部", "转换"]),
   mcp("mcp-conversion-knowledge", "外部 AI 自动补充内置知识点标签", "关闭后，只使用当前工作区已有的标签，与 ChalkLee AI 共用", ["外部", "自动打标签", "知识点", "只用已有标签", "标签", "分类", "教材", "转换", "tag"]),
   mcp("mcp-conversion-requirements", "外部 AI 的转换要求", "选填，用自然语言写下额外要求，与 ChalkLee AI 共用", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "外部", "prompt"]),
+  mcp("mcp-redraw-requirements", "外部 AI 的重画要求", "选填，用自然语言写下额外要求，与 ChalkLee AI 共用", ["重画", "重绘", "题图", "图片", "要求", "提示词", "自然语言", "指令", "额外", "颜色", "黑白", "线条", "粗细", "字体", "斜体", "外部", "prompt"]),
   mcp("mcp-workbuddy", "在 WorkBuddy 中添加", "连接器 → 自定义连接器 → 添加 MCP", ["workbuddy", "codebuddy", "腾讯", "连接器"], "workbuddy"),
   mcp("mcp-doubao-work", "在豆包工作中添加", "插件 → 添加 → 新建自定义连接器，选择 STDIO", ["doubao", "豆包", "字节", "插件", "连接器", "stdio"], "doubao-work"),
   mcp("mcp-qwen-work", "在千问办公中添加", "扩展 → 连接器 → 添加 → 粘贴 JSON 配置", ["qwenwork", "qwen", "千问", "阿里", "连接器"], "qwen-work"),

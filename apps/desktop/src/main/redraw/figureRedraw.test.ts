@@ -58,6 +58,34 @@ describe("drawing a picture anew", () => {
     expect(() => validFigureRedrawRequest({ ...request, question: "字".repeat(2001) })).toThrow("无效");
   });
 
+  it("draws as the teacher wants every picture drawn, and asks as before when they want nothing", async () => {
+    const plain = replies(square), blank = replies(square), wanted = replies(square);
+    await redrawFigure(request, plain, signal);
+    await redrawFigure(request, blank, signal, " \n");
+    await redrawFigure(request, wanted, signal, "只用黑色；照片也画成线条图\n");
+    const [system, prompt] = plain.mock.calls[0];
+    expect(blank.mock.calls[0].slice(0, 2)).toEqual([system, prompt]);
+    expect(wanted.mock.calls[0][1]).toBe(prompt);
+    expect(wanted.mock.calls[0][0].startsWith(system)).toBe(true);
+    expect(wanted.mock.calls[0][0]).toContain("<重画要求>\n只用黑色；照片也画成线条图\n</重画要求>");
+  });
+
+  it("draws lines and text as much larger or smaller than usual as the teacher's requirements make the model say", async () => {
+    const drawn = async (reply: string, requirements = "线条粗一点，字小一点") => {
+      const result = await redrawFigure(request, replies(reply), signal, requirements);
+      if (result.status !== "done") throw new Error("not drawn");
+      return result.redraw;
+    };
+    const usual = await drawn(square), changed = await drawn(`调整：线条 1.5，文字 0.8\n${square}`), most = await drawn(`调整: 线条9\n${square}`);
+    expect(changed.tikz).toBe(square);
+    expect(changed.lineScale! / usual.lineScale!).toBeCloseTo(1.5, 1);
+    expect(changed.fontSizePt).toBe(8.4);
+    expect(most.lineScale! / usual.lineScale!).toBeCloseTo(2, 1);
+    expect(most.fontSizePt).toBeUndefined();
+    // Nobody asked for it: the line is no instruction.
+    expect((await drawn(`调整：线条 1.5\n${square}`, "")).lineScale).toBe(usual.lineScale);
+  });
+
   it("asks for a drawing as wide as the picture is on the page, so its text is as big as the text around it", async () => {
     const wide = async (widthPt: number) => {
       const ask = replies(square);

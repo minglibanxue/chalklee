@@ -50,14 +50,14 @@ function ClientIcon({ logo, framed, tile, size = "row" }: { logo?: string; frame
     : <span className={`${cls} generic`} aria-hidden="true"><Ellipsis size={size === "header" ? 14 : 16} /></span>;
 }
 
-export function McpSettings({ settings, loadError, client, onClient, onSettings, workspaceRoot, requirements, onServices, leaveGuard }: {
+export function McpSettings({ settings, loadError, client, onClient, onSettings, workspaceRoot, services, onServices, leaveGuard }: {
   settings: McpSettingsView | null;
   loadError?: string;
   client: McpClientTab | null;
   onClient(client: McpClientTab | null): void;
   onSettings(view: McpSettingsView): void;
   workspaceRoot: string | null;
-  requirements?: string;
+  services: AiServicesView | null;
   onServices(view: AiServicesView): void;
   leaveGuard: MutableRefObject<LeaveGuard | null>;
 }) {
@@ -65,7 +65,7 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
   const [error, setError] = useState("");
   const [usageError, setUsageError] = useState("");
   const [copiedExample, copyExample] = useCopy();
-  const conversion = useExternalConversionSettings({ workspaceRoot, requirements, onServices, leaveGuard });
+  const conversion = useExternalConversionSettings({ workspaceRoot, services, onServices, leaveGuard });
   if (conversion.form) return conversion.form;
   const header = <SettingsPageHeader title="外部 AI 连接" description="让 WorkBuddy、Codex 等外部 AI 应用连接 ChalkLee，它们使用自己的模型。" />;
   if (!settings) return <>{header}{loadError
@@ -213,6 +213,6 @@ export function McpSettings({ settings, loadError, client, onClient, onSettings,
         </button>)}
       </div>
     </SettingsGroup>
-    {conversion.group}
+    {conversion.groups}
   </>;
 }

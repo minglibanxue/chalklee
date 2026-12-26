@@ -341,10 +341,14 @@ export interface AiServicesView {
   current: { serviceId: string; model: string } | null;
   /** The model chosen in settings for converting originals. */
   conversion: { serviceId: string; model: string } | null;
+  /** The model chosen in settings for redrawing pictures; null, the conversion model redraws them. */
+  redraw: { serviceId: string; model: string } | null;
   /** Whether a conversion goes on with another model when the conversion model's balance runs out. */
   conversionFallback: boolean;
   /** The teacher's 转换要求, by which each converted paper is tidied; empty when there are none. */
   conversionRequirements: string;
+  /** The teacher's 重画要求, which every picture drawn anew keeps to; empty when there are none. */
+  redrawRequirements: string;
   /** How much the AI panel's model thinks: the chosen level, or the nearest one its current model accepts. */
   reasoning: AiReasoning;
   /** Levels the AI panel's current model accepts, starting with "default". */

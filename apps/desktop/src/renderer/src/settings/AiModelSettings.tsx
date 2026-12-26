@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, CircleOff, Equal, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
   AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, conversionCaution, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
@@ -29,8 +29,8 @@ import { REQUIREMENTS_MAX_LENGTH } from "../../../shared/conversion/requirements
 import { SearchForm } from "./SearchSettings";
 
 /**
- * The ChalkLee AI page: its two jobs, conversations and converting originals, each with its model and the
- * options that belong to it, then every model and service added with its key.
+ * The ChalkLee AI page: its jobs, conversations, converting originals and redrawing pictures, each with its model and
+ * the options that belong to it, then every model and service added with its key.
  * OCR and search forms take an added configuration's id, or "current" for the one in use (an empty form when none is).
  * A new form takes a model or command-line provider, or an OCR or search provider marked with its prefix.
  */
@@ -99,7 +99,8 @@ export function AiModelSettings({ workspaceRoot, services, loadError, route, con
     const jobs: (Job | false)[] = [
       services?.current?.serviceId === id && "chat",
       services?.current?.serviceId === id && search?.choice === SEARCH_CHAT_MODEL && supportsBuiltInWebSearch(model) && "search",
-      services?.conversion?.serviceId === id && "conversion"
+      services?.conversion?.serviceId === id && "conversion",
+      services?.redraw?.serviceId === id && "redraw"
     ];
     return jobs.filter((job): job is Job => Boolean(job));
   };
@@ -189,6 +190,7 @@ function ConversionHandOff({ handOff, onExternalApps }: { handOff(): Promise<voi
   </>;
 }
 const CONVERSION_READY = "模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。";
+const SAME_MODEL = "\u0000same";
 const modelValue = (serviceId: string, model: string) => `${serviceId}\u0000${model}`;
 
 /** The same workspace choice is available to teachers who use external AI only. */
@@ -287,6 +289,12 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
         description="选填，直接用自然语言写下额外要求（如标点、公式、版式或补答案），每次转换后自动按此整理"
         saved={services.conversionRequirements} onServices={onServices} />
     </SettingsGroup>
+    <SettingsGroup id="ai-redraw" title="重画题图">
+      <ModelRow id="ai-redraw-model" name="重画模型" purpose="redraw" services={services} onServices={onServices} onAdd={() => add()} />
+      <RedrawRequirementsRow id="ai-redraw-requirements"
+        description="选填，直接用自然语言写下额外要求（如颜色、字体或线条粗细），每次重画都照做，没提到的仍照原图"
+        saved={services.redrawRequirements} onServices={onServices} />
+    </SettingsGroup>
     <SettingsGroup id="ai-services" title="模型和服务"
       action={<AddServiceMenu onAdd={type => add(firstProvider(type, ocr))} />}>
       {services.services.map(service => <ConfigRow key={service.id} service={service} onOpen={() => onRoute({ view: "edit", serviceId: service.id })} />)}
@@ -303,8 +311,21 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
  * The 转换要求: what the teacher used to tell AI when turning papers into LaTeX, pasted as it is. Shared between
  * ChalkLee AI and external AI applications, and saved when leaving the box or closing settings.
  */
-export function ConversionRequirementsRow({ id, description, saved, onServices }: {
-  id: string; description: string; saved?: string; onServices(view: AiServicesView): void;
+export function ConversionRequirementsRow(props: SharedRequirements) {
+  return <RequirementsRow {...props} label="转换要求" save={text => window.chalkLee.setConversionRequirements(text)}
+    placeholder="例如：中文标点用全角，句号用“．”；数学式写成行内公式；没有答案的题自动补上答案" />;
+}
+
+/** The 重画要求: how the teacher wants every picture redrawn where that is not as the original has it. Shared and saved likewise. */
+export function RedrawRequirementsRow(props: SharedRequirements) {
+  return <RequirementsRow {...props} label="重画要求" save={text => window.chalkLee.setRedrawRequirements(text)}
+    placeholder="例如：只用黑色，不要底色；点的字母用斜体；线条粗一点；照片也画成线条图" />;
+}
+
+interface SharedRequirements { id: string; description: string; saved?: string; onServices(view: AiServicesView): void }
+
+function RequirementsRow({ id, label, description, placeholder, saved, save: store, onServices }: SharedRequirements & {
+  label: string; placeholder: string; save(text: string): Promise<AiServicesView>;
 }) {
   const [text, setText] = useState(saved ?? "");
   const [error, setError] = useState("");
@@ -321,7 +342,7 @@ export function ConversionRequirementsRow({ id, description, saved, onServices }
     if (current === undefined || trimmed === current || trimmed === submitted.current) return;
     submitted.current = trimmed;
     setError("");
-    window.chalkLee.setConversionRequirements(value).then(onServices, failure => {
+    store(value).then(onServices, failure => {
       submitted.current = latest.current.saved;
       setError(settingsErrorMessage(failure));
     });
@@ -329,26 +350,27 @@ export function ConversionRequirementsRow({ id, description, saved, onServices }
   // Closing settings or switching pages with the box still focused saves too.
   useEffect(() => () => save(), []);
   const inputId = `${id}-text`;
-  return <SettingsRow id={id} label="转换要求" description={description} htmlFor={inputId} error={error || undefined} stacked>
+  return <SettingsRow id={id} label={label} description={description} htmlFor={inputId} error={error || undefined} stacked>
     <textarea id={inputId} className="settings-input settings-textarea" rows={4} maxLength={REQUIREMENTS_MAX_LENGTH} value={text} disabled={saved === undefined}
-      placeholder="例如：中文标点用全角，句号用“．”；数学式写成行内公式；没有答案的题自动补上答案" spellCheck={false} onChange={event => setText(event.target.value)} onBlur={save} />
+      placeholder={placeholder} spellCheck={false} onChange={event => setText(event.target.value)} onBlur={save} />
   </SettingsRow>;
 }
 
 /**
- * The model for conversations (also switched in the AI panel) or for converting originals, which
- * sends page images to a model and so leaves out command-line tools that take no pictures. Both choose an AI 大模型,
- * so the rows are named by what the model is for, "对话模型" or "转换模型"; the other rows are named
- * by the kind of service they choose.
+ * The model for conversations (also switched in the AI panel), for converting originals or for redrawing pictures. The
+ * last two send pictures to a model and so leave out command-line tools that take none. All choose an AI 大模型, so the
+ * rows are named by what the model is for, "对话模型", "转换模型" or "重画模型"; the other rows are named by the kind of
+ * service they choose. Pictures are redrawn with the conversion model until another is chosen.
  */
 function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
-  id: string; name: string; purpose: "chat" | "conversion"; services: AiServicesView; onServices(view: AiServicesView): void; onAdd(): void;
+  id: string; name: string; purpose: "chat" | "conversion" | "redraw"; services: AiServicesView; onServices(view: AiServicesView): void; onAdd(): void;
 }) {
   const [error, setError] = useState("");
-  const chosen = purpose === "chat" ? services.current : services.conversion;
+  const chosen = purpose === "chat" ? services.current : purpose === "redraw" ? services.redraw : services.conversion;
   const listed = services.services.filter(item => purpose === "chat" || aiConvertsOriginals(item.provider));
   // One configuration holds one model, so the choice is named by the configuration.
   const options: AppSelectOption[] = [
+    ...purpose === "redraw" ? [{ value: SAME_MODEL, label: "与转换模型相同" }] : [],
     ...listed.flatMap(item => item.models.map(model => {
       const meta = aiModelMeta(item.name, aiModelLabel(item.provider, model));
       return {
@@ -364,13 +386,14 @@ function ModelRow({ id, name, purpose, services, onServices, onAdd }: {
     if (value === ADD_CHOICE) { onAdd(); return; }
     setError("");
     const [serviceId, model] = value.split("\u0000");
-    (purpose === "chat" ? window.chalkLee.selectAiModel(serviceId, model) : window.chalkLee.selectConversionModel(serviceId, model))
+    (purpose === "chat" ? window.chalkLee.selectAiModel(serviceId, model)
+      : purpose === "redraw" ? window.chalkLee.selectRedrawModel(value === SAME_MODEL ? null : { serviceId, model }) : window.chalkLee.selectConversionModel(serviceId, model))
       .then(onServices, cause => setError(settingsErrorMessage(cause)));
   };
   return <SettingsRow id={id} label={name} description={caution} error={error || undefined}>
-    <AppSelect className="settings-select compact" label={name} placeholder="请选择模型" value={chosen ? modelValue(chosen.serviceId, chosen.model) : ""}
+    <AppSelect className="settings-select compact" label={name} placeholder="请选择模型" value={chosen ? modelValue(chosen.serviceId, chosen.model) : purpose === "redraw" ? SAME_MODEL : ""}
       options={options} menuWidth="fit" menuAlign="end" onChange={choose}
-      renderOptionIcon={option => { if (option.value === ADD_CHOICE) return <Plus size={14} />; const provider = providerOf(option.value); return provider ? <AiProviderLogo provider={provider} /> : null; }} />
+      renderOptionIcon={option => { if (option.value === ADD_CHOICE) return <Plus size={14} />; if (option.value === SAME_MODEL) return <Equal size={14} />; const provider = providerOf(option.value); return provider ? <AiProviderLogo provider={provider} /> : null; }} />
   </SettingsRow>;
 }
 

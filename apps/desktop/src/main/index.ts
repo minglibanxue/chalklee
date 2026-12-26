@@ -28,7 +28,7 @@ import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces
 import { setAnswerLinks } from "./workspace/answerLinks";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
-import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
+import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, redrawRequirements, redrawWithConversionModel, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setRedrawRequirements, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
 import { detectCliInstallations } from "./agent/cli/detect";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
@@ -1187,6 +1187,12 @@ function registerSettingsIpc(): void {
   shared("ai:select-conversion-model", (serviceId: unknown, model: unknown) => selectAiModel(String(serviceId), String(model), "conversion"));
   shared("ai:set-conversion-fallback", (enabled: unknown) => setConversionFallback(enabled === true));
   shared("ai:set-conversion-requirements", (text: unknown) => setConversionRequirements(typeof text === "string" ? text : ""));
+  shared("ai:select-redraw-model", (choice: unknown) => {
+    if (choice === null) return redrawWithConversionModel();
+    const { serviceId, model } = fields(choice, "请重新选择重画模型。", ["serviceId", "model"]);
+    return selectAiModel(String(serviceId), String(model), "redraw");
+  });
+  shared("ai:set-redraw-requirements", (text: unknown) => setRedrawRequirements(typeof text === "string" ? text : ""));
   ipcMain.handle("ai:set-reasoning", (event, level: unknown) => { fromWindow(event); return setAiReasoning(String(level) as AiReasoning); });
   shared("ai:test-service", async (value: unknown) => testAiCredentials(await draftAiCredentials(draft(value), true)));
   shared("ai:list-models", (value: unknown) => listAiModels(draft(value)));
@@ -1765,12 +1771,13 @@ function registerIpc(): void {
     figureRedraws.set(request.id, controller);
     try {
       // Reading a figure takes thought; three minutes is several times what it usually needs.
-      const found = await getAiCredentials("conversion").catch(redrawWithoutModel);
+      const found = await getAiCredentials("redraw").catch(redrawWithoutModel);
       if (!found) return { status: "no-model" };
       const credentials = { ...found, reasoningEffort: figureThinking(found.thinking), maxOutputTokens: 32000, requestTimeoutMs: 180_000 };
       const ask = (system: string, prompt: string, images: Array<{ id: string; dataUrl: string }>, signal: AbortSignal) =>
         runImportAgent(credentials, prompt, images as ImportImage[], signal, system, undefined, "redraw", "text");
-      return await (request.revise ? reviseFigure : redrawFigure)(request, ask, controller.signal);
+      // A change is only what the teacher says now; what they want of every picture goes into drawing one anew.
+      return await (request.revise ? reviseFigure(request, ask, controller.signal) : redrawFigure(request, ask, controller.signal, await redrawRequirements()));
     } catch (error) {
       if (controller.signal.aborted) return { status: "cancelled" };
       // Its balance ran out: nothing more is drawn with it, and the pictures can be handed to an app outside ChalkLee.

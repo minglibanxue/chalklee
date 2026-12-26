@@ -41,6 +41,10 @@ export interface FigureRedrawRequest {
   };
 }
 
+/** How many times as wide and as large as usual lines and text are drawn. */
+export interface FigureStyle { lines?: number; text?: number }
+export const FIGURE_STYLE_RANGE = [0.5, 2] as const;
+
 export type FigureRedrawResult =
   /**
    * `changed` is an SVG of what a change added and took away, to lay over the drawing. What the model says it did is

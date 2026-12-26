@@ -36,7 +36,7 @@ function browserPages(): readonly SettingsPage[] | null {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", remote: "remote-enabled", about: "about-version" };
 /** Of the 外部 AI 连接 page, what is kept with the workspace and so is set up on a server without a window from here. */
-const EXTERNAL_CONVERSION_ANCHORS = new Set(["mcp-ocr", "mcp-ocr-fallback", "mcp-conversion-knowledge", "mcp-conversion-requirements"]);
+const EXTERNAL_CONVERSION_ANCHORS = new Set(["mcp-ocr", "mcp-ocr-fallback", "mcp-conversion-knowledge", "mcp-conversion-requirements", "mcp-redraw-requirements"]);
 
 export function SettingsDialog({ workspaceRoot = null, initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onReady, conversionHandOff, tips, onClose }: {
   workspaceRoot?: string | null;
@@ -237,7 +237,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     </div> : <p className="settings-no-results">没有找到相关设置。可以试试“Key”“代理”“Codex”等关键词。</p>}
   </>;
   else if (externalAi && page === "mcp") content = <RemoteAiSettings key={workspaceRoot} root={workspaceRoot} server={server}
-    requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
+    services={services} onServices={setServices} leaveGuard={leaveGuard} />;
   else if (offered && !offered.includes(page)) content = <>
     <SettingsPageHeader title={settingsPageLabel(page)} />
     <p className="settings-loading"><Monitor size={15} aria-hidden="true" />{page === "ai" && window.chalkLee.browser?.remote
@@ -256,7 +256,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
     leaveGuard={leaveGuard} />;
   else if (page === "general") content = <GeneralSettings appearance={appearance} />;
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
-    workspaceRoot={workspaceRoot} requirements={services?.conversionRequirements} onServices={setServices} leaveGuard={leaveGuard} />;
+    workspaceRoot={workspaceRoot} services={services} onServices={setServices} leaveGuard={leaveGuard} />;
   else if (page === "remote") content = <RemoteAccessSettings view={remote} loadError={errors.remote} onView={setRemote} />;
   else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
 

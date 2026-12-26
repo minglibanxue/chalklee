@@ -25,12 +25,15 @@ type StoredService = AiServiceConfig & { encryptedApiKey?: string };
  * Legacy `conversionTags: false` only supplies a fallback for workspaces without a knowledge preference.
  * `conversionFallback: true` lets a conversion go on with another model when the conversion model's balance runs out.
  * `conversionRequirements` is the teacher's 转换要求, by which each converted paper is tidied; absent, nothing is.
+ * `redrawId`/`redrawModel` are the model chosen for redrawing pictures; absent, the conversion model draws them.
+ * `redrawRequirements` is the teacher's 重画要求, which every picture drawn anew keeps to; absent, it only follows the original.
  * `reasoning` is the thinking level chosen in the AI panel, kept while a model that lacks it uses the nearest one;
  * absent, the service decides as it does by default.
  */
 interface StoredSettings {
   version: 2; activeId: string | null; activeModel?: string; conversionId?: string | null; conversionModel?: string;
-  conversionTags?: false; conversionFallback?: true; conversionRequirements?: string; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
+  conversionTags?: false; conversionFallback?: true; conversionRequirements?: string; redrawId?: string; redrawModel?: string; redrawRequirements?: string;
+  reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
 }
 
 /** What the teacher wrote, without surrounding blank lines and within the length the setting allows. */
@@ -77,6 +80,7 @@ const ready = (service: StoredService) => service.models.length > 0 && (Boolean(
 /** Conversion sends page images to the model, which only some command-line tools take. */
 const convertsOriginals = (service: StoredService) => ready(service) && aiConvertsOriginals(service.provider);
 export const CLI_CONVERSION = "这个命令行工具看不到图片，只用于对话，转换原稿请选择其他模型配置。";
+const CLI_REDRAW = "这个命令行工具看不到图片，只用于对话，重画题图请选择其他模型配置。";
 /** Stands for a command-line tool where a conversion tells models apart by address, as its cache and its records do. */
 const cliAddress = (provider: string) => `cli:${provider}`;
 
@@ -93,7 +97,13 @@ function withCurrent(settings: StoredSettings): StoredSettings {
   // Settings saved while one model served both start conversion from that model.
   const inherited = settings.conversionId === undefined;
   const conversion = validChoice(settings.services, inherited ? settings.activeId : settings.conversionId, inherited ? settings.activeModel : settings.conversionModel, convertsOriginals);
-  return { ...settings, activeId: chat.id, activeModel: chat.model, conversionId: conversion.id, conversionModel: conversion.model };
+  // A model for redrawing that is gone gives way to the conversion model, not to another service the teacher never chose for it.
+  const { redrawId, redrawModel, ...rest } = settings;
+  const redraw = redrawId && settings.services.some(service => service.id === redrawId && convertsOriginals(service)) ? validChoice(settings.services, redrawId, redrawModel) : null;
+  return {
+    ...rest, activeId: chat.id, activeModel: chat.model, conversionId: conversion.id, conversionModel: conversion.model,
+    ...(redraw?.id ? { redrawId: redraw.id, redrawModel: redraw.model } : {})
+  };
 }
 
 /** Reads stored settings, dropping unknown providers, interfaces and proxy modes. */
@@ -114,6 +124,8 @@ export function parseAiSettings(value: unknown): StoredSettings {
     ...(record.conversionTags === false ? { conversionTags: false as const } : {}),
     ...(record.conversionFallback === true ? { conversionFallback: true as const } : {}),
     ...(requirementText(record.conversionRequirements) ? { conversionRequirements: requirementText(record.conversionRequirements) } : {}),
+    ...(typeof record.redrawId === "string" ? { redrawId: record.redrawId, redrawModel: record.redrawModel } : {}),
+    ...(requirementText(record.redrawRequirements) ? { redrawRequirements: requirementText(record.redrawRequirements) } : {}),
     ...(thinkingLevel(record.reasoning) ? { reasoning: thinkingLevel(record.reasoning) } : {}), services });
 }
 
@@ -153,9 +165,10 @@ async function panelThinking(settings: StoredSettings, cliCatalog: "load" | "cac
 }
 
 /** The services and the models chosen, as the settings page shows them: without the keys. */
-const chosen = (settings: StoredSettings): Pick<AiServicesView, "services" | "current" | "conversion"> => ({
+const chosen = (settings: StoredSettings): Pick<AiServicesView, "services" | "current" | "conversion" | "redraw"> => ({
   current: settings.activeId && settings.activeModel ? { serviceId: settings.activeId, model: settings.activeModel } : null,
   conversion: settings.conversionId && settings.conversionModel ? { serviceId: settings.conversionId, model: settings.conversionModel } : null,
+  redraw: settings.redrawId && settings.redrawModel ? { serviceId: settings.redrawId, model: settings.redrawModel } : null,
   services: settings.services.map(({ encryptedApiKey, ...service }) => ({ ...service, hasApiKey: Boolean(encryptedApiKey) }))
 });
 
@@ -165,6 +178,7 @@ async function view(settings: StoredSettings, purpose: "settings" | "assistant" 
     ...chosen(settings),
     conversionFallback: settings.conversionFallback === true,
     conversionRequirements: settings.conversionRequirements ?? "",
+    redrawRequirements: settings.redrawRequirements ?? "",
     reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []]
   };
 }
@@ -179,15 +193,16 @@ export async function listAiServices(purpose: "settings" | "assistant" = "settin
   return view(await readSettings(), purpose);
 }
 
-export type AiPurpose = "assistant" | "conversion";
+export type AiPurpose = "assistant" | "conversion" | "redraw";
 
-/** The service and model chosen for the AI panel or for converting originals. */
+/** The service and model chosen for the AI panel, for converting originals or for redrawing pictures, which the conversion model does unless another is chosen. */
 function chosenFor(settings: StoredSettings, purpose: AiPurpose): { service?: StoredService; model?: string } {
-  const id = purpose === "conversion" ? settings.conversionId : settings.activeId;
-  return { service: settings.services.find(service => service.id === id), model: purpose === "conversion" ? settings.conversionModel : settings.activeModel };
+  const [id, model] = purpose === "assistant" ? [settings.activeId, settings.activeModel]
+    : purpose === "redraw" && settings.redrawId ? [settings.redrawId, settings.redrawModel] : [settings.conversionId, settings.conversionModel];
+  return { service: settings.services.find(service => service.id === id), model };
 }
 
-/** Summary of the model chosen for the AI panel or for converting originals. */
+/** Summary of the model chosen for the AI panel, for converting originals or for redrawing pictures. */
 export async function getAiSettings(purpose: AiPurpose = "assistant"): Promise<AiSettings> {
   const settings = await readSettings();
   const { service: active, model } = chosenFor(settings, purpose);
@@ -300,7 +315,7 @@ export async function revealAiKey(id: string): Promise<string> {
   return decryptKey(service.encryptedApiKey);
 }
 
-/** Chosen in the AI panel for conversations, or in settings for converting originals. */
+/** Chosen in the AI panel for conversations, or in settings for converting originals or redrawing pictures. */
 export function selectAiModel(serviceId: string, model: string, purpose: AiPurpose = "assistant"): Promise<AiServicesView> {
   return serialized(async () => view(await chooseModel(await readSettings(), serviceId, model, purpose)));
 }
@@ -310,13 +325,23 @@ async function chooseModel(settings: StoredSettings, serviceId: string, model: s
   if (!service) throw new Error("该模型服务已被删除，请重新选择。");
   if (!service.models.includes(model)) throw new Error("该模型已从服务中移除，请重新选择。");
   if (!ready(service)) throw new Error("请先在设置中填写该服务的 API Key。");
-  if (purpose === "conversion" && !aiConvertsOriginals(service.provider)) throw new Error(CLI_CONVERSION);
-  const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model } : { ...settings, activeId: serviceId, activeModel: model };
+  if (purpose !== "assistant" && !aiConvertsOriginals(service.provider)) throw new Error(purpose === "redraw" ? CLI_REDRAW : CLI_CONVERSION);
+  const next: StoredSettings = purpose === "conversion" ? { ...settings, conversionId: serviceId, conversionModel: model }
+    : purpose === "redraw" ? { ...settings, redrawId: serviceId, redrawModel: model } : { ...settings, activeId: serviceId, activeModel: model };
   if (purpose === "conversion" && (settings.conversionId !== serviceId || settings.conversionModel !== model)) {
     await selectOcrForConversionModel(isDeepSeekService(service.baseUrl));
   }
   await writeSettings(next);
   return next;
+}
+
+/** Pictures are redrawn with the conversion model again, whichever that is. */
+export function redrawWithConversionModel(): Promise<AiServicesView> {
+  return serialized(async () => {
+    const { redrawId: _id, redrawModel: _model, ...settings } = await readSettings();
+    await writeSettings(settings);
+    return view(settings);
+  });
 }
 
 /** The conversion model now chosen, as a conversion run with it is told apart from one run with another. */
@@ -376,6 +401,22 @@ export async function conversionRequirements(): Promise<string> {
   return (await readSettings()).conversionRequirements ?? "";
 }
 
+/** Written in settings: the 重画要求 every picture drawn anew keeps to. */
+export function setRedrawRequirements(text: string): Promise<AiServicesView> {
+  return serialized(async () => {
+    const { redrawRequirements: _previous, ...settings } = await readSettings();
+    const value = requirementText(text);
+    const next: StoredSettings = value ? { ...settings, redrawRequirements: value } : settings;
+    await writeSettings(next);
+    return view(next);
+  });
+}
+
+/** The 重画要求 as saved; empty when the teacher has none. */
+export async function redrawRequirements(): Promise<string> {
+  return (await readSettings()).redrawRequirements ?? "";
+}
+
 /** Chosen in the AI panel: how much its model thinks before answering. */
 export function setAiReasoning(level: AiReasoning): Promise<AiServicesView> {
   return serialized(async () => {
@@ -418,18 +459,16 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   const settings = await readSettings();
   const { service: active, model } = chosenFor(settings, purpose);
   if (!active || !model) {
-    if (purpose === "conversion" && settings.services.some(ready)) throw new Error(CLI_CONVERSION);
+    if (purpose !== "assistant" && settings.services.some(ready)) throw new Error(CLI_CONVERSION);
     throw new Error(settings.services.length ? "请先在设置的“ChalkLee AI”中填写 API Key 和模型。" : "请先在设置的“ChalkLee AI”中添加模型服务。");
   }
-  if (isAiCliProvider(active.provider) && purpose === "conversion") {
+  const requirements = purpose === "conversion" && settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {};
+  if (isAiCliProvider(active.provider) && purpose !== "assistant") {
     // Each step of a conversion asks for its own level of thought, as with a model service. The key only stands in:
     // nothing is sent with it, and code that hides the key from messages needs one that is not empty.
     const credentials = await credentialsOf(active, model, undefined);
     if (credentials.cli) credentials.cli.levels = (await modelThinking(active, model)).levels;
-    return {
-      ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli",
-      ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
-    };
+    return { ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli", ...requirements };
   }
   if (isAiCliProvider(active.provider)) {
     const credentials = await credentialsOf(active, model, undefined);
@@ -454,10 +493,7 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   // Each step of a conversion asks for its own level of thought; the catalog says how this model takes it, the nearest
   // level it has, or none for a model that does not think, as the AI panel's requests do.
   const { model: thinking } = await modelThinking(active, model);
-  return {
-    ...credentials, ...(thinking ? { thinking } : {}),
-    ...(settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {})
-  };
+  return { ...credentials, ...(thinking ? { thinking } : {}), ...requirements };
 }
 
 /** Credentials for testing (one per listed model) or listing models from an unsaved form. */

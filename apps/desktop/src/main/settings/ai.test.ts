@@ -19,7 +19,7 @@ vi.mock("electron", () => ({
 const {
   deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
   parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning,
-  conversionModelInUse, setConversionFallback, switchConversionForBalance, withLegacyTagPreference
+  conversionModelInUse, redrawRequirements, redrawWithConversionModel, setConversionFallback, setConversionRequirements, setRedrawRequirements, switchConversionForBalance, withLegacyTagPreference
 } = await import("./ai");
 const { getOcrSettings } = await import("./ocr");
 
@@ -95,6 +95,42 @@ describe("AI service settings", () => {
     expect(await getAiCredentials("conversion")).toMatchObject({ model: "qwen3-vl-plus", apiKey: "sk-vision" });
     // Deleting the conversion service falls back to the first usable one.
     expect((await deleteAiService(vision.savedId)).conversion).toEqual({ serviceId: chat.savedId, model: "deepseek-v4-flash" });
+  });
+
+  it("redraws pictures with the conversion model, unless one is chosen for them", async () => {
+    const first = await saveAiService(draft({ apiKey: "sk-one" }));
+    const vision = await saveAiService(draft({ provider: "bailian", name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", models: ["qwen3-vl-plus", "qwen4-max"], apiKey: "sk-vision" }));
+    const claude = await saveAiService(draft({ provider: "anthropic", name: "Claude", baseUrl: "https://api.anthropic.com", api: "anthropic-messages", models: ["claude-sonnet-5"], apiKey: "sk-claude" }));
+    expect((await listAiServices()).redraw).toBeNull();
+    expect(await getAiCredentials("redraw")).toMatchObject({ model: "deepseek-v4-flash", apiKey: "sk-one" });
+    // It follows the conversion model wherever that goes.
+    await selectAiModel(claude.savedId, "claude-sonnet-5", "conversion");
+    expect(await getAiCredentials("redraw")).toMatchObject({ model: "claude-sonnet-5", apiKey: "sk-claude" });
+
+    expect((await selectAiModel(vision.savedId, "qwen4-max", "redraw")).redraw).toEqual({ serviceId: vision.savedId, model: "qwen4-max" });
+    await selectAiModel(first.savedId, "deepseek-v4-flash", "conversion");
+    expect(await getAiCredentials("redraw")).toMatchObject({ model: "qwen4-max", apiKey: "sk-vision" });
+    expect(await getAiCredentials("conversion")).toMatchObject({ model: "deepseek-v4-flash" });
+    expect(await getAiCredentials()).toMatchObject({ model: "deepseek-v4-flash" });
+
+    // Gone, it gives way to the conversion model rather than to another service.
+    expect((await deleteAiService(vision.savedId)).redraw).toBeNull();
+    expect(await getAiCredentials("redraw")).toMatchObject({ model: "deepseek-v4-flash", apiKey: "sk-one" });
+    await selectAiModel(claude.savedId, "claude-sonnet-5", "redraw");
+    expect((await redrawWithConversionModel()).redraw).toBeNull();
+    expect(await stored()).not.toHaveProperty("redrawId");
+    expect(await getAiCredentials("redraw")).toMatchObject({ model: "deepseek-v4-flash" });
+  });
+
+  it("keeps the 重画要求 apart from the 转换要求, which redrawing does not get", async () => {
+    await saveAiService(draft({ apiKey: "sk-one" }));
+    await setConversionRequirements("全角标点");
+    expect((await setRedrawRequirements(" 只用黑色 \n")).redrawRequirements).toBe("只用黑色");
+    expect(await redrawRequirements()).toBe("只用黑色");
+    expect(await getAiCredentials("redraw")).not.toHaveProperty("requirements");
+    expect(await getAiCredentials("conversion")).toMatchObject({ requirements: "全角标点" });
+    expect(await setRedrawRequirements("  ")).toMatchObject({ redrawRequirements: "", conversionRequirements: "全角标点" });
+    expect(await stored()).not.toHaveProperty("redrawRequirements");
   });
 
   it("goes on converting with another service's model when the balance runs out, only when the teacher allows it", async () => {
@@ -261,6 +297,8 @@ describe("AI service settings", () => {
     const open = await saveAiService({ provider: "opencode", command: path.join(electron.userData, "missing"), name: "", baseUrl: "", api: "openai-completions", models: [], proxy: "direct" });
     expect(open.conversion).toBeNull();
     await expect(getAiCredentials("conversion")).rejects.toThrow("看不到图片");
+    await expect(getAiCredentials("redraw")).rejects.toThrow("看不到图片");
+    await expect(selectAiModel(open.savedId, open.services[0].models[0], "redraw")).rejects.toThrow("重画题图请选择其他模型");
     const api = await saveAiService(draft({ apiKey: "sk" }));
     expect(api.conversion?.serviceId).toBe(api.savedId);
   });

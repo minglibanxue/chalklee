@@ -19,7 +19,7 @@ const { SettingsDialog } = await import("./SettingsDialog");
 let root: Root;
 let container: HTMLElement;
 const services: AiServicesView = {
-  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"],
+  current: { serviceId: "s1", model: "deepseek-v4-flash" }, conversion: { serviceId: "s1", model: "deepseek-v4-flash" }, redraw: null, conversionFallback: false, conversionRequirements: "", redrawRequirements: "", reasoning: "default", reasoningLevels: ["default"],
   services: [{ id: "s1", provider: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", api: "openai-completions", models: ["deepseek-v4-flash", "deepseek-v4-pro"], proxy: "direct", hasApiKey: true }]
 };
 /**
@@ -100,6 +100,8 @@ const api = (deepSeek = false) => ({
   readQuestionTagging: vi.fn(async (): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [] })),
   updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [], ...change })),
   setConversionRequirements: vi.fn(async (text: string) => ({ ...services, conversionRequirements: text.trim() })),
+  selectRedrawModel: vi.fn(async (choice: AiServicesView["redraw"]) => ({ ...services, redraw: choice })),
+  setRedrawRequirements: vi.fn(async (text: string) => ({ ...services, redrawRequirements: text.trim() })),
   listAiModels: vi.fn(async () => [] as string[]),
   detectAiClis: vi.fn(async (): Promise<AiCliInstallation[]> => []),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
@@ -310,7 +312,7 @@ describe("settings window", () => {
   it("groups search under conversations and OCR and tags under conversion, every option with an icon", async () => {
     const { chalkLee } = await mount(api(true));
     expect(Array.from(container.querySelectorAll(".settings-nav button")).map(item => item.textContent)).toEqual(["通用", "ChalkLee AI", "外部 AI 连接", "远程访问", "关于"]);
-    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["对话", "转换原稿", "模型和服务"]);
+    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["对话", "转换原稿", "重画题图", "模型和服务"]);
     const rowsIn = (group: string) => Array.from(container.querySelectorAll(`[data-setting-id="${group}"] .settings-row`)).map(row => row.getAttribute("data-setting-id"));
     expect(rowsIn("ai-chat")).toEqual(["ai-chat-model", "ai-search"]);
     expect(rowsIn("ai-conversion")).toEqual(["ai-conversion-model", "ai-conversion-ocr", "ai-conversion-knowledge", "ai-conversion-fallback", "ai-conversion-requirements"]);
@@ -393,7 +395,7 @@ describe("settings window", () => {
     const { chalkLee } = await mount(api(true));
     await click(button("外部 AI 连接"));
     await flush();
-    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["添加到外部 AI 应用", "外部 AI 转换"]);
+    expect(Array.from(container.querySelectorAll(".settings-group-header h2")).map(item => item.textContent)).toEqual(["添加到外部 AI 应用", "外部 AI 转换", "外部 AI 重画题图"]);
     // Until chosen here, they read with what ChalkLee AI converts with.
     expect(trigger("mcp-ocr").textContent).toBe("DeepSeek OCR");
     expect(await menu("mcp-ocr")).toEqual(["由外部 AI 自己识别", "DeepSeek OCR", "添加文字识别…"]);
@@ -511,6 +513,28 @@ describe("settings window", () => {
     await click(button("外部 AI 连接"));
     await flush();
     expect(container.querySelector<HTMLTextAreaElement>('[data-setting-id="mcp-conversion-requirements"] textarea')?.value).toBe("全角标点");
+  });
+
+  it("shares 重画要求 between ChalkLee AI and 外部 AI 连接, apart from 转换要求", async () => {
+    const state = { ...services, conversionRequirements: "全角标点" };
+    const { chalkLee } = await mount({
+      ...api(true),
+      listAiServices: vi.fn(async () => ({ ...state })),
+      setRedrawRequirements: vi.fn(async (text: string) => { state.redrawRequirements = text.trim(); return { ...state }; })
+    });
+    await click(button("ChalkLee AI"));
+    await flush();
+    const box = (id: string) => container.querySelector<HTMLTextAreaElement>(`[data-setting-id="${id}"] textarea`)!;
+    await type(box("ai-redraw-requirements"), "只用黑色；线条粗一点");
+    await act(async () => { box("ai-redraw-requirements").dispatchEvent(new window.Event("focusout", { bubbles: true })); });
+    await flush();
+    expect(chalkLee.setRedrawRequirements).toHaveBeenCalledTimes(1);
+    expect(chalkLee.setConversionRequirements).not.toHaveBeenCalled();
+    expect(box("ai-conversion-requirements").value).toBe("全角标点");
+    await click(button("外部 AI 连接"));
+    await flush();
+    expect(box("mcp-redraw-requirements").value).toBe("只用黑色；线条粗一点");
+    expect(box("mcp-conversion-requirements").value).toBe("全角标点");
   });
 
   it("tests, saves and changes the AI Studio model without reentering the token", async () => {
@@ -852,7 +876,7 @@ describe("settings window", () => {
   });
 
   it("explains the model and next step when built-in conversion opens settings", async () => {
-    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
+    const empty = { ...api(), listAiServices: vi.fn(async (): Promise<AiServicesView> => ({ current: null, conversion: null, redraw: null, conversionFallback: false, conversionRequirements: "", redrawRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [] })) };
     await mount(empty, vi.fn(), "ai", appearance(), true);
     const guide = "转换需要先接上 AI 大模型，接好后会接着转换。不想配置的话，也可以在外部 AI 连接中接入 WorkBuddy 等应用，用它们自己的模型转换。";
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe(guide);
@@ -914,6 +938,25 @@ describe("settings window", () => {
     // Another model has no OCR picked for it: the row says so rather than naming that model.
     expect(ocrRow().textContent).toBe("不用 OCR");
     expect(container.querySelector('[data-setting-id="ai-conversion-knowledge"]')).not.toBeNull();
+  });
+
+  it("redraws pictures with the conversion model until another is chosen, and can go back to it", async () => {
+    const vision = { id: "s2", provider: "bailian" as const, name: "百炼", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", api: "openai-completions" as const, models: ["qwen3-vl-plus"], proxy: "direct" as const, hasApiKey: true };
+    const both: AiServicesView = { ...services, services: [...services.services, vision] };
+    const chalkLee = { ...api(), listAiServices: vi.fn(async () => both), selectRedrawModel: vi.fn(async (choice: AiServicesView["redraw"]) => ({ ...both, redraw: choice })) };
+    await mount(chalkLee);
+    const trigger = () => container.querySelector('[data-setting-id="ai-redraw-model"] .app-select-trigger')!;
+    const option = (text: string) => Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(item => item.textContent?.startsWith(text))!;
+    expect(trigger().textContent).toBe("与转换模型相同");
+    await click(trigger());
+    await click(option("百炼"));
+    expect(chalkLee.selectRedrawModel).toHaveBeenLastCalledWith({ serviceId: "s2", model: "qwen3-vl-plus" });
+    expect(chalkLee.selectConversionModel).not.toHaveBeenCalled();
+    expect(trigger().textContent).toBe("百炼");
+    await click(trigger());
+    await click(option("与转换模型相同"));
+    expect(chalkLee.selectRedrawModel).toHaveBeenLastCalledWith(null);
+    expect(trigger().textContent).toBe("与转换模型相同");
   });
 
   it("asks in the middle of the window whether to save, wherever the person leaves from", async () => {
@@ -1227,7 +1270,7 @@ describe("settings window", () => {
 
   it("opens an existing Token Plan configuration under Bailian without changing its saved settings", async () => {
     const chalkLee = api();
-    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
+    chalkLee.listAiServices.mockResolvedValue({ current: { serviceId: "token", model: "qwen3.8-flash" }, conversion: { serviceId: "token", model: "qwen3.8-flash" }, redraw: null, conversionFallback: false, conversionRequirements: "", redrawRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [{ id: "token", provider: "bailian-token-plan",
       name: "百炼套餐", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", api: "openai-completions", models: ["qwen3.8-flash"], proxy: "direct", hasApiKey: true }] });
     await mount(chalkLee);
     await click(container.querySelector(".settings-service-row")!);
@@ -1244,7 +1287,7 @@ describe("settings window", () => {
   it("keeps an earlier generated name until the form changes, then follows the model until a name is typed", async () => {
     const chalkLee = api();
     const claude = { ...services.services[0], provider: "anthropic" as const, baseUrl: "https://api.anthropic.com", api: "anthropic-messages" as const };
-    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, conversionFallback: false, conversionRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
+    const initial: AiServicesView = { current: { serviceId: "auto", model: "claude-sonnet-5" }, conversion: { serviceId: "auto", model: "claude-sonnet-5" }, redraw: null, conversionFallback: false, conversionRequirements: "", redrawRequirements: "", reasoning: "default", reasoningLevels: ["default"], services: [
       { ...claude, id: "auto", name: "claude-sonnet-5-Anthropic", models: ["claude-sonnet-5"], nameIsCustom: false },
       { ...claude, id: "other", name: "claude-opus-5-5", models: ["claude-opus-5-5"] }
     ] };

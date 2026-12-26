@@ -258,6 +258,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     saveAiService: serverSetting("ai:save-service"), deleteAiService: serverSetting("ai:delete-service"), revealAiKey: desktopOnly,
     selectConversionModel: serverSetting("ai:select-conversion-model"), setConversionFallback: serverSetting("ai:set-conversion-fallback"),
     setConversionRequirements: serverSetting("ai:set-conversion-requirements"),
+    selectRedrawModel: serverSetting("ai:select-redraw-model"), setRedrawRequirements: serverSetting("ai:set-redraw-requirements"),
     getSearchSettings: serverSetting("search:settings"), chooseSearch: serverSetting("search:choose"), saveSearchConfig: serverSetting("search:save"),
     deleteSearchConfig: serverSetting("search:delete"), revealSearchKey: desktopOnly, testSearchConnection: serverSetting("search:test"),
     getOcrSettings: serverSetting("ocr:settings"), chooseOcr: serverSetting("ocr:choose"), chooseExternalOcr: serverSetting("ocr:choose-external"),

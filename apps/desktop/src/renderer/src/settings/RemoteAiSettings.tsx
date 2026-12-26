@@ -18,8 +18,8 @@ const USES: Record<ExternalAiUse, string> = {
  * 外部 AI 连接 in a window on another computer's workspace. The apps belong to the computer the person sits at, so this
  * only says which workspace they use; what conversions here go by is kept on the other computer.
  */
-export function RemoteAiSettings({ root, server, requirements, onServices, leaveGuard }: {
-  root: string | null; server: boolean; requirements?: string;
+export function RemoteAiSettings({ root, server, services, onServices, leaveGuard }: {
+  root: string | null; server: boolean; services: AiServicesView | null;
   onServices(view: AiServicesView): void; leaveGuard: MutableRefObject<LeaveGuard | null>;
 }) {
   const [use, setUse] = useState<ExternalAiUse>();
@@ -34,7 +34,7 @@ export function RemoteAiSettings({ root, server, requirements, onServices, leave
     const unsubscribe = window.chalkLee.onMcpSettingsChanged?.(read);
     return () => { current = false; unsubscribe?.(); };
   }, []);
-  const conversion = useExternalConversionSettings({ available: server, workspaceRoot: root, requirements, onServices, leaveGuard,
+  const conversion = useExternalConversionSettings({ available: server, workspaceRoot: root, services, onServices, leaveGuard,
     footnote: "这些设置保存在远程电脑上，所有连接的设备共用。" });
   if (conversion.form) return conversion.form;
   const run = (action: () => Promise<unknown>) => {
@@ -53,6 +53,6 @@ export function RemoteAiSettings({ root, server, requirements, onServices, leave
       </SettingsRow>
       {use && use !== "off" ? <SettingsRow id="mcp-clients" label="添加外部 AI 应用" description="在本机主窗口中添加，已添加的应用可以直接使用">{openMain}</SettingsRow> : null}
     </SettingsGroup>
-    {conversion.group}
+    {conversion.groups}
   </>;
 }
