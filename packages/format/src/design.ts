@@ -2,6 +2,7 @@ import postcss, { type Container, type Declaration, type Root, type Rule } from 
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
 import { CHALKLEE_ORDINARY_QUESTION, chalkLeeCssForOrdinaryQuestions } from "./styleTable";
+import { yieldToPanel } from "./designYield";
 import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariableDeclarations } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
@@ -55,9 +56,10 @@ export function compileChalkLeeDesign(css: string, scopeId: string, { keepContro
 /**
  * Compile the scoped sheet and identify styles an isolated question can measure. `ownSheet` is the application's own
  * style sheet rather than a document's CSS: it is the only writer of the `--chalklee-` variables the paper reads back.
+ * `panelCss` is that style sheet, given with a document's CSS so the CSS gives way to what the panel sets.
  */
-export function compileChalkLeeDesignStyles(css: string, scopeId: string, { ownSheet = false }: { ownSheet?: boolean } = {}): ChalkLeeDesignSheet {
-  return compileDesign(css, scopeId, true, true, ownSheet);
+export function compileChalkLeeDesignStyles(css: string, scopeId: string, { ownSheet = false, panelCss = "" }: { ownSheet?: boolean; panelCss?: string } = {}): ChalkLeeDesignSheet {
+  return compileDesign(css, scopeId, true, true, ownSheet, panelCss);
 }
 
 /** A compiled sheet: the CSS the paper reads, and what measuring it in isolation would need. */
@@ -97,13 +99,14 @@ function solutionRules(sheet: Root): { rules: ReadonlySet<Rule>; apart: string }
   return { rules, apart: kinds.length ? `:not(:where(${kinds.flatMap(kind => [kind, `${kind} *`]).join(", ")}))` : "" };
 }
 
-function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true, ownSheet = false) {
+function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true, ownSheet = false, panelCss = "") {
   if (typeof css !== "string" || css.length > CHALKLEE_DESIGN_MAX_LENGTH) throw new Error("文档 CSS 不能超过 100000 字符。");
   if (!/^[a-zA-Z0-9_-]+$/.test(scopeId)) throw new Error("无效的文档样式作用域。");
   // Escaped tokens can conceal URL functions or reserved internal variables.
   if (css.includes("\\") || css.includes("\0")) throw new Error("文档 CSS 暂不支持转义字符。");
   const scope = `[data-chalklee-design="${scopeId}"]`;
   const sheet = postcss.parse(chalkLeeCssForOrdinaryQuestions(css));
+  const apart = panelCss.trim() ? yieldToPanel(sheet, panelCss) : null;
   const variables = chalkLeeCssVariables(sheet), solutions = solutionRules(sheet);
   let affectsLayout = false;
   let localLayout = true;
@@ -135,7 +138,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
             localSelectors &&= isLocalLayoutSelector(selector, heading);
           }
           // Intersect the final target with the content subtree, regardless of ancestor/sibling selectors.
-          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${solutions.rules.has(rule) ? solutions.apart : ""}${keepControls ? protectedSelector : ""}${pseudoElement}`);
+          selectors.push(`:is(${scope} .chalklee-editor-content, ${scope} .chalklee-editor-content *):is(${selector.toString() || "*"})${solutions.rules.has(rule) ? solutions.apart : ""}${apart?.get(rule) ?? ""}${keepControls ? protectedSelector : ""}${pseudoElement}`);
         }
       });
     }).processSync(rule.selector);

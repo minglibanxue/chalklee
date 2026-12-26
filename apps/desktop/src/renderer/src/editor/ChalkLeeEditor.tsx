@@ -529,7 +529,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, ownLooks]);
   const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
   const headingsApart = useMemo(() => chalkLeeHeadingLevelsNumberedApart(designSource), [designSource]);
-  const documentSheet = useMemo(() => designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope) : null, [designSource, designScope]);
+  const documentSheet = useMemo(() => designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope, { panelCss: styleSource }) : null, [designSource, designScope, styleSource]);
   const designStyles = useMemo(() => mergeChalkLeeDesignStyles(
     documentSheet,
     styleSource.trim() ? compileChalkLeeDesignStyles(styleSource, designScope, { ownSheet: true }) : null
