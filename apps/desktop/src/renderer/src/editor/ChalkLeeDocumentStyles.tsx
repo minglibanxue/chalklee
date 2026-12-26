@@ -25,7 +25,7 @@ import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
-import { ChalkLeeAnswerBracketRows, ChalkLeeAnswersInStemRows, ChalkLeeNumberColumnRow, ChalkLeeSubIndentRow, ChalkLeeAnswerSpaceRows, ChalkLeeSolutionLabelSettings, chalkLeeSolutionLabelsName, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow, ChalkLeeSubNumberWeightRow } from "./ChalkLeeQuestionNumbering";
+import { ChalkLeeAnswerBracketRows, ChalkLeeAnswersInStemRows, ChalkLeeNumberColumnRow, ChalkLeeAnswerSpaceRows, ChalkLeeSolutionLabelSettings, chalkLeeSolutionLabelsName, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberSettings, chalkLeeSubNumbersName } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeePictureAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
@@ -36,7 +36,7 @@ import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
 
-export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "tables" | "numbers" | "solutions" | "labels";
+export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "tables" | "numbers" | "solutions" | "subNumbers" | "labels";
 
 export interface ChalkLeeTemplateBoxItem {
   id: string;
@@ -164,6 +164,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
       solutions: { name: "答案解析", title: "答案解析样式", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name,
         choices: () => withAsk("答案和解析", <ChalkLeeSolutionStyles editor={editor} />) },
+      subNumbers: { name: "小题号", Icon: Hash, current: chalkLeeSubNumbersName(layout.questionNumbering), choices: () => <ChalkLeeSubNumberSettings editor={editor} numbering={layout.questionNumbering} /> },
       labels: { name: "答案解析标签", Icon: CircleCheck, current: chalkLeeSolutionLabelsName(layout.solutionLabels, design?.css),
         choices: () => <ChalkLeeSolutionLabelSettings editor={editor} labels={layout.solutionLabels} body={documentBody} css={design?.css} /> }
     } : {})
@@ -243,9 +244,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       {/* The numbers, the answers, then the rest, each a card of its own. */}
       <div className="chalklee-property-card">
         <ChalkLeeNumberColumnRow editor={editor} numbering={layout.questionNumbering} />
-        <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
-        <ChalkLeeSubNumberWeightRow editor={editor} numbering={layout.questionNumbering} />
-        <ChalkLeeSubIndentRow editor={editor} numbering={layout.questionNumbering} />
+        {row("subNumbers", "小题号")}
       </div>
       <div className="chalklee-property-card">
         {row("labels", "答案解析标签")}

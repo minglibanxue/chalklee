@@ -1162,6 +1162,7 @@
         "border": { "$ref": "#/$defs/border" },
         "borderRadiusPt": { "$ref": "#/$defs/nonNegative" },
         "paddingPt": { "$ref": "#/$defs/spacing" },
+        "textFlush": { "description": "The words in the frame line up with the body text, the frame reaching out into the margins.", "const": true },
         "gapPt": { "$ref": "#/$defs/nonNegative" },
         "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
         "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
@@ -1337,7 +1338,8 @@
         "frame": { "type": "boolean" },
         "slotPt": { "type": "number", "minimum": 12, "maximum": 90 },
         "subIndent": { "type": "boolean" },
-        "subFontWeight": { "enum": ["normal", "bold"] }
+        "subFontWeight": { "enum": ["normal", "bold"] },
+        "subColor": { "$ref": "#/$defs/color" }
       }
     },
     "appearance": {

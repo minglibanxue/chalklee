@@ -1228,6 +1228,8 @@
   padding-top: var(--chalklee-frame-label-room);
   margin-top: max(0pt, calc(var(--chalklee-frame-space-before, 0pt) - var(--chalklee-frame-label-room)));
 }
+/* A frame that prints no title stands as near what is above it as its style says. */
+.chalklee-paper .chalklee-editor-content [data-frame-room="true"]:has(> [data-untitled="true"]) { --chalklee-frame-label-room: min(10pt, var(--chalklee-frame-space-before, 0pt)); }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"] > :is(.chalklee-box, .chalklee-question-object[data-question-frame]) {
   margin-top: 0 !important;
 }

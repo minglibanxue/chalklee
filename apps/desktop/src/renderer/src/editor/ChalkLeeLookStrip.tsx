@@ -97,7 +97,7 @@ export const ChalkLeePartPage = createContext(false);
  * row of them, the one in use among them, as the templates are first in 排版; 全部 lays them all out, in their groups
  * where they come in groups (本文档、我的样式、预设), and a kind drawn in a colour has the colour under them.
  */
-export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, children }: {
+export function ChalkLeeLookChoices({ title, detail, label, current, all, colour, settings, children }: {
   title: string;
   /** Said beside the title, as 自定义 for a look none of these is. */
   detail?: string | null;
@@ -106,6 +106,8 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
   /** Every look in its group, shown by 全部; the looks of the row side by side, without. */
   all?: () => ReactNode;
   colour?: ChalkLeeLookColour | null;
+  /** What else is set of the look in use. With its colour it stands before looks in several groups, under which it would be out of sight. */
+  settings?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -119,9 +121,9 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
   if (alone) {
     const card = colourRow ? <div className="chalklee-property-card">{colourRow}</div> : null;
     // Under looks in several groups the colour would be out of sight.
-    return <section className="chalklee-inspector-section chalklee-look-choices-section chalklee-look-page" aria-label={title}>{all ? card : null}{grid()}{all ? null : card}</section>;
+    return <section className="chalklee-inspector-section chalklee-look-choices-section chalklee-look-page" aria-label={title}>{all ? <>{card}{settings}</> : null}{grid()}{all ? null : <>{card}{settings}</>}</section>;
   }
-  return <section className="chalklee-inspector-section chalklee-look-choices-section" aria-label={title}>
+  const looks = <section className="chalklee-inspector-section chalklee-look-choices-section" aria-label={title}>
     <header>
       <strong title={title}>{title}</strong>
       {detail ? <span>{detail}</span> : null}
@@ -135,4 +137,5 @@ export function ChalkLeeLookChoices({ title, detail, label, current, all, colour
       {colourRow}
     </div>}
   </section>;
+  return settings ? <>{looks}{settings}</> : looks;
 }

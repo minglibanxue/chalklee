@@ -183,7 +183,7 @@ export type AgentClassPatch = {
 };
 
 export const AGENT_DESIGN_GUIDE = {
-  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt）；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；题号的字体字号写 classes 的 numberWords，题号栏多宽、小题是否与题干对齐写 questionNumbering 的 slotPt、subIndent；加粗的重点词用什么字体、颜色和底色写 strongStyle；“解析”改成“解：”、标签放到题号下方写 solutionLabels，某种题答案解析的底色写 classes 的 solutionFill；公式的字母数字跟正文同字体写 mathFont；表格的格内留白、不画外框写 tableStyle；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
+  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt）；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；题号的字体字号写 classes 的 numberWords，题号栏多宽、小题是否与题干对齐写 questionNumbering 的 slotPt、subIndent；加粗的重点词用什么字体、颜色和底色写 strongStyle；“解析”改成“解：”、标签放到题号下方写 solutionLabels，某种题答案解析的底色、与题目隔多远写 classes 的 solutionFill、solutionSpacePt；小题号的粗细和颜色写 questionNumbering 的 subFontWeight、subColor；框的内边距、与上下文的距离、框里的字是否与正文对齐写 boxStyles 的 paddingPt、spaceBeforePt、spaceAfterPt、textFlush；公式的字母数字跟正文同字体写 mathFont；表格的格内留白、不画外框写 tableStyle；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
   workflow: "读取样式和 revision → 修改 CSS：小改动用 cssEdits 替换原 CSS 中的片段或用 appendCss 在末尾追加规则（后写的覆盖前面的），整体重新设计才用 design.css 完整替换（未提供 page 保留纸张参数）→ document_preview 查看真实页面截图（需要选择 CSS 目标时传 html:true 读取实际卷面 HTML）→ 按新 revision 迭代。直接使用这些工具即可，无需本地命令、另建网页、启动浏览器调试或转换会话，不需要刷新已打开的编辑器。",
   selectors: {
     ":root": "映射到当前文档的 article.chalklee-paper（不是页面 html）。设置颜色和 --design-* 自定义变量；字体、字号、行距用 body。",
@@ -205,7 +205,7 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-box]": "框（带标题的框，如学习目标、定义、注意、方法；各种题目的外框也是它，由那一种定）；边框、底色、圆角和标题用 boxStyles 设置，只属于某个框样式的装饰写在该样式的 css 里（见 guide.boxStyle），文档 CSS 只调整框里的文字",
     '[data-box-style="box.note"]': "使用某个框样式的所有框（box），如给“注意”里的加粗文字换色",
     "[data-chalklee-frame-label]": "框的标题，即知识等印出的名称（不填色的标题可用 CSS 调整文字）",
-    "[data-chalklee-table]": "表格；线、颜色、表头底色和线粗用 tableStyle，CSS 只写它没有的，如单元格内边距、个别列的底色（单元格都是 td，没有 th）",
+    "[data-chalklee-table]": "表格；线、颜色、表头底色和线粗用 tableStyle，CSS 只写它没有的，如个别列的底色（单元格都是 td，没有 th）",
     "[data-chalklee-table] tr[data-repeat-header]": "表格的列标题行（插入时写了 \"header\":true），跨页时续页重复的那一行也会选中",
     "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注。图片居左、居中、居右用 content_update 的 pictures，不写 CSS；只有编辑模板时才用 CSS 定默认位置（要加 !important），单独对齐过的图不跟随它",
     "[data-chalklee-inline-math], [data-chalklee-block-math]": "公式外围样式；保留数学字体",
@@ -657,9 +657,9 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
     // The numbers' column and where subquestions start are the paper's: they stay unless written.
-    const { slotPt, subIndent, subFontWeight } = appearance.questionNumbering ?? {};
-    const { slotPt: column = slotPt, subIndent: indent = subIndent, subFontWeight: subWeight = subFontWeight, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
-    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {}, ...subWeight ? { subFontWeight: subWeight } : {} };
+    const { slotPt, subIndent, subFontWeight, subColor } = appearance.questionNumbering ?? {};
+    const { slotPt: column = slotPt, subIndent: indent = subIndent, subFontWeight: subWeight = subFontWeight, subColor: subInk = subColor, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
+    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {}, ...subWeight ? { subFontWeight: subWeight } : {}, ...subInk ? { subColor: subInk } : {} };
     if (Object.keys(numbering).length) appearance.questionNumbering = numbering;
     else delete appearance.questionNumbering;
   }

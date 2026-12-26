@@ -21,11 +21,12 @@ import { useChalkLeeInspector } from "./inspectorContext";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { ChalkLeeStyleParts } from "./ChalkLeeStyleParts";
-import { ChalkLeeAlignRow, ChalkLeeParagraphRoomRows } from "./ChalkLeeParagraphRows";
-import { ChalkLeeLineHeightRow, ChalkLeeWordRows, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
+import { ChalkLeeAlignRow, ChalkLeeParagraphRoomRows, NumberRow } from "./ChalkLeeParagraphRows";
+import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeStylePatchProblem, type ChalkLeeStylePatch } from "./paragraphStyleEdits";
 import { chalkLeeApplyStyle } from "./styleSteps";
 import { useChalkLeeShownLook } from "./shownLook";
+import { CHALKLEE_BOX_END_ROOM_PT, CHALKLEE_BOX_SIDE_ROOM_PT, chalkLeeFrameWithRoom, type ChalkLeeFrameRoom } from "./frameCustomization";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
 import { chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeMainColour, chalkLeeShippedInPalette } from "../../../shared/document/palettes";
 import { chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn } from "./questionCategories";
@@ -357,7 +358,8 @@ export function ChalkLeeBoxProperties({ editor, boxId, templateName, kind = fals
   ] : []);
   const partOf = alone ? "这一处" : name;
   const framePart = () => <div className={`${GALLERY} chalklee-look-choices-host`}>
-    <ChalkLeeLookChoices title="外框" label={`${name}的外框`} current={currentName ?? ""} colour={boxColour} all={() => <div className="chalklee-look-choices-all">
+    <ChalkLeeLookChoices title="外框" label={`${name}的外框`} current={currentName ?? ""} colour={boxColour}
+      settings={currentStyle ? <FrameRoomRows name={name} style={currentStyle} onChange={room => apply(chalkLeeBoxLookTransaction(editor.state, boxId, style => chalkLeeFrameWithRoom(style, room), alone))} /> : null} all={() => <div className="chalklee-look-choices-all">
       {/* 我的样式 and 预设样式 are sections like the rest of the right pane; the presets' groups are captions inside. */}
       {sections.map(section => (
         <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
@@ -548,7 +550,8 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
   // In a row under the line to ChalkLee AI, as every kind's looks are; 全部 shows them in their groups.
   return <div className={`${GALLERY} chalklee-look-choices-host`}>
     {css ? <style>{css}</style> : null}
-    <ChalkLeeLookChoices title="外框" label="外框" current={current ?? ""} colour={colour} all={() => <div className="chalklee-look-choices-all">
+    <ChalkLeeLookChoices title="外框" label="外框" current={current ?? ""} colour={colour}
+      settings={currentStyle ? <FrameRoomRows name="外框" style={currentStyle} onChange={room => onPick({ name: current!, style: chalkLeeFrameWithRoom(currentStyle, room) })} /> : null} all={() => <div className="chalklee-look-choices-all">
       <div className="chalklee-box-style-thumbs">{none}</div>
       {sections.map(section => (
         <section key={section.title} className="chalklee-inspector-section" aria-label={section.title}>
@@ -566,6 +569,22 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
       {thumbs.map(thumbButton)}
     </ChalkLeeLookChoices>
   </div>;
+}
+
+/** 间距 of a frame: the room round the words in it, how far it stands from what is above and below, and whether its words line up with the body text. */
+function FrameRoomRows({ name, style, onChange }: { name: string; style: ChalkLeeBoxStyle; onChange(room: ChalkLeeFrameRoom): void }) {
+  const row = (label: string, value: number | undefined, unset: number | string, set: (value: number | null) => void) =>
+    <NumberRow key={label} label={label} name={name} field="" value={value} placeholder={String(unset)} limit={72} onPatch={() => {}} onValue={next => set(next === null ? null : Math.min(72, next))} />;
+  return <section className="chalklee-inspector-section" aria-label="间距">
+    <header><strong>间距</strong></header>
+    <div className="chalklee-property-card">
+      {row("左右内边距", style.paddingPt?.left, CHALKLEE_BOX_SIDE_ROOM_PT, sidePt => onChange({ sidePt: sidePt ?? CHALKLEE_BOX_SIDE_ROOM_PT }))}
+      {row("上下内边距", style.paddingPt?.bottom, CHALKLEE_BOX_END_ROOM_PT, endPt => onChange({ endPt: endPt ?? CHALKLEE_BOX_END_ROOM_PT }))}
+      {row("与上文距离", style.spaceBeforePt, "默认", spaceBeforePt => onChange({ spaceBeforePt }))}
+      {row("与下文距离", style.spaceAfterPt, "默认", spaceAfterPt => onChange({ spaceAfterPt }))}
+      <ToggleRow label="文字与正文对齐" checked={style.textFlush === true} onChange={textFlush => onChange({ textFlush })} />
+    </div>
+  </section>;
 }
 
 /** A framed type's name, the title its blocks print: written down and kept on Enter or leaving the field. */

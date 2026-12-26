@@ -24,7 +24,8 @@
     --chalklee-number-color: var(--chalklee-number-color-setting, #113264);
   }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-weight="normal"] { --chalklee-number-weight: 400; }
-  /* 小题号另设的粗细；接着全卷编号的小题照题号的。 */
+  /* 小题号另设的颜色和粗细；接着全卷编号的小题照题号的。 */
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-color] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-color: var(--chalklee-sub-number-color); --design-number-color: var(--chalklee-sub-number-color); }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="normal"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 400; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="bold"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 700; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="comma"] { --chalklee-number-after: "、"; --chalklee-number-slot: 21pt; }

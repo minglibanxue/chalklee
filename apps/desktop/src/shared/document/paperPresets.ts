@@ -220,8 +220,8 @@ const numberingLook = (numbering: ChalkLeeQuestionNumbering | undefined) => JSON
 export function chalkLeeQuestionNumberingWithPreset(preset: ChalkLeeQuestionNumberingPreset, current: ChalkLeeQuestionNumbering | undefined, css?: string): ChalkLeeQuestionNumbering {
   const { subStyle } = chalkLeeQuestionNumberLook(current), brought = chalkLeeQuestionNumberLook(chalkLeeCurrentQuestionNumberingPreset(current, css)?.numbering).subStyle;
   // The numbers' column and where subquestions start are the paper's, not a look's.
-  const { slotPt, subIndent, subFontWeight } = current ?? {};
-  return { ...preset.numbering, ...subStyle === brought ? {} : { subStyle }, ...slotPt !== undefined ? { slotPt } : {}, ...subIndent ? { subIndent } : {}, ...subFontWeight ? { subFontWeight } : {} };
+  const { slotPt, subIndent, subFontWeight, subColor } = current ?? {};
+  return { ...preset.numbering, ...subStyle === brought ? {} : { subStyle }, ...slotPt !== undefined ? { slotPt } : {}, ...subIndent ? { subIndent } : {}, ...subFontWeight ? { subFontWeight } : {}, ...subColor ? { subColor } : {} };
 }
 
 /** The preset the numbers look like, judged by how they are drawn rather than how the setting is written. */

@@ -975,6 +975,8 @@ export type ChalkLeeQuestionNumbering = {
   subIndent?: boolean;
   /** The weight of subquestions' own numbers, (1); absent, that of the paper's. */
   subFontWeight?: "normal" | "bold";
+  /** Their colour; absent, that of the number of the question they are in. */
+  subColor?: string;
 };
 
 export type ChalkLeeDesign = { name?: string; css: string };
@@ -1046,6 +1048,8 @@ export type ChalkLeeBoxStyle = ChalkLeeQuestionStyle & {
   border?: ChalkLeeBorder;
   borderRadiusPt?: number;
   paddingPt?: ChalkLeeSpacing;
+  /** The words in it line up with the body text, the frame reaching out into the margins by its padding and line. */
+  textFlush?: true;
   frame?: ChalkLeeBoxFrame;
   /** How the words in it are written and its paragraphs set; what it leaves out follows the body text. */
   text?: ChalkLeeBoxText;

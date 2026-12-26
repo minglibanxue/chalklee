@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { ChalkLeeBoxFrame, ChalkLeeBoxStyle, ChalkLeeQuestionStyle } from "@chalklee/format";
-import { chalkLeeFrameLabelText, chalkLeeFrameTint } from "./frameCustomization";
+import { CHALKLEE_BOX_SIDE_ROOM_PT, chalkLeeFrameLabelText, chalkLeeFrameTint } from "./frameCustomization";
 
 type Css = CSSProperties & Record<string, string | number>;
 
@@ -32,6 +32,11 @@ export function chalkLeeFrameAppearance(style: ChalkLeeBoxStyle) {
     css["--chalklee-question-padding-left"] = `${left}pt`;
     css["--chalklee-question-padding-right"] = `${right}pt`;
     css["--chalklee-question-padding-bottom"] = `${bottom}pt`;
+  }
+  if (style.textFlush) {
+    const line = style.border && style.border.style !== "none" ? style.border.widthPt : 0;
+    css["--chalklee-box-out-left"] = `${(style.paddingPt?.left ?? CHALKLEE_BOX_SIDE_ROOM_PT) + line}pt`;
+    css["--chalklee-box-out-right"] = `${(style.paddingPt?.right ?? CHALKLEE_BOX_SIDE_ROOM_PT) + line}pt`;
   }
   spacing(style, css);
   // Keep an empty style label available for the inline "添加标题" affordance.

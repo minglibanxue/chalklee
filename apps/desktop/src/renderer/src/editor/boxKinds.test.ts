@@ -28,6 +28,11 @@ describe("带框的类型", () => {
     ]);
   });
 
+  it("calls an unnamed look by what teachers know it as, never by the key it is kept under", () => {
+    const paper = schema.nodes.doc.create({ runtimeLayout: { boxStyles: { "box.points.look": { frame: { label: "" } }, "box.plan": { name: "思路" } } } as unknown as ChalkLeeEditorLayout }, [box("a", { styleRef: "box.points.look" }), box("b", { styleRef: "box.plan" })]);
+    expect(chalkLeeBoxKinds(paper).map(kind => [kind.name, kind.look])).toEqual([["知识", "自定义"], ["思路", "思路"]]);
+  });
+
   it("makes a title of its own a type of its own, so it is set apart from the others of its look", () => {
     const last = (id: string) => { let at = -1; doc.forEach((node, position) => { if (node.attrs.id === id) at = position; }); return at; };
     expect(chalkLeeBoxKindMembers(doc, chalkLeeBoxPick(doc, last("f"))!.kind).map(member => member.id)).toEqual(["f"]);

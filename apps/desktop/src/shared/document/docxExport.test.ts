@@ -334,6 +334,19 @@ describe("editable Word export", () => {
     expect(look).toContain("<w:b/>");
   });
 
+  it("sets a frame out into the margins by its own room where its words line up with the body text", async () => {
+    const written = async (textFlush: boolean) => {
+      const document = createEmptyChalkLeeDocument("讲义");
+      document.appearance.boxStyles = { "box.points": { backgroundColor: "#ffe4f1", paddingPt: { top: 2, right: 5, bottom: 2, left: 6 }, frame: { label: "", design: "line" }, ...textFlush ? { textFlush: true as const } : {} } };
+      document.content.content.push({ type: "box", attrs: { id: "box_m", kind: "知识", styleRef: "box.points" }, content: [paragraph("p", "二次根式")] } as never);
+      const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+      return { width: Number(/<w:tblW w:w="(\d+)"/.exec(xml)![1]), indent: Number(/<w:tblInd w:w="(-?\d+)"/.exec(xml)?.[1] ?? 0) };
+    };
+    const plain = await written(false), flush = await written(true);
+    expect(plain.indent).toBe(0);
+    expect(flush).toEqual({ width: plain.width + 220, indent: -120 });
+  });
+
   it("frames one question its own way, the others as their kind is", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = { "box.own": { backgroundColor: "#fde68a", frame: { label: "", design: "line" } } };

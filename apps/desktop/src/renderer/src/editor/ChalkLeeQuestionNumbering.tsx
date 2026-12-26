@@ -92,22 +92,6 @@ export function ChalkLeeQuestionNumberingStyles({ editor, numbering, css, onPrev
 
 const SUB_NUMBERS: ReadonlyArray<{ value: NonNullable<ChalkLeeQuestionNumbering["subStyle"]>; label: string }> = [{ value: "paren", label: "(1)" }, { value: "circle", label: "①" }, { value: "dot", label: "1." }];
 
-/** 小题号: how the parts of every question are numbered, whichever way its own number is drawn. */
-export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
-  return <div className="chalklee-property-row">
-    <span>小题号</span>
-    <AppSelect className="chalklee-property-select" label="小题号" menuWidth="fit" menuAlign="end" value={numbering?.subStyle ?? "paren"} options={SUB_NUMBERS}
-      onChange={value => {
-        const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-        if (!layout) return;
-        // (1) is what a paper has unless it says otherwise: back to it leaves nothing written.
-        const { questionNumbering, ...rest } = layout, { subStyle: _before, ...own } = questionNumbering ?? {};
-        const next = value === "paren" ? own : { ...own, subStyle: value as typeof SUB_NUMBERS[number]["value"] };
-        chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", Object.keys(next).length ? { ...rest, questionNumbering: next } : rest));
-      }} />
-  </div>;
-}
-
 /** The widths the numbers' column is offered in; any other the format takes can be typed. */
 const NUMBER_COLUMNS_PT = [18, 24, 30, 36, 42, 48];
 
@@ -120,21 +104,31 @@ export function ChalkLeeNumberColumnRow({ editor, numbering }: { editor: Editor;
   </div>;
 }
 
-/** 小题号加粗: (1) as bold as the questions' numbers unless it says otherwise. */
-export function ChalkLeeSubNumberWeightRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
-  const own = numbering?.fontWeight ?? "bold";
-  return <ToggleRow label="小题号加粗" checked={(numbering?.subFontWeight ?? own) === "bold"}
-    onChange={on => chalkLeeApplyStyle(editor, numberingWith(editor.state, { subFontWeight: on === (own === "bold") ? undefined : on ? "bold" : "normal" }))} />;
-}
+/** What the row of 小题号 shows: the way they are written. */
+export const chalkLeeSubNumbersName = (numbering: ChalkLeeQuestionNumbering | undefined): string => SUB_NUMBERS.find(({ value }) => value === (numbering?.subStyle ?? "paren"))!.label;
 
-/** 小题位置: whether subquestions start under the number or under the words of the question they are in. */
-export function ChalkLeeSubIndentRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
-  return <div className="chalklee-property-row">
-    <span>小题位置</span>
-    <AppSelect className="chalklee-property-select" label="小题位置" menuWidth="fit" menuAlign="end" value={numbering?.subIndent ? "stem" : "number"}
-      options={[{ value: "number", label: "与题号对齐" }, { value: "stem", label: "与题干对齐" }]}
-      onChange={value => chalkLeeApplyStyle(editor, numberingWith(editor.state, { subIndent: value === "stem" ? true : undefined }))} />
-  </div>;
+/** 小题号: how the parts of every question are numbered, whichever way its own number is drawn, and where they start. */
+export function ChalkLeeSubNumberSettings({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
+  const own = numbering?.fontWeight ?? "bold";
+  const set = (patch: Partial<ChalkLeeQuestionNumbering>) => chalkLeeApplyStyle(editor, numberingWith(editor.state, patch));
+  return <section className="chalklee-inspector-section" aria-label="小题号">
+    <div className="chalklee-property-card">
+      <div className="chalklee-property-row">
+        <span>写法</span>
+        {/* (1) is what a paper has unless it says otherwise: back to it leaves nothing written. */}
+        <AppSelect className="chalklee-property-select" label="小题号写法" menuWidth="fit" menuAlign="end" value={numbering?.subStyle ?? "paren"} options={SUB_NUMBERS}
+          onChange={value => set({ subStyle: value === "paren" ? undefined : value as typeof SUB_NUMBERS[number]["value"] })} />
+      </div>
+      <ToggleRow label="加粗" checked={(numbering?.subFontWeight ?? own) === "bold"} onChange={on => set({ subFontWeight: on === (own === "bold") ? undefined : on ? "bold" : "normal" })} />
+      <ColorRow label="颜色" value={numbering?.subColor ?? null} auto="同题号" onChange={color => set({ subColor: color ?? undefined })} />
+      <div className="chalklee-property-row">
+        <span>位置</span>
+        <AppSelect className="chalklee-property-select" label="小题位置" menuWidth="fit" menuAlign="end" value={numbering?.subIndent ? "stem" : "number"}
+          options={[{ value: "number", label: "与题号对齐" }, { value: "stem", label: "与题干对齐" }]}
+          onChange={value => set({ subIndent: value === "stem" ? true : undefined })} />
+      </div>
+    </div>
+  </section>;
 }
 
 /** The paper's numbering with settings written, `undefined` taking one off. */

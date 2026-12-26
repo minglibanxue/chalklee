@@ -129,6 +129,7 @@ const BoxStyle = Type.Object({
   border: Type.Optional(Type.Object({ style: Type.Union(["solid", "dashed", "dotted", "none"].map(value => Type.Literal(value))), widthPt: Type.Number({ minimum: 0, maximum: 6 }), color: Color }, strict)),
   borderRadiusPt: Type.Optional(Type.Number({ minimum: 0, maximum: 24 })),
   paddingPt: Type.Optional(Spacing),
+  textFlush: Type.Optional(Type.Literal(true, { description: "框里的文字与正文左右对齐，边线和底色按 paddingPt 伸到正文外" })),
   spaceBeforePt: Type.Optional(Type.Number({ minimum: 0 })), spaceAfterPt: Type.Optional(Type.Number({ minimum: 0 })),
   breakInside: Type.Optional(Type.Union([Type.Literal("auto"), Type.Literal("avoid")], { description: "avoid：框尽量不跨页（如例题）" })),
   frame: Type.Optional(Frame),
@@ -296,7 +297,8 @@ const StyleUpdate = Type.Object({
     frame: Type.Optional(Type.Boolean({ description: "数字放在细框里" })),
     slotPt: Type.Optional(Type.Union([Type.Number({ minimum: 12, maximum: 90 }), Type.Null()], { description: "题号栏的宽度，磅：题干、选项、答案都从它右边起排，画成一块的题号占满它；不写不变，null 按题号写法自动" })),
     subIndent: Type.Optional(Type.Boolean({ description: "true：小题从大题题干的左边起排；false 从题号栏起（默认）" })),
-    subFontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "小题号 (1) 的粗细，没写时与题号相同" }))
+    subFontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "小题号 (1) 的粗细，没写时与题号相同" })),
+    subColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "小题号的颜色，没写时与所在大题的题号相同；null 恢复" }))
   }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
   cover: Type.Optional(Type.Union([Type.Object({
     title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),

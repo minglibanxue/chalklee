@@ -440,6 +440,7 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 
 `spaceBeforePt` 和 `spaceAfterPt` 是框外的间距，单位是磅；`breakInside: "avoid"` 尽量不让框跨页。另有几个可选字段：
 
+- `textFlush`：为 `true` 时框里的文字与正文左右对齐，边线和底色按内边距伸到正文外面；绕排的框不受影响。
 - `name`：老师看到的样式名称，如“方格纸”，最多 40 个字符。
 - `css`：该样式框的装饰，最多 20,000 个字符。
 - `text`：框里文字的写法，没写的项跟着正文：`fontFamilies`、`fontSizePt`、`fontWeight`（`normal` 或 `bold`）、`italic`、`underline`、`color`、`lineHeight`；以及框里正文段落的 `textAlign`、`spaceBeforePt`、`spaceAfterPt` 和缩进（写法与[样式表](#段落样式与题目种类)的 `look` 相同）。第一段的段前和最后一段的段后不画，框自己留边。框里的题目不受影响。
@@ -553,7 +554,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 - `style` 是题号的写法：`dot`（1.）、`comma`（1、）、`paren`（(1)）、`circle`（① 到 ㊿，之后为 51.）或 `plain`（只有数字，通常与 `frame` 一起用）。
 - `subStyle` 是题组中小题的写法：`paren`、`dot` 或 `circle`。
 - `fontWeight` 为 `normal` 或 `bold`，`color` 为十六进制颜色，`frame: true` 给题号加细框。
-- `slotPt` 是题号一共占的宽度，也就是题干文字的起点，12 至 90 磅，画成一块的题号占满它；省略时按题号的写法取。`subIndent: true` 时小题从大题题干的起点开始排，省略时从题号的位置开始。`subFontWeight` 是小题号的粗细，`normal` 或 `bold`，省略时与题号相同；接着全卷编号的小题不受它影响。
+- `slotPt` 是题号一共占的宽度，也就是题干文字的起点，12 至 90 磅，画成一块的题号占满它；省略时按题号的写法取。`subIndent: true` 时小题从大题题干的起点开始排，省略时从题号的位置开始。`subFontWeight` 是小题号的粗细，`normal` 或 `bold`，省略时与题号相同；`subColor` 是小题号的颜色，省略时与所在大题的题号相同。接着全卷编号的小题不受这两项影响。
 
 没有这项设置的文档使用 `dot`、`paren`、加粗、深蓝 `#113264`，不加框。
 

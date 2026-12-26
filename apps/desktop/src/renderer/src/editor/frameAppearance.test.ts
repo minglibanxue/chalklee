@@ -16,11 +16,35 @@ import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeFrameAppearance, chalkLeeQuestionAppearance } from "./questionAppearance";
 import { ChalkLeeFrameLabel, normalizeChalkLeeFrameLabel } from "./ChalkLeeFrameLabel";
-import { chalkLeeFrameLabelText, chalkLeeFrameTint } from "./frameCustomization";
+import { chalkLeeFrameLabelText, chalkLeeFrameTint, chalkLeeFrameWithRoom } from "./frameCustomization";
 import { THEME_COLOR_OPTIONS } from "../theme/palette";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
 const fixture = readChalkLeeFixture("handout") as ChalkLeeDocument;
+
+describe("间距 of a frame", () => {
+  const frame = { label: "" } as never;
+
+  it("sets the room round the words, keeping what the style leaves above them for a title inside it", () => {
+    const style = { paddingPt: { top: 24, right: 4, bottom: 10, left: 4 }, frame };
+    expect(chalkLeeFrameWithRoom(style, { sidePt: 8 }).paddingPt).toEqual({ top: 24, right: 8, bottom: 10, left: 8 });
+    expect(chalkLeeFrameWithRoom(style, { endPt: 6 }).paddingPt).toEqual({ top: 20, right: 4, bottom: 6, left: 4 });
+    expect(chalkLeeFrameWithRoom({ frame }, { sidePt: 8 }).paddingPt).toEqual({ top: 12, right: 8, bottom: 10, left: 8 });
+  });
+
+  it("sets and takes back the distances to what is round it, and leaves the rest of the look alone", () => {
+    const set = chalkLeeFrameWithRoom({ backgroundColor: "#eeeeee", frame }, { spaceBeforePt: 0, spaceAfterPt: 20, textFlush: true });
+    expect(set).toEqual({ backgroundColor: "#eeeeee", frame, spaceBeforePt: 0, spaceAfterPt: 20, textFlush: true });
+    expect(chalkLeeFrameWithRoom(set, { spaceBeforePt: null, spaceAfterPt: null, textFlush: false })).toEqual({ backgroundColor: "#eeeeee", frame });
+  });
+
+  it("reaches out by its padding and line, so its words stand under the body text", () => {
+    const out = (style: object) => { const css = chalkLeeFrameAppearance({ frame, ...style } as never).runtimeStyle as Record<string, string>; return [css["--chalklee-box-out-left"], css["--chalklee-box-out-right"]]; };
+    expect(out({ textFlush: true, paddingPt: { top: 2, right: 5, bottom: 2, left: 6 }, border: { style: "solid", widthPt: 1, color: "#000000" } })).toEqual(["7pt", "6pt"]);
+    expect(out({ textFlush: true, border: { style: "none", widthPt: 3, color: "#000000" } })).toEqual(["14pt", "14pt"]);
+    expect(out({ paddingPt: { top: 2, right: 5, bottom: 2, left: 6 } })).toEqual([undefined, undefined]);
+  });
+});
 
 describe("frames, which only boxes have", () => {
   it("leave questions unframed: their style only spaces them, and their properties offer no frame", () => {

@@ -25,6 +25,9 @@
   box-sizing: border-box;
 }
 
+/* 框里的文字与正文对齐：边线和底色伸到正文外面；绕排的框照旧，框里的框各算各的。 */
+.chalklee-paper :is(.node-box:not([data-box-layout^="wrap-"]) > .chalklee-box, .chalklee-question-object) { margin-right: calc(-1 * var(--chalklee-box-out-right, 0pt)); margin-left: calc(-1 * var(--chalklee-box-out-left, 0pt)); }
+.chalklee-box-content, .chalklee-question-object-content { --chalklee-box-out-left: initial; --chalklee-box-out-right: initial; }
 .chalklee-box-content > [data-node-view-content-react] > :first-child { margin-top: 0; }
 .chalklee-box-content > [data-node-view-content-react] > :last-child:not([data-question-room]) { margin-bottom: 0; }
 

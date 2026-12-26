@@ -854,7 +854,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const numberFace = (words: ChalkLeeQuestionNumberWords | undefined): DocxWords => ({
     ...words?.fontFamilies?.length ? { fonts: docxInlineRunFonts(words.fontFamilies.join(", "), bodyFaces) } : {}, ...words?.fontSizePt ? { sizePt: words.fontSizePt } : {}
   });
-  const numberRuns = (written: string, framed: boolean, numbered: Numbered | null, weight: "normal" | "bold" = numbering.fontWeight) => {
+  const numberRuns = (written: string, framed: boolean, numbered: Numbered | null, weight: "normal" | "bold" = numbering.fontWeight, ownInk?: string) => {
     // A question drawn its own way is as if its class were drawn so.
     const styled = numbered?.ownLook ? { ...document, appearance: { ...document.appearance, styles: numberTable(numbered) } } : document, category = numbered && numbered.category;
     const look = numbered && chalkLeeDrawnNumbering(styled.appearance.styles, category), badge = numbered && docxNumberBadge(styled, category);
@@ -867,7 +867,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       return look.badge === "filled" || look.badge === "pill" ? piece(text, badge.number, "题号")
         : piece(prefix, badge.label, "题号前缀") + piece(number, badge.number, "题号");
     }
-    const colors = docxNumberColors(styled, category), prefix = look?.label ?? "";
+    const drawn = docxNumberColors(styled, category), colors = ownInk ? { label: ownInk, number: ownInk } : drawn, prefix = look?.label ?? "";
     const bold = (look?.words?.fontWeight ?? weight) === "bold";
     const part = (words: string, ink: string | undefined) => run(words, [], [bold ? "<w:b/>" : "", bold ? "<w:bCs/>" : "", ...labelStyle("题号", { ...ink ? { color: ink } : {}, ...numberFace(look?.words) }),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
@@ -894,7 +894,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const room = style.paddingPt ?? { top: 10, right: 12, bottom: 10, left: 12 };
     // The room above is the paper's for a title it sets there by itself; here the title is the first line in the box.
     const padding = framed ? lined ? { ...room, top: Math.min(room.top, room.bottom) } : room : { top: 0, right: 0, bottom: 0, left: 0 };
-    const inner = width - padding.left - padding.right;
+    const flush = framed && style.textFlush === true, out = flush ? padding.left : 0, whole = flush ? width + padding.left + padding.right : width;
+    const inner = whole - padding.left - padding.right;
     const titleRuns = label.trim() && !docxBoxTitleLook(style).hidden ? boxTitle(label, style) : "";
     // A title set to the left of the words (例1 as a number) opens the first line, as on the paper: before the stem
     // of the question it names, or before the first paragraph.
@@ -932,7 +933,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     };
     const contents = await cellContent(render);
     upcoming = { beforePt: 6 };
-    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblBorders>${(["top", "left", "bottom", "right"] as const).map(side => `<w:${side} ${edge(side)}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`;
+    return `<w:tbl><w:tblPr><w:tblW w:w="${twips(whole)}" w:type="dxa"/>${out ? `<w:tblInd w:w="${twips(-out)}" w:type="dxa"/>` : ""}<w:tblBorders>${(["top", "left", "bottom", "right"] as const).map(side => `<w:${side} ${edge(side)}/>`).join("")}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${twips(padding.top)}" w:type="dxa"/><w:left w:w="${twips(padding.left)}" w:type="dxa"/><w:bottom w:w="${twips(padding.bottom)}" w:type="dxa"/><w:right w:w="${twips(padding.right)}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="${twips(whole)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${twips(whole)}" w:type="dxa"/>${style.backgroundColor ? `<w:shd w:val="clear" w:color="auto" w:fill="${color(style.backgroundColor, "FFFFFF")}"/>` : ""}</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`;
   };
   /** The number a question prints, as text, or "" when it prints none. */
   const numberText = (node: Question, inGroup: boolean, continued: boolean) => {
@@ -989,7 +990,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";
     if (!text) return words ? { words, slot: 0 } : undefined;
-    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered, inGroup && !continued ? document.appearance.questionNumbering?.subFontWeight : undefined);
+    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered, inGroup && !continued ? document.appearance.questionNumbering?.subFontWeight : undefined, inGroup && !continued ? docxColor(document.appearance.questionNumbering?.subColor) ?? undefined : undefined);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };

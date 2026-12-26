@@ -1,3 +1,4 @@
+import type { ChalkLeeBoxStyle } from "@chalklee/format";
 import { THEME_COLOR_OPTIONS } from "../theme/palette";
 
 /** The colour a frame takes when its own cannot be read: the first theme colour's accent. */
@@ -36,4 +37,24 @@ function frameColorContrast(left: string, right: string) {
   }, 0);
   const [low, high] = [luminance(left), luminance(right)].sort((a, b) => a - b);
   return (high + .05) / (low + .05);
+}
+
+/** The room a frame that sets none keeps beside and under its words, as the paper's styles draw it. */
+export const CHALKLEE_BOX_SIDE_ROOM_PT = 14;
+export const CHALKLEE_BOX_END_ROOM_PT = 10;
+const HEAD_ROOM_PT = 12;
+
+/** What 间距 sets of a frame; null takes a distance back to the paper's. */
+export type ChalkLeeFrameRoom = { sidePt?: number; endPt?: number; spaceBeforePt?: number | null; spaceAfterPt?: number | null; textFlush?: boolean };
+
+/** A frame with its room set. What it keeps above the words for a title inside it stays on top of the room given. */
+export function chalkLeeFrameWithRoom(style: ChalkLeeBoxStyle, room: ChalkLeeFrameRoom): ChalkLeeBoxStyle {
+  const { textFlush, spaceBeforePt, spaceAfterPt, ...rest } = style;
+  const { top, right, bottom, left } = style.paddingPt ?? { top: HEAD_ROOM_PT, right: CHALKLEE_BOX_SIDE_ROOM_PT, bottom: CHALKLEE_BOX_END_ROOM_PT, left: CHALKLEE_BOX_SIDE_ROOM_PT };
+  const end = room.endPt ?? bottom, before = room.spaceBeforePt === undefined ? spaceBeforePt : room.spaceBeforePt, after = room.spaceAfterPt === undefined ? spaceAfterPt : room.spaceAfterPt;
+  return {
+    ...rest,
+    ...room.sidePt !== undefined || room.endPt !== undefined ? { paddingPt: { top: room.endPt === undefined ? top : end + Math.max(0, top - bottom), right: room.sidePt ?? right, bottom: end, left: room.sidePt ?? left } } : {},
+    ...before != null ? { spaceBeforePt: before } : {}, ...after != null ? { spaceAfterPt: after } : {}, ...(room.textFlush ?? textFlush) ? { textFlush: true as const } : {}
+  };
 }

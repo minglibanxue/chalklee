@@ -7,9 +7,12 @@ import {
   CHALKLEE_COMMON_BODY_KINDS, CHALKLEE_COMMON_KNOWLEDGE_KINDS, chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxTitleWord, chalkLeeKindName, chalkLeeLabelKind, type ChalkLeeBoxGroup
 } from "../../../shared/document/blockKinds";
 
-/** What teachers call a style: its own name, the preset it came from, its title, or 默认 for an unnamed default style. */
+/** A key such as box.points, which a style with no name of its own is kept under. */
+const INTERNAL_NAME = /^[a-z][\w-]*(\.[\w-]+)+$/i;
+
+/** What teachers call a style: its own name, the preset it came from, its title, 默认 for an unnamed default style, or 自定义 for one only a document's own key names. */
 export function chalkLeeBoxStyleTitle(name: string, style: ChalkLeeBoxStyle, defaultName?: string) {
-  return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || (defaultName && name === defaultName ? "默认" : name));
+  return style.name ?? CHALKLEE_BOX_PRESETS.find(preset => chalkLeeBoxPresetStyleName(preset.id) === name)?.name ?? (style.frame?.label || (defaultName && name === defaultName ? "默认" : INTERNAL_NAME.test(name) ? "自定义" : name));
 }
 
 /**
@@ -69,7 +72,7 @@ export function chalkLeeBoxKindOf(layout: ChalkLeeEditorLayout | null, styleRef:
   const style = chalkLeeBoxStyleName(layout, styleRef);
   const shape = chalkLeeBoxStyle(layout, styleRef);
   const look = style && shape ? chalkLeeBoxStyleTitle(style, shape, layout?.boxStyleRef ?? undefined) : "默认";
-  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" ? "知识" : look), look, group: chalkLeeBoxGroup(word) };
+  return { key: chalkLeeBoxKindKey(style, word), style, word, name: word || (look === "默认" || look === "自定义" ? "知识" : look), look, group: chalkLeeBoxGroup(word) };
 }
 
 /** Reads the kind of each framed block of a document. */
