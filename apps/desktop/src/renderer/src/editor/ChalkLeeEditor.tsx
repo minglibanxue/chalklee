@@ -163,7 +163,8 @@ import { ChalkLeeNoneInDocument, ChalkLeeTypesetPlaces } from "./ChalkLeeTypeset
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
-import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
+import { chalkLeeDecorationItems } from "../../../shared/document/pageDrawings";
+import { CHALKLEE_SEAL_LOOKS, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
 import { chalkLeeSolutionLabelVariables, chalkLeeSolutionLabelWordsSet } from "../../../shared/document/solutionLabels";
@@ -1842,7 +1843,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       footer: chalkLeeCurrentRunningPreset(headerFooter, headerFooter.footer)?.name ?? null,
       seal: CHALKLEE_SEAL_LOOKS.find(look => look.id === chalkLeeSealOf(layout.pageDecorations)?.look)?.name ?? null,
       watermark: ((watermark) => watermark?.kind === "image" ? "图片" : watermark?.text ?? null)(chalkLeeWatermarkOf(layout.pageDecorations)),
-      decoration: ((count) => count ? `${count} 个` : null)(chalkLeeDecorationsWithoutMarks(layout.pageDecorations).length),
+      decoration: ((items) => items.length > 1 ? `${items.length} 个` : items[0]?.name ?? null)(chalkLeeDecorationItems(layout.pageDecorations)),
       citations: CHALKLEE_CITATION_LOOKS.find(look => look.id === (layout.citationStyle?.look ?? "paren"))?.name ?? null,
       difficulty: CHALKLEE_DIFFICULTY_LOOKS.find(look => look.id === (layout.difficultyStyle?.look ?? "stars"))?.name ?? null
     };
