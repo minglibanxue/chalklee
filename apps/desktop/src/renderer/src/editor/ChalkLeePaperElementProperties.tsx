@@ -2,10 +2,10 @@ import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Check, EyeOff, Files, Grid3x3, Hash, ImageIcon, ImagePlus, ListTree, MoveHorizontal, Square, Type } from "lucide-react";
+import { BookOpen, Check, EyeOff, Files, Grid3x3, Hash, ImageIcon, ImagePlus, MoveHorizontal, Square, Type } from "lucide-react";
 import {
-  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLevels, chalkLeeTocLook,
-  type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLineStyle, type ChalkLeeRunningSlot, type ChalkLeeTableOfContentsStyle
+  chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLook,
+  type ChalkLeeCoverStyle, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLineStyle, type ChalkLeeRunningSlot, type ChalkLeeTableOfContentsStyle, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import {
   CHALKLEE_COVER_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset
@@ -16,11 +16,13 @@ import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeLookPalette, chalkLeeMainColour } from "../../../shared/document/palettes";
 import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf, chalkLeeDecorationPresetSettings, chalkLeeDecorationPresetsReplaced } from "../../../shared/document/decorationPresets";
+import { chalkLeeDecorationItems, chalkLeeDrawingSettings, chalkLeeDrawingTurns, type ChalkLeeDecorationEven, type ChalkLeeDecorationItem, type ChalkLeeDecorationPages } from "../../../shared/document/pageDrawings";
 import {
   CHALKLEE_SEAL_FIELDS, CHALKLEE_SEAL_LOOKS, CHALKLEE_SEAL_STANDARD, CHALKLEE_WATERMARK_MAX_LENGTH, chalkLeeSealOf, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark,
   type ChalkLeeSeal, type ChalkLeeSealLook, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { ChalkLeeStyleColor } from "./ChalkLeeStyleColor";
+import { ChalkLeeContentsSettings, ChalkLeePageNumberColours, ChalkLeeRunningWords } from "./ChalkLeePaperElementWords";
 import { ChalkLeeContentsWords } from "./ChalkLeeTableOfContents";
 import { chalkLeeEditorOmittedHeadings, chalkLeeTocListingTransaction } from "./tableOfContents";
 import { chalkLeeWatermarkImage } from "./watermarkImage";
@@ -28,7 +30,7 @@ import { chalkLeeCssDeclarations, chalkLeePageDecorationArea, chalkLeePageDecora
 import { CHALKLEE_CITATION_LOOKS, chalkLeeCitationStyleSettled, printedCitation, type ChalkLeeCitationLook } from "../../../shared/document/citation";
 import { CHALKLEE_DIFFICULTY_COLORS, CHALKLEE_DIFFICULTY_LOOKS, chalkLeeDifficultyStep, chalkLeeDifficultyStyleSettled, printedDifficulty, type ChalkLeeDifficultyLook } from "../../../shared/document/printedDifficulty";
 import { chalkLeeTint } from "../../../shared/document/colorTint";
-import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
+import { chalkLeePageDecorationsFull, chalkLeePagePictureOf, type ChalkLeeDecorationChange } from "../../../shared/document/pagePictures";
 import { useChalkLeeInspector } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
@@ -44,8 +46,6 @@ const PAGE_NUMBER_LOOKS: readonly (readonly [ChalkLeePageNumberStyle["look"] | "
 const PAGE_NUMBER_PLACES: readonly (readonly [ChalkLeeRunningSlot, string])[] = [["left", "左"], ["center", "中"], ["right", "右"], ["outer", "页边"]];
 
 const SEAL_PAGES = [{ value: "first", label: "第一页" }, { value: "odd", label: "单数页" }, { value: "all", label: "每页" }];
-
-const TOC_LEVELS = [{ value: "1", label: "只列一级标题" }, { value: "2", label: "列到二级标题" }, { value: "3", label: "列到三级标题" }];
 
 /**
  * The style of a cover, contents, header, footer or seal selected on the paper: described to ChalkLee AI or chosen
@@ -78,6 +78,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   const headerFooter = chalkLeeHeaderFooter({ headerFooter: layout.headerFooter });
+  const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance, body = editor.state.doc.attrs.runtimeBody as ChalkLeeTextAppearance;
   const seal = element === "seal" ? chalkLeeSealOf(layout.pageDecorations) : null;
   const sealPreview = (change: Partial<ChalkLeeSeal>): ChalkLeePaperStylePreview | null => {
     const decorations = chalkLeeSealDecorations(editor.state, change);
@@ -205,16 +206,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
             onPreset={id => apply(chalkLeeDecorationPresetTransaction(editor.state, id))}
             onChange={(index, change) => apply(chalkLeePageDecorationTransaction(editor.state, index, change))} /> : null}
           {element === "watermark" ? <WatermarkSettings editor={editor} layout={layout} onChange={change => apply(chalkLeeWatermarkTransaction(editor.state, change))} /> : null}
-          {element === "toc" && layout.tableOfContents ? <section className="chalklee-inspector-section" aria-label="显示">
-            <div className="chalklee-property-card">
-              <div className="chalklee-property-row">
-                <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>列出标题</span>
-                <AppSelect className="chalklee-property-select" label="目录列出的标题" menuWidth="fit" menuAlign="end"
-                  value={String(chalkLeeTocLevels(layout.tableOfContents))} options={TOC_LEVELS}
-                  onChange={value => apply(chalkLeeTocTransaction(editor.state, { levels: Number(value) as 1 | 2 | 3 }))} />
-              </div>
-            </div>
-          </section> : null}
+          {element === "toc" && layout.tableOfContents ? <ChalkLeeContentsSettings toc={layout.tableOfContents} body={body} mainColour={mainShown} marginPt={page.marginsPt.left}
+            onLevels={levels => apply(chalkLeeTocTransaction(editor.state, { levels }))} onChange={style => apply(chalkLeeTocStyleTransaction(editor.state, style))} /> : null}
           {element === "toc" && omitted.length ? <section className="chalklee-inspector-section" aria-label="不列入目录的标题">
             <header><span>不列入目录的标题</span></header>
             <div className="chalklee-property-card">
@@ -250,7 +243,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
                         onClick={() => apply(chalkLeePageNumberPlaceTransaction(editor.state, element, slot))}>{name}</button>
                     ))}
                   </div>
-                </div></>;
+                </div>
+                {current ? <ChalkLeePageNumberColours style={current} lineColour={chalkLeeRunningLook(headerFooter, headerFooter[element]).color} onChange={next => apply(chalkLeePageNumberTransaction(editor.state, element, next))} /> : null}</>;
               })() : null}
               {!layout.cover && !layout.tableOfContents ? <div className="chalklee-property-row chalklee-paper-element-row" data-on={headerFooter.differentFirstPage ? "true" : undefined}>
                 <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" /><span>首页不显示</span>
@@ -264,6 +258,8 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
               </div>
             </div>
           </section> : null}
+          {(element === "header" || element === "footer") && chalkLeeRunningLineVisible(headerFooter[element]) ? <ChalkLeeRunningWords name={NAMES[element]} headerFooter={headerFooter} place={element}
+            marginPt={page.marginsPt[element === "header" ? "top" : "bottom"]} body={body} onChange={style => apply(chalkLeeRunningStyleTransaction(editor.state, element, style))} /> : null}
         </div>
       </> : null}
     </div>
@@ -410,7 +406,12 @@ function WatermarkSettings({ editor, layout, onChange }: { editor: Editor; layou
 }
 
 const PICTURE_DEPTHS = [[1, "原样"], [.6, "较淡"], [.3, "很淡"]] as const;
-const DRAWN_PLACES = { left: "左页边", right: "右页边", content: "正文区域", page: "整页" } as const;
+const DECORATION_PAGES: ReadonlyArray<{ value: ChalkLeeDecorationPages; label: string }> = [
+  { value: "all", label: "每页" }, { value: "first", label: "第一页" }, { value: "rest", label: "除第一页" }, { value: "odd", label: "单数页" }, { value: "even", label: "双数页" }
+];
+const EVEN_PLACES: ReadonlyArray<{ value: ChalkLeeDecorationEven; label: string }> = [
+  { value: "same", label: "位置不变" }, { value: "across", label: "换到另一侧" }, { value: "mirror", label: "左右翻转" }
+];
 
 /**
  * What is drawn on the page besides the seal and watermark: a template's or ChalkLee AI's drawings, and pictures the
@@ -424,18 +425,17 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
   onPreview(preview: ChalkLeePaperStylePreview | null): void;
   /** A built-in decoration added, or taken off where it is drawn. */
   onPreset(id: string): void;
-  onChange(index: number | null, change: Partial<ChalkLeePagePicture> | null): void;
+  onChange(index: number | null, change: ChalkLeeDecorationChange | null): void;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance;
   const decorations = layout.pageDecorations ?? [];
-  const items = decorations.map((decoration, index) => ({ decoration, index, picture: chalkLeePagePictureOf(decoration) }))
-    .filter(({ decoration }) => !isChalkLeeSeal(decoration) && !isChalkLeeWatermark(decoration));
-  const current = items.find(item => item.index === chosen) ?? null;
+  // Each thing drawn once: what a book's odd and even pages have a drawing each of is one, shown on both.
+  const items = chalkLeeDecorationItems(decorations).map(item => ({ ...item, decoration: decorations[item.index], even: item.evenIndex === null ? null : decorations[item.evenIndex], picture: chalkLeePagePictureOf(decorations[item.index]) }));
+  const current = items.find(item => item.index === chosen || item.evenIndex === chosen && chosen !== null) ?? null;
   const full = chalkLeePageDecorationsFull(decorations);
-  const name = (item: typeof items[number]) => item.picture ? `图片 ${items.filter(other => other.picture).indexOf(item) + 1}`
-    : CHALKLEE_DECORATION_PRESETS.find(preset => preset.id === chalkLeeDecorationPresetOf(item.decoration))?.name ?? DRAWN_PLACES[item.decoration.place];
+  const name = (item: ChalkLeeDecorationItem) => item.name;
   const shown = new Set(decorations.map(chalkLeeDecorationPresetOf));
   // The built-in ones in the document's colours, each on a small page: pressed where it is drawn, and a click adds or takes it off.
   const presets = useMemo(() => {
@@ -460,8 +460,12 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
       setChoosing(false);
     }
   };
-  // A picture and a built-in decoration both have a depth and the pages they show on.
-  const look = current ? current.picture ?? chalkLeeDecorationPresetSettings(current.decoration) : null;
+  // Whatever it is, it has a depth and the pages it shows on; what is drawn, not a photograph, a colour.
+  const look: { opacity: number; pages: ChalkLeeDecorationPages; color?: string | null; even?: ChalkLeeDecorationEven } | null = current
+    ? current.picture ?? chalkLeeDecorationPresetSettings(current.decoration) ?? chalkLeeDrawingSettings(current.decoration, current.even ?? undefined) : null;
+  // Where a book's even pages have it: a built-in one always faces the other way, and one with a half for each side is as drawn.
+  const evens = !page.differentOddEven || !current || !look || look.pages !== "all" && look.pages !== "rest" || current.kind === "preset" || current.even ? []
+    : current.picture ? EVEN_PLACES : chalkLeeDrawingTurns(current.decoration) ? EVEN_PLACES.filter(place => place.value !== "across") : [];
   const depth = look ? choices(PICTURE_DEPTHS, look.opacity) : null;
   const previewOf = (id: string): ChalkLeePaperStylePreview | null => { const next = chalkLeeDecorationPresetDecorations(editor.state, id); return next ? { element: "decoration", decorations: next } : null; };
   return <>
@@ -485,11 +489,13 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
       <header><strong>本文档</strong></header>
       <div className="chalklee-decoration-grid">
         {items.map(item => (
-          <button key={item.index} type="button" className="chalklee-box-style-thumb" aria-pressed={item.index === chosen} title={name(item)}
-            onClick={() => onChoose(item.index === chosen ? null : item.index)}>
-            <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>
+          <button key={item.index} type="button" className="chalklee-box-style-thumb" aria-pressed={item === current} title={item.even ? `${name(item)}，单数页和双数页各一面` : name(item)}
+            onClick={() => onChoose(item === current ? null : item.index)}>
+            {item.even ? <span className="chalklee-decoration-thumb-pair" aria-hidden="true" style={{ aspectRatio: ratio }}>
+              {[item.even, item.decoration].map((side, at) => <span key={at} className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" style={{ aspectRatio: ratio }}><DecorationThumb page={page} decoration={side} pageNumber={2 - at} /></span>)}
+            </span> : <span className="chalklee-box-style-thumb-paper chalklee-decoration-thumb-paper" aria-hidden="true" style={{ aspectRatio: ratio }}>
               {((sample) => sample ? <img src={sample} alt="" /> : <DecorationThumb page={page} decoration={item.decoration} />)(chalkLeeDecorationPresetSampleOf(item.decoration, chalkLeePageSize(page).height / chalkLeePageSize(page).width))}
-            </span>
+            </span>}
             <small>{name(item)}</small>
           </button>
         ))}
@@ -507,16 +513,25 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
       <header><strong>{name(current)}</strong></header>
       <div className="chalklee-property-card">
         {look && depth ? <>
+          {look.color ? <div className="chalklee-property-row">
+            <span>颜色</span>
+            <ChalkLeeStyleColor label={`${name(current)}的颜色`} value={look.color} onChange={color => color && onChange(current.index, { color })} />
+          </div> : null}
           <div className="chalklee-property-row">
             <span>深浅</span>
             <AppSelect className="chalklee-property-select" label={`${name(current)}的深浅`} menuWidth="fit" menuAlign="end" value={depth.value} options={depth.options}
               onChange={value => onChange(current.index, { opacity: Number(value) })} />
           </div>
-          <div className="chalklee-property-row">
+          {current.even ? null : <div className="chalklee-property-row">
             <span>出现在</span>
-            <AppSelect className="chalklee-property-select" label={`${name(current)}出现在`} menuWidth="fit" menuAlign="end" value={look.pages} options={WATERMARK_PAGES}
-              onChange={value => onChange(current.index, { pages: value as ChalkLeePagePicture["pages"] })} />
-          </div>
+            <AppSelect className="chalklee-property-select" label={`${name(current)}出现在`} menuWidth="fit" menuAlign="end" value={look.pages} options={DECORATION_PAGES}
+              onChange={value => onChange(current.index, { pages: value as ChalkLeeDecorationPages })} />
+          </div>}
+          {evens.length ? <div className="chalklee-property-row">
+            <span>双数页</span>
+            <AppSelect className="chalklee-property-select" label={`${name(current)}在双数页`} menuWidth="fit" menuAlign="end" value={look.even ?? "same"} options={evens}
+              onChange={value => onChange(current.index, { even: value as ChalkLeeDecorationEven })} />
+          </div> : null}
         </> : null}
         <div className="chalklee-property-row chalklee-decoration-actions">
           {current.picture ? <button type="button" className="chalklee-property-action" disabled={choosing} onClick={() => void choosePicture(current.index)}>换一张</button> : null}
@@ -528,8 +543,8 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
 }
 
 /** A drawing on a small page, where it is on the sheet. */
-function DecorationThumb({ page, decoration }: { page: ChalkLeePageAppearance; decoration: ChalkLeePageDecoration }) {
-  const sheet = chalkLeePageSize(page), area = chalkLeePageDecorationArea(page, decoration.place);
+function DecorationThumb({ page, decoration, pageNumber = 1 }: { page: ChalkLeePageAppearance; decoration: ChalkLeePageDecoration; pageNumber?: number }) {
+  const sheet = chalkLeePageSize(page), area = chalkLeePageDecorationArea(page, decoration.place, pageNumber);
   const picture = useMemo(() => chalkLeePageDecorationPicture([decoration], area, ""), [decoration, area.width, area.height]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!picture) return null;
   return <img src={picture} alt="" style={{ left: `${area.x / sheet.width * 100}%`, top: `${area.y / sheet.height * 100}%`, width: `${area.width / sheet.width * 100}%`, height: `${area.height / sheet.height * 100}%` }} />;

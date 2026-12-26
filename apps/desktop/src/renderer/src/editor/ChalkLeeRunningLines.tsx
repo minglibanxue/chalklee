@@ -9,7 +9,7 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
 import { chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction } from "./paperElements";
 import { chalkLeePagePictureBox, chalkLeePagePictureOf } from "../../../shared/document/pagePictures";
-import { chalkLeeDecorationPresetMirrored } from "../../../shared/document/decorationPresets";
+import { chalkLeeDecorationOnEvenPage } from "../../../shared/document/pageDrawings";
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
@@ -270,7 +270,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
   const [moving, setMoving] = useState<{ index: number; dx: number; dy: number; scale: number } | null>(null);
   const bodyArea = chalkLeePageDecorationArea(paper, "content"), sheetArea = chalkLeePageDecorationArea(paper, "page");
   const decorations = layout.pageDecorations ?? [];
-  type Movable = { index: number; current: boolean; box: { x: number; y: number; width: number; height: number; angle: number }; size: number; sizes: readonly [number, number]; onSheet?: boolean; change(dx: number, dy: number, scale: number): Transaction | null };
+  type Movable = { index: number; current: boolean; box: { x: number; y: number; width: number; height: number; angle: number }; size: number; sizes: readonly [number, number]; onSheet?: boolean; across?: boolean; change(dx: number, dy: number, scale: number): Transaction | null };
   const movables = ((): Movable[] => {
     if (!editor) return [];
     if (selected === "watermark") {
@@ -286,18 +286,23 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
       const shown = chalkLeePagePictureOf(decoration);
       if (!shown) return [];
       const box = chalkLeePagePictureBox(paper, shown);
-      return [{ index, current: index === picture, box: { ...box, angle: 0 }, size: shown.size, sizes: [.03, 1] as const, onSheet: true,
+      return [{ index, current: index === picture, box: { ...box, angle: 0 }, size: shown.size, sizes: [.03, 1] as const, onSheet: true, across: shown.even !== "same",
         change: (dx: number, dy: number, scale: number) => chalkLeePageDecorationTransaction(editor.state, index, scale !== 1 ? { size: shown.size * scale }
           : { x: (box.x + dx) / Math.max(1, sheetArea.width), y: (box.y + dy) / Math.max(1, sheetArea.height) }) }];
     });
   })();
   const movingDrawn = moving ? decorations[moving.index] : undefined;
   const movingArea = chalkLeePageDecorationArea(paper, movingDrawn?.place ?? "page");
-  const movingAlone = useMemo(() => movingDrawn ? chalkLeePageDecorationPicture([movingDrawn], chalkLeePageDecorationArea(paper, movingDrawn.place), title) : null,
+  // A picture on the other side of a book's even pages is dragged from there too, the way it moves turned round.
+  const evenPage = (page: number) => Boolean(paper.differentOddEven) && page >= front && bodyPage(page, front) % 2 === 0;
+  const across = (movable: Movable | undefined | null, page: number) => Boolean(movable?.across) && evenPage(page);
+  const middle = (movable: Movable, page: number) => across(movable, page) ? sheetArea.width - movable.box.x : movable.box.x;
+  const [movingAlone, movingAcross] = useMemo(() => [movingDrawn, movingDrawn && chalkLeeDecorationOnEvenPage(movingDrawn)]
+    .map(drawn => drawn ? chalkLeePageDecorationPicture([drawn], chalkLeePageDecorationArea(paper, drawn.place), title) : null),
     [movingDrawn, paper, title]); // eslint-disable-line react-hooks/exhaustive-deps
   // The paper draws them into it; while one is dragged, its picture here follows the pointer instead.
   useEffect(() => { onMoving?.(moving?.index ?? null); }, [moving?.index]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drag = (event: React.PointerEvent<HTMLElement>, movable: Movable, resize: boolean) => {
+  const drag = (event: React.PointerEvent<HTMLElement>, movable: Movable, resize: boolean, turned: boolean) => {
     if (event.button !== 0 || !editor) return;
     event.preventDefault();
     event.stopPropagation();
@@ -318,7 +323,7 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
         change = { ...change, scale: Math.min(movable.sizes[1], Math.max(movable.sizes[0], movable.size * scale)) / movable.size };
       } else {
         // In points; the centre stays on the paper, into the margins, the header and the footer, not past the edge.
-        const dx = (next.clientX - startX) / zoom * 3 / 4, dy = (next.clientY - startY) / zoom * 3 / 4;
+        const dx = (turned ? startX - next.clientX : next.clientX - startX) / zoom * 3 / 4, dy = (next.clientY - startY) / zoom * 3 / 4;
         change = { ...change, dx: Math.min(sheetArea.width - movable.box.x, Math.max(-movable.box.x, dx)), dy: Math.min(sheetArea.height - movable.box.y, Math.max(-movable.box.y, dy)) };
       }
       setMoving(change);
@@ -338,16 +343,16 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     target.addEventListener("pointercancel", end);
   };
   const frames = (page: number) => movables.filter(movable => chalkLeePaperDecorationShows(decorations[movable.index], page + 1, front)).map(movable => {
-    const shift = moving?.index === movable.index ? moving : null;
+    const shift = moving?.index === movable.index ? moving : null, turned = across(movable, page);
     return <div key={`frame-${movable.index}-${page}`} className="chalklee-watermark-frame" data-current={movable.current ? "true" : undefined}
-      title={movable.current ? "拖动移动，拖动角上调整大小" : "拖动移动"} onPointerDown={event => drag(event, movable, false)}
+      title={movable.current ? "拖动移动，拖动角上调整大小" : "拖动移动"} onPointerDown={event => drag(event, movable, false, turned)}
       style={{
-        left: (movable.onSheet ? sheetLeft(page) : 0) + (movable.box.x + (shift?.dx ?? 0)) * 4 / 3, top: pageTop(page) + (movable.box.y + (shift?.dy ?? 0)) * 4 / 3,
+        left: (movable.onSheet ? sheetLeft(page) : 0) + (middle(movable, page) + (turned ? -1 : 1) * (shift?.dx ?? 0)) * 4 / 3, top: pageTop(page) + (movable.box.y + (shift?.dy ?? 0)) * 4 / 3,
         width: movable.box.width * (shift?.scale ?? 1) * 4 / 3, height: movable.box.height * (shift?.scale ?? 1) * 4 / 3,
         transform: `translate(-50%, -50%) rotate(${movable.box.angle}deg)`
       }}>
       {movable.current ? (["nw", "ne", "sw", "se"] as const).map(corner => <span key={corner} className="chalklee-watermark-handle" data-corner={corner}
-        onPointerDown={event => drag(event, movable, true)} />) : null}
+        onPointerDown={event => drag(event, movable, true, turned)} />) : null}
     </div>;
   });
   const following = (page: number) => {
@@ -355,9 +360,9 @@ export const ChalkLeeRunningLines = memo(function ChalkLeeRunningLines({ editor,
     if (!moving || !movable || !movingAlone || !movingDrawn || !chalkLeePaperDecorationShows(movingDrawn, page + 1, front)) return null;
     return <div key={`moving-${page}`} className="chalklee-page-decoration" data-moving="true" aria-hidden="true" style={{
       top: pageTop(page) + movingArea.y * 4 / 3, left: sheetLeft(page) + chalkLeePageDecorationArea(paper, movingDrawn.place, bodyPage(page, front)).x * 4 / 3, width: movingArea.width * 4 / 3, height: movingArea.height * 4 / 3,
-      backgroundImage: `url("${movingAlone}")`,
-      transformOrigin: `${(movable.box.x - movingArea.x) * 4 / 3}px ${(movable.box.y - movingArea.y) * 4 / 3}px`,
-      transform: `translate(${moving.dx * 4 / 3}px, ${moving.dy * 4 / 3}px) scale(${moving.scale})`
+      backgroundImage: `url("${across(movable, page) ? movingAcross : movingAlone}")`,
+      transformOrigin: `${(middle(movable, page) - movingArea.x) * 4 / 3}px ${(movable.box.y - movingArea.y) * 4 / 3}px`,
+      transform: `translate(${(across(movable, page) ? -1 : 1) * moving.dx * 4 / 3}px, ${moving.dy * 4 / 3}px) scale(${moving.scale})`
     }} />;
   };
   const bodyGuide = (page: number) => {
@@ -426,7 +431,7 @@ function useChalkLeePageDecorations(layout: ChalkLeeEditorLayout, page: ChalkLee
         // A book's even page is the odd one the other way round: a side margin is the other side's width, and the
         // built-in decorations face the other way. Its drawing is drawn again for it.
         const even = Boolean(page.differentOddEven) && index >= front && bodyPage(index, front) % 2 === 0;
-        const shown = even ? chosen.map(chalkLeeDecorationPresetMirrored) : chosen;
+        const shown = even ? chosen.map(chalkLeeDecorationOnEvenPage) : chosen;
         const own = shown.some(chalkLeePageDecorationVaries);
         const key = `${place}:${chosen.map(decoration => decorations.indexOf(decoration)).join(",")}${own ? `@${index}` : shift || even ? "~" : ""}`;
         if (!pictures.has(key)) pictures.set(key, chalkLeePageDecorationPicture(shown, area, chalkLeeSheetRunningValues(index, front, pageCount, title, headings)));

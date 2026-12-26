@@ -380,8 +380,8 @@ export function chalkLeeMainColour(value: unknown): string | null {
   for (const found of JSON.stringify(value ?? null).match(HEX) ?? []) {
     const hex = full(found), color = chalkLeeColorOf(hex);
     if (isNeutral(color)) continue;
-    // Strong colours count first: a pale fill is a tint of the colour, not the colour.
-    counts.set(hex, (counts.get(hex) ?? 0) + (strengthOf(color.light) === "strong" ? 100 : 1));
+    // Strong colours count first, then bright ones: a pale fill is a tint of the colour, not the colour.
+    counts.set(hex, (counts.get(hex) ?? 0) + (strengthOf(color.light) === "strong" ? 100 : color.chroma >= .1 ? 10 : 1));
   }
   return [...counts].sort((left, right) => right[1] - left[1])[0]?.[0] ?? null;
 }

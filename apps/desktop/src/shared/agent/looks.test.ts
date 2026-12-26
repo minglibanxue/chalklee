@@ -71,11 +71,28 @@ describe("built-in looks by name", () => {
     const redrawn = patchAgentDesign(on, { pageDecorations: null });
     expect(agentDecorationsOn(redrawn)).toHaveLength(2);
     expect(redrawn.appearance.pageDecorations).toHaveLength(2);
-    expect(agentDecorationsOn(patchAgentDesign(on, { decorations: { 角线: false } })).map(item => item.name)).toEqual(["点阵"]);
+    expect(agentDecorationsOn(patchAgentDesign(on, { decorations: { 角线: false } })).map(item => item.name)).toEqual(["点阵", "图案"]);
     expect(() => patchAgentDesign(base, { decorations: { 图片1: false } })).toThrow("图片1");
+    const faded = patchAgentDesign(base, { decorations: { 图案: { opacity: .4, pages: "rest" } } });
+    expect(agentDecorationsOn(faded)).toEqual([expect.objectContaining({ name: "图案", opacity: .4, pages: "rest" })]);
+    expect(patchAgentDesign(faded, { decorations: { 图案: false } }).appearance.pageDecorations).toBeUndefined();
     const notes = patchAgentDesign(base, { decorations: { 笔记栏: true } });
     expect(notes.appearance.page.marginsPt.right).toBeGreaterThan(base.appearance.page.marginsPt.right);
     expect(patchAgentDesign(notes, { decorations: { 笔记栏: false } }).appearance.page).toEqual(base.appearance.page);
+  });
+});
+
+describe("a drawing with a side for each page of a book", () => {
+  const ring = (x: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 700"><circle cx="${x}" cy="680" r="12" fill="none" stroke="#c25e00"/></svg>`;
+
+  it("is written, listed, changed and taken off as one", () => {
+    const drawn = patchAgentDesign(handout(), { pageDecorations: [{ place: "page", name: "页码圆圈", svg: ring(460), evenSvg: ring(40) }] });
+    expect(drawn.appearance.pageDecorations?.map(item => item.pages)).toEqual(["odd", "even"]);
+    expect(agentDecorationsOn(drawn)).toEqual([{ index: 0, name: "页码圆圈", opacity: 1, pages: "all", color: "#c25e00", even: "same" }]);
+    const blue = patchAgentDesign(drawn, { decorations: { 页码圆圈: { color: "#0d74ce", opacity: .5 } } }).appearance.pageDecorations!;
+    expect(blue).toHaveLength(2);
+    for (const side of blue) { expect(side.svg).toContain("#0d74ce"); expect(side.svg).toContain('opacity="0.5"'); }
+    expect(patchAgentDesign(drawn, { decorations: { 页码圆圈: false } }).appearance.pageDecorations).toBeUndefined();
   });
 });
 

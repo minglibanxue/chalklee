@@ -11,6 +11,7 @@ import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
 import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutNameNow } from "../document/builtinLayouts";
 import { chalkLeeDecorationPresetOf } from "../document/decorationPresets";
 import { isChalkLeePagePicture } from "../document/pagePictures";
+import { chalkLeeWithSvgRootAttribute } from "../document/pageDrawings";
 import { chalkLeePaperNamed, chalkLeePaperSize } from "../document/papers";
 import { chalkLeeBlockTextWith } from "../document/blockText";
 import { chalkLeeIsRenamedRole, chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, chalkLeeStyleTableWithOrdinary, chalkLeeWithIndentPoints, type ChalkLeeStylePatch } from "../document/styleEdits";
@@ -48,6 +49,14 @@ export type AgentBodyPatch = {
   paragraphSpaceAfterPt?: number;
   color?: string;
 };
+
+/** A drawing as ChalkLee AI writes it: named, and with the side a book's even pages have in the same one. */
+export type AgentPageDrawing = ChalkLeePageDecoration & { name?: string; evenSvg?: string };
+function agentPageDrawing({ name, evenSvg, ...drawing }: AgentPageDrawing): ChalkLeePageDecoration[] {
+  const called = (svg: string) => name?.trim() ? chalkLeeWithSvgRootAttribute(svg, "aria-label", name.trim()) : svg;
+  if (!evenSvg) return [{ ...drawing, svg: called(drawing.svg) }];
+  return [{ ...drawing, pages: "odd", svg: called(drawing.svg) }, { ...drawing, pages: "even", svg: called(evenSvg) }];
+}
 
 export type AgentDesignPatch = {
   design?: { css: string; name?: string } | null;
@@ -115,7 +124,7 @@ export type AgentDesignPatch = {
   /** The whole contents; {} is the standard one, null removes it. Its style may name a preset. */
   tableOfContents?: (Omit<ChalkLeeTableOfContents, "style"> & { style?: ChalkLeeTableOfContentsStyle | string }) | null;
   /** Every drawing on the page itself, replacing the current ones; null or [] removes them. */
-  pageDecorations?: ChalkLeePageDecoration[] | null;
+  pageDecorations?: AgentPageDrawing[] | null;
   /** 密封线 in the left margin: on or off, or on as described; what is not described stays. */
   sealLine?: boolean | Partial<ChalkLeeSeal>;
   /** Words drawn faintly over the body; "" for none. An object changes the watermark's words, place, size, angle, depth, colour or pages. */
@@ -196,7 +205,7 @@ export const AGENT_DESIGN_GUIDE = {
   },
   /** Class names that are not part of the promise above; CSS written with them may stop matching after an update. */
   internalSelector: "只用上面这些选择器：它们是稳定的约定，应用升级后照常有效。以 .chalklee- 开头的类名是内部结构，升级后可能失效。",
-  pageDecorations: "页面装饰画在纸张本身上，不是正文。老师说“加点装饰”“页角加个花边”“星星去掉”时先用 decorations 挑内置图案，与排版面板的“装饰”相同，跟随配色，老师点一下就能去掉；里面的图片1、图片2 是老师贴的，可以移动、缩放、调深浅和去掉，新图片请老师在“装饰”里选。内置的不合适、要自己画时才用 pageDecorations（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd（单数页）、even（双数页），书的左右页不对称时 odd、even 各画一张。pageDecorations 不含密封线、水印和“装饰”里的图案、图片，写入时它们原样保留。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt，单数页；page.differentOddEven 奇偶页不同时双数页 left、right 的宽度互换，内置图案在双数页左右翻过来画，自己画的照写的画），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
+  pageDecorations: "页面装饰画在纸张本身上，不是正文。老师说“加点装饰”“页角加个花边”“星星去掉”时先用 decorations 挑内置图案，与排版面板的“装饰”相同，跟随配色，老师点一下就能去掉；里面的图片1、图片2 是老师贴的，可以移动、缩放、调深浅和去掉，新图片请老师在“装饰”里选。内置的不合适、要自己画时才用 pageDecorations（普通的密封线和文字水印直接用 sealLine、watermark）：place 为 left（左页边）、right（右页边）、content（正文区域，画在文字下方，如水印、正文外框）或 page（整张纸，连页眉页脚处一起，画在它们下方），pages 为 all、first、rest（首页以外）、odd（单数页）、even（双数页），书的左右页要各画一面时写在同一个里：svg 画单数页，evenSvg 画双数页，不要分成两个，老师在“装饰”里看到的是一个。name 写它是什么（“页码圆圈”），老师按名字找它、换颜色、调深浅、改出现的页。pageDecorations 不含密封线、水印和“装饰”里的图案、图片，写入时它们原样保留。svg 是一张完整的 SVG，铺满所在区域：document_style_read 的 decorationAreas 给出各区域大小（pt，单数页；page.differentOddEven 奇偶页不同时双数页 left、right 的宽度互换，内置图案在双数页左右翻过来画，自己画的没写 evenSvg 时照写的画，图形里没有文字的可以用 decorations 设 even:\"mirror\" 让它左右翻转），可以给根元素写同样大小的 viewBox，也可以用百分比布局以适应任何页边距；竖排文字用 <svg x=\"50%\" y=\"50%\" overflow=\"visible\"><text transform=\"rotate(-90)\" text-anchor=\"middle\" dominant-baseline=\"central\">…</text></svg>。{title} 会替换为文档标题。字体用本机字体（Songti SC、SimSun、PingFang SC 等）。不能有脚本、网址或外部文件。画在页边的内容（卷头、密封线、装订线、侧栏）放在 left 或 right，同时用 page.marginsPt 把这一侧页边加宽到能放下（约 80–90pt）。",
   boxStyle: `设计框样式（老师在框属性点“用 ChalkLee AI 设计”，或说“给这个框换个样式”）：消息附带的框就是要换样式的那个。先 document_style_read 看现有 boxStyles，再用 document_style_update 的 boxStyles 新增一个样式（键名用 box. 开头的英文，如 box.leaf；name 写老师看到的中文名，如“树叶便签”），然后用 content_update 的 {id:框id, style:键名} 只给这个框换上，同种的其他框不变；老师说的是一种（“方法都……”“所有注意……”）时用 document_style_update 的 kinds 整种换上，如 {"方法":"box.leaf"}；老师说“全部框”时再设 boxStyleRef 并给其他框换上。样式分两部分。字段：border、backgroundColor、borderRadiusPt、paddingPt、spaceBeforePt、spaceAfterPt、框里文字 text（字体、字号、字色、行距，以及段落的对齐、段前、段后和缩进）和标题 frame（label 写 "" 让框保留自己的标题；design、labelPosition、labelStyle、accentColor）。装饰写在 css，每个选择器以 [data-chalklee-box] 开头：[data-chalklee-box] 是框本身（背景图案、阴影、文字颜色）；[data-chalklee-box] > [data-chalklee-frame-label] 是标题（位置、字体、边框，::before 放小图标）；[data-chalklee-box] > [data-chalklee-frame-decoration] 是覆盖整个框的装饰层，用它的 background 和 ::before、::after 画胶带、角饰、斜纹、对话尾巴等；[data-chalklee-box] p 是框里的段落。字段生成的边框、底色、内边距和圆角写在框元素上，CSS 要改它们时加 !important。标题默认跨在上边线上，放进框内时设 top、left、transform:none、padding:0、background:transparent。图案和图标用 url("data:image/svg+xml,…")（encodeURIComponent 编码，SVG 属性用单引号）。规则同文档 CSS：不能有网址、动画、转义和 :root。黑白打印要清楚：浅底配深色边线，图案要淡；大面积深色只适合投屏，完成后提醒老师。预设样式可以直接用名称作为样式值，如 boxStyles:{"box.preset-grid":"方格纸"}；可用的预设：${CHALKLEE_BOX_PRESETS.map(preset => `${preset.name}（${preset.group}）`).join("、")}。完成后用 document_preview 看效果，告诉老师样式名，并提示可以在框样式中“保存当前”，以后在其他文档里也能用。`,
   paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（普通题，也是各种题的默认）、q.2 例题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 例题的各部分（练习 q.3…，数字是这种题在 classes 里的键）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentChars、indentLeftChars、indentRightChars（缩进几个字符，随字号变；老师指定磅值时才写 firstLineIndentPt、indentLeftPt、indentRightPt）、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、pageBreakBefore、keepWithNext，标题还有 number{fontFamilies,fontSizePt,fontWeight,italic,underline,color}（编号与标题文字不同时）；q.1、q.2 这样的整道题写 background 就是整道题的底色；字段说不了的装饰写在 css（CSS 声明，不带选择器）。role.* 还可以写 name 改名。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。只改一个标题或一段时用 content_update 的 {id, look}，不写在这里。消息说“给例题的答案设计样式：……”时就写 q.2.answer。",
   classes: "每种题目（普通题、例题、练习、变式……）的样子用 classes 写，键是数字，对应哪种题看 document_style_read 的 classes 中各键的 name（1 总是普通题，2、3 通常是例题、练习）：label 题号前缀（例题默认“例”，\"\" 不印；只在老师要求时改，换模板、换样子都不动它），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这种题每道题的外框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。look 整套换成模板的某类样式（一类、二类、三类，见 template.classes），老师说“例题用三类的样子”“练习换个样式”时先用它；各键里的 look 是它现在像哪一类，changed 表示改过。solutionLook、optionLayout 是这种题自己的答案解析样式和选项排列，name 改这一种的名字。只改一道题时用 question_update 的 look，不写在这里。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的种类不写时跟它。老师要给每道普通题加外框时写 classes.1.frame。消息说“给例题设计样式：……”时按 name 找到例题的键，写它的题号、外框和 paragraphStyles。",
@@ -574,7 +583,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.pageDecorations !== undefined) {
     // The seal and watermark have settings of their own, and what is in 装饰 is in `decorations`: they stay.
     const own = (item: ChalkLeePageDecoration) => isChalkLeeSeal(item) || isChalkLeeWatermark(item) || isChalkLeePagePicture(item) || chalkLeeDecorationPresetOf(item) !== null;
-    const decorations = [...structuredClone(patch.pageDecorations ?? []).filter(item => !own(item)), ...(appearance.pageDecorations ?? []).filter(own)];
+    const decorations = [...(patch.pageDecorations ?? []).flatMap(agentPageDrawing).filter(item => !own(item)), ...(appearance.pageDecorations ?? []).filter(own)];
     if (decorations.length > CHALKLEE_PAGE_DECORATION_LIMIT) throw new Error(`页面装饰最多 ${CHALKLEE_PAGE_DECORATION_LIMIT} 个，密封线、水印和“装饰”里的也算在内：请少画几个。`);
     if (decorations.length) appearance.pageDecorations = decorations;
     else delete appearance.pageDecorations;

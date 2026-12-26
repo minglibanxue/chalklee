@@ -83,13 +83,13 @@ describe("built-in decorations", () => {
 
   it("keeps a depth and the pages it shows on, changed like a picture's, through a new paper", () => {
     const [drawn] = chalkLeeWithDecorationPreset([], page, "flows", sky);
-    expect(chalkLeeDecorationPresetSettings(drawn)).toEqual({ opacity: 1, pages: "all" });
-    const [lighter] = chalkLeeWithPageDecoration([drawn], page, 0, { opacity: .3, pages: "first" });
-    expect(chalkLeeDecorationPresetSettings(lighter)).toEqual({ opacity: .3, pages: "first" });
+    expect(chalkLeeDecorationPresetSettings(drawn)).toEqual({ opacity: 1, pages: "all", color: sky.primary.strong });
+    const [lighter] = chalkLeeWithPageDecoration([drawn], page, 0, { opacity: .3, pages: "even", color: "#c25e00" });
+    expect(chalkLeeDecorationPresetSettings(lighter)).toEqual({ opacity: .3, pages: "even", color: "#c25e00" });
     expect(lighter.svg).toContain('<g opacity="0.3">');
     expect(chalkLeePageDecorationIssues([lighter])).toEqual([]);
     const [redrawn] = chalkLeePaperMarksRedrawn([lighter], { ...page, size: "A3" });
-    expect(chalkLeeDecorationPresetSettings(redrawn)).toEqual({ opacity: .3, pages: "first" });
+    expect(chalkLeeDecorationPresetSettings(redrawn)).toEqual({ opacity: .3, pages: "even", color: "#c25e00" });
     expect(chalkLeeWithPageDecoration([lighter], page, 0, null)).toEqual([]);
   });
 

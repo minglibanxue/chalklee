@@ -17,6 +17,7 @@ import { chalkLeeHandNumberLength, type ChalkLeeLayout } from "../document/layou
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering } from "../document/numbering";
 import { chalkLeeOwnLookLikeClass } from "../document/ownLooks";
 import { chalkLeePagePictureOf, chalkLeeWithPageDecoration } from "../document/pagePictures";
+import { chalkLeeDecorationItems, chalkLeeDrawingSettings, type ChalkLeeDecorationEven, type ChalkLeeDecorationPages } from "../document/pageDrawings";
 import { chalkLeePaperWithDecorationPreset } from "../document/paperMarks";
 import { chalkLeeColourVariables, chalkLeeLookPalette } from "../document/palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithDesignedSolutions, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
@@ -187,27 +188,33 @@ export function setAgentSolutionLook(next: ChalkLeeDocument, name: string | null
   if (preset?.needsBackground) printsFills(next);
 }
 
-export type AgentDecorationPatch = boolean | null | { opacity?: number; pages?: "all" | "first"; x?: number; y?: number; size?: number };
-const PICTURE = /^图片\s*([0-9]+)$/;
-/** 装饰 on the page as 排版 lists them: the built-in ones by name, the teacher's pictures as 图片1, 图片2…. */
+export type AgentDecorationPatch = boolean | null | { opacity?: number; color?: string; pages?: ChalkLeeDecorationPages; even?: ChalkLeeDecorationEven; x?: number; y?: number; size?: number };
+/**
+ * 装饰 on the page as 排版 lists them: the built-in ones by name, the teacher's pictures as 图片1, 图片2…, and what was
+ * drawn for this document by the name it was given, or as 图案1, 图案2…; one drawn for each side of a book is one.
+ */
 export function agentDecorationsOn(document: Pick<ChalkLeeDocument, "appearance">) {
-  let pictures = 0;
-  return (document.appearance.pageDecorations ?? []).flatMap((item, index) => {
-    const preset = chalkLeeDecorationPresetOf(item), picture = preset ? null : chalkLeePagePictureOf(item);
-    if (preset) return [{ index, name: CHALKLEE_DECORATION_PRESETS.find(one => one.id === preset)!.name, ...chalkLeeDecorationPresetSettings(item) }];
-    return picture ? [{ index, name: `图片${++pictures}`, x: picture.x, y: picture.y, size: picture.size, opacity: picture.opacity, pages: picture.pages }] : [];
+  const drawn = document.appearance.pageDecorations ?? [];
+  return chalkLeeDecorationItems(drawn).map(({ kind, name, index, evenIndex }) => {
+    if (kind === "preset") return { index, name, ...chalkLeeDecorationPresetSettings(drawn[index]) };
+    if (kind === "picture") {
+      const { x, y, size, opacity, pages, even } = chalkLeePagePictureOf(drawn[index]) ?? {};
+      return { index, name, x, y, size, opacity, pages, even };
+    }
+    return { index, name, ...chalkLeeDrawingSettings(drawn[index], evenIndex === null ? undefined : drawn[evenIndex]) };
   });
 }
 export function setAgentDecorations(next: ChalkLeeDocument, wanted: Record<string, AgentDecorationPatch>) {
   let { page } = next.appearance, decorations = next.appearance.pageDecorations ?? [];
   // A built-in one goes on and off as 装饰 does it, a note column with the outer margin it needs.
   const toggle = (id: string) => ({ page, decorations } = chalkLeePaperWithDecorationPreset(decorations, page, id, chalkLeeLookPalette(next.appearance.design?.css)));
-  // Pictures keep the numbers they were read by while some are taken off.
-  const pictures = new Map(agentDecorationsOn(next).filter(item => PICTURE.test(item.name)).map(item => [item.name, decorations[item.index]]));
+  // Pictures and drawings keep the names they were read by while some are taken off.
+  const others = new Map(chalkLeeDecorationItems(decorations).filter(item => item.kind !== "preset").map(item => [item.name, decorations[item.index]]));
   for (const [raw, change] of Object.entries(wanted)) {
-    const number = PICTURE.exec(raw.trim())?.[1], drawn = () => number ? decorations.indexOf(pictures.get(`图片${number}`)!) : decorations.findIndex(item => chalkLeeDecorationPresetOf(item) === preset!.id);
-    const preset = number ? null : named(CHALKLEE_DECORATION_PRESETS, raw, "装饰");
-    if (number && drawn() < 0) throw new Error(`页面上没有“${raw}”：图片由老师在排版的“装饰”里添加，已有的见 document_style_read 的 decorations。`);
+    const name = raw.trim().replace(/^(图片|图案)\s+(?=[0-9]+$)/, "$1"), other = others.has(name) || /^(?:图片|图案)[0-9]*$/.test(name);
+    const drawn = () => other ? decorations.indexOf(others.get(name)!) : decorations.findIndex(item => chalkLeeDecorationPresetOf(item) === preset!.id);
+    const preset = other ? null : named(CHALKLEE_DECORATION_PRESETS, raw, "装饰");
+    if (other && drawn() < 0) throw new Error(`页面上没有“${raw}”：图片由老师在排版的“装饰”里添加，已有的见 document_style_read 的 decorations。`);
     if (change === false || change === null) {
       if (drawn() >= 0) { if (preset) toggle(preset.id); else decorations = chalkLeeWithPageDecoration(decorations, page, drawn(), null); }
       continue;
@@ -219,8 +226,8 @@ export function setAgentDecorations(next: ChalkLeeDocument, wanted: Record<strin
     }
     if (typeof change !== "object") continue;
     const at = drawn();
-    decorations = chalkLeeWithPageDecoration(decorations, page, at, preset ? { opacity: change.opacity, pages: change.pages } : change);
-    if (number) pictures.set(`图片${number}`, decorations[at]);
+    decorations = chalkLeeWithPageDecoration(decorations, page, at, preset ? { opacity: change.opacity, pages: change.pages, color: change.color } : change);
+    if (other) others.set(name, decorations[at]);
   }
   next.appearance.page = page;
   if (decorations.length) next.appearance.pageDecorations = decorations;

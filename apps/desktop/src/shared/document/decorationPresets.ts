@@ -294,6 +294,10 @@ export function chalkLeeDecorationPresetOf(decoration: ChalkLeePageDecoration): 
   return id && CHALKLEE_DECORATION_PRESETS.some(preset => preset.id === id) ? id : null;
 }
 
+/** What a built-in decoration on the page is called; null for anything else drawn there. */
+export const chalkLeeDecorationPresetName = (decoration: ChalkLeePageDecoration): string | null =>
+  CHALKLEE_DECORATION_PRESETS.find(preset => preset.id === chalkLeeDecorationPresetOf(decoration))?.name ?? null;
+
 /**
  * A built-in decoration as an even page of a book whose odd and even pages differ draws it: left and right the other way
  * round, as the facing page's. Having no words, it reads the same; anything else is drawn as written.
@@ -382,7 +386,7 @@ export function chalkLeePageWithDecorationPreset(decorations: readonly ChalkLeeP
   if (other !== undefined) {
     // In the other's place, at its depth and on its pages, keeping the margin it widened.
     const was = presetDrawn(next[other])!, drawn = chalkLeeDecorationPresetDrawn(page, id, palette, was.opacity, was.margin)!;
-    next[other] = next[other].pages === "first" ? { ...drawn, pages: "first" } : drawn;
+    next[other] = onPages(drawn, next[other].pages);
     for (const index of covered.filter(index => index !== other).reverse()) next.splice(index, 1);
     return { page, decorations: next };
   }
@@ -410,18 +414,22 @@ function presetDrawn(decoration: ChalkLeePageDecoration): { id: string; palette:
   return { id, palette: { primary: role(0), secondary: role(4) }, opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(.1, opacity)) : 1, ...Number.isFinite(margin) ? { margin } : {} };
 }
 
-/** How a built-in decoration on the page is set: its depth and the pages it shows on; none for anything else drawn there. */
-export function chalkLeeDecorationPresetSettings(decoration: ChalkLeePageDecoration): { opacity: number; pages: "all" | "first" } | null {
+type Pages = NonNullable<ChalkLeePageDecoration["pages"]>;
+const onPages = (decoration: ChalkLeePageDecoration, pages: Pages | undefined): ChalkLeePageDecoration => pages && pages !== "all" ? { ...decoration, pages } : decoration;
+
+/** How a built-in decoration on the page is set: its depth, its main colour and the pages it shows on; none for anything else drawn there. */
+export function chalkLeeDecorationPresetSettings(decoration: ChalkLeePageDecoration): { opacity: number; pages: Pages; color: string } | null {
   const drawn = presetDrawn(decoration);
-  return drawn ? { opacity: drawn.opacity, pages: decoration.pages === "first" ? "first" : "all" } : null;
+  return drawn ? { opacity: drawn.opacity, pages: decoration.pages ?? "all", color: drawn.palette.primary.strong } : null;
 }
 
-/** A built-in decoration on the page with its depth or the pages it shows on changed; none for anything else drawn there. */
-export function chalkLeeDecorationPresetChanged(page: ChalkLeePageAppearance, decoration: ChalkLeePageDecoration, change: { opacity?: number; pages?: "all" | "first" }): ChalkLeePageDecoration | null {
+/** A built-in decoration on the page with its depth, its colours or the pages it shows on changed; none for anything else drawn there. */
+export function chalkLeeDecorationPresetChanged(page: ChalkLeePageAppearance, decoration: ChalkLeePageDecoration,
+  change: { opacity?: number; pages?: Pages; palette?: Pick<ChalkLeePalette, "primary" | "secondary"> }): ChalkLeePageDecoration | null {
   const drawn = presetDrawn(decoration);
   if (!drawn) return null;
-  const next = chalkLeeDecorationPresetDrawn(page, drawn.id, drawn.palette, change.opacity ?? drawn.opacity, drawn.margin)!;
-  return (change.pages ?? (decoration.pages === "first" ? "first" : "all")) === "first" ? { ...next, pages: "first" } : next;
+  const next = chalkLeeDecorationPresetDrawn(page, drawn.id, change.palette ?? drawn.palette, change.opacity ?? drawn.opacity, drawn.margin)!;
+  return onPages(next, change.pages ?? decoration.pages);
 }
 
 /** The thumbnail of a built-in decoration on the page, in its colours and depth; none for anything else drawn there. */

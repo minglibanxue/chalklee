@@ -1,5 +1,9 @@
 import { CHALKLEE_PAGE_DECORATION_LIMIT, chalkLeePageDecorationArea, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
 import { chalkLeeDecorationPresetChanged } from "./decorationPresets";
+import {
+  chalkLeeDecorationEven, chalkLeeDecorationOtherHalf, chalkLeeDrawingsChanged, isChalkLeeOwnDrawing, type ChalkLeeDecorationEven, type ChalkLeeDecorationPages
+} from "./pageDrawings";
+import { chalkLeeCustomPalette } from "./palettes";
 
 /**
  * 装饰: pictures a teacher puts on the page, such as a pattern in a corner or a band along the top. Each is a drawing of
@@ -17,14 +21,19 @@ export interface ChalkLeePagePicture {
   /** Its width, a share of the page's width. */
   size: number;
   opacity: number;
-  pages: "all" | "first";
+  pages: ChalkLeeDecorationPages;
+  /** Where a book's even pages have it. */
+  even: ChalkLeeDecorationEven;
 }
+
+/** What can be changed of anything in 装饰: of a picture all of it, of the rest their depth, colour and pages. */
+export type ChalkLeeDecorationChange = Partial<ChalkLeePagePicture> & { color?: string };
 
 const PICTURE = "chalklee-picture";
 /** A picture's data URL leaves room in its drawing for the rest, within what a page drawing may hold. */
 export const CHALKLEE_PAGE_PICTURE_MAX_LENGTH = 56_000;
 const PICTURE_URL = /^data:image\/(?:png|jpeg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
-const PICTURE_NEW = { x: .82, y: .1, size: .25, opacity: 1, pages: "all" as const };
+const PICTURE_NEW = { x: .82, y: .1, size: .25, opacity: 1, pages: "all" as const, even: "same" as const };
 const round = (value: number) => Math.round(value * 10) / 10;
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 const clamp = (value: number | undefined, min: number, max: number, fallback: number) => value === undefined || !Number.isFinite(value) ? fallback : Math.min(max, Math.max(min, value));
@@ -38,7 +47,7 @@ export function chalkLeePagePictureOf(decoration: ChalkLeePageDecoration | undef
   const number = (name: string) => { const value = new RegExp(`\\sdata-${name}="([^"]*)"`).exec(tag)?.[1]; return value === undefined ? undefined : Number(value); };
   return chalkLeePagePictureSettled({
     image: /<image\b[^>]*\shref="(data:image\/[^"]+)"/.exec(decoration.svg)?.[1], ratio: number("ratio"), x: number("x"), y: number("y"),
-    size: number("size"), opacity: number("opacity"), pages: decoration.pages as ChalkLeePagePicture["pages"] | undefined
+    size: number("size"), opacity: number("opacity"), pages: decoration.pages, even: chalkLeeDecorationEven(decoration)
   });
 }
 
@@ -52,7 +61,7 @@ export function chalkLeePagePictureSettled(change: Partial<ChalkLeePagePicture>,
     x: clamp(change.x ?? from.x, 0, 1, PICTURE_NEW.x), y: clamp(change.y ?? from.y, 0, 1, PICTURE_NEW.y),
     size: clamp(change.size ?? from.size, .03, 1, PICTURE_NEW.size),
     opacity: clamp(change.opacity ?? from.opacity, .1, 1, PICTURE_NEW.opacity),
-    pages: change.pages === "all" || change.pages === "first" ? change.pages : from.pages
+    pages: change.pages ?? from.pages, even: change.even ?? from.even
   };
 }
 
@@ -67,10 +76,11 @@ export function chalkLeePagePictureBox(page: ChalkLeePageAppearance, picture: Ch
 export function chalkLeePagePictureDrawn(page: ChalkLeePageAppearance, picture: ChalkLeePagePicture): ChalkLeePageDecoration {
   const { width, height } = chalkLeePageDecorationArea(page, "page");
   const box = chalkLeePagePictureBox(page, picture);
-  const settings = [["x", round3(picture.x)], ["y", round3(picture.y)], ["size", round3(picture.size)], ["ratio", round3(picture.ratio)], ["opacity", round3(picture.opacity)]]
+  const settings = [["x", round3(picture.x)], ["y", round3(picture.y)], ["size", round3(picture.size)], ["ratio", round3(picture.ratio)], ["opacity", round3(picture.opacity)],
+    ...picture.even === "same" ? [] : [["even", picture.even]]]
     .map(([name, value]) => ` data-${name}="${value}"`).join("");
   return {
-    place: "page", ...(picture.pages === "first" ? { pages: "first" as const } : {}),
+    place: "page", ...(picture.pages === "all" ? {} : { pages: picture.pages }),
     svg: `<svg id="${PICTURE}"${settings} viewBox="0 0 ${round(width)} ${round(height)}"><image href="${picture.image}" x="${round(box.x - box.width / 2)}" y="${round(box.y - box.height / 2)}" `
       + `width="${round(box.width)}" height="${round(box.height)}" preserveAspectRatio="none"${picture.opacity < 1 ? ` opacity="${round3(picture.opacity)}"` : ""}/></svg>`
   };
@@ -80,18 +90,24 @@ export function chalkLeePagePictureDrawn(page: ChalkLeePageAppearance, picture: 
 export const chalkLeePageDecorationsFull = (decorations: readonly ChalkLeePageDecoration[] | undefined) => (decorations?.length ?? 0) >= CHALKLEE_PAGE_DECORATION_LIMIT;
 
 /**
- * The decorations with one changed: a new picture added at the end (no index), the picture at the index set as asked,
- * or, with nothing asked, whatever is drawn at the index taken off.
+ * The decorations with one changed: a new picture added at the end (no index), what is drawn at the index set as asked,
+ * or, with nothing asked, taken off. A drawing with a half for each side of a book is changed or taken off whole.
  */
-export function chalkLeeWithPageDecoration(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, index: number | null, change: Partial<ChalkLeePagePicture> | null): ChalkLeePageDecoration[] {
+export function chalkLeeWithPageDecoration(decorations: readonly ChalkLeePageDecoration[] | undefined, page: ChalkLeePageAppearance, index: number | null, change: ChalkLeeDecorationChange | null): ChalkLeePageDecoration[] {
   const next = [...decorations ?? []];
   if (index === null) {
     const picture = change && !chalkLeePageDecorationsFull(next) ? chalkLeePagePictureSettled(change) : null;
     return picture ? [...next, chalkLeePagePictureDrawn(page, picture)] : next;
   }
   if (!next[index]) return next;
-  if (!change) return next.filter((_, at) => at !== index);
-  const preset = chalkLeeDecorationPresetChanged(page, next[index], { opacity: change.opacity, pages: change.pages });
+  const other = chalkLeeDecorationOtherHalf(next, index);
+  if (!change) return next.filter((_, at) => at !== index && at !== other);
+  if (isChalkLeeOwnDrawing(next[index])) {
+    const both = other === null ? [index] : [index, other];
+    chalkLeeDrawingsChanged(both.map(at => next[at]), change).forEach((drawing, at) => { next[both[at]] = drawing; });
+    return next;
+  }
+  const preset = chalkLeeDecorationPresetChanged(page, next[index], { opacity: change.opacity, pages: change.pages, palette: change.color ? chalkLeeCustomPalette(change.color) ?? undefined : undefined });
   if (preset) {
     next[index] = preset;
     return next;

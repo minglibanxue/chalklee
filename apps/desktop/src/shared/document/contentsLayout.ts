@@ -7,6 +7,8 @@ const INDENT_EM = 2;
 const PAGE_NUMBER_PT = 40;
 /** What a box round the highest entries takes on both sides. */
 const BOX_SIDES_PT = 17.5;
+/** And over and under their words, the space between two boxes with it. */
+const BOX_ENDS_PT = 9.5;
 /** A second line stands closer to the first than the next entry does. */
 const NEXT_LINE_PT = 18;
 
@@ -26,7 +28,7 @@ export function chalkLeeContentsPages(entries: ChalkLeeTocEntry[], appearance: P
     const number = entry.number ? docxTextWidthEm(entry.number, bold) + .4 : 0;
     const boxed = entry.depth === 0 && look.firstLevelLook === "box" ? BOX_SIDES_PT : 0;
     const lines = contentsLines(entry.parts, Math.max(8, (width - boxed) / size - (look.indent ? entry.depth * INDENT_EM : 0) - number), bold)
-      .map((parts, index) => ({ parts, heightPt: lineHeightPt(parts, index, look.rowHeightPt) }));
+      .map((parts, index) => ({ parts, heightPt: Math.max(lineHeightPt(parts, index, look.rowHeightPt), boxed && !index ? size * 1.2 + BOX_ENDS_PT : 0) }));
     return { ...entry, lines, heightPt: lines.reduce((sum, line) => sum + line.heightPt, 0), spaceBeforePt: entry.depth === 0 ? look.groupSpacePt : 0 };
   });
   return chalkLeeTocPages(rows, appearance, row => row.heightPt, row => row.spaceBeforePt)

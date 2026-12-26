@@ -319,7 +319,9 @@ const StyleUpdate = Type.Object({
   }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
   pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
     place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
-    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；odd 单数页（书的右手页）、even 双数页（左手页），书的装饰左右对称时各画一个" })),
+    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；odd 只在单数页（书的右手页），even 只在双数页（左手页）" })),
+    name: Type.Optional(Type.String({ minLength: 1, maxLength: 8, description: "老师在“装饰”里看到的名字，说它是什么，如“页码圆圈”“页眉色带”" })),
+    evenSvg: Type.Optional(Type.String({ minLength: 4, maxLength: 60_000, description: "奇偶页不同的书，双数页画的那一面，要求与 svg 相同；svg 就是单数页的。左右两面属于同一个装饰，写在一起，不要分成两个" })),
     svg: Type.String({ minLength: 4, maxLength: 60_000, description: "铺满该区域的完整 SVG（viewBox 用区域大小 pt，或用百分比布局）；每页替换 {title} 文档标题、{page} 页码、{pages} 总页数、{chapter} 这一页所在的大标题、{section} 所在的标题 1，可画页码圆章、写着章名的页眉色带" })
   }, strict), { maxItems: 12 }), Type.Null()], { description: "页面装饰（画在纸张上的卷头、侧栏、花边、底纹等），完整替换你画的装饰，null 删除它们；密封线、水印和“装饰”里的图案、图片不在其中，原样保留" })),
   sealLine: Type.Optional(Type.Union([Type.Boolean(), Type.Object({
@@ -350,9 +352,11 @@ const StyleUpdate = Type.Object({
   optionLayout: Type.Optional(OptionLayout),
   kinds: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 20 }), Type.String({ minLength: 1, maxLength: 80 }), { description: "知识和正文的每一种（知识要点、方法、学习目标……）整种换样式，如 {\"方法\":\"注意\"}：键是 document_style_read 的 kinds 中的名称，值是 boxStyles 的样式名或标题、或预设框样式名；单独改过样子的那几块不变。只改一块用 content_update 的 {id, style}" })),
   decorations: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 20 }), Type.Union([Type.Boolean(), Type.Object({
-    opacity: Type.Optional(Type.Number({ minimum: .03, maximum: 1, description: "深浅" })), pages: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("first")], { description: "all 每页，first 只在第一页" })),
+    opacity: Type.Optional(Type.Number({ minimum: .03, maximum: 1, description: "深浅" })), color: Type.Optional(Type.String({ pattern: "^#[0-9a-fA-F]{6}$", description: "换主色，深浅各处一起变；图片没有" })),
+    pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "all 每页，first 只在第一页，rest 除第一页，odd 单数页，even 双数页" })),
+    even: Type.Optional(Type.Union(["same", "across", "mirror"].map(value => Type.Literal(value)), { description: "奇偶页不同时在双数页：same 位置不变，across 换到另一侧（只用于图片），mirror 左右翻转" })),
     x: Type.Optional(Type.Number({ minimum: -2, maximum: 3 })), y: Type.Optional(Type.Number({ minimum: -2, maximum: 3 })), size: Type.Optional(Type.Number({ minimum: .02, maximum: 2, description: "图片占正文宽度的比例；x、y、size 只用于图片" }))
-  }, strict)]), { description: `排版“装饰”里的图案，如 {"角线":true,"点阵":{"opacity":0.5,"pages":"first"},"图片1":false}：true 加上，false 去掉，对象加上并调整。内置的有${CHALKLEE_DECORATION_PRESETS.map(preset => preset.name).join("、")}，画在同一处的会互相替换（如色带换掉页眉色块、星星换掉花角，页眉色块和方格栏可以同时有）；图片1、图片2 是老师贴的图片（见 document_style_read 的 decorations），可以移动、缩放、调深浅和去掉，新图片由老师在“装饰”里选。老师说“加点装饰”先从这里挑，要自己画才用 pageDecorations` })),
+  }, strict)]), { description: `排版“装饰”里的图案，如 {"角线":true,"点阵":{"opacity":0.5,"pages":"first"},"图片1":false}：true 加上，false 去掉，对象加上并调整。内置的有${CHALKLEE_DECORATION_PRESETS.map(preset => preset.name).join("、")}，画在同一处的会互相替换（如色带换掉页眉色块、星星换掉花角，页眉色块和方格栏可以同时有）；图片1、图片2 是老师贴的图片（见 document_style_read 的 decorations），可以移动、缩放、调深浅和去掉，新图片由老师在“装饰”里选；用 pageDecorations 画过的也在里面，按名字换颜色、调深浅、改出现的页或去掉。老师说“加点装饰”先从这里挑，要自己画才用 pageDecorations` })),
   saveLayoutAs: Type.Optional(Type.String({ minLength: 1, maxLength: 40, description: "把修改后的这份文档的外观保存为老师的模板（老师说的“模板”“版式”都指它），所有工作区可用，以后用 layout:{name} 套用；同名覆盖，不能用内置模板的名字" })),
   layout: Type.Optional(Type.Union([
     Type.Object({ name: Type.String({ minLength: 1, description: "模板名称，见 document_style_read 的 layouts" }) }, strict),

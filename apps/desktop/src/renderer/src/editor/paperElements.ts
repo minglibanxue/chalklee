@@ -10,7 +10,7 @@ import {
   chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeePaperWithDecorationPreset, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
-import { chalkLeeWithPageDecoration, type ChalkLeePagePicture } from "../../../shared/document/pagePictures";
+import { chalkLeeWithPageDecoration, type ChalkLeeDecorationChange } from "../../../shared/document/pagePictures";
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
 import { chalkLeeDecorationPresetOf } from "../../../shared/document/decorationPresets";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
@@ -213,7 +213,7 @@ export function chalkLeeWatermarkTransaction(state: EditorState, change: Partial
  * One undoable step on what is drawn on the page: a new 装饰 picture added at the end (no index), the picture at the
  * index set as asked, or, with nothing asked, the drawing at the index taken off.
  */
-export function chalkLeePageDecorationTransaction(state: EditorState, index: number | null, change: Partial<ChalkLeePagePicture> | null) {
+export function chalkLeePageDecorationTransaction(state: EditorState, index: number | null, change: ChalkLeeDecorationChange | null) {
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   return page ? withPageDecorations(state, decorations => chalkLeeWithPageDecoration(decorations, page, index, change)) : null;
 }
@@ -411,11 +411,12 @@ export function chalkLeeTocTransaction(state: EditorState, change: { levels?: 1 
 }
 
 /** The style replaces the line's own rule switch, so the two never disagree. */
-/** A new look for the line; a page number badge it had stays unless the look sets its own. */
+/** A new look for the line; a page number badge, faces and a distance it had stay unless the look sets its own. */
 function withRunningStyle(line: ChalkLeeRunningLine, style: ChalkLeeRunningLineStyle): ChalkLeeRunningLine {
   const { rule: _rule, style: _style, ...rest } = line;
   const pageNumber = "pageNumber" in style ? style.pageNumber : line.style?.pageNumber;
-  return { ...rest, style: structuredClone({ ...style, ...(pageNumber ? { pageNumber } : {}) }) };
+  const kept = Object.fromEntries((["fontFamilies", "gapPt"] as const).flatMap(key => key in style || line.style?.[key] === undefined ? [] : [[key, line.style[key]]]));
+  return { ...rest, style: structuredClone({ ...kept, ...Object.fromEntries(Object.entries(style).filter(([, value]) => value !== undefined)), ...(pageNumber ? { pageNumber } : {}) }) };
 }
 
 function withCoverStyle(cover: ChalkLeeCover, style: ChalkLeeCoverStyle): ChalkLeeCover {

@@ -39,14 +39,14 @@ export function ToggleRow({ label, checked, onChange }: { label: string; checked
   </div>;
 }
 
-/** The faces, size, weight and colour of words, each saying what the paper draws now where nothing is set. */
-export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }: Words & {
-  /** For one heading by itself, its kind's own look: what is slanted or underlined by it cannot be made plain alone. */
-  kind?: ChalkLeeBlockText;
+/** 中文字体 and 英文字体 of words, each saying what the paper draws now where nothing is set. */
+export function ChalkLeeFaceRows({ name, look, shown, body, css, onPatch }: Pick<Words, "name" | "shown"> & {
+  look: Pick<ChalkLeeBlockText, "fontFamilies">;
   /** The body text as shown, which words choosing no face of their own follow. */
   body: ChalkLeeTextAppearance;
   /** The template's own CSS, whose page-wide faces words without faces of their own show. */
   css?: string;
+  onPatch(patch: { fontFamilies: string[] }): void;
 }) {
   const defaultChinese = useChalkLeeChineseFont();
   const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
@@ -83,6 +83,20 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
             ], latinValue, cssLatin ? "自定义" : latin ? chalkLeeLatinFontLabel(latin) : "默认")}
             onOpen={loadLocalFonts} onChange={value => face("latin", value)} />
         </div>
+  </>;
+}
+
+/** The faces, size, weight and colour of words, each saying what the paper draws now where nothing is set. */
+export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }: Words & {
+  /** For one heading by itself, its kind's own look: what is slanted or underlined by it cannot be made plain alone. */
+  kind?: ChalkLeeBlockText;
+  /** The body text as shown, which words choosing no face of their own follow. */
+  body: ChalkLeeTextAppearance;
+  /** The template's own CSS, whose page-wide faces words without faces of their own show. */
+  css?: string;
+}) {
+  return <>
+        <ChalkLeeFaceRows name={name} look={look} shown={shown} body={body} css={css} onPatch={onPatch} />
         <div className="chalklee-property-row">
           <span>字号</span>
           <ChalkLeeFontSizeSelect label={`${name}字号`} value={look.fontSizePt ?? null} unset={shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认"} onChange={fontSizePt => onPatch({ fontSizePt })} />
