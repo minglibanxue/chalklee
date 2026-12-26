@@ -627,6 +627,10 @@ export interface ChalkLeeTableStyle {
   headerFill?: string;
   /** How wide its ordinary lines are, 0.75 where absent; a look's heavier and finer lines keep their proportion to it. */
   lineWidthPt?: number;
+  /** The room above and below the words of a cell, 0 to 24 pt, with 1.5 more at their sides; absent, 3.75. */
+  cellPaddingPt?: number;
+  /** `false`: the lines of `grid` and `header` between the cells alone, none round the table. */
+  outline?: boolean;
 }
 
 /** At the right end of the stem's last line, or before the question's number, as "（　　）1.". */
@@ -708,8 +712,14 @@ export type ChalkLeeAppearance = {
    * each, and 2 before the number.
    */
   answerBracketWidth?: number;
-  /** What answers and analyses are marked with, as 解：; absent, 答案 and 解析. Their marks and what they are stay the same. */
-  solutionLabels?: { answer?: string; analysis?: string };
+  /**
+   * What answers and analyses are marked with, as 解：; absent, 答案 and 解析. Their marks and what they are stay the
+   * same. `place` `number`: the labels stand in the numbers' column and the words start where the stem's do; absent,
+   * labels and words both start there.
+   */
+  solutionLabels?: { answer?: string; analysis?: string; place?: "number" };
+  /** `text`: letters and figures in formulas are in the face of the words around them; absent, in the formulas' own. */
+  mathFont?: "text";
   /**
    * On a paper with answers, each choice or 判断 question's answer printed in its bracket and a fill-in question's on
    * its lines, in `color` (red when absent), the answer under the question then left out; present means shown.
@@ -950,6 +960,13 @@ export type ChalkLeeQuestionNumbering = {
   color?: string;
   /** A thin box around the number. */
   frame?: boolean;
+  /**
+   * How wide the numbers' column is, 12 to 90 pt: every stem, choice, answer and analysis starts right of it, and a
+   * number drawn as one piece fills it. Absent, as wide as the way numbers are written needs. Subquestions keep theirs.
+   */
+  slotPt?: number;
+  /** A group's subquestions start where its stem's words do, not in the numbers' column. */
+  subIndent?: boolean;
 };
 
 export type ChalkLeeDesign = { name?: string; css: string };

@@ -14,6 +14,12 @@ describe("what answers and analyses are marked with", () => {
     expect(chalkLeeSolutionLabelsSettled({ answer: '答"\\\n>' })).toEqual({ answer: "答" });
   });
 
+  it("keeps where they stand while their words change", () => {
+    expect(chalkLeeSolutionLabelsSettled({ place: "number", analysis: "解析" })).toEqual({ analysis: "解析", place: "number" });
+    expect(chalkLeeSolutionLabelsSettled({ place: "number", analysis: null })).toEqual({ place: "number" });
+    expect(chalkLeeSolutionLabelsSettled({ place: null })).toBeUndefined();
+  });
+
   it("puts ChalkLee AI's mark before a colon", () => {
     expect(chalkLeeSolutionLabelVariables({ analysis: "解：" })).toEqual({ "--chalklee-analysis-label": '"解："', "--chalklee-analysis-label-ai": '"解（AI）："' });
     expect(chalkLeeSolutionLabelVariables({ answer: "答" })["--chalklee-answer-label-ai"]).toBe('"答（AI）"');

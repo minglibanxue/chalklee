@@ -941,6 +941,33 @@ describe("editable Word export", () => {
     expect(body.match(new RegExp(`<w:pStyle w:val="${italic[0]}"/>`, "g"))).toHaveLength(2);
   });
 
+  it("writes the number, the label under it, the ground of the answers and the words that matter as they are set", async () => {
+    const document = createEmptyChalkLeeDocument("学案"), example = question("q1");
+    (example.attrs as { category?: number }).category = 2;
+    const bold = { ...paragraph("p", ""), content: [{ type: "text" as const, text: "有向线段", marks: [{ type: "bold" as const }] }] };
+    document.content.content = [bold as ReturnType<typeof paragraph>, example,
+      { type: "table", attrs: { id: "t" }, content: [{ type: "tableRow", attrs: { id: "r" }, content: ["甲", "乙"].map((value, index) => ({ type: "tableCell" as const, attrs: { id: `c${index}` }, content: [paragraph(`t${index}`, value)] })) }] }];
+    document.appearance.questionNumbering = { slotPt: 40 };
+    document.appearance.solutionLabels = { place: "number" };
+    document.appearance.tableStyle = { outline: false, cellPaddingPt: 2 };
+    document.appearance.styles = { version: 1, paragraphs: {}, strong: { color: "#FF0080", fontWeight: "normal" }, categories: { "2": { words: { fontSizePt: 14 }, solutionFill: "#FDE9D9" } } };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader));
+    const body = await zip.file("word/document.xml")!.async("string"), styles = await zip.file("word/styles.xml")!.async("string");
+    expect([XMLValidator.validate(body), XMLValidator.validate(styles)]).toEqual([true, true]);
+    const run = (words: string) => new RegExp(`<w:r>(?:(?!</w:r>).)*${words}(?:(?!</w:r>).)*</w:r>`).exec(body)?.[0] ?? "";
+    const looks = (words: string) => run(words) + (/<w:rStyle w:val="([^"]+)"/.exec(run(words)) ? new RegExp(`w:styleId="${/<w:rStyle w:val="([^"]+)"/.exec(run(words))![1]}">[\\s\\S]*?</w:style>`).exec(styles)?.[0] ?? "" : "");
+    expect(looks("有向线段")).toContain('w:val="FF0080"');
+    expect(looks("有向线段")).not.toContain("<w:b/>");
+    expect(`${body}${styles}`).toContain('<w:sz w:val="28"/>');
+    // The stem and the answers start 40 pt in, the label hanging before them.
+    const paragraphOf = (words: string) => body.split("</w:p>").find(part => part.includes(words))!.split("<w:p>").at(-1)!;
+    expect(paragraphOf("推理过程乙")).toMatch(/w:left="800"[^>]*w:hanging="800"/);
+    expect(`${body}${styles}`).toMatch(/w:fill="FDE9D9"/);
+    const drawn = /<w:tbl>.*<\/w:tbl>/s.exec(body)![0];
+    expect(drawn).toContain('<w:top w:val="nil"/>');
+    expect(drawn).toMatch(/<w:insideV w:val="single"/);
+  });
+
   it("draws a paragraph's border on the sides it is set to, and starts each 普通题 on a page", async () => {
     const document = createEmptyChalkLeeDocument("学案"), example = question("q2");
     (example.attrs as { category?: number }).category = 2;

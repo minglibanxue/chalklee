@@ -34,9 +34,9 @@ import { chalkLeeDifficultyStyleSettled } from "../document/printedDifficulty";
 import { alignAgentBlocks } from "./documentEditing";
 import { chalkLeeWithoutRootProperty } from "@chalklee/format";
 import {
-  chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues,
+  chalkLeeCategoryFromText, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, chalkLeeStyleTableWithStrong,
   isChalkLeeNumberedCategory, isChalkLeeStyleKey,
-  type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
+  type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeQuestionNumberWords, type ChalkLeeStrongLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 
 export type AgentBodyPatch = {
@@ -89,7 +89,11 @@ export type AgentDesignPatch = {
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: AgentTableStyle | null;
   /** What answers and analyses are marked with; null for one of them is 答案 or 解析 again. */
-  solutionLabels?: { answer?: string | null; analysis?: string | null } | null;
+  solutionLabels?: { answer?: string | null; analysis?: string | null; place?: "number" | "words" } | null;
+  /** 加粗的字: their face, colour, ground and weight; a field given null is taken off, null for all of them. */
+  strongStyle?: { [K in keyof ChalkLeeStrongLook]?: ChalkLeeStrongLook[K] | null } | null;
+  /** Letters and figures of formulas in the face of the words around them, or in the formulas' `own`. */
+  mathFont?: "text" | "own";
   /** Where the paper's pictures, and its tables narrower than the line, stand: all of them now and those put in later. */
   pictureAlign?: "left" | "center" | "right";
   tableAlign?: "left" | "center" | "right";
@@ -118,7 +122,7 @@ export type AgentDesignPatch = {
   headerFooter?: AgentHeaderFooter | null;
   headingNumbering?: ChalkLeeHeadingNumbering | null;
   /** Every question number of the document; text names a preset, null returns to the standard bold "1.". */
-  questionNumbering?: ChalkLeeQuestionNumbering | string | null;
+  questionNumbering?: (Omit<ChalkLeeQuestionNumbering, "slotPt"> & { slotPt?: number | null }) | string | null;
   /** The whole cover; {} is the standard one, null removes it. Its style may name a preset. */
   cover?: (Omit<ChalkLeeCover, "style"> & { style?: ChalkLeeCoverStyle | string }) | null;
   /** The whole contents; {} is the standard one, null removes it. Its style may name a preset. */
@@ -170,10 +174,14 @@ export type AgentClassPatch = {
   labelColor?: string | null;
   frame?: string | ChalkLeeBoxStyle | null;
   spaceBeforePt?: number | null;
+  /** How its numbers are written; a field given null is taken off. */
+  numberWords?: { [K in keyof ChalkLeeQuestionNumberWords]?: ChalkLeeQuestionNumberWords[K] | null } | null;
+  /** The ground behind its answers and analyses, over their look's. */
+  solutionFill?: string | null;
 };
 
 export const AGENT_DESIGN_GUIDE = {
-  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt）；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；“解析”改成“解：”写 solutionLabels；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
+  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt）；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；题号的字体字号写 classes 的 numberWords，题号栏多宽、小题是否与题干对齐写 questionNumbering 的 slotPt、subIndent；加粗的重点词用什么字体、颜色和底色写 strongStyle；“解析”改成“解：”、标签放到题号下方写 solutionLabels，某种题答案解析的底色写 classes 的 solutionFill；公式的字母数字跟正文同字体写 mathFont；表格的格内留白、不画外框写 tableStyle；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
   workflow: "读取样式和 revision → 修改 CSS：小改动用 cssEdits 替换原 CSS 中的片段或用 appendCss 在末尾追加规则（后写的覆盖前面的），整体重新设计才用 design.css 完整替换（未提供 page 保留纸张参数）→ document_preview 查看真实页面截图（需要选择 CSS 目标时传 html:true 读取实际卷面 HTML）→ 按新 revision 迭代。直接使用这些工具即可，无需本地命令、另建网页、启动浏览器调试或转换会话，不需要刷新已打开的编辑器。",
   selectors: {
     ":root": "映射到当前文档的 article.chalklee-paper（不是页面 html）。设置颜色和 --design-* 自定义变量；字体、字号、行距用 body。",
@@ -438,6 +446,12 @@ function withKindNamed(next: ChalkLeeDocument, table: ChalkLeeStyleTable | undef
   return chalkLeeCategoryNumberingWith(table, category, { kind: name, ...(chalkLeeCategoryNumbering(table, category)?.label === was ? { label: name } : {}) });
 }
 
+/** The fields given a value; null where none is. */
+const writtenFields = <T extends object>(fields: T) => {
+  const kept = Object.entries(fields).filter(([, value]) => value !== null && value !== undefined);
+  return kept.length ? Object.fromEntries(kept) as { [K in keyof T]?: NonNullable<T[K]> } : null;
+};
+
 /** The kinds' looks and the classes, written as 排版 writes them, so the panel shows and undoes what was asked for. */
 function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   const appearance = next.appearance;
@@ -470,10 +484,10 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const category = chalkLeeCategoryFromText(place);
     if (category === null) throw new Error(`classes 的键“${place}”须是 document_style_read 的 classes 中的数字，1 至 20。`);
     if (change === null) {
-      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
+      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, words: null, solutionFill: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
       continue;
     }
-    const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, numberLook, ...numbering } = change;
+    const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, numberLook, numberWords, ...numbering } = change;
     if (remove) { table = withoutAgentQuestionKind(next, table, category); continue; }
     if (look !== undefined) table = setAgentClassLook(next, table, category, look, patch.layout ?? patch.template);
     if (name !== undefined) table = withKindNamed(next, table, category, name);
@@ -488,6 +502,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
       boxStyleRef = ref;
     }
     table = chalkLeeCategoryNumberingWith(table, category, { ...numbering, ...(boxStyleRef !== undefined ? { boxStyleRef } : {}), ...(appliesTo ? { appliesTo: normalizeChalkLeeBoxKeywords(appliesTo) } : {}) });
+    if (numberWords !== undefined) table = chalkLeeCategoryNumberingWith(table, category, { words: numberWords && writtenFields({ ...table?.categories?.[place]?.words, ...numberWords }) });
     // CSS written in the same change is drawn over the look chosen, not put away with what it takes the place of.
     const drawnHere = patch.design !== undefined || Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
     if (numbering.color !== undefined && !drawnHere) freeAgentNumberColour(next, category);
@@ -499,6 +514,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     if (solutionLook !== undefined) setAgentSolutionLook(next, solutionLook, category);
     if (optionLayout !== undefined) setAgentOptionLayout(next, optionLayout, category);
   }
+  if (patch.strongStyle !== undefined) table = chalkLeeStyleTableWithStrong(table, patch.strongStyle && { ...table?.strong, ...patch.strongStyle });
   const issues = chalkLeeStyleTableIssues(table);
   if (issues.length) throw new Error(`样式无效：${issues.slice(0, 3).join("；")}。`);
   if (table) appearance.styles = table;
@@ -595,7 +611,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     setAgentTableStyle(next, patch.tableStyle, patch.design !== undefined || Boolean(patch.cssEdits?.length || patch.appendCss?.trim()));
   }
   if (patch.solutionLabels !== undefined) {
-    const labels = chalkLeeSolutionLabelsSettled(patch.solutionLabels && { ...appearance.solutionLabels, ...patch.solutionLabels }, chalkLeeUnsetSolutionLabels(appearance.design?.css));
+    const labels = chalkLeeSolutionLabelsSettled(patch.solutionLabels && { ...appearance.solutionLabels, ...patch.solutionLabels, place: (patch.solutionLabels.place ?? appearance.solutionLabels?.place) === "number" ? "number" : null }, chalkLeeUnsetSolutionLabels(appearance.design?.css));
     if (labels) appearance.solutionLabels = labels;
     else delete appearance.solutionLabels;
   }
@@ -612,6 +628,8 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   else if (patch.answersInStem !== undefined) appearance.answersInStem = { ...appearance.answersInStem, ...patch.answersInStem };
   if (patch.subquestionSolutions === "together") delete appearance.subquestionSolutions;
   else if (patch.subquestionSolutions) appearance.subquestionSolutions = patch.subquestionSolutions;
+  if (patch.mathFont === "own") delete appearance.mathFont;
+  else if (patch.mathFont) appearance.mathFont = patch.mathFont;
   if (patch.answerSpaceStyle === null) delete appearance.answerSpaceStyle;
   else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
   if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;
@@ -631,7 +649,10 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   }
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
-    const numbering = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : { ...patch.questionNumbering };
+    // The numbers' column and where subquestions start are the paper's: they stay unless written.
+    const { slotPt, subIndent } = appearance.questionNumbering ?? {};
+    const { slotPt: column = slotPt, subIndent: indent = subIndent, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
+    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {} };
     if (Object.keys(numbering).length) appearance.questionNumbering = numbering;
     else delete appearance.questionNumbering;
   }

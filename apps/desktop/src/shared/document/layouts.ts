@@ -2,7 +2,7 @@ export { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, CHALKLEE_B
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeCssDeclarations, CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAnswerBracketPlace, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeCitationStyle, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeDifficultyStyle, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTableOfContentsStyle, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
-import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, isChalkLeeNumberedCategory } from "@chalklee/format";
+import { chalkLeeCategoryDefaultLabel, chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeCategoryStyleKey, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableWithStrong, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeClassesForTemplate, chalkLeeStyleNames, chalkLeeTakeClasses } from "./classLooks";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleForKind, chalkLeeBoxStyleRows, chalkLeeBoxStyleShows, chalkLeeBoxStyleWords, chalkLeeBoxTitleWord, chalkLeeLabelKind, normalizeChalkLeeBoxKeywords } from "./blockKinds";
 import { chalkLeeDesignedLooksForTemplate, chalkLeeDesignedLooksInTemplate } from "./designedLooks";
@@ -75,11 +75,13 @@ export type ChalkLeeLayout = {
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
   /** What the template marks answers and analyses with; absent leaves a document's own. */
-  solutionLabels?: { answer?: string; analysis?: string };
+  solutionLabels?: { answer?: string; analysis?: string; place?: "number" };
   /** Looks designed for the document it was made of that another took the place of there, to be chosen again. */
   designedLooks?: ChalkLeeDesignedLook[];
   /** The template prints a group's answers and analyses under each subquestion; absent leaves a document's own. */
   subquestionSolutions?: "each";
+  /** Formulas' letters and figures in the face of the words; absent leaves a document's own. */
+  mathFont?: "text";
   /** How the template's contents page looks, taken by a contents page the document has or is given later. */
   tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
 };
@@ -199,6 +201,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {}),
     ...(appearance.solutionLabels ? { solutionLabels: appearance.solutionLabels } : {}),
     ...(appearance.subquestionSolutions ? { subquestionSolutions: appearance.subquestionSolutions } : {}),
+    ...(appearance.mathFont ? { mathFont: appearance.mathFont } : {}),
     ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {}),
     ...(designedLooks.length ? { designedLooks } : {})
   });
@@ -509,6 +512,8 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   else if (restore || previous?.solutionLabels && sameChalkLeeValue(appearance.solutionLabels, previous.solutionLabels)) delete appearance.solutionLabels;
   if (layout.subquestionSolutions) appearance.subquestionSolutions = layout.subquestionSolutions;
   else if (restore || previous?.subquestionSolutions && appearance.subquestionSolutions === previous.subquestionSolutions) delete appearance.subquestionSolutions;
+  if (layout.mathFont) appearance.mathFont = layout.mathFont;
+  else if (restore || previous?.mathFont && appearance.mathFont === previous.mathFont) delete appearance.mathFont;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the
@@ -529,11 +534,17 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
     onTaken?.(taken.taken);
     return taken.document;
   }
-  const kept = styled ? withFramesOf(classes.table, styles)
+  const kept = styled ? withStrongOf(withFramesOf(classes.table, styles), layout.styles, previous?.styles)
     : withOwnRoles(withFramesOf(chalkLeeClassesOnly(classes.table), styles), own, layout, previous);
   if (kept) appearance.styles = kept;
   else delete appearance.styles;
   return next;
+}
+
+/** The table with bold words as the template draws them; one saying nothing of them takes off only what the last gave. */
+function withStrongOf(table: ChalkLeeStyleTable | undefined, taken: ChalkLeeStyleTable | undefined, previous: ChalkLeeStyleTable | undefined): ChalkLeeStyleTable | undefined {
+  if (taken?.strong) return chalkLeeStyleTableWithStrong(table, structuredClone(taken.strong));
+  return table?.strong && previous?.strong && sameChalkLeeValue(table.strong, previous.strong) ? chalkLeeStyleTableWithStrong(table, null) : table;
 }
 
 /** The table with nothing but its classes and their looks: what a template without styles of its own leaves a document. */

@@ -342,6 +342,9 @@ span.chalklee-image-text-input {
 /* Chinese a formula sets in its math faces still finds the paper's Chinese face, never the system's sans-serif. */
 :is(.chalklee-editor-content, .question-bank-rich) :is([data-chalklee-inline-math], [data-chalklee-block-math], .question-bank-math) :is(.ML__cmr, .ML__mathbf) { font-family: KaTeX_Main, var(--chalklee-chinese-font, serif); }
 :is(.chalklee-editor-content, .question-bank-rich) :is([data-chalklee-inline-math], [data-chalklee-block-math], .question-bank-math) .ML__mathit { font-family: KaTeX_Math, var(--chalklee-chinese-font, serif); }
+/* 公式的字母、数字用正文的英文字体（appearance.mathFont）；符号仍用公式自己的字体。 */
+.chalklee-paper[data-math-font="text"] :is([data-chalklee-inline-math], [data-chalklee-block-math]) :is(.ML__cmr, .ML__mathbf) { font-family: var(--chalklee-latin-font, "Times New Roman"), KaTeX_Main, var(--chalklee-chinese-font, serif); }
+.chalklee-paper[data-math-font="text"] :is([data-chalklee-inline-math], [data-chalklee-block-math]) .ML__mathit { font-family: var(--chalklee-latin-font, "Times New Roman"), KaTeX_Math, var(--chalklee-chinese-font, serif); font-style: italic; }
 
 /* Drawings in the flow: as wide as their share of the text, proportions from their own viewBox. */
 .chalklee-graphic-node { position: relative; display: block; box-sizing: border-box; max-width: 100%; margin-block: 6pt; }

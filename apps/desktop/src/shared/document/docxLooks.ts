@@ -195,7 +195,10 @@ export function docxQuestionLook(table: ChalkLeeStyleTable | undefined, category
 }
 
 /** Words on a tag, or plain words in a colour. */
-export interface DocxWords { color?: string; fill?: string; border?: string }
+export interface DocxWords {
+  /** Its faces, as `w:rFonts`, and size, where it is set apart from the words around it. */
+  fonts?: string;
+  sizePt?: number; color?: string; fill?: string; border?: string }
 /** What a rule says of words; a background it takes away (`transparent`) is `fill: undefined`, so it goes over another's. */
 const wordsOf = (rule: Map<string, string>): DocxWords => ({
   ...defined<DocxWords>({ color: docxColor(rule.get("color")) ?? undefined, border: borderOf(rule.get("border-top"), 0, 10)?.color }),

@@ -8,7 +8,7 @@ import { paperRangeOrigin } from "./paperRange";
 import { chalkLeeQuestionBodyEdit, placedPictureLine } from "./paragraphEdits";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
+import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberColumnPt, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionRoomStyle } from "./questionRoomStyle";
 
@@ -261,14 +261,15 @@ export const ChalkLeeAutoNumberExtension = Extension.create({
  * restyle the numbers further with the `--design-number-*` variables.
  */
 export function chalkLeeQuestionNumberPaperAttributes(numbering: ChalkLeeQuestionNumbering | undefined) {
-  const look = chalkLeeQuestionNumberLook(numbering);
+  const look = chalkLeeQuestionNumberLook(numbering), column = chalkLeeQuestionNumberColumnPt(numbering);
   return {
     attributes: {
       "data-question-number-style": look.style,
       "data-sub-number-style": look.subStyle,
       "data-question-number-weight": look.fontWeight,
-      "data-question-number-frame": look.frame ? "true" : undefined
+      "data-question-number-frame": look.frame ? "true" : undefined,
+      "data-sub-indent": numbering?.subIndent ? "true" : undefined
     },
-    style: { "--chalklee-number-color-setting": look.color }
+    style: { "--chalklee-number-color-setting": look.color, ...column !== null ? { "--chalklee-number-slot-setting": `${column}pt` } : {} }
   };
 }

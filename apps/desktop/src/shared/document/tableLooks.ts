@@ -37,6 +37,7 @@ export function chalkLeeTableStyleChoice(style: ChalkLeeTableStyle | null | unde
 export function chalkLeeTableStyleAttributes(style: ChalkLeeTableStyle | null | undefined) {
   const settled = chalkLeeTableStyleSettled(style);
   return { "data-table-look": settled?.look ?? "grid", "data-table-header": settled?.header ?? "row", "data-table-extra": settled?.filled ? "filled" : settled?.ruled ? "ruled" : undefined,
+    "data-table-outline": settled?.outline === false ? "none" : undefined,
     "data-table-fill": settled?.headerFill ? isDark(settled.headerFill) ? "dark" : "light" : undefined };
 }
 
@@ -51,6 +52,13 @@ export const CHALKLEE_TABLE_INK = "#2f3237";
 /** The width of an ordinary line where a style gives none: what 网格 is drawn in. */
 export const CHALKLEE_TABLE_LINE_PT = .75;
 
+/** The room above and below a cell's words where a style gives none, and how much more there is at their sides. */
+export const CHALKLEE_TABLE_ROOM_PT = 3.75;
+export const CHALKLEE_TABLE_SIDE_ROOM_PT = 1.5;
+
+/** Whether a look draws lines round the table that may be left out: three-line and stripes have none at the sides, and a frame is one. */
+export const chalkLeeTableOutlineOptional = (style: ChalkLeeTableStyle | null | undefined) => (style?.look ?? "grid") === "grid" || style?.look === "header";
+
 /** Whether words on the colour are white: it is dark enough that black ones would be hard to read. */
 const isDark = (color: string) => {
   const [red, green, blue] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
@@ -62,6 +70,8 @@ export function chalkLeeTableStyleVariables(style: ChalkLeeTableStyle | null | u
   const settled = chalkLeeTableStyleSettled(style);
   const values: Record<string, string | undefined> = {
     "--chalklee-table-color": settled?.color, "--chalklee-table-fill": settled?.headerFill,
+    "--chalklee-table-room": settled?.cellPaddingPt !== undefined ? `${settled.cellPaddingPt}pt` : undefined,
+    "--chalklee-table-side-room": settled?.cellPaddingPt !== undefined ? `${settled.cellPaddingPt + CHALKLEE_TABLE_SIDE_ROOM_PT}pt` : undefined,
     "--chalklee-table-weight": settled?.lineWidthPt ? String(Math.round(settled.lineWidthPt / CHALKLEE_TABLE_LINE_PT * 100) / 100) : undefined
   };
   return Object.fromEntries(Object.entries(values).flatMap(([name, value]) => value ? [[name, value]] : whole ? [[name, "initial"]] : []));
@@ -75,8 +85,11 @@ export function chalkLeeTableStyleSettled(style: ChalkLeeTableStyle | null | und
   const filled = style?.filled === true && (look === "header" || look === "stripes"), ruled = style?.ruled === true && look === "threeLine";
   const headerFill = header !== "none" && style?.headerFill && /^#[0-9a-f]{6}$/i.test(style.headerFill) ? style.headerFill.toLowerCase() : undefined;
   const lineWidthPt = typeof style?.lineWidthPt === "number" && style.lineWidthPt >= .25 && style.lineWidthPt <= 6 && style.lineWidthPt !== CHALKLEE_TABLE_LINE_PT ? style.lineWidthPt : undefined;
-  return look || color || header || headerFill || lineWidthPt ? {
-    ...look ? { look } : {}, ...color ? { color } : {}, ...header ? { header } : {}, ...filled ? { filled } : {}, ...ruled ? { ruled } : {}, ...headerFill ? { headerFill } : {}, ...lineWidthPt ? { lineWidthPt } : {}
+  const cellPaddingPt = typeof style?.cellPaddingPt === "number" && style.cellPaddingPt >= 0 && style.cellPaddingPt <= 24 && style.cellPaddingPt !== CHALKLEE_TABLE_ROOM_PT ? style.cellPaddingPt : undefined;
+  const open = style?.outline === false && chalkLeeTableOutlineOptional({ look });
+  return look || color || header || headerFill || lineWidthPt || cellPaddingPt !== undefined || open ? {
+    ...look ? { look } : {}, ...color ? { color } : {}, ...header ? { header } : {}, ...filled ? { filled } : {}, ...ruled ? { ruled } : {}, ...headerFill ? { headerFill } : {}, ...lineWidthPt ? { lineWidthPt } : {},
+    ...cellPaddingPt !== undefined ? { cellPaddingPt } : {}, ...open ? { outline: false } : {}
   } : undefined;
 }
 
@@ -100,6 +113,10 @@ export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, 
     filled: fill ? isDark(fill) : tinted && style?.filled === true,
     /** The fine lines between a three-line table's rows. */
     rowLine: look === "threeLine" && style?.ruled === true ? chalkLeeTint(accent, .35) : null,
+    /** Drawn with no line round it. */
+    open: style?.outline === false && chalkLeeTableOutlineOptional(style),
+    /** The room round a cell's words, above and below and at the sides, where the style gives any. */
+    room: style?.cellPaddingPt !== undefined ? [style.cellPaddingPt, style.cellPaddingPt + CHALKLEE_TABLE_SIDE_ROOM_PT] as const : null,
     /** How many times as wide as usual its lines are. */
     weight: (style?.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT) / CHALKLEE_TABLE_LINE_PT,
     headerFill: fill ? fill : tinted && style?.filled === true ? accent : look === "header" ? chalkLeeTint(accent, .14) : look === "stripes" ? chalkLeeTint(accent, .18) : null,
@@ -122,5 +139,6 @@ export function chalkLeeTableOwnStyle(style: ChalkLeeTableStyle | null | undefin
   const settled = chalkLeeTableStyleSettled(style);
   if (designed ? !style : JSON.stringify(settled ?? {}) === JSON.stringify(chalkLeeTableStyleSettled(documentStyle) ?? {})) return undefined;
   return { look: settled?.look ?? "grid", ...settled?.color ? { color: settled.color } : {}, header: settled?.header ?? "row", ...settled?.filled ? { filled: true } : {}, ...settled?.ruled ? { ruled: true } : {},
-    ...settled?.headerFill ? { headerFill: settled.headerFill } : {}, ...settled?.lineWidthPt ? { lineWidthPt: settled.lineWidthPt } : {} };
+    ...settled?.headerFill ? { headerFill: settled.headerFill } : {}, ...settled?.lineWidthPt ? { lineWidthPt: settled.lineWidthPt } : {},
+    ...settled?.cellPaddingPt !== undefined ? { cellPaddingPt: settled.cellPaddingPt } : {}, ...settled?.outline === false ? { outline: false } : {} };
 }

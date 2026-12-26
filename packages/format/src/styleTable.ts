@@ -47,6 +47,9 @@ export type ChalkLeeParagraphLook = {
 /** What can be set of a heading's number apart from its words. */
 export type ChalkLeeNumberWords = Pick<ChalkLeeParagraphLook, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic" | "underline" | "color">;
 
+/** How a question's number is written; its colours are its numbering's own. */
+export type ChalkLeeQuestionNumberWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic">;
+
 /** Each indent by its name in points and in characters. */
 export const CHALKLEE_INDENTS = [
   { points: "firstLineIndentPt", characters: "firstLineIndentChars" }, { points: "indentLeftPt", characters: "indentLeftChars" }, { points: "indentRightPt", characters: "indentRightChars" }
@@ -111,12 +114,22 @@ export type ChalkLeeStyleTable = {
    * 写在这里的类，即使还没有题用到，也列给老师选。
    */
   categories?: Record<string, ChalkLeeCategoryNumbering>;
+  /** 加粗的字（重点词）在正文、题目里的样子；不写则只是加粗。 */
+  strong?: ChalkLeeStrongLook;
 };
 
 /** The keys a paragraph can resolve to, in the order the style panel lists them. */
 export const CHALKLEE_PARAGRAPH_STYLE_KEYS = [
   "h1", "h2", "h3", "h4", "h5", "h6", "body", "q.stem", "q.option", "q.answer", "q.analysis"
 ] as const;
+
+/** 加粗的字: how the words set bold in running text are drawn, beside or in place of their weight. */
+export type ChalkLeeStrongLook = Pick<ChalkLeeParagraphLook, "fontFamilies" | "color" | "background"> & {
+  /** `normal`: told apart by the face, colour or ground alone. Absent, bold. */
+  fontWeight?: "normal";
+};
+/** Where they are: a heading's words and a table's header are bold for what they are, not as words that matter. */
+export const CHALKLEE_STRONG_SELECTOR = "p strong:where(:not([data-repeat-header] *))";
 
 /**
  * A class of question, by its place: 一类 (1) is the ordinary question, numbered with the paper; 二类 (2), 三类 (3) …
@@ -331,6 +344,10 @@ export type ChalkLeeCategoryNumbering = {
    * 胶囊、双色、描边与数字同色，斜标用版式的主色；数字颜色不设时用版式的主色，斜标的数字用辅色。
    */
   numberLook?: ChalkLeeCategoryNumberBadge;
+  /** 题号的字：字体、字号、加粗、斜体；不写时同全卷的题号，画成一块的用黑体。 */
+  words?: ChalkLeeQuestionNumberWords;
+  /** 这一类题的答案和解析铺的底色，盖过答案解析样式的底色；不写则照样式。 */
+  solutionFill?: string;
   /**
    * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题外各画一个框，框的标题处只写这道题自己的小标题（题目的
    * `title`），题号照常写在题干前。不写则不画框。
@@ -357,7 +374,15 @@ export type ChalkLeeCategoryNumberLook = {
   brackets: boolean;
   /** Drawn as one piece (色块, 双色 …), or null for words. */
   badge: ChalkLeeCategoryNumberBadge | null;
+  /** The face, size and weight it is written in where the class sets any. */
+  words?: ChalkLeeQuestionNumberWords;
 };
+
+/** The words a class's numbers are written in, kept to what is set. */
+function numberWords(own: ChalkLeeCategoryNumbering | undefined): { words?: ChalkLeeQuestionNumberWords } {
+  const words = stripUndefined(own?.words ?? {});
+  return Object.keys(words).length ? { words } : {};
+}
 
 /** What a class prints before its numbers when the table does not say: 例 for 二类, 练习 for 三类, nothing after. */
 export function chalkLeeCategoryDefaultLabel(category: ChalkLeeQuestionCategory): string {
@@ -376,20 +401,22 @@ export function chalkLeeCategoryNumbering(table: ChalkLeeStyleTable | undefined,
     labelColor: own?.labelColor ?? null,
     // A number drawn as one piece is set apart by it, and takes no 【】.
     brackets: !badge && (own?.brackets ?? false),
-    badge
+    badge,
+    ...numberWords(own)
   };
 }
 
 /**
- * How 普通题's numbers are drawn where not just as the paper's: in a colour of their own, or each as one piece (色块,
- * 斜标 …), which holds the number alone (1, not 1.). They are the paper's count all the same, with no word or 【】 of
+ * How 普通题's numbers are drawn where not just as the paper's: in a colour or face of their own, or each as one piece
+ * (色块, 斜标 …), which holds the number alone (1, not 1.). They are the paper's count all the same, with no word or 【】 of
  * their own. Null where they are the paper's throughout.
  */
 export function chalkLeeOrdinaryNumbering(table: ChalkLeeStyleTable | undefined): ChalkLeeCategoryNumberLook | null {
   const own = table?.categories?.[String(CHALKLEE_ORDINARY_CATEGORY)];
   const badge = own?.numberLook && CHALKLEE_CATEGORY_NUMBER_BADGES.includes(own.numberLook) ? own.numberLook : null;
-  if (!badge && !own?.color) return null;
-  return { label: "", numberStyle: "plain", color: own?.color ?? null, labelColor: badge ? own?.labelColor ?? null : null, brackets: false, badge };
+  const words = numberWords(own);
+  if (!badge && !own?.color && !words.words) return null;
+  return { label: "", numberStyle: "plain", color: own?.color ?? null, labelColor: badge ? own?.labelColor ?? null : null, brackets: false, badge, ...words };
 }
 
 /** How a question's number is drawn: as its class's are, or as 普通题's. Null where it is the paper's throughout. */
@@ -629,6 +656,10 @@ export function chalkLeeCategoryBadgeSplit(look: ChalkLeeCategoryNumberLook, pre
 const BADGE_FACE = ['font-family: "PingFang SC", "Microsoft YaHei", sans-serif', "font-size: .9em", "font-weight: 600", "line-height: 1.5"];
 const BADGE_PRIMARY = "var(--design-primary, var(--chalklee-number-color, #113264))";
 const BADGE_SECONDARY = "var(--design-secondary, var(--design-primary, #c2410c))";
+/** As wide as the numbers' column where the paper sets one, less the gap before the stem. */
+const BADGE_WIDTH = "calc(var(--chalklee-number-slot-setting, .4em) - .4em)";
+/** What a number in two parts has over, to either side of its words, when the column is wider than it (one figure reckoned). */
+const BADGE_ROOM = "max(0px, (var(--chalklee-number-slot-setting, 0px) - var(--chalklee-badge-split, 0px) - 1.5em) / 2)";
 
 /**
  * How a number drawn as one piece looks, for the place it is drawn (the paper's number, a thumbnail): its colours, as the
@@ -642,18 +673,18 @@ export function chalkLeeCategoryBadgeDeclarations(look: ChalkLeeCategoryNumberLo
   // With no words before it the number is the whole piece, in the main colour as the other pieces are.
   const number = look.color ?? (badge === "slash" && look.label ? BADGE_SECONDARY : BADGE_PRIMARY);
   const split = "var(--chalklee-badge-split, 0px)";
-  const piece = ["width: auto", "min-width: 0", "padding: 0 .3em", "margin-right: .4em", "border-radius: 2.5pt", "background-origin: padding-box", ...BADGE_FACE];
+  const piece = ["width: auto", `min-width: ${BADGE_WIDTH}`, "text-align: center", "padding: 0 .3em", "margin-right: .4em", "border-radius: 2.5pt", "background-origin: padding-box", ...BADGE_FACE];
   const white = ["color: #ffffff", "-webkit-text-fill-color: #ffffff", "border: 0"];
   switch (badge) {
     case "filled": return [...piece, ...white, `background: ${number}`];
     case "pill": return [...piece, ...white, "padding: 0 .55em", "border-radius: 999px", `background: ${number}`];
     // The words in white on their colour, the number in its colour on white (see chalkLeeCategoryNumberMarkerDeclarations).
-    case "duo": return [...piece, ...TWO_COLOUR_NUMBER, "padding: 0 .4em 0 .2em", "border-radius: .3em", `color: ${number}`, `border: 1pt solid ${words}`,
+    case "duo": return [...piece, ...TWO_COLOUR_NUMBER, `--chalklee-badge-room: ${BADGE_ROOM}`, "text-align: left", "padding: 0 .4em 0 calc(.2em + var(--chalklee-badge-room))", "border-radius: .3em", `color: ${number}`, `border: 1pt solid ${words}`,
       // The words' ground is laid as a piece as wide as they are: one gradient across both parts comes out blurred on a PDF.
-      `background: linear-gradient(${words}, ${words}) left / ${split} 100% no-repeat #ffffff`];
+      `background: linear-gradient(${words}, ${words}) left / calc(${split} + var(--chalklee-badge-room)) 100% no-repeat #ffffff`];
     // The colours meet on a slant, which a gradient a little off upright draws about where the words end.
-    case "slash": return [...piece, ...white, "border-radius: 0", "padding: 0 .5em 0 .3em", "clip-path: polygon(0 0, 100% 0, calc(100% - .3em) 100%, 0 100%)",
-      `background: linear-gradient(100deg, ${words} 0 calc(${split} + .1em), ${number} calc(${split} + .1em))`];
+    case "slash": return [...piece, ...white, `--chalklee-badge-room: ${BADGE_ROOM}`, "text-align: left", "border-radius: 0", "padding: 0 .5em 0 calc(.3em + var(--chalklee-badge-room))", "clip-path: polygon(0 0, 100% 0, calc(100% - .3em) 100%, 0 100%)",
+      `background: linear-gradient(100deg, ${words} 0 calc(${split} + var(--chalklee-badge-room) + .1em), ${number} calc(${split} + var(--chalklee-badge-room) + .1em))`];
     case "outline": return [...piece, `color: ${number}`, `border: .75pt solid ${number}`, "background: none",
       ...hasDistinctLabelColor(look) ? TWO_COLOUR_NUMBER : []];
   }
@@ -701,7 +732,7 @@ export const CHALKLEE_ORDINARY_BADGE_SLOT_PT = 22;
  */
 function ordinaryNumberDeclarations(look: ChalkLeeCategoryNumberLook): string[] {
   if (!look.badge) return look.color ? [`--chalklee-number-color: ${look.color}`] : [];
-  return [...chalkLeeCategoryNumberDeclarations(look), `--chalklee-number-slot: ${CHALKLEE_ORDINARY_BADGE_SLOT_PT}pt`];
+  return [...chalkLeeCategoryNumberDeclarations(look), `--chalklee-number-slot: var(--chalklee-number-slot-setting, ${CHALKLEE_ORDINARY_BADGE_SLOT_PT}pt)`];
 }
 
 /** The piece a 普通题's number is drawn as, for the place it is drawn: as wide as its room, the number in its middle. */
@@ -709,10 +740,16 @@ const ordinaryBadgeDeclarations = (look: ChalkLeeCategoryNumberLook): string[] =
   ? [...chalkLeeCategoryBadgeDeclarations(look), `min-width: calc(var(--chalklee-number-slot, ${CHALKLEE_ORDINARY_BADGE_SLOT_PT}pt) - .4em)`, "text-align: center"] : [];
 
 /** 普通题's numbers in a look of their own: what is written on the questions, and the piece each is drawn as. */
-const ordinaryNumberDrawing = (look: ChalkLeeCategoryNumberLook, questions: string, before: readonly string[]): string[] => [
-  `${questions} { ${ordinaryNumberDeclarations(look).join("; ")}; }`,
-  ...look.badge ? [`${before.join(", ")} { ${ordinaryBadgeDeclarations(look).join("; ")}; }`] : []
-];
+const ordinaryNumberDrawing = (look: ChalkLeeCategoryNumberLook, questions: string, before: readonly string[]): string[] => {
+  const written = ordinaryNumberDeclarations(look), drawn = [...ordinaryBadgeDeclarations(look), ...numberWordDeclarations(look)];
+  return [...written.length ? [`${questions} { ${written.join("; ")}; }`] : [], ...drawn.length ? [`${before.join(", ")} { ${drawn.join("; ")}; }`] : []];
+};
+
+/**
+ * The face, size and weight a class's numbers are written in, over the piece's own. A document's own ::before may be
+ * anything, so it is not asked to give way: the panel is said louder there, as for a heading's number.
+ */
+const numberWordDeclarations = (look: ChalkLeeCategoryNumberLook): string[] => look.words ? chalkLeeParagraphLookDeclarations(look.words).map(word => `${word} !important`) : [];
 
 /**
  * A class's number drawn small, as in a thumbnail: what is written where it stands, the piece it is drawn as (or, in two
@@ -805,6 +842,10 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { n
     const tag = [look.color ? "color: inherit;" : "", look.background ? `background-color: ${look.background};` : ""].filter(Boolean).join(" ");
     if (heading && tag) rules.push(`${selector} > .chalklee-heading-text { ${tag} }`);
   }
+  const strong = chalkLeeParagraphLookDeclarations(stripUndefined({ ...table.strong, fontWeight: undefined }));
+  if (table.strong?.fontWeight === "normal") strong.push("font-weight: inherit");
+  if (table.strong?.background) strong.push("padding: .1em .25em", "box-decoration-break: clone", "-webkit-box-decoration-break: clone");
+  if (strong.length) rules.push(`${CHALKLEE_STRONG_SELECTOR} { ${strong.join("; ")}; }`);
   // 题间距: the space before every question, kept at the end of what is above it so a question starting a page brings
   // none to its top. 一类题's is the paper's; a class with its own has it before its questions, and around them for its
   // own outline and bars.
@@ -821,6 +862,13 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { n
     if (space === null) continue;
     rules.push(`[data-chalklee-category="${category}"] { --chalklee-question-spacing: ${space}pt; }`);
     rules.push(`[data-following-block="question"][data-following-category="${category}"] { --chalklee-following-space: ${space}pt; }`);
+  }
+  for (const category of chalkLeeStyleTableCategories(table)) {
+    const fill = table.categories?.[String(category)]?.solutionFill;
+    const questions = isChalkLeeNumberedCategory(category) ? `[data-chalklee-category="${category}"]` : CHALKLEE_ORDINARY_QUESTION;
+    // Written on the answers as well, where a ground the document's CSS puts behind them gives way to it.
+    if (fill) rules.push(`${questions} { --chalklee-solution-fill: ${fill}; }`,
+      `${["answer", "analysis"].map(part => `${questions} [data-chalklee-region="${part}"]:where(:not(.chalklee-group-solution *))`).join(", ")} { background: ${fill}; }`);
   }
   const ordinary = chalkLeeOrdinaryNumbering(table);
   if (ordinary) rules.push(...ordinaryNumberDrawing(ordinary, ORDINARY_WITH_THEIR_NUMBERS, chalkLeeNumberBeforeSelectors(CHALKLEE_ORDINARY_CATEGORY, true)));
@@ -850,6 +898,8 @@ function categoryNumberDrawing(look: ChalkLeeCategoryNumberLook, question: strin
   if (look.badge) rules.push(`${before(true).join(", ")} { ${chalkLeeCategoryBadgeDeclarations(look).join("; ")}; }`, ...marked(before(true)));
   // 前缀另有着色时，前缀和后面的号分两段写，各用各的颜色；老师自己写的题号照原样一种颜色。
   else if (words.length) rules.push(`${before(false).join(", ")} { ${TWO_COLOUR_NUMBER.join("; ")}; }`, ...marked(before(false)));
+  const face = numberWordDeclarations(look);
+  if (face.length) rules.push(`${before(true).join(", ")} { ${face.join("; ")}; }`);
   return rules;
 }
 
@@ -941,7 +991,7 @@ export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, catego
 
 /** Whether a style table says anything at all. */
 export function chalkLeeStyleTableIsEmpty(table: ChalkLeeStyleTable | undefined): boolean {
-  return !table || (!Object.keys(table.paragraphs ?? {}).length && !Object.keys(table.lists ?? {}).length && !Object.keys(table.categories ?? {}).length);
+  return !table || (!Object.keys(table.strong ?? {}).length && !Object.keys(table.paragraphs ?? {}).length && !Object.keys(table.lists ?? {}).length && !Object.keys(table.categories ?? {}).length);
 }
 
 /**
@@ -975,6 +1025,9 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
     if (look.number?.fontSizePt != null && !inRange(look.number.fontSizePt, 5, 72)) issues.push(`样式“${key}”的编号字号须在 5 至 72 磅之间`);
     if (look.css && look.css.length > 4000) issues.push(`样式“${key}”的自定义 CSS 过长`);
   }
+  const strong = table.strong;
+  if (strong?.fontFamilies && (strong.fontFamilies.length < 1 || strong.fontFamilies.length > 8)) issues.push("加粗的字的字体须为 1 至 8 个");
+  for (const color of [strong?.color, strong?.background]) if (color != null && !/^#[0-9A-Fa-f]{3,8}$/.test(color)) issues.push("加粗的字的颜色须写成 #RRGGBB");
   const seen = new Set<string>();
   for (const key of Object.keys(styles)) {
     const chain: string[] = [];
@@ -997,7 +1050,9 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
     if (!numbering || typeof numbering !== "object") { issues.push(`${name}的内容为空`); continue; }
     if (numbering.label != null && (typeof numbering.label !== "string" || numbering.label.length > 8)) issues.push(`${name}的题号前缀须在 8 个字以内`);
     if (numbering.numberStyle != null && !CATEGORY_NUMBER_STYLES.includes(numbering.numberStyle)) issues.push(`${name}的编号写法不认识`);
-    for (const field of ["color", "labelColor"] as const) {
+    if (numbering.words?.fontSizePt != null && !inRange(numbering.words.fontSizePt, 5, 72)) issues.push(`${name}的题号字号须在 5 至 72 磅之间`);
+    if (numbering.words?.fontFamilies && (numbering.words.fontFamilies.length < 1 || numbering.words.fontFamilies.length > 8)) issues.push(`${name}的题号字体须为 1 至 8 个`);
+    for (const field of ["color", "labelColor", "solutionFill"] as const) {
       const value = numbering[field];
       if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`${name}的颜色须写成 #RRGGBB`);
     }
@@ -1012,6 +1067,13 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
 }
 
 const CATEGORY_NUMBER_STYLES: readonly string[] = ["dot", "comma", "paren", "circle", "plain", "chinese", "sub"];
+
+/** The table with bold words drawn as `strong` says, or only bold where that says nothing. */
+export function chalkLeeStyleTableWithStrong(table: ChalkLeeStyleTable | undefined, strong: { [K in keyof ChalkLeeStrongLook]?: ChalkLeeStrongLook[K] | null } | null): ChalkLeeStyleTable | undefined {
+  const { strong: _was, ...rest } = table ?? { version: 1 as const, paragraphs: {} };
+  const written = Object.entries(strong ?? {}).filter(([field, value]) => value !== null && value !== undefined && !(field === "fontWeight" && value !== "normal"));
+  return tableOrNothing(written.length ? { ...rest, strong: Object.fromEntries(written) as ChalkLeeStrongLook } : rest);
+}
 
 /** The table without anything left to say, as an absent table: the paper then follows the application's own look. */
 const tableOrNothing = (table: ChalkLeeStyleTable): ChalkLeeStyleTable | undefined => {
@@ -1050,6 +1112,7 @@ export function chalkLeeCategoryNumberingWith(
   // What the class would print anyway is not written. 一类 takes the paper's numbers: how they are drawn is its own, not
   // how they are written.
   delete own.name;
+  if (own.words && !Object.keys(own.words).length) delete own.words;
   if (isChalkLeeNumberedCategory(category)) delete own.apart;
   else for (const field of Object.keys(own)) if (!ORDINARY_FIELDS.has(field)) delete own[field];
   if (own.label === chalkLeeCategoryDefaultLabel(category)) delete own.label;
@@ -1070,7 +1133,7 @@ export function chalkLeeCategoryNumberingWith(
 }
 
 /** What an entry for 一类 may say. */
-const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
+const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "words", "solutionFill", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
 
 const CATEGORY_SPACE_MAX_PT = 144;
 const spacePt = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= CATEGORY_SPACE_MAX_PT ? value : null;

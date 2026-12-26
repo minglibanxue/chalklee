@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, isChalkLeeOrdinaryApart, type ChalkLeeCategoryNumberLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
+  CHALKLEE_ORDINARY_CATEGORY, chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableWithStrong, isChalkLeeOrdinaryApart, type ChalkLeeCategoryNumberLook, type ChalkLeeStrongLook, type ChalkLeeCategoryNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { CHALKLEE_ROLE_NAMES } from "../../../shared/document/specialParagraphs";
@@ -134,6 +134,20 @@ export function chalkLeeStyleResetTransaction(state: EditorState, key: string): 
   const styles: ChalkLeeStyleTable | undefined = chalkLeeStyleTableIsEmpty({ ...current.styles, paragraphs }) ? undefined : { ...current.styles, paragraphs };
   const { styles: _styles, ...rest } = current;
   return state.tr.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+}
+
+/** The document's layout with settings written, `undefined` taking one off, as one undoable step; null where nothing changes. */
+export function chalkLeeLayoutTransaction(state: EditorState, patch: Partial<ChalkLeeEditorLayout>): Transaction | null {
+  const current = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!current) return null;
+  const next = Object.fromEntries(Object.entries({ ...current, ...patch }).filter(([, value]) => value !== undefined)) as unknown as ChalkLeeEditorLayout;
+  return JSON.stringify(next) === JSON.stringify(current) ? null : state.tr.setDocAttribute("runtimeLayout", next);
+}
+
+/** 加粗的字 drawn as `patch` says of them, null taking a setting off; null for the patch, only bold again. */
+export function chalkLeeStrongTransaction(state: EditorState, patch: { [K in keyof ChalkLeeStrongLook]?: ChalkLeeStrongLook[K] | null } | null): Transaction | null {
+  const styles = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
+  return chalkLeeLayoutTransaction(state, { styles: chalkLeeStyleTableWithStrong(styles, patch && { ...styles?.strong, ...patch }) });
 }
 
 /** 一类题的编号要改什么；`null` 取回默认的写法。 */

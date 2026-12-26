@@ -8,16 +8,19 @@ import { chalkLeeCssDeclarations, chalkLeeDesignTableRules, type ChalkLeeDesign,
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeTableAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
-import { ColorRow } from "./ChalkLeeWordRows";
+import { ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
+import { ColorRow, ToggleRow } from "./ChalkLeeWordRows";
 import { chalkLeeDesignedLooksIn } from "./documentLooks";
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LINE_PT, CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
+  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LINE_PT, CHALKLEE_TABLE_ROOM_PT, CHALKLEE_TABLE_STYLES, chalkLeeTableOutlineOptional, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
   chalkLeeTableStyleShown, chalkLeeTableStyleVariables, chalkLeeTableStyleWith, type ChalkLeeTableHeader
 } from "../../../shared/document/tableLooks";
 
 const LINE_WIDTHS = [.5, CHALKLEE_TABLE_LINE_PT, 1, 1.5, 2.25, 3];
+/** The room above and below the words of a cell, beside the usual one. */
+const CELL_ROOMS_PT = [1, 2, 3, 5, 6, 8];
 /** The widths to choose from, with one written otherwise among them. */
 const lineWidths = (own: number | undefined) => [...new Set([...LINE_WIDTHS, ...own ? [own] : []])].sort((a, b) => a - b).map(value => ({ value: String(value), label: `${value} 磅` }));
 
@@ -144,6 +147,11 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
           <AppSelect className="chalklee-property-select" label="线宽" menuWidth="fit" menuAlign="end" value={String(style.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT)} options={lineWidths(style.lineWidthPt)}
             onChange={value => apply({ ...style, lineWidthPt: Number(value) })} />
         </div>
+        <div className="chalklee-property-row">
+          <span>格内留白</span>
+          <ChalkLeePointsSelect label="格内留白" value={style.cellPaddingPt ?? null} unset={`${CHALKLEE_TABLE_ROOM_PT} 磅`} sizes={CELL_ROOMS_PT} min={0} max={24} onChange={room => apply({ ...style, cellPaddingPt: room ?? undefined })} />
+        </div>
+        {chalkLeeTableOutlineOptional(style) ? <ToggleRow label="外框线" checked={style.outline !== false} onChange={on => apply({ ...style, outline: on ? undefined : false })} /> : null}
         {headed || style.headerFill ? <div className="chalklee-property-row">
           <PanelTop size={16} strokeWidth={1.75} aria-hidden="true" /><span>表头</span>
           <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={style.header ?? "row"} options={HEADERS}
@@ -195,9 +203,9 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle; main: string }
     // 斑马 has lines round its header and at its foot only; a heavy frame is drawn over the paler lines inside it.
     const stripes = drawn.look === "stripes", frame = drawn.look === "frame";
     ys.forEach((y, index) => {
-      if (index === 0 || index === rows ? !frame : !stripes || (index === 1 && drawn.headerRow)) line(`h${index}`, left, y, right, y, .6, drawn.innerLine ?? undefined);
+      if (index === 0 || index === rows ? !frame && !drawn.open : !stripes || (index === 1 && drawn.headerRow)) line(`h${index}`, left, y, right, y, .6, drawn.innerLine ?? undefined);
     });
-    if (!stripes) xs.forEach((x, index) => { if (!frame || (index > 0 && index < columns.length)) line(`v${index}`, x, top, x, bottom, .6, drawn.innerLine ?? undefined); });
+    if (!stripes) xs.forEach((x, index) => { if (!frame && !drawn.open || (index > 0 && index < columns.length)) line(`v${index}`, x, top, x, bottom, .6, drawn.innerLine ?? undefined); });
     if (frame) lines.push(<rect key="frame" x={left} y={top} width={right - left} height={bottom - top} fill="none" stroke={drawn.line} strokeWidth={Math.min(4, 1.6 * drawn.weight)} />);
   }
   const words: JSX.Element[] = [];

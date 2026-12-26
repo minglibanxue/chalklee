@@ -39,9 +39,16 @@ describe("table looks", () => {
     expect(chalkLeeTableStyleShown(undefined, { look: "stripes" })).toEqual({ look: "stripes" });
   });
 
+  it("leaves out the outer lines of a grid, and gives cells the room they are set to", () => {
+    expect(chalkLeeTableStyleSettled({ outline: false, cellPaddingPt: 1.5 })).toEqual({ outline: false, cellPaddingPt: 1.5 });
+    expect(chalkLeeTableLook({ outline: false })).toMatchObject({ open: true });
+    // A heavy frame is its outer lines: there is nothing to leave out.
+    expect(chalkLeeTableStyleSettled({ look: "frame", outline: false })).toEqual({ look: "frame" });
+  });
+
   it("is a valid part of a document and of its schema", () => {
     const document = createEmptyChalkLeeDocument("表格");
-    document.appearance.tableStyle = { look: "header", color: "#113264", header: "column", filled: true };
+    document.appearance.tableStyle = { look: "header", color: "#113264", header: "column", filled: true, cellPaddingPt: 2, outline: false };
     document.content.content.push({ type: "table", attrs: { id: "t", style: { look: "threeLine", header: "both" } }, content: [{ type: "tableRow", attrs: { id: "r" }, content: [{ type: "tableCell", attrs: { id: "c" }, content: [{ type: "paragraph", attrs: { id: "p" } }] }] }] });
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     document.appearance.tableStyle = { look: "dotted" } as never;

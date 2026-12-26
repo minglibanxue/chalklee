@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeCategoryName, chalkLeeCategoryNumbering, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeCategoryNumbering, chalkLeeSchemaErrors, type ChalkLeeDocument } from "@chalklee/format";
 import { createQuestionTemplate } from "../../renderer/src/editor/editing";
 import { assertImportDocument } from "../conversion/importDocument";
 import { CHALKLEE_BUILTIN_LAYOUTS } from "../document/builtinLayouts";
 import { chalkLeeCurrentHeadingLevelPreset, chalkLeeCurrentHeadingPreset } from "../document/headingPresets";
+import { applyChalkLeeLayout, chalkLeeLayoutFromDocument } from "../document/layouts";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset } from "../document/solutionPresets";
 import { patchAgentDesign } from "./design";
@@ -128,6 +129,37 @@ h2 { border-left: 4pt solid #c25e00; }
     const both = patchAgentDesign(handout(), { design: { css }, classes: { "2": { numberLook: "filled" } } });
     expect(both.appearance.design?.css).toContain("--design-number-background");
     expect(both.appearance.designedLooks).toBeUndefined();
+  });
+});
+
+describe("what the panel sets for the whole paper", () => {
+  const patch = {
+    strongStyle: { color: "#ff0080", fontFamilies: ["KaiTi"] }, mathFont: "text", solutionLabels: { analysis: "解：", place: "number" },
+    questionNumbering: { slotPt: 40, subIndent: true }, tableStyle: { outline: false, cellPaddingPt: 1.5 },
+    classes: { 2: { numberWords: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" } }
+  } as const;
+  it("is written by ChalkLee AI as the panel writes it, and kept by a template made from the paper", () => {
+    const next = patchAgentDesign(handout(), patch as never);
+    expect(chalkLeeSchemaErrors(next)).toEqual([]);
+    expect(next.appearance).toMatchObject({ mathFont: "text", solutionLabels: { analysis: "解：", place: "number" }, questionNumbering: { slotPt: 40, subIndent: true }, tableStyle: { outline: false, cellPaddingPt: 1.5 } });
+    expect(next.appearance.styles).toMatchObject({ strong: { color: "#ff0080", fontFamilies: ["KaiTi"] }, categories: { 2: { words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" } } });
+    const taken = applyChalkLeeLayout(handout(), chalkLeeLayoutFromDocument(next, "讲义"));
+    expect(chalkLeeSchemaErrors(taken)).toEqual([]);
+    expect(taken.appearance).toMatchObject({ mathFont: "text", solutionLabels: next.appearance.solutionLabels, questionNumbering: next.appearance.questionNumbering, tableStyle: next.appearance.tableStyle });
+    expect(taken.appearance.styles?.strong).toEqual(next.appearance.styles?.strong);
+    expect(taken.appearance.styles?.categories?.["2"]).toMatchObject({ words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" });
+  });
+
+  it("changes one thing with the rest left as it was, and goes back", () => {
+    const next = patchAgentDesign(patchAgentDesign(handout(), patch as never), { strongStyle: { color: null }, questionNumbering: "圆圈", solutionLabels: { analysis: null }, classes: { 2: { numberWords: { italic: null } } } });
+    expect(next.appearance.styles?.strong).toEqual({ fontFamilies: ["KaiTi"] });
+    expect(next.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true });
+    expect(next.appearance.solutionLabels).toEqual({ place: "number" });
+    expect(next.appearance.styles?.categories?.["2"]?.words).toEqual({ fontSizePt: 12 });
+    const back = patchAgentDesign(next, { strongStyle: null, mathFont: "own", questionNumbering: null, solutionLabels: null, tableStyle: null, classes: { 2: { numberWords: null, solutionFill: null } } });
+    expect(back.appearance).not.toHaveProperty("mathFont");
+    expect(back.appearance.styles?.strong).toBeUndefined();
+    expect(back.appearance.styles?.categories?.["2"]?.words).toBeUndefined();
   });
 });
 

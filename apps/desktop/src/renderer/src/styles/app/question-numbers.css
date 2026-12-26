@@ -77,8 +77,14 @@
   }
 }
 
-/* 模板另定的题号宽度，如宽的双段题号：题干、选项和答案都从它右边起。没定时照上面的写法。 */
-.chalklee-editor-content { --chalklee-number-slot: var(--design-number-slot, inherit); }
+/* 文档定的题号宽度（questionNumbering.slotPt），或模板另定的，如宽的双段题号：题干、选项和答案都从它右边起。没定时照上面的写法。 */
+.chalklee-editor-content { --chalklee-number-slot: var(--chalklee-number-slot-setting, var(--design-number-slot, inherit)); }
+
+/* 小题与题干对齐：从大题题干的左边起排，不占大题的题号栏。接着全卷编号的小题仍在题号栏里。 */
+.chalklee-paper[data-sub-indent="true"] .chalklee-question-object.group:not([data-question-number-mode="continue"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-subquestions] {
+  --chalklee-sub-indent: var(--chalklee-group-solution-start, 18pt);
+  margin-inline-start: var(--chalklee-sub-indent);
+}
 
 /* Only the section resets the printed counter. Propagating a new number through every
    formula, answer and control makes deleting an early question restyle the whole paper. */

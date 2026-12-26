@@ -176,7 +176,19 @@ function spaceOperatorArguments(latex: string): string {
  * Only the drawing changes: the formula editor and the document keep the formula as written.
  */
 export function shownMathLatex(latex: string): string {
-  return markedArcs(chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}"));
+  return closeVectors(markedArcs(chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}")));
+}
+
+/** The class of letters under an arrow, whose sides (math-arc.css) take none of the room MathLive leaves there. */
+export const CHALKLEE_VECTOR_CLASS = "chalklee-vector";
+
+/**
+ * Each arrow over plain letters drawn close over them, as a vector is printed: MathLive leaves a gap that makes every
+ * line with one taller. The letters say they are lower than they are, so the arrow over them comes down; for drawing only.
+ */
+export function closeVectors(latex: string): string {
+  return latex.replace(/\\over(rightarrow|leftarrow|leftrightarrow)\s*\{((?:[A-Za-z0-9\s'_]|\{[A-Za-z0-9\s']*\}|\\(?:mathrm|mathbf|boldsymbol|bm|mathit)(?=[\s{]))+)\}/g, (_, arrow: string, letters: string) =>
+    `\\class{${CHALKLEE_VECTOR_CLASS}}{\\over${arrow}{\\smash[t]{${letters}}\\rule{0pt}{${/[A-Z0-9bdfhklt]/.test(letters.replace(/\\[a-z]+/g, "").replace(/_(?:\{[^}]*\}|\s*\S)/g, "")) ? ".53" : ".27"}em}}}`);
 }
 
 /** The class of an arc over letters, drawn (math-arc.css) as a thin curve spanning them in place of a small ⌢ over their middle. */

@@ -37,6 +37,18 @@ export function ChalkLeeFontSizeSelect({ label, value, unset, onChange }: Measur
     }} />;
 }
 
+/** A length in points: `unset` first, which nothing written means, then `sizes`, and any between `min` and `max` typed. */
+export function ChalkLeePointsSelect({ label, value, unset, sizes, min, max, onChange }: Omit<Measure, "onChange"> & { sizes: readonly number[]; min: number; max: number; onChange(value: number | null): void }) {
+  const points = (pt: number) => `${pt} 磅`;
+  return <AppSelect className="chalklee-property-select" label={label} menuWidth={MENU_WIDTH} menuAlign="end" value={value == null ? CUSTOM : String(value)}
+    options={[{ value: CUSTOM, label: unset }, ...withCurrent(sizes.map(size => ({ value: String(size), label: points(size) })), String(value ?? sizes[0]), points(value ?? 0)), typedRow(`${min} 至 ${max}`)]}
+    onChange={chosen => {
+      if (chosen === CUSTOM) { onChange(null); return; }
+      const typed = chosen.startsWith(TYPED), size = typed ? parseFloat(chosen.slice(TYPED.length)) : Number(chosen);
+      if (Number.isFinite(size)) onChange(Math.min(max, Math.max(min, Math.round(size * 100) / 100)));
+    }} />;
+}
+
 /** `fontSizePt` is the size of the words, for a distance between lines typed in points. */
 export function ChalkLeeLineHeightSelect({ label, value, unset, fontSizePt, onChange }: Measure & { fontSizePt: number }) {
   const current = value == null ? CUSTOM : String(value);

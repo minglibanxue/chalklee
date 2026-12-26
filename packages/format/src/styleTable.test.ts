@@ -5,7 +5,7 @@ import { chalkLeeQuestionSpacePt, isChalkLeeOrdinaryApart, chalkLeeDrawnNumberin
   chalkLeeCategoryNumbering, chalkLeeCategoryNumberingWith, chalkLeeCategoryRelabeled, chalkLeeCategorySpacePt, chalkLeeOwnLookCss, chalkLeeStyleTableForOwnLook, chalkLeeParagraphLook, chalkLeeQuestionNumbering,
   chalkLeeStyleTableCategories, chalkLeeStyleTableWithoutCategory, isChalkLeeCategoryName,
   chalkLeeParagraphLookDeclarations, chalkLeeParagraphLooks, chalkLeeQuestionStyleKey, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor,
-  chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
+  chalkLeeStyleSelector, chalkLeeStyleTableCss, chalkLeeStyleTableWithStrong, chalkLeeStyleTableIsEmpty, chalkLeeStyleTableIssues, isChalkLeeStyleKey,
   type ChalkLeeParagraphLook, type ChalkLeeParagraphStyle, type ChalkLeeStyleTable
 } from "./styleTable";
 import { compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, validateChalkLeeDesign } from "./design";
@@ -345,6 +345,27 @@ describe("ChalkLee style table", () => {
     expect(piece).toContain('--chalklee-number-after: ""');
     expect(() => compileChalkLeeDesignStyles(piece, "doc-one", { ownSheet: true })).not.toThrow();
     expect(chalkLeeOwnLookCss({ ...table({}), categories: { 1: { numberLook: "pill" } } }, 1, { numberLook: "none" }, "q_7")).toBe("");
+  });
+
+  it("writes a class's numbers in words of their own, and lays a ground of its own under its answers", () => {
+    const written = { ...table({}), categories: { 1: { words: { fontSizePt: 14 } }, 2: { solutionFill: "#fde9d9", words: { fontFamilies: ["KaiTi"], fontWeight: "normal" as const } } } };
+    expect(chalkLeeStyleTableIssues(written)).toEqual([]);
+    const css = chalkLeeStyleTableCss(written);
+    // Over whatever the document's own CSS draws the number with.
+    expect(css).toMatch(/\[data-chalklee-category="2"\][^{}]*::before[^{}]*\{[^}]*font-family: "?KaiTi"?[^}]*!important[^}]*font-weight: 400 !important/);
+    expect(css).toMatch(/::before[^{}]*\{[^}]*font-size: 14pt !important/);
+    expect(css).toMatch(/\[data-chalklee-category="2"\] \[data-chalklee-region="analysis"\][^{}]*\{ background: #fde9d9; \}/);
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { solutionFill: "peach", words: { fontSizePt: 2 } } } })).toHaveLength(2);
+    expect(chalkLeeCategoryNumberingWith(written, 2, { words: null, solutionFill: null })?.categories?.["2"]).toBeUndefined();
+  });
+
+  it("draws the bold words of running text as they are set, and only bold again when that is taken off", () => {
+    const strong = chalkLeeStyleTableWithStrong(undefined, { color: "#ff0080", background: "#fdeada", fontWeight: "normal" })!;
+    expect(chalkLeeStyleTableIssues(strong)).toEqual([]);
+    expect(chalkLeeStyleTableCss(strong)).toMatch(/p strong[^{}]*\{ [^}]*color: #ff0080[^}]*font-weight: inherit/);
+    expect(chalkLeeStyleTableWithStrong(strong, { ...strong.strong, color: null })?.strong).toEqual({ background: "#fdeada", fontWeight: "normal" });
+    expect(chalkLeeStyleTableWithStrong(strong, null)).toBeUndefined();
   });
 
   it("calls a class by the name it was given, whatever it prints, and says what is wrong with one", () => {

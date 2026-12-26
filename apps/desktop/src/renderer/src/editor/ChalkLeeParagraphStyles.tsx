@@ -1,11 +1,13 @@
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import {
-  CHALKLEE_BORDER_SIDES, CHALKLEE_ORDINARY_CATEGORY, chalkLeeBorderSides, chalkLeeCategorySpacePt, chalkLeeClassSpacePt, chalkLeeClassStyleKey, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt,
+  CHALKLEE_BORDER_SIDES, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_ORDINARY_QUESTION, chalkLeeBorderSides, chalkLeeCategorySpacePt, chalkLeeClassSpacePt, chalkLeeClassStyleKey, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt,
   chalkLeeStyleSelector, chalkLeeStyleTableForOwnLook, chalkLeeCategoryNumberText, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeBlockText, type ChalkLeeBorderSide, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
-import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf, chalkLeeDesignQuestionGround, type ChalkLeeNumberWords } from "@chalklee/format";
+import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf, chalkLeeDesignQuestionGround, type ChalkLeeNumberWords, type ChalkLeeQuestionNumberWords } from "@chalklee/format";
+import { ChalkLeeFontSizeSelect } from "./ChalkLeeMeasureSelects";
+import { chalkLeeBodyFontSizeLabel } from "./bodySettings";
 import { chalkLeeHeadingsShowNumbers } from "./headingNumberSplit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
@@ -15,7 +17,7 @@ import { ChalkLeeParagraphLooks } from "./ChalkLeeParagraphLooks";
 import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeApplyStyle, useChalkLeeStyleRevision } from "./styleSteps";
 import { ChalkLeeAlignRow, ChalkLeeIndentRows, ChalkLeeParagraphRoomRows, NumberRow } from "./ChalkLeeParagraphRows";
-import { ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
+import { ChalkLeeFaceRows, ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
@@ -326,6 +328,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
     const follows = numbered && !ordinaryApart && chalkLeeStyleIsOwn(editor.state, chalkLeeQuestionStyleKeyOf(CHALKLEE_ORDINARY_CATEGORY, item.part)) ? ordinaryName : "整道题";
     return { ...item, changed, value: changed ? "已改" : own && style ? chalkLeeClassStyleName(templateLook!.styles, style.from) : `同${follows}` };
   });
+  const own = stylesIn(editor)?.categories?.[String(category)] ?? {};
+  const numberWords = <QuestionNumberWords editor={editor} name={name} look={own.words ?? {}} category={category} body={body} css={css} onPatch={words => number({ words })} />;
   const settings: ChalkLeeStylePart[] = [
     { key: "frame", name: "外框", value: chalkLeeFrameTitleIn(layout, chalkLeeClassFrameName(layout, category), classFrames), changed: changedIn("外框"),
       page: { title: `${name}的外框`, content: () => <ChalkLeeFrameGallery editor={editor} current={chalkLeeClassFrameName(layout, category)} classFrames={classFrames}
@@ -347,7 +351,8 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
             <NumberPieceRows look={numbering} onPatch={number} />
           </div>
         </section>
-      </> : numbers } }] : [],
+        {numberWords}
+      </> : <>{numbers}{numberWords}</> } }] : [],
     { key: "words", name: "文字", changed: changedParts ? changedIn("文字", ...CLASS_PARTS.map(item => item.name)) : wordsSet.length > 0 || partRows.some(item => item.changed),
       page: { title: `${name}的文字`, content: () => <QuestionWords editor={editor} body={body} css={css} name={name} styleKey={whole} parts={partRows} onOpenPart={onOpenPart} onPatch={setWhole}
         onReset={wordsSet.length && !style ? () => setWhole(Object.fromEntries(wordsSet.map(key => [key, null]))) : undefined} /> } },
@@ -356,6 +361,11 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
     { key: "solutions", name: "答案解析", value: chalkLeeSolutionStyleName(editor.state, apart ? category : undefined), changed: changedIn("答案解析"),
       page: { title: `${name}的答案解析`, content: () => <>
         <ChalkLeeSolutionStyles editor={editor} category={apart ? category : undefined} row />
+        <section className="chalklee-inspector-section" aria-label="底色">
+          <div className="chalklee-property-card">
+            <ColorRow label="底色" value={own.solutionFill ?? null} auto="自动" onChange={solutionFill => number({ solutionFill })} />
+          </div>
+        </section>
         <PartLinks title="文字和段落" parts={partRows.filter(item => item.part === "answer" || item.part === "analysis")} onOpenPart={onOpenPart} />
       </> } }
   ];
@@ -391,6 +401,34 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
       </div>
     </section> : null}
   </>;
+}
+
+/** 文字 of a kind's numbers: their face, size and weight apart from the stem's; their colours are chosen with their look. */
+function QuestionNumberWords({ editor, name, category, look, body, css, onPatch }: {
+  editor: Editor; name: string; category: ChalkLeeQuestionCategory; look: ChalkLeeQuestionNumberWords; body: ChalkLeeTextAppearance; css?: string; onPatch(words: ChalkLeeQuestionNumberWords | null): void;
+}) {
+  // The paper prints it in front of the question's first words, not on the number's own element, which only counts.
+  const questions = isChalkLeeNumberedCategory(category) ? `[data-chalklee-category="${category}"]` : CHALKLEE_ORDINARY_QUESTION;
+  const shown = useChalkLeeShownLook(editor, `${questions} :is([data-chalklee-region="stem"] > p:first-child, [data-chalklee-region="material"] > p:first-of-type)`, "::before");
+  const patch = (next: { [K in keyof ChalkLeeQuestionNumberWords]?: ChalkLeeQuestionNumberWords[K] | null }) => {
+    const words = Object.fromEntries(Object.entries({ ...look, ...next }).filter(([, value]) => value !== null && value !== undefined)) as ChalkLeeQuestionNumberWords;
+    onPatch(Object.keys(words).length ? words : null);
+  };
+  return <section className="chalklee-inspector-section" aria-label="题号文字">
+    <header>
+      <strong>文字</strong>
+      {Object.keys(look).length ? <button type="button" className="chalklee-property-action" title={`${name}的题号恢复原来的字体和字号`} onClick={() => onPatch(null)}>恢复默认</button> : null}
+    </header>
+    <div className="chalklee-property-card">
+      <ChalkLeeFaceRows name={`${name}题号`} look={look} shown={shown} body={body} css={css} onPatch={patch} />
+      <div className="chalklee-property-row">
+        <span>字号</span>
+        <ChalkLeeFontSizeSelect label={`${name}题号字号`} value={look.fontSizePt ?? null} unset={shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认"} onChange={fontSizePt => patch({ fontSizePt })} />
+      </div>
+      <ToggleRow label="加粗" checked={look.fontWeight ? look.fontWeight === "bold" : shown?.bold ?? true} onChange={on => patch({ fontWeight: on ? "bold" : "normal" })} />
+      <ToggleRow label="斜体" checked={look.italic ?? Boolean(shown?.italic)} onChange={on => patch({ italic: on })} />
+    </div>
+  </section>;
 }
 
 /** A number's 【】 and the colour of its words, where its look leaves them to choose. */

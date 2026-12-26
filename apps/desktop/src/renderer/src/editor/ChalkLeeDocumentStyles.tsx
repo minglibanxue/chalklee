@@ -25,7 +25,7 @@ import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
-import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeSolutionLabelRows, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
+import { ChalkLeeAnswerBracketRows, ChalkLeeAnswersInStemRows, ChalkLeeNumberColumnRow, ChalkLeeSubIndentRow, ChalkLeeAnswerSpaceRows, ChalkLeeSolutionLabelRows, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeePictureAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
@@ -238,11 +238,19 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
     {styleRows("题目种类", categories, undefined, true)}
     <section className="chalklee-inspector-section" aria-label="题目通用">
       <header><strong>题目通用</strong></header>
+      {/* The numbers, the answers, then the rest, each a card of its own. */}
       <div className="chalklee-property-card">
+        <ChalkLeeNumberColumnRow editor={editor} numbering={layout.questionNumbering} />
         <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
-        <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} inStem={layout.answersInStem} />
+        <ChalkLeeSubIndentRow editor={editor} numbering={layout.questionNumbering} />
+      </div>
+      <div className="chalklee-property-card">
         <ChalkLeeSolutionLabelRows editor={editor} labels={layout.solutionLabels} />
         <ChalkLeeSubquestionSolutionsRow editor={editor} place={layout.subquestionSolutions} />
+        <ChalkLeeAnswersInStemRows editor={editor} inStem={layout.answersInStem} />
+      </div>
+      <div className="chalklee-property-card">
+        <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} />
         {template ? null : <ChalkLeeAnswerSpaceRows editor={editor} amount={layout.answerSpaceAmount} />}
         {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}
         {printed ? (["citations", "difficulty"] as const).map(element =>

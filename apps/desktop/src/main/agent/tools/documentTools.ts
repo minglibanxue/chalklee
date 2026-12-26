@@ -118,7 +118,9 @@ const BlockText = { fontFamilies: ParagraphLook.properties.fontFamilies, fontSiz
   underline: ParagraphLook.properties.underline, color: ParagraphLook.properties.color, lineHeight: ParagraphLook.properties.lineHeight };
 const TableDrawing = {
   headerFill: Type.Optional(Type.Union([Color, Type.Null()], { description: "表头底色 #RRGGBB，任何样子都可以加，深色上自动印白字；null 按样子自己的" })),
-  lineWidthPt: Type.Optional(Type.Union([Type.Number({ minimum: .25, maximum: 6 }), Type.Null()], { description: "普通线的粗细，磅，默认 0.75；三线表、外框的粗线按比例一起变" }))
+  lineWidthPt: Type.Optional(Type.Union([Type.Number({ minimum: .25, maximum: 6 }), Type.Null()], { description: "普通线的粗细，磅，默认 0.75；三线表、外框的粗线按比例一起变" })),
+  cellPaddingPt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 24 }), Type.Null()], { description: "格内文字上下的留白，磅，默认 3.75；左右再多 1.5" })),
+  outline: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "false：不画外框，只留格子之间的线（grid、header 可用）" }))
 };
 const SolutionLabel = Type.String({ minLength: 1, maxLength: 8, pattern: "^[^\\u0000-\\u001f<>\"\\\\]+$" });
 const NUMBER_LOOKS = ["filled", "duo", "slash", "pill", "outline"];
@@ -214,7 +216,8 @@ const StyleUpdate = Type.Object({
   answerBracketWidth: Type.Optional(Type.Union([Type.Number({ minimum: 1, maximum: 8 }), Type.Null()], { description: "作答括号里留几个字宽（老师说“括号宽一点”“窄一点”“统一括号宽度”），全文一起变，题干文字不改；null 按题干里各自的空格，题号前为 2" })),
   answersInStem: Type.Optional(Type.Union([Type.Object({ color: Type.Optional(Color) }, strict), Type.Null()], { description: "教师版答案填进题中（老师说“答案写在括号里”“红色答案”“教师用书那样”）：选择题、判断题的字母印进作答括号，填空题的答案印在横线上，默认红色，题下的【答案】就不再印，解析照常；学生版和答案放在文档末尾时不显示。只填得进的才填：括号里是字母或√×，横线数与答案份数对得上，其余照常印在题下。题干文字不改。{} 打开，null 关闭" })),
   subquestionSolutions: Type.Optional(Type.Union([Type.Literal("each"), Type.Literal("together")], { description: "题组里各小题的答案解析印在哪里，全文一起变（老师说“解析放到每个小题下面”用 each）：together 一起排在大题末尾（默认）；each 紧跟在各小题下面，小题并排时也在自己那一栏" })),
-  solutionLabels: Type.Optional(Type.Union([Type.Object({ answer: Type.Optional(Type.Union([SolutionLabel, Type.Null()])), analysis: Type.Optional(Type.Union([SolutionLabel, Type.Null()])) }, strict), Type.Null()],
+  solutionLabels: Type.Optional(Type.Union([Type.Object({ answer: Type.Optional(Type.Union([SolutionLabel, Type.Null()])), analysis: Type.Optional(Type.Union([SolutionLabel, Type.Null()])),
+    place: Type.Optional(Type.Union([Type.Literal("number"), Type.Literal("words")], { description: "标签的位置：number 在题号下方，文字与题干对齐；words 与题干对齐（默认）" })) }, strict), Type.Null()],
     { description: "答案、解析前印的标签文字，全文一起变（老师说“解析改成解：”写 {analysis:\"解：\"}）；没写的不变，null 恢复“答案”“解析”。样子用 solutionLook，不要用 CSS 的 content 另画标签" })),
   answerSpaceStyle: Type.Optional(Type.Union([Type.Literal("lines"), Type.Literal("blank"), Type.Null()], { description: "学生版和不印答案解析时，解答题下自动留出的留白画成 lines 横线或 blank 空白，全文一起变；null 照文档里多数留白，没有时语文、英语、历史、地理、政治用横线，其他学科空白" })),
   answerSpaceAmount: Type.Optional(Type.Union([Type.Literal("less"), Type.Literal("normal"), Type.Literal("more")], { description: "自动留白多少（老师说“留白太多”“作答区太多”“行数太多”“卷子页数太多”用 less，“不够写”用 more）：less 少、normal 适中（默认）、more 多，全文一起变；题目自己的留白不变，只改某几道题用 question_update 的 roomCm。改完用 document_preview 看学生版页数" })),
@@ -259,6 +262,9 @@ const StyleUpdate = Type.Object({
     numberLook: Type.Optional(Type.Union([...NUMBER_LOOKS, "document"].map(value => Type.Literal(value)).concat([Type.Null() as never]), { description: "题号画成一块：filled 色块、duo 双色（前缀在底色上、数字在白底上）、slash 斜标（前缀和数字各一种颜色）、pill 胶囊、outline 描边；null 是文字；document 换回本文档原来自己设计的题号（见 designedLooks）。画成一块时不加【】" })),
     color: Type.Optional(Type.Union([Color, Type.Null()], { description: "数字的颜色" })),
     labelColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "前缀的颜色" })),
+    numberWords: Type.Optional(Type.Union([Type.Object({ fontFamilies: ParagraphLook.properties.fontFamilies, fontSizePt: ParagraphLook.properties.fontSizePt, fontWeight: ParagraphLook.properties.fontWeight, italic: ParagraphLook.properties.italic }, strict), Type.Null()],
+      { description: "题号的字体、字号、粗细、斜体；没写的不变，null 恢复。颜色用 color、labelColor" })),
+    solutionFill: Type.Optional(Type.Union([Color, Type.Null()], { description: "这种题的答案和解析铺的底色；null 按答案解析样式" })),
     spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；普通题的是全卷的，别的种类不写时跟它；null 回到默认" })),
     frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这种题每道题的外框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
   }, strict), Type.Null()]), { description: "每种题目的题号和外框，键是 document_style_read 的 classes 中的数字（\"1\" 普通题、\"2\" 通常是例题，看 name）。null 去掉这种题自己的设置。一道题是哪一种用 question_update 的 category" })),
@@ -273,12 +279,19 @@ const StyleUpdate = Type.Object({
     style: Type.Union([Type.Literal("decimal"), Type.Literal("chinese")], { description: "decimal：1、1.1、1.1.1；chinese：一、（一）、1." }),
     fromLevel: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "从哪一级开始编号，写 h 的级数：默认 2，即从标题 1（h2）开始，大标题（h1）是文档名不编号" }))
   }, strict), Type.Null()], { description: "标题自动编号，null 关闭；标题大多手写了编号时，手写的自动去掉" })),
+  strongStyle: Type.Optional(Type.Union([Type.Object({
+    fontFamilies: ParagraphLook.properties.fontFamilies, color: ParagraphLook.properties.color, background: ParagraphLook.properties.background,
+    fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Null()], { description: "normal 不加粗，只靠字体和颜色区分" }))
+  }, strict), Type.Null()], { description: "正文和题目里加粗的字（重点词）统一的样子，如楷体、粉色、浅底；没写的不变，null 恢复为只加粗。标题和表头不受影响" })),
+  mathFont: Type.Optional(Type.Union([Type.Literal("text"), Type.Literal("own")], { description: "公式里的字母和数字：text 与正文的英文字体相同，own 用公式自己的字体（默认）" })),
   questionNumbering: Type.Optional(Type.Union([Type.Object({
     style: Type.Optional(Type.Union(["dot", "comma", "paren", "circle", "plain"].map(value => Type.Literal(value)), { description: "大题号写法：dot 1.（默认）、comma 1、、paren (1)、circle ①、plain 只写数字（配 frame）" })),
     subStyle: Type.Optional(Type.Union(["paren", "dot", "circle"].map(value => Type.Literal(value)), { description: "题组中的小题号：paren (1)（默认）、dot 1.、circle ①" })),
     fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "默认 bold" })),
     color: Type.Optional(Color),
-    frame: Type.Optional(Type.Boolean({ description: "数字放在细框里" }))
+    frame: Type.Optional(Type.Boolean({ description: "数字放在细框里" })),
+    slotPt: Type.Optional(Type.Union([Type.Number({ minimum: 12, maximum: 90 }), Type.Null()], { description: "题号栏的宽度，磅：题干、选项、答案都从它右边起排，画成一块的题号占满它；不写不变，null 按题号写法自动" })),
+    subIndent: Type.Optional(Type.Boolean({ description: "true：小题从大题题干的左边起排；false 从题号栏起（默认）" }))
   }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
   cover: Type.Optional(Type.Union([Type.Object({
     title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),

@@ -1,11 +1,15 @@
-import { chalkLeeFamiliesWithLatin, CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeFamiliesWithLatin, CHALKLEE_STANDARD_APPEARANCE, CHALKLEE_STRONG_SELECTOR, type ChalkLeeTextAppearance } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { CHALKLEE_BODY_SPACES_AFTER, chalkLeeBodySpaceLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { ChalkLeeFontSizeSelect, ChalkLeeLineHeightSelect } from "./ChalkLeeMeasureSelects";
 import { ChalkLeeBodyParagraph } from "./ChalkLeeParagraphStyles";
-import { ColorRow } from "./ChalkLeeWordRows";
+import { ChalkLeeFaceRows, ColorRow, ToggleRow } from "./ChalkLeeWordRows";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeLayoutTransaction, chalkLeeStrongTransaction } from "./paragraphStyleEdits";
+import { useChalkLeeShownLook } from "./shownLook";
+import { chalkLeeApplyStyle } from "./styleSteps";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import {
   chalkLeeChineseFamilies, chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentFontFamilies, chalkLeeDocumentLatinFont,
@@ -38,7 +42,7 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
 }) {
   // What the paper shows, the document CSS included; written some other way, it is 自定义 until one is chosen.
   const shown = chalkLeeShownBody(body, css);
-  const space = String(shown.paragraphSpaceAfterPt);
+  const space = String(shown.paragraphSpaceAfterPt), layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const defaultChinese = useChalkLeeChineseFont();
   // The system lists its fonts only in answer to a click, so they are read when a list is first opened.
   const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
@@ -79,6 +83,12 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
           <ChalkLeeFontSizeSelect label="正文字号" value={shown.fontSizePt} unset="自定义" onChange={fontSizePt => onChange({ fontSizePt })} />
         </div>
         <ColorRow label="字色" value={shown.color.toLowerCase() === STANDARD_COLOR.toLowerCase() ? null : shown.color} shown={STANDARD_COLOR} auto="自动" onChange={color => onChange({ color: color ?? STANDARD_COLOR })} />
+        <div className="chalklee-property-row">
+          <span>公式字体</span>
+          <AppSelect className="chalklee-property-select" label="公式字体" menuWidth="fit" menuAlign="end" value={layout?.mathFont ?? "own"}
+            options={[{ value: "own", label: "默认" }, { value: "text", label: "同英文字体" }]}
+            onChange={value => chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { mathFont: value === "text" ? "text" : undefined }))} />
+        </div>
       </div>
     </section>
     <ChalkLeeBodyParagraph editor={editor} css={css} sizePt={shown.fontSizePt ?? body.fontSizePt} lineHeight={<div className="chalklee-property-row">
@@ -90,5 +100,25 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
         options={withCurrent(CHALKLEE_BODY_SPACES_AFTER.map(value => ({ value: String(value), label: chalkLeeBodySpaceLabel(value) })), space, chalkLeeBodySpaceLabel(Number(space)))}
         onChange={value => onChange({ paragraphSpaceAfterPt: Number(value) })} />
     </div>} />
+    <StrongWords editor={editor} body={body} css={css} />
   </>;
+}
+
+/** 加粗的字: how words set bold in the text and the questions look, so the ones that matter are told apart alike all through. */
+function StrongWords({ editor, body, css }: { editor: Editor; body: ChalkLeeTextAppearance; css?: string }) {
+  const look = (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles?.strong ?? {};
+  const shown = useChalkLeeShownLook(editor, CHALKLEE_STRONG_SELECTOR);
+  const patch = (next: Parameters<typeof chalkLeeStrongTransaction>[1]) => chalkLeeApplyStyle(editor, chalkLeeStrongTransaction(editor.state, next));
+  return <section className="chalklee-inspector-section" aria-label="加粗的字">
+    <header>
+      <strong>加粗的字</strong>
+      {Object.keys(look).length ? <button type="button" className="chalklee-property-action" title="加粗的字只是加粗" onClick={() => patch(null)}>恢复默认</button> : null}
+    </header>
+    <div className="chalklee-property-card">
+      <ChalkLeeFaceRows name="加粗的字" look={look} shown={shown} body={body} css={css} onPatch={patch} />
+      <ColorRow label="字色" value={look.color ?? null} shown={shown?.color} auto="自动" onChange={color => patch({ color })} />
+      <ColorRow label="底色" value={look.background ?? null} shown={shown?.background} auto="无" onChange={background => patch({ background })} />
+      <ToggleRow label="加粗" checked={look.fontWeight !== "normal"} onChange={on => patch({ fontWeight: on ? null : "normal" })} />
+    </div>
+  </section>;
 }

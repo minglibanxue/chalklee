@@ -35,9 +35,9 @@ function fillOf(style: CSSStyleDeclaration): string | null {
   return seen(style.backgroundColor) ?? (/gradient\(/.test(style.backgroundImage ?? "") ? (style.backgroundImage.match(/rgba?\([^)]*\)/g) ?? []).map(seen).find(Boolean) ?? null : null);
 }
 
-export function chalkLeeShownLookOf(element: Element | null): ChalkLeeShownLook | null {
+export function chalkLeeShownLookOf(element: Element | null, pseudo?: "::before"): ChalkLeeShownLook | null {
   if (!(element instanceof HTMLElement)) return null;
-  const style = getComputedStyle(element);
+  const style = getComputedStyle(element, pseudo);
   // A heading drawn on a tag of its own shows the tag's words and fill.
   const words = element.querySelector(":scope > .chalklee-heading-text"), tag = words instanceof HTMLElement ? getComputedStyle(words) : null;
   const px = parseFloat(style.fontSize), line = parseFloat(style.lineHeight);
@@ -56,7 +56,7 @@ export function chalkLeeShownLookOf(element: Element | null): ChalkLeeShownLook 
 }
 
 /** The shown look of the kind a selector finds on the paper, read again after every change, as the sheet lands a render later. */
-export function useChalkLeeShownLook(editor: Editor, selector: string | null): ChalkLeeShownLook | null {
+export function useChalkLeeShownLook(editor: Editor, selector: string | null, pseudo?: "::before"): ChalkLeeShownLook | null {
   const [shown, setShown] = useState<ChalkLeeShownLook | null>(null);
   useEffect(() => {
     if (!selector || editor.isDestroyed) { setShown(null); return; }
@@ -69,12 +69,12 @@ export function useChalkLeeShownLook(editor: Editor, selector: string | null): C
       frame = later(() => {
         let element: Element | null = null;
         try { element = editor.view.dom.querySelector(selector); } catch { element = null; }
-        setShown(chalkLeeShownLookOf(element));
+        setShown(chalkLeeShownLookOf(element, pseudo));
       });
     };
     read();
     editor.on("transaction", read);
     return () => { cancel(frame); editor.off("transaction", read); };
-  }, [editor, selector]);
+  }, [editor, selector, pseudo]);
   return shown;
 }

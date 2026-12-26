@@ -10,7 +10,9 @@ import { CHALKLEE_ANSWER_BRACKET_PLACES, CHALKLEE_ANSWER_BRACKET_WIDTH, CHALKLEE
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
 import { CHALKLEE_SOLUTION_LABEL_LIMIT, CHALKLEE_SOLUTION_LABELS, chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels } from "../../../shared/document/solutionLabels";
+import { CHALKLEE_NUMBER_COLUMN_MAX_PT, CHALKLEE_NUMBER_COLUMN_MIN_PT } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
+import { ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
 import { TypeNameRow } from "./ChalkLeeBoxProperties";
 import { ColorRow } from "./ChalkLeeWordRows";
 
@@ -20,7 +22,7 @@ import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDesignedLooksIn, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction } from "./documentLooks";
 import { chalkLeeQuestionNumberingTransaction } from "./paperElements";
-import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
+import { chalkLeeCategoryNumberTransaction, chalkLeeLayoutTransaction } from "./paragraphStyleEdits";
 import { chalkLeeApplyStyle } from "./styleSteps";
 import { chalkLeeAutoAnswerSpaceStyle, chalkLeeAutoAnswerSpaceStyleTransaction } from "./transientAnswerSpace";
 
@@ -104,16 +106,37 @@ export function ChalkLeeSubNumberRow({ editor, numbering }: { editor: Editor; nu
   </div>;
 }
 
+/** The widths the numbers' column is offered in; any other the format takes can be typed. */
+const NUMBER_COLUMNS_PT = [18, 24, 30, 36, 42, 48];
+
+/** 题号宽度: how far the words of every question stand from the margin, which a number drawn as one piece fills. */
+export function ChalkLeeNumberColumnRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
+  return <div className="chalklee-property-row">
+    <span>题号宽度</span>
+    <ChalkLeePointsSelect label="题号宽度" value={numbering?.slotPt ?? null} unset="自动" sizes={NUMBER_COLUMNS_PT} min={CHALKLEE_NUMBER_COLUMN_MIN_PT} max={CHALKLEE_NUMBER_COLUMN_MAX_PT}
+      onChange={slotPt => chalkLeeApplyStyle(editor, numberingWith(editor.state, { slotPt: slotPt ?? undefined }))} />
+  </div>;
+}
+
+/** 小题位置: whether subquestions start under the number or under the words of the question they are in. */
+export function ChalkLeeSubIndentRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
+  return <div className="chalklee-property-row">
+    <span>小题位置</span>
+    <AppSelect className="chalklee-property-select" label="小题位置" menuWidth="fit" menuAlign="end" value={numbering?.subIndent ? "stem" : "number"}
+      options={[{ value: "number", label: "与题号对齐" }, { value: "stem", label: "与题干对齐" }]}
+      onChange={value => chalkLeeApplyStyle(editor, numberingWith(editor.state, { subIndent: value === "stem" ? true : undefined }))} />
+  </div>;
+}
+
+/** The paper's numbering with settings written, `undefined` taking one off. */
+function numberingWith(state: EditorState, patch: Partial<ChalkLeeQuestionNumbering>): Transaction | null {
+  const next = Object.fromEntries(Object.entries({ ...(state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.questionNumbering, ...patch }).filter(([, value]) => value !== undefined));
+  return chalkLeeLayoutTransaction(state, { questionNumbering: Object.keys(next).length ? next : undefined });
+}
+
 /** 作答括号 and 括号宽度: where the bracket choice and 判断 questions are answered in is printed and the room inside it, the whole paper alike. */
-export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"]; width: number | undefined; inStem: ChalkLeeEditorLayout["answersInStem"] }) {
-  const set = (change: Pick<ChalkLeeEditorLayout, "answerBracket" | "answerBracketWidth" | "answersInStem">) => {
-    const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-    if (!layout) return;
-    const next = { ...layout, ...change };
-    // What a paper has unless it says otherwise leaves nothing written.
-    for (const key of ["answerBracket", "answerBracketWidth", "answersInStem"] as const) if (next[key] === undefined) delete next[key];
-    chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", next));
-  };
+export function ChalkLeeAnswerBracketRows({ editor, place, width }: { editor: Editor; place: ChalkLeeEditorLayout["answerBracket"]; width: number | undefined }) {
+  const set = (change: Pick<ChalkLeeEditorLayout, "answerBracket" | "answerBracketWidth">) => chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, change));
   const widths = [...new Set<number>([...CHALKLEE_ANSWER_BRACKET_WIDTHS, ...(width ? [width] : [])])].sort((a, b) => a - b).map(value => ({ value: String(value), label: `${value} 字` }));
   return <>
     <div className="chalklee-property-row">
@@ -129,29 +152,41 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { ed
         options={place === "beforeNumber" ? widths : [{ value: "typed", label: "按空格" }, ...widths]}
         onChange={value => set({ answerBracketWidth: value === "typed" ? undefined : Number(value) })} />
     </div>
+  </>;
+}
+
+/** 选择填空答案: the answers of choices and blanks under their questions, or printed in the brackets and on the lines, and in what colour. */
+export function ChalkLeeAnswersInStemRows({ editor, inStem }: { editor: Editor; inStem: ChalkLeeEditorLayout["answersInStem"] }) {
+  const set = (answersInStem: ChalkLeeEditorLayout["answersInStem"]) => chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { answersInStem }));
+  return <>
     <div className="chalklee-property-row">
       <span>选择填空答案</span>
       {/* The teacher's paper alone shows them: the student's has no answers to print. */}
       <AppSelect className="chalklee-property-select" label="选择填空答案" menuWidth="fit" menuAlign="end" value={inStem ? "stem" : "under"}
         options={[{ value: "under", label: "题目下方" }, { value: "stem", label: "填进括号和横线" }]}
-        onChange={value => set({ answersInStem: value === "stem" ? inStem ?? {} : undefined })} />
+        onChange={value => set(value === "stem" ? inStem ?? {} : undefined)} />
     </div>
     {inStem ? <ColorRow label="答案颜色" value={inStem.color ?? null} shown={CHALKLEE_ANSWER_IN_STEM_COLOR} reset="默认"
-      onChange={color => set({ answersInStem: color ? { ...inStem, color } : (({ color: _color, ...rest }) => rest)(inStem) })} /> : null}
+      onChange={color => set(color ? { ...inStem, color } : (({ color: _color, ...rest }) => rest)(inStem))} /> : null}
   </>;
 }
 
 /** 答案标签 and 解析标签: what answers and analyses are marked with, as 解：, the whole paper alike. */
 export function ChalkLeeSolutionLabelRows({ editor, labels }: { editor: Editor; labels: ChalkLeeEditorLayout["solutionLabels"] }) {
   const unset = chalkLeeUnsetSolutionLabels((editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css);
+  const set = (change: Parameters<typeof chalkLeeSolutionLabelsSettled>[0]) => {
+    const now = (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.solutionLabels;
+    chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { solutionLabels: chalkLeeSolutionLabelsSettled({ ...now, ...change }, unset) }));
+  };
   return <>{(["answer", "analysis"] as const).map(part => <TypeNameRow key={part} label={`${CHALKLEE_SOLUTION_LABELS[part]}标签`} maxLength={CHALKLEE_SOLUTION_LABEL_LIMIT}
     value={labels?.[part] ?? unset[part]} placeholder={unset[part]}
-    onChange={text => {
-      const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-      if (!layout) return;
-      const { solutionLabels, ...rest } = layout, next = chalkLeeSolutionLabelsSettled({ ...solutionLabels, [part]: text }, unset);
-      chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", next ? { ...rest, solutionLabels: next } : rest));
-    }} />)}</>;
+    onChange={text => set({ [part]: text })} />)}
+    <div className="chalklee-property-row">
+      <span>标签位置</span>
+      <AppSelect className="chalklee-property-select" label="标签位置" menuWidth="fit" menuAlign="end" value={labels?.place ?? "words"}
+        options={[{ value: "words", label: "与题干对齐" }, { value: "number", label: "题号下方" }]} onChange={value => set({ place: value === "number" ? "number" : null })} />
+    </div>
+  </>;
 }
 
 /** 小题答案解析: where a group's answers and analyses are printed, the whole paper alike. */

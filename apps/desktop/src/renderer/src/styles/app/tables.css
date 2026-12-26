@@ -1,7 +1,7 @@
 /* Table rules look as they print: thin, near-black lines like a paper exam; content sits in the middle of tall rows. */
 [data-chalklee-table] td {
   position: relative;
-  padding: 5px 7px;
+  padding: var(--chalklee-table-room, 5px) var(--chalklee-table-side-room, 7px);
   border: calc(1px * var(--chalklee-table-weight, 1)) solid var(--chalklee-table-line, var(--chalklee-table-color, var(--chalklee-table-rule, #2f3237)));
   vertical-align: middle;
   transition: background-color 100ms ease, box-shadow 100ms ease;
@@ -21,11 +21,15 @@
   --chalklee-paper-table-color: var(--chalklee-table-color);
   --chalklee-paper-table-weight: var(--chalklee-table-weight);
   --chalklee-paper-table-fill: var(--chalklee-table-fill);
+  --chalklee-paper-table-room: var(--chalklee-table-room);
+  --chalklee-paper-table-side-room: var(--chalklee-table-side-room);
 }
 :where(.chalklee-paper [data-chalklee-table] [data-chalklee-table]) {
   --chalklee-table-color: var(--chalklee-paper-table-color);
   --chalklee-table-weight: var(--chalklee-paper-table-weight);
   --chalklee-table-fill: var(--chalklee-paper-table-fill);
+  --chalklee-table-room: var(--chalklee-paper-table-room);
+  --chalklee-table-side-room: var(--chalklee-paper-table-side-room);
   --chalklee-table-line: initial;
 }
 
@@ -45,6 +49,8 @@
   --chalklee-table-head: color-mix(in srgb, var(--chalklee-table-accent) 18%, #fff);
   --chalklee-table-band: color-mix(in srgb, var(--chalklee-table-accent) 7%, #fff);
 }
+/* 不画外框：只留格子之间的线。 */
+:is(.chalklee-paper[data-table-outline="none"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-outline="none"]):not([data-borderless="true"]) { border-style: hidden; }
 /* 三线：上下两条粗线，表头下（或首列右）一条细线，没有竖线。 */
 :is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) > tbody > tr > td { border: 0; }
 :is(.chalklee-paper[data-table-look="threeLine"] [data-chalklee-table]:not([data-table-look]), [data-chalklee-table][data-table-look="threeLine"]):not([data-borderless="true"]) > tbody > tr:is(:first-child, .chalklee-page-repeat-header) > td { border-top: calc(1.5px * var(--chalklee-table-weight, 1)) solid var(--chalklee-table-ink); }

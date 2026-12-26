@@ -117,6 +117,21 @@ describe("formulas handed to MathLive", () => {
   });
 });
 
+describe("vectors", () => {
+  const words = (markup: string) => markup.replace(/<[^>]+>|\u200b/g, "");
+  const height = (latex: string) => Number(/height:([\d.]+)em/.exec(convertLatexToMarkup(latex))?.[1]);
+  it("have their arrow close over the letters, which stay as written", () => {
+    for (const latex of [String.raw`\overrightarrow{AB}`, String.raw`\overrightarrow{a}`, String.raw`\overrightarrow{e_1}`]) {
+      const markup = convertLatexToMarkup(shownMathLatex(latex));
+      expect(markup).not.toContain("ML__error");
+      expect(words(markup)).toBe(words(convertLatexToMarkup(latex)));
+      expect(height(shownMathLatex(latex))).toBeLessThan(height(latex));
+    }
+    // Anything but letters under the arrow is drawn as it was.
+    expect(shownMathLatex(String.raw`\overrightarrow{\frac{a}{b}}`)).toBe(String.raw`\overrightarrow{\frac{a}{b}}`);
+  });
+});
+
 describe("formulas in plain text", () => {
   it("writes a plain one as it reads and any other between dollar signs", () => {
     expect(["AB", "x+1=2", "90"].map(formulaPlainText)).toEqual(["AB", "x+1=2", "90"]);

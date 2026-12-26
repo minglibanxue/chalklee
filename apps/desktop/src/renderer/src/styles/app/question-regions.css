@@ -253,7 +253,8 @@
   --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--chalklee-solution-accent));
   /* 标签的细线框，取标签颜色调淡；设成 transparent 时标签只剩文字或填色。 */
   --chalklee-solution-divider: var(--design-solution-divider, color-mix(in srgb, var(--chalklee-solution-accent) 60%, #fff));
-  --chalklee-solution-surface: var(--design-solution-background, transparent);
+  /* 某一种题另设的底色（styles.categories 的 solutionFill）盖过样式的底色。 */
+  --chalklee-solution-surface: var(--chalklee-solution-fill, var(--design-solution-background, transparent));
   --chalklee-solution-rule: var(--design-solution-border, #d9d9e0);
   --chalklee-solution-corner: 4px;
   /* 框线到标签的距离；没有框线和底色的样子设成 0，标签与题干左对齐。 */
@@ -363,6 +364,17 @@
 .chalklee-question-object:is([data-inline-number="true"], [data-question-role="writing"][data-question-number-mode="none"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: 0;
 }
+
+/* 标签在题号下方（solutionLabels.place）：标签占题号那一栏，文字与题干对齐；题号栏放不下标签时文字往右让。
+   与题干对齐的小题（data-sub-indent）的标签也放在大题的题号栏里；几道小题并排时各在自己那一列。 */
+.chalklee-paper[data-solution-labels="number"] .chalklee-question-object {
+  --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--design-solution-label-room, 3.2em));
+}
+.chalklee-paper[data-solution-labels="number"] .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
+  margin-left: calc(-1 * var(--chalklee-sub-indent, 0pt));
+}
+.chalklee-paper[data-solution-labels="number"] [data-chalklee-subquestions]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]) > * { --chalklee-sub-indent: initial; }
+.chalklee-paper[data-solution-labels="number"] .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution { --chalklee-group-solution-start: 0pt; }
 
 /* 答案与解析交界处重叠半像素，两边都画线时也只有一条。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"] {

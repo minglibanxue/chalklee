@@ -7,6 +7,9 @@
 }
 .ML__center .chalklee-arc > * { visibility: hidden; }
 
+/* Letters under a vector's arrow stand as close to the words around them as any others. */
+.chalklee-vector .ML__nulldelimiter { width: .03em !important; }
+
 /* Each array cell owns half the gap on either side. Include the blank sign column in a calculation. */
 .ML__mtable .ML__vlist > span:has(> span > :is(.chalklee-array-rule, .chalklee-array-rule-part, .chalklee-array-dash, .chalklee-array-dash-part))::before {
   content: "";

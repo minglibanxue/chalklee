@@ -28,11 +28,22 @@ export function chalkLeeQuestionNumberLook(numbering: ChalkLeeQuestionNumbering 
   };
 }
 
+export const CHALKLEE_NUMBER_COLUMN_MIN_PT = 12;
+export const CHALKLEE_NUMBER_COLUMN_MAX_PT = 90;
+
+/** The numbers' column as wide as the document sets it; null where it follows how the numbers are written. */
+export function chalkLeeQuestionNumberColumnPt(numbering: ChalkLeeQuestionNumbering | undefined): number | null {
+  const width = numbering?.slotPt;
+  return typeof width === "number" && width >= CHALKLEE_NUMBER_COLUMN_MIN_PT && width <= CHALKLEE_NUMBER_COLUMN_MAX_PT ? width : null;
+}
+
 /**
  * The width a question number takes before the stem, in points: the stem starts here and its later lines line up
  * with it. The paper's question-numbers.css uses the same widths.
  */
 export function chalkLeeQuestionNumberSlotPt(numbering: ChalkLeeQuestionNumbering | undefined): number {
+  const own = chalkLeeQuestionNumberColumnPt(numbering);
+  if (own !== null) return own;
   const look = chalkLeeQuestionNumberLook(numbering);
   if (look.frame || look.style === "paren") return 22;
   return look.style === "comma" ? 21 : 18;

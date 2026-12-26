@@ -5903,6 +5903,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-typesetting={typesetting && !isSample ? "true" : undefined}
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
+              data-math-font={shownLayout.mathFont}
+              data-solution-labels={shownLayout.solutionLabels?.place}
               data-citation-look={shownLayout.citationStyle?.look && shownLayout.citationStyle.look !== "paren" ? shownLayout.citationStyle.look : undefined}
               {...chalkLeeTableStyleAttributes(shownLayout.tableStyle)}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}

@@ -12,7 +12,7 @@ import { CHALKLEE_COMMON_QUESTION_KINDS, chalkLeeClassStyleForKind, chalkLeeClas
  */
 
 /** What a class's look is made of, apart from what its questions are called and print before their numbers. */
-const LOOK_FIELDS = ["color", "labelColor", "brackets", "numberLook", "boxStyleRef", "spaceBeforePt"] as const;
+const LOOK_FIELDS = ["color", "labelColor", "brackets", "numberLook", "words", "solutionFill", "boxStyleRef", "spaceBeforePt"] as const;
 type ClassLook = Pick<ChalkLeeCategoryNumbering, typeof LOOK_FIELDS[number] | "numberStyle">;
 
 export function chalkLeeClassLook(entry: ChalkLeeCategoryNumbering | undefined): ClassLook {
@@ -30,9 +30,9 @@ export function chalkLeeClassLook(entry: ChalkLeeCategoryNumbering | undefined):
 export function chalkLeeClassLookIn(table: ChalkLeeStyleTable | undefined, category: number): ClassLook {
   const look = chalkLeeClassLook(table?.categories?.[String(category)]);
   if (isChalkLeeNumberedCategory(category)) return look;
-  const { boxStyleRef, color, labelColor, numberLook } = look, spaceBeforePt = chalkLeeClassSpacePt(table, category);
+  const { boxStyleRef, color, labelColor, numberLook, words, solutionFill } = look, spaceBeforePt = chalkLeeClassSpacePt(table, category);
   return { ...boxStyleRef !== undefined ? { boxStyleRef } : {}, ...color !== undefined ? { color } : {}, ...labelColor !== undefined ? { labelColor } : {},
-    ...numberLook !== undefined ? { numberLook } : {}, ...spaceBeforePt !== null ? { spaceBeforePt } : {} };
+    ...numberLook !== undefined ? { numberLook } : {}, ...words !== undefined ? { words } : {}, ...solutionFill !== undefined ? { solutionFill } : {}, ...spaceBeforePt !== null ? { spaceBeforePt } : {} };
 }
 
 /** A class's numbering less what the template it was in gave it: that goes with the template, what the teacher set stays. */
@@ -62,7 +62,7 @@ export function chalkLeeClassNames(table: ChalkLeeStyleTable | undefined): Chalk
  */
 export function chalkLeeStyleNames(table: ChalkLeeStyleTable | undefined): ChalkLeeStyleTable | undefined {
   if (!table) return table;
-  const { categories, paragraphs, lists: _lists, ...rest } = table;
+  const { categories, paragraphs, lists: _lists, strong: _strong, ...rest } = table;
   const named = Object.fromEntries(Object.entries(categories ?? {}).flatMap(([key, entry]) => {
     if (!/^[0-9]+$/.test(key)) return [[key, entry]];
     const own = classOwn(entry);
