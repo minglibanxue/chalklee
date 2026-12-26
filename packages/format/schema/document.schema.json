@@ -928,6 +928,7 @@
           }
         },
         "solutionFill": { "$ref": "#/$defs/color" },
+        "solutionSpacePt": { "type": "number", "minimum": 0, "maximum": 72 },
         "spaceBeforePt": { "type": "number", "minimum": 0, "maximum": 144 },
         "boxStyleRef": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
         "apart": {
@@ -1335,7 +1336,8 @@
         "color": { "$ref": "#/$defs/color" },
         "frame": { "type": "boolean" },
         "slotPt": { "type": "number", "minimum": 12, "maximum": 90 },
-        "subIndent": { "type": "boolean" }
+        "subIndent": { "type": "boolean" },
+        "subFontWeight": { "enum": ["normal", "bold"] }
       }
     },
     "appearance": {
@@ -1381,14 +1383,27 @@
           "properties": {
             "answer": { "type": "string", "minLength": 1, "maxLength": 8, "pattern": "^[^\\u0000-\\u001f<>\"\\\\]+$" },
             "analysis": { "type": "string", "minLength": 1, "maxLength": 8, "pattern": "^[^\\u0000-\\u001f<>\"\\\\]+$" },
-            "place": { "enum": ["number"] }
+            "place": { "enum": ["number"] },
+            "words": {
+              "description": "The face, size, weight, slant and color the labels are written in.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+                "fontSizePt": { "type": "number", "minimum": 5, "maximum": 72 },
+                "fontWeight": { "enum": ["normal", "bold"] },
+                "italic": { "type": "boolean" },
+                "color": { "$ref": "#/$defs/color" }
+              }
+            }
           }
         },
         "mathFont": { "enum": ["text"] },
+        "mathLine": { "enum": ["text"] },
         "answersInStem": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "color": { "$ref": "#/$defs/color" } }
+          "properties": { "color": { "$ref": "#/$defs/color" }, "fontWeight": { "enum": ["normal"] } }
         },
         "subquestionSolutions": { "enum": ["each"] },
         "tableStyle": { "$ref": "#/$defs/tableStyle" },

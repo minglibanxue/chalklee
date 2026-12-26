@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeStyleTable, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
+import type { ChalkLeeAppearance, ChalkLeeBoxStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeStyleTable, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { chalkLeeLabelKind } from "./layouts";
 
 /**
@@ -175,11 +175,13 @@ export function chalkLeeCustomPaletteColours(id: string | null | undefined): { p
  * A palette of the teacher's own, such as a school's colours: one colour, the second a deeper shade of it, or two
  * (`#8a1538-#cc4e00`) for the looks drawn in two. Read back from its id.
  */
-export function chalkLeeCustomPalette(colors: string): ChalkLeePalette | null {
+export function chalkLeeCustomPalette(colors: string, { exact = false } = {}): ChalkLeePalette | null {
   const chosen = chalkLeeCustomPaletteColours(colors);
   if (!chosen) return null;
-  // White words are written on both, so a pale one is deepened until they can be read.
+  // White words are written on both, so a pale one is deepened until they can be read; `exact` for shapes with no words
+  // of their own, in just the colour chosen.
   const readable = (color: string) => {
+    if (exact) return color;
     let strong = color;
     for (let step = 0; step < 12 && chalkLeeColorOf(strong).light > .66; step++) strong = mixed(strong, "#000000", .93);
     return strong;
@@ -217,6 +219,7 @@ export interface ChalkLeeColouredLook {
   pageDecorations?: ChalkLeePageDecoration[];
   /** How its contents page is drawn: a template's, or that of the document's contents page. */
   tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
+  solutionLabels?: ChalkLeeAppearance["solutionLabels"];
 }
 
 /** `lift`: how much lighter it is than the look's own strong colour, where a look fills shapes in two shades of one. */
@@ -349,7 +352,7 @@ function warningBeside(style: ChalkLeeBoxStyle, primary: string, secondary: stri
 const hexesIn = (...values: unknown[]) => new Set((JSON.stringify(values).match(HEX) ?? []).map(full));
 
 function paintLook(look: ChalkLeeColouredLook, colours: LookColours, paint: Paint): ChalkLeeColouredLook {
-  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations, tableOfContentsStyle } = look;
+  const { design, boxStyles, headerFooter, questionNumbering, styles, pageDecorations, tableOfContentsStyle, solutionLabels } = look;
   // A colour a teacher picked for one kind of paragraph is theirs, unless it is one of the look's own.
   const own = hexesIn(design?.css, boxStyles, [...colours.exact.keys()]);
   const [first, second] = (["primary", "secondary"] as const).map(which => paint({ which, strength: "strong" })!);
@@ -365,7 +368,8 @@ function paintLook(look: ChalkLeeColouredLook, colours: LookColours, paint: Pain
     ...(questionNumbering ? { questionNumbering: painted(questionNumbering, colours, paint, true) } : {}),
     ...(styles ? { styles: painted(styles, colours, paint, false, own) } : {}),
     ...(pageDecorations ? { pageDecorations: painted(pageDecorations, colours, paint) } : {}),
-    ...(tableOfContentsStyle ? { tableOfContentsStyle: painted(tableOfContentsStyle, plain, paint, true) } : {})
+    ...(tableOfContentsStyle ? { tableOfContentsStyle: painted(tableOfContentsStyle, plain, paint, true) } : {}),
+    ...(solutionLabels ? { solutionLabels: painted(solutionLabels, colours, paint, false, own) } : {})
   };
 }
 
@@ -435,11 +439,11 @@ export function chalkLeeLookSwatch(look: ChalkLeeColouredLook): { primary: strin
  * The palette a look is drawn in, for something new drawn in it: the one it was given, or one made of its own two
  * colours. A look without colours takes the first palette.
  */
-export function chalkLeeLookPalette(css: string | undefined): ChalkLeePalette {
+export function chalkLeeLookPalette(css: string | undefined, options?: { exact?: boolean }): ChalkLeePalette {
   const given = chalkLeePaletteOf(css);
   if (given) return given;
   const swatch = chalkLeeLookSwatch({ design: { css: css ?? "" } });
-  return (swatch && chalkLeeCustomPalette(swatch.secondary === swatch.primary ? swatch.primary : `${swatch.primary}-${swatch.secondary}`)) || CHALKLEE_PALETTES[0];
+  return (swatch && chalkLeeCustomPalette(swatch.secondary === swatch.primary ? swatch.primary : `${swatch.primary}-${swatch.secondary}`, options)) || CHALKLEE_PALETTES[0];
 }
 
 /** A look drawn in a palette; its own shapes, words and sizes stay. */

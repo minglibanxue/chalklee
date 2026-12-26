@@ -192,7 +192,9 @@ export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: numbe
     // Beside its stem the list is narrower than the question it is in, which gives it its width.
     const wanted = Number(list.dataset.subColumns), width = widthOf(list.dataset.subBeside && list.parentElement || list) / scale;
     if (!width) continue;
-    const gap = SUBQUESTION_GAP_PT * 4 / 3;
+    // Labels hung to the left of each column take the room between them, as far as the columns stand in from the margin.
+    const hangs = list.closest('.chalklee-paper[data-solution-labels="number"][data-solutions-under="each"][data-sub-indent="true"]') !== null;
+    const gap = Math.max(SUBQUESTION_GAP_PT * 4 / 3, hangs ? parseFloat(getComputedStyle(list).marginInlineStart) || 0 : 0);
     const node = listNodes.get(list);
     let beside = 0;
     const parts = partsOf(list).map((part, index): SubquestionWidths => {

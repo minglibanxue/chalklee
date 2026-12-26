@@ -276,10 +276,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const side = "\u3000".repeat(Math.max(1, Math.round(((attrs.widthPt ?? 60) - await inlineWidthPt(answer)) / 2 / fontPt)));
     return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part), around) + run(side, [line]);
   };
+  const boldAnswers = inStem?.fontWeight === "normal" ? [] : [{ type: "bold" as const }];
   /** A bracket printed away from the words, with the teacher's letters in it. */
   const bracketRuns = (bracket: { text: string; letters?: string }) => {
     const at = bracket.letters ? bracket.text.indexOf(bracket.letters) : -1;
-    return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [{ type: "bold" }, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
+    return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [...boldAnswers, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
   };
   /** `around`: the faces of the paragraph the content stands in, for words that set one script by the other. */
   /** How 排版 writes a heading level's numbers apart from its words, as marks. */
@@ -853,7 +854,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const numberFace = (words: ChalkLeeQuestionNumberWords | undefined): DocxWords => ({
     ...words?.fontFamilies?.length ? { fonts: docxInlineRunFonts(words.fontFamilies.join(", "), bodyFaces) } : {}, ...words?.fontSizePt ? { sizePt: words.fontSizePt } : {}
   });
-  const numberRuns = (written: string, framed: boolean, numbered: Numbered | null) => {
+  const numberRuns = (written: string, framed: boolean, numbered: Numbered | null, weight: "normal" | "bold" = numbering.fontWeight) => {
     // A question drawn its own way is as if its class were drawn so.
     const styled = numbered?.ownLook ? { ...document, appearance: { ...document.appearance, styles: numberTable(numbered) } } : document, category = numbered && numbered.category;
     const look = numbered && chalkLeeDrawnNumbering(styled.appearance.styles, category), badge = numbered && docxNumberBadge(styled, category);
@@ -867,7 +868,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         : piece(prefix, badge.label, "题号前缀") + piece(number, badge.number, "题号");
     }
     const colors = docxNumberColors(styled, category), prefix = look?.label ?? "";
-    const bold = (look?.words?.fontWeight ?? numbering.fontWeight) === "bold";
+    const bold = (look?.words?.fontWeight ?? weight) === "bold";
     const part = (words: string, ink: string | undefined) => run(words, [], [bold ? "<w:b/>" : "", bold ? "<w:bCs/>" : "", ...labelStyle("题号", { ...ink ? { color: ink } : {}, ...numberFace(look?.words) }),
       framed ? '<w:bdr w:val="single" w:sz="4" w:space="0" w:color="auto"/>' : ""]);
     const cut = colors.label !== colors.number && prefix && text.includes(prefix) ? text.indexOf(prefix) + prefix.length : 0;
@@ -988,7 +989,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";
     if (!text) return words ? { words, slot: 0 } : undefined;
-    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered);
+    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered, inGroup && !continued ? document.appearance.questionNumbering?.subFontWeight : undefined);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
@@ -1003,12 +1004,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return label ?? (type === "questionAnswer" ? "答案" : "解析");
   };
   // 【答案】 and 【解析】, as Word papers mark them: what other papers' editors, question banks and ChalkLee read back.
-  const bracketed = (label: string, ai: boolean, look: DocxWords) => {
+  const labelWords = document.appearance.solutionLabels?.words, labelInk = docxColor(labelWords?.color);
+  const labelMarks = [...labelWords?.fontWeight === "normal" ? [] : [{ type: "bold" as const }], ...labelWords?.italic ? [{ type: "italic" as const }] : []];
+  const bracketed = (label: string, ai: boolean, drawn: DocxWords) => {
+    const look: DocxWords = { ...drawn, ...numberFace(labelWords), ...labelInk ? { color: labelInk } : {} };
     const name = label.trim().replace(/^【(.*)】$/, "$1").replace(/[:：]$/, "");
     // One the teacher wrote with its own colon, as 解：, is printed as it is written.
     const colon = Object.values(writtenLabels).includes(label) ? /[:：]$/.exec(label)?.[0] : undefined;
-    if (name && colon) return run(`${name}${ai ? "（AI）" : ""}${colon}`, [{ type: "bold" }], labelStyle(`${name}标签`, look));
-    return name ? run(`【${name}${ai ? "（AI）" : ""}】`, [{ type: "bold" }], labelStyle(`${name}标签`, look)) : "";
+    if (name && colon) return run(`${name}${ai ? "（AI）" : ""}${colon}`, labelMarks, labelStyle(`${name}标签`, look));
+    return name ? run(`【${name}${ai ? "（AI）" : ""}】`, labelMarks, labelStyle(`${name}标签`, look)) : "";
   };
   /** Whether a region's content is one line of text, which a group's list of answers can run on with. */
   const oneLine = (nodes: readonly ChalkLeeBlockNode[]) => nodes.length === 1 && nodes[0].type === "paragraph" && !nodes[0].attrs.listType
@@ -1176,7 +1180,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       answersTaken.add(answer);
       return { ...shown, moved: { ...shown.moved, letters, text: chalkLeeAnswerBracketText(letters, Math.max(chalkLeeAnswerBracketRoom(inner), chalkLeeAnswerBracketRoom(letters) + 1)) } };
     }
-    const filled = chalkLeeAnswerBracketFilled(shown?.content ?? stem.content, letters, [{ type: "bold" }, ...ink]);
+    const filled = chalkLeeAnswerBracketFilled(shown?.content ?? stem.content, letters, [...boldAnswers, ...ink]);
     if (!filled) return shown;
     answersTaken.add(answer);
     return { moved: null, content: filled as unknown as ChalkLeeBlockNode[] };

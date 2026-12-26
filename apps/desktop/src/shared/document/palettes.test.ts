@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyChalkLeeLayout, CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "./layouts";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { CHALKLEE_BOX_PRESETS } from "./boxPresets";
-import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeePalettesForTemplate, chalkLeeTemplateInPalette } from "./palettes";
+import { CHALKLEE_PALETTES, chalkLeeColorOf, chalkLeeCustomPalette, chalkLeeCustomPaletteColours, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeInColour, chalkLeeShippedInPalette, chalkLeeLookHasColours, chalkLeeMainColour, chalkLeeLookInPalette, chalkLeeLookPalette, chalkLeeLookRecoloured, chalkLeePaletteById, chalkLeePaletteNamed, chalkLeePaletteOf, chalkLeePalettesForTemplate, chalkLeeTemplateInPalette } from "./palettes";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithSolutionPreset } from "./solutionPresets";
 
 const layout = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.find(item => item.name === name)!;
@@ -125,6 +125,12 @@ describe("palettes", () => {
     const yellow = chalkLeePaletteById("#ffe629")!;
     expect(chalkLeeColorOf(yellow.primary.strong).light).toBeLessThan(.67);
     expect(chalkLeeColorOf(yellow.primary.soft).light).toBeGreaterThan(.93);
+  });
+
+  it("draws shapes on the page in just the colour chosen, however pale", () => {
+    expect(chalkLeeCustomPalette("#ed9043", { exact: true })?.primary.strong).toBe("#ed9043");
+    expect(chalkLeeLookPalette(":root { --design-primary: #ed9043; }", { exact: true }).primary.strong).toBe("#ed9043");
+    expect(chalkLeeCustomPalette("#ed9043")?.primary.strong).not.toBe("#ed9043");
   });
 
   it("makes a palette of two colours of the teacher's own, and reads it back from the look", () => {

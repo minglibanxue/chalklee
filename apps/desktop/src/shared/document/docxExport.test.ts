@@ -948,7 +948,7 @@ describe("editable Word export", () => {
     document.content.content = [bold as ReturnType<typeof paragraph>, example,
       { type: "table", attrs: { id: "t" }, content: [{ type: "tableRow", attrs: { id: "r" }, content: ["甲", "乙"].map((value, index) => ({ type: "tableCell" as const, attrs: { id: `c${index}` }, content: [paragraph(`t${index}`, value)] })) }] }];
     document.appearance.questionNumbering = { slotPt: 40 };
-    document.appearance.solutionLabels = { place: "number" };
+    document.appearance.solutionLabels = { place: "number", words: { color: "#FF0000", fontSizePt: 9, fontWeight: "normal" } };
     document.appearance.tableStyle = { outline: false, cellPaddingPt: 2 };
     document.appearance.styles = { version: 1, paragraphs: {}, strong: { color: "#FF0080", fontWeight: "normal" }, categories: { "2": { words: { fontSizePt: 14 }, solutionFill: "#FDE9D9" } } };
     const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: true, analysis: true }, reader));
@@ -959,6 +959,9 @@ describe("editable Word export", () => {
     expect(looks("有向线段")).toContain('w:val="FF0080"');
     expect(looks("有向线段")).not.toContain("<w:b/>");
     expect(`${body}${styles}`).toContain('<w:sz w:val="28"/>');
+    expect(looks("【解析】")).toContain('w:val="FF0000"');
+    expect(looks("【解析】")).toContain('<w:sz w:val="18"/>');
+    expect(looks("【解析】")).not.toContain("<w:b/>");
     // The stem and the answers start 40 pt in, the label hanging before them.
     const paragraphOf = (words: string) => body.split("</w:p>").find(part => part.includes(words))!.split("<w:p>").at(-1)!;
     expect(paragraphOf("推理过程乙")).toMatch(/w:left="800"[^>]*w:hanging="800"/);

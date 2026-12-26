@@ -207,7 +207,7 @@ export function agentDecorationsOn(document: Pick<ChalkLeeDocument, "appearance"
 export function setAgentDecorations(next: ChalkLeeDocument, wanted: Record<string, AgentDecorationPatch>) {
   let { page } = next.appearance, decorations = next.appearance.pageDecorations ?? [];
   // A built-in one goes on and off as 装饰 does it, a note column with the outer margin it needs.
-  const toggle = (id: string) => ({ page, decorations } = chalkLeePaperWithDecorationPreset(decorations, page, id, chalkLeeLookPalette(next.appearance.design?.css)));
+  const toggle = (id: string) => ({ page, decorations } = chalkLeePaperWithDecorationPreset(decorations, page, id, chalkLeeLookPalette(next.appearance.design?.css, { exact: true })));
   // Pictures and drawings keep the names they were read by while some are taken off.
   const others = new Map(chalkLeeDecorationItems(decorations).filter(item => item.kind !== "preset").map(item => [item.name, decorations[item.index]]));
   for (const [raw, change] of Object.entries(wanted)) {

@@ -166,7 +166,7 @@ import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurre
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
-import { chalkLeeSolutionLabelVariables } from "../../../shared/document/solutionLabels";
+import { chalkLeeSolutionLabelVariables, chalkLeeSolutionLabelWordsSet } from "../../../shared/document/solutionLabels";
 import { chalkLeeTableStyleAttributes, chalkLeeTableStyleVariables } from "../../../shared/document/tableLooks";
 import { ChalkLeeSaveAsTemplate, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeFollowsLayout, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeRestoresLayout, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
@@ -5904,7 +5904,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-difficulty-look={shownLayout.difficultyStyle?.look && shownLayout.difficultyStyle.look !== "stars" ? shownLayout.difficultyStyle.look : undefined}
               data-difficulty-color-by={shownLayout.difficultyStyle?.colorBy}
               data-math-font={shownLayout.mathFont}
+              data-math-line={shownLayout.mathLine}
               data-solution-labels={shownLayout.solutionLabels?.place}
+              data-solution-label-words={chalkLeeSolutionLabelWordsSet(shownLayout.solutionLabels)}
+              data-solutions-under={shownLayout.subquestionSolutions}
               data-citation-look={shownLayout.citationStyle?.look && shownLayout.citationStyle.look !== "paren" ? shownLayout.citationStyle.look : undefined}
               {...chalkLeeTableStyleAttributes(shownLayout.tableStyle)}
               className={`chalklee-paper${solutionsAtEnd ? " solutions-at-end" : ""}${showAnswers ? "" : " hide-answers"}${showAnalysis ? "" : " hide-analysis"}${showAnswerSpace ? "" : " hide-answer-space"}${showNotes ? "" : " hide-notes"}${showAiMarks ? "" : " hide-ai-marks"}${layout?.hideCitations ? " hide-citations" : ""}`}
@@ -5915,6 +5918,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
                 ...chalkLeeTableStyleVariables(shownLayout.tableStyle),
                 ...chalkLeeSolutionLabelVariables(shownLayout.solutionLabels),
+                ...(shownLayout.answersInStem?.fontWeight === "normal" ? { "--chalklee-answer-in-stem-weight": "400" } : {}),
                 ...(shownLayout.answersInStem?.color ? { "--chalklee-answer-in-stem-color": shownLayout.answersInStem.color } : {}),
                 ...displayStyle
               } as React.CSSProperties}

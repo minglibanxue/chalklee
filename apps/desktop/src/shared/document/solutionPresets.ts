@@ -20,7 +20,7 @@ const PRIMARY = "var(--design-primary, #1b6ec2)";
 const SOFT = "var(--design-soft, #ecf4fc)";
 const RED = "#c43038";
 /** No frame and no outline: the label starts where the stem's words do. */
-const BARE = { "--design-solution-divider": "transparent", "--design-solution-label-padding": "0", "--design-solution-border": "transparent", "--design-solution-gutter": "0px", "--design-solution-label-room": "2.7em" };
+const BARE = { "--design-solution-divider": "transparent", "--design-solution-label-padding": "0", "--design-solution-border": "transparent", "--design-solution-gutter": "0px", "--design-solution-label-room": "2.7em", "--design-solution-pad": "0px" };
 const TAG = {
   "--design-solution-label-background": PRIMARY,
   "--design-solution-label-text": "#fff",
@@ -117,7 +117,7 @@ export function chalkLeeDesignWithClassSolutionPreset(css: string | undefined, c
 const SOLUTION_VARIABLES = [
   "--design-solution-color", "--design-solution-analysis-color", "--design-solution-text", "--design-solution-divider",
   "--design-solution-background", "--design-solution-border", "--design-solution-label-background",
-  "--design-solution-label-text", "--design-solution-label-radius", "--design-solution-label-padding", "--design-solution-gutter", "--design-solution-label-room"
+  "--design-solution-label-text", "--design-solution-label-radius", "--design-solution-label-padding", "--design-solution-gutter", "--design-solution-label-room", "--design-solution-pad"
 ];
 
 /**

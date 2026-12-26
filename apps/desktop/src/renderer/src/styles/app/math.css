@@ -235,6 +235,8 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
   padding: .12em 2px;
   white-space: pre-wrap;
 }
+/* 公式行距“同文字”（appearance.mathLine）：不比文字高的公式不撑高所在的行；分式、矩阵上下仍留一点，不与邻行相碰。 */
+.chalklee-paper[data-math-line="text"] [data-chalklee-inline-math]:not([aria-label*="frac"], [aria-label*="\\begin"], [aria-label*="\\binom"]) { padding-block: 0; }
 
 [data-chalklee-block-math] {
   margin: 9px 0;

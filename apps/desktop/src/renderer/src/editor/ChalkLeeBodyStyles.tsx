@@ -89,6 +89,12 @@ export function ChalkLeeBodyStyles({ editor, body, defaultFonts, css, onChange }
             options={[{ value: "own", label: "默认" }, { value: "text", label: "同英文字体" }]}
             onChange={value => chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { mathFont: value === "text" ? "text" : undefined }))} />
         </div>
+        <div className="chalklee-property-row">
+          <span>公式行距</span>
+          <AppSelect className="chalklee-property-select" label="公式行距" menuWidth="fit" menuAlign="end" value={layout?.mathLine ?? "roomy"}
+            options={[{ value: "roomy", label: "稍宽" }, { value: "text", label: "同文字" }]}
+            onChange={value => chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { mathLine: value === "text" ? "text" : undefined }))} />
+        </div>
       </div>
     </section>
     <ChalkLeeBodyParagraph editor={editor} css={css} sizePt={shown.fontSizePt ?? body.fontSizePt} lineHeight={<div className="chalklee-property-row">

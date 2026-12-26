@@ -348,16 +348,17 @@ describe("ChalkLee style table", () => {
   });
 
   it("writes a class's numbers in words of their own, and lays a ground of its own under its answers", () => {
-    const written = { ...table({}), categories: { 1: { words: { fontSizePt: 14 } }, 2: { solutionFill: "#fde9d9", words: { fontFamilies: ["KaiTi"], fontWeight: "normal" as const } } } };
+    const written = { ...table({}), categories: { 1: { words: { fontSizePt: 14 } }, 2: { solutionFill: "#fde9d9", solutionSpacePt: 0, words: { fontFamilies: ["KaiTi"], fontWeight: "normal" as const } } } };
     expect(chalkLeeStyleTableIssues(written)).toEqual([]);
     const css = chalkLeeStyleTableCss(written);
     // Over whatever the document's own CSS draws the number with.
     expect(css).toMatch(/\[data-chalklee-category="2"\][^{}]*::before[^{}]*\{[^}]*font-family: "?KaiTi"?[^}]*!important[^}]*font-weight: 400 !important/);
     expect(css).toMatch(/::before[^{}]*\{[^}]*font-size: 14pt !important/);
     expect(css).toMatch(/\[data-chalklee-category="2"\] \[data-chalklee-region="analysis"\][^{}]*\{ background: #fde9d9; \}/);
+    expect(css).toContain('[data-chalklee-category="2"] { --chalklee-solution-space: 0pt; }');
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
-    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { solutionFill: "peach", words: { fontSizePt: 2 } } } })).toHaveLength(2);
-    expect(chalkLeeCategoryNumberingWith(written, 2, { words: null, solutionFill: null })?.categories?.["2"]).toBeUndefined();
+    expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { solutionFill: "peach", solutionSpacePt: 90, words: { fontSizePt: 2 } } } })).toHaveLength(3);
+    expect(chalkLeeCategoryNumberingWith(written, 2, { words: null, solutionFill: null, solutionSpacePt: null })?.categories?.["2"]).toBeUndefined();
   });
 
   it("draws the bold words of running text as they are set, and only bold again when that is taken off", () => {

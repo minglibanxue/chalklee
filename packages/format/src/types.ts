@@ -1,5 +1,5 @@
 import type { ChalkLeeDifficulty } from "./kinds";
-import type { ChalkLeeCategoryNumberBadge, ChalkLeeParagraphLook, ChalkLeeStyleTable } from "./styleTable";
+import type { ChalkLeeCategoryNumberBadge, ChalkLeeParagraphLook, ChalkLeeSolutionLabelWords, ChalkLeeStyleTable } from "./styleTable";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -717,15 +717,21 @@ export type ChalkLeeAppearance = {
    * same. `place` `number`: the labels stand in the numbers' column and the words start where the stem's do; absent,
    * labels and words both start there.
    */
-  solutionLabels?: { answer?: string; analysis?: string; place?: "number" };
+  solutionLabels?: {
+    answer?: string; analysis?: string; place?: "number";
+    /** The face, size, weight and colour the labels are written in, over what the document's look gives them. */
+    words?: ChalkLeeSolutionLabelWords;
+  };
   /** `text`: letters and figures in formulas are in the face of the words around them; absent, in the formulas' own. */
   mathFont?: "text";
+  /** `text`: a line with a formula no taller than its words is as high as one without; absent, formulas keep a little room above and below them. */
+  mathLine?: "text";
   /**
    * On a paper with answers, each choice or 判断 question's answer printed in its bracket and a fill-in question's on
-   * its lines, in `color` (red when absent), the answer under the question then left out; present means shown.
+   * its lines, in `color` (red when absent) and bold unless `fontWeight` says not, the answer under the question then left out; present means shown.
    * Only answers that fit there are: letters for a bracket, as many parts as the stem has lines.
    */
-  answersInStem?: { color?: string };
+  answersInStem?: { color?: string; fontWeight?: "normal" };
   /** Where a group's subquestions have their answers and analyses printed: `each`, under the subquestion itself; absent, together after the group. */
   subquestionSolutions?: "each";
   tableStyle?: ChalkLeeTableStyle;
@@ -967,6 +973,8 @@ export type ChalkLeeQuestionNumbering = {
   slotPt?: number;
   /** A group's subquestions start where its stem's words do, not in the numbers' column. */
   subIndent?: boolean;
+  /** The weight of subquestions' own numbers, (1); absent, that of the paper's. */
+  subFontWeight?: "normal" | "bold";
 };
 
 export type ChalkLeeDesign = { name?: string; css: string };

@@ -260,7 +260,7 @@
   /* 框线到标签的距离；没有框线和底色的样子设成 0，标签与题干左对齐。 */
   --chalklee-solution-gutter: var(--design-solution-gutter, 8px);
   /* 标签占的宽度，正文从它右边起；标签只有文字时窄一些。 */
-  --chalklee-solution-label-room: var(--design-solution-label-room, 3.2em);
+  --chalklee-solution-label-room: max(var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em));
 }
 
 /* 答案与解析的文字默认同正文；设计可以给它们单独的颜色，如红字解析。 */
@@ -366,14 +366,15 @@
 }
 
 /* 标签在题号下方（solutionLabels.place）：标签占题号那一栏，文字与题干对齐；题号栏放不下标签时文字往右让。
-   与题干对齐的小题（data-sub-indent）的标签也放在大题的题号栏里；几道小题并排时各在自己那一列。 */
+   与题干对齐的小题（data-sub-indent）的标签也放在大题的题号栏里；几道小题并排时挂在各自的左边。 */
 .chalklee-paper[data-solution-labels="number"] .chalklee-question-object {
-  --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--design-solution-label-room, 3.2em));
+  --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em));
 }
 .chalklee-paper[data-solution-labels="number"] .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: calc(-1 * var(--chalklee-sub-indent, 0pt));
 }
-.chalklee-paper[data-solution-labels="number"] [data-chalklee-subquestions]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]) > * { --chalklee-sub-indent: initial; }
+/* 小题并排、答案解析印在各小题下方时，每一栏的标签都挂在自己的题号左边，栏间让出放标签的位置（subquestionColumns.ts 照此算）。 */
+.chalklee-paper[data-solution-labels="number"][data-solutions-under="each"] [data-chalklee-subquestions] { --chalklee-sub-hang: var(--chalklee-sub-indent, 0pt); }
 .chalklee-paper[data-solution-labels="number"] .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution { --chalklee-group-solution-start: 0pt; }
 
 /* 答案与解析交界处重叠半像素，两边都画线时也只有一条。 */
@@ -385,17 +386,17 @@
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"],
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"]:not([data-chalklee-region="answer"] ~ :where([data-chalklee-region="analysis"])),
 .chalklee-paper.hide-answers .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"] {
-  --chalklee-solution-pad: 6px;
+  --chalklee-solution-pad: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-top: .5px;
   --chalklee-solution-corner-top: var(--chalklee-solution-corner);
-  margin-top: 6px;
+  margin-top: var(--chalklee-solution-space, 6px);
 }
 
 /* 框的结尾。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="analysis"],
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"]:not(:has(~ [data-chalklee-region="analysis"])),
 .chalklee-paper.hide-analysis .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] {
-  --chalklee-solution-pad-bottom: 6px;
+  --chalklee-solution-pad-bottom: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-bottom: .5px;
   --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
   margin-bottom: 4px;
@@ -446,7 +447,7 @@
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not([data-heading=""]) {
-  --chalklee-solution-pad: 6px;
+  --chalklee-solution-pad: var(--design-solution-pad, 6px);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution + .chalklee-group-solution,
@@ -456,15 +457,15 @@
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not(.chalklee-group-solution ~ *),
 .chalklee-paper.hide-answers .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"]:not(.chalklee-group-solution[data-solution-region="questionAnalysis"] ~ *) {
-  --chalklee-solution-pad: 6px;
+  --chalklee-solution-pad: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-top: .5px;
   --chalklee-solution-corner-top: var(--chalklee-solution-corner);
-  margin-top: 6px;
+  margin-top: var(--chalklee-solution-space, 6px);
 }
 
 .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution:not(:has(~ .chalklee-group-solution)),
 .chalklee-paper.hide-analysis .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:has(~ .chalklee-group-solution[data-solution-region="questionAnswer"])) {
-  --chalklee-solution-pad-bottom: 6px;
+  --chalklee-solution-pad-bottom: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-bottom: .5px;
   --chalklee-solution-corner-bottom: var(--chalklee-solution-corner);
   margin-bottom: 4px;
@@ -498,7 +499,7 @@
 
 /* 打印副本里汇总不在带 gap 的 flex 中：开头补上这段间距，后面的汇总紧接。 */
 #chalklee-print-root .chalklee-question-object.group > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution:not(.chalklee-group-solution ~ *) {
-  margin-top: calc(6px + var(--chalklee-question-gap, 0px));
+  margin-top: calc(var(--chalklee-solution-space, 6px) + var(--chalklee-question-gap, 0px));
 }
 
 #chalklee-print-root .chalklee-question-object.group > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution ~ .chalklee-group-solution {
@@ -564,9 +565,9 @@
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
-  --chalklee-solution-pad: 6px;
+  --chalklee-solution-pad: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-top: .5px;
-  margin-top: 6px;
+  margin-top: var(--chalklee-solution-space, 6px);
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
@@ -576,13 +577,13 @@
 
 :is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
 :is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(5n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
-  --chalklee-solution-pad-bottom: 6px;
+  --chalklee-solution-pad-bottom: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-bottom: .5px;
   margin-bottom: 4px;
 }
 
 #chalklee-print-root .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
-  margin-top: calc(6px + var(--chalklee-question-gap, 0px));
+  margin-top: calc(var(--chalklee-solution-space, 6px) + var(--chalklee-question-gap, 0px));
 }
 
 #chalklee-print-root .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="5"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 5 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
@@ -603,9 +604,9 @@
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
-  --chalklee-solution-pad: 6px;
+  --chalklee-solution-pad: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-top: .5px;
-  margin-top: 6px;
+  margin-top: var(--chalklee-solution-space, 6px);
 }
 
 .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
@@ -615,13 +616,13 @@
 
 :is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]),
 :is(.chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]:not(:has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnalysis"])), .chalklee-paper.hide-analysis .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"]) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(3n + 1 of .chalklee-group-solution[data-solution-region="questionAnswer"]):nth-last-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) ~ .chalklee-group-solution[data-solution-region="questionAnswer"] {
-  --chalklee-solution-pad-bottom: 6px;
+  --chalklee-solution-pad-bottom: var(--design-solution-pad, 6px);
   --chalklee-solution-edge-bottom: .5px;
   margin-bottom: 4px;
 }
 
 #chalklee-print-root .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"]) {
-  margin-top: calc(6px + var(--chalklee-question-gap, 0px));
+  margin-top: calc(var(--chalklee-solution-space, 6px) + var(--chalklee-question-gap, 0px));
 }
 
 #chalklee-print-root .chalklee-question-object.group:not([data-question-role="matching"])[data-answer-columns="3"] > .chalklee-question-object-content > .chalklee-print-group-solutions > .chalklee-group-solution[data-solution-region="questionAnswer"]:not(:nth-child(-n + 3 of .chalklee-group-solution[data-solution-region="questionAnswer"])) {
@@ -735,11 +736,11 @@
   border: .5px solid var(--chalklee-solution-divider);
   border-radius: var(--design-solution-label-radius, 3px);
   background: var(--design-solution-label-background, transparent);
-  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: .8em;
-  font-style: normal;
+  font-family: var(--chalklee-solution-label-face, "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: var(--chalklee-solution-label-size, .8em);
+  font-style: var(--chalklee-solution-label-slant, normal);
   line-height: 1.4;
-  font-weight: 600;
+  font-weight: var(--chalklee-solution-label-weight, 600);
   letter-spacing: .06em;
   white-space: nowrap;
 }
@@ -841,8 +842,14 @@
 #chalklee-print-root :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; }
 @media print { .chalklee-waiting-answer { display: none !important; } :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; } }
 
-[data-chalklee-region="answer"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-accent)); content: var(--chalklee-answer-label, attr(data-label)); }
-[data-chalklee-region="analysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); content: var(--chalklee-analysis-label, attr(data-label)); }
+[data-chalklee-region="answer"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-accent)); content: var(--chalklee-answer-label, attr(data-label)); margin-left: var(--chalklee-answer-label-hang, 0); }
+[data-chalklee-region="analysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); content: var(--chalklee-analysis-label, attr(data-label)); margin-left: var(--chalklee-analysis-label-hang, 0); }
+/* 面板上设的标签文字（solutionLabels.words）盖过样式和文档 CSS 给标签的。 */
+.chalklee-paper[data-solution-label-words~="face"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { font-family: var(--chalklee-solution-label-face) !important; }
+.chalklee-paper[data-solution-label-words~="size"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { font-size: var(--chalklee-solution-label-size) !important; letter-spacing: 0 !important; }
+.chalklee-paper[data-solution-label-words~="weight"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { font-weight: var(--chalklee-solution-label-weight) !important; }
+.chalklee-paper[data-solution-label-words~="slant"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { font-style: var(--chalklee-solution-label-slant) !important; }
+.chalklee-paper[data-solution-label-words~="color"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { color: var(--chalklee-solution-label-color) !important; }
 /* “（AI）”跟在标签后面；卷面关掉“AI 标记”时，屏幕、打印和 PDF 都只写“答案”“解析”。 */
 /* 文档自己的 CSS 另画标签时，画的也是这里设的文字。 */
 [data-chalklee-region="answer"] { --chalklee-label: var(--chalklee-answer-label); }
@@ -1021,7 +1028,7 @@
   display: grid;
   grid-template-columns: repeat(var(--chalklee-sub-fit), minmax(0, 1fr));
   /* Reckoned with in subquestionColumns.ts: a document's own style for newspaper columns here must not change it. */
-  column-gap: 16pt !important;
+  column-gap: max(16pt, var(--chalklee-sub-hang, 0pt)) !important;
   /* First lines level: one with a fraction in it stands higher than plain words. */
   align-items: baseline;
 
@@ -1077,21 +1084,21 @@
   position: absolute;
   left: var(--chalklee-group-solution-label-left);
   display: block;
-  margin: calc((var(--chalklee-solution-line) - 1.4em - 1px) / 2 + .75px) 0 0;
+  margin: calc((var(--chalklee-solution-line) - 1.4em - 1px) / 2 + .75px) 0 0 var(--chalklee-answer-label-hang, 0);
   padding: var(--design-solution-label-padding, 0 .34em 0 .4em);
   border: .5px solid var(--chalklee-solution-divider);
   border-radius: var(--design-solution-label-radius, 3px);
   background: var(--design-solution-label-background, transparent);
   color: var(--design-solution-label-text, var(--chalklee-solution-accent));
-  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: .8em;
-  font-style: normal;
+  font-family: var(--chalklee-solution-label-face, "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: var(--chalklee-solution-label-size, .8em);
+  font-style: var(--chalklee-solution-label-slant, normal);
   line-height: 1.4;
-  font-weight: 600;
+  font-weight: var(--chalklee-solution-label-weight, 600);
   letter-spacing: .06em;
   white-space: nowrap;
 }
-.chalklee-group-solution[data-solution-region="questionAnalysis"]::before { content: var(--chalklee-analysis-label, attr(data-heading)); color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
+.chalklee-group-solution[data-solution-region="questionAnalysis"]::before { content: var(--chalklee-analysis-label, attr(data-heading)); margin-left: var(--chalklee-analysis-label-hang, 0); color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
 .chalklee-group-solution[data-heading-ai]:not(.hide-ai-marks *)::before { content: var(--chalklee-answer-label-ai, attr(data-heading) "（AI）"); }
 .chalklee-group-solution[data-solution-region="questionAnalysis"][data-heading-ai]:not(.hide-ai-marks *)::before { content: var(--chalklee-analysis-label-ai, attr(data-heading) "（AI）"); }
 .chalklee-group-solution[data-heading=""]::before { display: none; }

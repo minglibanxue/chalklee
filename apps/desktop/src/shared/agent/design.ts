@@ -4,7 +4,7 @@ import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
 import { chalkLeeCitationStyleSettled, questionCitation } from "../document/citation";
 import type { ChalkLeeAnswerBracketChoice } from "../document/answerBracket";
-import { chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels } from "../document/solutionLabels";
+import { chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels, type ChalkLeeSolutionLabelWordsPatch } from "../document/solutionLabels";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
@@ -79,7 +79,7 @@ export type AgentDesignPatch = {
   /** The room inside those brackets in characters; null for as wide as each is written. */
   answerBracketWidth?: number | null;
   /** The teacher's answers printed in the brackets and on the lines, in their colour; null for under the questions. */
-  answersInStem?: { color?: string } | null;
+  answersInStem?: { color?: string | null; fontWeight?: "normal" | "bold" } | null;
   /** Where a group's answers and analyses are printed: under each subquestion, or `together` after the group. */
   subquestionSolutions?: "each" | "together";
   /** Ruled lines or blank room under worked questions on a student's paper; null to follow the paper. */
@@ -89,11 +89,12 @@ export type AgentDesignPatch = {
   /** How the tables are drawn: their look, colour and header; null for the standard thin grid. */
   tableStyle?: AgentTableStyle | null;
   /** What answers and analyses are marked with; null for one of them is 答案 or 解析 again. */
-  solutionLabels?: { answer?: string | null; analysis?: string | null; place?: "number" | "words" } | null;
+  solutionLabels?: { answer?: string | null; analysis?: string | null; place?: "number" | "words"; words?: ChalkLeeSolutionLabelWordsPatch | null } | null;
   /** 加粗的字: their face, colour, ground and weight; a field given null is taken off, null for all of them. */
   strongStyle?: { [K in keyof ChalkLeeStrongLook]?: ChalkLeeStrongLook[K] | null } | null;
   /** Letters and figures of formulas in the face of the words around them, or in the formulas' `own`. */
   mathFont?: "text" | "own";
+  mathLine?: "text" | "own";
   /** Where the paper's pictures, and its tables narrower than the line, stand: all of them now and those put in later. */
   pictureAlign?: "left" | "center" | "right";
   tableAlign?: "left" | "center" | "right";
@@ -178,6 +179,7 @@ export type AgentClassPatch = {
   numberWords?: { [K in keyof ChalkLeeQuestionNumberWords]?: ChalkLeeQuestionNumberWords[K] | null } | null;
   /** The ground behind its answers and analyses, over their look's. */
   solutionFill?: string | null;
+  solutionSpacePt?: number | null;
 };
 
 export const AGENT_DESIGN_GUIDE = {
@@ -484,7 +486,7 @@ function patchAgentStyles(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     const category = chalkLeeCategoryFromText(place);
     if (category === null) throw new Error(`classes 的键“${place}”须是 document_style_read 的 classes 中的数字，1 至 20。`);
     if (change === null) {
-      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, words: null, solutionFill: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
+      table = chalkLeeCategoryNumberingWith(chalkLeeCategoryRelabeled(table, category, null), category, { numberStyle: null, brackets: null, numberLook: null, color: null, labelColor: null, words: null, solutionFill: null, solutionSpacePt: null, boxStyleRef: null, spaceBeforePt: null, apart: null });
       continue;
     }
     const { frame, label, name, look, solutionLook, optionLayout, appliesTo, remove, numberLook, numberWords, ...numbering } = change;
@@ -611,7 +613,7 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
     setAgentTableStyle(next, patch.tableStyle, patch.design !== undefined || Boolean(patch.cssEdits?.length || patch.appendCss?.trim()));
   }
   if (patch.solutionLabels !== undefined) {
-    const labels = chalkLeeSolutionLabelsSettled(patch.solutionLabels && { ...appearance.solutionLabels, ...patch.solutionLabels, place: (patch.solutionLabels.place ?? appearance.solutionLabels?.place) === "number" ? "number" : null }, chalkLeeUnsetSolutionLabels(appearance.design?.css));
+    const labels = chalkLeeSolutionLabelsSettled(patch.solutionLabels && { ...appearance.solutionLabels, ...patch.solutionLabels, words: patch.solutionLabels.words === null ? null : { ...appearance.solutionLabels?.words, ...patch.solutionLabels.words }, place: (patch.solutionLabels.place ?? appearance.solutionLabels?.place) === "number" ? "number" : null }, chalkLeeUnsetSolutionLabels(appearance.design?.css));
     if (labels) appearance.solutionLabels = labels;
     else delete appearance.solutionLabels;
   }
@@ -625,11 +627,16 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.answerBracketWidth === null) delete appearance.answerBracketWidth;
   else if (patch.answerBracketWidth !== undefined) appearance.answerBracketWidth = patch.answerBracketWidth;
   if (patch.answersInStem === null) delete appearance.answersInStem;
-  else if (patch.answersInStem !== undefined) appearance.answersInStem = { ...appearance.answersInStem, ...patch.answersInStem };
+  else if (patch.answersInStem !== undefined) {
+    const { color, fontWeight } = { ...appearance.answersInStem, ...patch.answersInStem };
+    appearance.answersInStem = { ...color ? { color } : {}, ...fontWeight === "normal" ? { fontWeight } : {} };
+  }
   if (patch.subquestionSolutions === "together") delete appearance.subquestionSolutions;
   else if (patch.subquestionSolutions) appearance.subquestionSolutions = patch.subquestionSolutions;
   if (patch.mathFont === "own") delete appearance.mathFont;
   else if (patch.mathFont) appearance.mathFont = patch.mathFont;
+  if (patch.mathLine === "own") delete appearance.mathLine;
+  else if (patch.mathLine) appearance.mathLine = patch.mathLine;
   if (patch.answerSpaceStyle === null) delete appearance.answerSpaceStyle;
   else if (patch.answerSpaceStyle !== undefined) appearance.answerSpaceStyle = patch.answerSpaceStyle;
   if (patch.answerSpaceAmount === "normal") delete appearance.answerSpaceAmount;
@@ -650,9 +657,9 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
     // The numbers' column and where subquestions start are the paper's: they stay unless written.
-    const { slotPt, subIndent } = appearance.questionNumbering ?? {};
-    const { slotPt: column = slotPt, subIndent: indent = subIndent, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
-    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {} };
+    const { slotPt, subIndent, subFontWeight } = appearance.questionNumbering ?? {};
+    const { slotPt: column = slotPt, subIndent: indent = subIndent, subFontWeight: subWeight = subFontWeight, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
+    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {}, ...subWeight ? { subFontWeight: subWeight } : {} };
     if (Object.keys(numbering).length) appearance.questionNumbering = numbering;
     else delete appearance.questionNumbering;
   }

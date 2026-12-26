@@ -75,13 +75,14 @@ export type ChalkLeeLayout = {
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
   /** What the template marks answers and analyses with; absent leaves a document's own. */
-  solutionLabels?: { answer?: string; analysis?: string; place?: "number" };
+  solutionLabels?: ChalkLeeAppearance["solutionLabels"];
   /** Looks designed for the document it was made of that another took the place of there, to be chosen again. */
   designedLooks?: ChalkLeeDesignedLook[];
   /** The template prints a group's answers and analyses under each subquestion; absent leaves a document's own. */
   subquestionSolutions?: "each";
   /** Formulas' letters and figures in the face of the words; absent leaves a document's own. */
   mathFont?: "text";
+  mathLine?: "text";
   /** How the template's contents page looks, taken by a contents page the document has or is given later. */
   tableOfContentsStyle?: ChalkLeeTableOfContentsStyle;
 };
@@ -202,6 +203,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.solutionLabels ? { solutionLabels: appearance.solutionLabels } : {}),
     ...(appearance.subquestionSolutions ? { subquestionSolutions: appearance.subquestionSolutions } : {}),
     ...(appearance.mathFont ? { mathFont: appearance.mathFont } : {}),
+    ...(appearance.mathLine ? { mathLine: appearance.mathLine } : {}),
     ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {}),
     ...(designedLooks.length ? { designedLooks } : {})
   });
@@ -514,6 +516,8 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   else if (restore || previous?.subquestionSolutions && appearance.subquestionSolutions === previous.subquestionSolutions) delete appearance.subquestionSolutions;
   if (layout.mathFont) appearance.mathFont = layout.mathFont;
   else if (restore || previous?.mathFont && appearance.mathFont === previous.mathFont) delete appearance.mathFont;
+  if (layout.mathLine) appearance.mathLine = layout.mathLine;
+  else if (restore || previous?.mathLine && appearance.mathLine === previous.mathLine) delete appearance.mathLine;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
   // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
   // they are: there would be nothing to put in place of what was taken off. Each kind of question takes the class the

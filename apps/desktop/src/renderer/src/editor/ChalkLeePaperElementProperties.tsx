@@ -439,7 +439,7 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
   const shown = new Set(decorations.map(chalkLeeDecorationPresetOf));
   // The built-in ones in the document's colours, each on a small page: pressed where it is drawn, and a click adds or takes it off.
   const presets = useMemo(() => {
-    const palette = chalkLeeLookPalette((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css), { width, height } = chalkLeePageSize(page);
+    const palette = chalkLeeLookPalette((editor.state.doc.attrs.runtimeDesign as { css?: string } | null)?.css, { exact: true }), { width, height } = chalkLeePageSize(page);
     return CHALKLEE_DECORATION_PRESETS.map(preset => ({ ...preset, sample: chalkLeeDecorationPresetSample(preset.id, palette, height / width) }));
   }, [page, editor.state.doc.attrs.runtimeDesign]); // eslint-disable-line react-hooks/exhaustive-deps
   const ratio = `${chalkLeePageSize(page).width} / ${chalkLeePageSize(page).height}`;

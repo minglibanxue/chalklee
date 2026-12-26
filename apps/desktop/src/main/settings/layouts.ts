@@ -123,6 +123,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.solutionLabels ? { solutionLabels: layout.solutionLabels } : {}),
       ...(layout.subquestionSolutions ? { subquestionSolutions: layout.subquestionSolutions } : {}),
       ...(layout.mathFont ? { mathFont: layout.mathFont } : {}),
+      ...(layout.mathLine ? { mathLine: layout.mathLine } : {}),
       ...(layout.tableOfContentsStyle ? { tableOfContents: { style: layout.tableOfContentsStyle } } : {}),
       ...(layout.designedLooks ? { designedLooks: layout.designedLooks } : {}),
       ...(layout.styles ? { styles: layout.styles } : {})

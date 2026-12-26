@@ -50,6 +50,9 @@ export type ChalkLeeNumberWords = Pick<ChalkLeeParagraphLook, "fontFamilies" | "
 /** How a question's number is written; its colours are its numbering's own. */
 export type ChalkLeeQuestionNumberWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic">;
 
+/** How the labels of answers and analyses (答案, 解析) are written. */
+export type ChalkLeeSolutionLabelWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic" | "color">;
+
 /** Each indent by its name in points and in characters. */
 export const CHALKLEE_INDENTS = [
   { points: "firstLineIndentPt", characters: "firstLineIndentChars" }, { points: "indentLeftPt", characters: "indentLeftChars" }, { points: "indentRightPt", characters: "indentRightChars" }
@@ -348,6 +351,8 @@ export type ChalkLeeCategoryNumbering = {
   words?: ChalkLeeQuestionNumberWords;
   /** 这一类题的答案和解析铺的底色，盖过答案解析样式的底色；不写则照样式。 */
   solutionFill?: string;
+  /** The space between a question and its answer and analysis, 0 to 72 pt; absent, the application's. */
+  solutionSpacePt?: number;
   /**
    * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题外各画一个框，框的标题处只写这道题自己的小标题（题目的
    * `title`），题号照常写在题干前。不写则不画框。
@@ -383,6 +388,9 @@ function numberWords(own: ChalkLeeCategoryNumbering | undefined): { words?: Chal
   const words = stripUndefined(own?.words ?? {});
   return Object.keys(words).length ? { words } : {};
 }
+
+/** The most space between a question and its answers. */
+export const CHALKLEE_SOLUTION_SPACE_MAX_PT = 72;
 
 /** What a class prints before its numbers when the table does not say: 例 for 二类, 练习 for 三类, nothing after. */
 export function chalkLeeCategoryDefaultLabel(category: ChalkLeeQuestionCategory): string {
@@ -550,12 +558,14 @@ export function chalkLeeParagraphLooks(table: ChalkLeeStyleTable | undefined, ke
 }
 
 const cssString = (value: string) => `"${value.replace(/["\\]/g, "")}"`;
+/** Faces as a `font-family` value. */
+export const chalkLeeCssFamilies = (families: readonly string[]) => families.map(font => /^[\w-]+$/.test(font) ? font : cssString(font)).join(", ");
 const trimNumber = (value: number) => String(Math.round(value * 100) / 100);
 
 /** The declarations a look makes, in the order a paper reads them. */
 export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): string[] {
   const out: string[] = [];
-  if (look.fontFamilies?.length) out.push(`font-family: ${look.fontFamilies.map(font => /^[\w-]+$/.test(font) ? font : cssString(font)).join(", ")}`);
+  if (look.fontFamilies?.length) out.push(`font-family: ${chalkLeeCssFamilies(look.fontFamilies)}`);
   if (look.fontSizePt) out.push(`font-size: ${trimNumber(look.fontSizePt)}pt`);
   if (look.fontWeight) out.push(`font-weight: ${look.fontWeight === "bold" ? 700 : 400}`);
   // Off is written too, so a style can take back the italic or underline a template gives its kind.
@@ -864,8 +874,9 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { n
     rules.push(`[data-following-block="question"][data-following-category="${category}"] { --chalklee-following-space: ${space}pt; }`);
   }
   for (const category of chalkLeeStyleTableCategories(table)) {
-    const fill = table.categories?.[String(category)]?.solutionFill;
+    const { solutionFill: fill, solutionSpacePt: space } = table.categories?.[String(category)] ?? {};
     const questions = isChalkLeeNumberedCategory(category) ? `[data-chalklee-category="${category}"]` : CHALKLEE_ORDINARY_QUESTION;
+    if (space !== undefined) rules.push(`${questions} { --chalklee-solution-space: ${trimNumber(space)}pt; }`);
     // Written on the answers as well, where a ground the document's CSS puts behind them gives way to it.
     if (fill) rules.push(`${questions} { --chalklee-solution-fill: ${fill}; }`,
       `${["answer", "analysis"].map(part => `${questions} [data-chalklee-region="${part}"]:where(:not(.chalklee-group-solution *))`).join(", ")} { background: ${fill}; }`);
@@ -1052,6 +1063,7 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
     if (numbering.numberStyle != null && !CATEGORY_NUMBER_STYLES.includes(numbering.numberStyle)) issues.push(`${name}的编号写法不认识`);
     if (numbering.words?.fontSizePt != null && !inRange(numbering.words.fontSizePt, 5, 72)) issues.push(`${name}的题号字号须在 5 至 72 磅之间`);
     if (numbering.words?.fontFamilies && (numbering.words.fontFamilies.length < 1 || numbering.words.fontFamilies.length > 8)) issues.push(`${name}的题号字体须为 1 至 8 个`);
+    if (numbering.solutionSpacePt != null && !(numbering.solutionSpacePt >= 0 && numbering.solutionSpacePt <= CHALKLEE_SOLUTION_SPACE_MAX_PT)) issues.push(`${name}的答案解析与题目的间距须在 0 至 ${CHALKLEE_SOLUTION_SPACE_MAX_PT} 磅之间`);
     for (const field of ["color", "labelColor", "solutionFill"] as const) {
       const value = numbering[field];
       if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`${name}的颜色须写成 #RRGGBB`);
@@ -1133,7 +1145,7 @@ export function chalkLeeCategoryNumberingWith(
 }
 
 /** What an entry for 一类 may say. */
-const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "words", "solutionFill", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
+const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "words", "solutionFill", "solutionSpacePt", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
 
 const CATEGORY_SPACE_MAX_PT = 144;
 const spacePt = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= CATEGORY_SPACE_MAX_PT ? value : null;

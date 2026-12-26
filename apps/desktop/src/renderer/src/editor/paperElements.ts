@@ -223,7 +223,7 @@ function decorationPresetToggled(state: EditorState, id: string) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (!layout || !page) return null;
-  return chalkLeePaperWithDecorationPreset(layout.pageDecorations, page, id, chalkLeeLookPalette((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css));
+  return chalkLeePaperWithDecorationPreset(layout.pageDecorations, page, id, chalkLeeLookPalette((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, { exact: true }));
 }
 
 /** For a preview, drawn on the page as it is: a note column in the margin it has before it makes room there. */

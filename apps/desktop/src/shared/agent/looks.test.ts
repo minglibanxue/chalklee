@@ -134,30 +134,34 @@ h2 { border-left: 4pt solid #c25e00; }
 
 describe("what the panel sets for the whole paper", () => {
   const patch = {
-    strongStyle: { color: "#ff0080", fontFamilies: ["KaiTi"] }, mathFont: "text", solutionLabels: { analysis: "解：", place: "number" },
-    questionNumbering: { slotPt: 40, subIndent: true }, tableStyle: { outline: false, cellPaddingPt: 1.5 },
-    classes: { 2: { numberWords: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" } }
+    strongStyle: { color: "#ff0080", fontFamilies: ["KaiTi"] }, mathFont: "text", mathLine: "text", answersInStem: { color: "#000000", fontWeight: "normal" },
+    solutionLabels: { analysis: "解：", place: "number", words: { color: "#ff0000", fontSizePt: 10.5, fontWeight: "normal" } },
+    questionNumbering: { slotPt: 40, subIndent: true, subFontWeight: "normal" }, tableStyle: { outline: false, cellPaddingPt: 1.5 },
+    classes: { 2: { numberWords: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9", solutionSpacePt: 0 } }
   } as const;
   it("is written by ChalkLee AI as the panel writes it, and kept by a template made from the paper", () => {
     const next = patchAgentDesign(handout(), patch as never);
     expect(chalkLeeSchemaErrors(next)).toEqual([]);
-    expect(next.appearance).toMatchObject({ mathFont: "text", solutionLabels: { analysis: "解：", place: "number" }, questionNumbering: { slotPt: 40, subIndent: true }, tableStyle: { outline: false, cellPaddingPt: 1.5 } });
-    expect(next.appearance.styles).toMatchObject({ strong: { color: "#ff0080", fontFamilies: ["KaiTi"] }, categories: { 2: { words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" } } });
+    expect(next.appearance).toMatchObject({ mathFont: "text", mathLine: "text", answersInStem: patch.answersInStem, solutionLabels: patch.solutionLabels, questionNumbering: patch.questionNumbering, tableStyle: { outline: false, cellPaddingPt: 1.5 } });
+    expect(next.appearance.styles).toMatchObject({ strong: { color: "#ff0080", fontFamilies: ["KaiTi"] }, categories: { 2: { words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9", solutionSpacePt: 0 } } });
     const taken = applyChalkLeeLayout(handout(), chalkLeeLayoutFromDocument(next, "讲义"));
     expect(chalkLeeSchemaErrors(taken)).toEqual([]);
-    expect(taken.appearance).toMatchObject({ mathFont: "text", solutionLabels: next.appearance.solutionLabels, questionNumbering: next.appearance.questionNumbering, tableStyle: next.appearance.tableStyle });
+    expect(taken.appearance).toMatchObject({ mathFont: "text", mathLine: "text", solutionLabels: next.appearance.solutionLabels, questionNumbering: next.appearance.questionNumbering, tableStyle: next.appearance.tableStyle });
     expect(taken.appearance.styles?.strong).toEqual(next.appearance.styles?.strong);
-    expect(taken.appearance.styles?.categories?.["2"]).toMatchObject({ words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9" });
+    expect(taken.appearance.styles?.categories?.["2"]).toMatchObject({ words: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9", solutionSpacePt: 0 });
   });
 
   it("changes one thing with the rest left as it was, and goes back", () => {
-    const next = patchAgentDesign(patchAgentDesign(handout(), patch as never), { strongStyle: { color: null }, questionNumbering: "圆圈", solutionLabels: { analysis: null }, classes: { 2: { numberWords: { italic: null } } } });
+    const next = patchAgentDesign(patchAgentDesign(handout(), patch as never), { strongStyle: { color: null }, questionNumbering: "圆圈", answersInStem: { fontWeight: "bold" }, solutionLabels: { analysis: null, words: { fontSizePt: null } }, classes: { 2: { numberWords: { italic: null } } } });
     expect(next.appearance.styles?.strong).toEqual({ fontFamilies: ["KaiTi"] });
-    expect(next.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true });
-    expect(next.appearance.solutionLabels).toEqual({ place: "number" });
+    expect(next.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true, subFontWeight: "normal" });
+    expect(next.appearance.answersInStem).toEqual({ color: "#000000" });
+    expect(next.appearance.solutionLabels).toEqual({ place: "number", words: { color: "#ff0000", fontWeight: "normal" } });
     expect(next.appearance.styles?.categories?.["2"]?.words).toEqual({ fontSizePt: 12 });
-    const back = patchAgentDesign(next, { strongStyle: null, mathFont: "own", questionNumbering: null, solutionLabels: null, tableStyle: null, classes: { 2: { numberWords: null, solutionFill: null } } });
+    const back = patchAgentDesign(next, { strongStyle: null, mathFont: "own", mathLine: "own", questionNumbering: null, solutionLabels: null, tableStyle: null, classes: { 2: { numberWords: null, solutionFill: null } } });
     expect(back.appearance).not.toHaveProperty("mathFont");
+    expect(back.appearance).not.toHaveProperty("mathLine");
+    expect(back.appearance).not.toHaveProperty("solutionLabels");
     expect(back.appearance.styles?.strong).toBeUndefined();
     expect(back.appearance.styles?.categories?.["2"]?.words).toBeUndefined();
   });

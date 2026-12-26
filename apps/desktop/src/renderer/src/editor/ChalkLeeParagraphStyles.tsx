@@ -5,8 +5,8 @@ import {
   chalkLeeStyleSelector, chalkLeeStyleTableForOwnLook, chalkLeeCategoryNumberText, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeBlockText, type ChalkLeeBorderSide, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
-import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf, chalkLeeDesignQuestionGround, type ChalkLeeNumberWords, type ChalkLeeQuestionNumberWords } from "@chalklee/format";
-import { ChalkLeeFontSizeSelect } from "./ChalkLeeMeasureSelects";
+import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf, chalkLeeDesignQuestionGround, CHALKLEE_SOLUTION_SPACE_MAX_PT, type ChalkLeeNumberWords, type ChalkLeeQuestionNumberWords } from "@chalklee/format";
+import { ChalkLeeFontSizeSelect, ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
 import { chalkLeeBodyFontSizeLabel } from "./bodySettings";
 import { chalkLeeHeadingsShowNumbers } from "./headingNumberSplit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -361,9 +361,13 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
     { key: "solutions", name: "答案解析", value: chalkLeeSolutionStyleName(editor.state, apart ? category : undefined), changed: changedIn("答案解析"),
       page: { title: `${name}的答案解析`, content: () => <>
         <ChalkLeeSolutionStyles editor={editor} category={apart ? category : undefined} row />
-        <section className="chalklee-inspector-section" aria-label="底色">
+        <section className="chalklee-inspector-section" aria-label="底色和间距">
           <div className="chalklee-property-card">
             <ColorRow label="底色" value={own.solutionFill ?? null} auto="自动" onChange={solutionFill => number({ solutionFill })} />
+            <div className="chalklee-property-row">
+              <span>与题目间距</span>
+              <ChalkLeePointsSelect label="与题目间距" value={own.solutionSpacePt ?? null} unset="默认" sizes={[0, 2, 4, 6, 8, 12, 18]} min={0} max={CHALKLEE_SOLUTION_SPACE_MAX_PT} onChange={solutionSpacePt => number({ solutionSpacePt })} />
+            </div>
           </div>
         </section>
         <PartLinks title="文字和段落" parts={partRows.filter(item => item.part === "answer" || item.part === "analysis")} onOpenPart={onOpenPart} />

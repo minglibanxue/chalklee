@@ -24,6 +24,9 @@
     --chalklee-number-color: var(--chalklee-number-color-setting, #113264);
   }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-weight="normal"] { --chalklee-number-weight: 400; }
+  /* 小题号另设的粗细；接着全卷编号的小题照题号的。 */
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="normal"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 400; }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="bold"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 700; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="comma"] { --chalklee-number-after: "、"; --chalklee-number-slot: 21pt; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="paren"] { --chalklee-number-before: "("; --chalklee-number-after: ")"; --chalklee-number-slot: 22pt; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="circle"] { --chalklee-number-after: ""; --chalklee-number-counter: chalklee-circled; }
@@ -289,7 +292,7 @@
   position: absolute;
   inset: 0 var(--chalklee-answer-bracket-trail, 0em) auto 0;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
-  font-weight: 600;
+  font-weight: var(--chalklee-answer-in-stem-weight, 600);
   /* On the line's own baseline, whatever the paper's line height. */
   line-height: normal;
   letter-spacing: 0;
@@ -312,7 +315,7 @@
   pointer-events: none;
 }
 .chalklee-answer-in-bracket-front > i { font-style: normal; color: transparent; }
-.chalklee-answer-in-bracket-front > b { color: var(--chalklee-answer-in-stem-color, #E5484D); font-weight: 600; }
+.chalklee-answer-in-bracket-front > b { color: var(--chalklee-answer-in-stem-color, #E5484D); font-weight: var(--chalklee-answer-in-stem-weight, 600); }
 
 .chalklee-blank-answer { display: none; }
 /* A line's own answer, outside the questions, shows on every teacher's paper; a question's, where the paper prints its

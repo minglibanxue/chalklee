@@ -268,7 +268,8 @@ export function chalkLeeQuestionNumberPaperAttributes(numbering: ChalkLeeQuestio
       "data-sub-number-style": look.subStyle,
       "data-question-number-weight": look.fontWeight,
       "data-question-number-frame": look.frame ? "true" : undefined,
-      "data-sub-indent": numbering?.subIndent ? "true" : undefined
+      "data-sub-indent": numbering?.subIndent ? "true" : undefined,
+      "data-sub-number-weight": numbering?.subFontWeight
     },
     style: { "--chalklee-number-color-setting": look.color, ...column !== null ? { "--chalklee-number-slot-setting": `${column}pt` } : {} }
   };

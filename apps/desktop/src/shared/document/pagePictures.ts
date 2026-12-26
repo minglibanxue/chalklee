@@ -107,7 +107,7 @@ export function chalkLeeWithPageDecoration(decorations: readonly ChalkLeePageDec
     chalkLeeDrawingsChanged(both.map(at => next[at]), change).forEach((drawing, at) => { next[both[at]] = drawing; });
     return next;
   }
-  const preset = chalkLeeDecorationPresetChanged(page, next[index], { opacity: change.opacity, pages: change.pages, palette: change.color ? chalkLeeCustomPalette(change.color) ?? undefined : undefined });
+  const preset = chalkLeeDecorationPresetChanged(page, next[index], { opacity: change.opacity, pages: change.pages, palette: change.color ? chalkLeeCustomPalette(change.color, { exact: true }) ?? undefined : undefined });
   if (preset) {
     next[index] = preset;
     return next;

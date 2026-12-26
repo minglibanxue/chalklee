@@ -3,18 +3,20 @@ import { closeHistory } from "@tiptap/pm/history";
 import { useEffect, useMemo, useRef } from "react";
 import {
   CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDrawnNumberDeclarations, chalkLeeOrdinaryNumbering, type ChalkLeeCategoryNumberBadge,
-  type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
+  type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_ANSWER_BRACKET_PLACES, CHALKLEE_ANSWER_BRACKET_WIDTH, CHALKLEE_ANSWER_BRACKET_WIDTHS, isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
-import { CHALKLEE_SOLUTION_LABEL_LIMIT, CHALKLEE_SOLUTION_LABELS, chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels } from "../../../shared/document/solutionLabels";
+import { CHALKLEE_SOLUTION_LABEL_LIMIT, CHALKLEE_SOLUTION_LABELS, chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels, type ChalkLeeSolutionLabelWordsPatch } from "../../../shared/document/solutionLabels";
 import { CHALKLEE_NUMBER_COLUMN_MAX_PT, CHALKLEE_NUMBER_COLUMN_MIN_PT } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
-import { ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
+import { ChalkLeeFontSizeSelect, ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
 import { TypeNameRow } from "./ChalkLeeBoxProperties";
-import { ColorRow } from "./ChalkLeeWordRows";
+import { chalkLeeBodyFontSizeLabel } from "./bodySettings";
+import { ChalkLeeFaceRows, ColorRow, ToggleRow } from "./ChalkLeeWordRows";
+import { useChalkLeeShownLook } from "./shownLook";
 
 /** Answers printed in the questions are red unless a colour is chosen, as a teacher marks a paper. */
 const CHALKLEE_ANSWER_IN_STEM_COLOR = "#E5484D";
@@ -118,6 +120,13 @@ export function ChalkLeeNumberColumnRow({ editor, numbering }: { editor: Editor;
   </div>;
 }
 
+/** 小题号加粗: (1) as bold as the questions' numbers unless it says otherwise. */
+export function ChalkLeeSubNumberWeightRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
+  const own = numbering?.fontWeight ?? "bold";
+  return <ToggleRow label="小题号加粗" checked={(numbering?.subFontWeight ?? own) === "bold"}
+    onChange={on => chalkLeeApplyStyle(editor, numberingWith(editor.state, { subFontWeight: on === (own === "bold") ? undefined : on ? "bold" : "normal" }))} />;
+}
+
 /** 小题位置: whether subquestions start under the number or under the words of the question they are in. */
 export function ChalkLeeSubIndentRow({ editor, numbering }: { editor: Editor; numbering: ChalkLeeQuestionNumbering | undefined }) {
   return <div className="chalklee-property-row">
@@ -168,24 +177,58 @@ export function ChalkLeeAnswersInStemRows({ editor, inStem }: { editor: Editor; 
     </div>
     {inStem ? <ColorRow label="答案颜色" value={inStem.color ?? null} shown={CHALKLEE_ANSWER_IN_STEM_COLOR} reset="默认"
       onChange={color => set(color ? { ...inStem, color } : (({ color: _color, ...rest }) => rest)(inStem))} /> : null}
+    {inStem ? <ToggleRow label="答案加粗" checked={inStem.fontWeight !== "normal"}
+      onChange={on => set(on ? (({ fontWeight: _weight, ...rest }) => rest)(inStem) : { ...inStem, fontWeight: "normal" })} /> : null}
   </>;
 }
 
-/** 答案标签 and 解析标签: what answers and analyses are marked with, as 解：, the whole paper alike. */
-export function ChalkLeeSolutionLabelRows({ editor, labels }: { editor: Editor; labels: ChalkLeeEditorLayout["solutionLabels"] }) {
+/** The labels as printed, for the row that opens their page. */
+export function chalkLeeSolutionLabelsName(labels: ChalkLeeEditorLayout["solutionLabels"], css: string | undefined): string {
+  const unset = chalkLeeUnsetSolutionLabels(css);
+  return `${labels?.answer ?? unset.answer}　${labels?.analysis ?? unset.analysis}`;
+}
+
+/**
+ * 答案解析标签: what answers and analyses are marked with, as 解：, where the labels stand and how they are written, the
+ * whole paper alike.
+ */
+export function ChalkLeeSolutionLabelSettings({ editor, labels, body, css }: { editor: Editor; labels: ChalkLeeEditorLayout["solutionLabels"]; body: ChalkLeeTextAppearance; css?: string }) {
   const unset = chalkLeeUnsetSolutionLabels((editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css);
   const set = (change: Parameters<typeof chalkLeeSolutionLabelsSettled>[0]) => {
     const now = (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.solutionLabels;
     chalkLeeApplyStyle(editor, chalkLeeLayoutTransaction(editor.state, { solutionLabels: chalkLeeSolutionLabelsSettled({ ...now, ...change }, unset) }));
   };
-  return <>{(["answer", "analysis"] as const).map(part => <TypeNameRow key={part} label={`${CHALKLEE_SOLUTION_LABELS[part]}标签`} maxLength={CHALKLEE_SOLUTION_LABEL_LIMIT}
-    value={labels?.[part] ?? unset[part]} placeholder={unset[part]}
-    onChange={text => set({ [part]: text })} />)}
-    <div className="chalklee-property-row">
-      <span>标签位置</span>
-      <AppSelect className="chalklee-property-select" label="标签位置" menuWidth="fit" menuAlign="end" value={labels?.place ?? "words"}
-        options={[{ value: "words", label: "与题干对齐" }, { value: "number", label: "题号下方" }]} onChange={value => set({ place: value === "number" ? "number" : null })} />
-    </div>
+  const words = labels?.words ?? {};
+  const setWords = (next: ChalkLeeSolutionLabelWordsPatch) => set({ words: { ...(editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.solutionLabels?.words, ...next } });
+  const shown = useChalkLeeShownLook(editor, ':is([data-chalklee-region="analysis"], [data-chalklee-region="answer"], .chalklee-group-solution):not([data-label=""], [data-heading=""], .chalklee-group-solution *)', "::before");
+  return <>
+    <section className="chalklee-inspector-section" aria-label="标签">
+      <div className="chalklee-property-card">
+        {(["answer", "analysis"] as const).map(part => <TypeNameRow key={part} label={`${CHALKLEE_SOLUTION_LABELS[part]}标签`} maxLength={CHALKLEE_SOLUTION_LABEL_LIMIT}
+          value={labels?.[part] ?? unset[part]} placeholder={unset[part]}
+          onChange={text => set({ [part]: text })} />)}
+        <div className="chalklee-property-row">
+          <span>标签位置</span>
+          <AppSelect className="chalklee-property-select" label="标签位置" menuWidth="fit" menuAlign="end" value={labels?.place ?? "words"}
+            options={[{ value: "words", label: "与题干对齐" }, { value: "number", label: "题号下方" }]} onChange={value => set({ place: value === "number" ? "number" : null })} />
+        </div>
+      </div>
+    </section>
+    <section className="chalklee-inspector-section" aria-label="标签文字">
+      <header>
+        <strong>文字</strong>
+        {Object.keys(words).length ? <button type="button" className="chalklee-property-action" title="标签恢复所选样式的字体、字号和颜色" onClick={() => set({ words: null })}>恢复默认</button> : null}
+      </header>
+      <div className="chalklee-property-card">
+        <ChalkLeeFaceRows name="标签" look={words} shown={shown} body={body} css={css} onPatch={setWords} />
+        <div className="chalklee-property-row">
+          <span>字号</span>
+          <ChalkLeeFontSizeSelect label="标签字号" value={words.fontSizePt ?? null} unset={shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认"} onChange={fontSizePt => setWords({ fontSizePt })} />
+        </div>
+        <ToggleRow label="加粗" checked={words.fontWeight ? words.fontWeight === "bold" : shown?.bold ?? true} onChange={on => setWords({ fontWeight: on ? "bold" : "normal" })} />
+        <ColorRow label="字色" value={words.color ?? null} shown={shown?.color} auto="自动" onChange={color => setWords({ color })} />
+      </div>
+    </section>
   </>;
 }
 
