@@ -293,6 +293,20 @@ describe("printing the editor's sheets", () => {
     expect(heights("p")).toEqual(["20px", ""]);
   });
 
+  it("leaves the blocks in a box's columns to break where they did, on the pages after them too", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="1" data-zoom="1">
+      <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet"></div><div class="chalklee-paper-sheet" style="top:100px"></div></div>
+      <div class="chalklee-editor-content"><p>前文</p><div class="chalklee-box" data-box-columns="2"><div class="chalklee-box-content"><div data-node-view-content-react=""><p>第1步</p><p>第2步</p><p>第3步</p></div></div></div></div>
+    </article>`);
+    vi.stubGlobal("getComputedStyle", () => ({ display: "block", transform: "none", float: "none", position: "static", overflowY: "visible", paddingBottom: "0px", borderBottomWidth: "0px", marginBottom: "0px" }));
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 100, 95); });
+    paper.querySelectorAll("p").forEach((block, i) => { block.getClientRects = () => [[rect(5, 20), rect(30, 40), rect(30, 30), rect(110, 30)][i]] as unknown as DOMRectList; });
+    const root = createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("讲义").appearance.page, { pages: [2] })!;
+    expect(Array.from(root.querySelectorAll<HTMLElement>("p"), block => block.style.height || "")).toEqual(["20px", "", "", ""]);
+  });
+
   it("preserves the formula and its baseline near the measured page at a non-default zoom", () => {
     const sheets = Array.from({ length: 4 }, (_, index) => `<div class="chalklee-paper-sheet" style="top:${index * 50}px"></div>`).join("");
     const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2" data-zoom="2">

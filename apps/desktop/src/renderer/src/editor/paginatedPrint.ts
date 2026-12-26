@@ -260,6 +260,8 @@ function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, shee
   const scale = chalkLeeElementScale(paper);
   const finished = new Map<Element, number>();
   paper.querySelectorAll<HTMLElement>(selector).forEach((block, index) => {
+    // A box's columns are evened out by where their blocks can break: heights set on those would even them out otherwise.
+    if (singleColumn && block.parentElement?.closest(".chalklee-box[data-box-columns] > .chalklee-box-content > [data-node-view-content-react]")) return;
     const rects = block.getClientRects?.();
     if (rects?.length !== 1 || !rects[0].height) return;
     const rect = rects[0];

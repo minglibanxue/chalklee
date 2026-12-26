@@ -482,6 +482,23 @@
   display: block;
   column-span: all;
 }
+/* A question longer than a page goes on to the next between its parts: the gap in it crosses the columns too, which it
+   only does through plain blocks. Its parts stand as far apart as they do side by side in a flex column. */
+.chalklee-paper[data-column-count="1"] .chalklee-box[data-box-columns] .chalklee-question-object[data-pagination-column-split="true"] {
+  &, & .chalklee-question-object:not([data-pagination-keep-together="true"]) {
+    & > .chalklee-question-object-content > [data-node-view-content-react] {
+      display: block;
+      & > :where(:not(:first-child, .chalklee-page-gap, .chalklee-group-solution)) { margin-top: var(--chalklee-question-gap, 0px); }
+      & > .chalklee-group-solution { --chalklee-question-gap: 0px; }
+    }
+  }
+  & .chalklee-page-gap:not(.chalklee-page-gap-table) {
+    display: block;
+    column-span: all;
+    margin-block: 0;
+    &::before, &::after { content: none; }
+  }
+}
 /* A run of the paper in columns is no box: its columns begin and end with the text above and below it. */
 .chalklee-box[data-columns-run] { padding: 0; --chalklee-question-padding-top: 0pt; --chalklee-question-padding-left: 0pt; --chalklee-question-padding-right: 0pt; --chalklee-question-padding-bottom: 0pt; }
 /* A question pagination keeps whole stays whole in its column, over a question style that lets questions break

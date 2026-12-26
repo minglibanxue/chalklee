@@ -30,7 +30,9 @@ describe("blocks set in columns", () => {
   });
 
   it("break where the rest has room on the next page", () => {
-    for (const [page, heights] of [[500, [300, 300, 300, 300, 300, 300]], [500, [120, 300, 80, 220, 460, 60, 300, 40]], [410, [400, 400, 20, 390, 200]], [600, [90, 90, 90, 500, 500, 90, 90, 200, 310, 40]]] as const) {
+    for (const [page, heights] of [[500, [300, 300, 300, 300, 300, 300]], [500, [120, 300, 80, 220, 460, 60, 300, 40]], [410, [400, 400, 20, 390, 200]], [600, [90, 90, 90, 500, 500, 90, 90, 200, 310, 40]],
+      // A question longer than a page, by its paragraphs, figures and formulas.
+      [960, [40, 180, 23, 70, 66, 23, 23, 23, 23, 136, 20, 24, 32, 31, 93, 20, 20, 24, 40, 24, 24, 24, 24, 24, 23, 24, 32, 31, 200, 180, 40, 180, 23, 70, 66, 23, 23, 23, 23, 136, 20, 24, 32, 31, 93, 20, 20, 24, 40, 24]]] as const) {
       const blocks = heights.map(height => whole(height)), last = blocks.length - 1;
       const steps = chalkLeeColumnSteps(blocks.map(block => [block]), 2, 20, chalkLeeEvenColumnHeight(blocks, 0, last, 2, 20), page);
       const breaks = paginateChalkLeeFlow(steps.map((step, pos) => ({ pos, ...step })), page).map(item => item.pos);
@@ -38,6 +40,8 @@ describe("blocks set in columns", () => {
       starts.forEach((from, index) => {
         const height = chalkLeeEvenColumnHeight(blocks, from, (starts[index + 1] ?? blocks.length) - 1, 2, 20);
         expect(height, `${heights} on ${page}, page ${index + 1}`).toBeLessThanOrEqual(page + 1.5);
+        // No page ends while the next block still has room on it.
+        if (index < breaks.length) expect(chalkLeeEvenColumnHeight(blocks, from, starts[index + 1], 2, 20), `${heights} on ${page}, after page ${index + 1}`).toBeGreaterThan(page - blocks.length);
       });
       expect(breaks.length).toBeGreaterThan(0);
     }

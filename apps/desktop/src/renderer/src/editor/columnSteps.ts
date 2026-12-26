@@ -63,7 +63,7 @@ export function chalkLeeEvenColumnHeight(pieces: readonly ChalkLeeColumnPiece[],
 /**
  * The steps blocks in columns take down the page. Columns are even, so a block's bottom is how tall they are with
  * everything up to it, and all of them take what is `drawn`. A page that begins with a block sets it and what follows
- * in even columns again: its top leaves them that room up to each later bottom, so what fits there by these steps fits.
+ * in even columns again: its top is where a page of this height ends after the last of them that fits.
  */
 export function chalkLeeColumnSteps(blocks: readonly (readonly ChalkLeeColumnPiece[])[], count: number, lineHeight: number, drawn: number, pageHeight: number): { top: number; bottom: number }[] {
   const last = blocks.length - 1;
@@ -75,18 +75,18 @@ export function chalkLeeColumnSteps(blocks: readonly (readonly ChalkLeeColumnPie
   const more = Math.max(1, drawn / Math.max(1, even(0, last)));
   const height = (from: number, to: number) => even(from, to) * more;
   const bottoms = blocks.map((_, index) => index === last ? drawn : Math.min(drawn, height(0, index)));
-  let top = 0;
-  return blocks.map((_, index) => {
-    if (index) {
-      let room = Infinity;
-      for (let to = index; to <= last; to++) {
-        const needed = height(index, to);
-        // What does not fit on that page must run past its end.
-        room = Math.min(room, bottoms[to] - Math.min(needed, pageHeight + 1));
-        if (needed > pageHeight) break;
-      }
-      top = Math.max(top, room);
-    }
-    return { top, bottom: bottoms[index] };
-  });
+  // Where a tall block sets the height, blocks after it can end on one line. Past the first page only their order counts.
+  for (let index = last - 1; index >= 0 && bottoms[index] > pageHeight + 4; index--) {
+    bottoms[index] = Math.max(pageHeight + 4, Math.min(bottoms[index], bottoms[index + 1] - 4));
+  }
+  // The first block that no longer fits on that page runs just past its end. Those that end on the same one keep apart:
+  // steps that begin together are one line of the page, which breaks before the first of them.
+  const tops: number[] = [];
+  for (let index = last; index > 0; index--) {
+    let to = index;
+    while (to < last && height(index, to + 1) <= pageHeight) to++;
+    const top = to === last ? drawn - Math.min(pageHeight + 1, height(index, last)) : bottoms[to + 1] - pageHeight - 1;
+    tops[index] = Math.min(top, (tops[index + 1] ?? Infinity) - .8);
+  }
+  return blocks.map((_, index) => ({ top: index && Math.max(index, tops[index]), bottom: bottoms[index] }));
 }
