@@ -158,7 +158,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <ChalkLeeBodyStyles editor={editor} body={documentBody} defaultFonts={defaultFonts} css={design?.css} onChange={onBodyChange} />
       </>) },
     tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? chalkLeeTableStyleChoice(layout.tableStyle).name : "暂无",
-      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} css={design?.css} place={!template} onPreview={onTablePreview} />) },
+      choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} body={documentBody} css={design?.css} place={!template} onPreview={onTablePreview} />) },
     ...(hasQuestions ? {
       numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
         choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },

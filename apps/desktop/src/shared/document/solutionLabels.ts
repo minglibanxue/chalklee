@@ -11,18 +11,27 @@ export const chalkLeeUnsetSolutionLabels = (css: string | undefined): Record<"an
 export type ChalkLeeSolutionLabelWordsPatch = { [K in keyof ChalkLeeSolutionLabelWords]?: ChalkLeeSolutionLabelWords[K] | null };
 
 /** The labels kept to what can be printed and differs from `unset`, what is printed without them; nothing where neither does. */
-export function chalkLeeSolutionLabelsSettled(labels: { answer?: string | null; analysis?: string | null; place?: "number" | null; words?: ChalkLeeSolutionLabelWordsPatch | null } | null | undefined, unset?: Record<"answer" | "analysis", string>): ChalkLeeSolutionLabels | undefined {
+export function chalkLeeSolutionLabelsSettled(labels: { answer?: string | null; analysis?: string | null; place?: "number" | "close" | null; words?: ChalkLeeSolutionLabelWordsPatch | null } | null | undefined, unset?: Record<"answer" | "analysis", string>): ChalkLeeSolutionLabels | undefined {
   const kept = (["answer", "analysis"] as const).flatMap(part => {
     const label = labels?.[part]?.replace(/[\u0000-\u001f<>"\\]/g, "").trim().slice(0, CHALKLEE_SOLUTION_LABEL_LIMIT);
     return label && label !== unset?.[part] ? [[part, label]] : [];
   });
   const words = Object.entries(labels?.words ?? {}).filter(([, value]) => value !== null && value !== undefined && !(Array.isArray(value) && !value.length));
-  const settled: ChalkLeeSolutionLabels = { ...Object.fromEntries(kept), ...labels?.place === "number" ? { place: "number" } : {}, ...words.length ? { words: Object.fromEntries(words) } : {} };
+  const settled: ChalkLeeSolutionLabels = { ...Object.fromEntries(kept), ...labels?.place === "number" || labels?.place === "close" ? { place: labels.place } : {}, ...words.length ? { words: Object.fromEntries(words) } : {} };
   return Object.keys(settled).length ? settled : undefined;
 }
 
 /** How wide a label is in its own size: a Chinese character or mark one, a letter or figure about half. */
 const labelWidth = (label: string) => [...label].reduce((width, letter) => width + (/[\u0020-\u024f]/.test(letter) ? .55 : 1), 0);
+
+/** The room of the longest label and nothing more, for the words that follow it at once. */
+function closeRoom(labels: ChalkLeeSolutionLabels, sizePt: number | undefined): string {
+  const widest = Math.max(...(["answer", "analysis"] as const).map(part => {
+    const label = labels[part] ?? CHALKLEE_SOLUTION_LABELS[part];
+    return labelWidth(label) - (bracketed(label) ? 1 : /[：】]$/.test(label) ? .5 : 0);
+  })) + .2;
+  return sizePt ? `${Math.round(widest * sizePt * 100) / 100}pt` : `${Math.round(widest * 80) / 100}em`;
+}
 
 /** Under the number, 【】 stand half a character out to either side, where they are blank. */
 const bracketed = (label: string) => /^【.*】$/.test(label);
@@ -49,6 +58,8 @@ export function chalkLeeSolutionLabelVariables(labels: ChalkLeeSolutionLabels | 
       [`--chalklee-${part}-label`, `"${label}"`], [`--chalklee-${part}-label-ai`, `"${label.replace(/[:：]$/, "")}（AI）${/[:：]$/.exec(label)?.[0] ?? ""}"`],
       ...settled.place && bracketed(label) ? [[`--chalklee-${part}-label-hang`, "-.5em"]] : []
     ]),
+    // Right after the label: its own width, half of a closing colon being blank, and a hair of room.
+    ...settled.place === "close" ? [["--chalklee-solution-label-close", closeRoom(settled, fontSizePt)]] : [],
     ...printed.length || fontSizePt ? [["--chalklee-solution-label-least", fontSizePt ? `${Math.round(longest * fontSizePt * 100) / 100}pt` : `${Math.round(longest * 80) / 100}em`]] : [],
     ...fontFamilies?.length ? [["--chalklee-solution-label-face", chalkLeeCssFamilies(fontFamilies)]] : [],
     ...fontSizePt ? [["--chalklee-solution-label-size", `${fontSizePt}pt`]] : [],

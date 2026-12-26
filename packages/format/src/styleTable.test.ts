@@ -359,6 +359,34 @@ describe("ChalkLee style table", () => {
     expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
     expect(chalkLeeStyleTableIssues({ ...table({}), categories: { 2: { solutionFill: "peach", solutionSpacePt: 90, words: { fontSizePt: 2 } } } })).toHaveLength(3);
     expect(chalkLeeCategoryNumberingWith(written, 2, { words: null, solutionFill: null, solutionSpacePt: null })?.categories?.["2"]).toBeUndefined();
+    // The ground reaches past labels that stand without a frame.
+    expect(css).toMatch(/--chalklee-solution-ground-reach: calc\(-1 \* [^;]*\) 0 #fde9d9, [^;]* 0 #fde9d9;/);
+  });
+
+  it("lays a class's ground behind its stem and options alone, reaching past the words with no room taken from them", () => {
+    const look = { background: "#e5e5e5", paddingPt: { top: 2, right: 4, bottom: 3, left: 3 }, lineHeight: 1.9 };
+    const paper = (more: object, own: object = look) => ({ ...table({}), paragraphs: { "q.2": { id: "q.2", name: "例题", look: own } }, categories: { 2: more } }) as ChalkLeeStyleTable;
+    const asked = paper({ groundScope: "asked" }), css = chalkLeeStyleTableCss(asked);
+    expect(chalkLeeStyleTableIssues(asked)).toEqual([]);
+    expect(css).toMatch(/\[data-chalklee-options\][^{}]*\{ background: #e5e5e5; box-shadow: -3pt 0 #e5e5e5, 4pt 0 #e5e5e5; \}/);
+    expect(css).not.toMatch(/\[data-chalklee-category="2"\] \{[^}]*background/);
+    expect(css).toContain("line-height: 1.9");
+    expect(() => compileChalkLeeDesignStyles(css, "doc-one", { ownSheet: true })).not.toThrow();
+    // The whole question's where nothing says so, or where it is framed as one piece.
+    for (const whole of [paper({}), paper({ groundScope: "asked" }, { ...look, border: { style: "solid", widthPt: 1, color: "#000000" } })]) {
+      expect(chalkLeeStyleTableCss(whole)).toContain("background: #e5e5e5");
+      expect(chalkLeeStyleTableCss(whole)).not.toContain("[data-chalklee-options]");
+    }
+    expect(chalkLeeStyleTableIssues(paper({ groundScope: "stem" }))).toHaveLength(1);
+  });
+
+  it("draws a paragraph's ground as wide as its words, where they are aligned", () => {
+    const css = (look: object) => chalkLeeStyleTableCss({ ...table({}), paragraphs: { "role.key": { id: "role.key", name: "结论", look } } } as ChalkLeeStyleTable);
+    expect(css({ background: "#fdeada", fitWords: true, textAlign: "center", indentLeftPt: 0 })).toMatch(/width: fit-content/);
+    expect(css({ background: "#fdeada", fitWords: true, textAlign: "center", indentLeftPt: 0 })).toMatch(/margin-left: 0pt; margin-left: auto/);
+    expect(css({ background: "#fdeada", fitWords: true, textAlign: "center", indentRightPt: 0 })).toMatch(/margin-right: 0pt;[^}]*margin-right: auto/);
+    // Nothing to be as wide as the words.
+    expect(css({ fitWords: true, textAlign: "center" })).not.toContain("fit-content");
   });
 
   it("draws the bold words of running text as they are set, and only bold again when that is taken off", () => {

@@ -23,7 +23,7 @@ import { chalkLeeColourVariables, chalkLeeLookPalette } from "../document/palett
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeDesignWithClassSolutionPreset, chalkLeeDesignWithDesignedSolutions, chalkLeeDesignWithSolutionPreset } from "../document/solutionPresets";
 import { chalkLeeHeadingLevelName } from "../document/specialParagraphs";
 import { chalkLeeWithIndentPoints } from "../document/styleEdits";
-import { chalkLeeTableStyleSettled } from "../document/tableLooks";
+import { chalkLeeTableStyleSettled, chalkLeeTableStylePatched } from "../document/tableLooks";
 import type { AgentOptionLayout } from "./editing";
 
 /** What 排版 offers to pick by name, for ChalkLee AI to pick the same way: the document then looks as if it was picked there. */
@@ -112,7 +112,7 @@ export function setAgentTableStyle(next: ChalkLeeDocument, wanted: AgentTableSty
     setCss(next, chalkLeeDesignWithTableRules(appearance.design?.css, designed?.css ?? ""));
   }
   const { look, ...rest } = wanted ?? {};
-  const style = wanted && chalkLeeTableStyleSettled({ ...designed ? designed.tableStyle : appearance.tableStyle, ...rest, ...look && look !== "document" ? { look } : {} } as ChalkLeeTableStyle);
+  const style = wanted && chalkLeeTableStyleSettled(chalkLeeTableStylePatched(designed ? designed.tableStyle : appearance.tableStyle, { ...rest, ...look && look !== "document" ? { look } : {} }));
   if (style) appearance.tableStyle = style;
   else delete appearance.tableStyle;
 }

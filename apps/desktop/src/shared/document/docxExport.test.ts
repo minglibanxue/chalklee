@@ -189,6 +189,12 @@ describe("editable Word export", () => {
     expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:tblStylePr>');
     expect(drawn).toContain('<w:insideV w:val="single" w:sz="12" w:space="0" w:color="000000"/>');
     expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1].toLowerCase() ?? null)).toEqual(["1d4ed8", null, null, null]);
+    // The header's words in a style of their own, every cell's in the middle.
+    document.appearance.tableStyle = { headerWords: { fontFamilies: ["KaiTi"], color: "#ff7242" }, cellAlign: "all" };
+    ({ rows, styles } = await files());
+    expect(styles).toMatch(/w:styleId="ChalkLeeTableHeadWords"[^]*?w:val="FF7242"/i);
+    expect(rows.map(row => row.includes('<w:pStyle w:val="ChalkLeeTableHeadWords"/>'))).toEqual([true, false, false, false]);
+    expect(rows.every(row => row.includes('<w:jc w:val="center"/>'))).toBe(true);
     document.appearance.tableStyle = { look: "threeLine", ruled: true };
     ({ drawn } = await files());
     expect(drawn).toMatch(/<w:insideH w:val="single" w:sz="4"/);

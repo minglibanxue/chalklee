@@ -28,7 +28,9 @@ export function chalkLeeDesignLayoutCss(paper: HTMLElement, scopeId: string, mea
     // Group solution items already share one label above their numbered items.
     if (region.closest(".chalklee-group-solution")) continue;
     const style = getComputedStyle(region);
-    if (parseFloat(style.paddingLeft) >= parseFloat(style.fontSize) * 2.6) continue;
+    // Words set right after their label keep the label's own room, however narrow.
+    const least = region.closest('[data-solution-labels="close"]') ? 1 : 2.6;
+    if (parseFloat(style.paddingLeft) >= parseFloat(style.fontSize) * least) continue;
     const selector = `${scope} [data-chalklee-region][data-node-id=${cssString(region.dataset.nodeId!)}]`;
     rule(`${selector}::before`, "position: static; display: inline; width: auto; margin-right: .5em;");
     rule(`${selector} > p:first-of-type`, "display: inline;");

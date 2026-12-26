@@ -1,4 +1,4 @@
-import type { ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCssFamilies, type ChalkLeeTableHeaderWords, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeTint } from "./colorTint";
 
 export type ChalkLeeTableLook = NonNullable<ChalkLeeTableStyle["look"]>;
@@ -38,7 +38,8 @@ export function chalkLeeTableStyleAttributes(style: ChalkLeeTableStyle | null | 
   const settled = chalkLeeTableStyleSettled(style);
   return { "data-table-look": settled?.look ?? "grid", "data-table-header": settled?.header ?? "row", "data-table-extra": settled?.filled ? "filled" : settled?.ruled ? "ruled" : undefined,
     "data-table-outline": settled?.outline === false ? "none" : undefined,
-    "data-table-fill": settled?.headerFill ? isDark(settled.headerFill) ? "dark" : "light" : undefined };
+    "data-table-fill": settled?.headerFill ? isDark(settled.headerFill) ? "dark" : "light" : undefined,
+    "data-table-words": wordsSet(settled?.headerWords), "data-table-align": settled?.cellAlign };
 }
 
 /** Which cells head a table. */
@@ -65,6 +66,26 @@ const isDark = (color: string) => {
   return red * .299 + green * .587 + blue * .114 < 160;
 };
 
+/** What the header's words are written in of their own, for tables.css. */
+const wordsSet = (words: ChalkLeeTableHeaderWords | undefined) =>
+  [words?.fontFamilies && "face", words?.fontSizePt && "size", words?.fontWeight && "weight", words?.color && "color"].filter(Boolean).join(" ") || undefined;
+
+/** The header's words kept to what is set. */
+function headerWordsSettled(words: { [K in keyof ChalkLeeTableHeaderWords]?: ChalkLeeTableHeaderWords[K] | null } | null | undefined): ChalkLeeTableHeaderWords | undefined {
+  const { fontFamilies, fontSizePt, fontWeight, color } = words ?? {};
+  const settled: ChalkLeeTableHeaderWords = {
+    ...fontFamilies?.length ? { fontFamilies } : {}, ...typeof fontSizePt === "number" && fontSizePt >= 5 && fontSizePt <= 72 ? { fontSizePt } : {},
+    ...fontWeight === "normal" || fontWeight === "bold" ? { fontWeight } : {}, ...color && /^#[0-9a-f]{6}$/i.test(color) ? { color: color.toLowerCase() } : {}
+  };
+  return Object.keys(settled).length ? settled : undefined;
+}
+
+/** A change to a table's style as asked for part by part: a header's words not mentioned stay as they are. */
+export function chalkLeeTableStylePatched(style: ChalkLeeTableStyle | null | undefined, patch: { [K in keyof ChalkLeeTableStyle]?: ChalkLeeTableStyle[K] | null }): ChalkLeeTableStyle {
+  const headerWords = patch.headerWords ? { ...style?.headerWords, ...patch.headerWords } : patch.headerWords;
+  return { ...style, ...patch, ...headerWords !== undefined ? { headerWords } : {} } as ChalkLeeTableStyle;
+}
+
 /** What a style is drawn with beside its attributes, for tables.css; `whole`, every one of them, so none shows through from the paper. */
 export function chalkLeeTableStyleVariables(style: ChalkLeeTableStyle | null | undefined, whole = false): Record<string, string> {
   const settled = chalkLeeTableStyleSettled(style);
@@ -72,6 +93,10 @@ export function chalkLeeTableStyleVariables(style: ChalkLeeTableStyle | null | u
     "--chalklee-table-color": settled?.color, "--chalklee-table-fill": settled?.headerFill,
     "--chalklee-table-room": settled?.cellPaddingPt !== undefined ? `${settled.cellPaddingPt}pt` : undefined,
     "--chalklee-table-side-room": settled?.cellPaddingPt !== undefined ? `${settled.cellPaddingPt + CHALKLEE_TABLE_SIDE_ROOM_PT}pt` : undefined,
+    "--chalklee-table-head-face": settled?.headerWords?.fontFamilies ? chalkLeeCssFamilies(settled.headerWords.fontFamilies) : undefined,
+    "--chalklee-table-head-size": settled?.headerWords?.fontSizePt ? `${settled.headerWords.fontSizePt}pt` : undefined,
+    "--chalklee-table-head-weight": settled?.headerWords?.fontWeight ? settled.headerWords.fontWeight === "bold" ? "700" : "400" : undefined,
+    "--chalklee-table-head-color": settled?.headerWords?.color,
     "--chalklee-table-weight": settled?.lineWidthPt ? String(Math.round(settled.lineWidthPt / CHALKLEE_TABLE_LINE_PT * 100) / 100) : undefined
   };
   return Object.fromEntries(Object.entries(values).flatMap(([name, value]) => value ? [[name, value]] : whole ? [[name, "initial"]] : []));
@@ -87,9 +112,11 @@ export function chalkLeeTableStyleSettled(style: ChalkLeeTableStyle | null | und
   const lineWidthPt = typeof style?.lineWidthPt === "number" && style.lineWidthPt >= .25 && style.lineWidthPt <= 6 && style.lineWidthPt !== CHALKLEE_TABLE_LINE_PT ? style.lineWidthPt : undefined;
   const cellPaddingPt = typeof style?.cellPaddingPt === "number" && style.cellPaddingPt >= 0 && style.cellPaddingPt <= 24 && style.cellPaddingPt !== CHALKLEE_TABLE_ROOM_PT ? style.cellPaddingPt : undefined;
   const open = style?.outline === false && chalkLeeTableOutlineOptional({ look });
-  return look || color || header || headerFill || lineWidthPt || cellPaddingPt !== undefined || open ? {
+  const headerWords = header !== "none" ? headerWordsSettled(style?.headerWords) : undefined;
+  const cellAlign = style?.cellAlign === "all" || style?.cellAlign === "header" && header !== "none" ? style.cellAlign : undefined;
+  return look || color || header || headerFill || lineWidthPt || cellPaddingPt !== undefined || open || headerWords || cellAlign ? {
     ...look ? { look } : {}, ...color ? { color } : {}, ...header ? { header } : {}, ...filled ? { filled } : {}, ...ruled ? { ruled } : {}, ...headerFill ? { headerFill } : {}, ...lineWidthPt ? { lineWidthPt } : {},
-    ...cellPaddingPt !== undefined ? { cellPaddingPt } : {}, ...open ? { outline: false } : {}
+    ...cellPaddingPt !== undefined ? { cellPaddingPt } : {}, ...open ? { outline: false } : {}, ...headerWords ? { headerWords } : {}, ...cellAlign ? { cellAlign } : {}
   } : undefined;
 }
 
@@ -121,7 +148,10 @@ export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, 
     weight: (style?.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT) / CHALKLEE_TABLE_LINE_PT,
     headerFill: fill ? fill : tinted && style?.filled === true ? accent : look === "header" ? chalkLeeTint(accent, .14) : look === "stripes" ? chalkLeeTint(accent, .18) : null,
     stripeFill: look === "stripes" ? chalkLeeTint(accent, .07) : null,
-    bold: tinted
+    bold: tinted,
+    headerWords: header === "none" ? null : headerWordsSettled(style?.headerWords) ?? null,
+    /** Whose words are centred. */
+    centred: style?.cellAlign ?? null
   };
 }
 
@@ -140,5 +170,6 @@ export function chalkLeeTableOwnStyle(style: ChalkLeeTableStyle | null | undefin
   if (designed ? !style : JSON.stringify(settled ?? {}) === JSON.stringify(chalkLeeTableStyleSettled(documentStyle) ?? {})) return undefined;
   return { look: settled?.look ?? "grid", ...settled?.color ? { color: settled.color } : {}, header: settled?.header ?? "row", ...settled?.filled ? { filled: true } : {}, ...settled?.ruled ? { ruled: true } : {},
     ...settled?.headerFill ? { headerFill: settled.headerFill } : {}, ...settled?.lineWidthPt ? { lineWidthPt: settled.lineWidthPt } : {},
-    ...settled?.cellPaddingPt !== undefined ? { cellPaddingPt: settled.cellPaddingPt } : {}, ...settled?.outline === false ? { outline: false } : {} };
+    ...settled?.cellPaddingPt !== undefined ? { cellPaddingPt: settled.cellPaddingPt } : {}, ...settled?.outline === false ? { outline: false } : {},
+    ...settled?.headerWords ? { headerWords: settled.headerWords } : {}, ...settled?.cellAlign ? { cellAlign: settled.cellAlign } : {} };
 }

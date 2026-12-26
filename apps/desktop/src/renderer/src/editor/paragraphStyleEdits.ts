@@ -70,7 +70,7 @@ export function chalkLeeStyleFieldLabel(field: keyof ChalkLeeParagraphLook): str
     fontFamilies: "字体", fontSizePt: "字号", fontWeight: "字重", italic: "斜体", underline: "下划线", color: "字色",
     textAlign: "对齐", lineHeight: "行距", spaceBeforePt: "段前", spaceAfterPt: "段后", firstLineIndentPt: "首行缩进",
     indentLeftPt: "左缩进", indentRightPt: "右缩进", firstLineIndentChars: "首行缩进", indentLeftChars: "左缩进", indentRightChars: "右缩进", background: "底色", border: "边框", borderSides: "边框位置", borderRadiusPt: "圆角",
-    paddingPt: "内边距", pageBreakBefore: "段前分页", keepWithNext: "与下段同页", css: "自定义 CSS"
+    paddingPt: "内边距", fitWords: "底色宽度", pageBreakBefore: "段前分页", keepWithNext: "与下段同页", css: "自定义 CSS"
   } as Record<keyof ChalkLeeParagraphLook, string>)[field];
 }
 

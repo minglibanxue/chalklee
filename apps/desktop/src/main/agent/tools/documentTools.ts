@@ -106,6 +106,7 @@ const ParagraphLook = Type.Object(Object.fromEntries(Object.entries({
   borderSides: Type.Array(Type.Union(["top", "right", "bottom", "left"].map(value => Type.Literal(value))), { minItems: 1, maxItems: 4, description: "border 画在哪几边，如只画下边线写 [\"bottom\"]；不写为四边" }),
   borderRadiusPt: Type.Number({ minimum: 0, maximum: 144 }),
   paddingPt: Type.Object({ top: Type.Number({ minimum: 0 }), right: Type.Number({ minimum: 0 }), bottom: Type.Number({ minimum: 0 }), left: Type.Number({ minimum: 0 }) }, strict),
+  fitWords: Type.Boolean({ description: "有底色或边框时：true 只有文字那么宽，按 textAlign 居左、居中或居右；默认与正文同宽" }),
   pageBreakBefore: Type.Boolean(), keepWithNext: Type.Boolean(),
   number: Type.Object(Object.fromEntries(Object.entries({
     fontFamilies: Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { minItems: 1, maxItems: 8 }), fontSizePt: Type.Number({ minimum: 5, maximum: 72 }),
@@ -120,7 +121,10 @@ const TableDrawing = {
   headerFill: Type.Optional(Type.Union([Color, Type.Null()], { description: "表头底色 #RRGGBB，任何样子都可以加，深色上自动印白字；null 按样子自己的" })),
   lineWidthPt: Type.Optional(Type.Union([Type.Number({ minimum: .25, maximum: 6 }), Type.Null()], { description: "普通线的粗细，磅，默认 0.75；三线表、外框的粗线按比例一起变" })),
   cellPaddingPt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 24 }), Type.Null()], { description: "格内文字上下的留白，磅，默认 3.75；左右再多 1.5" })),
-  outline: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "false：不画外框，只留格子之间的线（grid、header 可用）" }))
+  outline: Type.Optional(Type.Union([Type.Boolean(), Type.Null()], { description: "false：不画外框，只留格子之间的线（grid、header 可用）" })),
+  headerWords: Type.Optional(Type.Union([Type.Object({ fontFamilies: ParagraphLook.properties.fontFamilies, fontSizePt: ParagraphLook.properties.fontSizePt, fontWeight: ParagraphLook.properties.fontWeight, color: ParagraphLook.properties.color }, strict), Type.Null()],
+    { description: "表头文字的字体、字号、粗细和颜色；没写的不变，某项 null 去掉，整个 null 恢复" })),
+  cellAlign: Type.Optional(Type.Union([Type.Literal("header"), Type.Literal("all"), Type.Null()], { description: "格内文字居中：header 只表头、all 全部；自己设了对齐的段落不变；null 靠左" }))
 };
 const SolutionLabel = Type.String({ minLength: 1, maxLength: 8, pattern: "^[^\\u0000-\\u001f<>\"\\\\]+$" });
 const NUMBER_LOOKS = ["filled", "duo", "slash", "pill", "outline"];
@@ -218,7 +222,7 @@ const StyleUpdate = Type.Object({
   answersInStem: Type.Optional(Type.Union([Type.Object({ color: Type.Optional(Type.Union([Color, Type.Null()])), fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")])) }, strict), Type.Null()], { description: "教师版答案填进题中（老师说“答案写在括号里”“红色答案”“教师用书那样”）：选择题、判断题的字母印进作答括号，填空题的答案印在横线上，默认红色，题下的【答案】就不再印，解析照常；学生版和答案放在文档末尾时不显示。只填得进的才填：括号里是字母或√×，横线数与答案份数对得上，其余照常印在题下。题干文字不改。fontWeight 写 normal 时不加粗（默认加粗）。{} 打开，null 关闭" })),
   subquestionSolutions: Type.Optional(Type.Union([Type.Literal("each"), Type.Literal("together")], { description: "题组里各小题的答案解析印在哪里，全文一起变（老师说“解析放到每个小题下面”用 each）：together 一起排在大题末尾（默认）；each 紧跟在各小题下面，小题并排时也在自己那一栏" })),
   solutionLabels: Type.Optional(Type.Union([Type.Object({ answer: Type.Optional(Type.Union([SolutionLabel, Type.Null()])), analysis: Type.Optional(Type.Union([SolutionLabel, Type.Null()])),
-    place: Type.Optional(Type.Union([Type.Literal("number"), Type.Literal("words")], { description: "标签的位置：number 在题号下方，文字与题干对齐；words 与题干对齐（默认）" })),
+    place: Type.Optional(Type.Union([Type.Literal("number"), Type.Literal("close"), Type.Literal("words")], { description: "标签的位置：number 在题号下方，文字与题干对齐；close 在题号下方，文字紧跟标签（如“解：由题意…”）；words 与题干对齐（默认）" })),
     words: Type.Optional(Type.Union([Type.Object({ fontFamilies: ParagraphLook.properties.fontFamilies, fontSizePt: ParagraphLook.properties.fontSizePt, fontWeight: ParagraphLook.properties.fontWeight, italic: ParagraphLook.properties.italic, color: ParagraphLook.properties.color }, strict), Type.Null()],
       { description: "标签的字体、字号、粗细和颜色（老师说“【解析】用红色、不加粗”），盖过 solutionLook 的；没写的不变，某项 null 去掉，整个 null 恢复" })) }, strict), Type.Null()],
     { description: "答案、解析前印的标签文字，全文一起变（老师说“解析改成解：”写 {analysis:\"解：\"}）；没写的不变，null 恢复“答案”“解析”。样子用 solutionLook，不要用 CSS 的 content 另画标签" })),
@@ -269,6 +273,7 @@ const StyleUpdate = Type.Object({
       { description: "题号的字体、字号、粗细、斜体；没写的不变，null 恢复。颜色用 color、labelColor" })),
     solutionFill: Type.Optional(Type.Union([Color, Type.Null()], { description: "这种题的答案和解析铺的底色；null 按答案解析样式" })),
     solutionSpacePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 72 }), Type.Null()], { description: "这种题的答案解析与题目隔开多少磅，0 紧跟在题目下一行；null 按默认" })),
+    groundScope: Type.Optional(Type.Union([Type.Literal("asked"), Type.Null()], { description: "这种题的底色（paragraphStyles 的 q.N 的 background）铺在哪：asked 只铺题干和选项，答案解析不铺；null 整道题" })),
     spaceBeforePt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 144 }), Type.Null()], { description: "题间距：每道题前留出的空，单位磅；普通题的是全卷的，别的种类不写时跟它；null 回到默认" })),
     frame: Type.Optional(Type.Union([BoxStyle, Type.String({ minLength: 1, maxLength: 80, description: "boxStyles 中已有的样式名，或预设框样式的名称（见 guide.boxStyle）" }), Type.Null()], { description: "这种题每道题的外框；题号照常在题干前，框的标题处只印题目的小标题（question_update 的 title）；null 不画框" }))
   }, strict), Type.Null()]), { description: "每种题目的题号和外框，键是 document_style_read 的 classes 中的数字（\"1\" 普通题、\"2\" 通常是例题，看 name）。null 去掉这种题自己的设置。一道题是哪一种用 question_update 的 category" })),

@@ -12,7 +12,7 @@ import { CHALKLEE_COMMON_QUESTION_KINDS, chalkLeeClassStyleForKind, chalkLeeClas
  */
 
 /** What a class's look is made of, apart from what its questions are called and print before their numbers. */
-const LOOK_FIELDS = ["color", "labelColor", "brackets", "numberLook", "words", "solutionFill", "solutionSpacePt", "boxStyleRef", "spaceBeforePt"] as const;
+const LOOK_FIELDS = ["color", "labelColor", "brackets", "numberLook", "words", "solutionFill", "solutionSpacePt", "groundScope", "boxStyleRef", "spaceBeforePt"] as const;
 type ClassLook = Pick<ChalkLeeCategoryNumbering, typeof LOOK_FIELDS[number] | "numberStyle">;
 
 export function chalkLeeClassLook(entry: ChalkLeeCategoryNumbering | undefined): ClassLook {
@@ -30,9 +30,9 @@ export function chalkLeeClassLook(entry: ChalkLeeCategoryNumbering | undefined):
 export function chalkLeeClassLookIn(table: ChalkLeeStyleTable | undefined, category: number): ClassLook {
   const look = chalkLeeClassLook(table?.categories?.[String(category)]);
   if (isChalkLeeNumberedCategory(category)) return look;
-  const { boxStyleRef, color, labelColor, numberLook, words, solutionFill, solutionSpacePt } = look, spaceBeforePt = chalkLeeClassSpacePt(table, category);
+  const { boxStyleRef, color, labelColor, numberLook, words, solutionFill, solutionSpacePt, groundScope } = look, spaceBeforePt = chalkLeeClassSpacePt(table, category);
   return { ...boxStyleRef !== undefined ? { boxStyleRef } : {}, ...color !== undefined ? { color } : {}, ...labelColor !== undefined ? { labelColor } : {},
-    ...numberLook !== undefined ? { numberLook } : {}, ...words !== undefined ? { words } : {}, ...solutionFill !== undefined ? { solutionFill } : {}, ...solutionSpacePt !== undefined ? { solutionSpacePt } : {}, ...spaceBeforePt !== null ? { spaceBeforePt } : {} };
+    ...numberLook !== undefined ? { numberLook } : {}, ...words !== undefined ? { words } : {}, ...solutionFill !== undefined ? { solutionFill } : {}, ...solutionSpacePt !== undefined ? { solutionSpacePt } : {}, ...groundScope !== undefined ? { groundScope } : {}, ...spaceBeforePt !== null ? { spaceBeforePt } : {} };
 }
 
 /** A class's numbering less what the template it was in gave it: that goes with the template, what the teacher set stays. */

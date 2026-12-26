@@ -5267,7 +5267,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           {typesetBoxId || typesetTableId !== null ? null : <ChalkLeeTypesetHint editor={editor} kind={typesetKind.kind} />}
           {typesetTableId !== null ? <div className="chalklee-look-choices">
             {inspector.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给这张表格（id ${typesetTableId}）设计一个新样式：${wish}`)} /> : null}
-            <ChalkLeeTableStyles key={typesetTableId} editor={editor} layout={layout} css={design?.css} tableId={typesetTableId} onPreview={() => undefined} />
+            <ChalkLeeTableStyles key={typesetTableId} editor={editor} layout={layout} body={documentBody} css={design?.css} tableId={typesetTableId} onPreview={() => undefined} />
           </div>
           : typesetBoxId ? <ChalkLeeBoxProperties key={typesetBoxId} editor={editor} boxId={typesetAlone ? typesetBoxId : typesetKindBoxId ?? typesetBoxId} kind templateName={documentTemplate?.name}
             scope={{ alone: typesetAlone, onAlone: setTypesetAlone }} body={bodyAppearance} css={design?.css}

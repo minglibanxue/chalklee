@@ -320,7 +320,7 @@
   --chalklee-solution-edge-right: .5px;
   --chalklee-solution-edge-bottom: 0px;
   --chalklee-solution-edge-left: .5px;
-  --chalklee-solution-inset-right: 8px;
+  --chalklee-solution-inset-right: var(--chalklee-solution-ground-inset, 8px);
   --chalklee-solution-corner-top: 0px;
   --chalklee-solution-corner-bottom: 0px;
   padding:
@@ -333,7 +333,8 @@
     inset 0 var(--chalklee-solution-edge-top) var(--chalklee-solution-rule),
     inset calc(-1 * var(--chalklee-solution-edge-right)) 0 var(--chalklee-solution-rule),
     inset 0 calc(-1 * var(--chalklee-solution-edge-bottom)) var(--chalklee-solution-rule),
-    inset var(--chalklee-solution-edge-left) 0 var(--chalklee-solution-rule);
+    inset var(--chalklee-solution-edge-left) 0 var(--chalklee-solution-rule),
+    var(--chalklee-solution-ground-reach, 0 0 transparent);
   border-radius: var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-top) var(--chalklee-solution-corner-bottom) var(--chalklee-solution-corner-bottom);
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -367,15 +368,18 @@
 
 /* 标签在题号下方（solutionLabels.place）：标签占题号那一栏，文字与题干对齐；题号栏放不下标签时文字往右让。
    与题干对齐的小题（data-sub-indent）的标签也放在大题的题号栏里；几道小题并排时挂在各自的左边。 */
-.chalklee-paper[data-solution-labels="number"] .chalklee-question-object {
+.chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"]) .chalklee-question-object {
   --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em));
 }
-.chalklee-paper[data-solution-labels="number"] .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
+.chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"]) .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: calc(-1 * var(--chalklee-sub-indent, 0pt));
 }
+/* 文字紧跟标签：从标签右边起排，后面几行与它对齐。 */
+.chalklee-paper[data-solution-labels="close"] .chalklee-question-object { --chalklee-solution-label-room: var(--chalklee-solution-label-close); }
+.chalklee-paper[data-solution-labels="close"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { --design-solution-label-padding: 0; }
 /* 小题并排、答案解析印在各小题下方时，每一栏的标签都挂在自己的题号左边，栏间让出放标签的位置（subquestionColumns.ts 照此算）。 */
-.chalklee-paper[data-solution-labels="number"][data-solutions-under="each"] [data-chalklee-subquestions] { --chalklee-sub-hang: var(--chalklee-sub-indent, 0pt); }
-.chalklee-paper[data-solution-labels="number"] .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution { --chalklee-group-solution-start: 0pt; }
+.chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"])[data-solutions-under="each"] [data-chalklee-subquestions] { --chalklee-sub-hang: var(--chalklee-sub-indent, 0pt); }
+.chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"]) .chalklee-question-object.group > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution { --chalklee-group-solution-start: 0pt; }
 
 /* 答案与解析交界处重叠半像素，两边都画线时也只有一条。 */
 .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"] {

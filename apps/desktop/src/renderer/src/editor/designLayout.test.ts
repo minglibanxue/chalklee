@@ -18,4 +18,13 @@ describe("designer card padding and semantic labels", () => {
     expect(chalkLeeDesignLayoutCss(paper, "doc-test")).toBe(css);
     expect(paper.outerHTML).toBe(original);
   });
+  it("leaves words set right after their label where they are, however narrow the label", () => {
+    const { document } = parseHTML('<article data-solution-labels="close"><section data-chalklee-region="analysis" data-node-id="a1"></section></article>');
+    const paper = document.querySelector("article") as unknown as HTMLElement, padding = (left: string) => vi.stubGlobal("getComputedStyle", () => ({ paddingLeft: left, fontSize: "14px" }));
+    padding("24px");
+    expect(chalkLeeDesignLayoutCss(paper, "doc-test")).toBe("");
+    // With no room at all the label would lie on the words.
+    padding("0px");
+    expect(chalkLeeDesignLayoutCss(paper, "doc-test")).toContain('[data-node-id="a1"]::before');
+  });
 });

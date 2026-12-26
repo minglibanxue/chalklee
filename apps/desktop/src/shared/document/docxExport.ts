@@ -19,7 +19,7 @@ import { chalkLeeTint } from "./colorTint";
 import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { chalkLeeHeadingTypedNumber } from "./headingNumberParts";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxParagraphLook, docxTableLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
@@ -118,6 +118,8 @@ type Place = {
   keep?: [number, number];
   /** The question region the blocks fill, where plain pictures share rows. */
   region?: string;
+  /** The words of a cell in the middle, where a paragraph has no place of its own. */
+  centred?: boolean;
   /** The bracket to answer in, at the right end of the last line of one of the blocks. */
   bracket?: { text: string; block: number; letters?: string };
 };
@@ -424,7 +426,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     ?? chalkLeeQuestionNumberSlotPt(document.appearance.questionNumbering);
   const subSlotPt = numbering.subStyle === "paren" ? 22 : 18;
   const paragraphProps = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place): Paragraph => {
-    const props: Paragraph = { style: at.style, leftPt: at.leftPt + (attrs.indentLeftPt ?? 0), rightPt: attrs.indentRightPt, align: attrs.textAlign,
+    const props: Paragraph = { style: at.style, leftPt: at.leftPt + (attrs.indentLeftPt ?? 0), rightPt: attrs.indentRightPt, align: attrs.textAlign ?? (at.centred ? "center" : undefined),
       beforePt: attrs.spaceBeforePt, afterPt: attrs.spaceAfterPt, lineHeight: attrs.lineHeight, keepLines: at.keepLines };
     if (attrs.listType) {
       props.leftPt! += (at.inQuestion ? 0 : slotPt) + listMarkerPt;
@@ -785,6 +787,19 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return `<w:style w:type="table" w:styleId="${id}"><w:name w:val="${headerStyles[id]}"/><w:basedOn w:val="TableNormal"/><w:tblPr/>`
       + `<w:tblStylePr w:type="firstRow">${words}</w:tblStylePr><w:tblStylePr w:type="firstCol">${words}</w:tblStylePr></w:style>`;
   };
+  /** How a cell's words stand and are written: a header's own way is a style, so an editor changes them all in one place. */
+  const headerWordStyles = new Map<string, string>();
+  const cellPlace = (tableLook: TableLook, row: number, column: number): Pick<Place, "style" | "centred"> => {
+    const head = (tableLook.headerRow && row === 0) || (tableLook.headerColumn && column === 0), words = head ? tableLook.headerWords : null;
+    const centred = tableLook.centred === "all" || tableLook.centred === "header" && head;
+    if (!words) return centred ? { centred } : {};
+    const key = JSON.stringify(words);
+    if (!headerWordStyles.has(key)) {
+      const look = docxCellLook({ ...docxParagraphLook(styleTable, "body", fontPt), ...docxTableLook(words) }), same = headerWordStyles.size;
+      headerWordStyles.set(key, styleOf(`ChalkLeeTableHeadWords${same ? same + 1 : ""}`, `表头文字${same ? ` ${same + 1}` : ""}`, undefined, look)!);
+    }
+    return { style: headerWordStyles.get(key), ...centred ? { centred } : {} };
+  };
   /** A cell's own lines and shade in the look: the thin rule under three-line's and 斑马's header, a header's or band's ground. */
   const tableCell = (tableLook: TableLook, row: number, column: number) => {
     const head = (tableLook.headerRow && row === 0) || (tableLook.headerColumn && column === 0);
@@ -823,7 +838,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const colspan = cell.attrs.colspan ?? 1, cellWidth = widths.slice(col, col + colspan).reduce((a, b) => a + b, 0);
         const rowspan = cell.attrs.rowspan ?? 1;
         if (rowspan > 1) spans.set(col, { remaining: rowspan - 1, colspan });
-        const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8, inCell: true }));
+        const contents = await cellContent(() => blocks(cell.content, { leftPt: 0, width: cellWidth - 10.8, inCell: true, ...plain ? {} : cellPlace(tableLook, rowIndex, col) }));
         cells.push(`<w:tc><w:tcPr><w:tcW w:w="${twips(cellWidth)}" w:type="dxa"/>${colspan > 1 ? `<w:gridSpan w:val="${colspan}"/>` : ""}${rowspan > 1 ? '<w:vMerge w:val="restart"/>' : ""}${plain ? "" : tableCell(tableLook, rowIndex, col)}<w:vAlign w:val="center"/></w:tcPr>${contents}</w:tc>`);
         col += colspan;
       }
@@ -1024,7 +1039,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
    * short, as 【答案】(1) A　(2) C, a paragraph each when not.
    */
   /** The paper prints a group's answers and analyses under each subquestion, not together after it. */
-  const labelsHang = document.appearance.solutionLabels?.place === "number";
+  const labelsHang = Boolean(document.appearance.solutionLabels?.place), labelsClose = document.appearance.solutionLabels?.place === "close";
   const solutionsUnderEach = document.appearance.subquestionSolutions === "each" && options.solutionPlacement !== "end";
   const solutions = async (node: Question, leftPt: number, width: number, number?: Lead, category: unknown = node.attrs.category, ownLook: ChalkLeeQuestionOwnLook | undefined = node.attrs.ownLook): Promise<string> => {
     const parts: string[] = [];
@@ -1033,7 +1048,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // The question's number, in the summary at the end, opens the first paragraph.
     let pending = number;
     // Under the number: the label hangs in the numbers' column, the words after it where the stem's are.
-    const hanging = (words: string): Lead | null => !pending && labelsHang && leftPt > 0 ? { number: words, slot: Math.max(leftPt, fontPt * 3.6) } : null;
+    const hanging = (words: string): Lead | null => !pending && labelsHang && leftPt > 0 ? { number: words, slot: labelsClose ? fontPt * 2.4 : Math.max(leftPt, fontPt * 3.6) } : null;
     const lead = (words: string): Lead => { const result = words && hanging(words) || (pending ? { ...pending, words: (pending.words ?? "") + words } : { words, slot: 0 }); pending = undefined; return result; };
     for (const type of ["questionAnswer", "questionAnalysis"] as const) {
       const at: Place = { leftPt, width, style: partStyle(category, type === "questionAnswer" ? "answer" : "analysis", ownLook), inQuestion: true };

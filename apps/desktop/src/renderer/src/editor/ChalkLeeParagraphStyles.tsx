@@ -388,6 +388,11 @@ export function ChalkLeeCategoryDetail({ editor, body, css, category, look: temp
       onRestore: () => chalkLeeApplyStyle(editor, chalkLeeQuestionKindLookTransaction(editor.state, category, templateLook!, style.from)) } : null}>
       {/* 普通题's 题间距 is the paper's, which the rest follow until given their own. */}
       <ColorRow label="底色" value={wholeLook.background ?? ground.color} auto="无" onChange={setGround} />
+      {wholeLook.background && !wholeLook.border ? <div className="chalklee-property-row">
+        <span>底色范围</span>
+        <AppSelect className="chalklee-property-select" label={`${name}底色范围`} menuWidth="fit" menuAlign="end" value={own.groundScope ?? "whole"}
+          options={[{ value: "whole", label: "整道题" }, { value: "asked", label: "只题干和选项" }]} onChange={value => number({ groundScope: value === "asked" ? "asked" : null })} />
+      </div> : null}
       {spacingRow(spacing, `class.${category}`)}
       {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={{ category }} />}
       <ToggleRow label="每道另起一页" checked={wholeLook.pageBreakBefore === true} onChange={on => setWhole({ pageBreakBefore: on ? true : null })} />
@@ -591,6 +596,11 @@ function FrameSection({ name, styleKey, look, shown, css, onPatch }: {
           onChange={value => onPatch({ border: { ...border, widthPt: value } })} />
         <ColorRow label="线色" value={border.color} onChange={color => { if (color) onPatch({ border: { ...border, color } }); }} />
       </> : null}
+      {(look.background || border) && !styleKey.startsWith("q.") ? <div className="chalklee-property-row">
+        <span>宽度</span>
+        <AppSelect className="chalklee-property-select" label={`${name}底色宽度`} menuWidth="fit" menuAlign="end" value={look.fitWords ? "words" : "column"}
+          options={[{ value: "column", label: "整行" }, { value: "words", label: "随文字" }]} onChange={value => onPatch({ fitWords: value === "words" ? true : null })} />
+      </div> : null}
       <NumberRow label="内边距" name={name} field="padding" value={paddingValue} onPatch={onPatch}
         onChange={value => onPatch({ paddingPt: { top: value, right: value, bottom: value, left: value } })} />
       <NumberRow label="圆角" name={name} field="borderRadiusPt" value={look.borderRadiusPt} onPatch={onPatch} />

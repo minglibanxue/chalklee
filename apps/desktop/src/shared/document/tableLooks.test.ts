@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chalkLeeSchemaErrors } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled, chalkLeeTableStyleShown, chalkLeeTableStyleWith } from "./tableLooks";
+import { CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleChoice, chalkLeeTableStyleAttributes, chalkLeeTableStylePatched, chalkLeeTableStyleSettled, chalkLeeTableStyleShown, chalkLeeTableStyleVariables, chalkLeeTableStyleWith } from "./tableLooks";
 
 describe("table looks", () => {
   it("keeps only what can be drawn and nothing for the standard grid headed by its first row", () => {
@@ -28,6 +28,23 @@ describe("table looks", () => {
       expect([chalkLeeTableStyleChoice(style), style.color, style.header]).toEqual([item, "#113264", "both"]);
     }
     expect(chalkLeeTableStyleChoice(undefined).id).toBe("grid");
+  });
+
+  it("writes the header's words their own way and sets cells in the middle, part by part", () => {
+    const style = { look: "header" as const, headerWords: { fontFamilies: ["KaiTi"], color: "#FF7242" }, cellAlign: "all" as const };
+    expect(chalkLeeTableStyleSettled(style)).toEqual({ ...style, headerWords: { fontFamilies: ["KaiTi"], color: "#ff7242" } });
+    expect(chalkLeeTableStyleAttributes(style)).toMatchObject({ "data-table-words": "face color", "data-table-align": "all" });
+    expect(chalkLeeTableStyleVariables(style)["--chalklee-table-head-color"]).toBe("#ff7242");
+    // One table drawn its own way shows none of the paper's.
+    expect(chalkLeeTableStyleVariables({ look: "grid" }, true)["--chalklee-table-head-face"]).toBe("initial");
+    // What a change does not mention stays, null takes one off, and with nothing left there are none.
+    expect(chalkLeeTableStylePatched(style, { headerWords: { fontWeight: "normal" } }).headerWords).toEqual({ ...style.headerWords, fontWeight: "normal" });
+    expect(chalkLeeTableStyleSettled(chalkLeeTableStylePatched(style, { headerWords: { fontFamilies: null, color: null } as never }))).toEqual({ look: "header", cellAlign: "all" });
+    // With no header there are no words of it to write or to centre.
+    expect(chalkLeeTableStyleSettled({ header: "none", headerWords: { color: "#ff7242" }, cellAlign: "header" })).toEqual({ header: "none" });
+    const document = createEmptyChalkLeeDocument("表格");
+    document.appearance.tableStyle = style;
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
   });
 
   it("keeps a table's own look whole, and none where it is the document's", () => {

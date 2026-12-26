@@ -294,7 +294,7 @@
   inset: 0 var(--chalklee-answer-bracket-trail, 0em) auto 0;
   color: var(--chalklee-answer-in-stem-color, #E5484D);
   font-weight: var(--chalklee-answer-in-stem-weight, 600);
-  /* On the line's own baseline, whatever the paper's line height. */
+  /* On the line's own baseline, whatever the paper's line height: a bracket within the line is as tall as its letters. */
   line-height: normal;
   letter-spacing: 0;
   text-align: center;
@@ -302,6 +302,8 @@
   white-space: pre;
   pointer-events: none;
 }
+/* One at the right end is a block of its own, as tall as the line. */
+.chalklee-paper:not(.hide-answers, .solutions-at-end) .chalklee-answer-bracket-right[data-answer-in-bracket]::after { line-height: inherit; }
 .chalklee-answer-in-bracket-front { display: none; }
 .chalklee-paper:not(.hide-answers, .solutions-at-end) .chalklee-answer-in-bracket-front {
   display: block;

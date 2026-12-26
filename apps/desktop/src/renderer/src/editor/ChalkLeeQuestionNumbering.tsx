@@ -204,7 +204,7 @@ export function ChalkLeeSolutionLabelSettings({ editor, labels, body, css }: { e
         <div className="chalklee-property-row">
           <span>标签位置</span>
           <AppSelect className="chalklee-property-select" label="标签位置" menuWidth="fit" menuAlign="end" value={labels?.place ?? "words"}
-            options={[{ value: "words", label: "与题干对齐" }, { value: "number", label: "题号下方" }]} onChange={value => set({ place: value === "number" ? "number" : null })} />
+            options={[{ value: "words", label: "与题干对齐" }, { value: "number", label: "题号下方" }, { value: "close", label: "题号下方，文字紧跟" }]} onChange={value => set({ place: value === "words" ? null : value as "number" | "close" })} />
         </div>
       </div>
     </section>

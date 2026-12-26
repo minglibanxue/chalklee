@@ -35,6 +35,8 @@ export type ChalkLeeParagraphLook = {
   borderSides?: ChalkLeeBorderSide[];
   borderRadiusPt?: number;
   paddingPt?: ChalkLeeSpacing;
+  /** With a fill or a border: these are as wide as the words, standing where `textAlign` puts them, not as the column. */
+  fitWords?: boolean;
   pageBreakBefore?: boolean;
   /** Keeps the paragraph on the same page as what follows, as a section head does. */
   keepWithNext?: boolean;
@@ -50,6 +52,8 @@ export type ChalkLeeNumberWords = Pick<ChalkLeeParagraphLook, "fontFamilies" | "
 /** How a question's number is written; its colours are its numbering's own. */
 export type ChalkLeeQuestionNumberWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic">;
 
+/** How the words of a table's header are written. */
+export type ChalkLeeTableHeaderWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "color">;
 /** How the labels of answers and analyses (答案, 解析) are written. */
 export type ChalkLeeSolutionLabelWords = Pick<ChalkLeeNumberWords, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic" | "color">;
 
@@ -353,6 +357,8 @@ export type ChalkLeeCategoryNumbering = {
   solutionFill?: string;
   /** The space between a question and its answer and analysis, 0 to 72 pt; absent, the application's. */
   solutionSpacePt?: number;
+  /** `asked`: the ground of the whole question (`q.<题类>`'s) lies behind its stem and options alone, not its answer and analysis. */
+  groundScope?: "asked";
   /**
    * 这一类题的外框，写 `appearance.boxStyles` 中的一种：每道题外各画一个框，框的标题处只写这道题自己的小标题（题目的
    * `title`），题号照常写在题干前。不写则不画框。
@@ -595,6 +601,10 @@ export function chalkLeeParagraphLookDeclarations(look: ChalkLeeParagraphLook): 
     const { top, right, bottom, left } = look.paddingPt;
     out.push(`padding: ${trimNumber(top)}pt ${trimNumber(right)}pt ${trimNumber(bottom)}pt ${trimNumber(left)}pt`);
   }
+  if (look.fitWords && (look.background || look.border && look.border.style !== "none")) {
+    out.push("width: fit-content", "max-width: 100%");
+    if (look.textAlign === "center" || look.textAlign === "right") out.push("margin-left: auto", ...look.textAlign === "center" ? ["margin-right: auto"] : []);
+  }
   if (look.pageBreakBefore) out.push("break-before: page");
   if (look.keepWithNext) out.push("break-after: avoid");
   if (look.css?.trim()) out.push(look.css.trim());
@@ -801,12 +811,37 @@ export function chalkLeeParagraphRules(selector: string, look: ChalkLeeParagraph
   for (const declaration of chalkLeeParagraphLookDeclarations(fields)) {
     const property = declaration.slice(0, declaration.indexOf(":")), inCells = cells ? [] : [IN_CELLS];
     const places = property === "text-indent" ? [...inCells, LISTED, SET_ASIDE] : property === "margin-left" ? [...inCells, LISTED]
-      : /^(margin-right|background|border.*|padding)$/.test(property) ? inCells : [];
+      : /^(margin-right|background|border.*|padding|(max-)?width)$/.test(property) ? inCells : [];
     const where = places.length ? apartFrom(selector, places) : selector;
     groups.set(where, [...groups.get(where) ?? [], declaration]);
   }
   // Written by hand over the fields, and so drawn last.
   return [...[...groups].map(([where, declarations]) => `${where} { ${declarations.join("; ")}; }`), ...css?.trim() ? [`${selector} { ${css.trim()}; }`] : []];
+}
+
+/** Whether a whole question's ground lies behind what it asks alone: one framed is drawn as a piece. */
+const askedGround = (table: ChalkLeeStyleTable, key: string, look: ChalkLeeParagraphLook) => {
+  const kind = chalkLeeCategoryStyleKey(key);
+  return kind?.region === "" && Boolean(look.background) && !look.border && table.categories?.[String(kind.category)]?.groundScope === "asked";
+};
+/**
+ * The ground behind a question's stem and options, or its material and subquestions, as one piece as wide as the
+ * question: it reaches out past the words by the sides' padding and takes no room from them, so they stay in line with
+ * the answers under it.
+ */
+function askedGroundRules(selector: string, { background, paddingPt, ...look }: ChalkLeeParagraphLook): string[] {
+  const { top, right, bottom, left } = paddingPt ?? { top: 2, right: 3, bottom: 3, left: 3 };
+  const asked = ':is([data-chalklee-region="stem"], [data-chalklee-region="material"], [data-chalklee-options], [data-chalklee-subquestions])';
+  const parts = `:is(${selector}) > .chalklee-question-object-content > [data-node-view-content-react] > ${asked}`;
+  const pt = (value: number) => `${trimNumber(value)}pt`;
+  return [
+    ...chalkLeeParagraphRules(selector, look),
+    `${parts} { background: ${background}; box-shadow: ${pt(-left)} 0 ${background}, ${pt(right)} 0 ${background}; }`,
+    // The first and the last of them carry the room above and below; the gap between two is the ground's.
+    `${parts}:not(${asked} ~ *) { padding-top: ${pt(top)}; }`,
+    `${parts}:has(~ ${asked}) { margin-bottom: calc(-1 * var(--chalklee-question-gap, 0px)); padding-bottom: var(--chalklee-question-gap, 0px); }`,
+    `${parts}:not(:has(~ ${asked})) { padding-bottom: ${pt(bottom)}; }`
+  ];
 }
 
 /**
@@ -829,6 +864,7 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { n
       declarations.push(`margin-left: ${look.textAlign === "center" || look.textAlign === "right" ? "auto" : "0"}`, `margin-right: ${look.textAlign === "center" ? "auto" : "0"}`);
     }
     if (heading) { if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`); }
+    else if (askedGround(table, key, look)) rules.push(...askedGroundRules(selector, look));
     // 说明 or 引文 in a table's cell was made one there.
     else rules.push(...chalkLeeParagraphRules(selector, look, { cells: key.startsWith("role.") }));
     if (heading && look.number) {
@@ -878,7 +914,9 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { n
     const questions = isChalkLeeNumberedCategory(category) ? `[data-chalklee-category="${category}"]` : CHALKLEE_ORDINARY_QUESTION;
     if (space !== undefined) rules.push(`${questions} { --chalklee-solution-space: ${trimNumber(space)}pt; }`);
     // Written on the answers as well, where a ground the document's CSS puts behind them gives way to it.
-    if (fill) rules.push(`${questions} { --chalklee-solution-fill: ${fill}; }`,
+    // Labels without a frame stand at the edge of the words: the ground reaches out past both, and takes no room from them.
+    const reach = "max(0pt, 2.8pt - var(--chalklee-solution-gutter, 8px))";
+    if (fill) rules.push(`${questions} { --chalklee-solution-fill: ${fill}; --chalklee-solution-ground-inset: min(8px, var(--chalklee-solution-gutter, 8px)); --chalklee-solution-ground-reach: calc(-1 * ${reach}) 0 ${fill}, ${reach} 0 ${fill}; }`,
       `${["answer", "analysis"].map(part => `${questions} [data-chalklee-region="${part}"]:where(:not(.chalklee-group-solution *))`).join(", ")} { background: ${fill}; }`);
   }
   const ordinary = chalkLeeOrdinaryNumbering(table);
@@ -1068,6 +1106,7 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
       const value = numbering[field];
       if (value != null && (typeof value !== "string" || !/^#[0-9A-Fa-f]{3,8}$/.test(value))) issues.push(`${name}的颜色须写成 #RRGGBB`);
     }
+    if (numbering.groundScope != null && numbering.groundScope !== "asked") issues.push(`${name}的底色范围只能写 asked`);
     if (numbering.numberLook != null && !CHALKLEE_CATEGORY_NUMBER_BADGES.includes(numbering.numberLook)) issues.push(`${name}的题号样子不认识`);
     if (numbering.boxStyleRef != null && (typeof numbering.boxStyleRef !== "string" || !/^[A-Za-z0-9._-]{1,80}$/.test(numbering.boxStyleRef))) issues.push(`${name}的外框须写成 boxStyles 中的样式名`);
     if (numbering.kind != null && (typeof numbering.kind !== "string" || !numbering.kind.trim() || numbering.kind.length > 20)) issues.push(`${name}的名称须为 1 至 20 个字`);
@@ -1145,7 +1184,7 @@ export function chalkLeeCategoryNumberingWith(
 }
 
 /** What an entry for 一类 may say. */
-const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "words", "solutionFill", "solutionSpacePt", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
+const ORDINARY_FIELDS = new Set<string>(["boxStyleRef", "spaceBeforePt", "numberLook", "color", "labelColor", "words", "solutionFill", "solutionSpacePt", "groundScope", "apart"] satisfies (keyof ChalkLeeCategoryNumbering)[]);
 
 const CATEGORY_SPACE_MAX_PT = 144;
 const spacePt = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= CATEGORY_SPACE_MAX_PT ? value : null;

@@ -122,7 +122,7 @@ questionGroup                   题组
 
 `appearance.pictureAlign` 是老师给全文图片选的位置（`left`、`center` 或 `right`）：单独成行的图片和图片行都写上同样的 `textAlign`，以后插入的也一样；文字绕排、并排、拖动过位置的和选项、表格里的图不变。`appearance.tableAlign` 同样是全文表格的位置，每张表格写上对应的 `attrs.align`。省略时各按自己的对齐或模板摆放。这两项只记老师的选择，显示时仍看每张图、每张表格自己的对齐，不认识它们的版本照常显示。
 
-`appearance.tableStyle` 是表格的样子，单独设过的表格用自己的 `table.attrs.style`（写法相同，整个取代全文的），不画线的表格（`borderless`）不受影响：`look` 为 `grid`（网格，省略时）、`threeLine`（三线表：上下粗线、表头下细线，没有竖线）、`header`（表头印在它颜色的浅底上）、`stripes`（只有横线，隔行浅底）或 `frame`（粗外框、细内线）；`filled` 为 `true` 时 `header` 和 `stripes` 的表头改为白字印在颜色本身上，`ruled` 为 `true` 时 `threeLine` 的各行之间加细线；`header` 是表头在哪：`row` 首行（省略时）、`column` 首列、`both` 首行和首列或 `none` 没有；`color` 是颜色，省略时网格、三线和外框为近黑色，其余用模板的主色；`headerFill` 是表头的底色，哪一种样子都可以有，底色深时表头的字印白色；`lineWidthPt` 是线的粗细，0.25 到 6 磅，省略时为 0.75 磅，粗线按比例加粗；`cellPaddingPt` 是格内文字上下的留白，0 到 24 磅，省略时为 3.75 磅，左右各再多 1.5 磅；`outline: false` 用于 `grid` 和 `header`，不画最外一圈线，只留格子之间的线。不认识这一项的版本照网格画。
+`appearance.tableStyle` 是表格的样子，单独设过的表格用自己的 `table.attrs.style`（写法相同，整个取代全文的），不画线的表格（`borderless`）不受影响：`look` 为 `grid`（网格，省略时）、`threeLine`（三线表：上下粗线、表头下细线，没有竖线）、`header`（表头印在它颜色的浅底上）、`stripes`（只有横线，隔行浅底）或 `frame`（粗外框、细内线）；`filled` 为 `true` 时 `header` 和 `stripes` 的表头改为白字印在颜色本身上，`ruled` 为 `true` 时 `threeLine` 的各行之间加细线；`header` 是表头在哪：`row` 首行（省略时）、`column` 首列、`both` 首行和首列或 `none` 没有；`color` 是颜色，省略时网格、三线和外框为近黑色，其余用模板的主色；`headerFill` 是表头的底色，哪一种样子都可以有，底色深时表头的字印白色；`lineWidthPt` 是线的粗细，0.25 到 6 磅，省略时为 0.75 磅，粗线按比例加粗；`cellPaddingPt` 是格内文字上下的留白，0 到 24 磅，省略时为 3.75 磅，左右各再多 1.5 磅；`outline: false` 用于 `grid` 和 `header`，不画最外一圈线，只留格子之间的线；`headerWords` 是表头的字，可设 `fontFamilies`、`fontSizePt`、`fontWeight`、`color`，省略的一项照 `look`；`cellAlign` 为 `header` 时表头的字居中，为 `all` 时全部居中，自己有 `textAlign` 的段落照自己的，省略时靠左。不认识这一项的版本照网格画。
 
 `appearance.citationStyle` 是题号后出处的样子：`look` 为 `paren`（（2018 蛟川二模），省略时）、`bracket`（【2018 蛟川二模】）、`small`（括号里的小一号灰字）、`tag`（字印在它颜色的浅色小块上）或 `outline`（细线圆角框）；`color` 是颜色，省略时括号跟正文同色，小字为灰色，小块和细框用模板的主色。不认识这一项的版本照圆括号印。
 
@@ -134,7 +134,7 @@ questionGroup                   题组
 
 题目以外的空可以在 `attrs.answer` 中带自己的答案，即这条线挖去的完整文字和行内公式。公式写在 `$…$` 中。含有美元符号或公式时，普通文字中的 `$` 和 `\` 分别写成 `\$` 和 `\\`。没有美元符号或公式时，普通文字按原样保存。例如知识梳理里的“函数的三要素是 ____、对应关系和值域”，教师版在线上用红字印出“定义域”，学生版只印空线。题目里的空不印 `attrs.answer`，答案照常写在题目的答案中。
 
-`appearance.solutionLabels` 是答案和解析前面印的字，`answer` 和 `analysis` 各 1 到 8 个字，如 `{ "analysis": "解：" }`；省略的一项印“答案”“解析”，文档的 CSS 自己写了标签文字时印它写的。标签的样子不变，只换文字。`words` 是标签的字，可设 `fontFamilies`、`fontSizePt`、`fontWeight`、`italic`、`color`，写法同标题编号，省略的一项照答案解析的样式。`place: "number"` 把标签印在题号下方，答案和解析的文字与题干对齐；省略时标签与题干对齐，文字接在后面。不认识这一项的版本照“答案”“解析”印。
+`appearance.solutionLabels` 是答案和解析前面印的字，`answer` 和 `analysis` 各 1 到 8 个字，如 `{ "analysis": "解：" }`；省略的一项印“答案”“解析”，文档的 CSS 自己写了标签文字时印它写的。标签的样子不变，只换文字。`words` 是标签的字，可设 `fontFamilies`、`fontSizePt`、`fontWeight`、`italic`、`color`，写法同标题编号，省略的一项照答案解析的样式。`place: "number"` 把标签印在题号下方，答案和解析的文字与题干对齐；`place: "close"` 也印在题号下方，文字紧跟在标签后面，后几行与它对齐；省略时标签与题干对齐，文字接在后面。不认识这一项的版本照“答案”“解析”印。
 
 `appearance.mathFont` 为 `"text"` 时，公式里的字母和数字用正文的英文字体；省略时用公式自己的字体。根号、括号等符号不变。
 
@@ -579,7 +579,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 }
 ```
 
-`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；标题的 `number` 是编号那几个字（“第一讲”“一、”，手写的和自动的都算）自己的字体、字号、粗细、斜体和颜色，省略时与标题相同；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。单独一段的首行缩进同样写在这一段或标题的 `attrs` 上，`firstLineIndentChars` 优先于 `firstLineIndentPt`，两者都有时优先于样式。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
+`paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；标题的 `number` 是编号那几个字（“第一讲”“一、”，手写的和自动的都算）自己的字体、字号、粗细、斜体和颜色，省略时与标题相同；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。单独一段的首行缩进同样写在这一段或标题的 `attrs` 上，`firstLineIndentChars` 优先于 `firstLineIndentPt`，两者都有时优先于样式。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`fitWords: true` 使底色和边框只有文字那么宽，按 `textAlign` 居左、居中或居右，省略时与正文同宽；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
 
 `strong` 与 `paragraphs` 并列，是正文和题目里加粗的字的样子：字体（`fontFamilies`）、颜色（`color`）、底色（`background`），以及 `fontWeight: "normal"`，即不加粗、只靠前几项区分。省略时只是加粗。标题和表头里的加粗不受影响。
 
@@ -597,7 +597,7 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 - `numberLook` 把题号画成一块：`filled` 色块、`pill` 胶囊是一种颜色的底上白字；`duo` 双色是前缀在底色上、数字在白底上，外加一圈边；`slash` 斜标是前缀和数字各在一种颜色上，中间斜着分开；`outline` 描边是一圈边。省略时题号是文字。画成一块的题号不加【】；颜色省略时用设计 CSS 的 `--design-primary`，斜标的数字用 `--design-secondary`。
 - `words` 是题号自己的字体（`fontFamilies`）、字号（`fontSizePt`）、粗细（`fontWeight`）和斜体（`italic`），省略的项照题号原来的样子。
 
-`solutionFill` 是这一种题的答案和解析铺的底色，盖过答案解析样式的底色，普通题也可以有。`solutionSpacePt` 是这一种题的答案解析与题目之间的距离，0 至 72 磅，省略时用应用的间距。
+`solutionFill` 是这一种题的答案和解析铺的底色，盖过答案解析样式的底色，普通题也可以有。`solutionSpacePt` 是这一种题的答案解析与题目之间的距离，0 至 72 磅，省略时用应用的间距。`groundScope: "asked"` 使这一种题整道的底色（`q.N` 的 `background`）只铺在题干和选项（题组是材料和小题）下面，不铺到答案和解析，左右按 `paddingPt` 伸出文字之外；另画了边框时不起作用，省略时铺满整道题。
 
 `boxStyleRef` 是这一种题的外框，写 `appearance.boxStyles` 中的一种样式名：这一种的每道题外各画一个框，框的标题处只印题目自己的小标题（`attrs.title`），题号照常写在题干前。省略时不画框。
 

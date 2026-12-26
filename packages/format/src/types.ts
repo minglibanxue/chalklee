@@ -1,5 +1,5 @@
 import type { ChalkLeeDifficulty } from "./kinds";
-import type { ChalkLeeCategoryNumberBadge, ChalkLeeParagraphLook, ChalkLeeSolutionLabelWords, ChalkLeeStyleTable } from "./styleTable";
+import type { ChalkLeeTableHeaderWords, ChalkLeeCategoryNumberBadge, ChalkLeeParagraphLook, ChalkLeeSolutionLabelWords, ChalkLeeStyleTable } from "./styleTable";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -631,6 +631,10 @@ export interface ChalkLeeTableStyle {
   cellPaddingPt?: number;
   /** `false`: the lines of `grid` and `header` between the cells alone, none round the table. */
   outline?: boolean;
+  /** The face, size, weight and colour of the header's words, over what the look gives them. */
+  headerWords?: ChalkLeeTableHeaderWords;
+  /** The words of the `header`, or of `all` cells, centred where a paragraph has no alignment of its own; absent, at the left. */
+  cellAlign?: "header" | "all";
 }
 
 /** At the right end of the stem's last line, or before the question's number, as "（　　）1.". */
@@ -718,7 +722,9 @@ export type ChalkLeeAppearance = {
    * labels and words both start there.
    */
   solutionLabels?: {
-    answer?: string; analysis?: string; place?: "number";
+    answer?: string; analysis?: string;
+    /** `number`: under the question's number, the words after it in line with the stem's; `close`: there too, with the words right after it. */
+    place?: "number" | "close";
     /** The face, size, weight and colour the labels are written in, over what the document's look gives them. */
     words?: ChalkLeeSolutionLabelWords;
   };

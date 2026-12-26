@@ -1,6 +1,6 @@
 import { chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
-import { chalkLeeTableOwnStyle } from "../document/tableLooks";
+import { chalkLeeTableOwnStyle, chalkLeeTableStylePatched } from "../document/tableLooks";
 import { chalkLeeDocumentBoxStyle } from "../document/layouts";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
 import { chalkLeeColumnsValue, chalkLeeIsColumnsRun, chalkLeeSetColumnsRuns } from "../document/columnRuns";
@@ -779,7 +779,7 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
     const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
     visit(document.content);
     if (!table) throw new Error(`${edit.id} 不是表格，不能设置 tableStyle；请重新读取文档结构。`);
-    const own = edit.tableStyle && chalkLeeTableOwnStyle({ ...table.attrs.style ?? document.appearance.tableStyle, ...edit.tableStyle }, document.appearance.tableStyle, Boolean(chalkLeeDesignTableRules(document.appearance.design?.css).own));
+    const own = edit.tableStyle && chalkLeeTableOwnStyle(chalkLeeTableStylePatched(table.attrs.style ?? document.appearance.tableStyle, edit.tableStyle), document.appearance.tableStyle, Boolean(chalkLeeDesignTableRules(document.appearance.design?.css).own));
     if (own) table.attrs.style = own;
     else delete table.attrs.style;
     if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;

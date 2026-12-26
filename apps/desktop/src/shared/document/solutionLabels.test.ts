@@ -33,6 +33,14 @@ describe("what answers and analyses are marked with", () => {
     expect(chalkLeeSolutionLabelWordsSet({ analysis: "解：" })).toBeUndefined();
   });
 
+  it("sets the words right after the label, half of a closing colon being blank", () => {
+    const labels = chalkLeeSolutionLabelsSettled({ analysis: "解：", place: "close" })!;
+    expect(labels).toEqual({ analysis: "解：", place: "close" });
+    expect(chalkLeeSolutionLabelVariables(labels)["--chalklee-solution-label-close"]).toBe("1.76em");
+    expect(chalkLeeSolutionLabelVariables({ ...labels, words: { fontSizePt: 10 } })["--chalklee-solution-label-close"]).toBe("22pt");
+    expect(chalkLeeSolutionLabelVariables({ analysis: "解：", place: "number" })["--chalklee-solution-label-close"]).toBeUndefined();
+  });
+
   it("puts ChalkLee AI's mark before a colon", () => {
     expect(chalkLeeSolutionLabelVariables({ analysis: "解：" })).toMatchObject({ "--chalklee-analysis-label": '"解："', "--chalklee-analysis-label-ai": '"解（AI）："' });
     expect(chalkLeeSolutionLabelVariables({ answer: "答" })["--chalklee-answer-label-ai"]).toBe('"答（AI）"');

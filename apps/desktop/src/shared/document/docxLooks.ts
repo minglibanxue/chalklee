@@ -112,7 +112,7 @@ export function docxTableLook(look: ChalkLeeParagraphLook): DocxLook {
     sizePt: look.fontSizePt, bold: look.fontWeight ? look.fontWeight === "bold" : undefined, italic: look.italic, underline: look.underline,
     color: docxColor(look.color) ?? undefined, align: look.textAlign, lineHeight: look.lineHeight, beforePt: look.spaceBeforePt, afterPt: look.spaceAfterPt,
     firstLinePt: look.firstLineIndentPt, leftPt: look.indentLeftPt, rightPt: look.indentRightPt,
-    firstLineChars: look.firstLineIndentChars, leftChars: look.indentLeftChars, rightChars: look.indentRightChars, fill: docxColor(look.background) ?? undefined,
+    firstLineChars: look.firstLineIndentChars, leftChars: look.indentLeftChars, rightChars: look.indentRightChars, ...(look.fitWords && !border ? { wordsFill: docxColor(look.background) ?? undefined } : { fill: docxColor(look.background) ?? undefined }),
     borders: border ? Object.fromEntries(sides.map(name => [name, side(padding?.[name])])) : undefined,
     pageBreakBefore: look.pageBreakBefore, keepNext: look.keepWithNext
   });
@@ -180,7 +180,7 @@ export function docxIndentsInPoints(look: DocxLook, bodySizePt: number): DocxLoo
 
 /** 正文 in a table's cell: its words as they are, with none of how running text is set in, framed or filled. */
 export function docxCellLook(look: DocxLook): DocxLook {
-  const { firstLinePt: _first, leftPt: _left, rightPt: _right, firstLineChars: _firstChars, leftChars: _leftChars, rightChars: _rightChars, fill: _fill, borders: _borders, ...words } = look;
+  const { firstLinePt: _first, leftPt: _left, rightPt: _right, firstLineChars: _firstChars, leftChars: _leftChars, rightChars: _rightChars, fill: _fill, wordsFill: _wordsFill, borders: _borders, ...words } = look;
   return words;
 }
 

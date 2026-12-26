@@ -3,19 +3,21 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { useEffect, useRef } from "react";
-import { CopyCheck, PanelTop, Undo2 } from "lucide-react";
-import { chalkLeeCssDeclarations, chalkLeeDesignTableRules, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeTableStyle } from "@chalklee/format";
+import { CopyCheck, Undo2 } from "lucide-react";
+import { chalkLeeCssDeclarations, chalkLeeDesignTableRules, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeTableStyle, type ChalkLeeTextAppearance } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeTableAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
-import { ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
-import { ColorRow, ToggleRow } from "./ChalkLeeWordRows";
+import { ChalkLeeFontSizeSelect, ChalkLeePointsSelect } from "./ChalkLeeMeasureSelects";
+import { ChalkLeeFaceRows, ColorRow, ToggleRow } from "./ChalkLeeWordRows";
+import { chalkLeeBodyFontSizeLabel } from "./bodySettings";
+import { useChalkLeeShownLook } from "./shownLook";
 import { chalkLeeDesignedLooksIn } from "./documentLooks";
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
   CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LINE_PT, CHALKLEE_TABLE_ROOM_PT, CHALKLEE_TABLE_STYLES, chalkLeeTableOutlineOptional, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
-  chalkLeeTableStyleShown, chalkLeeTableStyleVariables, chalkLeeTableStyleWith, type ChalkLeeTableHeader
+  chalkLeeTableStylePatched, chalkLeeTableStyleShown, chalkLeeTableStyleVariables, chalkLeeTableStyleWith, type ChalkLeeTableHeader
 } from "../../../shared/document/tableLooks";
 
 const LINE_WIDTHS = [.5, CHALKLEE_TABLE_LINE_PT, 1, 1.5, 2.25, 3];
@@ -68,9 +70,11 @@ export function chalkLeeOneTableTransaction(state: EditorState, pos: number, sty
  * a colour; and, for the looks that set a header apart, which cells head the table. A table drawn its own way can go
  * back to the document's look, and any look can be given to every table at once.
  */
-export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true, onPreview }: {
+export function ChalkLeeTableStyles({ editor, layout, body, css, tableId, place = true, onPreview }: {
   editor: Editor;
   layout: ChalkLeeEditorLayout;
+  /** The body text as shown, which a header's words follow where they have no face of their own. */
+  body: ChalkLeeTextAppearance;
   css?: string;
   tableId?: string | null;
   /** Where the tables stand is asked; a template's sample has no tables of a paper to place. */
@@ -115,6 +119,9 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
     editor.view.dispatch(closeHistory(editor.state.tr));
   };
   const apply = (next: ChalkLeeTableStyle) => dispatch(table ? chalkLeeOneTableTransaction(editor.state, table.pos, next) : chalkLeeTableStyleTransaction(editor.state, next));
+  const headerAt = style.header ?? "row", words = style.headerWords ?? {};
+  const shownWords = useChalkLeeShownLook(editor, `[data-chalklee-table]${tableId ? `[data-table-id="${CSS.escape(tableId)}"]` : ':not([data-borderless="true"])'} > tbody > tr:first-child > td:first-child > p`);
+  const setWords = (headerWords: Parameters<typeof chalkLeeTableStylePatched>[1]["headerWords"]) => apply(chalkLeeTableStyleSettled(chalkLeeTableStylePatched(style, { headerWords })) ?? {});
   // The lines are near-black unless coloured; a header or stripes take the template's main colour.
   const colour: ChalkLeeLookColour = { value: style.color ?? null, shown: look === "header" || look === "stripes" ? chalkLeeTableLook(style, main).accent : null,
     reset: "自动", onChange: color => apply({ ...style, color: color ?? undefined }) };
@@ -138,10 +145,8 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
         </button>;
       })}
     </ChalkLeeLookChoices>
-    {/* A grid or frame draws every cell alike, so only a header set apart, by the look or a colour, asks where it is. */}
     <section className="chalklee-inspector-section" aria-label="分项调整">
       <div className="chalklee-property-card">
-        {style.header !== "none" ? <ColorRow label="表头底色" value={style.headerFill ?? null} auto="自动" onChange={color => apply({ ...style, headerFill: color ?? undefined })} /> : null}
         <div className="chalklee-property-row">
           <span>线宽</span>
           <AppSelect className="chalklee-property-select" label="线宽" menuWidth="fit" menuAlign="end" value={String(style.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT)} options={lineWidths(style.lineWidthPt)}
@@ -152,14 +157,39 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
           <ChalkLeePointsSelect label="格内留白" value={style.cellPaddingPt ?? null} unset={`${CHALKLEE_TABLE_ROOM_PT} 磅`} sizes={CELL_ROOMS_PT} min={0} max={24} onChange={room => apply({ ...style, cellPaddingPt: room ?? undefined })} />
         </div>
         {chalkLeeTableOutlineOptional(style) ? <ToggleRow label="外框线" checked={style.outline !== false} onChange={on => apply({ ...style, outline: on ? undefined : false })} /> : null}
-        {headed || style.headerFill ? <div className="chalklee-property-row">
-          <PanelTop size={16} strokeWidth={1.75} aria-hidden="true" /><span>表头</span>
-          <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={style.header ?? "row"} options={HEADERS}
-            onChange={value => apply({ ...style, header: value as ChalkLeeTableHeader })} />
-        </div> : null}
+        <div className="chalklee-property-row">
+          <span>文字对齐</span>
+          <AppSelect className="chalklee-property-select" label="格内文字对齐" menuWidth="fit" menuAlign="end" value={style.cellAlign ?? "left"}
+            options={[{ value: "left", label: "靠左" }, ...headerAt === "none" ? [] : [{ value: "header", label: "表头居中" }], { value: "all", label: "全部居中" }]}
+            onChange={value => apply({ ...style, cellAlign: value === "left" ? undefined : value as ChalkLeeTableStyle["cellAlign"] })} />
+        </div>
         {place ? <ChalkLeeTableAlignRow editor={editor} align={layout.tableAlign} table={table} /> : null}
       </div>
     </section>
+    {/* A grid or frame draws every cell alike, so only a header set apart, by the look or its own, asks where it is. */}
+    {headed || headerAt !== "none" ? <section className="chalklee-inspector-section" aria-label="表头">
+      <header>
+        <strong>表头</strong>
+        {Object.keys(words).length ? <button type="button" className="chalklee-property-action" title="表头的字恢复所选样式的字体、字号和颜色" onClick={() => setWords(null)}>恢复默认</button> : null}
+      </header>
+      <div className="chalklee-property-card">
+        {headed || style.headerFill || style.headerWords || style.cellAlign === "header" ? <div className="chalklee-property-row">
+          <span>位置</span>
+          <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={headerAt} options={HEADERS}
+            onChange={value => apply({ ...style, header: value as ChalkLeeTableHeader })} />
+        </div> : null}
+        {headerAt === "none" ? null : <>
+          <ColorRow label="表头底色" value={style.headerFill ?? null} auto="自动" onChange={color => apply({ ...style, headerFill: color ?? undefined })} />
+          <ChalkLeeFaceRows name="表头" look={words} shown={shownWords} body={body} css={css} onPatch={setWords} />
+          <div className="chalklee-property-row">
+            <span>字号</span>
+            <ChalkLeeFontSizeSelect label="表头字号" value={words.fontSizePt ?? null} unset={shownWords ? chalkLeeBodyFontSizeLabel(shownWords.sizePt) : "默认"} onChange={fontSizePt => setWords({ fontSizePt } as typeof words)} />
+          </div>
+          <ToggleRow label="加粗" checked={words.fontWeight ? words.fontWeight === "bold" : shownWords?.bold ?? false} onChange={on => setWords({ fontWeight: on ? "bold" : "normal" })} />
+          <ColorRow label="字色" value={words.color ?? null} shown={shownWords?.color} auto="自动" onChange={color => setWords({ color } as typeof words)} />
+        </>}
+      </div>
+    </section> : null}
     {unlike || (table && own) ? <section className="chalklee-property-group" aria-label="表格操作">
       <div className="chalklee-property-card">
         {unlike ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => dispatch(chalkLeeAllTablesTransaction(editor.state, style))}>
