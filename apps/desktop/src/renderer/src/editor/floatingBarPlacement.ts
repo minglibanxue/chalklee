@@ -1,3 +1,5 @@
+import { chalkLeeElementScale } from "./viewport";
+
 /** A floating bar over the paper hides the text under it. Lines it cuts through leave half-letters at its edges, which
  *  reads as broken text; lines it covers whole or leaves alone do not. These helpers find where the bar cuts none. */
 
@@ -67,17 +69,39 @@ export function chalkLeePictureBarPosition(picture: VerticalBounds, height: numb
   return { below: false, shift: inside - above };
 }
 
-const toolbarHoles = new WeakMap<HTMLElement, Map<HTMLElement, string>>();
+/** The same ground as `areas` in pieces that nowhere overlap: with even-odd, a place in two holes would be filled again. */
+export function chalkLeeSeparateAreas(areas: Area[]): Area[] {
+  const separate: Area[] = [];
+  for (const area of areas) {
+    let pieces = [area];
+    for (const taken of [...separate]) {
+      pieces = pieces.flatMap(piece => {
+        const top = Math.max(piece.top, taken.top), bottom = Math.min(piece.bottom, taken.bottom);
+        const left = Math.max(piece.left, taken.left), right = Math.min(piece.right, taken.right);
+        if (top >= bottom || left >= right) return [piece];
+        return [
+          { ...piece, bottom: top }, { ...piece, top: bottom },
+          { left: piece.left, right: left, top, bottom }, { left: right, right: piece.right, top, bottom }
+        ].filter(rest => rest.top < rest.bottom && rest.left < rest.right);
+      });
+    }
+    separate.push(...pieces);
+  }
+  return separate;
+}
+
+const toolbarHoles = new WeakMap<HTMLElement, Map<HTMLElement, Area>>();
 
 /** The editor is clipped at page breaks, so even its highest toolbar can be under
  * a watermark or header. Leave room for each visible toolbar on the layers it meets. */
 export function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
   const layers = new Set<HTMLElement>();
-  const draw = (layer: HTMLElement, path?: string) => {
-    const holes = toolbarHoles.get(layer) ?? new Map<HTMLElement, string>();
-    if (path) {
-      if (holes.get(bar) === path && holes.size === 1) return;
-      holes.set(bar, path);
+  const draw = (layer: HTMLElement, hole?: Area) => {
+    const holes = toolbarHoles.get(layer) ?? new Map<HTMLElement, Area>();
+    if (hole) {
+      const drawn = holes.get(bar);
+      if (drawn && holes.size === 1 && drawn.left === hole.left && drawn.right === hole.right && drawn.top === hole.top && drawn.bottom === hole.bottom) return;
+      holes.set(bar, hole);
       toolbarHoles.set(layer, holes);
       layers.add(layer);
     } else {
@@ -85,8 +109,9 @@ export function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
       layers.delete(layer);
       if (!holes.size) toolbarHoles.delete(layer);
     }
-    // An overlapping question toolbar steps aside for the picture. Two intersecting even-odd holes would cancel out.
-    const paths = [...holes].filter(([item]) => !item.dataset.underImageTools).map(([, path]) => path);
+    // A question's toolbar steps aside for a picture's, and may overlap a formula's.
+    const paths = chalkLeeSeparateAreas([...holes].filter(([item]) => !item.dataset.underImageTools).map(([, area]) => area))
+      .map(({ left, right, top, bottom }) => `${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px, 0 0`);
     layer.style.setProperty("--chalklee-toolbar-clip", paths.length ? `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${paths.join(", ")})` : "");
   };
   const clear = () => {
@@ -108,13 +133,29 @@ export function chalkLeeRunningHole(paper: HTMLElement, bar: HTMLElement) {
       }
     }
     for (const layer of layers) if (!covered.has(layer)) draw(layer);
-    const at = (value: number, origin: number) => `${Math.round(((value - origin) / zoom) * 2) / 2}px`;
+    const at = (value: number, origin: number) => Math.round(((value - origin) / zoom) * 2) / 2;
     const edge = 2;
     for (const [layer, box] of covered) {
-      const left = at(rect.left - edge, box.left), right = at(rect.right + edge, box.left);
-      const top = at(rect.top - edge, box.top), bottom = at(rect.bottom + edge, box.top);
-      draw(layer, `${left} ${top}, ${right} ${top}, ${right} ${bottom}, ${left} ${bottom}, ${left} ${top}, 0 0`);
+      draw(layer, {
+        left: at(rect.left - edge, box.left), right: at(rect.right + edge, box.left),
+        top: at(rect.top - edge, box.top), bottom: at(rect.bottom + edge, box.top)
+      });
     }
   };
   return { sync, clear };
+}
+
+/** Keeps a small bar at an object in the text clear of the page's drawings and running lines, whenever it shows. */
+export function bindPaperToolHole(paper: HTMLElement, bar: HTMLElement) {
+  const hole = chalkLeeRunningHole(paper, bar);
+  const sync = () => hole.sync(chalkLeeElementScale(paper));
+  // It comes and goes with its display, and moves on the paper only as the pages or the zoom change.
+  const shown = new ResizeObserver(sync);
+  shown.observe(bar);
+  for (const event of ["chalklee:viewport-change", "chalklee:pagination-change"]) paper.addEventListener(event, sync);
+  return () => {
+    shown.disconnect();
+    for (const event of ["chalklee:viewport-change", "chalklee:pagination-change"]) paper.removeEventListener(event, sync);
+    hole.clear();
+  };
 }

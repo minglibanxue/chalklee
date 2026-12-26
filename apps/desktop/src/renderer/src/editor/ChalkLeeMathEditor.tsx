@@ -8,6 +8,7 @@ import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLee
 import { chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathLeft";
 import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
+import { chalkLeeMathHeldClasses } from "./mathPunctuation";
 import { MathTools, type MathToolsList } from "./MathTools";
 import type { MathToolEntry } from "./mathToolEntries";
 import {
@@ -181,23 +182,48 @@ let mathFacesSheet: CSSStyleSheet | null | undefined;
 /**
  * A field being edited sets its words in the faces of the text the formula is in, and so Chinese written outside
  * \text, as the formula shows it once it is done (`chineseAsText`): the field's own math faces, in its shadow root,
- * have no Chinese and would leave it to the system's sans-serif.
+ * have no Chinese and would leave it to the system's sans-serif. Letters and numbers take the text's faces too where
+ * the paper sets them so (公式字体, images.css).
  */
 function withTextFaces(field: MathfieldElement, text: Element | null) {
   if (!text) return;
   const faces = getComputedStyle(text).fontFamily;
   field.style.setProperty("--text-font-family", faces);
   field.style.setProperty("--chalklee-chinese-font", faces);
+  field.toggleAttribute("data-text-letters", text.closest<HTMLElement>(".chalklee-paper")?.dataset.mathFont === "text");
   try {
     if (mathFacesSheet === undefined) {
       mathFacesSheet = new CSSStyleSheet();
-      mathFacesSheet.replaceSync(".ML__cmr, .ML__mathbf { font-family: KaTeX_Main, var(--chalklee-chinese-font, serif); } .ML__mathit { font-family: KaTeX_Math, var(--chalklee-chinese-font, serif); }");
+      const latin = 'var(--chalklee-latin-font, "Times New Roman")', chinese = "var(--chalklee-chinese-font, serif)";
+      mathFacesSheet.replaceSync(`.ML__cmr, .ML__mathbf { font-family: KaTeX_Main, ${chinese}; } .ML__mathit { font-family: KaTeX_Math, ${chinese}; }
+        :host([data-text-letters]) :is(.ML__cmr, .ML__mathbf) { font-family: ${latin}, KaTeX_Main, ${chinese}; }
+        :host([data-text-letters]) .ML__mathit { font-family: ${latin}, KaTeX_Math, ${chinese}; font-style: italic; }`);
     }
     const root = field.shadowRoot;
     if (root && mathFacesSheet && !root.adoptedStyleSheets.includes(mathFacesSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, mathFacesSheet];
   } catch { mathFacesSheet = null; }
 }
 
+/**
+ * Opened, a formula leaves the text around it where it was: what the field draws higher, lower or wider than the
+ * formula it takes the place of stands out of its box instead of moving the line. Both are measured from the baseline,
+ * the foot of MathLive's strut. A formula going on over lines has no one box to keep to.
+ */
+function keepLineOf(formula: Element | null | undefined, field: MathfieldElement, inline: boolean) {
+  const measure = (box: Element, strut: Element | null | undefined) => {
+    const height = strut ? Number.parseFloat(getComputedStyle(strut).height) : 0;
+    if (!strut || !height) return null;
+    const outer = box.getBoundingClientRect(), foot = strut.getBoundingClientRect(), scale = foot.height / height;
+    return { above: (foot.bottom - outer.top) / scale, below: (outer.bottom - foot.bottom) / scale, width: outer.width / scale };
+  };
+  if (!formula || formula.querySelector("[data-broken]")) return;
+  const shown = measure(formula, formula.querySelector(".ML__strut")), drawn = measure(field, field.shadowRoot?.querySelector(".ML__strut"));
+  if (!shown || !drawn) return;
+  const keep = (side: "marginTop" | "marginBottom" | "marginRight", room: number) => { if (Math.abs(room) > .05) field.style[side] = `${room.toFixed(2)}px`; };
+  keep("marginTop", shown.above - drawn.above);
+  keep("marginBottom", shown.below - drawn.below);
+  if (inline) keep("marginRight", shown.width - drawn.width);
+}
 
 /**
  * A formula written where it stands on the paper: the math field takes the formula's place, at the paper's size, in
@@ -230,6 +256,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     element.className = `${block ? "chalklee-block-math-editing" : "chalklee-inline-math-editing"} is-drawing`;
     if (block) element.style.textAlign = block.align;
     element.contentEditable = "false";
+    element.dataset.latex = initialLatex;
     element.append(document.createElement("math-field"));
     return element;
   });
@@ -260,12 +287,18 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     setChalkLeeMathFieldValue(field, value);
     synced.current = { source: value, canonical: readChalkLeeMathFieldValue(field) };
   }
-  const change = (value: string) => { current.current.draft = value; setDraft(value); current.current.onChange(value); };
+  // The formula's height follows what is written in it, as on the paper (公式行距, math.css).
+  const change = (value: string) => { current.current.draft = value; wrapper.dataset.latex = value; field.style.marginRight = ""; setDraft(value); current.current.onChange(value); };
 
   useLayoutEffect(() => {
     const bar = barRef.current;
     const at = position();
     if (!bar || at === null) return;
+    // Held to the marks beside it, as the formula is, so that neither changes lines as it opens.
+    if (!block) {
+      const { doc } = editor.state;
+      wrapper.classList.add(...chalkLeeMathHeldClasses(doc.resolve(at).nodeBefore, doc.resolve(replaced?.to ?? (editing ? at + 1 : at)).nodeAfter));
+    }
     // The field is configured once it is on the paper: MathLive works only on a mounted field.
     editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, { key: sessionKey, position: at, editing, replaced, element: wrapper }));
     if (!wrapper.isConnected) { current.current.onCancel(); return; }
@@ -301,7 +334,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     // In place before it is first drawn.
     place();
     const resize = new ResizeObserver(place);
-    resize.observe(slot?.parentElement ?? wrapper);
+    resize.observe(slot?.parentElement ?? field);
     resize.observe(bar);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
@@ -399,8 +432,11 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     }
     // The field draws the formula in the next frame, before this: it then takes the formula's place in one step.
     const frame = window.requestAnimationFrame(() => {
-      wrapper.classList.remove("is-drawing");
       const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      if (now?.key === sessionKey && editing) {
+        keepLineOf((editor.view.nodeDOM(now.position) as HTMLElement | null)?.querySelector("[data-chalklee-inline-math], [data-chalklee-block-math]"), field, !block);
+      }
+      wrapper.classList.remove("is-drawing");
       if (now?.key === sessionKey) editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, { ...now, shown: true }));
       place();
       field.focus();

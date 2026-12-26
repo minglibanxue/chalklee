@@ -135,8 +135,9 @@ function skipScript(latex: string, from: number): number {
  * MathLive omits the thin space between an upright math operator and an argument wrapped in braces, so
  * `\sin{x}` and `\operatorname{sin}{x}` render tightly as "sinx". Unwrap plain braced arguments for drawing
  * (or add `\,` when a script attaches to the group), leaving parenthesised arguments tight as GB/T 3102.11 specifies.
+ * `written`: for a formula being written, which keeps what it is given: nothing is added to it.
  */
-function spaceOperatorArguments(latex: string): string {
+export function spaceOperatorArguments(latex: string, written = false): string {
   if (!latex.includes("{") || !MATH_OPERATOR.test(latex)) return latex;
   let result = "", copied = 0;
   MATH_OPERATOR.lastIndex = 0;
@@ -161,7 +162,7 @@ function spaceOperatorArguments(latex: string): string {
       result += latex.slice(copied, spaceStart) + " " + body;
       copied = end + 1;
       MATH_OPERATOR.lastIndex = copied;
-    } else if ((after === "^" || after === "_") && !OPENING_DELIMITER.test(body)) {
+    } else if (!written && (after === "^" || after === "_") && !OPENING_DELIMITER.test(body)) {
       result += latex.slice(copied, spaceStart) + "\\," + latex.slice(at, end + 1);
       copied = end + 1;
       MATH_OPERATOR.lastIndex = copied;

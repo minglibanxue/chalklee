@@ -3,7 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Mark } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type SelectionBookmark, type Transaction } from "@tiptap/pm/state";
 import type { InsertOptions } from "mathlive";
-import { editableChemistryLatex, mathFieldSource, mathLiveLatex } from "../../../shared/document/mathLatex";
+import { editableChemistryLatex, mathFieldSource, mathLiveLatex, spaceOperatorArguments } from "../../../shared/document/mathLatex";
 
 export const CHALKLEE_MATH_EDIT_REQUEST_EVENT = "chalklee-math-edit-request";
 export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draft";
@@ -226,7 +226,7 @@ export function readChalkLeeMathFieldValue(element: MathFieldBridge) {
 
 export function setChalkLeeMathFieldValue(element: MathFieldBridge, value: string) {
   // The caret can reach inside a chemistry formula only once it is written the plain way.
-  const latex = mathLiveLatex(editableChemistryLatex(value));
+  const latex = spaceOperatorArguments(mathLiveLatex(editableChemistryLatex(value)), true);
   if (element.setValue) element.setValue(latex, { silenceNotifications: true });
   else { element.value = latex; element.setAttribute("value", latex); }
 }

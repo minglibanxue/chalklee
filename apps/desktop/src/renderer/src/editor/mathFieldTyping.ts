@@ -26,15 +26,16 @@ let arcSheet: CSSStyleSheet | null | undefined;
 
 /**
  * Sets how letters and numbers are typed in a field: no letters turn into symbols unasked, and x^10 stays one exponent.
- * A box not written in yet is a plain square, as boxes are drawn on paper, and an arc over letters is drawn as on the
- * paper, its ⌢ still written \frown.
+ * A box not written in yet is a plain square, as boxes are drawn on paper. An arc over letters and the △ right before
+ * a triangle's letters are drawn as on the paper (shownMathLatex), still written \frown and \triangle.
  */
 export function configureChalkLeeMathTyping(field: MathfieldElement) {
   field.inlineShortcuts = CHALKLEE_MATH_INLINE_SHORTCUTS;
   field.smartSuperscript = false;
   field.mathModeSpace = "";
   field.placeholderSymbol = "\u25A1";
-  field.macros = { ...field.macros, frown: { def: `\\class{${CHALKLEE_ARC_CLASS}}{\\char"2322}`, args: 0, expand: false, captureSelection: true } };
+  const drawn = (def: string) => ({ def, args: 0, expand: false, captureSelection: true });
+  field.macros = { ...field.macros, frown: drawn(`\\class{${CHALKLEE_ARC_CLASS}}{\\char"2322}`), triangle: drawn("\\mathord{\\vartriangle}") };
   const root = field.shadowRoot;
   try {
     if (arcSheet === undefined) { arcSheet = new CSSStyleSheet(); arcSheet.replaceSync(arcCss); }

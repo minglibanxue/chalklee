@@ -1,6 +1,7 @@
 import type { NodeViewRendererProps } from "@tiptap/core";
 import type { NodeView } from "@tiptap/pm/view";
 import { requestChalkLeeMathEdit, type ChalkLeeMathCaret } from "./mathEditing";
+import { bindPaperToolHole } from "./floatingBarPlacement";
 import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
 
@@ -118,7 +119,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
     });
     return button;
   };
-  let unbindScale: (() => void) | undefined;
+  let unbind: (() => void) | undefined;
   return {
     dom,
     update(next) {
@@ -157,17 +158,20 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
         tools.append(trash);
       }
       formula.append(tools);
-      unbindScale = bindPaperToolScale(tools, editor);
+      const paper = editor?.view.dom.closest<HTMLElement>(".chalklee-paper");
+      const unbindScale = bindPaperToolScale(tools, editor);
+      const unbindHole = paper ? bindPaperToolHole(paper, tools) : undefined;
+      unbind = () => { unbindScale?.(); unbindHole?.(); };
     },
     deselectNode() {
       dom.classList.remove("ProseMirror-selectednode");
       formula.classList.remove("selected", "is-delete-preview", "is-pressed");
-      unbindScale?.();
-      unbindScale = undefined;
+      unbind?.();
+      unbind = undefined;
       tools?.remove();
       tools = undefined;
     },
-    destroy() { unbindScale?.(); },
+    destroy() { unbind?.(); },
     stopEvent: event => Boolean(tools?.contains(event.target as globalThis.Node)),
     // The formula is atomic; its rendered glyphs and buttons never become document content.
     ignoreMutation: () => true

@@ -62,6 +62,9 @@
 .chalklee-math-being-edited, .chalklee-math-being-replaced { display: none; }
 .chalklee-inline-math-editing { display: inline-block; vertical-align: baseline; text-indent: 0; white-space: normal; }
 .chalklee-inline-math-editing math-field { display: inline-block; vertical-align: baseline; padding: .12em 1px; }
+/* Held to the mark beside it as the formula is: a box of its own would let the line break between them. */
+.chalklee-inline-math-editing:is(.chalklee-math-before-closing, .chalklee-math-after-opening):not(.is-drawing) { display: inline; white-space: nowrap; }
+.chalklee-inline-math-editing.chalklee-math-before-closing::after, .chalklee-inline-math-editing.chalklee-math-after-opening::before { content: "\2060"; }
 /* Laid out out of sight until it has drawn the formula, which shows as it is meanwhile. */
 :is(.chalklee-inline-math-editing, .chalklee-block-math-editing).is-drawing { position: absolute; visibility: hidden; pointer-events: none; }
 /* What the letters typed in a formula may name, listed under the caret. */
@@ -237,6 +240,8 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
 }
 /* 公式行距“同文字”（appearance.mathLine）：不比文字高的公式不撑高所在的行；分式、矩阵上下仍留一点，不与邻行相碰。 */
 .chalklee-paper[data-math-line="text"] [data-chalklee-inline-math]:not([aria-label*="frac"], [aria-label*="\\begin"], [aria-label*="\\binom"]) { padding-block: 0; }
+/* So does the field one is written in, or the line would grow as it opens. */
+.chalklee-paper[data-math-line="text"] .chalklee-inline-math-editing:not([data-latex*="frac"], [data-latex*="\\begin"], [data-latex*="\\binom"]) math-field { padding-block: 0; }
 
 [data-chalklee-block-math] {
   margin: 9px 0;

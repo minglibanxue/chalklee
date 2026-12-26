@@ -13,6 +13,14 @@ const OPENING = new Set(Array.from("（「『【〈《〔［｛“‘([{"));
 export const CHALKLEE_MATH_BEFORE_CLOSING = "chalklee-math-before-closing";
 export const CHALKLEE_MATH_AFTER_OPENING = "chalklee-math-after-opening";
 
+/** The marks a formula between `previous` and `next` is held to, as classes; the field it is written in takes them too. */
+export function chalkLeeMathHeldClasses(previous: ProseMirrorNode | null | undefined, next: ProseMirrorNode | null | undefined): string[] {
+  const classes: string[] = [];
+  if (next?.isText && CLOSING.has(Array.from(next.text ?? "")[0] ?? "")) classes.push(CHALKLEE_MATH_BEFORE_CLOSING);
+  if (previous?.isText && OPENING.has(Array.from(previous.text ?? "").at(-1) ?? "")) classes.push(CHALKLEE_MATH_AFTER_OPENING);
+  return classes;
+}
+
 /**
  * A formula is laid out as one box, and the browser may break a line on either side of a box even where a
  * mark would then start or end the line, as in “交于点 P” with its “．” alone at the next line's start.
@@ -25,11 +33,7 @@ export function chalkLeeMathPunctuationDecorations(doc: ProseMirrorNode, from = 
     if (!node.isTextblock) return true;
     node.forEach((child, offset, index) => {
       if (child.type.name !== "mathInline") return;
-      const next = index + 1 < node.childCount ? node.child(index + 1) : null;
-      const previous = index > 0 ? node.child(index - 1) : null;
-      const classes: string[] = [];
-      if (next?.isText && CLOSING.has(Array.from(next.text ?? "")[0] ?? "")) classes.push(CHALKLEE_MATH_BEFORE_CLOSING);
-      if (previous?.isText && OPENING.has(Array.from(previous.text ?? "").at(-1) ?? "")) classes.push(CHALKLEE_MATH_AFTER_OPENING);
+      const classes = chalkLeeMathHeldClasses(node.maybeChild(index - 1), node.maybeChild(index + 1));
       if (!classes.length) return;
       const start = position + 1 + offset;
       decorations.push(Decoration.node(start, start + child.nodeSize, { class: classes.join(" ") }));

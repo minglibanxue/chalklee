@@ -300,4 +300,14 @@ describe("formula input and viewport boundaries", () => {
     setChalkLeeMathFieldValue({ setValue: (_value, next) => { options = next; } } as Parameters<typeof setChalkLeeMathFieldValue>[0], "\\sqrt{x}");
     expect(options).toEqual({ silenceNotifications: true });
   });
+
+  it("gives a field an operator's argument spaced as on the paper, adding nothing to the source", () => {
+    const given = (source: string) => {
+      let value = "";
+      setChalkLeeMathFieldValue({ setValue: next => { value = String(next); } } as Parameters<typeof setChalkLeeMathFieldValue>[0], source);
+      return value;
+    };
+    expect(given("\\sin{x}+1")).toBe("\\sin x+1");
+    expect(given("\\sin{x}^{2}")).toBe("\\sin{x}^{2}");
+  });
 });

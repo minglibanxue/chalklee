@@ -458,11 +458,6 @@ img.ProseMirror-separator {
    body text never paints above the active question's floating bars. Layering lives on
    ::before (frame) and .chalklee-question-object-head (toolbars) instead. */
 
-/* Formula controls can extend into a page margin. */
-.chalklee-editor-surface:has(.chalklee-math-tools) {
-  z-index: 4;
-}
-
 /* A clear, softly lifted focus frame without changing the document's layout. */
 .chalklee-question-object::before {
   content: "";

@@ -7,8 +7,14 @@
 }
 .ML__center .chalklee-arc > * { visibility: hidden; }
 
+/* The field leaves a little more room under the arc than the paper does. */
+:host .ML__center .chalklee-arc { margin-top: -.06em; }
+
 /* Letters under a vector's arrow stand as close to the words around them as any others. */
 .chalklee-vector .ML__nulldelimiter { width: .03em !important; }
+/* The field draws MathLive's own arrow, whose letters are written in: brought down over them as closeVectors sets it. */
+:host .ML__center:has(+ .ML__center svg[height="0.522em"]) > span > .ML__nulldelimiter { width: .03em !important; }
+:host .ML__center:has(> span > .ML__nulldelimiter) + .ML__center:has(svg[height="0.522em"]) { transform: translateY(.15em); }
 
 /* Each array cell owns half the gap on either side. Include the blank sign column in a calculation. */
 .ML__mtable .ML__vlist > span:has(> span > :is(.chalklee-array-rule, .chalklee-array-rule-part, .chalklee-array-dash, .chalklee-array-dash-part))::before {

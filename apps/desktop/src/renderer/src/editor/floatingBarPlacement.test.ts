@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chalkLeeClearOfLinesShift, chalkLeePictureBarPosition } from "./floatingBarPlacement";
+import { chalkLeeClearOfLinesShift, chalkLeePictureBarPosition, chalkLeeSeparateAreas } from "./floatingBarPlacement";
 
 describe("picture controls at page breaks", () => {
   const view = { top: 220, bottom: 750 };
@@ -15,6 +15,16 @@ describe("picture controls at page breaks", () => {
     const { below, shift } = chalkLeePictureBarPosition(picture, 61, view, false);
     expect(below).toBe(false);
     expect(picture.top - 10 - 61 + shift).toBe(view.top);
+  });
+});
+
+describe("chalkLeeSeparateAreas", () => {
+  it("covers the ground of two overlapping toolbars once", () => {
+    const areas = [{ left: 10, right: 50, top: 0, bottom: 20 }, { left: 0, right: 100, top: 8, bottom: 30 }];
+    const pieces = chalkLeeSeparateAreas(areas);
+    const over = (list: typeof areas, x: number, y: number) => list.filter(area => x > area.left && x < area.right && y > area.top && y < area.bottom).length;
+    for (let x = .5; x < 100; x += 3) for (let y = .5; y < 30; y++) expect(over(pieces, x, y)).toBe(over(areas, x, y) ? 1 : 0);
+    expect(chalkLeeSeparateAreas([areas[0], { left: 60, right: 80, top: 0, bottom: 20 }])).toHaveLength(2);
   });
 });
 
