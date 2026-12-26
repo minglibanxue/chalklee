@@ -1,15 +1,16 @@
 import {
-  chalkLeeDesignHeadingLevelRules, chalkLeeDesignNumberRules, validateChalkLeeDesign, type ChalkLeeCategoryNumbering, type ChalkLeeDesignedLook, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable
+  chalkLeeDesignHeadingLevelRules, chalkLeeDesignNumberRules, chalkLeeDesignTableRules, validateChalkLeeDesign, type ChalkLeeCategoryNumbering, type ChalkLeeDesignedLook, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableStyle
 } from "@chalklee/format";
 import { chalkLeeCurrentHeadingLevelPreset, chalkLeeWithoutHeadingColours } from "./headingPresets";
 import { chalkLeeDesignedSolutionCss } from "./solutionPresets";
+import { chalkLeeStyleTableWith } from "./styleEdits";
 
 /**
  * 本文档: the looks drawn by the document's own CSS — ChalkLee AI's, or a template's — beside the ones the application
  * offers for headings, answers and numbers. One is no preset, so choosing a preset would lose it: it is put away in
  * the document as it was, whole, and offered again.
  */
-export type ChalkLeeDesignedSource = { css: string | undefined; styles?: ChalkLeeStyleTable; questionNumbering?: ChalkLeeQuestionNumbering };
+export type ChalkLeeDesignedSource = { css: string | undefined; styles?: ChalkLeeStyleTable; questionNumbering?: ChalkLeeQuestionNumbering; tableStyle?: ChalkLeeTableStyle };
 
 /** As many for one thing as a row of looks can hold; the oldest goes first. */
 const KEPT_FOR_ONE = 6;
@@ -34,16 +35,20 @@ export function chalkLeeDesignedNow(source: ChalkLeeDesignedSource, target: stri
     if (chalkLeeCurrentHeadingLevelPreset(source.css, level)) return null;
     // Read a line a rule; one kept to screen or print names its place before its selector.
     const css = chalkLeeDesignHeadingLevelRules(chalkLeeWithoutHeadingColours(source.css), level).replace(/^(@\w+ \w+) (.*)$/gm, "$1 { $2 }");
-    return css ? { for: target, css } : null;
+    const look = source.styles?.paragraphs[target]?.look;
+    return css ? { for: target, css, ...look && Object.keys(look).length ? { look } : {} } : null;
   }
   if (target === "solutions") { const css = chalkLeeDesignedSolutionCss(source.css); return css ? { for: target, css } : null; }
+  if (target === "tables") { const css = chalkLeeDesignTableRules(source.css).own; return css ? { for: target, css, ...source.tableStyle ? { tableStyle: source.tableStyle } : {} } : null; }
   if (!category) return null;
   const { own } = chalkLeeDesignNumberRules(source.css, category);
   if (!own) return null;
   return { for: target, css: own, ...numberFields(source.styles?.categories?.[String(category)]), ...category === 1 && source.questionNumbering ? { questionNumbering: source.questionNumbering } : {} };
 }
 
-const same = (a: ChalkLeeDesignedLook, b: ChalkLeeDesignedLook) => JSON.stringify([a.for, a.css, a.numbering ?? {}, a.questionNumbering ?? {}]) === JSON.stringify([b.for, b.css, b.numbering ?? {}, b.questionNumbering ?? {}]);
+/** Rules put into the document again may stand in another order; the look is the same. */
+const lookOf = (look: ChalkLeeDesignedLook) => JSON.stringify([look.for, look.css.split("\n").sort(), look.numbering ?? {}, look.questionNumbering ?? {}, look.tableStyle ?? {}, look.look ?? {}]);
+const same = (a: ChalkLeeDesignedLook, b: ChalkLeeDesignedLook) => lookOf(a) === lookOf(b);
 
 const checked = new Map<string, boolean>();
 /** A file may say anything here; CSS the paper would refuse is not offered. */
@@ -77,7 +82,7 @@ export function chalkLeeKeepingDesigned(kept: ChalkLeeDesignedLook[] | undefined
   return looks;
 }
 
-const WHOLE_DOCUMENT = ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "number.1"];
+const WHOLE_DOCUMENT = ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "tables", "number.1"];
 
 /**
  * The looks a template takes from a document: a kind's numbers stay behind, a kind being another number in another
@@ -98,6 +103,20 @@ export function chalkLeeDesignedLooksInTemplate(kept: ChalkLeeDesignedLook[] | u
   const added = (brought ?? []).filter(look => !looks.some(item => same(item, look)));
   return looks.length || added.length ? [...looks, ...added].slice(-KEPT_IN_ALL) : undefined;
 }
+
+/**
+ * The styles of a document whose headings of one level take another look: a look of the document's own goes with the
+ * settings it was designed with, and comes back with them; what a teacher sets over one of the application's stays.
+ */
+export function chalkLeeStylesForHeadingLook(source: ChalkLeeDesignedSource, level: number, designed: ChalkLeeDesignedLook | null): ChalkLeeStyleTable | undefined {
+  const key = `h${level}`;
+  if (!designed && !chalkLeeDesignedNow(source, key)) return source.styles;
+  const before = source.styles?.paragraphs[key]?.look ?? {};
+  return chalkLeeStyleTableWith(source.styles, key, { ...Object.fromEntries(Object.keys(before).map(field => [field, null])), ...designed?.look });
+}
+
+/** The document CSS with its tables drawn by `own` alone. */
+export const chalkLeeDesignWithTableRules = (css: string | undefined, own: string): string => [chalkLeeDesignTableRules(css).rest.trim(), own.trim()].filter(Boolean).join("\n");
 
 /** The document CSS with a class's numbers drawn by `own` alone. */
 export function chalkLeeDesignWithNumberRules(css: string | undefined, category: number, own: string): string {

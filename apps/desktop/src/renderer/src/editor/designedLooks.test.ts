@@ -2,10 +2,10 @@ import { getSchema } from "@tiptap/core";
 import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { chalkLeeDesignNumberRules, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable } from "@chalklee/format";
 import { describe, expect, it } from "vitest";
-import { chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelPresets } from "../../../shared/document/headingPresets";
+import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelPresets } from "../../../shared/document/headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
 import {
-  chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction, chalkLeeSolutionPresetTransaction
+  chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingPresetTransaction, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction, chalkLeeSolutionPresetTransaction
 } from "./documentLooks";
 import { chalkLeeExtensions } from "./editorSchema";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -40,6 +40,44 @@ describe("the document's own looks on the panel", () => {
     const back = after(changed, chalkLeeHeadingLevelPresetTransaction(changed, { id: "document-1", name: "本文档", level: 2, css: look.css, alike: [], needsBackground: false, numbered: false }));
     expect(looks(back, "h2")).toEqual(["本文档*"]);
     expect(layoutOf(back).designedLooks).toHaveLength(1);
+  });
+
+  it("take a heading's settings with them, and bring them back", () => {
+    const words: ChalkLeeStyleTable = { version: 1, paragraphs: { h2: { id: "h2", name: "标题 1", look: { fontSizePt: 22, number: { color: "#ff0080" } } }, body: { id: "body", name: "正文", look: { fontSizePt: 11 } } } };
+    const start = paper(CSS, words);
+    const changed = after(start, chalkLeeHeadingLevelPresetTransaction(start, chalkLeeHeadingLevelPresets(2)[1]));
+    // 22 磅 was drawn for the look put away; the body's words are its own.
+    expect(layoutOf(changed).styles?.paragraphs).toEqual({ body: words.paragraphs.body });
+    const { look } = chalkLeeDesignedLooksIn(changed, "h2")[0];
+    expect(look.look).toEqual(words.paragraphs.h2.look);
+    const back = after(changed, chalkLeeHeadingLevelPresetTransaction(changed, { id: "document-1", name: "本文档", level: 2, css: look.css, designed: look, alike: [], needsBackground: false, numbered: false }));
+    expect(layoutOf(back).styles?.paragraphs.h2.look).toEqual(words.paragraphs.h2.look);
+    expect(looks(back, "h2")).toEqual(["本文档*"]);
+    const every = after(start, chalkLeeHeadingPresetTransaction(start, CHALKLEE_HEADING_PRESETS.find(preset => preset.css)!));
+    expect(layoutOf(every).styles?.paragraphs).toEqual({ body: words.paragraphs.body });
+  });
+
+  it("take a heading's number with them", () => {
+    const start = paper(`h1 { color: #c25e00; }\nh1 [data-chalklee-heading-number]::before { content: ""; border: 2pt solid #c25e00; }\nh3 { color: #333333; }\nh2 + h3 { margin-top: 2pt; }`);
+    const changed = after(start, chalkLeeHeadingLevelPresetTransaction(start, chalkLeeHeadingLevelPresets(1)[1]));
+    expect(cssOf(changed)).not.toContain("2pt solid");
+    // One of the application's looks takes the number it draws along as well.
+    const square = chalkLeeHeadingLevelPresets(2).find(look => look.name === "方块")!, capsule = chalkLeeHeadingLevelPresets(2).find(look => look.name === "双线")!;
+    const one = after(changed, chalkLeeHeadingLevelPresetTransaction(changed, square));
+    expect(cssOf(one)).toContain("h2 .chalklee-heading-number");
+    const two = after(one, chalkLeeHeadingLevelPresetTransaction(one, capsule));
+    expect(cssOf(two)).not.toContain("h2 .chalklee-heading-number");
+    expect(chalkLeeCurrentHeadingLevelPreset(cssOf(two), 2)?.id).toBe(capsule.id);
+    // Rules that stand in another order once back are the look they were.
+    const plain = after(start, chalkLeeHeadingLevelPresetTransaction(start, chalkLeeHeadingLevelPresets(3)[1])), { look } = chalkLeeDesignedLooksIn(plain, "h3")[0];
+    expect(looks(after(plain, chalkLeeHeadingLevelPresetTransaction(plain, { id: "document-1", name: "本文档", level: 3, css: look.css, designed: look, alike: [], needsBackground: false, numbered: false })), "h3")).toEqual(["本文档*"]);
+  });
+
+  it("leave what is set over one of the application's looks", () => {
+    const [first, second] = chalkLeeHeadingLevelPresets(2).filter(look => look.css), plain = paper("");
+    const styles: ChalkLeeStyleTable = { version: 1, paragraphs: { h2: { id: "h2", name: "标题 1", look: { fontSizePt: 20 } } } };
+    const start = paper(cssOf(after(plain, chalkLeeHeadingLevelPresetTransaction(plain, first))), styles);
+    expect(layoutOf(after(start, chalkLeeHeadingLevelPresetTransaction(start, second))).styles).toEqual(styles);
   });
 
   it("are there for answers", () => {

@@ -1,4 +1,4 @@
-import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily } from "@chalklee/format";
+import { chalkLeeDeclarationFaces, chalkLeeDesignHeadingLevelRules, chalkLeeDesignHeadingsId, chalkLeeDesignWithHeadingLevel, chalkLeeDesignWithHeadings, chalkLeeSpanFontFamily, type ChalkLeeDesignedLook } from "@chalklee/format";
 
 /**
  * A heading look shipped with the app: the document title (一级), sections (二级) and their parts (三级) designed
@@ -336,6 +336,8 @@ export interface ChalkLeeHeadingLevelPreset {
   numbered: boolean;
   /** Presets that draw the level as near the same as makes no difference, so a document in them is in this look. */
   alike: readonly string[];
+  /** One of the document's own looks, as it was put away, rather than the application's. */
+  designed?: ChalkLeeDesignedLook;
 }
 
 /**
@@ -378,10 +380,12 @@ export function chalkLeeHeadingLevelPresets(level: number): readonly ChalkLeeHea
 /** The look of one level a document is in; null when the level is drawn some other way, by hand or by ChalkLee AI. */
 export function chalkLeeCurrentHeadingLevelPreset(css: string | undefined, level: number): ChalkLeeHeadingLevelPreset | null {
   // A look chosen before typed numbers were drawn apart has no rule for them, and is the same look.
-  const rules = (text: string) => chalkLeeDesignHeadingLevelRules(text, level).split("\n").filter(line => !line.includes("chalklee-heading-number")).join("\n");
-  const drawn = rules((css ?? "").replace(COLOUR_BLOCKS, ""));
-  return chalkLeeHeadingLevelPresets(level).find(look => [look.id, ...look.alike].some(id =>
-    rules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level)) === drawn)) ?? null;
+  const unnumbered = (rules: string) => rules.split("\n").filter(line => !line.includes("chalklee-heading-number")).join("\n");
+  const drawn = chalkLeeDesignHeadingLevelRules((css ?? "").replace(COLOUR_BLOCKS, ""), level);
+  return chalkLeeHeadingLevelPresets(level).find(look => [look.id, ...look.alike].some(id => {
+    const rules = chalkLeeDesignHeadingLevelRules(levelRulesOf(CHALKLEE_HEADING_PRESETS.find(preset => preset.id === id)!, level), level);
+    return rules === drawn || unnumbered(rules) === drawn;
+  })) ?? null;
 }
 
 /**

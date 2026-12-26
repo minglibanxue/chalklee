@@ -18,6 +18,8 @@ export type ChalkLeeShownLook = {
   align: string;
   lineHeight: number | null;
   families: string[];
+  /** Whether its faces are its own, not the page's. */
+  facesApart: boolean;
 };
 
 /** The browser gives a line's height in whole parts of a pixel: one a hair off the standard height is the standard one. */
@@ -48,7 +50,8 @@ export function chalkLeeShownLookOf(element: Element | null): ChalkLeeShownLook 
     background: (tag ? fillOf(tag) : null) ?? fillOf(style),
     align: style.textAlign === "start" ? "left" : style.textAlign === "end" ? "right" : style.textAlign,
     lineHeight: Number.isFinite(line) && px ? shownLineHeight(line / px) : null,
-    families: style.fontFamily.split(",").map(family => family.trim().replace(/^["']|["']$/g, "")).filter(Boolean)
+    families: style.fontFamily.split(",").map(family => family.trim().replace(/^["']|["']$/g, "")).filter(Boolean),
+    facesApart: ((page: Element | null) => page !== null && getComputedStyle(page).fontFamily !== style.fontFamily)(element.closest(".chalklee-editor-content"))
   };
 }
 

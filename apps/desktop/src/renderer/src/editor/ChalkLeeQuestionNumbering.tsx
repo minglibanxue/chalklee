@@ -3,13 +3,15 @@ import { closeHistory } from "@tiptap/pm/history";
 import { useEffect, useMemo, useRef } from "react";
 import {
   CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDrawnNumberDeclarations, chalkLeeOrdinaryNumbering, type ChalkLeeCategoryNumberBadge,
-  type ChalkLeeCategoryNumberLook, type ChalkLeeDesignedLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
+  type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionNumbering
 } from "@chalklee/format";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_ANSWER_BRACKET_PLACES, CHALKLEE_ANSWER_BRACKET_WIDTH, CHALKLEE_ANSWER_BRACKET_WIDTHS, isChalkLeeAnswerBracketPlace } from "../../../shared/document/answerBracket";
 import { CHALKLEE_QUESTION_NUMBERING_PRESETS, chalkLeeCurrentQuestionNumberingPreset, chalkLeeQuestionNumberingWithPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeQuestionNumberPaperAttributes } from "./autoNumbers";
+import { CHALKLEE_SOLUTION_LABEL_LIMIT, CHALKLEE_SOLUTION_LABELS, chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels } from "../../../shared/document/solutionLabels";
 import { AppSelect } from "../ui/AppSelect";
+import { TypeNameRow } from "./ChalkLeeBoxProperties";
 import { ColorRow } from "./ChalkLeeWordRows";
 
 /** Answers printed in the questions are red unless a colour is chosen, as a teacher marks a paper. */
@@ -137,6 +139,19 @@ export function ChalkLeeAnswerBracketRows({ editor, place, width, inStem }: { ed
     {inStem ? <ColorRow label="答案颜色" value={inStem.color ?? null} shown={CHALKLEE_ANSWER_IN_STEM_COLOR} reset="默认"
       onChange={color => set({ answersInStem: color ? { ...inStem, color } : (({ color: _color, ...rest }) => rest)(inStem) })} /> : null}
   </>;
+}
+
+/** 答案标签 and 解析标签: what answers and analyses are marked with, as 解：, the whole paper alike. */
+export function ChalkLeeSolutionLabelRows({ editor, labels }: { editor: Editor; labels: ChalkLeeEditorLayout["solutionLabels"] }) {
+  const unset = chalkLeeUnsetSolutionLabels((editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css);
+  return <>{(["answer", "analysis"] as const).map(part => <TypeNameRow key={part} label={`${CHALKLEE_SOLUTION_LABELS[part]}标签`} maxLength={CHALKLEE_SOLUTION_LABEL_LIMIT}
+    value={labels?.[part] ?? unset[part]} placeholder={unset[part]}
+    onChange={text => {
+      const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+      if (!layout) return;
+      const { solutionLabels, ...rest } = layout, next = chalkLeeSolutionLabelsSettled({ ...solutionLabels, [part]: text }, unset);
+      chalkLeeApplyStyle(editor, editor.state.tr.setDocAttribute("runtimeLayout", next ? { ...rest, solutionLabels: next } : rest));
+    }} />)}</>;
 }
 
 /** 小题答案解析: where a group's answers and analyses are printed, the whole paper alike. */

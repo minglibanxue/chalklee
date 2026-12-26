@@ -31,17 +31,17 @@
 .chalklee-paper[data-heading-numbering="chinese"][data-heading-from="3"] .chalklee-editor-content > h5::before { content: counter(chalklee-heading-3) var(--chalklee-heading-dot, "."); margin-right: .25em; }
 
 /* 样式把编号单独画成一块时（data-heading-apart 列出这样的级别），块本身就是分隔，不再显示编号后的顿号和点。 */
-[data-heading-apart~="1"] .chalklee-editor-content > h1 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="1"] .chalklee-editor-content > h1 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="1"] .chalklee-editor-content > h1::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
-[data-heading-apart~="2"] .chalklee-editor-content > h2 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="2"] .chalklee-editor-content > h2 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="2"] .chalklee-editor-content > h2::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
-[data-heading-apart~="3"] .chalklee-editor-content > h3 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="3"] .chalklee-editor-content > h3 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="3"] .chalklee-editor-content > h3::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
-[data-heading-apart~="4"] .chalklee-editor-content > h4 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="4"] .chalklee-editor-content > h4 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="4"] .chalklee-editor-content > h4::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
-[data-heading-apart~="5"] .chalklee-editor-content > h5 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="5"] .chalklee-editor-content > h5 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="5"] .chalklee-editor-content > h5::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
-[data-heading-apart~="6"] .chalklee-editor-content > h6 .chalklee-heading-number-mark { font-size: 0; letter-spacing: 0; }
+[data-heading-apart~="6"] .chalklee-editor-content > h6 .chalklee-heading-number-mark { font-size: 0 !important; letter-spacing: 0; }
 [data-heading-apart~="6"] .chalklee-editor-content > h6::before { --chalklee-heading-comma: ""; --chalklee-heading-dot: ""; }
 
 /* In 排版, the edge between a heading's two parts on the heading picked, dragged along its words to move it. */

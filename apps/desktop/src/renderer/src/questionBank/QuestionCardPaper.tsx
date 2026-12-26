@@ -59,7 +59,7 @@ const cardGuard = (questionId: string, assets: ReadonlyMap<string, CardAsset>) =
 function cardContent(document: ChalkLeeDocument, questionId: string, number: string): JSONContent {
   // Where a paper prints the bracket to answer in, how wide, whether answers go in it, and where a group's stand are the
   // paper's: a card shows the stem as it is written, its answers under it.
-  const { answerBracket: _place, answerBracketWidth: _width, answersInStem: _inStem, subquestionSolutions: _under, ...appearance } = document.appearance;
+  const { answerBracket: _place, answerBracketWidth: _width, answersInStem: _inStem, subquestionSolutions: _under, solutionLabels: _labels, ...appearance } = document.appearance;
   const content = prepareEditorContent({ ...document, appearance });
   const question = content.content!.find(node => node.attrs?.id === questionId)!;
   if (question.type === "question") question.attrs = { ...question.attrs, number: { mode: "none" } };

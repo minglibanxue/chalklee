@@ -365,7 +365,9 @@
         "color": { "$ref": "#/$defs/color" },
         "header": { "enum": ["row", "column", "both", "none"] },
         "filled": { "type": "boolean" },
-        "ruled": { "type": "boolean" }
+        "ruled": { "type": "boolean" },
+        "headerFill": { "$ref": "#/$defs/color" },
+        "lineWidthPt": { "type": "number", "minimum": 0.25, "maximum": 6 }
       }
     },
     "table": {
@@ -948,6 +950,19 @@
         "paddingPt": { "$ref": "#/$defs/spacing" },
         "pageBreakBefore": { "type": "boolean" },
         "keepWithNext": { "type": "boolean" },
+        "number": {
+          "description": "On a heading level alone: how its number is written, where not as the words after it.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+            "fontSizePt": { "type": "number", "minimum": 5, "maximum": 72 },
+            "fontWeight": { "enum": ["normal", "bold"] },
+            "italic": { "type": "boolean" },
+            "underline": { "type": "boolean" },
+            "color": { "$ref": "#/$defs/color" }
+          }
+        },
         "css": { "type": "string", "minLength": 1, "maxLength": 4000 }
       }
     },
@@ -1333,6 +1348,14 @@
         "showDifficulty": { "type": "boolean" },
         "answerBracket": { "enum": ["right", "beforeNumber"] },
         "answerBracketWidth": { "type": "number", "minimum": 1, "maximum": 8 },
+        "solutionLabels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "answer": { "type": "string", "minLength": 1, "maxLength": 8, "pattern": "^[^\\u0000-\\u001f<>\"\\\\]+$" },
+            "analysis": { "type": "string", "minLength": 1, "maxLength": 8, "pattern": "^[^\\u0000-\\u001f<>\"\\\\]+$" }
+          }
+        },
         "answersInStem": {
           "type": "object",
           "additionalProperties": false,
@@ -1368,7 +1391,7 @@
             "type": "object",
             "required": ["for", "css"],
             "properties": {
-              "for": { "type": "string", "pattern": "^(h[1-6]|solutions|number\\.[0-9]{1,2})$" },
+              "for": { "type": "string", "pattern": "^(h[1-6]|solutions|tables|number\\.[0-9]{1,2})$" },
               "css": { "type": "string", "maxLength": 100000 },
               "numbering": {
                 "type": "object",
@@ -1378,7 +1401,9 @@
                   "labelColor": { "$ref": "#/$defs/color" }
                 }
               },
-              "questionNumbering": { "$ref": "#/$defs/questionNumbering" }
+              "questionNumbering": { "$ref": "#/$defs/questionNumbering" },
+              "look": { "$ref": "#/$defs/paragraphLook" },
+              "tableStyle": { "$ref": "#/$defs/tableStyle" }
             }
           }
         },

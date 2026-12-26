@@ -3,9 +3,9 @@ import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
   CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDesignNumberRules, chalkLeeDesignWithoutVariables, type ChalkLeeCategoryNumberBadge, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeDocument,
-  type ChalkLeePageAppearance, type ChalkLeeQuestionCategory, type ChalkLeeTextAppearance
+  type ChalkLeePageAppearance, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned, type ChalkLeeDesignedSource } from "../../../shared/document/designedLooks";
+import { chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned, chalkLeeStylesForHeadingLook, type ChalkLeeDesignedSource } from "../../../shared/document/designedLooks";
 import { CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeEditorDocumentInLayout, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeColourVariables, chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -173,7 +173,7 @@ function lookTransaction(state: EditorState, before: ChalkLeeDocument, next: Cha
 /** What draws the document's own looks now, for telling them from the application's. */
 export function chalkLeeDesignedSourceOf(state: EditorState): ChalkLeeDesignedSource {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
-  return { css: (state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, styles: layout?.styles, questionNumbering: layout?.questionNumbering };
+  return { css: (state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css, styles: layout?.styles, questionNumbering: layout?.questionNumbering, tableStyle: layout?.tableStyle };
 }
 
 /** Puts the document's own looks of the targets away, in the step that gives them others, so they can be chosen again. */
@@ -246,18 +246,32 @@ export function chalkLeeHeadingPresetTransaction(state: EditorState, preset: Cha
   if (css === (design?.css ?? "")) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   putAwayDesigned(transaction, state, ["h1", "h2", "h3", "h4", "h5", "h6"]);
+  setStyles(transaction, chalkLeeHeadingPresetStyles(state));
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (preset.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;
 }
 
+/** The paragraph styles once every heading takes a preset, or those of one level a look: a look of the document's own takes its settings with it. */
+export const chalkLeeHeadingPresetStyles = (state: EditorState) =>
+  [1, 2, 3, 4, 5, 6].reduce((styles, level) => chalkLeeStylesForHeadingLook({ ...chalkLeeDesignedSourceOf(state), styles }, level, null), chalkLeeDesignedSourceOf(state).styles);
+export const chalkLeeHeadingLevelStyles = (state: EditorState, look: ChalkLeeHeadingLevelPreset) => chalkLeeStylesForHeadingLook(chalkLeeDesignedSourceOf(state), look.level, look.designed ?? null);
+
+function setStyles(transaction: Transaction, styles: ChalkLeeStyleTable | undefined) {
+  const layout = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
+  if (!layout || JSON.stringify(layout.styles) === JSON.stringify(styles)) return;
+  const { styles: _styles, ...rest } = layout;
+  transaction.setDocAttribute("runtimeLayout", styles ? { ...rest, styles } : rest);
+}
+
 /** One undoable step that gives the headings of one level a look of their own; a filled look also prints backgrounds. */
 export function chalkLeeHeadingLevelPresetTransaction(state: EditorState, look: ChalkLeeHeadingLevelPreset) {
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
-  const css = chalkLeeDesignWithHeadingLevelPreset(design?.css, look);
-  if (css === (design?.css ?? "")) return null;
+  const css = chalkLeeDesignWithHeadingLevelPreset(design?.css, look), styles = chalkLeeHeadingLevelStyles(state, look);
+  if (css === (design?.css ?? "") && JSON.stringify(styles) === JSON.stringify(chalkLeeDesignedSourceOf(state).styles)) return null;
   const transaction = state.tr.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   putAwayDesigned(transaction, state, [`h${look.level}`]);
+  setStyles(transaction, styles);
   const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
   if (look.needsBackground && page && !page.printBackground) transaction.setDocAttribute("runtimePage", { ...page, printBackground: true });
   return transaction;

@@ -623,6 +623,10 @@ export interface ChalkLeeTableStyle {
   header?: "row" | "column" | "both" | "none";
   filled?: boolean;
   ruled?: boolean;
+  /** The ground of the header alone, in any look; absent, as the look draws it. Its words turn white on a dark one. */
+  headerFill?: string;
+  /** How wide its ordinary lines are, 0.75 where absent; a look's heavier and finer lines keep their proportion to it. */
+  lineWidthPt?: number;
 }
 
 /** At the right end of the stem's last line, or before the question's number, as "（　　）1.". */
@@ -653,13 +657,17 @@ export interface ChalkLeeDifficultyStyle {
 
 /** A look the document's CSS designed for one thing, kept whole: what drew it, and the number settings that went with it. */
 export interface ChalkLeeDesignedLook {
-  /** `h1`…`h6`; `solutions`, how answers and analyses are marked; `number.3`, how questions of class 3 are numbered (1: the paper's). */
+  /** `h1`…`h6`; `solutions`, how answers and analyses are marked; `tables`; `number.3`, how questions of class 3 are numbered (1: the paper's). */
   for: string;
   css: string;
   /** With a class's numbers: its settings the CSS was drawn for. */
   numbering?: { numberLook?: ChalkLeeCategoryNumberBadge; color?: string; labelColor?: string };
   /** With the paper's numbers. */
   questionNumbering?: ChalkLeeQuestionNumbering;
+  /** With a heading level: its own settings, its words and room, which the CSS leaves to them. */
+  look?: ChalkLeeParagraphLook;
+  /** With `tables`: the table style the CSS was drawn over. */
+  tableStyle?: ChalkLeeTableStyle;
 }
 
 export type ChalkLeeAppearance = {
@@ -700,6 +708,8 @@ export type ChalkLeeAppearance = {
    * each, and 2 before the number.
    */
   answerBracketWidth?: number;
+  /** What answers and analyses are marked with, as 解：; absent, 答案 and 解析. Their marks and what they are stay the same. */
+  solutionLabels?: { answer?: string; analysis?: string };
   /**
    * On a paper with answers, each choice or 判断 question's answer printed in its bracket and a fill-in question's on
    * its lines, in `color` (red when absent), the answer under the question then left out; present means shown.

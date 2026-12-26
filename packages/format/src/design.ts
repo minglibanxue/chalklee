@@ -2,7 +2,7 @@ import postcss, { type Container, type Declaration, type Root, type Rule } from 
 import selectorParser from "postcss-selector-parser";
 import valueParser from "postcss-value-parser";
 import { CHALKLEE_ORDINARY_QUESTION, chalkLeeCssForOrdinaryQuestions } from "./styleTable";
-import { yieldToPanel } from "./designYield";
+import { TABLE_DRAWING, yieldToOwnTables, yieldToPanel } from "./designYield";
 import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariableDeclarations } from "./fontFamilies";
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
@@ -49,8 +49,8 @@ const protectedSelector = ':not(:where(.chalklee-question-object-head, .chalklee
  * The document CSS scoped to one paper. On the paper editing controls stay the application's; `keepControls: false`
  * is for previews drawn without any, which may sit inside the application's own panels.
  */
-export function compileChalkLeeDesign(css: string, scopeId: string, { keepControls = true }: { keepControls?: boolean } = {}): string {
-  return compileDesign(css, scopeId, false, keepControls).css;
+export function compileChalkLeeDesign(css: string, scopeId: string, { keepControls = true, ownSheet = false, panelCss = "" }: { keepControls?: boolean; ownSheet?: boolean; panelCss?: string } = {}): string {
+  return compileDesign(css, scopeId, false, keepControls, ownSheet, panelCss).css;
 }
 
 /**
@@ -106,7 +106,8 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
   if (css.includes("\\") || css.includes("\0")) throw new Error("文档 CSS 暂不支持转义字符。");
   const scope = `[data-chalklee-design="${scopeId}"]`;
   const sheet = postcss.parse(chalkLeeCssForOrdinaryQuestions(css));
-  const apart = panelCss.trim() ? yieldToPanel(sheet, panelCss) : null;
+  const apart = ownSheet ? null : yieldToOwnTables(sheet, panelCss.trim() ? yieldToPanel(sheet, panelCss) : new Map<Rule, string>());
+  if (!ownSheet) labelsFromSettings(sheet);
   const variables = chalkLeeCssVariables(sheet), solutions = solutionRules(sheet);
   let affectsLayout = false;
   let localLayout = true;
@@ -316,7 +317,7 @@ export function chalkLeeDesignHeadingsId(css: string | undefined): string | null
 
 /**
  * The document CSS with another heading look: rules that style headings themselves (h1 to h6, their ::after and the
- * like, not what sits inside them) and the previous marked look are taken out, then the new look is added, marked
+ * like, with their words and numbers) and the previous marked look are taken out, then the new look is added, marked
  * with its id, after the rest. `null` leaves headings to the application. Everything else in the CSS stays.
  */
 export function chalkLeeDesignWithHeadings(css: string | undefined, headings: { id: string; css: string } | null): string {
@@ -411,9 +412,102 @@ export function chalkLeeDesignNumberRules(css: string | undefined, category: num
   return own.length ? { own: own.join("\n"), rest: sheet.toString().trim() } : { own: "", rest: text };
 }
 
+const LABEL_OF_REGION = /\[data-chalklee-region=["']?(answer|analysis)["']?\]/g;
+/** A label drawn as text: brackets round it, and the words, with a colon of their own. */
+const LABEL_TEXT = /^(["'])([^\p{L}\p{N}]*)([\p{L}\p{N}][^"'\\]*?)([】」』\]）)]*)\1$/u;
+
 /**
- * Whether a selector draws headings of one level, or the words inside them: `h2`, `h2::before`,
- * `.x h2`, `h2 > .chalklee-heading-text`; not what follows them, such as `h2 + p`.
+ * Draws the labels a document's CSS marks answers and analyses with — their own name between brackets, or words
+ * written out, as 解： — by the label the document sets, where it sets one.
+ */
+function labelsFromSettings(sheet: Root) {
+  sheet.walkDecls("content", declaration => {
+    const rule = declaration.parent;
+    if (rule?.type !== "rule" || !(rule as Rule).selector.match(LABEL_OF_REGION)) return;
+    const value = declaration.value.replaceAll("attr(data-label)", "var(--chalklee-label, attr(data-label))"), text = LABEL_TEXT.exec(value.trim());
+    declaration.value = text ? [text[2] && `"${text[2]}"`, `var(--chalklee-label, "${text[3]}")`, text[4] && `"${text[4]}"`].filter(Boolean).join(" ") : value;
+  });
+}
+
+/** The words the document CSS writes out as the label of every answer or analysis, as 解：; none where it writes none. */
+export function chalkLeeDesignSolutionLabels(css: string | undefined): { answer?: string; analysis?: string } {
+  const text = css ?? "", labels: { answer?: string; analysis?: string } = {};
+  if (!text.includes("data-chalklee-region") || !text.includes("content")) return labels;
+  let sheet: Root;
+  try { sheet = postcss.parse(text); } catch { return labels; }
+  sheet.walkDecls("content", declaration => {
+    const rule = declaration.parent, words = LABEL_TEXT.exec(declaration.value.trim());
+    if (rule?.type !== "rule" || !words) return;
+    for (const selector of (rule as Rule).selectors) if (!selector.includes("data-chalklee-category")) for (const [, part] of selector.matchAll(LABEL_OF_REGION)) labels[part as "answer" | "analysis"] = words[3];
+  });
+  return labels;
+}
+
+/**
+ * The ground the document CSS puts behind the questions of a class — on the question, its stem, its material or its
+ * choices — with the CSS without it; no colour where it puts none. Its answers' own ground is their look's.
+ */
+export function chalkLeeDesignQuestionGround(css: string | undefined, category: number): { color: string | null; rest: string } {
+  const text = css ?? "";
+  if (!text.includes("background") || !text.includes("data-chalklee-category")) return { color: null, rest: text };
+  let sheet: Root;
+  try { sheet = postcss.parse(text); } catch { return { color: null, rest: text }; }
+  const colors: string[] = [];
+  let found = false;
+  sheet.each(rule => {
+    if (rule.type !== "rule") return;
+    const grounds = rule.nodes.filter((node): node is Declaration => node.type === "decl" && /^background(-|$)/i.test(node.prop));
+    if (!grounds.length) return;
+    const mine: string[] = [], others: string[] = [];
+    try {
+      selectorParser(root => root.each(selector => {
+        let named: number | null = null;
+        selector.walkAttributes(node => { if (node.attribute === "data-chalklee-category") named = Number(node.value); });
+        const on = selector.nodes.slice(selector.nodes.findLastIndex(node => node.type === "combinator") + 1);
+        const behind = on.length > 0 && on.every(node => node.type === "attribute" && (/^data-chalklee-(category|question|question-group|options)$/.test(node.attribute) || node.attribute === "data-chalklee-region" && /^(stem|material)$/.test(node.value ?? "")));
+        (named === category && behind ? mine : others).push(selector.toString().trim());
+      })).processSync(rule.selector);
+    } catch { return; }
+    if (!mine.length) return;
+    found = true;
+    for (const { value } of grounds) colors.push(...value.match(/#[0-9a-f]{6}\b/gi) ?? []);
+    if (others.length) rule.before(rule.clone({ selector: others.join(", ") }));
+    rule.selector = mine.join(", ");
+    for (const declaration of grounds) declaration.remove();
+    if (!rule.nodes.some(node => node.type === "decl")) rule.remove();
+  });
+  return found ? { color: colors[0]?.toLowerCase() ?? null, rest: sheet.toString().trim() } : { color: null, rest: text };
+}
+
+/** The lines, grounds and colours the document CSS draws its tables with, and the CSS without them; none where nothing does. */
+export function chalkLeeDesignTableRules(css: string | undefined): { own: string; rest: string } {
+  const text = css ?? "";
+  if (!text.includes("[data-chalklee-table]")) return { own: "", rest: text };
+  let sheet: Root;
+  try { sheet = postcss.parse(text); } catch { return { own: "", rest: text }; }
+  const own: string[] = [];
+  sheet.each(rule => {
+    if (rule.type !== "rule") return;
+    const tables = rule.selectors.filter(selector => selector.includes("[data-chalklee-table]")), others = rule.selectors.filter(selector => !tables.includes(selector));
+    const drawing = rule.nodes.filter((node): node is Declaration => node.type === "decl" && TABLE_DRAWING.test(node.prop));
+    if (!tables.length || !drawing.length) return;
+    own.push(`${tables.join(", ")} { ${drawing.map(declaration => declaration.toString()).join("; ")}; }`);
+    if (others.length) rule.before(rule.clone({ selector: others.join(", ") }));
+    rule.selector = tables.join(", ");
+    for (const declaration of drawing) declaration.remove();
+    if (!rule.nodes.some(node => node.type === "decl")) rule.remove();
+  });
+  return own.length ? { own: own.join("\n"), rest: sheet.toString().trim() } : { own: "", rest: text };
+}
+
+/** The words of a heading, or its number. */
+const isHeadingPart = (node: selectorParser.Node) => node.type === "class" && /^chalklee-heading-(?:text|number|number-mark)$/.test(node.value)
+  || node.type === "attribute" && node.attribute === "data-chalklee-heading-number";
+
+/**
+ * Whether a selector draws headings of one level, or the parts they are made of, their words and their number:
+ * `h2`, `h2::before`, `.x h2`, `h2 > .chalklee-heading-text`, `h2 .chalklee-heading-number`; not what follows them,
+ * such as `h2 + p`.
  */
 function drawsHeadingLevel(selector: selectorParser.Selector, level: number): boolean {
   const nodes = selector.nodes;
@@ -422,7 +516,7 @@ function drawsHeadingLevel(selector: selectorParser.Selector, level: number): bo
   const subject = nodes.slice(start);
   const isLevel = (node: selectorParser.Node) => node.type === "tag" && node.value.toLowerCase() === `h${level}`;
   if (subject.some(isLevel)) return true;
-  return subject.some(node => node.type === "class" && node.value === "chalklee-heading-text") && nodes.slice(0, start).some(isLevel);
+  return subject.some(isHeadingPart) && nodes.slice(0, start).some(isLevel);
 }
 
 /** A rule's selectors split by whether they draw headings of the level. */
@@ -525,7 +619,8 @@ function withoutHeadingSelectors(rule: Rule) {
       const nodes = selector.nodes;
       let start = nodes.length;
       while (start > 0 && nodes[start - 1].type !== "combinator") start--;
-      const heading = nodes.slice(start).some(node => node.type === "tag" && HEADING_TAG.test(node.value));
+      const isHeading = (node: selectorParser.Node) => node.type === "tag" && HEADING_TAG.test(node.value), subject = nodes.slice(start);
+      const heading = subject.some(isHeading) || subject.some(isHeadingPart) && nodes.slice(0, start).some(isHeading);
       if (!heading) kept.push(selector.toString().trim());
     });
   }).processSync(rule.selector);

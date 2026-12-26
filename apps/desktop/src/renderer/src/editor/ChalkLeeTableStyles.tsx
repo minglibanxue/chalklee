@@ -4,16 +4,29 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { useEffect, useRef } from "react";
 import { CopyCheck, PanelTop, Undo2 } from "lucide-react";
-import { chalkLeeCssDeclarations, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeeDesignTableRules, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeTableStyle } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { ChalkLeeTableAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
+import { ColorRow } from "./ChalkLeeWordRows";
+import { chalkLeeDesignedLooksIn } from "./documentLooks";
 import { chalkLeeTableStyleTransaction } from "./paperElements";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import {
-  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
-  chalkLeeTableStyleShown, chalkLeeTableStyleWith, type ChalkLeeTableHeader
+  CHALKLEE_TABLE_HEADERS, CHALKLEE_TABLE_LINE_PT, CHALKLEE_TABLE_STYLES, chalkLeeTableLook, chalkLeeTableOwnStyle, chalkLeeTableStyleAttributes, chalkLeeTableStyleChoice, chalkLeeTableStyleSettled,
+  chalkLeeTableStyleShown, chalkLeeTableStyleVariables, chalkLeeTableStyleWith, type ChalkLeeTableHeader
 } from "../../../shared/document/tableLooks";
+
+const LINE_WIDTHS = [.5, CHALKLEE_TABLE_LINE_PT, 1, 1.5, 2.25, 3];
+/** The widths to choose from, with one written otherwise among them. */
+const lineWidths = (own: number | undefined) => [...new Set([...LINE_WIDTHS, ...own ? [own] : []])].sort((a, b) => a - b).map(value => ({ value: String(value), label: `${value} 磅` }));
+
+/** About how the document's own CSS draws a table, for its picture: the colour of its lines and its header's ground. */
+function designedTableThumb({ css, tableStyle }: ChalkLeeDesignedLook): ChalkLeeTableStyle {
+  const colour = (pattern: RegExp) => pattern.exec(css)?.[1];
+  const color = colour(/border[\w-]*\s*:[^;}]*(#[0-9a-f]{6})\b/i), headerFill = colour(/(?:data-repeat-header|first-child)[^{}]*\{[^}]*background(?:-color)?\s*:[^;}]*(#[0-9a-f]{6})\b/i);
+  return { ...tableStyle, ...color ? { color } : {}, ...headerFill ? { headerFill } : {} };
+}
 
 const HEADERS = CHALKLEE_TABLE_HEADERS.map(item => ({ value: item.id, label: item.name }));
 
@@ -41,7 +54,8 @@ export function chalkLeeAllTablesTransaction(state: EditorState, style: ChalkLee
 export function chalkLeeOneTableTransaction(state: EditorState, pos: number, style: ChalkLeeTableStyle | undefined): Transaction | null {
   const node = state.doc.nodeAt(pos);
   if (node?.type.name !== "table") return null;
-  const own = chalkLeeTableOwnStyle(style, (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableStyle) ?? null;
+  const designed = Boolean(chalkLeeDesignTableRules((state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css).own);
+  const own = chalkLeeTableOwnStyle(style, (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.tableStyle, designed) ?? null;
   return JSON.stringify(own) === JSON.stringify(node.attrs.style ?? null) ? null : state.tr.setNodeAttribute(pos, "style", own);
 }
 
@@ -64,7 +78,11 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
   const tables = drawnTables(editor.state.doc);
   const table = tableId ? tables.find(item => item.node.attrs.id === tableId) ?? null : null;
   const own = (table?.node.attrs.style ?? null) as ChalkLeeTableStyle | null;
-  const style: ChalkLeeTableStyle = table ? chalkLeeTableStyleShown(own, layout.tableStyle) : layout.tableStyle ?? {};
+  // The document's own look, drawn by its CSS, is there beside the others; one table alone goes back to it by following.
+  const looks = chalkLeeDesignedLooksIn(editor.state, "tables"), drawn = looks.find(item => item.current);
+  const designed = tableId ? drawn ? [{ ...drawn, current: !own }] : [] : looks, inUse = designed.find(item => item.current);
+  // Changing one thing of it starts from the style nearest to it, as its picture shows it.
+  const style: ChalkLeeTableStyle = inUse ? designedTableThumb(inUse.look) : table ? chalkLeeTableStyleShown(own, layout.tableStyle) : layout.tableStyle ?? {};
   // One table is previewed on its own element, as its node view draws it; the document's tables by the paper.
   const preview = (next: ChalkLeeTableStyle | undefined | null) => {
     if (!tableId) { onPreview(next); return; }
@@ -75,8 +93,10 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
       if (shown && value) target.setAttribute(name, value);
       else target.removeAttribute(name);
     }
-    if (!shown) { target.style.removeProperty("--chalklee-table-color"); return; }
-    target.style.setProperty("--chalklee-table-color", shown.color ?? "initial");
+    for (const [name, value] of Object.entries(chalkLeeTableStyleVariables(shown, true))) {
+      if (shown) target.style.setProperty(name, value);
+      else target.style.removeProperty(name);
+    }
   };
   // Nothing stays previewed once this page is gone.
   const previewRef = useRef(preview);
@@ -84,7 +104,7 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
   useEffect(() => () => previewRef.current(null), [tableId]);
   const declared = chalkLeeCssDeclarations(css, [":root"]).get("--design-primary")?.trim();
   const main = /^#[0-9a-f]{6}$/i.test(declared ?? "") ? declared! : "#113264";
-  const look = style.look ?? "grid", chosen = chalkLeeTableStyleChoice(style);
+  const look = style.look ?? "grid", chosen = inUse ? null : chalkLeeTableStyleChoice(style);
   const headed = look === "threeLine" || look === "header" || look === "stripes";
   const dispatch = (transaction: Transaction | null) => {
     if (!transaction) return;
@@ -99,7 +119,12 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
   // Every table alike, offered where some table is drawn otherwise than this.
   const unlike = tables.some(item => settled(chalkLeeTableStyleShown(item.node.attrs.style, layout.tableStyle)) !== settled(style));
   return <>
-    <ChalkLeeLookChoices title="样式" label="表格的样式" current={chosen.id} colour={colour}>
+    <ChalkLeeLookChoices title="样式" label="表格的样式" current={chosen?.id ?? inUse!.id} colour={colour}>
+      {designed.map(({ id, name, look: kept, current }) => <button key={id} type="button" className="chalklee-box-style-thumb" aria-pressed={current} title={name}
+        onClick={() => { preview(null); dispatch(table ? chalkLeeOneTableTransaction(editor.state, table.pos, undefined) : chalkLeeTableStyleTransaction(editor.state, undefined, kept)); }}>
+        <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={designedTableThumb(kept)} main={main} /></span>
+        <small>{name}</small>
+      </button>)}
       {CHALKLEE_TABLE_STYLES.map(item => {
         const taken = chalkLeeTableStyleWith(style, item), next = chalkLeeTableStyleSettled(taken) ?? {};
         return <button key={item.id} type="button" className="chalklee-box-style-thumb" aria-pressed={chosen === item} title={item.name}
@@ -110,17 +135,23 @@ export function ChalkLeeTableStyles({ editor, layout, css, tableId, place = true
         </button>;
       })}
     </ChalkLeeLookChoices>
-    {/* A grid or frame draws every cell alike, so only the looks that set a header apart ask where it is. */}
-    {headed || place ? <section className="chalklee-inspector-section" aria-label="分项调整">
+    {/* A grid or frame draws every cell alike, so only a header set apart, by the look or a colour, asks where it is. */}
+    <section className="chalklee-inspector-section" aria-label="分项调整">
       <div className="chalklee-property-card">
-        {headed ? <div className="chalklee-property-row">
+        {style.header !== "none" ? <ColorRow label="表头底色" value={style.headerFill ?? null} auto="自动" onChange={color => apply({ ...style, headerFill: color ?? undefined })} /> : null}
+        <div className="chalklee-property-row">
+          <span>线宽</span>
+          <AppSelect className="chalklee-property-select" label="线宽" menuWidth="fit" menuAlign="end" value={String(style.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT)} options={lineWidths(style.lineWidthPt)}
+            onChange={value => apply({ ...style, lineWidthPt: Number(value) })} />
+        </div>
+        {headed || style.headerFill ? <div className="chalklee-property-row">
           <PanelTop size={16} strokeWidth={1.75} aria-hidden="true" /><span>表头</span>
           <AppSelect className="chalklee-property-select" label="表头" menuWidth="fit" menuAlign="end" value={style.header ?? "row"} options={HEADERS}
             onChange={value => apply({ ...style, header: value as ChalkLeeTableHeader })} />
         </div> : null}
         {place ? <ChalkLeeTableAlignRow editor={editor} align={layout.tableAlign} table={table} /> : null}
       </div>
-    </section> : null}
+    </section>
     {unlike || (table && own) ? <section className="chalklee-property-group" aria-label="表格操作">
       <div className="chalklee-property-card">
         {unlike ? <button type="button" className="chalklee-property-row chalklee-property-link" onClick={() => dispatch(chalkLeeAllTablesTransaction(editor.state, style))}>
@@ -153,7 +184,7 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle; main: string }
   }
   const lines: JSX.Element[] = [];
   const line = (key: string, x1: number, y1: number, x2: number, y2: number, width: number, stroke = drawn.line) =>
-    lines.push(<line key={key} x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} strokeWidth={width} />);
+    lines.push(<line key={key} x1={x1} y1={y1} x2={x2} y2={y2} stroke={stroke} strokeWidth={Math.min(4, width * drawn.weight)} />);
   if (drawn.look === "threeLine") {
     line("top", left, top, right, top, 1.4);
     line("bottom", left, bottom, right, bottom, 1.4);
@@ -167,7 +198,7 @@ function TableThumb({ style, main }: { style: ChalkLeeTableStyle; main: string }
       if (index === 0 || index === rows ? !frame : !stripes || (index === 1 && drawn.headerRow)) line(`h${index}`, left, y, right, y, .6, drawn.innerLine ?? undefined);
     });
     if (!stripes) xs.forEach((x, index) => { if (!frame || (index > 0 && index < columns.length)) line(`v${index}`, x, top, x, bottom, .6, drawn.innerLine ?? undefined); });
-    if (frame) lines.push(<rect key="frame" x={left} y={top} width={right - left} height={bottom - top} fill="none" stroke={drawn.line} strokeWidth={1.6} />);
+    if (frame) lines.push(<rect key="frame" x={left} y={top} width={right - left} height={bottom - top} fill="none" stroke={drawn.line} strokeWidth={Math.min(4, 1.6 * drawn.weight)} />);
   }
   const words: JSX.Element[] = [];
   for (let row = 0; row < rows; row++) {

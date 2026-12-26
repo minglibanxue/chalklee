@@ -1,7 +1,8 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { PluginKey } from "@tiptap/pm/state";
+import { PluginKey, type EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeHeadingTypedNumber } from "../../../shared/document/headingNumberParts";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /**
  * A heading in two parts: the words drawn apart as its number, and the rest. The teacher sets where the first part
@@ -17,6 +18,14 @@ export function chalkLeeHeadingNumberPart(heading: ProseMirrorNode, set: unknown
     return to > from && text.slice(set).trim() ? { from, to } : null;
   }
   return chalkLeeHeadingTypedNumber(text);
+}
+
+/** Whether the document's headings of a level print a number: one typed among their words, or one the document counts. */
+export function chalkLeeHeadingsShowNumbers(state: EditorState, level: number): boolean {
+  const numbering = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.headingNumbering, from = numbering?.fromLevel ?? 2;
+  let found = false;
+  state.doc.forEach(node => { if (!found && node.type.name === "heading" && node.attrs.level === level) found = Boolean(numbering && level >= from && level < from + 3 || chalkLeeHeadingNumberPart(node)); });
+  return found;
 }
 
 /**

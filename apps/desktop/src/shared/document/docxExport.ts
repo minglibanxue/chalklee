@@ -1,7 +1,7 @@
 import { imageSvgWithText } from "./svgLabels";
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
-import { chalkLeeCssDeclarations, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily, isLettersAsChinese } from "@chalklee/format";
+import { chalkLeeCssDeclarations, chalkLeeDesignSolutionLabels, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily, isLettersAsChinese } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
@@ -17,6 +17,7 @@ import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
 import { chalkLeeTint } from "./colorTint";
 import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
+import { chalkLeeHeadingTypedNumber } from "./headingNumberParts";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
 import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxParagraphLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { chalkLeeStyleTableInBlock } from "./blockText";
@@ -271,6 +272,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [{ type: "bold" }, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
   };
   /** `around`: the faces of the paragraph the content stands in, for words that set one script by the other. */
+  /** How 排版 writes a heading level's numbers apart from its words, as marks. */
+  const numberWordMarks = (level: number): ChalkLeeMark[] => {
+    const look = chalkLeeParagraphLook(document.appearance.styles, `h${level}`).number;
+    if (!look) return [];
+    const style = { ...(look.fontFamilies?.length ? { fontFamily: look.fontFamilies.join(", ") } : {}), ...(look.fontSizePt ? { fontSizePt: look.fontSizePt } : {}), ...(look.color ? { color: look.color } : {}), ...(look.fontWeight === "normal" ? { fontWeight: "normal" } : {}) };
+    return [...look.fontWeight === "bold" ? [{ type: "bold" }] : [], ...look.italic ? [{ type: "italic" }] : [], ...look.underline ? [{ type: "underline" }] : [],
+      ...Object.keys(style).length ? [{ type: "textStyle", attrs: style }] : []] as ChalkLeeMark[];
+  };
   const inline = async (nodes: ChalkLeeInlineNode[] = [], around = bodyFaces): Promise<string> => {
     const parts: string[] = [];
     for (const node of nodes) {
@@ -599,7 +608,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const props = paragraphProps(node.attrs, at);
           const style = `Heading${node.attrs.level}`, inBody = nodes === document.content.content;
           if (inBody && tocOmitted.has(node.attrs.id) && !ownStyles.has(`${style}Unlisted`)) ownStyles.set(`${style}Unlisted`, unlistedHeadingStyle(node.attrs.level));
-          const words = open.runs + run(label) + await inline(node.content, facesIn(style));
+          const numberMarks = numberWordMarks(node.attrs.level), typed = numbered || !numberMarks.length ? 0 : headingNumberPart(node);
+          const words = open.runs + run(label, numberMarks) + await inline(typed ? withLeadingMarks(node.content, typed, numberMarks) : node.content, facesIn(style));
           parts.push(p(inBody ? bookmarked(node.attrs.id, words) : words, { ...props, ...open.props, style: inBody && tocOmitted.has(node.attrs.id) ? `${style}Unlisted` : style, keepNext: true, keepLines: true,
             alignLeft: !/^(left|undefined)$/.test(String(headingLooks[node.attrs.level - 1]?.align)) }));
           break;
@@ -735,25 +745,28 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const tableLookOf = (node: ChalkLeeTableNode) => {
     const style = chalkLeeTableStyleShown(node.attrs.style, document.appearance.tableStyle);
     const look = chalkLeeTableLook(style, tableMain);
-    return { ...look, edge: style.color || look.bold ? color(look.line) : "000000", boldHeader: look.bold && (look.headerRow || look.headerColumn) };
+    return { ...look, edge: style.color || look.bold ? color(look.line) : "000000", markedHeader: (look.bold || look.filled) && (look.headerRow || look.headerColumn) };
   };
   type TableLook = ReturnType<typeof tableLookOf>;
-  const tableEdge = (tableLook: TableLook, size: number) => `w:val="single" w:sz="${size}" w:space="0" w:color="${tableLook.edge}"`;
+  /** A line's width in Word's eighths of a point, as many times as wide as the look's usual as the style has it. */
+  const tableWeight = (tableLook: TableLook, size: number) => Math.min(96, Math.max(2, Math.round((size === 4 && tableLook.weight !== 1 ? 6 : size) * tableLook.weight)));
+  const tableEdge = (tableLook: TableLook, size: number) => `w:val="single" w:sz="${tableWeight(tableLook, size)}" w:space="0" w:color="${tableLook.edge}"`;
   const tableBorders = (tableLook: TableLook): Record<string, string> => {
-    const thin = tableEdge(tableLook, 4), heavy = (size: number) => tableEdge(tableLook, size), none = 'w:val="nil"';
-    if (tableLook.look === "threeLine") return { top: heavy(12), left: none, bottom: heavy(12), right: none, insideH: tableLook.rowLine ? `w:val="single" w:sz="4" w:space="0" w:color="${color(tableLook.rowLine)}"` : none, insideV: none };
+    const wide = (size: number) => tableWeight(tableLook, size), thin = tableEdge(tableLook, 4), heavy = (size: number) => tableEdge(tableLook, size), none = 'w:val="nil"';
+    if (tableLook.look === "threeLine") return { top: heavy(12), left: none, bottom: heavy(12), right: none, insideH: tableLook.rowLine ? `w:val="single" w:sz="${wide(4)}" w:space="0" w:color="${color(tableLook.rowLine)}"` : none, insideV: none };
     if (tableLook.look === "stripes") return { top: thin, left: none, bottom: thin, right: none, insideH: none, insideV: none };
     if (tableLook.look === "frame") {
-      const fine = `w:val="single" w:sz="4" w:space="0" w:color="${color(tableLook.innerLine ?? tableLook.line)}"`;
+      const fine = `w:val="single" w:sz="${wide(4)}" w:space="0" w:color="${color(tableLook.innerLine ?? tableLook.line)}"`;
       return { top: heavy(16), left: heavy(16), bottom: heavy(16), right: heavy(16), insideH: fine, insideV: fine };
     }
     return { top: thin, left: thin, bottom: thin, right: thin, insideH: thin, insideV: thin };
   };
-  // The table styles that set a header's words: bold, and white where the header is filled. Each written if used.
-  const tableHeaders = new Set<"ChalkLeeTableHeader" | "ChalkLeeTableFilledHeader">();
-  const tableHeaderStyle = (id: string) => {
-    const words = `<w:rPr><w:b/><w:bCs/>${id === "ChalkLeeTableFilledHeader" ? '<w:color w:val="FFFFFF"/>' : ""}</w:rPr>`;
-    return `<w:style w:type="table" w:styleId="${id}"><w:name w:val="${id === "ChalkLeeTableFilledHeader" ? "ChalkLee Table Filled Header" : "ChalkLee Table Header"}"/><w:basedOn w:val="TableNormal"/><w:tblPr/>`
+  // The table styles that set a header's words: bold, white on a dark ground, or both. Each written if used.
+  const headerStyles = { ChalkLeeTableHeader: "ChalkLee Table Header", ChalkLeeTableFilledHeader: "ChalkLee Table Filled Header", ChalkLeeTableWhiteHeader: "ChalkLee Table White Header" } as const;
+  const tableHeaders = new Set<keyof typeof headerStyles>();
+  const tableHeaderStyle = (id: keyof typeof headerStyles) => {
+    const words = `<w:rPr>${id === "ChalkLeeTableWhiteHeader" ? "" : "<w:b/><w:bCs/>"}${id === "ChalkLeeTableHeader" ? "" : '<w:color w:val="FFFFFF"/>'}</w:rPr>`;
+    return `<w:style w:type="table" w:styleId="${id}"><w:name w:val="${headerStyles[id]}"/><w:basedOn w:val="TableNormal"/><w:tblPr/>`
       + `<w:tblStylePr w:type="firstRow">${words}</w:tblStylePr><w:tblStylePr w:type="firstCol">${words}</w:tblStylePr></w:style>`;
   };
   /** A cell's own lines and shade in the look: the thin rule under three-line's and 斑马's header, a header's or band's ground. */
@@ -775,8 +788,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const tableWidth = Math.min(node.attrs.widthPt ?? width - indentPt, width - indentPt), total = weights.reduce((sum, value) => sum + value, 0);
     const widths = weights.map(value => tableWidth * value / total);
     const plain = node.attrs.borderless === true, tableLook = tableLookOf(node), edges = tableBorders(tableLook);
-    const headerStyle = tableLook.filled ? "ChalkLeeTableFilledHeader" as const : "ChalkLeeTableHeader" as const;
-    if (!plain && tableLook.boldHeader) tableHeaders.add(headerStyle);
+    const headerStyle = !tableLook.filled ? "ChalkLeeTableHeader" as const : tableLook.bold ? "ChalkLeeTableFilledHeader" as const : "ChalkLeeTableWhiteHeader" as const;
+    if (!plain && tableLook.markedHeader) tableHeaders.add(headerStyle);
     const borders = ["top", "left", "bottom", "right", "insideH", "insideV"].map(side => `<w:${side} ${plain ? 'w:val="nil"' : edges[side]}/>`).join("");
     const spans = new Map<number, { remaining: number; colspan: number }>();
     const rows: string[] = [];
@@ -802,7 +815,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const rowProps = `${row.attrs.repeatAsHeader ? "<w:tblHeader/>" : ""}${row.attrs.heightPt ? `<w:trHeight w:val="${twips(row.attrs.heightPt)}" w:hRule="atLeast"/>` : ""}`;
       rows.push(`<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ""}${cells.join("")}</w:tr>`);
     }
-    const boldRow = !plain && tableLook.boldHeader && tableLook.headerRow, boldColumn = !plain && tableLook.boldHeader && tableLook.headerColumn;
+    const boldRow = !plain && tableLook.markedHeader && tableLook.headerRow, boldColumn = !plain && tableLook.markedHeader && tableLook.headerColumn;
     const lookValue = ((boldRow ? 0x20 : 0) | (boldColumn ? 0x80 : 0) | 0x600).toString(16).toUpperCase().padStart(4, "0");
     // A narrower table centred or on the right: across the page by Word's own alignment, within an indented part of a
     // question by its indent, which Word's alignment would not keep to.
@@ -958,7 +971,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
+  /** The labels set on the panel, and those the document's own CSS writes out where none is. */
+  const writtenLabels = { ...chalkLeeDesignSolutionLabels(document.appearance.design?.css), ...document.appearance.solutionLabels };
   const regionLabel = (type: "questionAnswer" | "questionAnalysis", styleRef: unknown) => {
+    const named = writtenLabels[type === "questionAnswer" ? "answer" : "analysis"];
+    if (named) return named;
     const styles = type === "questionAnswer" ? document.appearance.answerStyles : document.appearance.analysisStyles;
     const own = typeof styleRef === "string" ? styles[styleRef] : undefined;
     const label = (own ?? styles[type === "questionAnswer" ? document.appearance.defaults.answerStyleRef : document.appearance.defaults.analysisStyleRef])?.label;
@@ -967,6 +984,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // 【答案】 and 【解析】, as Word papers mark them: what other papers' editors, question banks and ChalkLee read back.
   const bracketed = (label: string, ai: boolean, look: DocxWords) => {
     const name = label.trim().replace(/^【(.*)】$/, "$1").replace(/[:：]$/, "");
+    // One the teacher wrote with its own colon, as 解：, is printed as it is written.
+    const colon = Object.values(writtenLabels).includes(label) ? /[:：]$/.exec(label)?.[0] : undefined;
+    if (name && colon) return run(`${name}${ai ? "（AI）" : ""}${colon}`, [{ type: "bold" }], labelStyle(`${name}标签`, look));
     return name ? run(`【${name}${ai ? "（AI）" : ""}】`, [{ type: "bold" }], labelStyle(`${name}标签`, look)) : "";
   };
   /** Whether a region's content is one line of text, which a group's list of answers can run on with. */
@@ -1527,6 +1547,28 @@ function docxRunFonts(fontFamilies: readonly string[] | undefined, around: DocxF
 }
 
 const docxRFonts = ({ ascii, eastAsia }: { ascii: string; eastAsia: string }) => `<w:rFonts w:ascii="${xml(ascii)}" w:hAnsi="${xml(ascii)}" w:eastAsia="${xml(eastAsia)}"/>`;
+
+/** Where the number typed at a heading's start ends, in its words; 0 where it has none. */
+function headingNumberPart(heading: { attrs: { numberLength?: number | null }; content?: ChalkLeeInlineNode[] }): number {
+  const text = (heading.content ?? []).map(node => node.type === "text" ? node.text : "\uFFFC").join(""), set = heading.attrs.numberLength;
+  if (typeof set === "number") return text.slice(set).trim() ? set : 0;
+  return chalkLeeHeadingTypedNumber(text)?.to ?? 0;
+}
+
+/** Inline content with its first `length` characters in further marks; a mark the words carry themselves stays over them. */
+function withLeadingMarks(nodes: readonly ChalkLeeInlineNode[] = [], length: number, marks: readonly ChalkLeeMark[]): ChalkLeeInlineNode[] {
+  let left = length;
+  return nodes.flatMap(node => {
+    if (left <= 0 || node.type !== "text") { left -= left > 0 ? 1 : 0; return [node]; }
+    const head = node.text.slice(0, left), rest = node.text.slice(left), own = node.marks ?? [];
+    left -= head.length;
+    const merged = [...marks.filter(mark => !own.some(item => item.type === mark.type)), ...own.map(item => {
+      const under = item.type === "textStyle" && marks.find(mark => mark.type === "textStyle");
+      return under ? { ...item, attrs: { ...under.attrs, ...item.attrs } } : item;
+    })] as ChalkLeeMark[];
+    return [{ ...node, text: head, marks: merged }, ...rest ? [{ ...node, text: rest }] : []];
+  });
+}
 
 /** An inline CSS font-family value as Word rFonts: a Chinese face sets Chinese text, a Latin one letters. */
 function docxInlineRunFonts(fontFamily: string, around: DocxFaces): string {

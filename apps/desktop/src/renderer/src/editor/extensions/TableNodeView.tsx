@@ -13,7 +13,7 @@ import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeCanPutLoose } from "../intoQuestion";
 import { openChalkLeePut } from "../putIntoQuestion";
 import { selectTableAxis, selectWholeTable, tableRepeatHeaderRowCount, tableCanRepeatHeaderRows, setTableRepeatHeaderRows, setTableRowHeight, setTableSize, resetTableRowHeights, runTableCommand, runTableColumnCommand, tableLogicalColumnCount, tableColumnPercentages, CHALKLEE_TABLE_CLICK_SLOP_PX, placeChalkLeeCaretInCellAt, insertChalkLeeTableRows, mergeChalkLeeCells, splitChalkLeeCells, chalkLeeTableSelectionSize, chalkLeeTableLineRuns, chalkLeeTableCellElementAt } from "./tableCommands";
-import { chalkLeeTableStyleAttributes } from "../../../../shared/document/tableLooks";
+import { chalkLeeTableStyleAttributes, chalkLeeTableStyleVariables } from "../../../../shared/document/tableLooks";
 import { closeHistory } from "@tiptap/pm/history";
 import { chalkLeeAlignTableTransaction, chalkLeeAlignTablesTransaction, chalkLeeTableAlign } from "../blockAlign";
 import type { ChalkLeeBlockAlign } from "../layoutAppearance";
@@ -798,7 +798,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
           data-borderless={node.attrs.borderless === true ? "true" : undefined}
           // Drawn its own way, every part of it: none of the paper's look or colour shows through.
           {...node.attrs.style ? chalkLeeTableStyleAttributes(node.attrs.style) : {}}
-          style={node.attrs.style ? { "--chalklee-table-color": node.attrs.style.color ?? "initial" } as CSSProperties : undefined} />
+          style={node.attrs.style ? chalkLeeTableStyleVariables(node.attrs.style, true) as CSSProperties : undefined} />
         <button
           type="button"
           className={`chalklee-table-select-all${cellSelection?.rowSelection && cellSelection.columnSelection ? " active" : ""}`}

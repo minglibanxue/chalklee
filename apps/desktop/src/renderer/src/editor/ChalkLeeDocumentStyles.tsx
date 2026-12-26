@@ -15,7 +15,7 @@ import { ChalkLeeBoxProperties, ChalkLeeStyleAsk, TypeNameRow } from "./ChalkLee
 import { ChalkLeeBodyStyles } from "./ChalkLeeBodyStyles";
 import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } from "./bodySettings";
 import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
-import { ChalkLeeHeadingNumberingRows, ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
+import { ChalkLeeHeadingNumberingRows, ChalkLeeHeadingStyles, type ChalkLeeHeadingPreview } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { ChalkLeePalettes } from "./ChalkLeePalettes";
 import type { ChalkLeePalette } from "../../../shared/document/palettes";
@@ -25,7 +25,7 @@ import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
 import { chalkLeeParagraphKeysIn, chalkLeeRoleKeys, chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeCategoryCounts, chalkLeeClassKey, chalkLeeClassOfKind, chalkLeeClassStyleName, chalkLeeDocumentCategories } from "./questionCategories";
 import { ChalkLeeOptionLayoutRow } from "./ChalkLeeOptionLayoutRow";
-import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
+import { ChalkLeeAnswerBracketRows, ChalkLeeAnswerSpaceRows, ChalkLeeSolutionLabelRows, ChalkLeeSubquestionSolutionsRow, ChalkLeeQuestionNumberingStyles, ChalkLeeSubNumberRow } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { ChalkLeePictureAlignRow } from "./ChalkLeeBlockAlignRows";
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
@@ -93,7 +93,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   unframed?: { count: number; frame(): void };
   /** A kind to open, as a click on a class's question on a template's sample paper asks; a new object each time. */
   openKind?: { key: string | null } | null;
-  onHeadingPreview(css: string | null): void;
+  onHeadingPreview(preview: ChalkLeeHeadingPreview | null): void;
   onNumberingPreview(numbering: ChalkLeeQuestionNumbering | null): void;
   /** The tables drawn in a look while it is pointed at; null shows them as they are. */
   onTablePreview(style: ChalkLeeTableStyle | undefined | null): void;
@@ -241,6 +241,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <div className="chalklee-property-card">
         <ChalkLeeSubNumberRow editor={editor} numbering={layout.questionNumbering} />
         <ChalkLeeAnswerBracketRows editor={editor} place={layout.answerBracket} width={layout.answerBracketWidth} inStem={layout.answersInStem} />
+        <ChalkLeeSolutionLabelRows editor={editor} labels={layout.solutionLabels} />
         <ChalkLeeSubquestionSolutionsRow editor={editor} place={layout.subquestionSolutions} />
         {template ? null : <ChalkLeeAnswerSpaceRows editor={editor} amount={layout.answerSpaceAmount} />}
         {template ? null : <ChalkLeeOptionLayoutRow editor={editor} scope={ALL_OPTIONS} />}

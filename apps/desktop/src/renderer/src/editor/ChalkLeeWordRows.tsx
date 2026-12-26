@@ -53,7 +53,10 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
   const families = look.fontFamilies ?? body.fontFamilies;
   const chinese = chalkLeeDocumentChineseFont(families), latin = chalkLeeDocumentLatinFont(families);
   // Faces the template sets on the whole page show through a style that names none of its own.
-  const cssFaces = look.fontFamilies ? null : chalkLeeShownBody(body, css).cssFontFaces;
+  const pageFaces = look.fontFamilies ? null : chalkLeeShownBody(body, css).cssFontFaces;
+  // So do those the document's CSS gives this kind alone, by name: the first Chinese face the paper draws it in.
+  const drawnFace = !look.fontFamilies && shown?.facesApart ? chalkLeeDocumentChineseFont(shown.families) : null;
+  const cssFaces = drawnFace ? shown!.families : pageFaces;
   const cssLatin = Boolean(cssFaces && chalkLeeFamiliesWithLatin(cssFaces, [CSS])[0] !== CSS);
   const chineseValue = cssFaces ? CSS : chinese ?? "default", latinValue = cssLatin ? CSS : latin ?? "default";
   const face = (which: "chinese" | "latin", value: string) => {
@@ -67,7 +70,7 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
             options={withCurrent([
               { value: "default", label: "默认", meta: chalkLeeChineseFontLabel(defaultChinese), style: { fontFamily: quoteCssFontFamily(defaultChinese) } },
               ...chineseFontOptions(localFamilies)
-            ], chineseValue, cssFaces ? "自定义" : chinese ? chalkLeeChineseFontLabel(chinese) : "默认")}
+            ], chineseValue, drawnFace ? chalkLeeChineseFontLabel(drawnFace) : cssFaces ? "自定义" : chinese ? chalkLeeChineseFontLabel(chinese) : "默认")}
             onOpen={loadLocalFonts} onChange={value => face("chinese", value)} />
         </div>
         <div className="chalklee-property-row">

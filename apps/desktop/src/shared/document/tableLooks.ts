@@ -36,7 +36,8 @@ export function chalkLeeTableStyleChoice(style: ChalkLeeTableStyle | null | unde
 /** A style as the paper and a table drawn its own way carry it, for tables.css. */
 export function chalkLeeTableStyleAttributes(style: ChalkLeeTableStyle | null | undefined) {
   const settled = chalkLeeTableStyleSettled(style);
-  return { "data-table-look": settled?.look ?? "grid", "data-table-header": settled?.header ?? "row", "data-table-extra": settled?.filled ? "filled" : settled?.ruled ? "ruled" : undefined };
+  return { "data-table-look": settled?.look ?? "grid", "data-table-header": settled?.header ?? "row", "data-table-extra": settled?.filled ? "filled" : settled?.ruled ? "ruled" : undefined,
+    "data-table-fill": settled?.headerFill ? isDark(settled.headerFill) ? "dark" : "light" : undefined };
 }
 
 /** Which cells head a table. */
@@ -47,13 +48,36 @@ export const CHALKLEE_TABLE_HEADERS: ReadonlyArray<{ id: ChalkLeeTableHeader; na
 /** The near-black of a table's lines where it has no colour of its own, as tables have always printed. */
 export const CHALKLEE_TABLE_INK = "#2f3237";
 
+/** The width of an ordinary line where a style gives none: what 网格 is drawn in. */
+export const CHALKLEE_TABLE_LINE_PT = .75;
+
+/** Whether words on the colour are white: it is dark enough that black ones would be hard to read. */
+const isDark = (color: string) => {
+  const [red, green, blue] = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+  return red * .299 + green * .587 + blue * .114 < 160;
+};
+
+/** What a style is drawn with beside its attributes, for tables.css; `whole`, every one of them, so none shows through from the paper. */
+export function chalkLeeTableStyleVariables(style: ChalkLeeTableStyle | null | undefined, whole = false): Record<string, string> {
+  const settled = chalkLeeTableStyleSettled(style);
+  const values: Record<string, string | undefined> = {
+    "--chalklee-table-color": settled?.color, "--chalklee-table-fill": settled?.headerFill,
+    "--chalklee-table-weight": settled?.lineWidthPt ? String(Math.round(settled.lineWidthPt / CHALKLEE_TABLE_LINE_PT * 100) / 100) : undefined
+  };
+  return Object.fromEntries(Object.entries(values).flatMap(([name, value]) => value ? [[name, value]] : whole ? [[name, "initial"]] : []));
+}
+
 /** A table style kept to what can be drawn; nothing for the standard grid headed by its first row. */
 export function chalkLeeTableStyleSettled(style: ChalkLeeTableStyle | null | undefined): ChalkLeeTableStyle | undefined {
   const look = CHALKLEE_TABLE_LOOKS.some(item => item.id === style?.look) && style?.look !== "grid" ? style!.look : undefined;
   const color = style?.color && /^#[0-9a-f]{6}$/i.test(style.color) ? style.color.toLowerCase() : undefined;
   const header = CHALKLEE_TABLE_HEADERS.some(item => item.id === style?.header) && style?.header !== "row" ? style!.header : undefined;
   const filled = style?.filled === true && (look === "header" || look === "stripes"), ruled = style?.ruled === true && look === "threeLine";
-  return look || color || header ? { ...look ? { look } : {}, ...color ? { color } : {}, ...header ? { header } : {}, ...filled ? { filled } : {}, ...ruled ? { ruled } : {} } : undefined;
+  const headerFill = header !== "none" && style?.headerFill && /^#[0-9a-f]{6}$/i.test(style.headerFill) ? style.headerFill.toLowerCase() : undefined;
+  const lineWidthPt = typeof style?.lineWidthPt === "number" && style.lineWidthPt >= .25 && style.lineWidthPt <= 6 && style.lineWidthPt !== CHALKLEE_TABLE_LINE_PT ? style.lineWidthPt : undefined;
+  return look || color || header || headerFill || lineWidthPt ? {
+    ...look ? { look } : {}, ...color ? { color } : {}, ...header ? { header } : {}, ...filled ? { filled } : {}, ...ruled ? { ruled } : {}, ...headerFill ? { headerFill } : {}, ...lineWidthPt ? { lineWidthPt } : {}
+  } : undefined;
 }
 
 /**
@@ -64,7 +88,7 @@ export function chalkLeeTableStyleSettled(style: ChalkLeeTableStyle | null | und
 export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, main = "#113264") {
   const look = style?.look ?? "grid", header = style?.header ?? "row";
   const tinted = look === "header" || look === "stripes";
-  const accent = style?.color ?? (tinted ? main : CHALKLEE_TABLE_INK);
+  const accent = style?.color ?? (tinted ? main : CHALKLEE_TABLE_INK), fill = style?.headerFill ?? null;
   return {
     look, header, accent,
     headerRow: header === "row" || header === "both",
@@ -73,10 +97,12 @@ export function chalkLeeTableLook(style: ChalkLeeTableStyle | null | undefined, 
     /** The lines inside a heavy frame, paler than it. */
     innerLine: look === "frame" ? chalkLeeTint(accent, .45) : null,
     /** White words on the colour itself. */
-    filled: tinted && style?.filled === true,
+    filled: fill ? isDark(fill) : tinted && style?.filled === true,
     /** The fine lines between a three-line table's rows. */
     rowLine: look === "threeLine" && style?.ruled === true ? chalkLeeTint(accent, .35) : null,
-    headerFill: tinted && style?.filled === true ? accent : look === "header" ? chalkLeeTint(accent, .14) : look === "stripes" ? chalkLeeTint(accent, .18) : null,
+    /** How many times as wide as usual its lines are. */
+    weight: (style?.lineWidthPt ?? CHALKLEE_TABLE_LINE_PT) / CHALKLEE_TABLE_LINE_PT,
+    headerFill: fill ? fill : tinted && style?.filled === true ? accent : look === "header" ? chalkLeeTint(accent, .14) : look === "stripes" ? chalkLeeTint(accent, .18) : null,
     stripeFill: look === "stripes" ? chalkLeeTint(accent, .07) : null,
     bold: tinted
   };
@@ -89,10 +115,12 @@ export function chalkLeeTableStyleShown(own: ChalkLeeTableStyle | null | undefin
 
 /**
  * The style a table keeps of its own when drawn `style`: none where that is how the document draws its tables, so it
- * goes on following them; otherwise every part of it written out, so none of the document's shows through.
+ * goes on following them; otherwise every part of it written out, so none of the document's shows through. A document
+ * whose own CSS draws its tables (`designed`) draws them in none of these styles, so any of them is the table's own.
  */
-export function chalkLeeTableOwnStyle(style: ChalkLeeTableStyle | null | undefined, documentStyle: ChalkLeeTableStyle | null | undefined): ChalkLeeTableStyle | undefined {
+export function chalkLeeTableOwnStyle(style: ChalkLeeTableStyle | null | undefined, documentStyle: ChalkLeeTableStyle | null | undefined, designed = false): ChalkLeeTableStyle | undefined {
   const settled = chalkLeeTableStyleSettled(style);
-  if (JSON.stringify(settled ?? {}) === JSON.stringify(chalkLeeTableStyleSettled(documentStyle) ?? {})) return undefined;
-  return { look: settled?.look ?? "grid", ...settled?.color ? { color: settled.color } : {}, header: settled?.header ?? "row", ...settled?.filled ? { filled: true } : {}, ...settled?.ruled ? { ruled: true } : {} };
+  if (designed ? !style : JSON.stringify(settled ?? {}) === JSON.stringify(chalkLeeTableStyleSettled(documentStyle) ?? {})) return undefined;
+  return { look: settled?.look ?? "grid", ...settled?.color ? { color: settled.color } : {}, header: settled?.header ?? "row", ...settled?.filled ? { filled: true } : {}, ...settled?.ruled ? { ruled: true } : {},
+    ...settled?.headerFill ? { headerFill: settled.headerFill } : {}, ...settled?.lineWidthPt ? { lineWidthPt: settled.lineWidthPt } : {} };
 }

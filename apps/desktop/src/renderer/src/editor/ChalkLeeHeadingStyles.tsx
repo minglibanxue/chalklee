@@ -1,7 +1,9 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { chalkLeeDesignHeadingLevelRules, compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeTextAppearance } from "@chalklee/format";
+import {
+  chalkLeeDesignHeadingLevelRules, chalkLeeStyleTableCss, compileChalkLeeDesign, type ChalkLeeDesign, type ChalkLeeHeadingNumbering, type ChalkLeeParagraphLook, type ChalkLeeStyleTable, type ChalkLeeTextAppearance
+} from "@chalklee/format";
 import { useCallback, useEffect, useId, useMemo, useRef } from "react";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelColour, chalkLeeCurrentHeadingPreset, chalkLeeDesignWithHeadingLevelPreset, chalkLeeHeadingLevelPresets,
   type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
@@ -12,11 +14,14 @@ import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { ChalkLeeThumbNumber, useLookHover } from "./ChalkLeeLayoutGallery";
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
-import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLookCss, chalkLeeHeadingPresetTransaction } from "./documentLooks";
+import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLevelStyles, chalkLeeHeadingLookCss, chalkLeeHeadingPresetStyles, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeHeadingLevelName } from "../../../shared/document/specialParagraphs";
 import { AppSelect } from "../ui/AppSelect";
+
+/** A heading look pointed at: the document's CSS with it, and the paragraph styles it leaves. */
+export interface ChalkLeeHeadingPreview { css: string; styles: ChalkLeeStyleTable | undefined }
 
 /** One level's heading on a thumbnail of its own, by itself over a line of text. */
 /** `typed` is a number written into the words, always shown; `number` stands for the automatic one where numbering is off. */
@@ -28,9 +33,15 @@ const LEVEL_SAMPLES: Record<number, { words: string; number?: string; typed?: st
  * Headings of a page in miniature, written with the document's CSS and the preset's heading look. With numbering the
  * numbers are the automatic ones, as the paper will show them. With a level, only that level's heading shows.
  */
-function HeadingSheet({ css, body, numbering, level }: { css: string; body: ChalkLeeTextAppearance; numbering: ChalkLeeHeadingNumbering["style"] | null; level?: number }) {
+function HeadingSheet({ css, body, numbering, level, look }: { css: string; body: ChalkLeeTextAppearance; numbering: ChalkLeeHeadingNumbering["style"] | null; level?: number; look?: ChalkLeeParagraphLook }) {
   const scope = `heading-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const compiled = useMemo(() => { try { return css ? compileChalkLeeDesign(css, scope, { keepControls: false }) : ""; } catch { return ""; } }, [css, scope]);
+  // A look of the document's own is drawn with the settings it was designed with.
+  const settings = look && level ? chalkLeeStyleTableCss({ version: 1, paragraphs: { [`h${level}`]: { id: `h${level}`, name: "", look } } }) : "";
+  const compiled = useMemo(() => {
+    try {
+      return [css ? compileChalkLeeDesign(css, scope, { keepControls: false, panelCss: settings }) : "", settings ? compileChalkLeeDesign(settings, scope, { keepControls: false, ownSheet: true }) : ""].join("\n").trim();
+    } catch { return ""; }
+  }, [css, scope, settings]);
   return (
     <span className="chalklee-look-sheet-frame chalklee-heading-sheet-frame" data-level={level} aria-hidden="true">
       {compiled ? <style>{compiled}</style> : null}
@@ -41,7 +52,7 @@ function HeadingSheet({ css, body, numbering, level }: { css: string; body: Chal
           {(() => {
             const Tag = `h${level}` as "h1";
             const sample = LEVEL_SAMPLES[level] ?? LEVEL_SAMPLES[4];
-            return <Tag><span className="chalklee-heading-text"><ChalkLeeThumbNumber text={sample.typed ?? (numbering ? undefined : sample.number)} />{sample.words}</span></Tag>;
+            return <Tag data-pstyle={`h${level}`}><span className="chalklee-heading-text"><ChalkLeeThumbNumber text={sample.typed ?? (numbering ? undefined : sample.number)} />{sample.words}</span></Tag>;
           })()}
           <p>函数的概念、表示方法和基本性质，是后面学习各类函数的基础。</p>
         </span> : <span className="chalklee-editor-content chalklee-look-sheet-content">
@@ -137,13 +148,14 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
   body: ChalkLeeTextAppearance;
-  onPreview(css: string | null): void;
+  onPreview(preview: ChalkLeeHeadingPreview | null): void;
   onNotice(text: string): void;
 }) {
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
   const hover = useLookHover(onPreview);
+  const previewed = (css: string): ChalkLeeHeadingPreview => ({ css, styles: chalkLeeHeadingPresetStyles(editor.state) });
   const current = chalkLeeCurrentHeadingPreset(design?.css);
   const { apply, withNumbering, stripNotice } = headingNumberingActions(editor, onNotice);
   // A look that sets the number apart brings numbering with it when the document has none.
@@ -161,8 +173,8 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
   return <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label="标题样式">
       {looks.map(({ preset, css }) => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === preset.id} title={preset.name}
-          onMouseEnter={() => hover.enter(css)} onMouseLeave={hover.leave}
-          onFocus={() => hover.enter(css)} onBlur={hover.leave}
+          onMouseEnter={() => hover.enter(previewed(css))} onMouseLeave={hover.leave}
+          onFocus={() => hover.enter(previewed(css))} onBlur={hover.leave}
           onClick={() => { hover.cancel(); pick(preset); }}>
           <HeadingSheet css={css} body={body} numbering={layout.headingNumbering?.style ?? (preset.numbered ? "decimal" : null)} />
           <small>{preset.name}</small>
@@ -179,20 +191,22 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   editor: Editor;
   level: number;
   body: ChalkLeeTextAppearance;
-  onPreview?(css: string | null): void;
+  onPreview?(preview: ChalkLeeHeadingPreview | null): void;
   onNotice?(text: string): void;
 }) {
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current?.(null), []);
-  const show = useCallback((css: string | null) => previewRef.current?.(css), []);
+  const show = useCallback((preview: ChalkLeeHeadingPreview | null) => previewRef.current?.(preview), []);
   const hover = useLookHover(show);
+  const previewed = (look: ChalkLeeHeadingLevelPreset, css: string): ChalkLeeHeadingPreview => ({ css, styles: chalkLeeHeadingLevelStyles(editor.state, look) });
   const css = (editor.state.doc.attrs.runtimeDesign as ChalkLeeDesign | null)?.css;
   const layout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   // The document's own looks first: the one it was designed with, still there to go back to once another is chosen.
   const kept = layout?.designedLooks;
-  const designed = useMemo(() => chalkLeeDesignedLooks(kept, { css }, `h${level}`), [kept, css, level]);
-  const looks = useMemo(() => [...designed.map(({ id, name, look }): ChalkLeeHeadingLevelPreset => ({ id, name, level, css: look.css, alike: [], needsBackground: /\bbackground\s*:/.test(look.css), numbered: false })),
+  const styles = layout?.styles;
+  const designed = useMemo(() => chalkLeeDesignedLooks(kept, { css, styles }, `h${level}`), [kept, css, styles, level]);
+  const looks = useMemo(() => [...designed.map(({ id, name, look }): ChalkLeeHeadingLevelPreset => ({ id, name, level, css: look.css, designed: look, alike: [], needsBackground: /\bbackground\s*:/.test(look.css), numbered: false })),
     ...chalkLeeHeadingLevelPresets(level)].map(look => ({ look, css: chalkLeeDesignWithHeadingLevelPreset(css, look) })), [css, level, designed]);
   if (!looks.length) return null;
   const current = designed.find(look => look.current) ?? chalkLeeCurrentHeadingLevelPreset(css, level);
@@ -215,10 +229,10 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} current={current?.id} colour={colour}>
       {looks.map(({ look, css: lookCss }) => (
         <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
-          onMouseEnter={() => hover.enter(lookCss)} onMouseLeave={hover.leave}
-          onFocus={() => hover.enter(lookCss)} onBlur={hover.leave}
+          onMouseEnter={() => hover.enter(previewed(look, lookCss))} onMouseLeave={hover.leave}
+          onFocus={() => hover.enter(previewed(look, lookCss))} onBlur={hover.leave}
           onClick={() => { hover.cancel(); pick(look); }}>
-          <HeadingSheet css={lookCss} body={body} level={level} numbering={layout?.headingNumbering?.style ?? (look.numbered ? "decimal" : null)} />
+          <HeadingSheet css={lookCss} body={body} level={level} look={look.designed?.look} numbering={layout?.headingNumbering?.style ?? (look.numbered ? "decimal" : null)} />
           <small>{look.name}</small>
         </button>
       ))}

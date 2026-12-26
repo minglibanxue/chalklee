@@ -817,10 +817,14 @@
 #chalklee-print-root :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; }
 @media print { .chalklee-waiting-answer { display: none !important; } :is(.chalklee-waiting-answer-range, .chalklee-put-range) { background: none !important; } }
 
-[data-chalklee-region="answer"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-accent)); content: attr(data-label); }
-[data-chalklee-region="analysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); content: attr(data-label); }
+[data-chalklee-region="answer"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-accent)); content: var(--chalklee-answer-label, attr(data-label)); }
+[data-chalklee-region="analysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); content: var(--chalklee-analysis-label, attr(data-label)); }
 /* “（AI）”跟在标签后面；卷面关掉“AI 标记”时，屏幕、打印和 PDF 都只写“答案”“解析”。 */
-:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])[data-origin="ai"]:not(.hide-ai-marks *)::before { content: attr(data-label) "（AI）"; }
+/* 文档自己的 CSS 另画标签时，画的也是这里设的文字。 */
+[data-chalklee-region="answer"] { --chalklee-label: var(--chalklee-answer-label); }
+[data-chalklee-region="analysis"] { --chalklee-label: var(--chalklee-analysis-label); }
+[data-chalklee-region="answer"][data-origin="ai"]:not(.hide-ai-marks *)::before { content: var(--chalklee-answer-label-ai, attr(data-label) "（AI）"); }
+[data-chalklee-region="analysis"][data-origin="ai"]:not(.hide-ai-marks *)::before { content: var(--chalklee-analysis-label-ai, attr(data-label) "（AI）"); }
 
 /* Layered !important wins over the unlayered document design, even when its
    selectors use IDs or !important. Visibility is owned by the editor controls. */
@@ -1045,7 +1049,7 @@
 .chalklee-group-solution + .chalklee-group-solution { margin-top: calc(-1 * var(--chalklee-question-gap, 0px)); }
 /* Out of the flow at its static place, so it centres on the first line without taking a line of its own. */
 .chalklee-group-solution::before {
-  content: attr(data-heading);
+  content: var(--chalklee-answer-label, attr(data-heading));
   position: absolute;
   left: var(--chalklee-group-solution-label-left);
   display: block;
@@ -1063,8 +1067,9 @@
   letter-spacing: .06em;
   white-space: nowrap;
 }
-.chalklee-group-solution[data-solution-region="questionAnalysis"]::before { color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
-.chalklee-group-solution[data-heading-ai]:not(.hide-ai-marks *)::before { content: attr(data-heading) "（AI）"; }
+.chalklee-group-solution[data-solution-region="questionAnalysis"]::before { content: var(--chalklee-analysis-label, attr(data-heading)); color: var(--design-solution-label-text, var(--chalklee-solution-analysis-label)); }
+.chalklee-group-solution[data-heading-ai]:not(.hide-ai-marks *)::before { content: var(--chalklee-answer-label-ai, attr(data-heading) "（AI）"); }
+.chalklee-group-solution[data-solution-region="questionAnalysis"][data-heading-ai]:not(.hide-ai-marks *)::before { content: var(--chalklee-analysis-label-ai, attr(data-heading) "（AI）"); }
 .chalklee-group-solution[data-heading=""]::before { display: none; }
 .chalklee-group-solution > [data-chalklee-region] { margin-top: 0 !important; padding: 0 0 0 2em !important; border: 0; background: none; }
 .chalklee-group-solution[data-label=""] > [data-chalklee-region] { padding-left: 0 !important; }

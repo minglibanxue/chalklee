@@ -57,6 +57,7 @@ function about(selector: selectorParser.Selector): Set<string> | null {
       else if (/^data-chalklee-options?$/.test(attribute)) kinds.add("part:option");
       else if (attribute === "data-role" && value) kinds.add(`style:role.${value}`);
       else if (attribute === "data-pstyle" && value) kinds.add(`style:${value}`);
+      else if (attribute === "data-chalklee-heading-number") kinds.add(".chalklee-heading-number");
       // What every question, every answer or every block carries says nothing narrower.
       else if (attribute === "data-label" || !node.operator && ["data-chalklee-question", "data-node-id", "data-question-style"].includes(attribute)) continue;
       else kinds.add(node.toString().trim());
@@ -111,6 +112,7 @@ function drawnOn(selector: selectorParser.Selector): string | null {
     if (node.type === "tag") return node.value.toLowerCase();
     if (node.type === "class" && node.value === "chalklee-question-object") return "question";
     if (node.type === "class" && node.value === "chalklee-heading-text") return "heading words";
+    if (node.type === "class" && /^chalklee-heading-number(-mark)?$/.test(node.value) || node.type === "attribute" && node.attribute === "data-chalklee-heading-number") return "heading number";
     if (node.type === "class" && node.value === "chalklee-option-marker") return "letter";
     if (node.type !== "attribute") continue;
     if (node.attribute === "data-pstyle" && node.value) return /^h[1-6]$/.test(node.value) ? node.value : "p";
@@ -127,9 +129,9 @@ const elsewhere = (setting: Setting, on: string | null, kinds: ReadonlySet<strin
 const speaksFor = (setting: Setting, kinds: ReadonlySet<string>) =>
   [...kinds].every(kind => setting.kinds.has(kind) || setting.ownQuestion && kind.startsWith("class:"));
 
-/** A class of question set as a whole, over a rule on the parts of that same class. Answers marked in a colour keep it. */
+/** A class of question set as a whole, over a rule on the parts of that same class. Answers marked in a colour or on a ground keep it. */
 const holds = (setting: Setting, kinds: ReadonlySet<string>, name: string) =>
-  INHERITED.has(name) && !(name === "color" && (kinds.has("part:answer") || kinds.has("part:analysis"))) && setting.kinds.size === 1 && [...setting.kinds][0].startsWith("class:") && [...setting.kinds].every(kind => kinds.has(kind))
+  (INHERITED.has(name) || name === "background" && !kinds.has("part:answer") && !kinds.has("part:analysis")) && !(name === "color" && (kinds.has("part:answer") || kinds.has("part:analysis"))) && setting.kinds.size === 1 && [...setting.kinds][0].startsWith("class:") && [...setting.kinds].every(kind => kinds.has(kind))
   && [...kinds].every(kind => setting.kinds.has(kind) || kind.startsWith("part:"));
 
 /**
@@ -196,5 +198,36 @@ export function yieldToPanel(sheet: Root, panelCss: string): Map<Rule, string> {
     }
     rule.remove();
   });
+  return apart;
+}
+
+/** A table drawn its own way, which the document's CSS for tables is not for. */
+const OWN_TABLES = "[data-chalklee-table][data-table-look]";
+/** What a table's style draws: its lines, grounds and colours. Its room, width and words are no part of one. */
+export const TABLE_DRAWING = /^(?:border(?!-(?:collapse|spacing))|background|color$)/i;
+
+/** Leaves the lines, grounds and colours of tables drawn their own way to them; the rest of the CSS for tables stays theirs too. */
+export function yieldToOwnTables(sheet: Root, apart: Map<Rule, string>) {
+  // Read before any is written: a copy put after its rule would be walked, and copied, in its turn.
+  const rules: Rule[] = [];
+  sheet.walkRules(rule => { rules.push(rule); });
+  for (const rule of rules) {
+    if (!rule.selector.includes("[data-chalklee-table]") || rule.nodes.some(node => node.type !== "decl" && node.type !== "comment")) continue;
+    const tables = rule.selectors.filter(selector => selector.includes("[data-chalklee-table]")), others = rule.selectors.filter(selector => !tables.includes(selector));
+    const drawing = rule.nodes.filter((node): node is Declaration => node.type === "decl" && TABLE_DRAWING.test(node.prop));
+    if (!drawing.length) continue;
+    const given = apart.get(rule) ?? "", copy = rule.clone({ selector: tables.join(", "), nodes: [] });
+    copy.append(...drawing.map(declaration => declaration.clone()));
+    rule.after(copy);
+    apart.set(copy, `${given}:not(:where(${OWN_TABLES}, ${OWN_TABLES} *))`);
+    if (others.length) {
+      const rest = rule.clone({ selector: others.join(", ") });
+      rule.before(rest);
+      if (given) apart.set(rest, given);
+      rule.selector = tables.join(", ");
+    }
+    for (const declaration of drawing) declaration.remove();
+    if (!rule.nodes.some(node => node.type === "decl")) { rule.remove(); apart.delete(rule); }
+  }
   return apart;
 }

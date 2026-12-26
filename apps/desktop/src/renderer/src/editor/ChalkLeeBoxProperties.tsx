@@ -569,14 +569,14 @@ export function ChalkLeeFrameGallery({ editor, current, classFrames, onPick }: {
 }
 
 /** A framed type's name, the title its blocks print: written down and kept on Enter or leaving the field. */
-export function TypeNameRow({ value, onChange, placeholder = "不印标题" }: { value: string; onChange(name: string): void; placeholder?: string }) {
+export function TypeNameRow({ value, onChange, placeholder = "不印标题", label = "名称", maxLength = 20 }: { value: string; onChange(name: string): void; placeholder?: string; label?: string; maxLength?: number }) {
   const [draft, setDraft] = useState(value);
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { if (document.activeElement !== input.current) setDraft(value); }, [value]);
   const commit = () => { if (draft.trim() !== value) onChange(draft); };
   return <div className="chalklee-property-row">
-    <span>名称</span>
-    <input ref={input} type="text" className="chalklee-style-text" maxLength={20} aria-label="名称" value={draft} placeholder={placeholder}
+    <span>{label}</span>
+    <input ref={input} type="text" className="chalklee-style-text" maxLength={maxLength} aria-label={label} value={draft} placeholder={placeholder}
       onChange={event => setDraft(event.currentTarget.value)} onBlur={commit}
       onKeyDown={event => {
         if (event.key === "Enter") { event.preventDefault(); commit(); input.current?.blur(); }

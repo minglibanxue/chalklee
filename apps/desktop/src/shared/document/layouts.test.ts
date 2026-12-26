@@ -283,6 +283,10 @@ describe("ChalkLee layouts", () => {
   it("brings a template's table look and leaves a document's own where the template has none", () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.tableStyle = { look: "stripes" };
+    document.appearance.solutionLabels = { analysis: "解：" };
+    expect(chalkLeeLayoutFromDocument(document, "斑马表").solutionLabels).toEqual({ analysis: "解：" });
+    expect(applyChalkLeeLayout(document, { name: "点拨", solutionLabels: { analysis: "点拨" } }).appearance.solutionLabels).toEqual({ analysis: "点拨" });
+    expect(applyChalkLeeLayout(document, { name: "三线表", tableStyle: { look: "threeLine" } }).appearance.solutionLabels).toEqual({ analysis: "解：" });
     expect(chalkLeeLayoutFromDocument(document, "斑马表").tableStyle).toEqual({ look: "stripes" });
     expect(applyChalkLeeLayout(document, CHALKLEE_BUILTIN_LAYOUTS[0]).appearance.tableStyle).toEqual({ look: "stripes" });
     expect(applyChalkLeeLayout(document, { name: "三线表", tableStyle: { look: "threeLine" } }).appearance.tableStyle).toEqual({ look: "threeLine" });

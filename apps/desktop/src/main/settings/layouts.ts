@@ -120,6 +120,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.answerBracket ? { answerBracket: layout.answerBracket } : {}),
       ...(layout.answerBracketWidth ? { answerBracketWidth: layout.answerBracketWidth } : {}),
       ...(layout.answersInStem ? { answersInStem: layout.answersInStem } : {}),
+      ...(layout.solutionLabels ? { solutionLabels: layout.solutionLabels } : {}),
       ...(layout.subquestionSolutions ? { subquestionSolutions: layout.subquestionSolutions } : {}),
       ...(layout.tableOfContentsStyle ? { tableOfContents: { style: layout.tableOfContentsStyle } } : {}),
       ...(layout.designedLooks ? { designedLooks: layout.designedLooks } : {}),

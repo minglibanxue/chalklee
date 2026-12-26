@@ -1,4 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
+import { chalkLeeDesignTableRules, type ChalkLeeDesignedLook } from "@chalklee/format";
 import {
   CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_SLOTS, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeRunningSlot, type ChalkLeeRunningText,
@@ -14,6 +15,7 @@ import { chalkLeeLookPalette } from "../../../shared/document/palettes";
 import { chalkLeeDecorationPresetOf } from "../../../shared/document/decorationPresets";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
+import { chalkLeeDesignWithTableRules } from "../../../shared/document/designedLooks";
 import { chalkLeeTableStyleSettled } from "../../../shared/document/tableLooks";
 import { putAwayDesigned } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -139,14 +141,24 @@ export function chalkLeeLayoutWithPaperPreview(layout: ChalkLeeEditorLayout, pre
 }
 
 /** How the questions' difficulty is printed, as chosen; the standard ★ in the words' colour takes it off the document. */
-/** The tables in another look, colour or header, one undoable step; the standard grid leaves nothing behind. */
-export function chalkLeeTableStyleTransaction(state: EditorState, style: ChalkLeeTableStyle | undefined) {
+/**
+ * The tables in another look, colour or header, one undoable step; the standard grid leaves nothing behind. What the
+ * document's own CSS drew them with is put away, or drawn again where `designed` is given.
+ */
+export function chalkLeeTableStyleTransaction(state: EditorState, style: ChalkLeeTableStyle | undefined, designed?: ChalkLeeDesignedLook) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout) return null;
-  const settled = chalkLeeTableStyleSettled(style);
-  if (JSON.stringify(settled) === JSON.stringify(chalkLeeTableStyleSettled(layout.tableStyle))) return null;
+  const settled = chalkLeeTableStyleSettled(designed ? designed.tableStyle : style);
+  const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null, own = chalkLeeDesignTableRules(design?.css).own;
+  const css = own || designed ? chalkLeeDesignWithTableRules(design?.css, designed?.css ?? "") : design?.css ?? "";
+  if (css === (design?.css ?? "") && JSON.stringify(settled) === JSON.stringify(chalkLeeTableStyleSettled(layout.tableStyle))) return null;
   const { tableStyle: _old, ...rest } = layout;
-  return state.tr.setDocAttribute("runtimeLayout", settled ? { ...rest, tableStyle: settled } : rest);
+  const transaction = state.tr.setDocAttribute("runtimeLayout", settled ? { ...rest, tableStyle: settled } : rest);
+  if (css !== (design?.css ?? "")) {
+    transaction.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
+    putAwayDesigned(transaction, state, ["tables"]);
+  }
+  return transaction;
 }
 
 /** The citations in another look or colour, one undoable step; the standard brackets leave nothing behind. */

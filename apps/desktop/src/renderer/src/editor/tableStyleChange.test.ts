@@ -7,6 +7,7 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
 import { chalkLeeAllTablesTransaction, chalkLeeOneTableTransaction } from "./ChalkLeeTableStyles";
 import { chalkLeeLayoutWithPaperPreview, chalkLeeTableStyleTransaction } from "./paperElements";
+import { chalkLeeDesignedLooksIn } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeTableNode, ChalkLeeTableRowNode, ChalkLeeTableCellNode]);
@@ -27,6 +28,25 @@ describe("table style changes", () => {
     expect(style()).toEqual({ look: "threeLine", header: "both" });
     // Pointing at a look shows it without changing the document.
     expect(chalkLeeLayoutWithPaperPreview(layout, { element: "tables", style: { look: "stripes" } }).tableStyle).toEqual({ look: "stripes" });
+  });
+
+  it("puts the lines a document's CSS drew away for a style chosen, keeping its room, and draws them again", () => {
+    const css = "h1 { color: #333333; }\n[data-chalklee-table] { width: 400pt; }\n[data-chalklee-table] td { border: 1pt solid #fac8a0; padding: 3pt; }";
+    const layout = { page: {}, body: {} } as unknown as ChalkLeeEditorLayout;
+    let state = EditorState.create({ schema, plugins: [history()], doc: schema.nodes.doc.create({ runtimeLayout: layout, runtimeDesign: { css } }, [table("a")]) });
+    const drawnBy = () => (state.doc.attrs.runtimeDesign as { css: string }).css;
+    // One table drawn as the application's plain grid is no longer drawn by the CSS.
+    expect(chalkLeeOneTableTransaction(state, 0, {})!.doc.firstChild!.attrs.style).toEqual({ look: "grid", header: "row" });
+    state = state.apply(chalkLeeTableStyleTransaction(state, { look: "threeLine", lineWidthPt: 1.5 })!);
+    expect(drawnBy()).not.toContain("#fac8a0");
+    expect(drawnBy()).toContain("padding: 3pt");
+    expect(drawnBy()).toContain("width: 400pt");
+    const [kept] = chalkLeeDesignedLooksIn(state, "tables");
+    expect([kept.name, kept.current]).toEqual(["本文档", false]);
+    state = state.apply(chalkLeeTableStyleTransaction(state, undefined, kept.look)!);
+    expect(drawnBy()).toContain("#fac8a0");
+    expect(state.doc.attrs.runtimeLayout).not.toHaveProperty("tableStyle");
+    expect(chalkLeeDesignedLooksIn(state, "tables").map(look => look.current)).toEqual([true]);
   });
 
   it("draws one table its own way, back to the document's, and gives a look to every table at once", () => {

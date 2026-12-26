@@ -74,6 +74,8 @@ export type ChalkLeeLayout = {
   answerBracketWidth?: number;
   /** The teacher's answers printed in the brackets and on the lines; absent leaves a document's own. */
   answersInStem?: { color?: string };
+  /** What the template marks answers and analyses with; absent leaves a document's own. */
+  solutionLabels?: { answer?: string; analysis?: string };
   /** Looks designed for the document it was made of that another took the place of there, to be chosen again. */
   designedLooks?: ChalkLeeDesignedLook[];
   /** The template prints a group's answers and analyses under each subquestion; absent leaves a document's own. */
@@ -195,6 +197,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.answerBracket ? { answerBracket: appearance.answerBracket } : {}),
     ...(appearance.answerBracketWidth ? { answerBracketWidth: appearance.answerBracketWidth } : {}),
     ...(appearance.answersInStem ? { answersInStem: appearance.answersInStem } : {}),
+    ...(appearance.solutionLabels ? { solutionLabels: appearance.solutionLabels } : {}),
     ...(appearance.subquestionSolutions ? { subquestionSolutions: appearance.subquestionSolutions } : {}),
     ...(appearance.tableOfContents?.style ? { tableOfContentsStyle: appearance.tableOfContents.style } : {}),
     ...(designedLooks.length ? { designedLooks } : {})
@@ -502,6 +505,8 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   else if (restore || previous?.answerBracketWidth && appearance.answerBracketWidth === previous.answerBracketWidth) delete appearance.answerBracketWidth;
   if (layout.answersInStem) appearance.answersInStem = { ...layout.answersInStem };
   else if (restore || previous?.answersInStem && JSON.stringify(appearance.answersInStem) === JSON.stringify(previous.answersInStem)) delete appearance.answersInStem;
+  if (layout.solutionLabels) appearance.solutionLabels = { ...layout.solutionLabels };
+  else if (restore || previous?.solutionLabels && sameChalkLeeValue(appearance.solutionLabels, previous.solutionLabels)) delete appearance.solutionLabels;
   if (layout.subquestionSolutions) appearance.subquestionSolutions = layout.subquestionSolutions;
   else if (restore || previous?.subquestionSolutions && appearance.subquestionSolutions === previous.subquestionSolutions) delete appearance.subquestionSolutions;
   // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,

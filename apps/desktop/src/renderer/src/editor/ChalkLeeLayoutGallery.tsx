@@ -95,7 +95,7 @@ function SheetBox({ styleKey, title, style, lines }: { styleKey: string; title: 
 export function ChalkLeeThumbNumber({ text }: { text?: string }) {
   if (!text) return null;
   const mark = chalkLeeHeadingNumberMark(text, { from: 0, to: text.length });
-  return <span className="chalklee-heading-number">{mark ? <>{text.slice(0, mark.from)}<span className="chalklee-heading-number-mark">{text.slice(mark.from)}</span></> : text}</span>;
+  return <span className="chalklee-heading-number" data-chalklee-heading-number="">{mark ? <>{text.slice(0, mark.from)}<span className="chalklee-heading-number-mark">{text.slice(mark.from)}</span></> : text}</span>;
 }
 
 export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减" }: { layout: ChalkLeeLayout; body: ChalkLeeTextAppearance; title?: string }) {

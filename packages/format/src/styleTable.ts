@@ -38,9 +38,14 @@ export type ChalkLeeParagraphLook = {
   pageBreakBefore?: boolean;
   /** Keeps the paragraph on the same page as what follows, as a section head does. */
   keepWithNext?: boolean;
+  /** On a heading level: how its number (第一讲, 一、) is written, where not as the words after it. */
+  number?: ChalkLeeNumberWords;
   /** Written last, for a decoration the fields above cannot say. */
   css?: string;
 };
+
+/** What can be set of a heading's number apart from its words. */
+export type ChalkLeeNumberWords = Pick<ChalkLeeParagraphLook, "fontFamilies" | "fontSizePt" | "fontWeight" | "italic" | "underline" | "color">;
 
 /** Each indent by its name in points and in characters. */
 export const CHALKLEE_INDENTS = [
@@ -759,9 +764,10 @@ export function chalkLeeParagraphRules(selector: string, look: ChalkLeeParagraph
 
 /**
  * The style sheet as document CSS, ready to compile beside a template's own. Rules are written after the rest of
- * the sheet by the caller, so a teacher's hand-written rule can still win.
+ * the sheet by the caller, so a teacher's hand-written rule can still win. `numberedFrom` is the first heading level the
+ * document numbers by itself, whose numbers are drawn before the words, not among them.
  */
-export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): string {
+export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined, { numberedFrom }: { numberedFrom?: number } = {}): string {
   if (!table) return "";
   const rules: string[] = [];
   for (const key of Object.keys(table.paragraphs ?? {})) {
@@ -778,6 +784,12 @@ export function chalkLeeStyleTableCss(table: ChalkLeeStyleTable | undefined): st
     if (heading) { if (declarations.length) rules.push(`${selector} { ${declarations.join("; ")}; }`); }
     // 说明 or 引文 in a table's cell was made one there.
     else rules.push(...chalkLeeParagraphRules(selector, look, { cells: key.startsWith("role.") }));
+    if (heading && look.number) {
+      const words = chalkLeeParagraphLookDeclarations(look.number), level = Number(key[1]);
+      if (words.length) rules.push(`${selector} .chalklee-heading-number, ${selector} .chalklee-heading-number-mark { ${words.join("; ")}; }`);
+      // A document's own ::before may be anything, so it is not asked to give way: the panel is said louder there.
+      if (words.length && numberedFrom !== undefined && level >= numberedFrom && level < numberedFrom + 3) rules.push(`${selector}::before { ${words.map(word => `${word} !important`).join("; ")}; }`);
+    }
     // An option's letter is part of the option to a teacher: it is set in the option's face, size, weight and colour.
     if (key === "q.option" || chalkLeeCategoryStyleKey(key)?.region === "option") {
       const letter = declarations.filter(isLetterLook);
@@ -960,6 +972,7 @@ export function chalkLeeStyleTableIssues(table: ChalkLeeStyleTable | undefined):
       if (look[characters] != null && !inRange(look[characters], low, 20)) issues.push(`样式“${key}”的 ${characters} 须在 ${low} 至 20 字符之间`);
     }
     if (look.fontFamilies && (look.fontFamilies.length < 1 || look.fontFamilies.length > 8)) issues.push(`样式“${key}”的字体须为 1 至 8 个`);
+    if (look.number?.fontSizePt != null && !inRange(look.number.fontSizePt, 5, 72)) issues.push(`样式“${key}”的编号字号须在 5 至 72 磅之间`);
     if (look.css && look.css.length > 4000) issues.push(`样式“${key}”的自定义 CSS 过长`);
   }
   const seen = new Set<string>();

@@ -182,6 +182,13 @@ describe("editable Word export", () => {
     expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:bCs/><w:color w:val="FFFFFF"/></w:rPr></w:tblStylePr>');
     expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1].toLowerCase() ?? null)).toEqual(["e5484d", null, null, null]);
     expect(rows[0]).not.toContain("<w:color");
+    // A header's ground of its own on the plain grid, its words white where that is dark; the lines twice as wide.
+    document.appearance.tableStyle = { headerFill: "#1d4ed8", lineWidthPt: 1.5 };
+    ({ drawn, rows, styles } = await files());
+    expect(drawn).toContain('<w:tblStyle w:val="ChalkLeeTableWhiteHeader"/>');
+    expect(styles).toContain('<w:tblStylePr w:type="firstRow"><w:rPr><w:color w:val="FFFFFF"/></w:rPr></w:tblStylePr>');
+    expect(drawn).toContain('<w:insideV w:val="single" w:sz="12" w:space="0" w:color="000000"/>');
+    expect(rows.map(row => row.match(/w:fill="([0-9a-f]+)"/i)?.[1].toLowerCase() ?? null)).toEqual(["1d4ed8", null, null, null]);
     document.appearance.tableStyle = { look: "threeLine", ruled: true };
     ({ drawn } = await files());
     expect(drawn).toMatch(/<w:insideH w:val="single" w:sz="4"/);
@@ -466,6 +473,23 @@ describe("editable Word export", () => {
       .filter(inline => inline.kind === "text" && /2025|寒假/.test(inline.text));
     const year = runs.find(inline => inline.kind === "text" && inline.text.includes("2025"));
     expect(year?.kind === "text" && year.style.bold).toBe(false);
+  });
+  it("writes a heading's number and the answers' labels as the panel sets them", async () => {
+    const document = createEmptyChalkLeeDocument("标题");
+    document.appearance.styles = { version: 1, paragraphs: { h1: { id: "h1", name: "大标题", look: { number: { fontSizePt: 11, color: "#ff7242" } } } } };
+    document.appearance.solutionLabels = { analysis: "解：" };
+    document.content.content = [{ type: "heading", attrs: { id: "title", level: 1 }, content: [{ type: "text", text: "第一讲 向量" }] }, question("q")];
+    const xmlText = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(xmlText)).toBe(true);
+    const runs = [...xmlText.matchAll(/<w:r>(?:(?!<\/w:r>).)*<\/w:r>/gs)].map(match => match[0]);
+    const number = runs.find(run => run.includes("第一讲"))!, words = runs.find(run => run.includes("向量"))!;
+    expect(number).toMatch(/<w:color w:val="ff7242"\/>/i);
+    expect(number).toContain('<w:sz w:val="22"/>');
+    expect(number).not.toContain("向量");
+    expect(words).not.toMatch(/ff7242/i);
+    expect(xmlText).toContain("解：");
+    expect(xmlText).not.toContain("【解析】");
+    expect(xmlText).toContain("答案");
   });
   it("round-trips text, formatting, questions, equations, pictures, tables and page settings", async () => {
     const document = createEmptyChalkLeeDocument("数学 <期中> & 练习");

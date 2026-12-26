@@ -164,11 +164,13 @@ import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurre
 import { CHALKLEE_SEAL_LOOKS, chalkLeeDecorationsWithoutMarks, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
-import { chalkLeeTableStyleAttributes } from "../../../shared/document/tableLooks";
+import { chalkLeeSolutionLabelVariables } from "../../../shared/document/solutionLabels";
+import { chalkLeeTableStyleAttributes, chalkLeeTableStyleVariables } from "../../../shared/document/tableLooks";
 import { ChalkLeeSaveAsTemplate, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
 import { chalkLeeCurrentLayoutName, chalkLeeHeadingLevelLookOf, chalkLeeFollowsLayout, chalkLeeHeadingLevelLookTransaction, chalkLeeLayoutLookPreview, chalkLeeRestoresLayout, chalkLeeLayoutTransaction, chalkLeeLooksLike, chalkLeePaletteLookPreview, chalkLeePaletteTransaction, type ChalkLeeLookPreview } from "./documentLooks";
 import { chalkLeeTakenTemplate, useChalkLeeSavedLayouts } from "./savedLayouts";
 import { chalkLeeLookHasColours, chalkLeePaletteOf, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
+import type { ChalkLeeHeadingPreview } from "./ChalkLeeHeadingStyles";
 import { chalkLeeCaretIn, chalkLeeCaretKindLookTransaction, chalkLeeKindLookWords, chalkLeeOneHeadingLook } from "./kindLook";
 import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
@@ -507,6 +509,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // A whole layout or a heading look shown on the paper while its thumbnail is pointed at; never written.
   const [lookPreview, setLookPreview] = useState<ChalkLeeLookPreview | null>(null);
   const lookLayout = lookPreview?.layout ?? layout;
+  const previewHeading = (preview: ChalkLeeHeadingPreview | null) => setLookPreview(preview && { css: preview.css, layout: { ...layout, styles: preview.styles } });
   const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview), [lookLayout, paperStylePreview]);
   // A drawing being dragged, the watermark or a 装饰 picture, is drawn where the pointer takes it, not also where it was.
   const [movingDecoration, setMovingDecoration] = useState<number | null>(null);
@@ -526,7 +529,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // reads back, while a document's CSS may only read them.
   // The questions drawn their own way, 只这一道, whose rules go with the sheet's, over their kinds'.
   const [ownLooks, setOwnLooks] = useState<readonly ChalkLeeOwnLookEntry[]>([]);
-  const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, ownLooks]);
+  const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles, { numberedFrom: lookLayout.headingNumbering ? lookLayout.headingNumbering.fromLevel ?? 2 : undefined }), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, lookLayout.headingNumbering, ownLooks]);
   const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
   const headingsApart = useMemo(() => chalkLeeHeadingLevelsNumberedApart(designSource), [designSource]);
   const documentSheet = useMemo(() => designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope, { panelCss: styleSource }) : null, [designSource, designScope, styleSource]);
@@ -5266,7 +5269,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               numbering={(editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.questionNumbering} css={design?.css}
               onPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)} row /> : undefined} />
             : <ChalkLeeStyleDetail key={typesetKind.kind} editor={editor} body={bodyAppearance} css={design?.css} styleKey={typesetKind.kind} one={typesetHeading}
-              onLookPreview={css => setLookPreview(css === null ? null : { css })} onNotice={setEditorNotice} />}
+              onLookPreview={previewHeading} onNotice={setEditorNotice} />}
         </InspectorSubpage>
       ) : null}
       {active && editor && typesetting && !isSample && inspector.tidyHost && inspector.propertiesVisible ? inspectorPortal(
@@ -5291,7 +5294,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onPickKind={typesetting && !isSample ? (kind, label, at) => pickTypesetKind({ kind, label, at }) : undefined}
           unframed={unframedKnowledge ? { count: unframedKnowledge, frame: frameKnowledge } : undefined}
           openKind={sampleKind}
-          onHeadingPreview={css => setLookPreview(css === null ? null : { css })}
+          onHeadingPreview={previewHeading}
           onNumberingPreview={numbering => setPaperStylePreview(numbering ? { element: "questionNumbering", style: numbering } : null)}
           onTablePreview={style => setPaperStylePreview(style === null ? null : { element: "tables", style })}
           onNotice={setEditorNotice}
@@ -5894,7 +5897,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...questionNumberPaper.style,
                 ...(shownLayout.difficultyStyle?.color ? { "--chalklee-difficulty-color": shownLayout.difficultyStyle.color } : {}),
                 ...(shownLayout.citationStyle?.color ? { "--chalklee-citation-color": shownLayout.citationStyle.color } : {}),
-                ...(shownLayout.tableStyle?.color ? { "--chalklee-table-color": shownLayout.tableStyle.color } : {}),
+                ...chalkLeeTableStyleVariables(shownLayout.tableStyle),
+                ...chalkLeeSolutionLabelVariables(shownLayout.solutionLabels),
                 ...(shownLayout.answersInStem?.color ? { "--chalklee-answer-in-stem-color": shownLayout.answersInStem.color } : {}),
                 ...displayStyle
               } as React.CSSProperties}
