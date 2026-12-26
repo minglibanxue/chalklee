@@ -29,6 +29,7 @@ import { chalkLeeCanUnmarkQuestion, chalkLeeQuestionMarkOffer, chalkLeeUnmarkQue
 import { chalkLeeWordsToQuestionsTransaction } from "./wordsToQuestions";
 import { chalkLeeLineInsertTarget } from "./lineInsert";
 import { chalkLeeFramedChoiceTransaction, chalkLeeFramedTypeOptions } from "./framedTypeChoice";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
 /** A kind picked on the paper in 排版, and the block it was picked on: a paragraph's position or a question's. */
 export type ChalkLeeTypesetPick = {
@@ -106,7 +107,7 @@ function pickOf(doc: ProseMirrorNode, at: number): ChalkLeeTypesetPick | null {
     return { kind: chalkLeeClassKind(category), label: chalkLeeCategoryNameIn(doc, category), at };
   }
   const kind = chalkLeeStyleKeyFor(node);
-  return kind ? { kind, label: chalkLeeStyleKeyLabel(kind), at } : null;
+  return kind ? { kind, label: chalkLeeStyleKeyLabel(kind, (doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles), at } : null;
 }
 
 type Block =

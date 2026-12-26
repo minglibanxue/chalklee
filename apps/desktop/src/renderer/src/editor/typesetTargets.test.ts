@@ -46,6 +46,7 @@ describe("排版时在卷面上点一道题", () => {
         <span class="chalklee-question-number" id="n2">例1</span>
         <div data-chalklee-region="stem"><p data-pstyle="body" id="s2">这是一道例题</p></div>
       </div>
+      <p data-pstyle="role.key" id="k">两向量的和</p>
       <div class="chalklee-box" data-node-id="b1" id="b1">
         <span class="chalklee-question-frame-label-text">方法</span>
         <div class="chalklee-box-content"><p data-pstyle="body" id="w1">先化简</p>
@@ -90,6 +91,12 @@ describe("排版时在卷面上点一道题", () => {
     // A question of another class is picked whole again.
     expect(click("s2", chalkLeeClassKind(1, "stem"))).toEqual({ kind: chalkLeeClassKind(2), element: "q2" });
     expect(click("s2", chalkLeeClassKind(2))?.kind).toBe(chalkLeeClassKind(2, "stem"));
+  });
+
+  it("calls a special paragraph by the name the document gives it, as the tag in the margin does", () => {
+    const { root, at } = paper(), label = (styles?: ChalkLeeStyleTable) => chalkLeeTypesetTarget(at("k"), root, styles)?.label;
+    expect(label()).toBe("重点句");
+    expect(label({ version: 1, paragraphs: { "role.key": { id: "role.key", name: "结论", look: {} } } })).toBe("结论");
   });
 
   it("marks 普通题's parts with every question's, and alone once they look their own way", () => {

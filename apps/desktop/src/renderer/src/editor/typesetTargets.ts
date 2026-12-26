@@ -92,7 +92,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   if (box && !question && kind === "body") return pickBox();
   // An empty line has no look to show.
   if (!paragraph.textContent?.trim() && !paragraph.querySelector("math-field, img, svg")) return null;
-  return { kind, label: chalkLeeStyleKeyLabel(kind), element: paragraph };
+  return { kind, label: chalkLeeStyleKeyLabel(kind, styles), element: paragraph };
 }
 
 /**
