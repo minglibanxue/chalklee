@@ -188,6 +188,13 @@
   margin-left: calc(-1 * var(--chalklee-number-slot, 18pt));
 }
 
+/* A number drawn as a piece can reach a little above its line. On a page's first line that is over the page gap
+   (z-index 1), which would cut its top off; the printed page shows it whole. */
+.chalklee-page-gap + :is(.node-question, .node-questionGroup) > .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="stem"], [data-chalklee-region="material"]) > p:first-of-type::before {
+  position: relative;
+  z-index: 2;
+}
+
 /* 题目属性“题号样式”的缩略图：一道题的开头，题号按样式画出，题干画成灰线。 */
 .chalklee-number-thumb {
   position: absolute;

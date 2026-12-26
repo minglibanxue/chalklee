@@ -363,6 +363,14 @@ describe("ChalkLee style table", () => {
     expect(css).toMatch(/--chalklee-solution-ground-reach: calc\(-1 \* [^;]*\) 0 #fde9d9, [^;]* 0 #fde9d9;/);
   });
 
+  it("keeps a number drawn as one piece within its line when its words are made larger", () => {
+    const css = (numbering: object) => chalkLeeStyleTableCss({ ...table({}), categories: { 2: numbering } } as ChalkLeeStyleTable);
+    expect(css({ numberLook: "duo", words: { fontSizePt: 14 } })).toContain("line-height: clamp(1.15em, 1lh - 2pt, 1.5em)");
+    // As it has been where the size is the piece's own, or the number is only words.
+    expect(css({ numberLook: "duo", words: { fontWeight: "normal" } })).not.toContain("1lh");
+    expect(css({ words: { fontSizePt: 14 } })).not.toContain("1lh");
+  });
+
   it("lays a class's ground behind its stem and options alone, reaching past the words with no room taken from them", () => {
     const look = { background: "#e5e5e5", paddingPt: { top: 2, right: 4, bottom: 3, left: 3 }, lineHeight: 1.9 };
     const paper = (more: object, own: object = look) => ({ ...table({}), paragraphs: { "q.2": { id: "q.2", name: "例题", look: own } }, categories: { 2: more } }) as ChalkLeeStyleTable;

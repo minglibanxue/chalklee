@@ -700,6 +700,8 @@ export function chalkLeeCategoryBadgeDeclarations(look: ChalkLeeCategoryNumberLo
     case "pill": return [...piece, ...white, "padding: 0 .55em", "border-radius: 999px", `background: ${number}`];
     // The words in white on their colour, the number in its colour on white (see chalkLeeCategoryNumberMarkerDeclarations).
     case "duo": return [...piece, ...TWO_COLOUR_NUMBER, `--chalklee-badge-room: ${BADGE_ROOM}`, "text-align: left", "padding: 0 .4em 0 calc(.2em + var(--chalklee-badge-room))", "border-radius: .3em", `color: ${number}`, `border: 1pt solid ${words}`,
+      // For a template that shapes the parts its own way, in whatever colour the teacher gives them.
+      `--chalklee-badge-color: ${words}`,
       // The words' ground is laid as a piece as wide as they are: one gradient across both parts comes out blurred on a PDF.
       `background: linear-gradient(${words}, ${words}) left / calc(${split} + var(--chalklee-badge-room)) 100% no-repeat #ffffff`];
     // The colours meet on a slant, which a gradient a little off upright draws about where the words end.
@@ -769,7 +771,11 @@ const ordinaryNumberDrawing = (look: ChalkLeeCategoryNumberLook, questions: stri
  * The face, size and weight a class's numbers are written in, over the piece's own. A document's own ::before may be
  * anything, so it is not asked to give way: the panel is said louder there, as for a heading's number.
  */
-const numberWordDeclarations = (look: ChalkLeeCategoryNumberLook): string[] => look.words ? chalkLeeParagraphLookDeclarations(look.words).map(word => `${word} !important`) : [];
+const numberWordDeclarations = (look: ChalkLeeCategoryNumberLook): string[] => [
+  // Larger words would make the piece taller than the line it stands on, into the line above or the page's header.
+  ...look.badge && look.words?.fontSizePt ? ["line-height: clamp(1.15em, 1lh - 2pt, 1.5em)"] : [],
+  ...look.words ? chalkLeeParagraphLookDeclarations(look.words).map(word => `${word} !important`) : []
+];
 
 /**
  * A class's number drawn small, as in a thumbnail: what is written where it stands, the piece it is drawn as (or, in two
