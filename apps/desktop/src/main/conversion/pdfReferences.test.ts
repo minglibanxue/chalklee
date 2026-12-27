@@ -53,6 +53,12 @@ it("reads printed boxes and circles to fill in as blanks of that shape, one choi
   expect((prepared.blocks[0] as any).content).toMatchObject([{ type: "text", text: "(1)" }, { type: "blank", attrs: { shape: "box" } }, { type: "text", text: "+3=7" }]);
   expect((prepared.blocks[1] as any).content[1]).toMatchObject({ type: "blank", attrs: { shape: "circle" } });
 });
+it("reads lines set in from the side as the words, formulas and pictures of the page", () => {
+  const page = { ...transcript("8. 求 OE 的长.\n\n      [[figure_1]]\n\n    (1) 若 $a=2$，求 b."), figures: [{ id: "figure_1", crop: [100, 100, 200, 200] as [number, number, number, number], alt: "" }] };
+  const { blocks } = pdfTranscriptReferences(unit(1), page) as { blocks: any[] };
+  expect(blocks[1]).toMatchObject({ type: "paragraph", content: [{ attrs: { assetId: "page_1_figure_1" } }] });
+  expect(blocks[2].content).toMatchObject([{ text: "(1) 若 " }, { type: "mathInline" }, { text: "，求 b." }]);
+});
 it("preserves bold bracket labels next to Chinese prose without printing markup", () => {
   const result = pdfTranscriptReferences(unit(1), transcript("**【活动准备】**准备量尺。\n**【活动地点】**操场。"));
   expect(result.blocks[0]).toMatchObject({ content: [{ type: "text", text: "【活动准备】", marks: [{ type: "bold" }] }, { type: "text", text: "准备量尺。" }] });

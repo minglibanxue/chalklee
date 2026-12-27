@@ -102,9 +102,10 @@ export interface ExternalImportOptions {
   ocrFallback?(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined>;
 }
 
-/** A scan's pages as the chosen OCR read them, for the starting document; `left`: those there was no time for or that could not be read. */
+/** A scan's pages as the chosen OCR read them, for the starting document; `left`: those there was no time for or that could not be read,
+ * `unplaced` of them read, but with a picture that could not be put back in its place. */
 interface ScanReadings {
-  units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
+  units: Map<string, ImportUnit>; pages: number[]; left: number[]; unplaced?: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
   readBy: Map<number, string>; switched?: { from: string; to: string }; transcripts: Map<string, ImportTranscript>;
 }
 
@@ -580,6 +581,7 @@ export class ExternalImportService {
     session.keptPages = [...made.pictures].flatMap(([assetId, kind]) => { const page = kind === "pages" ? pageOf(assetId) : undefined; return page ? [{ assetId, page }] : []; });
     const unsure = [...made.unsure.map(({ nodeId, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}) })), ...scans.unsure];
     await this.rememberDoubts(session, folder, unsure);
+    const unread = scans.left.filter(page => !scans.unplaced?.includes(page));
     const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
     const pdf = sourceFormat(session.sourceName) === "pdf";
     const start: ExternalStart = {
@@ -594,7 +596,8 @@ export class ExternalImportService {
         ...pdf ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
         ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：文字通常也准确，看页面时看出读错的再改，不必逐字核对；题图范围在 preview 的成品页面上对照原稿看，不必逐张打开 assets 里的图片。"] : [],
         ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
-        ...scans.left.length ? [`第 ${pageRuns(scans.left)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
+        ...unread.length ? [`第 ${pageRuns(unread)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
+        ...scans.unplaced?.length ? [`第 ${pageRuns(scans.unplaced)} 页已经识别，只是有图放不回原来的位置，整页保留成图片：用 document_ocr 取这页的文字（不再计费），对照页面写进文档。`] : [],
         "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",
         planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多。也可以改 document.json 交付文件夹，或自己做整份文档。"
           : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
@@ -760,7 +763,7 @@ export class ExternalImportService {
       } catch (problem) { console.warn("[conversion:external-start]", unit.label, problem instanceof Error ? problem.message : problem); }
     }
     for (const page of readBy.keys()) if (!done.has(page)) readBy.delete(page);
-    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unsure, ocr: true, readBy, transcripts,
+    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unplaced: pages.filter(page => !done.has(page) && readings.has(page)), unsure, ocr: true, readBy, transcripts,
       ...(service ? { service } : {}), ...(error ? { error } : {}), ...(switched ? { switched } : {}) };
   }
   /** A scanned page's pictures placed by its print, so the agent has fewer of them to look at and to cut again; as they were read where that fails. */

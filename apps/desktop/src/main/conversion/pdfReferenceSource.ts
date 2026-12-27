@@ -18,7 +18,8 @@ import { QUESTION_CAPTION } from "./ocrTranscript";
 import { CONCISE_MARKS } from "../../shared/conversion/inlineText";
 
 // Printed numbers are source data. Markdown's list renumbering must not change them.
-const markdown = new MarkdownIt({ html: true, typographer: false }).use(markdownMath).disable("list");
+// Indented lines are words of the page set in from its side, with their formulas and pictures, not code.
+const markdown = new MarkdownIt({ html: true, typographer: false }).use(markdownMath).disable(["list", "code"]);
 // Printed bracket labels are commonly bold directly before Chinese prose.
 // CommonMark's punctuation flanking rule otherwise prints their ** markers.
 markdown.inline.ruler.before("emphasis", "pdf_bracket_label", (state, silent) => {

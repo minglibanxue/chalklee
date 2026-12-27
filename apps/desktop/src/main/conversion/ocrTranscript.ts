@@ -284,7 +284,8 @@ export function ocrPageTranscript(page: OcrReference, options: { firstPage?: boo
       if (choice) choiceFigures.push(figures.at(-1)!);
       return `[[figure_${figures.length}]]`;
     }) : content;
-    if (words) pieces.push({ layout, text: words, ...(caption ? { caption } : {}), ...(choiceFigures.length ? { choiceFigures } : {}) });
+    // Of a picture that was not cut out only the spaces around it may be left: they would indent what stands beside them.
+    if (words.trim()) pieces.push({ layout, text: words, ...(caption ? { caption } : {}), ...(choiceFigures.length ? { choiceFigures } : {}) });
   }
   if (options.figureNames) placeLetteredFigures(pieces, figureOf);
   // A figure number printed right under its figure belongs in the crop, as the figure checks require; OCR reads it

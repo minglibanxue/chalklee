@@ -326,6 +326,12 @@ describe("OCR page transcript", () => {
   it("reads the question a caption names in both its printed forms", () => {
     expect(["第6题图", "（第12题）", "题1图", "题 2 图", "图1", "题目"].map(questionCaptionNumber)).toEqual(["6", "12", "1", "2", undefined, undefined]);
   });
+
+  it("does not indent a figure beside a picture that was not cut out", () => {
+    const gone = { ...layout("text", [300, 100, 60, 60], "\uFFFC    \uFFFC"), pictures: [null, null] } as unknown as OcrLayout;
+    const { markdown } = ocrPageTranscript(page([layout("text", [90, 40, 500, 30], "8. 如图，求 OE 的长."), gone, layout("image", [400, 100, 60, 60])]));
+    expect(markdown).toBe("8. 如图，求 OE 的长.\n\n[[figure_1]]");
+  });
 });
 
 describe("a number read into a display formula", () => {
