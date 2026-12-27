@@ -1,23 +1,34 @@
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFRef } from "@cantoo/pdf-lib";
 
+/** Search a view of the trailer without decoding a book's binary streams into a JS string. */
+function hasEncryptionEntry(bytes: Buffer): boolean {
+  const key = "/Encrypt";
+  for (let at = bytes.indexOf(key); at >= 0; at = bytes.indexOf(key, at + key.length)) {
+    const end = at + key.length;
+    if (end === bytes.length || !/\w/.test(String.fromCharCode(bytes[end]))) return true;
+  }
+  return false;
+}
+
 /**
  * Whether the revision a reader sees is encrypted. PDF readers go by the newest trailer; some files keep an older,
  * encrypted revision under a newer plain one, and decrypting those would garble them.
  */
 export function pdfIsEncrypted(bytes: Uint8Array): boolean {
-  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
-  const at = text.lastIndexOf("startxref");
-  if (at < 0) return /\/Encrypt\b/.test(text);
-  const offset = Number(text.slice(at + 9, at + 40).match(/\d+/)?.[0]);
-  if (!Number.isFinite(offset) || offset >= text.length) return /\/Encrypt\b/.test(text.slice(Math.max(0, text.lastIndexOf("trailer"))));
-  if (/^\s*xref\b/.test(text.slice(offset, offset + 64))) {
-    const trailer = text.indexOf("trailer", offset);
-    const end = text.indexOf("startxref", trailer);
-    return trailer >= 0 && /\/Encrypt\b/.test(text.slice(trailer, end < 0 ? undefined : end));
+  const pdf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const at = pdf.lastIndexOf("startxref");
+  if (at < 0) return hasEncryptionEntry(pdf);
+  const offset = Number(pdf.toString("latin1", at + 9, at + 40).match(/\d+/)?.[0]);
+  if (!Number.isFinite(offset) || offset >= pdf.length) return hasEncryptionEntry(pdf.subarray(Math.max(0, pdf.lastIndexOf("trailer"))));
+  if (/^\s*xref\b/.test(pdf.toString("latin1", offset, offset + 64))) {
+    const trailer = pdf.indexOf("trailer", offset);
+    if (trailer < 0) return false;
+    const end = pdf.indexOf("startxref", trailer);
+    return hasEncryptionEntry(pdf.subarray(trailer, end < 0 ? undefined : end));
   }
   // A cross-reference stream: its dictionary runs up to the stream keyword.
-  const stream = text.indexOf("stream", offset);
-  return /\/Encrypt\b/.test(text.slice(offset, stream < 0 ? offset + 4096 : stream));
+  const stream = pdf.indexOf("stream", offset);
+  return hasEncryptionEntry(pdf.subarray(offset, stream < 0 ? offset + 4096 : stream));
 }
 
 /** Opens a PDF to take pages from; one that needs a password to open cannot be read. */

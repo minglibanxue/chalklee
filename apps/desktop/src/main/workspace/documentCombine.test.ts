@@ -88,6 +88,18 @@ describe("merging and splitting PDFs", () => {
     const encrypted = `xref\n0 1\n0000000000 65535 f \ntrailer\n<</Size 3/Root 2 0 R/Encrypt 9 0 R>>\nstartxref\n${offset}\n%%EOF`;
     expect(pdfIsEncrypted(new TextEncoder().encode(older + encrypted))).toBe(true);
   });
+
+  it("reads the current cross-reference dictionary within a view of a binary PDF", () => {
+    const prefix = Buffer.alloc(8192, 0xff);
+    prefix.write("%PDF-1.7\n");
+    const input = (entry: string) => {
+      const tail = Buffer.from(`1 0 obj<</Type/XRef/EncryptMetadata false${entry}>>stream\n/Encrypt\nendstream\nendobj\nstartxref\n${prefix.length}\n%%EOF`);
+      const packed = Buffer.concat([Buffer.from("padding"), prefix, tail, Buffer.from("startxref\n0")]);
+      return packed.subarray(7, 7 + prefix.length + tail.length);
+    };
+    expect(pdfIsEncrypted(input(""))).toBe(false);
+    expect(pdfIsEncrypted(input("/Encrypt 3 0 R"))).toBe(true);
+  });
 });
 
 describe("merging and splitting ChalkLee files", () => {
