@@ -733,19 +733,27 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
   // after the key of 专题01), whatever its style, ends the key above, and its numbers start again. A chapter's title in a
   // key at the end of the book has no key of its own before the next one, and stays in the key.
   const partStarts = new Set<number>();
+  // Where each question has its own solution and no key is printed, a title of the same kind ("专题3 平方差公式…") set as
+  // plain text ends the solution above it as a heading does: the questions under it have solutions of their own.
+  const topicStarts = new Set<number>();
   {
     const titled = blocks.map(block => { const text = wordSourceText(block).trim(); return text.length <= 30 && !/[，。；？！,;?!]/.test(text) && !!(chapterLabel(text) ?? testSetLabel(text)); });
     const keyed = blocks.map(block => answerTitle(block, wordSourceText(block)));
+    const solved = blocks.map(block => { const text = wordSourceText(block); return wordAnswerLabel.test(text) || wordAnalysisLabel.test(text); });
     let after = false;
     titled.forEach((title, index) => {
       if (keyed[index]) after = true;
+      if (title && !after && solved.slice(0, index).some(Boolean)) {
+        const next = titled.indexOf(true, index + 1);
+        if (solved.slice(index + 1, next < 0 ? undefined : next).some(Boolean)) topicStarts.add(index);
+      }
       if (!title || !after) return;
       for (let at = index + 1; at < blocks.length && !titled[at]; at++) if (keyed[at]) { partStarts.add(index); break; }
     });
   }
   const scopes = blocks.map((block, index) => {
     const text = wordSourceText(block);
-    if (answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index)) scope++;
+    if (answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index) || topicStarts.has(index)) scope++;
     return scope;
   });
   const numbered = printedQuestionNumbers(blocks, scopes);
@@ -792,7 +800,7 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
   };
   blocks.forEach((block, index) => {
     const text = wordSourceText(block);
-    if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index)) { end(); return; }
+    if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index) || topicStarts.has(index)) { end(); return; }
     const answerLabel = text.match(wordAnswerLabel)?.[0];
     if (nonQuestion[index]) return;
     if (customAnswer[index] || customAnalysis[index]) {
@@ -879,7 +887,7 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
       || /^(?:语文|数学|英语|物理|化学|生物|历史|地理)\s*[（(][^（）()\n]{1,20}[）)]$/.test(text.trim()));
     // "测试题" over a part of the key is not part of the answer above it, and its numbers start again.
     const partStart = answerSection && partStarts.has(index);
-    const heading = answerHeading || partStart || answerSection && isImportPartTitle(text) || exampleHeading || scoringHeading || answerNote || (answerSection && /^\s*(?:[·•-]\s*)?[A-H]\s*篇\s*[:：]?\s*$/.test(text)) || block.type === "heading" || (/^[A-H]$/.test(text.trim()) && block.type === "paragraph" && block.attrs.textAlign === "center") || !!importSectionLabel(text);
+    const heading = answerHeading || partStart || topicStarts.has(index) || answerSection && isImportPartTitle(text) || exampleHeading || scoringHeading || answerNote || (answerSection && /^\s*(?:[·•-]\s*)?[A-H]\s*篇\s*[:：]?\s*$/.test(text)) || block.type === "heading" || (/^[A-H]$/.test(text.trim()) && block.type === "paragraph" && block.attrs.textAlign === "center") || !!importSectionLabel(text);
     if (answerHeading || exampleHeading || importSectionLabel(text)) scoringSection = false;
     if (scoringHeading) scoringSection = true;
     if (answerHeading) {

@@ -38,6 +38,13 @@ describe("questions numbered from 1 again after a solution", () => {
     expect(roles(paper("1．如图，求AC的长.", "【解析】作高即可.", "1．已知正方形ABCD，求证AP=PF.", "(1) 求证；", "【解析】取中点.", "2．求面积.", "【解析】割补.", "1．计算.", "【解析】略.")))
       .toEqual(["body", "analysis", "body", "body", "analysis", "body", "analysis", "body", "analysis"]);
   });
+  it("ends a solution at the title of the next topic, set as plain text", () => {
+    const entries = wordSourceEntries(paper("1．化简下式.", "【解析】配方即可.", "专题3 平方差公式化简根式", "计算下式的值.", "【解析】先平方.", "1．求周长.", "【解析】相加."));
+    expect(entries.map(entry => [entry.role, entry.questionNumber])).toEqual([["body", "1"], ["analysis", "1"], ["heading", undefined], ["body", undefined], ["analysis", undefined], ["body", "1"], ["analysis", "1"]]);
+    // In a key at the end the titles of its chapters stay in it, as does one with no solutions of its own under it.
+    expect(roles(paper("1．求周长.", "参考答案", "专题1 根式", "1．【答案】A", "专题2 勾股定理", "1．【答案】B")).slice(1)).not.toContain("body");
+    expect(roles(paper("1．化简下式.", "【解析】见下面的专题.", "专题3 平方差公式", "多练习."))).toEqual(["body", "analysis", "analysis", "analysis"]);
+  });
   it("keeps the points of a solution, and one that explains its questions one by one, in it", () => {
     expect(roles(paper("1．求AC的长.", "2．求面积.", "【解析】方法如下.", "1．先作高.", "2．再用勾股定理.", "3．求周长.", "【解析】相加.")).slice(2, 5)).toEqual(["analysis", "analysis", "analysis"]);
     expect(roles(paper("1．选词义.", "2．选主旨.", "【答案】1．B 2．C", "【解析】", "1．根据第一段可知.", "2．根据全文可知.", "阅读短文，从选项中选出最佳选项.", "【答案】A")).slice(4, 6)).toEqual(["analysis", "analysis"]);

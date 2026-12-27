@@ -854,6 +854,17 @@ describe("converting by rules", () => {
     expect(read([page(1), figured, page(3)])).toEqual([2]);
     // On two pages it may still be a figure printed again.
     expect(read([page(1), page(2)])).toEqual([1, 2]);
+    // What the template draws beside the text of every page: a ruled column, on the left and the right in turn, and the
+    // box of the page number. A drawing with labels in the same place is a figure.
+    const words = text, ruled = (number: number, text = "") => {
+      const side: [number, number, number, number] = [number % 2 ? 788 : 26, 177, 188, 733];
+      return unit(number, [figure(`pdf_${number}_figure_1`), words(`p${number}_1`, `${number}. 第${number}题（  ）`), ...options(number, 1), figure(`pdf_${number}_figure_2`)],
+        [{ ref: `pdf_${number}_figure_1`, text, box: side, figure: true }, { ref: `pdf_${number}_figure_2`, text: String(number), box: [92, 947, 56, 29], figure: true }]);
+    };
+    const pages = Array.from({ length: 12 }, (_, at) => at + 1);
+    expect(read(pages.map(number => ruled(number)))).toEqual([]);
+    expect(read(pages.map(number => ruled(number, "A B C")))).toEqual(pages);
+    expect(read(pages.slice(0, 4).map(number => ruled(number)))).toEqual([1, 1, 2, 2, 3, 3, 4, 4]);
   });
 
   it("takes a figure captioned with its question to that question, from a row of figures on the next page, before its options", () => {

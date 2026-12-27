@@ -6,7 +6,7 @@ import { compileMarkerRules, normalizeMarkerRules, type RuleLine, type RulePrevi
 import { compileSplitRules, isConfiguredNonQuestion } from "../../shared/conversion/splitRules";
 import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
 import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { paragraphEndsAt, sliceInlineContent, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
+import { paragraphEndsAt, sliceInlineContent, tidyWordInlines, wordAnalysisLabel, wordAnswerLabel, wordSourceText } from "../../shared/conversion/wordSource";
 import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./replyBlocks";
 import { preserveImportPage } from "./draft";
@@ -81,11 +81,33 @@ export function pointQuestionNumbers(units: ImportUnit[]): void {
     if (!number || CONTENTS_LINE.test(line.text) || importQuestionAnchors(line.text)[0]?.index !== 0 || number > 1 && !numbered.has(number - 1) && !numbered.has(number - 2)) continue;
     numbered.add(number); found.push(line);
   }
+  // A 2 or 3 before the first 1 that could be read is a question all the same, once the PDF is known to number them so.
+  const early = lines.filter(line => !found.includes(line) && numbered.has(Number(line.text.match(BOXED_NUMBER)?.[1])) && !CONTENTS_LINE.test(line.text) && importQuestionAnchors(line.text)[0]?.index === 0);
   if (found.length < 4 || ![1, 2, 3].every(number => numbered.has(number)) || found.length <= lines.filter(line => importPunctuatedQuestionStart(line.text) !== undefined).length) return;
-  for (const { unit, at, block, text } of found) {
+  for (const { unit, at, block, text } of [...found, ...early]) {
     if (block.type !== "paragraph") continue;
     const [prefix, number] = text.match(BOXED_NUMBER)!, [first] = sliceInlineContent(block.content ?? [], prefix.indexOf(number), prefix.indexOf(number) + 1);
     unit.blocks[at] = { ...block, content: [{ ...first, type: "text", text: `${number}．` } as ChalkLeeInlineNode, ...sliceInlineContent(block.content ?? [], prefix.length, Infinity)] };
+  }
+}
+
+/** "答案" or "解析" and a gap, or on its own: as a small box before a solution holds it, with no bracket or colon. */
+const BOXED_LABEL = /^\s*(答\s?案|解\s?析)(?:[^\S\r\n]+|\s*$)/;
+
+/**
+ * The labels a handout prints in small boxes before its solutions ("答案  D") are read as "【答案】", as other papers
+ * print them; else the answer stays among the options, or is taken for the title of the answers. Only where the whole
+ * PDF labels them so: at least three answers, and more labels of this kind than ones with a bracket or a colon. The
+ * rows of an answer table ("题号 1 2 3" over "答案 A B C") are none.
+ */
+export function boxedSolutionLabels(units: ImportUnit[]): void {
+  const lines = units.flatMap(unit => unit.blocks.flatMap((block, at) => block.type === "paragraph" ? [{ unit, at, block, text: wordSourceText(block) }] : []));
+  const found = lines.filter((line, index) => BOXED_LABEL.test(line.text) && !/^\s*题\s*号/.test(lines[index - 1]?.text ?? ""));
+  if (found.filter(line => /^\s*答/.test(line.text)).length < 3 || found.length <= lines.filter(line => wordAnswerLabel.test(line.text) || wordAnalysisLabel.test(line.text)).length) return;
+  for (const { unit, at, block, text } of found) {
+    if (block.type !== "paragraph") continue;
+    const [prefix, label] = text.match(BOXED_LABEL)!, start = text.indexOf(label), [first] = sliceInlineContent(block.content ?? [], start, start + 1);
+    unit.blocks[at] = { ...block, content: [{ ...first, type: "text", text: `【${label.replace(/\s/g, "")}】` } as ChalkLeeInlineNode, ...sliceInlineContent(block.content ?? [], prefix.length, Infinity)] };
   }
 }
 
@@ -134,20 +156,31 @@ export const unreadUnits = (input: PreparedImport) => input.units.every(unit => 
 /**
  * The pictures printed in the same place on three pages or more, in the top or bottom margin, as a publisher's or a
  * sharing site's mark is: page decoration, left out. Each is the same bitmap in the PDF each time, where a question's
- * figure is not printed again in the same place. By the ID of its block.
+ * figure is not printed again in the same place. So is what a handout's template prints in one place on page after page
+ * (its illustration, the ruled column for notes, the box of the page number), wherever that is: the same bitmap, or a
+ * drawing with nothing but a number in it, on five pages and a quarter of them, as left and right pages take turns.
+ * By the ID of its block.
  */
 function marginMarks(read: readonly ImportUnit[]): Set<string> {
-  const near = (a: readonly number[], b: readonly number[]) => a.every((value, index) => Math.abs(value - b[index]) <= 15);
+  const near = (a: readonly number[], b: readonly number[], within = 15) => a.every((value, index) => Math.abs(value - b[index]) <= within);
+  const printed: { of: string; box: readonly number[]; pages: Set<number>; ids: string[] }[] = [];
   const found = new Map<string, { page: number; box: readonly number[]; id: string }[]>();
   for (const unit of read) for (const region of ruleLayer(unit)?.regions ?? []) {
     const [, top, , height] = region.box;
-    if (!("figure" in region && region.figure) || !unit.page || top < 880 && top + height > 120) continue;
+    if (!("figure" in region && region.figure) || !unit.page) continue;
     const image = unit.images.find(image => image.id !== unit.id && image.pageBounds && near(image.pageBounds, region.box));
-    if (!image) continue;
-    const hash = createHash("sha256").update(image.dataUrl).digest("hex");
+    const hash = image && createHash("sha256").update(image.dataUrl).digest("hex");
+    const of = hash ?? (/^[\s\d·.—–-]*$/.test(region.text) ? "drawn" : undefined);
+    if (of) {
+      const place = printed.find(place => place.of === of && near(place.box, region.box, 4));
+      if (place) { place.pages.add(unit.page); place.ids.push(`${region.ref}_image`); }
+      else printed.push({ of, box: region.box, pages: new Set([unit.page]), ids: [`${region.ref}_image`] });
+    }
+    if (!hash || top < 880 && top + height > 120) continue;
     found.set(hash, [...found.get(hash) ?? [], { page: unit.page, box: region.box, id: `${region.ref}_image` }]);
   }
-  return new Set([...found.values()].flatMap(places => new Set(places.map(place => place.page)).size >= 3 && places.every(place => near(place.box, places[0].box)) ? places.map(place => place.id) : []));
+  const repeated = printed.filter(({ pages }) => pages.size >= Math.max(5, read.length / 4)).flatMap(place => place.ids);
+  return new Set([...repeated, ...[...found.values()].flatMap(places => new Set(places.map(place => place.page)).size >= 3 && places.every(place => near(place.box, places[0].box)) ? places.map(place => place.id) : [])]);
 }
 
 function pdfPagesByText(input: PreparedImport, crop = true, recognized: RecognizedPages = new Map()): { units: ImportUnit[]; kept: number[] } {
@@ -165,6 +198,7 @@ function pdfPagesByText(input: PreparedImport, crop = true, recognized: Recogniz
   const marks = marginMarks(input.units);
   for (const unit of units) unit.blocks = unit.blocks.filter(block => block.type !== "image" || !marks.has(String(block.attrs?.id)));
   joinParagraphsAcrossPages(units, input.units);
+  boxedSolutionLabels(units);
   pointQuestionNumbers(units);
   placeCaptionedFigures(units);
   if (kept.length < units.length) assignPdfSourceRoles(units, compileSplitRules(input.splitRules!));
