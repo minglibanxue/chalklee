@@ -134,12 +134,12 @@ async function cutPictures(document: Record<string, any>, cut: Cutter | undefine
 }
 
 /**
- * Packs a folder into the .chalklee it stands for. A manifest.json left in it (a .chalklee unzipped) still names its
+ * Reads the inputs to a folder's .chalklee. A manifest.json left in it (a .chalklee unzipped) still names its
  * pictures' IDs; any other picture is named by its file name without the extension. Only the pictures the document
  * refers to go in, and those it names by their place in the original, cut by `cut`. `revision` stays the same while
  * the folder's content does.
  */
-export async function packOwnFolder(folder: string, maxBytes: number, title: string, cut?: Cutter): Promise<{ bytes: Uint8Array; revision: string; cuts: CutPlace[] }> {
+export async function readOwnFolder(folder: string, maxBytes: number, title: string, cut?: Cutter) {
   const text = await readFile(path.join(folder, OWN_FOLDER_DOCUMENT), "utf8").catch(() => { throw new Error(`文件夹中没有 ${OWN_FOLDER_DOCUMENT}：${folder}`); });
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch (error) { throw new Error(`${OWN_FOLDER_DOCUMENT} 不是有效的 JSON：${error instanceof Error ? error.message : String(error)}`); }
@@ -162,12 +162,16 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
   if (missing.length) throw new Error(`${OWN_FOLDER_DOCUMENT} 引用的图片不在 assets 中：${missing.slice(0, 10).join("、")}${missing.length > 10 ? ` 等 ${missing.length} 张` : ""}。图片放在文件夹的 assets/ 中，文件名去掉扩展名就是 assetId，例如 assets/fig_1.png 的 assetId 是 fig_1。`);
   const assets: { id: string; path: string; mediaType: string; data: Uint8Array }[] = [...cuts.assets];
   let total = Buffer.byteLength(text) + cuts.assets.reduce((sum, asset) => sum + asset.data.byteLength, 0);
+  const checkSize = () => {
+    if (total > maxBytes) throw new Error(`文档超过 ${Math.round(maxBytes / 1024 / 1024)} MB，请压缩其中的图片后再交付。`);
+  };
+  checkSize();
   for (const id of [...used].sort()) {
     const file = pictures.get(id)!, named = MEDIA_TYPES[path.extname(file).toLowerCase()];
     if (!named) throw new Error(`不支持的图片格式：${file}。请用 PNG、JPEG、GIF、WebP 或 SVG。`);
     const data = await readFile(path.join(folder, ...file.split("/")));
     total += data.byteLength;
-    if (total > maxBytes) throw new Error(`文档超过 ${Math.round(maxBytes / 1024 / 1024)} MB，请压缩其中的图片后再交付。`);
+    checkSize();
     // A picture is what its bytes say, whatever its file is called.
     const holds = imageMediaType(data);
     assets.push({ id, path: file, mediaType: holds && EXTENSIONS[holds] ? holds : named, data });
@@ -178,18 +182,27 @@ export async function packOwnFolder(folder: string, maxBytes: number, title: str
     documentId: document.id, createdAt: document.metadata.createdAt, updatedAt: document.metadata.updatedAt,
     assets: assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: digest(asset.data) }))
   };
-  // The document is checked when the file is read; what it needs of a reader is named here as on any save.
-  const requires = chalkLeeRequiredCapabilities(document as ChalkLeeDocument);
-  if (requires.length) Object.assign(manifest, { requires });
-  const zip = new JSZip();
-  zip.file("mimetype", CHALKLEE_MEDIA_TYPE, { compression: "STORE" });
-  zip.file("manifest.json", JSON.stringify(manifest));
-  zip.file(OWN_FOLDER_DOCUMENT, JSON.stringify(document));
-  for (const asset of assets) zip.file(asset.path, asset.data);
-  const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
-  // The pictures cut from the original follow from the text; how sharply they are drawn does not make another revision.
-  const revision = createHash("sha256").update(text).update(JSON.stringify(manifest.assets.filter(asset => !asset.path.startsWith("assets/cut/")).map(asset => [asset.path, asset.sha256]))).digest("hex");
-  return { bytes, revision, cuts: cuts.places };
+  // Only generated cuts follow from the text. An agent can also put ordinary pictures under assets/cut/.
+  const filesOnDisk = manifest.assets.slice(cuts.assets.length).map(asset => [asset.path, asset.sha256]);
+  const revision = createHash("sha256").update(text).update(JSON.stringify(filesOnDisk)).digest("hex");
+  // Hash the actual referenced files on every call, but only build the archive for a new revision.
+  const pack = () => {
+    const requires = chalkLeeRequiredCapabilities(document as ChalkLeeDocument);
+    if (requires.length) Object.assign(manifest, { requires });
+    const zip = new JSZip();
+    zip.file("mimetype", CHALKLEE_MEDIA_TYPE, { compression: "STORE" });
+    zip.file("manifest.json", JSON.stringify(manifest));
+    zip.file(OWN_FOLDER_DOCUMENT, JSON.stringify(document));
+    // This intermediate archive is read back immediately. Raster images are already compressed.
+    for (const asset of assets) zip.file(asset.path, asset.data, { compression: asset.mediaType === "image/svg+xml" ? "DEFLATE" : "STORE" });
+    return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  };
+  return { pack, revision, cuts: cuts.places };
+}
+
+export async function packOwnFolder(folder: string, maxBytes: number, title: string, cut?: Cutter) {
+  const { pack, revision, cuts } = await readOwnFolder(folder, maxBytes, title, cut);
+  return { bytes: await pack(), revision, cuts };
 }
 
 /** JSON with each block on lines of its own and each paragraph on one line. */

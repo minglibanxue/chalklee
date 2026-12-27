@@ -91,7 +91,10 @@ export function assertImportDocument(document: ChalkLeeDocument, fragment = fals
 export async function validatedImportArchive(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
   const document = settleChalkLeeWordMarks(settleQuestionKinds(made));
   assertImportDocument(document);
-  const bytes = await createChalkLeeArchive(document, assets);
+  // A book's pictures are packed several times, including for the version before tagging.
+  // Keep the original PNG/JPEG streams for large collections. Text and SVG still use DEFLATE.
+  const storeCompressedImages = assets.reduce((sum, asset) => sum + asset.data.byteLength, 0) >= 16 * 1024 * 1024;
+  const bytes = await createChalkLeeArchive(document, assets, { storeCompressedImages });
   const archive = await readChalkLeeArchive(bytes);
   const issues = validateChalkLeeSemantics(document, archive.manifest);
   if (issues.length) throw new Error(`转换内容的素材或引用不完整：${issues.map(issue => issue.message).join("；")}`);

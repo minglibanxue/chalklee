@@ -37,7 +37,7 @@ import { fragmentsOf, PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, plan
 import { writerRuleReading } from "./referenceAgent";
 import { sharpenPdfFigures } from "./sharpFigures";
 import { runConversionWork } from "./conversionWork";
-import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
+import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, readOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
 import { nativeImage } from "electron";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import { readConversionSource } from "./originals";
@@ -165,8 +165,14 @@ interface ExternalStart {
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 /** A plan.json delivered in place of a document, the way ChalkLee AI's model writes a conversion. */
 const isPlanFile = (file: string) => /\.json$/i.test(file);
-/** A document the agent made, put right (ExternalImportService.settled). */
-type SettledPaper = Awaited<ReturnType<ExternalImportService["ownDocument"]>> & Pick<ReturnType<typeof settleDeliveredDocument>, "notices" | "copies"> & { changed: boolean };
+interface CheckedPaper {
+  document: ChalkLeeDocument; assets: ChalkLeeArchiveAssetInput[]; bytes: Uint8Array;
+}
+type SettledPaper = CheckedPaper & Pick<ReturnType<typeof settleDeliveredDocument>, "notices" | "copies"> & { changed: boolean };
+/** Check the agent's node IDs against the submitted document, and render the paper as it will be saved. */
+interface Submission {
+  revision: string; document: ChalkLeeDocument; cuts: CutPlace[]; paper: SettledPaper;
+}
 
 /** Where a session keeps what a plan is organized from, and the plan last organized. */
 const SCANS_FILE = "scans.json", PLAN_PAPER = "plan-paper.json", PLAN_ARCHIVE = "plan-paper.chalklee";
@@ -364,7 +370,8 @@ export class ExternalImportService {
   /** The original as the rules read it for a session's plans, the same for every plan delivered in it while the session is in memory. */
   private planInputs = new WeakMap<ExternalSession, PreparedImport>();
   /** The agent's own document last put right for a session, kept while the session is in memory. */
-  private settledPapers = new WeakMap<ExternalSession, SettledPaper>();
+  private settledPapers = new WeakMap<ExternalSession, Submission>();
+  private findings = new WeakMap<ChalkLeeDocument, (OwnDocumentGap & { id: string })[]>();
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
@@ -885,7 +892,8 @@ export class ExternalImportService {
           ...(reminders.length ? { reminders: reminders.slice(0, 30), ...(reminders.length > 30 ? { reminderCount: reminders.length } : {}),
             remindersNote: "程序整理时拿不准、交付后会列给老师核对的地方。对照原稿能改好的，在 plan.json 中改好；原稿就是这样的不用管。" } : {}) };
       }
-      const mine = await this.ownDocument(session, file), paper = await this.settled(session, mine);
+      const mine = await this.ownDocument(session, file);
+      const { paper } = mine;
       const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(paper.bytes, pages, this.controller.signal);
       // What finish will ask about, shown while the document is still being made.
       const problems = this.problems(session, paper).map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}), ...(session.keepReasons?.[id] ? { kept: true } : {}) }));
@@ -910,7 +918,7 @@ export class ExternalImportService {
       if (proofreading && session.startFolder && [path.resolve(own.document), path.dirname(path.resolve(own.document))].includes(session.startFolder) && !await stat(own.document).catch(() => null))
         return { ...this.receipt(session.result!), note: "这份底稿已经交付，ChalkLee 已删除工作区中的底稿文件夹。" };
       const planned = isPlanFile(own.document);
-      const mine = planned ? await this.planDocument(session, own.document) : { ...await this.ownDocument(session, own.document), plan: undefined };
+      const mine = planned ? await this.planDocument(session, own.document) : { ...await this.ownDocument(session, own.document, draft), plan: undefined };
       // A plan that could not be organized into a document at all is not delivered, however often it comes.
       if (mine.plan?.failure) return { delivered: false, problems: mine.plan.problems, next: PLAN_FAILED_NEXT };
       // The same file delivered the same way again is that delivery; the draft's file delivered whole is not.
@@ -918,10 +926,7 @@ export class ExternalImportService {
       if (session.result && (again || proofreading && draft)) return this.receipt(session.result);
       if (tags && (draft || proofreading)) throw new Error("题型、难度和标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
       const checks = ownChecks(mine.document, own.checks ?? []);
-      // A whole delivery is put right by the program as what ChalkLee's own conversion organizes is; a draft is kept as it was made.
-      // A plan was put right as it was organized.
-      const paper = mine.plan ? { ...mine, notices: mine.plan.notices, copies: [], changed: false }
-        : draft ? { ...mine, notices: [] as ImportNotice[], copies: [], changed: false } : await this.settled(session, mine);
+      const paper = mine.plan ? { ...mine, notices: mine.plan.notices, copies: [], changed: false } : mine.paper;
       // Then it is checked as ChalkLee's own conversion is: what of the original is not in it, what reads wrong, and, where it
       // started from the rules' document, the questions they were not sure of that it delivers as they were written. What is
       // found is sent back once, as ChalkLee's own first pass is; what the agent leaves of it is pointed out to the teacher,
@@ -959,7 +964,9 @@ export class ExternalImportService {
       }
       // The agent's own draft cannot bypass the vocabulary by embedding labels in the question nodes.
       // Existing editor changes are preserved separately by the proofread merge.
-      for (const { node } of agentQuestionInventory(paper.document)) {
+      // A failed save can be retried. Keep the checked copy unchanged for that retry.
+      const document = structuredClone(paper.document);
+      for (const { node } of agentQuestionInventory(document)) {
         if (!node.attrs.tags?.length) continue;
         const context = node.attrs.tags.filter(isQuestionContextTag);
         if (context.length) node.attrs.tags = context;
@@ -968,8 +975,8 @@ export class ExternalImportService {
       const fromPlan = mine.plan?.followUp, places = [...checks.followUp?.items ?? [], ...fromPlan?.items ?? [], ...keptPlaces, ...doubtPlaces];
       const followUp: ImportFollowUp | undefined = !draft && !proofreading && (places.length || fromPlan?.questions.length)
         ? { questions: [...new Set([...checks.followUp?.questions ?? [], ...fromPlan?.questions ?? []])], pages: fromPlan?.pages ?? [], items: places } : undefined;
-      const notices = [...checks.notices, ...paper.notices, ...[...keptPlaces, ...doubtPlaces].map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}), ...(place.nodeId ? { nodeId: place.nodeId } : {}) }))];
-      return this.deliver(session, agentName, { document: paper.document, assets: paper.assets, notices,
+      const notices = [...checks.notices, ...structuredClone(paper.notices), ...[...keptPlaces, ...doubtPlaces].map(place => ({ message: place.reason, ...(place.page ? { page: place.page } : {}), ...(place.nodeId ? { nodeId: place.nodeId } : {}) }))];
+      return this.deliver(session, agentName, { document, assets: paper.assets, notices,
         conversion: { ...(followUp ? { followUp } : {}), agent: { rounds: 0, resumed: false, actions: [], previewPages: pageCount, ...(kept.length ? { kept } : {}) } } },
         mine.revision, draft, tags && { ...tags, names: session.tagNames ?? {} });
     });
@@ -1036,30 +1043,29 @@ export class ExternalImportService {
   }
   /** What the delivery checks ask about in a document, each with the ID a reason to keep it is given by. */
   private problems(session: ExternalSession, paper: { document: ChalkLeeDocument; copies: { id: string; number: string }[] }) {
+    const before = this.findings.get(paper.document);
+    if (before) return before;
     // A page the starting document kept as its picture is still to be written out.
     const used = chalkLeeReferencedAssetIds(paper.document);
     const pages = [...new Set((session.keptPages ?? []).filter(kept => used.has(kept.assetId)).map(kept => kept.page))].sort((a, b) => a - b);
     const kept: OwnDocumentGap[] = pages.length ? [{
       issue: `第${pages.join("、")}页还是底稿里整页保留的图片：对照原稿转成文字和题目，换掉“第 N 页原稿（待核对）”标题、说明和这张图片；确实转不了的，在 keep 中说明。`,
       place: `第${pages.join("、")}页还是整页图片，没有转成文字`, page: pages[0], lines: [] }] : [];
-    return [...kept, ...ownDocumentGaps(session.input.units, paper.document, paper.copies)].map(gap => ({ ...gap, id: autonomousIssueId(gap.issue) }));
+    const problems = [...kept, ...ownDocumentGaps(session.input.units, paper.document, paper.copies)].map(gap => ({ ...gap, id: autonomousIssueId(gap.issue) }));
+    this.findings.set(paper.document, problems);
+    return problems;
   }
   /** A document put right as ChalkLee's own conversion puts right what its model organized. A fix after which the document
    * would not be saved is not made: it is delivered as the agent made it. */
-  private async settled(session: ExternalSession, mine: Awaited<ReturnType<ExternalImportService["ownDocument"]>>): Promise<SettledPaper> {
-    // Putting right gives new nodes new IDs: the same document put right again would be laid out again for each page looked at.
-    const before = this.settledPapers.get(session);
-    if (before?.revision === mine.revision) return { ...before, document: structuredClone(before.document) };
+  private async settled(session: ExternalSession, mine: CheckedPaper): Promise<SettledPaper | undefined> {
     const document = structuredClone(mine.document);
     try {
       const { notices, copies } = settleDeliveredDocument(document, mine.assets, session.input);
       const bytes = await runConversionWork("archive", [document, mine.assets]);
-      const paper = { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
-      this.settledPapers.set(session, { ...paper, document: structuredClone(document) });
-      return paper;
+      return { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
     } catch (error) {
       console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
-      return { ...mine, notices: [] as ImportNotice[], copies: [], changed: false };
+      return undefined;
     }
   }
   /** A retry after a timeout confirms the same delivery, even if the starting folder is gone. */
@@ -1102,20 +1108,28 @@ export class ExternalImportService {
   }
   /** Reads a .chalklee the agent made itself and makes it the conversion of this session's original. Its content is the agent's;
    * the original it converts, and the record of that, are ChalkLee's. */
-  private async ownDocument(session: ExternalSession, file: string) {
+  private async ownDocument(session: ExternalSession, file: string, draft = false): Promise<Submission> {
     if (!path.isAbsolute(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
     if (!await stat(file).catch(() => null)) throw new Error(`找不到 ${file}。document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。`);
     // A folder is packed into the .chalklee it stands for, and from there read as one.
-    const folder = await isOwnFolder(file);
+    // The fingerprint includes the submitted JSON and the actual bytes of each referenced picture.
+    // A draft uses the unmodified submission, even when the same folder has already been previewed.
+    const before = draft ? undefined : this.settledPapers.get(session);
     let bytes: Uint8Array, revision: string, cuts: CutPlace[] = [];
-    if (folder) ({ bytes, revision, cuts } = await packOwnFolder(file, OWN_DOCUMENT_BYTES, session.template.metadata.title, this.cutter(session)));
-    else {
+    if (await isOwnFolder(file)) {
+      const folder = await readOwnFolder(file, OWN_DOCUMENT_BYTES, session.template.metadata.title, this.cutter(session));
+      revision = `own:${folder.revision}`;
+      if (before?.revision === revision) return before;
+      cuts = folder.cuts;
+      bytes = await folder.pack();
+    } else {
       if (!/\.chalklee$/i.test(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) throw new Error(`找不到文档：${file}`);
       if (info.size > OWN_DOCUMENT_BYTES) throw new Error("文档超过 200 MB，请压缩其中的图片后再交付。");
       bytes = await readFile(file);
-      revision = createHash("sha256").update(bytes).digest("hex");
+      revision = `own:${createHash("sha256").update(bytes).digest("hex")}`;
+      if (before?.revision === revision) return before;
     }
     const archive = await readChalkLeeArchive(bytes).catch((error: unknown) => { throw new Error(`读取文档失败：${error instanceof Error ? error.message : String(error)}。格式见 conversion_guide({part:"document"})。`); });
     const own = archive.document, original = session.template.provenance!.sources[0], now = new Date().toISOString();
@@ -1131,7 +1145,12 @@ export class ExternalImportService {
     const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
     // The same checks every delivered document passes: the schema, the structure, and every picture it refers to.
     const checked = await runConversionWork("archive", [document, assets]);
-    return { document, assets, bytes: checked, revision: `own:${revision}`, cuts };
+    const mine = { document, assets, bytes: checked };
+    const paper = draft ? undefined : await this.settled(session, mine);
+    if (!paper) return { document, revision, cuts, paper: { ...mine, notices: [], copies: [], changed: false } };
+    const submission = { document, revision, cuts, paper };
+    this.settledPapers.set(session, submission);
+    return submission;
   }
   /** Lays the document out in the real editor, as finish does; content the paper loses stops delivery. Nothing is printed: a long paper takes minutes. */
   private async renderOwn(bytes: Uint8Array) {

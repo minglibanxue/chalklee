@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -163,6 +163,39 @@ describe("external-agent conversion sessions", () => {
       expect(importText((await readChalkLeeArchive(await readFile(result.file.path))).document.content)).toContain("火柴棒摆成");
       expect(getAiCredentials).not.toHaveBeenCalled(); expect(runImportAgent).not.toHaveBeenCalled();
     } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("rechecks revised pictures, missing assets and edited text after previewing the same folder", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    const folder = path.join(starts, "paper"), file = path.join(folder, "document.json");
+    const picture = path.join(folder, "assets", "cut", "fig.png");
+    await mkdir(path.dirname(picture), { recursive: true });
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+    await writeFile(picture, png);
+    const write = (text: string) => writeFile(file, JSON.stringify({ content: [
+      { type: "paragraph", content: [{ type: "text", text }] },
+      { type: "image", attrs: { assetId: "fig", widthPt: 100, heightPt: 80 } }
+    ] }));
+    await write("原文");
+    const preview = () => service.previewOwn(sessionId, folder);
+    await preview();
+    const first = drawn.count;
+    await preview();
+    expect(drawn.count).toBe(first);
+    png[png.length - 1] = 2;
+    await writeFile(picture, png);
+    await preview();
+    expect(drawn.count).toBe(first + 1);
+    await rm(picture);
+    await expect(preview()).rejects.toThrow("图片不在 assets");
+    await writeFile(picture, png);
+    await write("改文");
+    await preview();
+    expect(drawn.count).toBe(first + 2);
+    const delivered: any = await service.finishOwn(sessionId, "Codex", { document: folder }, false, { tags: {} });
+    const saved = await readChalkLeeArchive(await readFile(delivered.file.path));
+    expect(importText(saved.document.content)).toContain("改文");
+    expect(Buffer.from(saved.assets.fig)).toEqual(png);
   });
 
   it("keeps the scans in a delivered document as JPEG, whatever their files are called, and in its proofread", async () => {
