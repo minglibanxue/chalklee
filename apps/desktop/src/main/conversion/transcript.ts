@@ -127,6 +127,9 @@ function dollarDelimiters(markdown: string): string {
   }).join("");
 }
 
+/** Words of a sentence, as between two prices. A product of two or three letters, "ab" or "mx", is none, nor are points' names, "ABCD". */
+const PROSE = /\p{Script=Han}|(?<!\S)(?:an|and|are|as|at|by|each|for|from|in|is|of|off|on|or|per|the|to|was|with)(?=[\s,.;]|$)|(?<![A-Za-z])(?=[A-Za-z]*[a-z])[A-Za-z]{4,}(?![A-Za-z])/u;
+
 /**
  * "$B_1EF // $", with a space inside a dollar sign, is read as text with the signs in it. The space is taken out of what
  * is plainly a formula; the signs of two prices, "$5 - $8" or "$5 for x and $8", have none between them.
@@ -135,8 +138,11 @@ function closeDollars(part: string): string {
   const formula = /^\$(?!\$)([^$\n]*)\$$/.exec(part)?.[1], inner = formula?.trim();
   // Nor is a piece of lines set one under another, whose "&" means nothing alone.
   if (!inner || inner === formula || /(?<!\\)&/.test(inner) && !inner.includes("\\begin")) return part;
-  const plain = inner.replace(/\\(?:text|textbf|mathrm|mathbf|operatorname)\s*\{[^{}]*\}/g, "x").replace(/\\[a-zA-Z]+/g, "x ");
-  if (/\p{Script=Han}|(?<![A-Za-z])[a-z]{2,}(?![A-Za-z])|[A-Za-z]{4,}/u.test(plain)) return part;
+  const plain = inner.replace(/\\(?:text|textbf|mathrm|mathbf|operatorname)\s*\{[^{}]*\}/g, " x ")
+    .replace(/\\(?:begin|end)\s*\{[^{}]*\}(?:\s*\{[^{}]*\})?/g, " x ").replace(/\\[a-zA-Z]+/g, " x ")
+    // Whose variance it is, in "s_{甲}^{2}".
+    .replace(/_\s*\{\p{Script=Han}{1,4}\}/gu, " x ");
+  if (PROSE.test(plain)) return part;
   return /^\s.*\s$/.test(formula!) || /[A-Za-z]/.test(plain) && /[\\_^=+\-*/<>×÷≤≥∥⊥]/.test(inner) ? `$${inner}$` : part;
 }
 

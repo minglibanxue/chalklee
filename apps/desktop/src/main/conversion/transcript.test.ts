@@ -355,8 +355,11 @@ describe("formulas read without their delimiters", () => {
     // A space inside a dollar sign would leave the signs in the text; two prices have no formula between them.
     expect(delimitBareFormulas("C. 平面 $B_1EF // $ 平面 $A_1AC$")).toBe("C. 平面 $B_1EF //$ 平面 $A_1AC$");
     expect(delimitBareFormulas("速度 $ v = 5 \\text{ m/s} $，共 $ 3 + 4 $ 个")).toBe("速度 $v = 5 \\text{ m/s}$，共 $3 + 4$ 个");
+    // A command right after a letter, products of letters, names of points and equations set under one another are formulas.
+    for (const formula of ["x\\neq1", "ax^{2}-bx+b-a=0", "\\frac{a^{2}-b^{2}}{a^{2}+ab+b^{2}}", "ab", "at^{2}+bt<0", "s_{甲}^{2}=1.6,s_{乙}^{2}=2.5", "ABCD", "\\square ABCD", "\\begin{cases} x+2y=9, \\\\ 3x-2y=-1 \\end{cases}",
+      "\\left\\{\\begin{array}{ll}& 5x+y=3,\\\\ & x+5y=2\\end{array}\\right."]) expect(delimitBareFormulas(`若 $ ${formula} $，则`)).toBe(`若 $${formula}$，则`);
     expect(delimitBareFormulas("得 $ & 2 $ 和")).toBe("得 $ & 2 $ 和");
-    for (const prices of ["It costs $5 and that costs $8.", "From $5 - $8 each.", "Pay $5, $8 or $9.", "A $5 gift for x and $8 left"]) expect(delimitBareFormulas(prices)).toBe(prices);
+    for (const prices of ["It costs $5 and that costs $8.", "From $5 - $8 each.", "Pay $5, $8 or $9.", "A $5 gift for x and $8 left", "It costs $ 5 and $ 8.", "From $ 5 to $ 8 each"]) expect(delimitBareFormulas(prices)).toBe(prices);
     // A blank after the formula stays a blank.
     expect(delimitBareFormulas("若2y^{3}=____，求y")).toBe("若$2y^{3}=$____，求y");
   });
