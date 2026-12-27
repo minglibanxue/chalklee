@@ -351,7 +351,8 @@ describe("external-agent conversion sessions", () => {
     expect(path.dirname(opened.start.folder)).toBe(await realpath(root));
     expect(path.basename(opened.start.folder)).toMatch(/^\.底稿-期中-[0-9a-f]{8}$/);
     // Left as a paragraph, the line is its own place to look at again: after the stem and the four options on the line above.
-    expect(opened.start.unsure).toEqual([expect.objectContaining({ question: "3", nodeId: "p6", reason: expect.stringContaining("没有认出来") })]);
+    expect(opened.start.unsure).toEqual([expect.objectContaining({ question: "3", nodeId: "p6", ref: "s4", fragment: "t1", reason: expect.stringContaining("没有认出来") })]);
+    expect(await readFile(opened.start.plan, "utf8")).toContain('{"key":"t1","blocks":[{"refs":"s4"}]}');
     const reminded: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder });
     expect(reminded).toMatchObject({ delivered: false, unsure: [{ id: expect.stringMatching(/^chk_/), nodeId: "p6", question: "3" }] });
     // Once only: the next delivery goes on, and the question left unchecked is pointed out to the teacher.

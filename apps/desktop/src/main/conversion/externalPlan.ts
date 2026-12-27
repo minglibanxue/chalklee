@@ -58,6 +58,16 @@ export function startingPlan(reading: RuleReading, input: PreparedImport): Plann
   return pieces.sort((a, b) => a.at - b.at).map(piece => piece.fragment);
 }
 
+/** The fragment of the starting plan each paragraph is in, for what is said of a paragraph to name where it is put right. */
+export function fragmentsOf(fragments: readonly PlannedFragment[], reading: RuleReading, input: PreparedImport): Map<string, string> {
+  const refs = referenceSourceEntries(input).map(entry => entry.ref), found = new Map<string, string>();
+  for (const { key, blocks: [block] } of fragments as { key: string; blocks: { rules?: string; refs?: string }[] }[]) {
+    if (block.rules) for (const ref of collectSourceRefs(reading.items[Number(block.rules.slice(1)) - 1].blocks)) found.set(ref, key);
+    else if (block.refs) { const [from, to = from] = block.refs.split("~"); for (const ref of refs.slice(refs.indexOf(from), refs.indexOf(to) + 1)) found.set(ref, key); }
+  }
+  return found;
+}
+
 /** plan.json as the agent is given it: a fragment a line, to find and change with a text editor. */
 export function planFileText(plan: WrittenPlan): string {
   const list = (items: unknown[]) => items.length ? `[\n${items.map(item => `    ${JSON.stringify(item)}`).join(",\n")}\n  ]` : "[]";
@@ -233,6 +243,16 @@ export async function planPaper(options: { input: PreparedImport; template: Chal
   return { compiled, input: corrected, ...(repair ? { repair } : {}), dropped: (run.failure ? stopped ?? settled : settled).dropped, blocking: run.failure ? stopped?.blocking ?? [] : [], failure: run.failure, ...(followUp ? { followUp } : {}), source };
 }
 
+/**
+ * Text outside questions with a solution in it, as plan.json starts with where the rules read no question: nothing the
+ * agent wrote is wrong, a question is still to be written there.
+ */
+function unreadQuestion(fragment: PlannedFragment, error: string): string | undefined {
+  const solution = error.match(/答案结构校验未通过：(\S+) 是(答案|解析)/);
+  if (!solution || /"(?:type|rules)":/.test(JSON.stringify(fragment.blocks))) return undefined;
+  return `片段 ${fragment.key} 里可能有没认出的题：从 ${solution[1]} 起是${solution[2]}，它前面的是题干。对照原稿写成 question（题号印在图里读不到时照原稿写 number，原稿没有题号写 ""）；确实不是题时不用改，程序会按原稿顺序放好。`;
+}
+
 /** What the checks found in a plan, each said the way the agent puts it right in plan.json. */
 export function planProblems(paper: Pick<PlanPaper, "repair" | "failure" | "dropped" | "blocking">): string[] {
   const repair = paper.repair;
@@ -244,7 +264,7 @@ export function planProblems(paper: Pick<PlanPaper, "repair" | "failure" | "drop
     ...paper.failure ? [`没能按这份 plan 整理成文档${paper.blocking.length ? `：${paper.blocking.slice(0, 12).join("；")}` : ""}。按这些原因改好 plan.json；一时找不到原因，可以先把改过的片段换回原来的 {"rules":…}，一段一段改回来。`] : [],
     ...paper.dropped.filter(({ key }) => !repair?.refused.some(({ fragment }) => fragment.key === key))
       .map(({ key, error }) => `片段 ${key} 放进文档后存不下，程序改按规则整理了它的段落：${error}`),
-    ...(repair?.refused ?? []).map(({ fragment, error }) => `片段 ${fragment.key} 没有收下，程序改按规则整理了它的段落：${error}`),
+    ...(repair?.refused ?? []).map(({ fragment, error }) => unreadQuestion(fragment, error) ?? `片段 ${fragment.key} 没有收下，程序改按规则整理了它的段落：${error}`),
     ...missing.length ? [`有 ${missing.length} 段没有写进 fragments，程序按规则放了它们：${missing.slice(0, 20).map(entry => `${entry.ref}（${entry.text.replace(/\s+/g, " ").slice(0, 24)}）`).join("、")}${missing.length > 20 ? " 等" : ""}`] : [],
     // Said to ChalkLee AI's model, which delivers by finishing; the agent keeps a place with its reason.
     ...(repair?.issues ?? []).map(issue => issue.replace(/保持原样再次 finish/g, "在 keep 中写明原因"))

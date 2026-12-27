@@ -23,9 +23,10 @@ export function ruleStartInput(prepared: PreparedImport, sourcePath: string, tit
 
 /**
  * A place converting by rules was not sure how the paper divides: the printed number, the page, the line's words and why,
- * and the question it went in (or the block, outside any question).
+ * the question it went in (or the block, outside any question), and the line in the listing with the fragment of the
+ * starting plan that holds it.
  */
-export interface RuleStartPlace { question?: string; page?: number; text?: string; reason: string; nodeId?: string }
+export interface RuleStartPlace { question?: string; page?: number; text?: string; reason: string; nodeId?: string; ref?: string; fragment?: string }
 
 /**
  * What converting by rules makes of an original, nothing saved: its document and pictures as a conversion saves them,
@@ -66,7 +67,7 @@ export async function ruleStartDocument(root: string, prepared: PreparedImport, 
     if (!line) return [];
     const text = line.text.replace(/\[图片 [^\]]*\]/g, "［图片］").replace(/\s+/g, " ").trim();
     const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
-    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}) }];
+    return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}), ref: doubt.ref }];
   });
   return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure, input };
 }

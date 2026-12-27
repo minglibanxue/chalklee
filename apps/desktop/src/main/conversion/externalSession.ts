@@ -33,7 +33,7 @@ import { settleDeliveredDocument } from "./organizedDocument";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
 import { ruleStartDocument, ruleStartInput, type RuleStartPlace } from "./ruleImport";
 import { unreadUnits } from "./ruleReading";
-import { PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, planProblems, planReminders, readPlan, startingPlan } from "./externalPlan";
+import { fragmentsOf, PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, planProblems, planReminders, readPlan, startingPlan } from "./externalPlan";
 import { writerRuleReading } from "./referenceAgent";
 import { sharpenPdfFigures } from "./sharpFigures";
 import { runConversionWork } from "./conversionWork";
@@ -577,16 +577,16 @@ export class ExternalImportService {
     const { ids } = await writeOwnFolder(folder, made.bytes, made.pictures);
     if (startIn) await this.startedElsewhere(session, folder);
     // A page kept whole is written as its words in the document itself: the plan is given only where every page is read.
-    const planned = !made.imagePages.length && await this.writePlan(session, folder, made.input, scans.transcripts)
-      .then(() => true, error => { console.warn("[conversion:external-plan]", error instanceof Error ? error.message : error); return false; });
+    const planned = made.imagePages.length ? undefined : await this.writePlan(session, folder, made.input, scans.transcripts)
+      .catch(error => { console.warn("[conversion:external-plan]", error instanceof Error ? error.message : error); return undefined; });
     // A page kept whole is its picture under its unit's name ("page_4" + KEPT_PAGE), as the reading keeps it.
     const pageOf = (asset: string) => session.input.units.find(unit => asset === `${unit.id}${KEPT_PAGE}` || unit.images.some(image => image.id === asset))?.page;
     session.keptPages = [...made.pictures].flatMap(([assetId, kind]) => { const page = kind === "pages" ? pageOf(assetId) : undefined; return page ? [{ assetId, page }] : []; });
-    const unsure = [...made.unsure.map(({ nodeId, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}) })), ...scans.unsure];
+    const unsure = [...made.unsure.map(({ nodeId, ref, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}), ...(planned && ref ? { ref, ...(planned.has(ref) ? { fragment: planned.get(ref)! } : {}) } : {}) })), ...scans.unsure];
     await this.rememberDoubts(session, folder, unsure);
     const unread = scans.left.filter(page => !scans.unplaced?.includes(page));
     const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
-    const pdf = sourceFormat(session.sourceName) === "pdf";
+    const pdf = sourceFormat(session.sourceName) === "pdf", long = session.input.units.length >= LONG_ORIGINAL;
     const start: ExternalStart = {
       folder, document: path.join(folder, OWN_FOLDER_DOCUMENT), questions: made.questions,
       ...(made.imagePages.length ? { imagePages: made.imagePages } : {}),
@@ -595,15 +595,15 @@ export class ExternalImportService {
       ...(count("tables") ? { tablePictures: count("tables") } : {}),
       ...(unsure.length ? { unsure: unsure.slice(0, UNSURE_LISTED), ...(unsure.length > UNSURE_LISTED ? { unsureCount: unsure.length } : {}) } : {}),
       note: [
-        `ChalkLee 按原稿${scans.pages.length ? "文字层（扫描页用文字识别）" : "文字层"}和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，题目怎么分、答案归属和题图位置要核对。`,
-        ...pdf ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
+        `ChalkLee 按原稿${scans.pages.length ? "文字层（扫描页用文字识别）" : "文字层"}和题号、选项、答案的写法整理的底稿，没有经过 AI：文字照原稿，${long ? "大部分题已经分好" : "题目怎么分、答案归属和题图位置要核对"}。`,
+        ...pdf && !long ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
         ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：文字通常也准确，看页面时看出读错的再改，不必逐字核对；题图范围在 preview 的成品页面上对照原稿看，不必逐张打开 assets 里的图片。"] : [],
         ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
         ...unread.length ? [`第 ${pageRuns(unread)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         ...scans.unplaced?.length ? [`第 ${pageRuns(scans.unplaced)} 页已经识别，只是有图放不回原来的位置，整页保留成图片：用 document_ocr 取这页的文字（不再计费），对照页面写进文档。`] : [],
-        "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",
-        planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多。也可以改 document.json 交付文件夹，或自己做整份文档。"
-            + (session.input.units.length >= LONG_ORIGINAL ? `原稿有 ${session.input.units.length} 页，不要逐页核对完再交：先改 unsure、没认出的题和看得出分错的题，就把整份交付，不用分册；零星的错字和标题级别交付后用 question_update、content_update 改。` : "")
+        `imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，${planned ? "ref 是它在 source.txt 中的段落，fragment 是它在 plan.json 中的片段，" : ""}nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。`,
+        planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多，不用读 document.json。也可以改 document.json 交付文件夹，或自己做整份文档。"
+            + (long ? `原稿有 ${session.input.units.length} 页，不要逐页核对完再交：先改 unsure、没认出的题和看得出分错的题，就把整份交付，不用分册；零星的错字和标题级别交付后用 question_update、content_update 改。` : "")
           : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
       ].join(""),
       ...(planned ? { plan: path.join(folder, PLAN_FILE), source: path.join(folder, PLAN_SOURCE_FILE) } : {})
@@ -977,8 +977,10 @@ export class ExternalImportService {
     const directory = await openConversionStorage(session.root, "external-imports", session.id);
     await writeFile(path.join(directory, SCANS_FILE), JSON.stringify([...transcripts]), { mode: 0o600 });
     await writeFile(path.join(folder, PLAN_SOURCE_FILE), `${reading.source}\n`, "utf8");
-    await writeFile(path.join(folder, PLAN_FILE), planFileText({ corrections: [], fragments: startingPlan(reading, input) }), "utf8");
+    const fragments = startingPlan(reading, input);
+    await writeFile(path.join(folder, PLAN_FILE), planFileText({ corrections: [], fragments }), "utf8");
     session.planSource = digest(reading.source);
+    return fragmentsOf(fragments, reading, input);
   }
   /**
    * A delivered plan.json as the document it stands for, organized as ChalkLee AI's own first pass is, with what its checks

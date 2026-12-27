@@ -57,6 +57,10 @@ describe("plans an external AI application writes", () => {
       repair: { refused: [{ fragment, error: "段落 p2 被重复引用" }], missing: [{ ref: "p2", text: "2．" }, { ref: "p9", text: "9．下列" }], issues: [] } });
     expect(problems[0]).toContain("原稿原生公式被改写或遗漏：m^{2}");
     expect(problems.filter(problem => problem.includes("q2"))).toEqual(["片段 q2 没有收下，程序改按规则整理了它的段落：段落 p2 被重复引用"]);
+    // The run of text the plan started with, a solution in it: a question to write, not something refused.
+    const unread = planProblems({ failure: "", blocking: [], dropped: [], repair: { refused: [{ fragment: { key: "t2", blocks: [{ refs: "p3~p9" }] }, error: "答案结构校验未通过：p5 是解析，须归入对应题目的 analysis 或独立 answerEntry，不能留作普通正文。" }], missing: [], issues: [] } });
+    expect(unread).toHaveLength(1);
+    expect(unread[0]).toContain("片段 t2 里可能有没认出的题：从 p5 起是解析");
     expect(problems).toContain("片段 a5 放进文档后存不下，程序改按规则整理了它的段落：答案结构校验未通过");
     expect(problems.at(-1)).toBe("有 1 段没有写进 fragments，程序按规则放了它们：p9（9．下列）");
   });
