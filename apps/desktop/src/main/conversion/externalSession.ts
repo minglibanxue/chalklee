@@ -102,7 +102,19 @@ export interface ExternalImportOptions {
   ocrFallback?(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined>;
 }
 
-interface ExternalClient { connectionId?: string; agent?: string; signal?: AbortSignal }
+/** A scan's pages as the chosen OCR read them, for the starting document; `left`: those there was no time for or that could not be read. */
+interface ScanReadings {
+  units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
+  readBy: Map<number, string>; switched?: { from: string; to: string }; transcripts: Map<string, ImportTranscript>;
+}
+
+export interface ExternalClient {
+  connectionId?: string; agent?: string; signal?: AbortSignal;
+  /** Its work goes on when the caller stops waiting, who may come back for the result. */
+  keeps?: boolean;
+  /** Set while it works: the session it works in and what it is doing. */
+  sessionId?: string; doing?: string;
+}
 
 /** A place the converting AI wants the teacher to check: a node of its document, the printed number of a question, or a page of the original. */
 export interface ExternalCheck { nodeId?: string; question?: string; page?: number; reason: string }
@@ -127,8 +139,11 @@ const START_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const UNSURE_LISTED = 40;
 /** The picture of a page ChalkLee AI did not convert, kept in its place (preserveImportPage). */
 const KEPT_PAGE = "_unconverted_source";
-/** How long opening a session reads a scan's pages for its starting document; pages not reached by then stay as images. */
-const START_OCR_MS = 45_000;
+/**
+ * How long opening a session reads a scan's pages for its starting document; pages not reached by then stay as images. The
+ * agent is told meanwhile that it is still going (agent/longCalls.ts), so a scan of a hundred pages can be read whole.
+ */
+const START_OCR_MS = 60 * 60_000;
 /** Pages rendered for OCR at a time while making a starting document. */
 const START_OCR_BATCH = 6;
 /** A starting document written where the agent asked: ChalkLee's by its name, and only such a folder is ever cleared away. */
@@ -147,6 +162,9 @@ interface ExternalStart {
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 /** A plan.json delivered in place of a document, the way ChalkLee AI's model writes a conversion. */
 const isPlanFile = (file: string) => /\.json$/i.test(file);
+/** A document the agent made, put right (ExternalImportService.settled). */
+type SettledPaper = Awaited<ReturnType<ExternalImportService["ownDocument"]>> & Pick<ReturnType<typeof settleDeliveredDocument>, "notices" | "copies"> & { changed: boolean };
+
 /** Where a session keeps what a plan is organized from, and the plan last organized. */
 const SCANS_FILE = "scans.json", PLAN_PAPER = "plan-paper.json", PLAN_ARCHIVE = "plan-paper.chalklee";
 
@@ -291,7 +309,8 @@ async function printedPages(host: ImportPreviewHost, bytes: Uint8Array, drawn: D
   // The editor's pages print as the same pages; should they ever differ, the printed count stands.
   if (!print.pages) drawn.paper.pageCount = print.count;
   let kept = 0;
-  drawn.prints = drawn.prints.filter(item => (kept += item.pdf.byteLength) <= DRAWN_PRINT_BYTES);
+  // What was printed last is always kept, however many pictures it has: its next pages are what is looked at next.
+  drawn.prints = drawn.prints.filter(item => (kept += item.pdf.byteLength) <= DRAWN_PRINT_BYTES || item === print);
   return print;
 }
 
@@ -317,7 +336,7 @@ export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] |
 /** The toolbar's PDF export, rendered without the window. */
 export async function renderChalkLeePdf(bytes: Uint8Array, view: PreviewView, signal: AbortSignal) {
   const host = new ImportPreviewHost();
-  return host.exportPdf(bytes, AbortSignal.any([signal, AbortSignal.timeout(120_000)]), view);
+  return host.exportPdf(bytes, AbortSignal.any([signal, AbortSignal.timeout(600_000)]), view);
 }
 
 /** Page images and text of an original PDF; `forOcr` renders them as a conversion sends them to OCR, `measure` adds where everything on them is. */
@@ -341,6 +360,8 @@ export class ExternalImportService {
   private ocrRead = new Map<string, Map<string, Set<number>>>();
   /** The original as the rules read it for a session's plans, the same for every plan delivered in it while the session is in memory. */
   private planInputs = new WeakMap<ExternalSession, PreparedImport>();
+  /** The agent's own document last put right for a session, kept while the session is in memory. */
+  private settledPapers = new WeakMap<ExternalSession, SettledPaper>();
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
@@ -418,11 +439,12 @@ export class ExternalImportService {
   /** Track actual work separately from the bridge's connection heartbeat. */
   private async duringSession<T>(id: string, task: () => Promise<T>): Promise<T> {
     const client = this.client.getStore();
+    if (client) client.sessionId = id;
     await this.options.track?.({ kind: "call-start", sessionId: id, connectionId: client?.connectionId, ...(client?.agent ? { agent: client.agent } : {}) });
     const cancelled = () => this.notify({ kind: "cancelled", sessionId: id });
     client?.signal?.addEventListener("abort", cancelled, { once: true });
     if (client?.signal?.aborted) cancelled();
-    try { client?.signal?.throwIfAborted(); return await task(); }
+    try { this.stillWanted(client); return await task(); }
     finally {
       client?.signal?.removeEventListener("abort", cancelled);
       await this.options.track?.({ kind: "call-end", sessionId: id });
@@ -430,8 +452,17 @@ export class ExternalImportService {
   }
   private runSession<T>(id: string, task: () => Promise<T>): Promise<T> {
     const client = this.client.getStore();
-    return this.duringSession(id, () => this.run(async () => { client?.signal?.throwIfAborted(); return task(); }));
+    return this.duringSession(id, () => this.run(async () => { this.stillWanted(client); return task(); }));
   }
+  private stillWanted(client?: ExternalClient) { if (!client?.keeps) client?.signal?.throwIfAborted(); }
+  /** The caller came back for work it had stopped waiting for: the conversion is going again, until it leaves once more. */
+  joined(client: ExternalClient, signal: AbortSignal) {
+    const id = client.sessionId;
+    if (!id) return;
+    this.notify({ kind: "activity", sessionId: id });
+    signal.addEventListener("abort", () => this.notify({ kind: "cancelled", sessionId: id }), { once: true });
+  }
+  private doing(message: string) { const client = this.client.getStore(); if (client) client.doing = message; }
   private async session(id: string) {
     const session = await this.load(id);
     if (session.stopped) throw new Error("用户已在 ChalkLee 中停止这次转换，不要继续写入。用户要求重新转换时，再调用 conversion_open 建立新会话。");
@@ -471,39 +502,52 @@ export class ExternalImportService {
     return { root, ...entry };
   }
   /** Opens a conversion session; the agent reads the original on disk and delivers a whole .chalklee file. */
-  openDocument(candidate: string, agent = "外部 Agent", startIn?: string) {
-    return this.run(async () => {
-      this.client.getStore()?.signal?.throwIfAborted();
+  async openDocument(candidate: string, agent = "外部 Agent", startIn?: string) {
+    const { entry, source, id } = await this.run(async () => {
+      this.stillWanted(this.client.getStore());
       const entry = await this.entry(candidate);
       if (entry.kind !== "file" || !/\.(pdf|docx?|wsd|tex|md|markdown)$/i.test(entry.path)) throw new Error("请选择工作区中的 PDF、DOC、DOCX、EE、LaTeX 或 Markdown，外部文件先用 document_import 导入。");
       const source = await snapshotConversionSource(entry.root, { sourcePath: entry.path });
       const id = randomUUID();
       // Shown as converting before source preparation; external agents build the whole document on their own between calls.
       await this.options.track?.({ kind: "open", sessionId: id, agent, connectionId: this.client.getStore()?.connectionId, workspaceRoot: source.workspaceRoot, source: source.source, snapshot: source.snapshot, sourceHash: source.sourceHash, own: true });
-      return this.duringSession(id, async () => {
-        const stop = new AbortController();
-        this.preparing.set(id, stop);
-        try {
-          const signal = AbortSignal.any([this.controller.signal, stop.signal]);
+      return { entry, source, id };
+    });
+    return this.duringSession(id, async () => {
+      const stop = new AbortController();
+      this.preparing.set(id, stop);
+      try {
+        const signal = AbortSignal.any([this.controller.signal, stop.signal]);
+        const { session, title, relay } = await this.run(async () => {
+          signal.throwIfAborted();
           // Read as converting by rules reads it, the teacher's markers included, so its starting document is that conversion.
           const rules = compileMarkerRules(await readMarkerRules(entry.root));
-          const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, signal, () => {}, rules);
+          const prepared = await this.options.worker.prepare({ ...source, id, attempt: 1 }, signal, message => this.doing(message), rules);
           const into = await existingConversion(entry.path, source.sourceHash);
           const input = into ? { ...prepared, into } : prepared;
           const title = source.source.name.replace(/\.(pdf|docx?|wsd|tex|md|markdown)$/i, "");
           const session: ExternalSession = { version: 1, id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
             template: makeDocument(title, input, path.relative(entry.root, source.snapshot.path).split(path.sep).join("/")), agent };
           await this.store(session); this.remember(session);
-          const started = await this.start(session, title, signal, startIn);
-          await this.store(session);
+          // What ChalkLee AI already converted is gone on with; failing that, the original is started from as it would be anyway.
+          const relay = await this.relayStart(session, title, startIn).catch(error => { console.warn("[conversion:external-relay]", error instanceof Error ? error.message : error); return undefined; });
+          return { session, title, relay };
+        });
+        // A long scan is read for minutes: other sessions are worked on meanwhile.
+        const scans = relay ? undefined : await this.readScans(session, signal);
+        return await this.run(async () => {
+          signal.throwIfAborted();
+          if (scans) this.doing("正在按题号、选项和答案的写法整理底稿");
+          const started = relay ?? await this.start(session, title, signal, scans!, startIn);
+          await this.store(session); this.remember(session);
           return { ...this.describe(session), ...started };
-        } catch (error) {
-          // Stopped by the teacher: the task already says so, and the agent is told why.
-          if (stop.signal.aborted) throw new Error("用户已在 ChalkLee 中停止这次转换，不要继续写入。用户要求重新转换时，再调用 conversion_open 建立新会话。");
-          this.notify({ kind: "failed", sessionId: id, error: error instanceof Error ? error.message : "原稿准备失败。" });
-          throw error;
-        } finally { this.preparing.delete(id); }
-      });
+        });
+      } catch (error) {
+        // Stopped by the teacher: the task already says so, and the agent is told why.
+        if (stop.signal.aborted) throw new Error("用户已在 ChalkLee 中停止这次转换，不要继续写入。用户要求重新转换时，再调用 conversion_open 建立新会话。");
+        this.notify({ kind: "failed", sessionId: id, error: error instanceof Error ? error.message : "原稿准备失败。" });
+        throw error;
+      } finally { this.preparing.delete(id); }
     });
   }
   /**
@@ -512,13 +556,8 @@ export class ExternalImportService {
    * never stops the session: without it the agent makes the document from the original. A scan's pages are read with the
    * OCR the teacher chose for external AI, where there is one, as far as there is time for.
    */
-  private async start(session: ExternalSession, title: string, signal: AbortSignal, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
-    // What ChalkLee AI already converted is gone on with; failing that, the original is started from as it would be anyway.
-    const relay = await this.relayStart(session, title, startIn).catch(error => { console.warn("[conversion:external-relay]", error instanceof Error ? error.message : error); return undefined; });
-    if (relay) return relay;
-    signal.throwIfAborted();
+  private async start(session: ExternalSession, title: string, signal: AbortSignal, scans: ScanReadings, startIn?: string): Promise<{ start: ExternalStart } | { startNote: string }> {
     const folder = await this.startFolder(session, title, startIn);
-    const scans = await this.readScans(session, signal);
     for (const [page, service] of scans.readBy) this.noteOcr(session.input.sourceHash, service, [page]);
     let made: Awaited<ReturnType<typeof ruleStartDocument>>;
     try { made = await ruleStartDocument(session.root, session.input, session.template.provenance!.sources[0].relativePath!, title, signal, scans.units); }
@@ -678,10 +717,7 @@ export class ExternalImportService {
    * rules organizes, as the text layer's pages are. Only as many pages as there is time for: the rest stay as their image,
    * and what was being read is still read to the end and kept for document_ocr.
    */
-  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<{
-    units: Map<string, ImportUnit>; pages: number[]; left: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
-    readBy: Map<number, string>; switched?: { from: string; to: string }; transcripts: Map<string, ImportTranscript>;
-  }> {
+  private async readScans(session: ExternalSession, signal: AbortSignal): Promise<ScanReadings> {
     const unread = unreadUnits(session.input), units = new Map<string, ImportUnit>(), done = new Set<number>(), unsure: RuleStartPlace[] = [];
     const transcripts = new Map<string, ImportTranscript>();
     const readBy = new Map<number, string>();
@@ -698,6 +734,7 @@ export class ExternalImportService {
       const pdf = new Uint8Array((await readConversionSource(session.root, session.input.sourceSnapshotPath ?? session.input.sourcePath, session.input.sourceHash)).bytes.data);
       const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, { forOcr: true }));
       for (let at = 0; at < pages.length && Date.now() < until; at += START_OCR_BATCH) {
+        this.doing(`正在识别扫描页（已完成 ${at} / ${pages.length} 页）`);
         const found = await readSourcePages({ pdf, root: session.root, ocr, name, render, signal, fallback: going?.fallback, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
         service = found.service; ocr = found.ocr;
         // The next pages are read with the one that went on.
@@ -851,6 +888,7 @@ export class ExternalImportService {
   finishOwn(id: string, agentName: string, own: OwnDocumentDelivery, draft = false, tags?: ExternalConversionTags, keep: { id: string; reason: string }[] = []) {
     this.notify({ kind: "activity", sessionId: id, own: true });
     return this.runSession(id, async () => {
+      this.doing("正在检查文档和排版");
       const session = await this.session(id);
       // After a whole delivery, the next is that document's proofread. A draft delivered before is gone on with in its document.
       const proofreading = !!session.result && proofreadable(session);
@@ -992,12 +1030,17 @@ export class ExternalImportService {
   }
   /** A document put right as ChalkLee's own conversion puts right what its model organized. A fix after which the document
    * would not be saved is not made: it is delivered as the agent made it. */
-  private async settled(session: ExternalSession, mine: Awaited<ReturnType<ExternalImportService["ownDocument"]>>) {
+  private async settled(session: ExternalSession, mine: Awaited<ReturnType<ExternalImportService["ownDocument"]>>): Promise<SettledPaper> {
+    // Putting right gives new nodes new IDs: the same document put right again would be laid out again for each page looked at.
+    const before = this.settledPapers.get(session);
+    if (before?.revision === mine.revision) return { ...before, document: structuredClone(before.document) };
     const document = structuredClone(mine.document);
     try {
       const { notices, copies } = settleDeliveredDocument(document, mine.assets, session.input);
       const bytes = await runConversionWork("archive", [document, mine.assets]);
-      return { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
+      const paper = { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
+      this.settledPapers.set(session, { ...paper, document: structuredClone(document) });
+      return paper;
     } catch (error) {
       console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
       return { ...mine, notices: [] as ImportNotice[], copies: [], changed: false };

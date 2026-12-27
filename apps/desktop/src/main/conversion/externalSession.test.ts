@@ -248,6 +248,10 @@ describe("external-agent conversion sessions", () => {
       const preview: any = await service.previewOwn(sessionId, file);
       expect(preview.problems).toBeUndefined();
       expect(preview.settledNote).toContain("程序修补");
+      // The same document is laid out once, though looked at again.
+      const laidOut = drawn.count;
+      await service.previewOwn(sessionId, file);
+      expect(drawn.count).toBe(laidOut);
       const delivered: any = await service.finishOwn(sessionId, "Codex", { document: file }, false, { tags: {} });
       const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
       expect(blocks.map(block => block.type)).toEqual(["heading", "question", "question"]);
@@ -590,6 +594,11 @@ describe("external-agent conversion sessions", () => {
     } finally { finish(input); await rm(outside, { recursive: true, force: true }); await tracked.close(); }
   });
 
+  it("opens an original for a caller that stopped waiting but will come back for it, and not for one that is gone", async () => {
+    const client = { connectionId: "12345678-1234-4234-8234-123456789abc", agent: "Codex", signal: AbortSignal.abort() }, open = () => service.openDocument(input.sourcePath, "Codex");
+    await expect(service.withClient(client, open)).rejects.toThrow();
+    await expect(service.withClient({ ...client, keeps: true }, open)).resolves.toMatchObject({ sessionId: expect.any(String) });
+  });
   it("reports a failed preparation so the task does not stay converting", async () => {
     const track = vi.fn(async (_event: ExternalConversionEvent) => {});
     const failing = new ExternalImportService({ ...options(), worker: { prepare: vi.fn(async () => { throw new Error("原稿损坏"); }) }, track });
@@ -608,10 +617,10 @@ describe("external-agent conversion sessions", () => {
     const prepare = vi.fn((_task: unknown, signal: AbortSignal) => { preparing(); return new Promise<PreparedImport>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true })); });
     const slow = new ExternalImportService({ ...options(), worker: { prepare }, track });
     try {
-      const opening = slow.openDocument("paper.pdf");
+      const opening = expect(slow.openDocument("paper.pdf")).rejects.toThrow("已在 ChalkLee 中停止");
       await started;
       await slow.stopSession(await realpath(root), track.mock.calls[0][0].sessionId);
-      await expect(opening).rejects.toThrow("已在 ChalkLee 中停止");
+      await opening;
       expect(track.mock.calls.map(([event]) => event.kind)).not.toContain("failed");
     } finally { await slow.close(); }
   });

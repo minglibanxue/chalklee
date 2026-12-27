@@ -109,6 +109,8 @@ export interface ChalkLeeTool<S extends TSchema = TSchema> {
   kind: "read" | "write" | "destructive";
   /** Reaches outside the workspace (e.g. importing a local file). */
   openWorld?: boolean;
+  /** May take longer than an external agent app waits for one call: over MCP it goes on by itself and is asked for again (longCalls.ts). */
+  long?: boolean;
   /** The built-in assistant asks the person before running it. */
   confirm?(args: Static<S>, host: ToolHost): Promise<ToolConfirmation | null> | ToolConfirmation | null;
   execute(args: Static<S>, host: ToolHost, signal?: AbortSignal): Promise<ToolOutput>;
@@ -122,7 +124,8 @@ export const MCP: readonly ToolSurface[] = ["mcp"];
 export const WITH_PLUGINS: readonly ToolSurface[] = ["assistant", "mcp", "plugin"];
 export const ASSISTANT_AND_PLUGINS: readonly ToolSurface[] = ["assistant", "plugin"];
 
-export const toolDescription = (tool: ChalkLeeTool, surface: ToolSurface) => tool.notes?.[surface] ? `${tool.description}${tool.notes[surface]}` : tool.description;
+const LONG_NOTE = "可能要几分钟：返回 working:true 表示还在做，用完全相同的参数再调用一次接着等，直到拿到结果。";
+export const toolDescription = (tool: ChalkLeeTool, surface: ToolSurface) => `${tool.description}${tool.notes?.[surface] ?? ""}${tool.long && surface === "mcp" ? LONG_NOTE : ""}`;
 export const output = (value: unknown, details?: AssistantToolDetails, images?: ImageContent[]): ToolOutput => ({ value, ...(details ? { details } : {}), ...(images?.length ? { images } : {}) });
 
 export const relative = (root: string, file: string) => path.relative(root, file).split(path.sep).join("/") || ".";

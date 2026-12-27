@@ -7,6 +7,7 @@ import { PDF_DECODERS } from "../viewers/pdfDecoders";
 import { ChalkLeeEditorPane, LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
 import { createChalkLeePrintRoot } from "../editor/printRoot";
 import { createChalkLeePaginatedPrintRoot, printScaleOf } from "../editor/paginatedPrint";
+import { previewPagesToPrint, tooLargeAPrint } from "./previewPages";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "../editor/printImages";
 import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
@@ -27,8 +28,6 @@ const decode = (value: string) => {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 };
-/** Pages holding this many elements altogether print in some five seconds, and are then there to look at one after another. */
-const WHOLE_PRINT_ELEMENTS = 400_000;
 const PAPER_SHEETS = ".chalklee-paper-sheets > .chalklee-paper-sheet";
 const elementCount = (root: HTMLElement) => root.getElementsByTagName("*").length;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -178,20 +177,21 @@ export function startImportPreview() {
       return { audit, layout, unmatchedCss, renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
     },
     /**
-     * Prepares the paper load() laid out for printing, once: all of it, or only the `asked` pages where all of it is a lot to
-     * print, as a page that a question runs over holds a copy of the whole paper. Returns the pages it holds when not all.
+     * Prepares the paper load() laid out for printing, once: all of it, or of a long one the `asked` pages with those after
+     * them (previewPagesToPrint). Returns the pages it holds when not all.
      */
     async print(asked?: number[]) {
       if (!laidOut) throw new Error("预览卷面未生成。");
       const { paper, page, view, printRoot } = laidOut;
       laidOut = null;
       const draw = (pages?: number[]) => createChalkLeePaginatedPrintRoot(paper, page, { ...view, pages });
-      // Most papers have few such pages: all of it is drawn to be counted, unless that alone could be far too much.
-      const most = elementCount(paper) * paper.querySelectorAll(PAPER_SHEETS).length;
-      let paginated = !asked || most <= WHOLE_PRINT_ELEMENTS * 4 ? draw() : null, pages: number[] | undefined;
-      if (asked && (!paginated || elementCount(paginated) > WHOLE_PRINT_ELEMENTS)) {
-        pages = [...new Set(asked)].sort((a, b) => a - b);
-        paginated = draw(pages);
+      const count = paper.querySelectorAll(PAPER_SHEETS).length;
+      let paginated = draw(asked), pages = paginated && asked && count ? [...new Set(asked)].sort((a, b) => a - b) : undefined;
+      if (paginated && pages) {
+        const more = previewPagesToPrint(pages, count, elementCount(paginated) / pages.length), all = more.length === count;
+        const larger = more.length > pages.length ? draw(all ? undefined : more) : null;
+        if (larger && !tooLargeAPrint(elementCount(larger))) { paginated = larger; pages = all ? undefined : more; }
+        else if (pages.length === count) pages = undefined;
       }
       if (paginated) {
         printRoot.replaceWith(paginated);

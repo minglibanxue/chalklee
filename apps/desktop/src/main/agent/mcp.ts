@@ -1,16 +1,21 @@
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { chalkLeeTools, toolArguments, toolJsonSchema } from "./tools/catalog";
 import { EXTERNAL_AGENT_GUIDE } from "./tools/conversionSessionTools";
 import { toolDescription, type AppToolHost } from "./tools/toolKit";
-import type { ExternalImportService } from "../conversion/externalSession";
+import { LongCalls, writtenState } from "./longCalls";
+import type { ExternalClient, ExternalImportService } from "../conversion/externalSession";
 import { externalAgentLabel } from "../../shared/conversion/externalAgent";
 import { skillsPrompt } from "./assistant/prompt";
 import { readSkills } from "../workspace/skills";
 import { version as desktopVersion } from "../../../package.json";
 
 export { EXTERNAL_AGENT_GUIDE, EXTERNAL_AGENT_GUIDE_VERSION } from "./tools/conversionSessionTools";
+
+/** A server is made for each request; the calls still going are the service's. */
+const longCalls = new WeakMap<ExternalImportService, LongCalls>();
 
 const failure = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
@@ -76,14 +81,30 @@ export function createChalkLeeMcp(service: ExternalImportService, context: { cli
     if (!tool) return failure(`没有名为 ${request.params.name} 的工具。`);
     try {
       const args = toolArguments(tool, request.params.arguments);
-      if (context.forward) return await context.forward(tool.name, args, agent, context.requestSignal ? AbortSignal.any([extra.signal, context.requestSignal]) : extra.signal);
-      const result = await service.withClient({ connectionId: context.connectionId, agent, signal: context.requestSignal ? AbortSignal.any([extra.signal, context.requestSignal]) : extra.signal }, async () => {
-        const root = await service.workspaceService.root();
-        return tool.execute(args, { surface: "mcp", root, documents: service.workspaceService, external: { service, agent }, ...(context.app ? { app: context.app() } : {}) });
+      const signal = context.requestSignal ? AbortSignal.any([extra.signal, context.requestSignal]) : extra.signal;
+      const calls = longCalls.get(service) ?? new LongCalls();
+      longCalls.set(service, calls);
+      if (tool.kind !== "read") calls.forgetReadings();
+      const client: ExternalClient = { connectionId: context.connectionId, agent, signal, ...(tool.long ? { keeps: true } : {}) };
+      const perform = async () => {
+        // Work that outlives its caller is not stopped with it.
+        if (context.forward) return context.forward(tool.name, args, agent, tool.long ? new AbortController().signal : signal);
+        const result = await service.withClient(client, async () => {
+          const root = await service.workspaceService.root();
+          return tool.execute(args, { surface: "mcp", root, documents: service.workspaceService, external: { service, agent }, ...(context.app ? { app: context.app() } : {}) });
+        });
+        const reply = externalToolResult(result.value);
+        reply.content.push(...(result.images ?? []).map(image => ({ type: "image" as const, data: image.data, mimeType: image.mimeType })));
+        return reply;
+      };
+      if (!tool.long) return await perform();
+      // What it works on: the caller's own file, or a document of the workspace, which on another computer is not seen from here.
+      const root = context.forward ? "" : await service.workspaceService.root(), own = typeof args.document === "string";
+      const file = own ? String(args.document) : root && typeof args.path === "string" ? path.resolve(root, args.path) : undefined;
+      return await calls.answer({
+        name: tool.name, key: JSON.stringify([agent, context.forward ? "remote" : root, tool.name, args]), state: async () => file ? writtenState(file) : "", callerFile: own,
+        reading: tool.kind === "read", signal, start: perform, doing: () => client.doing, joined: signal => service.joined(client, signal)
       });
-      const reply = externalToolResult(result.value);
-      reply.content.push(...(result.images ?? []).map(image => ({ type: "image" as const, data: image.data, mimeType: image.mimeType })));
-      return reply;
     } catch (error) { return failure(error instanceof Error ? error.message : "操作失败。"); }
   });
   server.registerResource("authoring", "chalklee://authoring", { description: "外部 AI 转换流程、.chalklee 文档交付与核对要求", mimeType: "text/markdown" }, async uri => ({ contents: [{ uri: uri.href, mimeType: "text/markdown", text: EXTERNAL_AGENT_GUIDE }] }));

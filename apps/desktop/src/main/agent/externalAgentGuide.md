@@ -26,7 +26,8 @@ conversion_guide({part:"document"|"schema"|"plan"})       ← 首次按需读取
 - 用 `workspace_list` 定位当前工作区中的原稿（客户端懒加载工具时搜索 `chalklee workspace_list conversion_open`，实际名称可能带服务前缀）。原稿位于 `workspace_list` 返回的 `root` 下；不要搜索用户主目录，不读取无关文件。工作区外的文件先用 `document_import` 复制导入。
 - 文件明确时直接调用 `conversion_open({path})`，不另问学科、排版、模型或是否继续。返回的 `sessionId` 用于后续 `conversion_deliver`。
 - 底稿默认写在系统临时文件夹。你的工具只能读写某个文件夹（如你的任务文件夹）时，传 `startIn`（那个文件夹的绝对路径），底稿新建在其中；在工作区里时是以“.”开头的隐藏文件夹，老师的目录里看不到，完整交付后 ChalkLee 会删掉它。
-- 扫描页较多时建立会话要先做文字识别，可能需要几十秒。建立会话后，老师会在 ChalkLee 中看到“外部 AI 正在转换”并可随时停止；你在两次调用之间写代码、处理文件的间隙（15 分钟内）不会算作中断。
+- 打开、预览和交付长原稿可能要几分钟（扫描页要先逐页识别文字）。返回 `working: true` 表示还在做，不是出错：马上用完全相同的参数再调用一次，会接着等同一次的结果，不会重新开始，直到拿到结果；拿到之前不要改正在交付的文件。你的应用自己先超时、没拿到结果时，也这样再调用一次。
+- 建立会话后，老师会在 ChalkLee 中看到“外部 AI 正在转换”并可随时停止；你在两次调用之间写代码、处理文件的间隙（15 分钟内）不会算作中断。
 - 返回 `convertsInto` 时，原稿旁已有它的 ChalkLee，交付结果会写回那一份，保留老师改过的内容并在写入前保存版本。
 - 首次读取 `conversion_guide`；`conversion_open.authoringGuideVersion` 与已读 `guideVersion` 相同就不再重读。
 

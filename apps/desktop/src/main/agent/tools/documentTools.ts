@@ -803,7 +803,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }
   }),
   defineTool({
-    name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read",
+    name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read", long: true,
     description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
@@ -874,7 +874,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }
   }),
   defineTool({
-    name: "document_ocr", label: "文字识别", surfaces: MCP, kind: "read",
+    name: "document_ocr", label: "文字识别", surfaces: MCP, kind: "read", long: true,
     description: `用老师在 ChalkLee 中设置的文字识别（OCR）识别 PDF 原稿的页面，适合扫描件等没有文字层的页面。每次 1–${MOST_OCR_PAGES} 页，页码从 1 开始，省略 pages 识别前 3 页。每页返回 markdown（公式写成 $...$，表格为 Markdown 或 HTML，[[figure_N]] 是题图所在位置）和 figures（题图在这一页的范围 crop，按整页 0–1000 计的 [x,y,宽,高]，可直接用于 {"type":"image","path":"原稿.pdf","page":页码,"crop":[…]}）；识别失败的页返回 error。识别结果未经核对，公式、数字和题图范围要对照原稿检查。识别过的页保存在本机，再识别同一页不再调用识别服务。老师没有设置文字识别时返回说明，这时看 document_preview 的页面截图。`,
     parameters: Type.Object({
       path: PathParam,
@@ -903,7 +903,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }
   }),
   defineTool({
-    name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write",
+    name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write", long: true,
     description: `把 ChalkLee 导出为 ${WSD_EXPORT_ENABLED ? "PDF、Word（format:docx）或 EE（format:wsd）" : "PDF 或 Word（format:docx）"}，默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出题目下方的留白（空白和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出留白且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有留白的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。${WSD_EXPORT_ENABLED ? "EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。" : ""}`,
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),

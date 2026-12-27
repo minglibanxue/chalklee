@@ -20,6 +20,7 @@ let root: string, server: LocalAgentServer, origin: string;
 const clients: Client[] = [];
 const service = {
   withClient: vi.fn((_client: unknown, task: () => Promise<unknown>) => task()),
+  joined: vi.fn(),
   workspaceService: {
     root: vi.fn(async () => "/test"),
     list: vi.fn(async () => ({ root: { path: "/test", children: [] }, fileCount: 0 })),
@@ -95,6 +96,27 @@ describe("local external-agent MCP and browser editor", () => {
       await fetch(`${origin}/mcp`, { method: "POST", headers, body });
       expect(context.signal.aborted).toBe(true);
     } finally { release?.(); await pending; }
+  });
+  it("keeps working on an original an app stopped waiting for, and answers its next call with it", async () => {
+    let release!: () => void;
+    const opened = await service.openDocument("paper.pdf");
+    vi.mocked(service.openDocument).mockClear().mockImplementationOnce(async () => { await new Promise<void>(resolve => { release = resolve; }); return opened; });
+    // As the bridge connects, whose cancellations reach the call they are for.
+    const agent = new Client({ name: "test-agent", version: "1" }), call = { name: "conversion_open", arguments: { path: "长原稿.pdf" } };
+    clients.push(agent);
+    await agent.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { requestInit: { headers: { Authorization: "Bearer test-local-token", "X-ChalkLee-Connection": "12345678-1234-4234-8234-123456789abc" } } }));
+    await expect(agent.callTool(call, undefined, { timeout: 100 })).rejects.toThrow("timed out");
+    await vi.waitFor(() => expect((vi.mocked(service.withClient).mock.calls.at(-1)![0] as { signal: AbortSignal }).signal.aborted).toBe(true));
+    const again = agent.callTool(call);
+    release();
+    expect(JSON.parse(((await again).content as { text: string }[])[0].text)).toMatchObject({ sessionId: opened.sessionId });
+    expect(service.openDocument).toHaveBeenCalledTimes(1);
+  });
+  it("tells apps which calls may have to be made again to wait on", async () => {
+    const { tools } = await (await client()).listTools();
+    const long = tools.filter(tool => tool.description?.includes("working:true")).map(tool => tool.name);
+    expect(long).toEqual(expect.arrayContaining(["conversion_open", "conversion_deliver", "document_preview", "document_ocr"]));
+    expect(long).not.toContain("workspace_list");
   });
   it.each(["disable", "close"] as const)("disposes a connection that finishes loading after %s", async action => {
     await server.close();
