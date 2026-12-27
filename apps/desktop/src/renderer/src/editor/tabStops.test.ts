@@ -1,9 +1,10 @@
 import { getSchema } from "@tiptap/core";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
+import { lineTabStops } from "../../../shared/document/tabStops";
 import { chalkLeeCleanupScan } from "./cleanup";
 import { chalkLeeExtensions } from "./editorSchema";
-import { chalkLeeChangedTabStops, chalkLeeTabKeyTransaction, chalkLeeTabStops, chalkLeeTabStopsAttribute, chalkLeeTabStopsTransaction, chalkLeeTabTargets } from "./tabStops";
+import { chalkLeeChangedTabStops, chalkLeeFittedTab, chalkLeeTabKeyTransaction, chalkLeeTabStops, chalkLeeTabStopsAttribute, chalkLeeTabStopsTransaction, chalkLeeTabTargets } from "./tabStops";
 
 const schema = getSchema(chalkLeeExtensions);
 const p = (id: string, words: string, attrs: Record<string, unknown> = {}) => ({ type: "paragraph", attrs: { id, ...attrs }, content: [{ type: "text", text: words }] });
@@ -48,9 +49,32 @@ describe("a paragraph's tab stops", () => {
     const state = open([p("a", "姓名", { tabStops: at(72) })], 3);
     expect(state.apply(state.tr.split(3)).doc.child(1).attrs.tabStops).toEqual(at(72));
   });
+
+  it("keeps stops outside a narrow column while editing those still in view", () => {
+    const saved = [...at(72), { positionPt: 360, align: "right" as const }];
+    expect(lineTabStops(saved, "left", 231.64)).toEqual(at(72));
+    const changed = chalkLeeChangedTabStops(saved, { at: 72, to: { positionPt: 60 } });
+    expect(lineTabStops(changed, "center", 487.28)).toEqual([]);
+    expect(lineTabStops(changed, "left", 487.28)).toEqual([...at(60), saved[1]]);
+    expect(lineTabStops(at(487.28), "start", 487.277)).toEqual(at(487.28));
+    const full = at(...Array.from({ length: 32 }, (_, index) => (index + 1) * 12));
+    expect(chalkLeeChangedTabStops(full, { to: { positionPt: 6 } })).toEqual(full);
+  });
 });
 
 describe("where the text after a tab starts", () => {
+  it("reaches the stop from before a hanging indent, and returns to counting from the line when typing past it", () => {
+    expect(chalkLeeFittedTab(240, 600, 16, 16, 32)).toEqual({ width: 224, isolated: true });
+    expect(chalkLeeFittedTab(240, 600, 16, 48, 32)).toEqual({ width: 208, isolated: false });
+  });
+  it("places the caret and the words at a right stop rounded to hundredths of a point on A4", () => {
+    const edge = 649.703125, stop = 487.28 * 4 / 3;
+    for (const after of [0, 28]) {
+      const fit = chalkLeeFittedTab(stop - after, edge, after, 28, 0)!;
+      expect(fit.width + after).toBeCloseTo(edge - .5);
+    }
+    expect(chalkLeeFittedTab(stop, 600, 0, 28, 0)).toBeNull();
+  });
   const stops = [{ x: 100 }, { x: 200, align: "center" as const }, { x: 300, align: "right" as const }];
   const run = (before: number, after: number, x?: number) => ({ before, after, x });
   it("is on the stop, centred on it or ending at it, each tab going on to the next", () => {
@@ -85,6 +109,20 @@ describe("Tab in a paragraph with stops", () => {
     const question = open([{ type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [p("stem", "题干", { tabStops: at(72) })] }] }], 4);
     expect(chalkLeeTabKeyTransaction(question, 24)).not.toBeNull();
     expect(chalkLeeTabKeyTransaction(question, 80)).toBeNull();
+  });
+
+  it("leaves Tab to navigation when no stop is reachable in this column or alignment", () => {
+    const line = { align: "start", rightPt: 231.64, leastPt: 3.15 };
+    const question = open([{ type: "question", attrs: { id: "q" }, content: [{ type: "questionStem", content: [p("stem", "题干", { tabStops: at(72, 360) })] }] }], 4);
+    const table = open([cell("姓名", { tabStops: at(72, 360) })], 5);
+    for (const state of [question, table]) {
+      expect(chalkLeeTabKeyTransaction(state, 24, line)).not.toBeNull();
+      expect(chalkLeeTabKeyTransaction(state, 69, line)).toBeNull();
+      expect(chalkLeeTabKeyTransaction(state, 72, line)).toBeNull();
+      expect(chalkLeeTabKeyTransaction(state, 72, { ...line, rightPt: 487.28 })).not.toBeNull();
+      for (const align of ["center", "right", "end"]) expect(chalkLeeTabKeyTransaction(state, 24, { ...line, align })).toBeNull();
+    }
+    expect(chalkLeeTabKeyTransaction(open([p("a", "姓名", { textAlign: "center", tabStops: at(72) })], 3), 24)).toBeNull();
   });
 });
 

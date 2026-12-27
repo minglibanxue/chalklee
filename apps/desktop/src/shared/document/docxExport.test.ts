@@ -44,6 +44,58 @@ describe("editable Word export", () => {
     expect(tabs("none")).toBeUndefined();
   });
 
+  it("keeps stops a hanging first line can reach without diverting a question number's tab", async () => {
+    const document = createEmptyChalkLeeDocument("悬挂缩进");
+    const tabStops = [{ positionPt: 42 }, { positionPt: 120 }];
+    const line = (id: string, attrs: Partial<ChalkLeeParagraphAttrs> = {}) => ({ ...paragraph(id, "甲\t乙"), attrs: { id, indentLeftPt: 63, tabStops, ...attrs } });
+    const asked = question("q");
+    asked.content[0].content = [line("stem")];
+    document.content.content = [line("body", { firstLineIndentPt: -63, firstLineIndentChars: -6 }), asked];
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    const tabs = (body.match(/<w:p>.*?<\/w:p>/gs) ?? []).slice(0, 2).map(p => [...p.matchAll(/<w:tab w:val="left" w:pos="(\d+)"/g)].map(m => Number(m[1])));
+    expect(tabs).toEqual([[840, 2400], [2400]]);
+  });
+
+  it("exports only stops the column, right indent and paragraph alignment allow, without removing them from the paper", async () => {
+    const document = createEmptyChalkLeeDocument("分栏");
+    document.appearance.page.columnCount = 2;
+    const tabStops = [{ positionPt: 72 }, { positionPt: 220 }, { positionPt: 360, align: "right" as const }];
+    const line = (id: string, attrs: Partial<ChalkLeeParagraphAttrs>) => ({ ...paragraph(id, `${id}\t后`), attrs: { id, tabStops, ...attrs } });
+    document.content.content = [line("narrow", {}), line("indent", { indentRightPt: 24 }), line("centre", { role: "subtitle" }), line("left", { role: "subtitle", textAlign: "left" })];
+    const saved = await archive(document);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(saved, { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    const paragraphs = body.match(/<w:p>.*?<\/w:p>/gs)!;
+    const positions = paragraphs.map(para => [...para.matchAll(/<w:tab w:val="\w+" w:pos="(\d+)"/g)].map(m => Number(m[1])));
+    expect(positions).toEqual([[1440, 4400], [1440], [], [1440, 4400]]);
+    expect(paragraphs[3]).toContain('<w:jc w:val="left"/>');
+    expect(saved.document.content).toEqual(document.content);
+  });
+
+  it("keeps heading stops and the teacher's leading tab after a question number across save and Word export", async () => {
+    const document = createEmptyChalkLeeDocument("制表位");
+    const tabStops = [{ positionPt: 120, align: "right" as const }];
+    const asked = question("q");
+    asked.content[0].content = [{ type: "paragraph", attrs: { id: "stem", tabStops }, content: [
+      { type: "text", text: "  " }, { type: "text", text: "\t", marks: [{ type: "bold" }] }, { type: "text", text: "得分" }
+    ] }];
+    document.content.content = [
+      { type: "heading", attrs: { id: "h", level: 2, textAlign: "left", tabStops }, content: [{ type: "text", text: "姓名\t班级" }] },
+      { type: "heading", attrs: { id: "c", level: 2, textAlign: "center", tabStops }, content: [{ type: "text", text: "标题" }] },
+      asked
+    ];
+    const saved = await archive(document);
+    expect(saved.document.content).toEqual(document.content);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(saved, { answers: false, analysis: false }, reader))).file("word/document.xml")!.async("string");
+    const paragraphs = body.match(/<w:p>.*?<\/w:p>/gs)!;
+    const stop = '<w:tab w:val="right" w:pos="2400"/>';
+    expect(paragraphs[0]).toContain(stop);
+    expect(paragraphs[0]).toContain("<w:tab/>");
+    expect(paragraphs[1]).not.toContain("<w:tabs>");
+    expect(paragraphs[2]).toContain(stop);
+    expect(paragraphs[2].match(/<w:tab\/>/g)).toHaveLength(2);
+    expect(paragraphs[2]).toContain("得分");
+  });
+
   it("counts a stem's indents and tab stops from under its number, as the paper does", async () => {
     const document = createEmptyChalkLeeDocument("题干");
     const stem = (id: string, attrs: Partial<ChalkLeeParagraphAttrs>) => ({ type: "paragraph" as const, attrs: { id, ...attrs }, content: [{ type: "text" as const, text: `${id}\t后` }] });

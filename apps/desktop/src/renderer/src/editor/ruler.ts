@@ -1,5 +1,7 @@
 import type { ChalkLeeTabStop } from "@chalklee/format";
-import type { EditorState } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { useCallback, useSyncExternalStore } from "react";
 import { chalkLeeFirstLines } from "./firstLineIndent";
 import { selectedTextBlocks } from "./textFormatting";
@@ -33,6 +35,7 @@ export type ChalkLeeRulerDefaults = Partial<Record<"left" | "first" | "right", n
 export type ChalkLeeRulerPositions = Pick<ChalkLeeRulerGeometry, "left" | "first" | "right">;
 
 const DEFAULT_SNAP_PX = 4;
+const snapRadius = (charPx: number) => Math.min(DEFAULT_SNAP_PX, charPx / 4);
 
 const snap = (value: number, origin: number, step: number) => origin + Math.round((value - origin) / step) * step;
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
@@ -45,20 +48,22 @@ const clamp = (value: number, low: number, high: number) => Math.min(Math.max(va
  * the left edge and a question number.
  */
 export function chalkLeeRulerDrag(geometry: ChalkLeeRulerGeometry, marker: ChalkLeeRulerMarker, x: number, defaults: ChalkLeeRulerDefaults = {}): ChalkLeeRulerPositions {
-  const { zeroLeft, zeroRight, left, first, right, minLeft, charPx } = geometry;
+  const { zeroLeft, zeroRight, left, first, charPx } = geometry;
   const half = charPx / 2;
-  const toDefault = (value: number, at: number | undefined) => at !== undefined && Math.abs(value - at) <= DEFAULT_SNAP_PX ? at : value;
+  const toDefault = (value: number, at: number | undefined) => at !== undefined && Math.abs(value - at) <= snapRadius(charPx) ? at : value;
+  const value = marker === "right" ? toDefault(zeroRight - Math.round((zeroRight - x) / half) * half, defaults.right)
+    : marker === "first" ? toDefault(snap(x, left, half), defaults.first)
+    : toDefault(snap(x, marker === "hanging" ? first : zeroLeft, half), defaults.left);
+  return withinLine(geometry, marker, value);
+}
+
+/** Apply the same limits to a dragged marker and to every other line in a selection, without snapping twice. */
+function withinLine(geometry: ChalkLeeRulerGeometry, marker: ChalkLeeRulerMarker, value: number): ChalkLeeRulerPositions {
+  const { zeroLeft, zeroRight, left, first, right, minLeft, charPx } = geometry;
   const low = Math.max(zeroLeft, minLeft);
-  if (marker === "right") {
-    const value = toDefault(zeroRight - Math.round((zeroRight - x) / half) * half, defaults.right);
-    return { left, first, right: clamp(value, Math.max(left, first) + 2 * charPx, zeroRight) };
-  }
-  if (marker === "first") {
-    const value = toDefault(snap(x, left, half), defaults.first);
-    return { left, first: clamp(value, low, right - 2 * charPx), right };
-  }
-  if (marker === "hanging") return { left: clamp(toDefault(snap(x, first, half), defaults.left), low, right - 2 * charPx), first, right };
-  const value = toDefault(snap(x, zeroLeft, half), defaults.left);
+  if (marker === "right") return { left, first, right: clamp(value, Math.min(zeroRight, Math.max(left, first) + 2 * charPx), zeroRight) };
+  if (marker === "first") return { left, first: clamp(value, low, right - 2 * charPx), right };
+  if (marker === "hanging") return { left: clamp(value, low, right - 2 * charPx), first, right };
   // The first line moves by as much, and neither line goes past the left edge or the right one.
   const offset = first - left;
   const moved = clamp(value, Math.max(low, low - offset), Math.min(right, right - offset) - 2 * charPx);
@@ -97,21 +102,53 @@ export function chalkLeeRulerReset(marker: ChalkLeeRulerMarker): IndentAttribute
   return marker === "first" ? opening : { indentLeftPt: null, ...opening };
 }
 
+/** A selection can cross a number column, different font sizes and narrower table cells. */
+function fitIndents(attributes: IndentAttributes, line: ChalkLeeRulerGeometry): IndentAttributes {
+  const { zeroLeft, zeroRight, left, charPx, pxPerPt } = line;
+  if (attributes.indentRightPt != null) {
+    const next = withinLine(line, "right", zeroRight - attributes.indentRightPt * pxPerPt);
+    return { indentRightPt: points(zeroRight - next.right, line) };
+  }
+  if (attributes.indentLeftPt != null) {
+    const marker = "firstLineIndentPt" in attributes ? "hanging" : "indent";
+    const next = withinLine(line, marker, zeroLeft + attributes.indentLeftPt * pxPerPt);
+    return chalkLeeRulerAttributes(line, marker, next);
+  }
+  if (!("indentLeftPt" in attributes) && attributes.firstLineIndentPt != null) {
+    const offset = attributes.firstLineIndentChars == null ? attributes.firstLineIndentPt * pxPerPt : attributes.firstLineIndentChars * charPx;
+    return firstLine(withinLine(line, "first", left + offset).first - left, line);
+  }
+  return attributes;
+}
+
 /**
  * The indents set in one undoable step on every selected paragraph and heading but a question's options, which line up
  * in their own grid; a first line's only where the toolbar's 首行缩进 would set one.
  */
-export function chalkLeeRulerTransaction(state: EditorState, attributes: IndentAttributes) {
+export function chalkLeeRulerTransaction(state: EditorState, attributes: IndentAttributes, geometryAt?: (position: number) => ChalkLeeRulerGeometry | undefined) {
   const transaction = state.tr;
-  const keys = Object.keys(attributes) as Array<keyof IndentAttributes>;
-  if (!keys.length) return transaction;
+  if (!Object.keys(attributes).length) return transaction;
   const lines = "firstLineIndentPt" in attributes ? chalkLeeFirstLines(state)
     : selectedTextBlocks(state).filter(({ position }) => state.doc.resolve(position).parent.type.name !== "option");
+  const fit = lines.length > 1 && Object.values(attributes).some(value => value != null);
   for (const { node, position } of lines) {
-    if (keys.every(key => (node.attrs[key] ?? null) === attributes[key])) continue;
-    transaction.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes }, node.marks);
+    const line = fit ? geometryAt?.(position) : undefined;
+    let own = line ? fitIndents(attributes, line) : attributes;
+    // Resetting the left edge also releases a first line hanging from it. A positive first-line indent is independent.
+    if (attributes.indentLeftPt === null && !("firstLineIndentPt" in attributes) && (node.attrs.firstLineIndentChars ?? node.attrs.firstLineIndentPt) < 0) {
+      own = chalkLeeRulerReset("hanging");
+    }
+    if (Object.entries(own).every(([key, value]) => (node.attrs[key] ?? null) === value)) continue;
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, ...own }, node.marks);
   }
   return transaction;
+}
+
+/** A ruler gesture is one undo step, even if it touches the paragraph just typed in. */
+export function dispatchChalkLeeRulerChange(view: Pick<EditorView, "state" | "dispatch">, transaction: Transaction) {
+  if (!transaction.docChanged) return;
+  view.dispatch(closeHistory(transaction));
+  view.dispatch(closeHistory(view.state.tr));
 }
 
 function characters(pixels: number, geometry: ChalkLeeRulerGeometry) {
@@ -135,7 +172,7 @@ export const CHALKLEE_TAB_STOP_ALIGNMENTS = [
 export function chalkLeeRulerTabStop(geometry: ChalkLeeRulerGeometry, x: number, align?: ChalkLeeTabStop["align"]): ChalkLeeTabStop | null {
   const { zeroLeft, right, charPx } = geometry;
   // The right edge is a place of its own: a date or a score lined up with the end of the lines.
-  const at = Math.abs(x - right) <= DEFAULT_SNAP_PX ? right : clamp(snap(x, zeroLeft, charPx / 2), zeroLeft, right);
+  const at = Math.abs(x - right) <= snapRadius(charPx) ? right : clamp(snap(x, zeroLeft, charPx / 2), zeroLeft, right);
   const positionPt = points(at - zeroLeft, geometry);
   return positionPt > 0 ? { positionPt, ...align ? { align } : {} } : null;
 }

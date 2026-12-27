@@ -4,11 +4,12 @@ import { CellSelection } from "@tiptap/pm/tables";
 import { NodeSelection } from "@tiptap/pm/state";
 import { AlignCenter, AlignLeft, AlignRight, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { lineTabStops, usesTabStops } from "../../../shared/document/tabStops";
 import { AppContextMenu } from "../ui/AppContextMenu";
 import { chalkLeeTakesFirstLineIndent } from "./firstLineIndent";
 import {
   CHALKLEE_TAB_STOP_ALIGNMENTS, chalkLeeRulerAttributes, chalkLeeRulerDrag, chalkLeeRulerLabel, chalkLeeRulerReset, chalkLeeRulerTabLabel, chalkLeeRulerTabStop, chalkLeeRulerTransaction,
-  type ChalkLeeRulerDefaults, type ChalkLeeRulerGeometry, type ChalkLeeRulerMarker, type ChalkLeeRulerPositions
+  dispatchChalkLeeRulerChange, type ChalkLeeRulerDefaults, type ChalkLeeRulerGeometry, type ChalkLeeRulerMarker, type ChalkLeeRulerPositions
 } from "./ruler";
 import { CHALKLEE_MAX_TAB_STOPS, chalkLeeParagraphPart, chalkLeeTabStops, chalkLeeTabStopsTransaction, type ChalkLeeTabStopChange } from "./tabStops";
 import { chalkLeeElementScale } from "./viewport";
@@ -19,8 +20,7 @@ type Line = {
   defaults: ChalkLeeRulerDefaults;
   /** Whether it can have a first line of its own: not a list item, a centred line or one after a question's number. */
   opening: boolean;
-  /** Whether tabs line up in it; in a centred line, or one set to the right, they do not. */
-  tabs: boolean;
+  canAddStop: boolean;
   stops: ChalkLeeTabStop[];
 };
 /** The ruler over the paper: its edges, the words' edges and, with the caret in a paragraph, that paragraph's. */
@@ -48,10 +48,10 @@ function numberBeside(element: HTMLElement): number | null {
   return number.bottom > line.top && number.top < line.top + (parseFloat(getComputedStyle(element).lineHeight) || 20) ? number.right : null;
 }
 
-function measureLine(editor: Editor, scale: number): Line | null {
+function measureLine(editor: Editor, scale: number, $head = editor.state.selection.$head): Line | null {
   const { state, view } = editor, { selection } = state;
-  if (!editor.isEditable || selection instanceof CellSelection || selection instanceof NodeSelection && selection.node.isBlock) return null;
-  const { $head } = selection, node = $head.parent;
+  if (!editor.isEditable || selection instanceof CellSelection || selection instanceof NodeSelection && (selection.node.isBlock || selection.node.type.name === "imageInline")) return null;
+  const node = $head.parent;
   if (!["paragraph", "heading"].includes(node.type.name)) return null;
   // Options line up in their own grid under their letters; their indents are not the teacher's to drag.
   for (let depth = $head.depth - 1; depth > 0; depth--) if ($head.node(depth).type.name === "option") return null;
@@ -68,22 +68,22 @@ function measureLine(editor: Editor, scale: number): Line | null {
   const left = zeroLeft + px(style.paddingLeft), first = left + px(style.textIndent), right = zeroRight - px(style.paddingRight);
   // A number hanging before the first line moves with it, and stays inside the edge.
   const before = getComputedStyle(element, "::before"), hang = before.content === "none" ? 0 : Math.max(0, -px(before.marginLeft));
-  const beside = numberBeside(element) ?? (hang ? zeroLeft + hang : null);
+  const beside = hang ? zeroLeft + hang : numberBeside(element);
   const attrs = node.attrs, pxPerPt = 96 / 72 * scale;
   // Characters are those the line opens with, as its first-line indent counts them.
   const written = Number(node.firstChild?.marks.find(mark => mark.type.name === "textStyle")?.attrs.fontSizePt);
-  const centred = ["center", "right", "end"].includes(style.textAlign);
+  const stops = chalkLeeTabStops(attrs.tabStops);
   return {
-    geometry: { zeroLeft, zeroRight, left, first, right, minLeft: beside === null ? zeroLeft : Math.min(left, first, beside), charPx: written > 0 ? written * pxPerPt : px(style.fontSize) || 14 * scale, pxPerPt },
+    geometry: { zeroLeft, zeroRight, left, first, right, minLeft: beside ?? zeroLeft, charPx: written > 0 ? written * pxPerPt : px(style.fontSize) || 14 * scale, pxPerPt },
     // Where an indent the paragraph leaves to the document sits, so a drag can come back to it.
     defaults: {
       ...(attrs.indentLeftPt == null ? { left } : {}),
       ...(attrs.firstLineIndentPt == null && attrs.indentLeftPt == null ? { first } : {}),
       ...(attrs.indentRightPt == null ? { right } : {})
     },
-    opening: !centred && chalkLeeTakesFirstLineIndent(state, { node, position: $head.before() }),
-    tabs: !centred,
-    stops: centred ? [] : chalkLeeTabStops(attrs.tabStops)
+    opening: usesTabStops(style.textAlign) && chalkLeeTakesFirstLineIndent(state, { node, position: $head.before() }),
+    canAddStop: usesTabStops(style.textAlign) && stops.length < CHALKLEE_MAX_TAB_STOPS,
+    stops: lineTabStops(stops, style.textAlign, (right - zeroLeft) / pxPerPt)
   };
 }
 
@@ -174,18 +174,25 @@ export function ChalkLeeRuler({ editor, active, paperRef }: { editor: Editor; ac
   }, [added]);
 
   const dispatch = (transaction: ReturnType<typeof chalkLeeRulerTransaction>) => {
-    if (!editor.isDestroyed && transaction.docChanged) editor.view.dispatch(transaction);
+    if (editor.isDestroyed) return;
+    dispatchChalkLeeRulerChange(editor.view, transaction);
     editor.view.focus();
   };
-  const setIndent = (attributes: ReturnType<typeof chalkLeeRulerReset>) => dispatch(chalkLeeRulerTransaction(editor.state, attributes));
+  const setIndent = (attributes: ReturnType<typeof chalkLeeRulerReset>) => {
+    const { state } = editor, scale = chalkLeeElementScale(editor.view.dom);
+    dispatch(chalkLeeRulerTransaction(state, attributes, position => measureLine(editor, scale, state.doc.resolve(position + 1))?.geometry));
+  };
   const setTab = (change: ChalkLeeTabStopChange) => dispatch(chalkLeeTabStopsTransaction(editor.state, change));
 
   const move = (event: React.PointerEvent) => {
     const current = dragRef.current;
     if (!current || current.pointer !== event.pointerId) return;
-    const moved = current.moved || Math.abs(event.clientX - current.startX) > 2;
+    const dx = event.clientX - current.startX;
+    const moved = current.moved || Math.abs(dx) > Math.min(2, current.line.geometry.charPx / 4);
     if (current.marker !== "tab") {
-      if (moved) setDrag({ ...current, moved, next: chalkLeeRulerDrag(current.line.geometry, current.marker, event.clientX, current.line.defaults) });
+      const { geometry, defaults } = current.line;
+      const start = geometry[current.marker === "first" || current.marker === "right" ? current.marker : "left"];
+      if (moved) setDrag({ ...current, moved, next: chalkLeeRulerDrag(geometry, current.marker, start + dx, defaults) });
       return;
     }
     const ruler = rootRef.current!.getBoundingClientRect();
@@ -249,9 +256,9 @@ export function ChalkLeeRuler({ editor, active, paperRef }: { editor: Editor; ac
         {shown && range ? <>
           <span className="chalklee-ruler-paper" style={{ left: shown.paperLeft - origin, width: shown.paperRight - shown.paperLeft }} />
           <span className="chalklee-ruler-range" style={{ left: range.zeroLeft - origin, width: range.zeroRight - range.zeroLeft, ["--chalklee-ruler-char" as string]: `${line?.geometry.charPx ?? shown.charPx}px` }}
-            title={line?.tabs && !drag && line.stops.length < CHALKLEE_MAX_TAB_STOPS ? `点一下加制表位，${TAB_HINT}` : undefined} data-tabs={line?.tabs || undefined}
+            title={line?.canAddStop && !drag ? `点一下加制表位，${TAB_HINT}` : undefined} data-tabs={line?.canAddStop || undefined}
             onPointerDown={event => {
-              if (!line?.tabs || line.stops.length >= CHALKLEE_MAX_TAB_STOPS) return;
+              if (!line?.canAddStop) return;
               const stop = chalkLeeRulerTabStop(line.geometry, event.clientX), taken = stop && hold(event, line);
               if (taken) setDrag({ ...taken, marker: "tab", stop });
             }} {...handlers} />

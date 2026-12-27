@@ -68,5 +68,5 @@
   pointer-events: none;
 }
 /* Text after a tab lines up with the paragraph's stops; past the last, a tab is two characters. */
-.chalklee-tab { tab-size: 2em; white-space: break-spaces; }
+.chalklee-tab { tab-size: 2em; white-space: break-spaces; text-indent: 0; }
 @media print { .chalklee-ruler { display: none !important; } }

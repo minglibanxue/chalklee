@@ -23,6 +23,7 @@ import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxC
 import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
+import { lineTabStops } from "./tabStops";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
 import {
@@ -356,6 +357,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const solutionLook = docxSolutionLook(css), bodyLineHeight = docxBodyLineHeight(css) ?? body.lineHeight;
   // Every kind of paragraph 排版 sets a look for is a Word style of its own, so it is changed in one place in Word too.
   const ownStyles = new Map<string, string>(), styleFaces = new Map(headingLooks.map((look, i) => [`Heading${i + 1}`, docxRunFonts(look.fontFamilies, bodyFaces)]));
+  const styleLooks = new Map<string, DocxLook>(headingLooks.map((look, i) => [`Heading${i + 1}`, look]));
   const facesIn = (style: string | undefined) => styleFaces.get(style ?? "") ?? bodyFaces;
   // The headings the contents leads to, each under a bookmark; those left out of it take a style of their own, alike but
   // for its name, as Word lists the paragraphs in its heading styles when it updates the contents.
@@ -372,7 +374,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const styleOf = (id: string, name: string, basedOn: string | undefined, look: DocxLook): string | undefined => {
     if (!Object.keys(look).length) return basedOn;
     if (!ownStyles.has(id)) {
-      ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", docxIndentsInPoints(look, fontPt), bodyFaces));
+      const resolved = docxIndentsInPoints(look, fontPt);
+      ownStyles.set(id, styleXml(id, name, basedOn ?? "Normal", resolved, bodyFaces));
+      styleLooks.set(id, resolved);
       styleFaces.set(id, docxRunFonts(look.fontFamilies, bodyFaces));
     }
     return id;
@@ -443,11 +447,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (attrs.indentLeftPt === 0) props.ownLeft = true;
     return props;
   };
-  /** A paragraph's tab stops, once `props` says where its lines start: one they start past already would catch the tab after a number or a list's mark. */
+  /** A hanging first line can reach stops before the left indent, unless a number or list marker occupies that space. */
   const tabStops = (attrs: Partial<ChalkLeeParagraphAttrs>, at: Place, props: Paragraph, numbered = false): NonNullable<Paragraph["tabs"]> => {
-    if (props.align === "center" || props.align === "right") return [];
+    if (!attrs.tabStops?.length) return [];
     const left = props.leftPt ?? 0, zeroPt = at.zeroPt ?? (numbered ? left : at.leftPt);
-    return (attrs.tabStops ?? []).map(stop => ({ val: stop.align ?? "left" as const, pos: zeroPt + stop.positionPt })).filter(tab => tab.pos > left + .5);
+    const start = numbered || attrs.listType ? left : left - (props.hangingPt ?? 0);
+    const look = props.style ? styleLooks.get(props.style) : undefined;
+    const stops = lineTabStops(attrs.tabStops, props.align ?? look?.align, at.width - zeroPt - (props.rightPt ?? look?.rightPt ?? 0));
+    return stops.map(stop => ({ val: stop.align ?? "left" as const, pos: zeroPt + stop.positionPt })).filter(tab => tab.pos > start + .5);
   };
   const listMarker = (attrs: Partial<ChalkLeeParagraphAttrs>) => {
     if (attrs.listType === "ordered") { orderedNumber = attrs.listStart ?? orderedNumber + 1; return run(`${orderedNumber}.\t`); }
@@ -460,12 +467,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (!lead.number) return { runs: lead.words ?? "", props: {}, numbered: false };
     return { runs: lead.number + TAB + (lead.words ?? ""), props: { leftPt: Math.max(at.leftPt, (lead.fromPt ?? 0) + lead.slot), hangingPt: lead.slot, firstLinePt: undefined }, numbered: true };
   };
-  // A text that follows a number starts at the tab: spaces before it would push it off the column.
-  const trimmedStart = (nodes: ChalkLeeInlineNode[] = []): ChalkLeeInlineNode[] => {
-    const index = nodes.findIndex(node => node.type !== "text" || node.text.trim());
+  // Ignore spaces after a number, but keep an authored tab that advances to a paragraph stop beyond the number.
+  const trimmedStart = (nodes: ChalkLeeInlineNode[] = [], keepTabs = false): ChalkLeeInlineNode[] => {
+    const spaces = keepTabs ? /^[^\S\t]+/ : /^\s+/;
+    const index = nodes.findIndex(node => node.type !== "text" || node.text.replace(spaces, ""));
     const first = nodes[index];
     if (index < 0) return [];
-    return first.type === "text" ? [{ ...first, text: first.text.replace(/^[\s　]+/, "") }, ...nodes.slice(index + 1)] : nodes.slice(index);
+    return first.type === "text" ? [{ ...first, text: first.text.replace(spaces, "") }, ...nodes.slice(index + 1)] : nodes.slice(index);
   };
 
   const headingNumber = chalkLeeHeadingNumberer(document.appearance.headingNumbering);
@@ -608,12 +616,15 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       switch (node.type) {
         case "paragraph": {
           if (anchoredAt.has(node.attrs.id)) await anchorPictures(node.attrs.id, at.width);
-          const content = open.numbered ? trimmedStart(node.content) : node.content;
+          const content = open.numbered ? trimmedStart(node.content, Boolean(node.attrs.tabStops?.length)) : node.content;
           const props = paragraphProps(node.attrs, at);
           if (at.inFrame && index === 0) props.beforePt ??= 0;
           if (at.inFrame && index === nodes.length - 1) props.afterPt ??= 0;
           // Set in further, the first line takes the number hanging before it along, as on the paper.
           if (open.numbered && !node.attrs.listType && node.attrs.indentLeftPt != null) open.props.leftPt = Math.max(open.props.leftPt!, props.leftPt!);
+          const style = at.style ?? paragraphStyle(node.attrs.role, at.inCell);
+          props.style = style;
+          if (props.align === "left" && style && styleLooks.get(style)?.align) props.alignLeft = true;
           const stops = tabStops(node.attrs, at, leading(props), open.numbered);
           if (stops.length) props.tabs = stops;
           let ending = "";
@@ -627,8 +638,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const used = (JSON.stringify(content ?? []).match(/\\t/g) ?? []).length;
             props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), ...stops.slice(0, used).filter(tab => tab.pos < right), { val: "right", pos: right }];
           }
-          const style = at.style ?? paragraphStyle(node.attrs.role, at.inCell);
-          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content, facesIn(style)) + ending, leading({ ...props, style })));
+          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content, facesIn(style)) + ending, leading(props)));
           break;
         }
         case "heading": {
@@ -637,6 +647,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const label = numbered ? `${numbered}${/[、）.]$/.test(numbered) ? "" : " "}` : "";
           const props = paragraphProps(node.attrs, at);
           const style = `Heading${node.attrs.level}`, inBody = nodes === document.content.content;
+          const stops = tabStops(node.attrs, at, leading({ ...props, style }), open.numbered);
+          if (stops.length) props.tabs = stops;
           if (inBody && tocOmitted.has(node.attrs.id) && !ownStyles.has(`${style}Unlisted`)) ownStyles.set(`${style}Unlisted`, unlistedHeadingStyle(node.attrs.level));
           const numberMarks = numberWordMarks(node.attrs.level), typed = numbered || !numberMarks.length ? 0 : headingNumberPart(node);
           inHeading = true;

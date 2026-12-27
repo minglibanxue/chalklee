@@ -581,7 +581,9 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 
 `paragraphs` 按所管的段落记，键与 `id` 相同：`h1` 至 `h6`、`body`、`role.<用途>`（如说明 `role.note`、引文 `role.quote`）、全部题目的 `q.stem`、`q.option`、`q.answer`、`q.analysis`，以及某一种题的 `q.<第几类>`（整道题，如 `q.2`）和 `q.<第几类>.stem` 等。`look` 只写改过的项，包括字体、字号、粗细、斜体、下划线、颜色、对齐、行距、段前段后、缩进、底色、边框和分页；标题的 `number` 是编号那几个字（“第一讲”“一、”，手写的和自动的都算）自己的字体、字号、粗细、斜体和颜色，省略时与标题相同；缩进以字符计的写 `firstLineIndentChars`、`indentLeftChars`、`indentRightChars`（首行缩进 2 字符写 `2`，随字号变），同时写上相应的磅值 `firstLineIndentPt`、`indentLeftPt`、`indentRightPt`，供不认识字符写法的应用使用，两者都有时按字符画。单独一段的首行缩进同样写在这一段或标题的 `attrs` 上，`firstLineIndentChars` 优先于 `firstLineIndentPt`，两者都有时优先于样式。正文的缩进、底色和边框不用在表格里，首行缩进也不用在列表、居中和右对齐的段落上；`border` 默认画在四边，`borderSides` 写出只画哪几边，如只要下边线写 `["bottom"]`；`fitWords: true` 使底色和边框只有文字那么宽，按 `textAlign` 居左、居中或居右，省略时与正文同宽；`basedOn` 指向另一种样式，省略的项从它继承。某一种题的样式写在全部题目的样式之后，只覆盖它写到的项。`q.1` 和 `q.1.stem` 等只管普通题，其他种类不跟随；没有这些键时普通题就用 `q.stem` 等全部题目的样式。
 
-段落或标题的制表位写在它自己的 `attrs.tabStops` 上，使文字中的制表符（`\t`）对齐到固定位置，例如 `[{ "positionPt": 100 }, { "positionPt": 220, "align": "center" }, { "positionPt": 400, "align": "right" }]`。`positionPt` 从段落左边缘量起，不受左缩进和首行缩进影响，题干从题号所在的一栏量起；按从小到大排列，最多 32 个。`align` 省略时制表符后的文字从这里开始，`center` 以这里为中心，`right` 到这里结束。制表符对齐到它后面的下一个制表位，之后没有制表位时只留两个字的空隙；居中和右对齐的段落不使用制表位。不认识 `tabStops` 的应用把制表符显示成普通空隙，保存时应保留这个属性。
+段落或标题的制表位写在它自己的 `attrs.tabStops` 上，使文字中的制表符（`\t`）对齐到固定位置，例如 `[{ "positionPt": 100 }, { "positionPt": 220, "align": "center" }, { "positionPt": 400, "align": "right" }]`。`positionPt` 从段落左边缘量起，不受左缩进和首行缩进影响，题干从题号所在的一栏量起。制表位按从小到大排列，最多 32 个。`align` 省略时制表符后的文字从这里开始，`center` 以这里为中心，`right` 到这里结束。
+
+制表符对齐到后面第一个可用的制表位，没有可用的制表位时留两个字的空隙。段落居中或右对齐时，所有制表位暂停使用。分栏或调整右缩进后，超出当前行右边界的制表位暂停使用。保存时保留这些位置和对齐方式，恢复原来的排版后重新生效。不认识 `tabStops` 的应用把制表符显示成普通空隙，保存时应保留这个属性。
 
 `strong` 与 `paragraphs` 并列，是正文和题目里加粗的字的样子：字体（`fontFamilies`）、颜色（`color`）、底色（`background`），以及 `fontWeight: "normal"`，即不加粗、只靠前几项区分。省略时只是加粗。标题和表头里的加粗不受影响。
 

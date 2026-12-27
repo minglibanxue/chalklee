@@ -3,6 +3,7 @@ import type { ChalkLeeTabStop } from "@chalklee/format";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { lineTabStops } from "../../../shared/document/tabStops";
 import { selectedTextBlocks } from "./textFormatting";
 import { chalkLeeElementScale } from "./viewport";
 
@@ -51,6 +52,8 @@ export function chalkLeeChangedTabStops(value: unknown, { at, to }: ChalkLeeTabS
   const kept = at === undefined ? stops : stops.filter(stop => Math.abs(stop.positionPt - at) >= SAME_PT);
   // Selected along with the one changed, but without that stop.
   if (at !== undefined && kept.length === stops.length) return stops;
+  // A different paragraph in the selection may already be full, including stops in a wider column.
+  if (at === undefined && stops.length >= CHALKLEE_MAX_TAB_STOPS) return stops;
   return to ? chalkLeeTabStops([...kept.filter(stop => Math.abs(stop.positionPt - to.positionPt) >= SAME_PT), to]) : kept;
 }
 
@@ -112,26 +115,41 @@ export function chalkLeeParagraphPart(paragraph: HTMLElement, x: number, y: numb
   return parts.find(part => x >= part.left - 1 && x <= part.right + 1 && y >= part.top - 1 && y <= part.bottom + 1) ?? parts[0];
 }
 
-/**
- * A tab is drawn as wide as takes it to `tab-size` from the start of its line, and that is all that needs measuring:
- * typing before it leaves the text after it in place. `tab-size` counts from where the line starts, the first line's
- * indent included, which the paragraph's left padding is away from the edge the stops are measured from; beside a
- * picture it is read back from where a tab came out.
- */
-function tabSizes(paragraph: HTMLElement, tabs: readonly HTMLElement[], scale: number): Array<[HTMLElement, string]> {
+type TabSize = { tab: HTMLElement; size: string; display: string };
+
+/** Width from the same origin as the ruler, in unscaled pixels. Left padding is the indent, not the origin. */
+function tabRoom(part: DOMRect, scale: number, style: CSSStyleDeclaration) {
+  return part.width / scale - (parseFloat(style.borderLeftWidth) || 0) - (parseFloat(style.borderRightWidth) || 0) - (parseFloat(style.paddingRight) || 0);
+}
+
+const minimumAdvance = (em: number) => em * .3;
+
+/** Stops are stored to hundredths of a point, while the width of a sheet is laid out in fractional pixels. */
+export function chalkLeeFittedTab(target: number | null, room: number, after: number, start: number, line: number) {
+  if (target === null || target > room + .02) return null;
+  // Leave half a pixel for rounding when the words end right at the edge, even before any words are typed.
+  const latest = room - after - .5;
+  const at = latest < target && latest > target - 1 ? latest : target;
+  // Before a hanging indent a native tab lands on the line origin itself, regardless of tab-size.
+  // Give that tab its own origin at the caret, retaining the actual tab character for editing and copying.
+  const isolated = start < line - .02;
+  const width = at - (isolated ? start : line);
+  return width > 0 ? { width, isolated } : null;
+}
+
+/** A native tab counts from the paragraph's padding, or the start of a line beside a picture. */
+function tabSizes(paragraph: HTMLElement, tabs: readonly HTMLElement[], scale: number): TabSize[] {
   const style = getComputedStyle(paragraph);
-  // A line in the middle or to the right moves with its own width: its tabs are plain gaps.
-  const stops = ["center", "right", "end"].includes(style.textAlign) ? [] : read(paragraph.dataset.tabStops);
   const padding = parseFloat(style.paddingLeft) || 0, border = parseFloat(style.borderLeftWidth) || 0, em = parseFloat(style.fontSize) || 14;
-  const least = em * .3, gap = em * 2;
+  const least = minimumAdvance(em), gap = em * 2;
   const breaks = [...paragraph.querySelectorAll("br:not(.ProseMirror-trailingBreak)")];
   const shown = tabs.flatMap(tab => { const rect = tab.getClientRects()[0]; return rect ? [{ tab, rect }] : []; });
   let room = Infinity;
-  const runs = shown.map(({ tab, rect }, index): ChalkLeeTabRun & { line: number } => {
+  const runs = shown.map(({ tab, rect }, index): ChalkLeeTabRun & { line: number; start: number } => {
     const previous = shown[index - 1];
     const part = chalkLeeParagraphPart(paragraph, (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
     const zero = (part?.left ?? rect.left) + border * scale;
-    if (part) room = Math.min(room, part.width / scale - border - (parseFloat(style.borderRightWidth) || 0) - (parseFloat(style.paddingRight) || 0));
+    if (part) room = Math.min(room, tabRoom(part, scale, style));
     const after = paragraph.ownerDocument.createRange();
     after.setStartAfter(tab);
     const next = shown[index + 1]?.tab;
@@ -140,21 +158,24 @@ function tabSizes(paragraph: HTMLElement, tabs: readonly HTMLElement[], scale: n
     const sameLine = previous && Math.abs(previous.rect.top - rect.top) < rect.height / 2 && rect.left >= previous.rect.right - 1;
     const size = parseFloat(tab.style.tabSize), landed = (rect.right - zero) / scale;
     // How far the start of the line is from the paragraph's own edge, where the tab, wide already, says so.
-    const offset = size > 0 && rect.width ? landed - Math.max(1, Math.round((landed - padding) / size)) * size : padding;
+    const start = (rect.left - zero) / scale;
+    const offset = size > 0 && rect.width && !tab.style.display ? landed - Math.max(1, Math.round((landed - padding) / size)) * size : padding;
     return {
-      ...sameLine ? {} : { x: (rect.left - zero) / scale }, before: sameLine ? (rect.left - previous.rect.right) / scale : 0,
-      after: naturalWidth(after) / scale, line: Math.abs(offset - padding) > 1 ? offset : padding
+      ...sameLine ? {} : { x: start }, before: sameLine ? (rect.left - previous.rect.right) / scale : 0,
+      after: naturalWidth(after) / scale, start, line: offset > padding + 1 && offset <= start ? offset : padding
     };
   });
+  const stops = lineTabStops(read(paragraph.dataset.tabStops), style.textAlign, room / PX_PER_PT);
   const targets = chalkLeeTabTargets(stops.map(stop => ({ x: stop.positionPt * PX_PER_PT, align: stop.align })), runs, least, gap);
-  return shown.flatMap(({ tab }, index): Array<[HTMLElement, string]> => {
-    const target = targets[index];
-    // Words that end just at the paper's edge are not to be taken to the next line by a rounded pixel.
-    const latest = room - runs[index].after - .5;
-    const at = target === null || target > room ? null : latest < target && latest > target - 1 ? latest : target;
-    const size = at === null || at <= runs[index].line ? "" : `${Math.round((at - runs[index].line) * 100) / 100}px`;
+  return shown.flatMap(({ tab }, index): TabSize[] => {
+    const { after, start, line } = runs[index];
+    const fit = chalkLeeFittedTab(targets[index], room, after, start, line);
+    const size = fit ? `${Math.round(fit.width * 100) / 100}px` : "";
+    // A plain tab needs a fresh origin too. Otherwise 2em advances only to the next multiple of 2em.
+    const display = !fit || fit.isolated ? "inline-block" : "";
     const current = tab.style.tabSize;
-    return current === size || current && size && Math.abs(parseFloat(current) - parseFloat(size)) < .25 ? [] : [[tab, size]];
+    if (tab.style.display === display && (current === size || current && size && Math.abs(parseFloat(current) - parseFloat(size)) < .25)) return [];
+    return [{ tab, size, display }];
   });
 }
 
@@ -162,11 +183,16 @@ function tabSizes(paragraph: HTMLElement, tabs: readonly HTMLElement[], scale: n
 const fitted = new WeakSet<HTMLElement>();
 
 /** The editor would take a tab's new width for something typed, and draw its paragraph again without it. */
-function writeSizes(content: HTMLElement, sizes: ReadonlyArray<[HTMLElement, string]>) {
+function writeSizes(content: HTMLElement, sizes: readonly TabSize[]) {
   const view = content.closest<HTMLElement & { editor?: Editor }>(".ProseMirror")?.editor?.view;
   const observer = (view as unknown as { domObserver?: { stop(): void; start(): void } } | undefined)?.domObserver;
   observer?.stop();
-  try { for (const [tab, size] of sizes) tab.style.tabSize = size; }
+  try {
+    for (const { tab, size, display } of sizes) {
+      tab.style.display = display;
+      tab.style.tabSize = size;
+    }
+  }
   finally { observer?.start(); }
 }
 
@@ -219,29 +245,33 @@ function tabDecorations(doc: ProseMirrorNode) {
 
 /** Parts Tab goes on from: a question's parts and a table's cells. Elsewhere it is for the text itself. */
 const STEPPED = new Set(["questionStem", "questionAnswer", "questionAnalysis", "option", "tableCell", "tableHeader"]);
+type TabLine = { rightPt: number; align: string; leastPt: number };
 
 /**
  * Tab in a paragraph with stops: a tab character, to the next stop after the caret (`x`, in points from where the
  * stops are measured). Past the last one Tab goes on to the next part or cell as ever; in running text it is a gap.
  */
-export function chalkLeeTabKeyTransaction(state: EditorState, x: number | null): Transaction | null {
+export function chalkLeeTabKeyTransaction(state: EditorState, x: number | null, line?: TabLine): Transaction | null {
   const { selection } = state, { $from } = selection;
   if (!selection.empty || !$from.parent.isTextblock) return null;
-  const stops = chalkLeeTabStops($from.parent.attrs.tabStops);
+  const stops = lineTabStops(chalkLeeTabStops($from.parent.attrs.tabStops), line?.align ?? $from.parent.attrs.textAlign, line?.rightPt ?? Infinity);
   if (!stops.length) return null;
   let stepped = false;
   for (let depth = $from.depth - 1; depth > 0; depth--) stepped ||= STEPPED.has($from.node(depth).type.name);
-  if (stepped && (x === null || !stops.some(stop => stop.positionPt > x + 3))) return null;
+  if (stepped && (x === null || !stops.some(stop => stop.positionPt >= x + (line?.leastPt ?? 3)))) return null;
   return state.tr.insertText("\t").scrollIntoView();
 }
 
-function caretPlace(view: EditorView): number | null {
+function caretPlace(view: EditorView) {
   const { $head } = view.state.selection;
   const paragraph = view.nodeDOM($head.before());
   if (!(paragraph instanceof HTMLElement)) return null;
   const caret = view.coordsAtPos($head.pos);
   const part = chalkLeeParagraphPart(paragraph, caret.left, (caret.top + caret.bottom) / 2);
-  return part ? ((caret.left - part.left) / chalkLeeElementScale(view.dom) - (parseFloat(getComputedStyle(paragraph).borderLeftWidth) || 0)) / PX_PER_PT : null;
+  if (!part) return null;
+  const scale = chalkLeeElementScale(view.dom), style = getComputedStyle(paragraph);
+  const x = ((caret.left - part.left) / scale - (parseFloat(style.borderLeftWidth) || 0)) / PX_PER_PT;
+  return { x, rightPt: tabRoom(part, scale, style) / PX_PER_PT, align: style.textAlign, leastPt: minimumAdvance(parseFloat(style.fontSize) || 14) / PX_PER_PT };
 }
 
 /** How much larger than laid out the text is on the screen: the paper says, a card is measured. */
@@ -282,8 +312,10 @@ export const ChalkLeeTabStopsExtension = Extension.create({
     return {
       Tab: () => {
         const { view } = this.editor, { $from } = view.state.selection;
-        if (!$from.parent.attrs.tabStops) return false;
-        const transaction = chalkLeeTabKeyTransaction(view.state, caretPlace(view));
+        if (!view.state.selection.empty || !$from.parent.attrs.tabStops) return false;
+        const place = caretPlace(view);
+        if (!place) return false;
+        const transaction = chalkLeeTabKeyTransaction(view.state, place.x, place);
         if (transaction) view.dispatch(transaction);
         return Boolean(transaction);
       }
