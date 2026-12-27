@@ -595,7 +595,9 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     const top = Math.max(0, Math.min(...[base, ...left].map(part => part.y - part.height)) - base.height * .5);
     const right = Math.min(geometry.width, base.x + base.width + base.height);
     const bottom = Math.min(geometry.height, Math.max(...[base, ...left].map(part => part.y)) + base.height * .5);
-    return [{ box: [x / geometry.width * 1000, top / geometry.height * 1000, (right - x) / geometry.width * 1000, (bottom - top) / geometry.height * 1000] as [number, number, number, number],
+    const box = toThousandths([x, top, right - x, bottom - top], geometry);
+    if (!box) return [];
+    return [{ box,
       base: base.item.str.trim(), aboveLeft: above[0].item.str.trim(), belowLeft: below[0].item.str.trim() }];
   }).slice(0, 16);
   if (!local && /\d{1,3}\s*[-–—~～]\s*\d{1,3}\s*[A-H]{3,}/.test(plain)) return { ...result, reason: "集中答案表需要按题号展开，使用视觉识别" };
@@ -617,7 +619,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   // Frames drawn round words, found before tables so that no table takes in a frame's edge or the lines under its words.
   const frameCandidates = pdfFrameAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], geometry, body);
   // Converting by rules keeps each figure as printed, its labels in it, and its pictures and lines with it.
-  let figures: PdfFigureArea[] = [];
+  let figures: (PdfFigureArea & { crop: Box })[] = [];
   const inlineDrawn: [number, number][] = [];
   if (local) {
     const pictures = images.flatMap(image => image.pageBounds ? [[image.pageBounds[0] / 1000 * geometry.width, image.pageBounds[1] / 1000 * geometry.height, image.pageBounds[2] / 1000 * geometry.width, image.pageBounds[3] / 1000 * geometry.height] as Box] : []);
@@ -625,7 +627,10 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     // A ruled table is cut whole, with whatever is drawn in its cells.
     const tables = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body, frameCandidates);
     const inTable = (box: Box) => tables.some(({ box: table }) => box[0] + box[2] / 2 > table[0] && box[0] + box[2] / 2 < table[0] + table[2] && box[1] + box[3] / 2 > table[1] && box[1] + box[3] / 2 < table[1] + table[3]);
-    figures = [...tables, ...areas.filter(area => !area.inline && !inTable(area.box))];
+    figures = [...tables, ...areas.filter(area => !area.inline && !inTable(area.box))].flatMap(area => {
+      const crop = toThousandths(area.box, geometry, 1);
+      return crop ? [{ ...area, crop }] : [];
+    });
     // Formulas drawn in a line are cut from the page with it.
     inlineDrawn.push(...areas.filter(area => area.inline && !inTable(area.box)).map(area => [area.box[1], area.box[1] + area.box[3]] as [number, number]));
     // Its labels are printed in the figure; a caption naming its question says whose it is, and is not a line either.
@@ -646,7 +651,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     * Math.max(0, Math.min(frame[1] + frame[3], table[1] + table[3]) - Math.max(frame[1], table[1])) > frame[2] * frame[3] * .3;
   const frameBoxes = frameCandidates.filter(frame => !figures.some(({ box }) => box[0] <= frame[0] + 1 && box[1] <= frame[1] + 1 && box[0] + box[2] >= frame[0] + frame[2] - 1 && box[1] + box[3] >= frame[1] + frame[3] - 1))
     .filter(frame => !ruled.some(table => overlaps(frame, table.box)) && framesWords(frame, readable));
-  const pageFrames = frameBoxes.map(frame => toThousandths(frame, geometry));
+  const pageFrames = frameBoxes.map(frame => toThousandths(frame, geometry, 1)).filter((box): box is Box => !!box);
   // The rules a frame is drawn with are kept as the frame.
   const frameEdge = (rule: Box) => frameBoxes.some(frame => Math.abs(rule[0] - frame[0]) <= 3 && Math.abs(rule[2] - frame[2]) <= 6
     && (Math.abs(rule[1] - frame[1]) <= 2 || Math.abs(rule[1] - frame[1] - frame[3]) <= 2));
@@ -736,10 +741,12 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       const left = Math.max(0, within ? 0 : ends && ends + .5, Math.min(starts, ...within ? [...labels].map(label => label.x) : []) - body * .5), right = Math.min(geometry.width, Math.max(...parts.map(part => part.x + part.width)) + body * .5);
       const from = Math.max(0, Math.min(band.top, ...parts.map(part => part.y - part.height)) - body * .3), to = Math.min(geometry.height, Math.max(band.bottom, ...parts.map(part => part.y)) + body * .3);
       const ref = `pdf_${pageNumber}_formula_${regions.length + 1}`;
-      const box: Box = [left / geometry.width * 1000, from / geometry.height * 1000, (right - left) / geometry.width * 1000, (to - from) / geometry.height * 1000];
+      const box = toThousandths([left, from, right - left, to - from], geometry);
+      if (!box) continue;
       result.blocks.push({ type: "paragraph", attrs: { id: ref, spaceAfterPt: 0 }, content: [{ type: "text", text }] });
       result.lines.push({ ref, text, box });
-      const erase = within ? [...labels].map((label): Box => [(label.x - 1) / geometry.width * 1000, (label.y - label.height) / geometry.height * 1000, (label.width + 1) / geometry.width * 1000, label.height * 1.25 / geometry.height * 1000]) : undefined;
+      const erase = within ? [...labels].map(label => toThousandths([label.x - 1, label.y - label.height, label.width + 1, label.height * 1.25], geometry))
+        .filter((box): box is Box => !!box) : undefined;
       regions.push({ ref, text, box, ...(erase ? { erase } : {}) });
       continue;
     }
@@ -976,15 +983,14 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   }
   // Figures cut from the page with their labels, in reading order: a row of them side by side left to right, after
   // the row above.
-  const figureRows: PdfFigureArea[][] = [];
+  const figureRows: (typeof figures)[] = [];
   for (const figure of [...figures].sort((a, b) => a.box[1] - b.box[1])) {
     const row = figureRows.find(found => Math.min(found[0].box[1] + found[0].box[3], figure.box[1] + figure.box[3]) - Math.max(found[0].box[1], figure.box[1]) > Math.min(found[0].box[3], figure.box[3]) * .5);
     if (row) row.push(figure); else figureRows.push([figure]);
   }
-  const onPage = (box: Box): Box => [Math.max(0, box[0] - 1) / geometry.width * 1000, Math.max(0, box[1] - 1) / geometry.height * 1000, (box[2] + 2) / geometry.width * 1000, (box[3] + 2) / geometry.height * 1000];
   let count = 0;
   for (const row of figureRows) {
-    const boxes = row.sort((a, b) => a.box[0] - b.box[0]).map(figure => onPage(figure.box));
+    const boxes = row.sort((a, b) => a.box[0] - b.box[0]).map(figure => figure.crop);
     const top = Math.min(...boxes.map(box => box[1])), end = Math.max(...boxes.map(box => box[1] + box[3]));
     const at = result.lines.findIndex(line => line.box[1] > top);
     // Beside lines of a sentence it is printed next to, it goes after them, not into the middle of the sentence, but
@@ -1020,9 +1026,13 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   return result;
 }
 
-/** A box on the page in points, in thousandths of the page, a point wider on each side. */
-const toThousandths = (box: Box, geometry: PdfNativeGeometry): Box => [Math.max(0, box[0] - 1) / geometry.width * 1000, Math.max(0, box[1] - 1) / geometry.height * 1000,
-  (box[2] + 2) / geometry.width * 1000, (box[3] + 2) / geometry.height * 1000];
+/** PDF paths may extend beyond the crop box. Clip the padded edges before converting to page coordinates. */
+function toThousandths([x, y, w, h]: Box, { width, height }: PdfNativeGeometry, padding = 0): Box | undefined {
+  if (x >= width || y >= height || x + w <= 0 || y + h <= 0) return;
+  const left = Math.max(0, x - padding) / width * 1000, top = Math.max(0, y - padding) / height * 1000;
+  const right = Math.min(width, x + w + padding) / width * 1000, bottom = Math.min(height, y + h + padding) / height * 1000;
+  if (right > left && bottom > top) return [left, top, right - left, bottom - top];
+}
 
 /**
  * Whether a frame holds words: two rows of type or more, one across at least two fifths of it, and a dozen and a half

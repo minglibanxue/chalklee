@@ -10,6 +10,22 @@ const body = [item("An original reading passage with enough native text to inspe
 const extract = (items = body, extra: Partial<PdfNativeGeometry> = {}) => extractPdfNativeText({ items }, { ...geometry, ...extra }, 1);
 
 describe("native PDF text eligibility and source extraction", () => {
+  it("crops drawings at all four page edges, omitting paths wholly outside the printed page", () => {
+    const page = readPdfPageByRules({ items: body }, { ...geometry, paths: [
+      [552.75, -2, 50, 48], [-5, 752.5, 69, 54], [623, 300, 47, 55]
+    ] }, 1);
+    const figures = page?.regions?.filter(region => region.figure) ?? [];
+    expect(figures).toHaveLength(2);
+    const [first, last] = figures.map(region => region.box);
+    expect(first[0] + first[2]).toBe(1000);
+    expect(first[1]).toBe(0);
+    expect(first[3]).toBeCloseTo(47 / 800 * 1000);
+    expect(last[0]).toBe(0);
+    expect(last[2]).toBeCloseTo(65 / 600 * 1000);
+    expect(last[1] + last[3]).toBe(1000);
+    for (const figure of figures) expect(page?.lines.find(line => line.ref === figure.ref)?.box).toEqual(figure.box);
+  });
+
   it("keeps the page editable when a rail ends in a separate short stroke, leaving a nearby blank in the text", () => {
     const rail: [number, number, number, number] = [120, 225, 140, 0];
     const end: typeof rail = [106, 225.2, 12.5, 0];
