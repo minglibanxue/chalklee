@@ -17,6 +17,8 @@ import {
   chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue,
   type ChalkLeeMathCaret, type ChalkLeeMathEditRequest, type ChalkLeeMathOpeningKey, type ChalkLeeMathTarget
 } from "./mathEditing";
+import { chalkLeeElementScale } from "./viewport";
+import { standingFormulaAlign } from "../../../shared/document/mathLatex";
 import "./mathFieldSetup";
 
 /** `replaced`: selected text the new formula starts from and replaces. */
@@ -157,7 +159,7 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   const target = session.target;
   const node = target.kind === "edit" ? editor.state.doc.nodeAt(target.position) : null;
   const block = target.kind === "insert-block" || (target.kind === "edit" && target.nodeType === "blockMath")
-    ? { align: String(node?.attrs.textAlign ?? "center") } : null;
+    ? { align: standingFormulaAlign(node?.attrs ?? {}) } : null;
   return <MathSession key={session.key} editor={editor} toolbar={toolbar} sessionKey={session.key} initialLatex={session.initialLatex}
     editing={target.kind === "edit"} block={block} replaced={session.replaced} caret={target.kind === "edit" ? target.caret ?? "end" : "end"}
     openingKey={target.kind === "edit" ? target.key : undefined}
@@ -223,6 +225,28 @@ function keepLineOf(formula: Element | null | undefined, field: MathfieldElement
   keep("marginTop", shown.above - drawn.above);
   keep("marginBottom", shown.below - drawn.below);
   if (inline) keep("marginRight", shown.width - drawn.width);
+}
+
+/** The smallest a formula shown going on over lines of text is drawn in one line to write it; one longer scrolls in its field. */
+const SMALLEST_IN_LINE = .6;
+
+/**
+ * A formula wider than its line stays on the paper while it is written: it is made smaller to fit the line, as the
+ * paper shows one on a line of its own. `line` is what holds the formula: its own line, or the paragraph it is in.
+ */
+function fitToLine(field: MathfieldElement, line: Element | null | undefined, inline: boolean) {
+  const rect = line?.getClientRects()[0], drawn = field.shadowRoot?.querySelector(".ML__latex");
+  if (!line || !rect || !drawn) return;
+  const scale = chalkLeeElementScale(line), style = getComputedStyle(line), px = (value: string) => Number.parseFloat(value) || 0;
+  // A formula in the line has 2px either side of it, in the field as on the paper.
+  const available = rect.width / scale - px(style.paddingLeft) - px(style.paddingRight) - Math.max(0, px(style.textIndent)) - (inline ? 4 : 0);
+  field.style.zoom = "";
+  field.style.maxWidth = "none";
+  const width = drawn.getBoundingClientRect().width / scale;
+  const wanted = available > 0 && width > available ? Math.floor(available / width * 1000) / 1000 : 1;
+  const zoom = inline ? Math.max(wanted, SMALLEST_IN_LINE) : wanted;
+  field.style.zoom = zoom < 1 ? String(zoom) : "";
+  field.style.maxWidth = zoom > wanted ? `${(available / zoom).toFixed(2)}px` : zoom < 1 ? "none" : "";
 }
 
 /**
@@ -339,6 +363,16 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
 
+    const shownFormula = () => {
+      const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      return now?.key === sessionKey && editing
+        ? (editor.view.nodeDOM(now.position) as HTMLElement | null)?.querySelector("[data-chalklee-inline-math], [data-chalklee-block-math]") : null;
+    };
+    // The line of a formula of its own is the formula's until the field takes its place.
+    const fit = () => fitToLine(field, !block ? wrapper.closest("p, h1, h2, h3, h4, h5, h6, .chalklee-answer-line")
+      : wrapper.classList.contains("is-drawing") ? shownFormula() ?? wrapper.parentElement : wrapper, !block);
+    const written = new ResizeObserver(() => { if (!wrapper.classList.contains("is-drawing")) fit(); });
+
     const leave = (side: "after" | "before", then?: ChalkLeeMathOpeningKey, afterNumber = false, onItsLine = false) => current.current.onCommit(current.current.readDraft(), true, side, then, afterNumber, onItsLine);
     const detachNames = names.attach(field, wrapper);
     const detachTyping = attachChalkLeeMathTyping(field, wrapper, afterNumber => leave("after", undefined, afterNumber));
@@ -433,9 +467,9 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     // The field draws the formula in the next frame, before this: it then takes the formula's place in one step.
     const frame = window.requestAnimationFrame(() => {
       const now = chalkLeeInlineMathEditingKey.getState(editor.state);
-      if (now?.key === sessionKey && editing) {
-        keepLineOf((editor.view.nodeDOM(now.position) as HTMLElement | null)?.querySelector("[data-chalklee-inline-math], [data-chalklee-block-math]"), field, !block);
-      }
+      fit();
+      keepLineOf(shownFormula(), field, !block);
+      written.observe(field);
       wrapper.classList.remove("is-drawing");
       if (now?.key === sessionKey) editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, { ...now, shown: true }));
       place();
@@ -459,6 +493,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       window.cancelAnimationFrame(frame);
       stopDrag();
       resize.disconnect();
+      written.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
       detachTyping();

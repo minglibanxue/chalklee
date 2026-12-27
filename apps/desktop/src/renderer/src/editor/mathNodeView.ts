@@ -4,6 +4,7 @@ import { requestChalkLeeMathEdit, type ChalkLeeMathCaret } from "./mathEditing";
 import { bindPaperToolHole } from "./floatingBarPlacement";
 import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
+import { standingFormulaAlign } from "../../../shared/document/mathLatex";
 
 const SVG = "http://www.w3.org/2000/svg";
 // lucide "trash-2", the icon other things on the paper are deleted with.
@@ -63,7 +64,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
   const updateLayout = () => {
     if (node.attrs.id == null) delete formula.dataset.nodeId;
     else formula.dataset.nodeId = String(node.attrs.id);
-    if (!inline) formula.style.textAlign = node.attrs.textAlign ?? "center";
+    if (!inline) formula.style.textAlign = standingFormulaAlign(node.attrs);
   };
   const updateFormula = () => {
     const latex = String(node.attrs.latex ?? "");
@@ -127,7 +128,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
       const latexChanged = next.attrs.latex !== node.attrs.latex;
       const layoutChanged = next.attrs.id !== node.attrs.id || next.attrs.textAlign !== node.attrs.textAlign;
       node = next;
-      if (layoutChanged) updateLayout();
+      if (layoutChanged || latexChanged) updateLayout();
       if (latexChanged) updateFormula();
       return true;
     },

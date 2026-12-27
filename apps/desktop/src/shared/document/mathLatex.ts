@@ -180,6 +180,18 @@ export function shownMathLatex(latex: string): string {
   return closeVectors(markedArcs(chineseAsText(spaceOperatorArguments(mathLiveLatex(latex))).replace(/\\triangle(?![A-Za-z])/g, "\\mathord{\\triangle}")));
 }
 
+/** The rows MathLive spreads over the whole line. */
+const LINE_WIDE_ROWS = /\\begin\s*\{(?:align\*?|gather\*?|eqnarray)\}/;
+
+/**
+ * How a formula on a line of its own is set across it. The rows of `align`, `gather` and `eqnarray`, as the steps of a
+ * solution are written, start at the left with the text; any other formula is centered unless set otherwise.
+ */
+export function standingFormulaAlign({ latex, textAlign }: { latex?: unknown; textAlign?: unknown }) {
+  const align = textAlign === "left" || textAlign === "right" || textAlign === "justify" ? textAlign : "center";
+  return align === "center" && LINE_WIDE_ROWS.test(String(latex ?? "")) ? "left" : align;
+}
+
 /** The class of letters under an arrow, whose sides (math-arc.css) take none of the room MathLive leaves there. */
 export const CHALKLEE_VECTOR_CLASS = "chalklee-vector";
 

@@ -9,6 +9,7 @@ import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeSpanFontFami
 import { chalkLeeTabStopsAttribute, fitChalkLeeTabStops } from "../editor/tabStops";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { standingFormulaAlign } from "../../../shared/document/mathLatex";
 import { highlightText } from "../ui/highlightText";
 import type { QuestionBankHighlight } from "./questionPresentation";
 
@@ -227,7 +228,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
         {listType ? <span className="question-bank-list-mark">{listType === "ordered" ? `${listNumber}.` : "•"}</span> : null}{inline(node.content, Boolean(tabStops))}
       </p>;
       case "heading": return <p key={index} className="question-bank-heading" style={blockStyle(node.attrs)} data-tab-stops={tabStops}>{inline(node.content, Boolean(tabStops))}</p>;
-      case "blockMath": return <div key={index} className="question-bank-math-row" style={{ textAlign: node.attrs?.textAlign ?? "center" }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
+      case "blockMath": return <div key={index} className="question-bank-math-row" style={{ textAlign: standingFormulaAlign(node.attrs ?? {}) }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
       case "image": return <div key={index} className="question-bank-figure" style={node.attrs?.textAlign ? { justifyContent: figureAlign(node.attrs.textAlign) } : undefined}>{image(node, index)}</div>;
       case "graphic": {
         const percent = Number(node.attrs?.widthPercent);

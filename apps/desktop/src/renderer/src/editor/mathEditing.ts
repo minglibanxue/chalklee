@@ -3,7 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Mark } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type SelectionBookmark, type Transaction } from "@tiptap/pm/state";
 import type { InsertOptions } from "mathlive";
-import { editableChemistryLatex, mathFieldSource, mathLiveLatex, spaceOperatorArguments } from "../../../shared/document/mathLatex";
+import { editableChemistryLatex, mathFieldSource, mathLiveLatex, spaceOperatorArguments, standingFormulaAlign } from "../../../shared/document/mathLatex";
 
 export const CHALKLEE_MATH_EDIT_REQUEST_EVENT = "chalklee-math-edit-request";
 export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draft";
@@ -118,7 +118,7 @@ export function writeBesideBlockFormula(transaction: Transaction, position: numb
   const node = transaction.doc.nodeAt(position);
   const { paragraph, mathInline } = transaction.doc.type.schema.nodes;
   if (node?.type.name !== "blockMath" || !paragraph || !mathInline) return transaction;
-  const line = paragraph.create({ id: node.attrs.id, textAlign: node.attrs.textAlign ?? "center", ...space }, mathInline.create({ latex: node.attrs.latex }));
+  const line = paragraph.create({ id: node.attrs.id, textAlign: standingFormulaAlign(node.attrs), ...space }, mathInline.create({ latex: node.attrs.latex }));
   transaction.replaceWith(position, position + node.nodeSize, line);
   return transaction.setSelection(TextSelection.create(transaction.doc, position + (side === "before" ? 1 : 2)));
 }

@@ -12,6 +12,7 @@ import { chalkLeeBlanksWithOwnAnswers } from "./answersInStem";
 import { printedCitation, questionCitation } from "./citation";
 import type { DocxImage } from "./docxExport";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
+import { standingFormulaAlign } from "./mathLatex";
 import { questionNote } from "./note";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
@@ -185,7 +186,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
           rows.push({ parts, role, align: node.attrs.textAlign ?? (role === 1 ? "center" : "left") });
           break;
         }
-        case "blockMath": rows.push({ parts: wsdMath(node.attrs.latex, true), align: "center" }); break;
+        case "blockMath": rows.push({ parts: wsdMath(node.attrs.latex, true), align: standingFormulaAlign(node.attrs) }); break;
         case "image": case "graphic": {
           const image = node.type === "image" ? await picture(node.attrs, available) :
             await picture({ id: node.attrs.id, assetId: "", widthPt: available * (node.attrs.widthPercent ?? 100) / 100 },

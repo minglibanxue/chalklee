@@ -300,6 +300,20 @@ describe("editable Word export", () => {
     expect(drawn).not.toContain('w:sz="16"');
   });
 
+  it("sets a formula on a line of its own across the page as the paper does", async () => {
+    const document = createEmptyChalkLeeDocument("公式");
+    const steps = String.raw`\begin{align*}x+1&=2\\x&=1\end{align*}`;
+    document.content.content = [
+      { type: "blockMath", attrs: { id: "steps", latex: steps, textAlign: "center" } },
+      { type: "blockMath", attrs: { id: "one", latex: "x=1" } },
+      { type: "blockMath", attrs: { id: "right", latex: steps, textAlign: "right" } }
+    ];
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    expect((body.match(/<w:p>.*?<\/w:p>/gs) ?? []).filter(line => line.includes("<m:oMath>")).map(line => /<w:jc w:val="(\w+)"/.exec(line)?.[1] ?? "left"))
+      .toEqual(["left", "center", "right"]);
+  });
+
   it("keeps vectors, stretchy cases, accents and Unicode symbols in editable Word equations", async () => {
     const document = createEmptyChalkLeeDocument("公式");
     const formulas = [

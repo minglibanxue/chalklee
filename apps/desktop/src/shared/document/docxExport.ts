@@ -6,6 +6,7 @@ import { chalkLeeCssDeclarations, chalkLeeDesignSolutionLabels, chalkLeeParagrap
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
 import { docxMath, docxXml as xml } from "./docxMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
+import { standingFormulaAlign } from "./mathLatex";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
@@ -739,7 +740,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         }
         case "blockMath":
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
-          parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: node.attrs.textAlign ?? "center", keepNext }));
+          parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
           break;
         case "pageBreak": parts.push(PAGE_BREAK); break;
         case "divider": parts.push(p("", { leftPt: at.leftPt, borders: '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>' })); break;

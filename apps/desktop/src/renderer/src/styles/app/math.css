@@ -249,6 +249,10 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
   white-space: pre-wrap;
 }
 
+/* MathLive spreads the rows of align, gather and eqnarray over the whole line. As wide as they are written, they are set
+   across it as any formula (standingFormulaAlign), made smaller when too wide, and leave a blank beside them. */
+[data-chalklee-block-math] > .chalklee-math-render > .ML__latex { width: min-content; }
+
 /* A formula closing a frame leaves the space under it to the frame, as a line of words does. */
 .chalklee-box [data-chalklee-block-math]:last-child,
 .chalklee-box .react-renderer:last-child > [data-chalklee-block-math] { margin-bottom: 0; }

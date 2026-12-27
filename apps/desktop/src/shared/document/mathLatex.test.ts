@@ -1,8 +1,21 @@
 import { convertLatexToMarkup } from "mathlive";
 import { describe, expect, it } from "vitest";
-import { chineseAsText, editableChemistryLatex, formulaPlainText, mathFieldSource, mathLiveLatex, shownMathLatex } from "./mathLatex";
+import { chineseAsText, editableChemistryLatex, formulaPlainText, mathFieldSource, mathLiveLatex, shownMathLatex, standingFormulaAlign } from "./mathLatex";
 
 const shown = (latex: string) => convertLatexToMarkup(mathLiveLatex(latex)).replace(/<[^>]+>/g, "");
+
+describe("formulas on a line of their own", () => {
+  it("starts the rows MathLive spreads over the line at the left, and centers any other unless it is set otherwise", () => {
+    const rows = (name: string) => `\\begin{${name}}x+1&=2\\\\x&=1\\end{${name}}`;
+    for (const name of ["align", "align*", "gather", "gather*", "eqnarray", "aligned", "gathered", "cases", "split"]) {
+      const spread = /ML__(?:align|gather|eqnarray)_environment/.test(convertLatexToMarkup(shownMathLatex(rows(name))));
+      expect(standingFormulaAlign({ latex: rows(name), textAlign: "center" }), name).toBe(spread ? "left" : "center");
+      expect(standingFormulaAlign({ latex: rows(name), textAlign: "right" }), name).toBe("right");
+    }
+    expect(standingFormulaAlign({ latex: "x=1", textAlign: null })).toBe("center");
+    expect(standingFormulaAlign({ latex: "x=1", textAlign: "left" })).toBe("left");
+  });
+});
 
 describe("formulas handed to MathLive", () => {
   it("keeps paired reaction directions distinct through visual edits and restores standard notation", () => {

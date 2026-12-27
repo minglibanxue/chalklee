@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
-import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue } from "./mathEditing";
+import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue, writeBesideBlockFormula } from "./mathEditing";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false }),
@@ -120,6 +120,15 @@ describe("transactional formula editing", () => {
       expect(transaction.selection.$from.parent).toBe(line);
       expect(transaction.selection.$from.parentOffset).toBe(side === "after" ? 1 : 0);
     }
+  });
+
+  it("keeps the steps of a solution at the left when words are written beside them", () => {
+    const latex = "\\begin{align*}x+1&=2\\\\x&=1\\end{align*}";
+    const doc = schema.nodes.doc.create(null, [schema.nodes.blockMath.create({ latex, textAlign: "center" })]);
+    const state = EditorState.create({ schema, doc, selection: NodeSelection.create(doc, 0) });
+    const line = writeBesideBlockFormula(state.tr, 0, "after", { spaceBeforePt: 6.75, spaceAfterPt: 6.75 }).doc.firstChild;
+    expect(line?.type.name).toBe("paragraph");
+    expect(line?.attrs.textAlign).toBe("left");
   });
 
   it("does not add a paragraph or steal the current selection when applying from an outside click", () => {
