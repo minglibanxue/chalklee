@@ -11,6 +11,7 @@ import { previewPagesToPrint, tooLargeAPrint } from "./previewPages";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "../editor/printImages";
 import { chalkLeeUnmatchedDesignSelectors } from "../editor/designCoverage";
 import type { PreviewController } from "../viewers/types";
+import { PREVIEW_BLOCKS, type PreviewHtml } from "../../../shared/conversion/previewHtml";
 import { auditImportRender, inspectImportPrint } from "../../../shared/conversion/renderAudit";
 import { formatElectronPageRanges, normalizeOutputPages, type DocumentOutputOptions } from "../../../shared/document/output";
 import { DOCX_SOLUTIONS_ID } from "../../../shared/document/docxExport";
@@ -30,6 +31,29 @@ const decode = (value: string) => {
 };
 const PAPER_SHEETS = ".chalklee-paper-sheets > .chalklee-paper-sheet";
 const elementCount = (root: HTMLElement) => root.getElementsByTagName("*").length;
+/** The print DOM with each block's pages, for previewHtmlOn: `print` is a copy, its blocks taken out of it. */
+function renderedByPage(print: HTMLElement, paper: HTMLElement): PreviewHtml {
+  const sheets = Array.from(paper.querySelectorAll(PAPER_SHEETS), sheet => sheet.getBoundingClientRect());
+  const flow = print.querySelector(".chalklee-editor-content");
+  if (!flow || !sheets.length) return { shell: PREVIEW_BLOCKS, blocks: [{ from: 1, to: Math.max(1, sheets.length), html: print.outerHTML }] };
+  // A question's view stands in a wrapper of the editor's own.
+  const idOf = (block: HTMLElement) => block.dataset.nodeId ?? block.querySelector<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+  const live = new Map(Array.from(paper.querySelector(".chalklee-editor-content")!.children as HTMLCollectionOf<HTMLElement>, block => [idOf(block), block.getBoundingClientRect()]));
+  let from = 1, to = 1;
+  const blocks = Array.from(flow.children as HTMLCollectionOf<HTMLElement>, block => {
+    const rect = live.get(idOf(block));
+    // What the paper does not show by itself goes with the block before it.
+    if (rect?.height) {
+      from = Math.max(1, sheets.findIndex(sheet => sheet.bottom > rect.top + .5) + 1);
+      to = Math.max(from, sheets.findLastIndex(sheet => sheet.top < rect.bottom - .5) + 1);
+    }
+    return { from, to, html: block.outerHTML };
+  });
+  // Headers and footers are alike on every page but for an odd and an even one.
+  for (const place of ["header", "footer"]) print.querySelectorAll(`.chalklee-running-line[data-place="${place}"]`).forEach((line, index) => { if (index > 1) line.remove(); });
+  flow.replaceChildren(print.ownerDocument.createComment(PREVIEW_BLOCKS.slice(4, -3)));
+  return { shell: print.outerHTML, blocks };
+}
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const noop = () => {};
 
@@ -171,10 +195,10 @@ export function startImportPreview() {
       // Printing moves a table's header rows into <thead> so they repeat on every page. Show them
       // where the editor keeps them, so CSS chosen from this HTML matches on screen as well.
       html.querySelectorAll("[data-chalklee-table] > thead").forEach(head => { head.nextElementSibling?.prepend(...Array.from(head.children)); head.remove(); });
-      const renderedHtml = html.outerHTML;
+      const rendered = renderedByPage(html, paper);
       const audit = auditImportRender(archive.document, inspectImportPrint(printRoot), view);
       laidOut = { paper, page: archive.document.appearance.page, view, printRoot };
-      return { audit, layout, unmatchedCss, renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
+      return { audit, layout, unmatchedCss, rendered };
     },
     /**
      * Prepares the paper load() laid out for printing, once: all of it, or of a long one the `asked` pages with those after

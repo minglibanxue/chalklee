@@ -49,7 +49,7 @@ export const CONVERSION_SESSION_TOOLS: ChalkLeeTool[] = [
       document: Type.String({ minLength: 1, description: "文件夹（含 document.json 和 assets/，图片文件名去掉扩展名就是 assetId）、.chalklee 文件或底稿的 plan.json（start.plan）的本机绝对路径；document.json 的写法见 conversion_guide({part:\"document\"})，plan.json 的写法见 conversion_guide({part:\"plan\"})。" }),
       preview: Type.Optional(Type.Boolean({ default: false, description: "true 时仅渲染预览和检查漏字，不保存" })),
       pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3, description: "preview:true 时查看的页码，每次最多 3 页" })),
-      html: Type.Optional(Type.Boolean({ default: false, description: "preview:true 时另返回实际卷面 HTML" })),
+      html: Type.Optional(Type.Boolean({ default: false, description: "preview:true 时另返回所看几页的实际卷面 HTML" })),
       agentName: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
       draft: Type.Optional(Type.Boolean({ default: false })),
       checks: Type.Optional(Type.Array(Type.Object({

@@ -27,6 +27,7 @@ import { ocrSwitchedText } from "../../shared/settings/ocr";
 import { externalOcr, type ChosenOcr } from "../settings/ocr";
 import { isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry } from "../workspace/files";
 import { builtInProgress } from "../../shared/conversion/tasks";
+import { previewHtmlOn } from "../../shared/conversion/previewHtml";
 import { ownDocumentGaps, type OwnDocumentGap } from "./ownDocumentGaps";
 import { settleDeliveredDocument } from "./organizedDocument";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
@@ -329,7 +330,7 @@ export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] |
     const { images } = await host.pages(print.pdf, selected.map(page => print.pages ? print.pages.indexOf(page) + 1 : page), signal, measure);
     const layout = paper.layout && paper.layout.used.length !== paper.pageCount
       ? { ...paper.layout, note: `编辑区分为 ${paper.layout.used.length} 页，打印为 ${paper.pageCount} 页，页数以 pageCount 为准` } : paper.layout;
-    return { pageCount: paper.pageCount, audit: paper.audit, layout, unmatchedCss: paper.unmatchedCss ?? [], renderedHtml: paper.renderedHtml, htmlTruncated: paper.htmlTruncated,
+    return { pageCount: paper.pageCount, audit: paper.audit, layout, unmatchedCss: paper.unmatchedCss ?? [], ...(paper.rendered ? previewHtmlOn(paper.rendered, selected) : {}),
       images: images.map((image, index) => ({ ...image, page: selected[index] })) };
   } finally { host.close(); }
 }

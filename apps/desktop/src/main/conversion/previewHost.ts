@@ -4,12 +4,13 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { assertPdfPageCount, validatedPdfPage, validatedPrintScale } from "../workspace/pdfExport";
 import type { ImportRenderAudit } from "../../shared/conversion/renderAudit";
+import type { PreviewHtml } from "../../shared/conversion/previewHtml";
 import type { ChalkLeeLayoutReport } from "../../shared/document/layoutReport";
 import type { DocumentOutputOptions } from "../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../shared/document/outputBuffer";
 
 /** A paper as it shows, laid out and checked. */
-export interface LaidOutPaper { pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }
+export interface LaidOutPaper { pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; rendered?: PreviewHtml }
 export interface AutonomousPreview extends LaidOutPaper { pdf: Buffer }
 /** Printed pages of a paper: those listed, in that order, or all `count` of them. */
 export interface PrintedPages { pdf: Buffer; count: number; pages?: number[] }
@@ -115,7 +116,7 @@ export class ImportPreviewHost {
       const loaded = await evaluate<Partial<LaidOutPaper>>(window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
       this.laidOut = bytes;
-      return { pageCount: loaded.layout?.used.length ?? 0, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], renderedHtml: loaded.renderedHtml, htmlTruncated: loaded.htmlTruncated };
+      return { pageCount: loaded.layout?.used.length ?? 0, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], rendered: loaded.rendered };
     } catch (error) { this.close(); throw error; }
     finally { signal.removeEventListener("abort", abort); }
   }
