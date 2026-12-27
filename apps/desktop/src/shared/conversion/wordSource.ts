@@ -774,7 +774,22 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
   const restated = new Set<number>(), shared = new Set<number>(), knowledge = new Set<number>();
   let solving = false, asked = new Set<string>(), explained = new Set<string>();
   let labels: number[] = [], pendingKnowledge: number[] = [];
-  const end = () => { solving = false; asked = new Set(); explained = new Set(); labels = []; pendingKnowledge = []; };
+  const end = () => { solving = false; opener = undefined; asked = new Set(); explained = new Set(); labels = []; pendingKnowledge = []; };
+  // A numbered line in a solution that a solution of its own follows, under the label the one it stands in opened with,
+  // is the next question, its number used before: each part of a handout numbers its questions from 1 again. Not in a
+  // solution that explains several questions one by one: the last of them is followed by another group's.
+  const anew = new Set<number>();
+  let opener: string | undefined;
+  const labelOf = (text: string) => (text.match(wordAnswerLabel) ?? text.match(wordAnalysisLabel))?.[0].replace(/[\s【】:：]/g, "");
+  const solvedApart = (index: number) => {
+    if (choiceKey(texts[index] ?? wordSourceText(blocks[index])).length) return false;
+    for (let at = index + 1; at < blocks.length && !numbered[at] && blocks[at].type !== "heading"; at++) {
+      const line = wordSourceText(blocks[at]), label = labelOf(line);
+      if (label) return label === opener;
+      if (answerTitle(blocks[at], line) || importSectionLabel(line) || printedExample(line) || isImportQuestionLeadIn(line)) return false;
+    }
+    return false;
+  };
   blocks.forEach((block, index) => {
     const text = wordSourceText(block);
     if (block.type === "heading" || answerTitle(block, text) || importSectionLabel(text) || partStarts.has(index)) { end(); return; }
@@ -793,6 +808,7 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
       else if (solving) pendingKnowledge.forEach(at => knowledge.add(at));
       pendingKnowledge = [];
       solving = true;
+      opener ??= labelOf(text);
       if (!explained.size) labels.push(index);
       return;
     }
@@ -804,6 +820,7 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
     }
     const number = numbered[index];
     if (!number) return;
+    if (solving && opener && !explained.size && solvedApart(index)) { anew.add(index); end(); }
     if (solving && asked.has(number)) {
       restated.add(index); explained.add(number);
       if (explained.size > 1) labels.forEach(at => shared.add(at));
@@ -874,7 +891,7 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
     // Inside a solution, a number lower than its question's that the paper already used for a question is one of the
     // solution's points ("1.材料信息要点：…" in the writing guidance of question 23), not that question again. A short
     // key row ("1. B") is still an answer.
-    const backward = !heading && !listed.has(index) && role !== "body" && !!numbered[index] && !!questionNumber
+    const backward = !heading && !listed.has(index) && !anew.has(index) && role !== "body" && !!numbered[index] && !!questionNumber
       && Number(numbered[index]) < Number(questionNumber) && askedNumbers.has(numbered[index]) && !/^(?:[A-H]{1,4}|.{0,3})$/.test(text.replace(/^\s*\d{1,3}\s*[.．、]/, "").trim());
     const item = listed.has(index) || backward;
     const again = restated.has(index) && !item;

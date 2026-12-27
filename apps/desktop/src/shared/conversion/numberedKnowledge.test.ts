@@ -32,3 +32,14 @@ describe("a paper that numbers its points of knowledge and then its questions", 
     expect(roles(paper("题干一", "【答案】A", "题干二", "【答案】", "故选 D．", "5．题干五（　）", "【答案】B", "6．题干六（　）", "【答案】C"))).toEqual(["body", "answer", "answer", "answer", "answer", "body", "answer", "body", "answer"]);
   });
 });
+
+describe("questions numbered from 1 again after a solution", () => {
+  it("opens the next question at a number used before when a solution of its own follows it", () => {
+    expect(roles(paper("1．如图，求AC的长.", "【解析】作高即可.", "1．已知正方形ABCD，求证AP=PF.", "(1) 求证；", "【解析】取中点.", "2．求面积.", "【解析】割补.", "1．计算.", "【解析】略.")))
+      .toEqual(["body", "analysis", "body", "body", "analysis", "body", "analysis", "body", "analysis"]);
+  });
+  it("keeps the points of a solution, and one that explains its questions one by one, in it", () => {
+    expect(roles(paper("1．求AC的长.", "2．求面积.", "【解析】方法如下.", "1．先作高.", "2．再用勾股定理.", "3．求周长.", "【解析】相加.")).slice(2, 5)).toEqual(["analysis", "analysis", "analysis"]);
+    expect(roles(paper("1．选词义.", "2．选主旨.", "【答案】1．B 2．C", "【解析】", "1．根据第一段可知.", "2．根据全文可知.", "阅读短文，从选项中选出最佳选项.", "【答案】A")).slice(4, 6)).toEqual(["analysis", "analysis"]);
+  });
+});

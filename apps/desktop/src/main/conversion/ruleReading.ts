@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { type ChalkLeeBlockNode } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 import type { ImportImage, ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { compileMarkerRules, normalizeMarkerRules, type RuleLine, type RulePreview } from "../../shared/conversion/markerRules";
 import { compileSplitRules, isConfiguredNonQuestion } from "../../shared/conversion/splitRules";
 import { stripDistributorPromoBlocks } from "../../shared/conversion/promo";
-import { paragraphEndsAt, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
+import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
+import { paragraphEndsAt, sliceInlineContent, tidyWordInlines, wordSourceText } from "../../shared/conversion/wordSource";
 import { newAutonomousDraft } from "./autonomous/state";
 import { makeDocument } from "./replyBlocks";
 import { preserveImportPage } from "./draft";
@@ -59,6 +60,32 @@ function joinParagraphsAcrossPages(units: ImportUnit[], read: ImportUnit[]): voi
     const space = /[A-Za-z0-9,.;:!?)]$/.test(end) && /^[A-Za-z0-9(]/.test(start);
     before.blocks = [...before.blocks.slice(0, -1), { ...last, content: tidyWordInlines([...last.content ?? [], ...space ? [{ type: "text" as const, text: " " }] : [], ...first.content ?? []]) }];
     after.blocks = after.blocks.slice(1);
+  }
+}
+
+/** A number, a gap and words, as a handout prints its questions' numbers in small boxes of their own; no count of things. */
+const BOXED_NUMBER = /^\s*(\d{1,2})[^\S\r\n]+(?=[\u4e00-\u9fff（(▱△□∠⊙])(?![个次倍名位只条张本件班组种类步年月日世])/;
+/** A line of the contents: a title, then its page. */
+const CONTENTS_LINE = /^[^，。,；;：:]*\s\d{1,3}\s*$/;
+
+/**
+ * Numbers a handout prints without a point ("1  如图，…") are read as "1．", as the questions of any other paper are
+ * numbered; else each question stays in the solution printed before it. Only where the whole PDF numbers them so: at
+ * least four, each following on from those before, and more of them than numbers printed with their point.
+ */
+export function pointQuestionNumbers(units: ImportUnit[]): void {
+  const lines = units.flatMap(unit => unit.blocks.flatMap((block, at) => block.type === "paragraph" ? [{ unit, at, block, text: wordSourceText(block) }] : []));
+  const numbered = new Set<number>(), found: typeof lines = [];
+  for (const line of lines) {
+    const number = Number(line.text.match(BOXED_NUMBER)?.[1]);
+    if (!number || CONTENTS_LINE.test(line.text) || importQuestionAnchors(line.text)[0]?.index !== 0 || number > 1 && !numbered.has(number - 1) && !numbered.has(number - 2)) continue;
+    numbered.add(number); found.push(line);
+  }
+  if (found.length < 4 || ![1, 2, 3].every(number => numbered.has(number)) || found.length <= lines.filter(line => importPunctuatedQuestionStart(line.text) !== undefined).length) return;
+  for (const { unit, at, block, text } of found) {
+    if (block.type !== "paragraph") continue;
+    const [prefix, number] = text.match(BOXED_NUMBER)!, [first] = sliceInlineContent(block.content ?? [], prefix.indexOf(number), prefix.indexOf(number) + 1);
+    unit.blocks[at] = { ...block, content: [{ ...first, type: "text", text: `${number}．` } as ChalkLeeInlineNode, ...sliceInlineContent(block.content ?? [], prefix.length, Infinity)] };
   }
 }
 
@@ -138,6 +165,7 @@ function pdfPagesByText(input: PreparedImport, crop = true, recognized: Recogniz
   const marks = marginMarks(input.units);
   for (const unit of units) unit.blocks = unit.blocks.filter(block => block.type !== "image" || !marks.has(String(block.attrs?.id)));
   joinParagraphsAcrossPages(units, input.units);
+  pointQuestionNumbers(units);
   placeCaptionedFigures(units);
   if (kept.length < units.length) assignPdfSourceRoles(units, compileSplitRules(input.splitRules!));
   return { units, kept };
