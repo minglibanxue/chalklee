@@ -182,7 +182,9 @@ function cutLabel(run: PdfRun): { from: PdfRun; label: PdfRun; rest: PdfRun; swa
 }
 /** The answer to a question with options, all of its line. */
 const ANSWER_KEY = /^\s*【\s*答\s*案\s*】\s*[A-H]{1,8}\s*$/;
-const SCRIPT_TEXT = /^[A-Za-z0-9+\-−–()·.|′″]{1,8}$/;
+const SCRIPT_TEXT = /^[A-Za-z0-9+\-−–()·.|′″△▱□⊙]{1,8}$/;
+/** What a quantity is of, in words under its letter: S四边形ABCD, F浮. */
+const SCRIPT_WORDS = /^\p{Script=Han}{1,5}$/u;
 const FORMULA_TAIL = /[A-Za-z0-9.()[\]]+$/;
 const FORMULA_HEAD = /^[A-Za-z0-9]+/;
 // Math structure needs its pixels where positions did not settle it: a root whose bar was not found, a sum or an integral
@@ -195,6 +197,8 @@ const FORMULA_SYMBOL = /[√∛∜∑∏∫∬∭∮\p{Co}\uFFFD\u0000-\u0008]|[
 function formulaToken(text: string): string {
   let token = text.match(FORMULA_TAIL)?.[0] ?? "";
   token = token.replace(/^\(\d{1,2}\)/, "");
+  // The leaders of a contents page are no formula, though its page number is set smaller.
+  if (/^\.*$/.test(token)) return "";
   const open: number[] = [];
   [...token].forEach((character, index) => {
     if ("([".includes(character)) open.push(index);
@@ -205,8 +209,9 @@ function formulaToken(text: string): string {
 }
 
 function formulaText(text: string, upright: boolean): string {
-  const value = text.replace(/[−–]/g, "-").replace(/·/g, "\\cdot ");
-  return upright && /[A-Za-z]/.test(value) ? `\\mathrm{${value}}` : value;
+  if (SCRIPT_WORDS.test(text)) return `\\text{${text}}`;
+  const value = text.replace(/[−–]/g, "-").replace(/·/g, "\\cdot ").replace(/△/g, "\\triangle ").replace(/□/g, "\\square ").replace(/⊙/g, "\\odot ");
+  return upright && /[A-Za-z]/.test(text) ? `\\mathrm{${value}}` : value;
 }
 
 /** A printed sub- or superscript right after a formula run (NaNO₂, Na⁺, NO₂⁻, L⁻¹, N_A) is
@@ -215,18 +220,22 @@ function attachPdfScripts(runs: PdfRun[], geometry: PdfNativeGeometry): PdfRun[]
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
   const owners = new Map<PdfRun, { base: PdfRun; kind: "sub" | "sup" }>();
   // A full stop, comma or bracket by itself is no script, though set after a larger bracket: (4,0).
-  for (const script of runs.filter(run => SCRIPT_TEXT.test(run.item.str.trim()) && !/^[.,()|]+$/.test(run.item.str.trim())).sort((a, b) => a.x - b.x)) {
+  for (const script of runs.filter(run => (SCRIPT_TEXT.test(run.item.str.trim()) || SCRIPT_WORDS.test(run.item.str.trim())) && !/^[.,()|]+$/.test(run.item.str.trim())).sort((a, b) => a.x - b.x)) {
+    const words = SCRIPT_WORDS.test(script.item.str.trim());
     let best: { base: PdfRun; kind: "sub" | "sup"; gap: number } | undefined;
     for (const anchor of runs) {
       // Follows a formula run, or a script already attached to one (SO₄²⁻).
       const base = owners.get(anchor)?.base ?? anchor;
       if (anchor === script || base === script || owners.has(base) || !(script.height < base.height * .82)) continue;
       if (anchor === base && !formulaToken(base.item.str)) continue;
+      if (words && (anchor !== base || !/(?:^|[^A-Za-z])[A-Zρηva]$/.test(base.item.str.trimEnd()))) continue;
       const gap = Math.abs(script.x - anchor.x - anchor.width), dy = script.y - base.y;
       // Smaller type set right against it on its line, or just under, is a subscript however little it drops (T₂).
       const kind = dy > base.height * .08 && dy < base.height * .6 || dy >= -base.height * .03 && dy <= base.height * .08 && gap < base.height * .25 ? "sub"
         // After a bracket stretched round a fraction it stands at the bracket's top.
         : dy < -base.height * .15 && dy > -Math.max(base.height * .75, base.math || !base.box ? 0 : base.y - base.box.top) ? "sup" : undefined;
+      // Set right against it and below its line: the words of the line after a small letter are none.
+      if (words && (kind !== "sub" || dy <= base.height * .08 || gap >= base.height * .25)) continue;
       if (kind && gap < base.height * .5 && (!best || gap < best.gap)) best = { base, kind, gap };
     }
     if (best) owners.set(script, best);
@@ -421,21 +430,38 @@ const symbolCharacter = (char: string) => {
 };
 /** The brackets and bars of WPS's equation font, which names no characters: one shape for both sides, the closing one mirrored. */
 const WPS_BRACKETS = new Map([["\uF0EE", "()"], ["\uF0CB", "()"], ["\uF0F6", "[]"], ["\uF0F4", "||"]]);
+/** Its other marks: the leaders of a contents page and the primes. */
+const WPS_MARKS: Readonly<Record<string, string>> = { "\uF001": ".", "\uF00A": "′", "\uF00B": "″" };
+const wpsFont = (name?: string) => /PMExtra/i.test(name ?? "");
+/** Its tall brace is printed in three pieces, one over another, the top one on the baseline of the line the brace stands in. */
+function joinWpsBraces(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"], body: number): PdfRun[] {
+  const piece = (run: PdfRun, code: string) => run.item.str.trim() === code && wpsFont(fonts?.[run.item.fontName]?.name);
+  const taken = new Set<PdfRun>(), braces = new Map<PdfRun, PdfRun>();
+  for (const head of runs.filter(run => piece(run, "\uF0E0"))) {
+    const rest = ["\uF0E1", "\uF0E2"].map(code => runs.find(run => piece(run, code) && !taken.has(run) && Math.abs(run.x - head.x) < 1 && run.y >= head.y - 1 && run.y <= head.y + head.height));
+    if (!rest.every(run => run)) continue;
+    rest.forEach(run => taken.add(run!));
+    braces.set(head, { ...head, item: { ...head.item, str: "{" }, height: body, box: { top: head.y - head.height * 1.05, bottom: head.y + head.height * .68 } });
+  }
+  return braces.size ? runs.filter(run => !taken.has(run)).map(run => braces.get(run) ?? run) : runs;
+}
 /** Every math letter in pairs of the same letter. */
 const DOUBLED_MATH = /^(?:([\u{1D400}-\u{1D7FF}])\1|[^\u{1D400}-\u{1D7FF}])*$/u;
 
 /**
  * WPS prints what is set in another font into gaps it leaves in a run, gaps a text layer gives as spaces: "( 3)" with
  * "±" printed in its gap, "AB C" with "′", "∠ =" with "1". Such a run is cut at each gap a run is printed in, so every
- * part keeps its own place and font, and the line reads "(±3)". The gaps are placed by the printed widths of the words
- * between them; a run whose font cannot measure them is left whole.
+ * part keeps its own place and font, and the line reads "(±3)". MathType leaves them for scripts: "I R" with a small 3
+ * after each letter is I₃R₃. The gaps are placed by the printed widths of the words between them; a run whose font
+ * cannot measure them is left whole.
  */
 function splitAtPrintedGaps(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"]): PdfRun[] {
   return runs.flatMap(run => {
     const text = run.item.str, font = fonts?.[run.item.fontName];
     const words = [...text.matchAll(/\S+/g)];
     if (!font || words.length < 2) return [run];
-    const printed = runs.filter(other => other !== run && other.item.str.trim() && Math.abs(other.y - run.y) < Math.min(other.height, run.height) * .25
+    const script = (other: PdfRun) => other.height < run.height * .82 && other.y - run.y > -run.height * .75 && other.y - run.y < run.height * .6 && SCRIPT_TEXT.test(other.item.str.trim());
+    const printed = runs.filter(other => other !== run && other.item.str.trim() && (Math.abs(other.y - run.y) < Math.min(other.height, run.height) * .25 || script(other))
       && other.x > run.x && other.x + other.width < run.x + run.width);
     if (!printed.length) return [run];
     const widths = words.map(word => font.measure(word[0], run.height));
@@ -447,7 +473,10 @@ function splitAtPrintedGaps(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"]): 
       const middle = other.x + other.width / 2;
       const gap = gaps.reduce((best, candidate) => Math.abs(candidate.left + share / 2 - middle) < Math.abs(best.left + share / 2 - middle) ? candidate : best);
       // Printed over a word rather than in a gap, it is not one of these.
-      if (Math.abs(gap.left + share / 2 - middle) > Math.max(share, other.width) / 2 + run.height * .2) return [run];
+      if (Math.abs(gap.left + share / 2 - middle) > Math.max(share, other.width) / 2 + run.height * .2) {
+        if (script(other)) continue;
+        return [run];
+      }
       gap.runs.push(other);
     }
     const parts: PdfRun[] = [];
@@ -490,7 +519,8 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   if (geometry.invisibleText || geometry.fullPageImage) return { ...result, reason: "整页图像或隐藏文字层，需核对扫描原稿" };
   let positioned: PdfRun[] = items.map(item => {
     const matrix = multiply(geometry.transform, item.transform), mirrored = item.transform[0] < 0;
-    const bracket = /PMExtra/i.test(geometry.fonts?.[item.fontName]?.name ?? "") ? WPS_BRACKETS.get(item.str.trim())?.[mirrored ? 1 : 0] : undefined;
+    const wps = wpsFont(geometry.fonts?.[item.fontName]?.name), bracket = wps ? WPS_BRACKETS.get(item.str.trim())?.[mirrored ? 1 : 0] : undefined;
+    if (wps && /[\uF001\uF00A\uF00B]/.test(item.str)) item = { ...item, str: item.str.replace(/[\uF001\uF00A\uF00B]/g, mark => WPS_MARKS[mark]) };
     // A mirrored shape is set from its right edge.
     const run = { item, x: mirrored ? matrix[4] - item.width : matrix[4], y: matrix[5], height: Math.hypot(matrix[2], matrix[3]), width: item.width };
     if (!bracket) return run;
@@ -540,6 +570,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const sizes = new Map<number, number>();
   for (const part of positioned) sizes.set(Math.round(part.height * 2) / 2, (sizes.get(Math.round(part.height * 2) / 2) ?? 0) + part.item.str.length);
   const body = [...sizes].sort((a, b) => b[1] - a[1])[0][0];
+  positioned = joinWpsBraces(positioned, geometry.fonts, body);
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
   // Fractions, roots and systems an equation editor printed are settled by their bars and positions before scripts are read.
   const bars = geometry.formulaRules ?? geometry.rules;

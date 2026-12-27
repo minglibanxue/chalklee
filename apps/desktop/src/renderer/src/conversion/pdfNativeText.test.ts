@@ -340,3 +340,53 @@ it("reads a question number's stop squeezed against the bracket after it as Chin
   expect(value).toMatchObject({ candidate: true });
   expect(value.lines.at(-1)?.text).toBe("4．（2 分）如图，判定的依据是");
 });
+
+describe("formulas set as large as the words round them", () => {
+  const fonts = { font: { bold: false, italic: false, measure: () => 0 }, extra: { bold: false, italic: false, name: "ABCDEF+PMExtra,Bold", measure: () => 0 } };
+  const read = (items: TextItem[], formulaRules: [number, number, number, number][] = [], extra: Partial<PdfNativeGeometry> = {}) =>
+    extractPdfNativeText({ items: [...body, ...items] }, { ...geometry, fonts, formulaRules, ...extra }, 1, [], { local: true }).local!;
+  const last = (value: ReturnType<typeof read>) => value.lines.at(-1)?.text.replace(/\s/g, "");
+  const small = (text: string, x: number, top: number, width = text.length * 3) => ({ ...item(text, x, top, width), height: 6, transform: [6, 0, 0, 6, x, 800 - top] });
+  const mark = (code: string, x: number, top: number, height = 10) => ({ ...item(code, x, top, 4), height, transform: [height, 0, 0, height, x, 800 - top], fontName: "extra" });
+
+  it("reads a fraction whose lower half stands so close under the bar that its type reaches over it", () => {
+    const value = read([item("AC=", 50, 140, 20), item("1", 74, 134.5, 5), item("2", 74, 146.3, 5), item("AB，求DC的长", 84, 140, 70)], [[72, 137.1, 9, 0]]);
+    expect(last(value)).toBe("AC=$\\dfrac{1}{2}$AB，求DC的长");
+    expect(value.regions ?? []).toHaveLength(0);
+  });
+
+  it("reads the primes, leaders and three-piece braces of WPS's equation font", () => {
+    expect(last(read([item("作点A", 50, 140, 25), mark("\uF00A", 75, 136.4, 6), item("关于x轴", 79, 140, 35)]))).toBe("作点$\\mathrm{A}'$关于x轴");
+    expect(last(read([item("第1讲二次根式", 50, 140, 70), mark("\uF001".repeat(20), 121, 140, 6), item("2", 145, 140, 5)]))).toBe(`第1讲二次根式${".".repeat(20)}2`);
+    const system = read([item("∴", 50, 140, 8), mark("\uF0E0", 60, 139.5, 14), mark("\uF0E1", 60, 145.8, 14), mark("\uF0E2", 60, 146, 14), item("x=46，", 66, 133.5, 25), item("y=30．", 66, 147, 25)]);
+    expect(last(system)).toBe("∴$\\begin{cases}\\mathrm{x}=46,\\\\\\mathrm{y}=30\\text{．}\\end{cases}$");
+    expect(system.regions ?? []).toHaveLength(0);
+  });
+
+  it("reads what a quantity is of, in words or a figure's sign under its letter", () => {
+    expect(last(read([item("则", 50, 140, 10), item("S", 60, 140, 5), small("四边形", 65, 142.2, 18), small("ABCD", 83, 142.2, 14), item("=6", 98, 140, 10)]))).toBe("则$\\mathrm{S}_{\\text{四边形}\\mathrm{ABCD}}$=6");
+    expect(last(read([item("则", 50, 140, 10), item("S", 60, 140, 5), small("△", 65, 141.7, 5), small("BCD", 70, 141.7, 11), item("=6", 82, 140, 10)]))).toBe("则$\\mathrm{S}_{\\triangle\\mathrm{BCD}}$=6");
+    // The words of the line after a small letter are none of its.
+    const after = read([{ ...item("R", 50, 140, 8), height: 13, transform: [13, 0, 0, 13, 50, 660] }, small("1", 58, 142, 4), item("的电流为", 62, 140, 40)]);
+    expect(last(after)).toBe("$\\mathrm{R}_{1}$的电流为");
+  });
+
+  it("gives each letter of a run the script printed in the gap after it, not all of them to the last", () => {
+    const measured = { ...fonts, font: { bold: false, italic: false, measure: (text: string) => text.length * 5 } };
+    const value = read([item("I R", 50, 140, 16), small("3", 55.4, 142.6), small("3", 66.2, 142.6), item("=U", 72, 140, 10)], [], { fonts: measured });
+    expect(last(value)).toBe("$\\mathrm{I}_{3}$$\\mathrm{R}_{3}$=U".replace("$$", ""));
+    const over = read([item("b m", 60, 134.5, 16), small("2", 65.4, 130.4), small("2", 76.2, 130.4), item("4", 67, 147, 5), item("=", 50, 140, 6)], [[59, 137, 21, 0]], { fonts: measured });
+    expect(last(over)).toBe("=$\\frac{\\mathrm{b}^{2}\\mathrm{m}^{2}}{4}$");
+  });
+
+  it("reads TeX's root signs and tall braces, which hang from a line of their own", () => {
+    const value = read([item("A=", 50, 140, 10), item("{", 62, 128, 6), item("√", 70, 123.6, 8), item("3", 78, 132.5, 5), item("2", 74, 147.5, 5), item("，1", 85, 140, 15), item("}", 101, 128, 6), item("则", 108, 140, 10)],
+      [[78, 123.8, 5, 0], [70, 136.2, 13, 0]]);
+    expect(last(value)).toBe("A={$\\dfrac{\\sqrt{3}}{2}$，1}则");
+  });
+
+  it("cuts the stop after a root from what the root covers", () => {
+    const value = read([item("=2", 50, 140, 10), item("7 .", 68, 140, 10)], [[68, 130.5, 5.6, 0]], { paths: [[60.5, 130.5, 13.1, 9.4]], signs: new Set() });
+    expect(last(value)).toMatch(/^=2\$\\sqrt\{7\}/);
+  });
+});

@@ -97,14 +97,16 @@ export function layoutLatex(runs: readonly PdfRun[], upright: UprightTest): stri
     const kind = script(run);
     if (kind) {
       const group = [run];
-      while (index + 1 < sorted.length && script(sorted[index + 1]) === kind && sorted[index + 1].x - right(group.at(-1)!) < base!.height * .5) group.push(sorted[++index]);
+      reach = Math.max(reach, right(run));
+      // One script printed in runs of different sizes or heights (k+ and 1) is still one.
+      while (index + 1 < sorted.length && script(sorted[index + 1]) === kind) { group.push(sorted[++index]); reach = Math.max(reach, right(group.at(-1)!)); }
       const inner = layoutLatex(group, upright);
       out += kind === "^" && /^'+$/.test(inner) ? inner : `${kind}{${inner}}`;
-      reach = Math.max(reach, ...group.map(right));
       continue;
     }
-    if (run.math) out += (run.math.prefix ? runLatex(run.math.prefix, true) : "") + run.math.latex;
-    else out += (out && /\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(runLatex(run.item.str, upright(run))) ? " " : "") + runLatex(run.item.str, upright(run));
+    const latex = run.math ? (run.math.prefix ? runLatex(run.math.prefix, true) : "") + run.math.latex : runLatex(run.item.str, upright(run));
+    // A command ends where the letter after it is told apart: \Delta H.
+    out += (/\\[A-Za-z]+$/.test(out) && /^[A-Za-z]/.test(latex) ? " " : "") + latex;
     base = run; reach = right(run);
   }
   return out.replace(/\s+$/, "");
@@ -154,6 +156,22 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     const bar = sign && rules.find(rule => rule[0] > run.x + run.height * .3 && rule[0] < right(run) - run.height * .2 && rule[1] <= run.y - run.height * .5 && rule[1] >= run.y - run.height * 2.4);
     if (!sign || !bar) return [run];
     return [{ ...run, item: { ...run.item, str: sign[1] }, width: bar[0] - run.x }, { ...run, item: { ...run.item, str: sign[2] }, x: bar[0], width: right(run) - bar[0] }];
+  });
+  // TeX's root sign hangs from its bar, its own line at the top: it stands on the line of what it covers.
+  runs = runs.map(run => {
+    if (!/^\s*√\s*$/.test(run.item.str)) return run;
+    const bar = rules.find(rule => Math.abs(right(run) - rule[0]) <= run.height * .25 && Math.abs(rule[1] - run.y) <= run.height * .15);
+    if (!bar) return run;
+    const first = runs.filter(other => other !== run && Math.abs(other.x - bar[0]) <= run.height * .6 && other.y > bar[1] + run.height * .4 && other.y < bar[1] + run.height * 2.4).sort((a, b) => a.y - b.y)[0];
+    return { ...run, y: first?.y ?? run.y + run.height * .83 };
+  });
+  // A run that goes on past the bar with the stop after the root is cut there: "7 ." under a bar over its 7.
+  runs = runs.flatMap(run => {
+    const text = run.item.str.match(/^\s*([\dA-Za-z]+)\s*([,.;，．。；].*)$/u);
+    const bar = text && !run.math && rules.find(rule => rule[0] <= run.x + 1.5 && rule[0] >= run.x - run.height * 6 && rule[0] + rule[2] > run.x + 1.5 && rule[0] + rule[2] < right(run) - 1.5 && rule[1] <= run.y - run.height * .5 && rule[1] >= run.y - run.height * 1.3);
+    if (!text || !bar) return [run];
+    const end = bar[0] + bar[2];
+    return [{ ...run, item: { ...run.item, str: text[1] }, width: end - run.x }, { ...run, item: { ...run.item, str: text[2] }, x: end, width: right(run) - end }];
   });
   const used = new Set<number>(), marks: PdfRule[] = [], unsettled: PdfRule[] = [], read = new Set<PdfRule>();
   const pending = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule[2] >= 2 && rule[2] < pageWidth * .4 && rule[3] <= 1.5).sort((a, b) => a.rule[2] - b.rule[2]);
@@ -225,7 +243,13 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
       }
     }
     const numerator = runs.filter(run => center(run) > left && center(run) < end && bottom(run) <= y + .6 && bottom(run) >= y - body * .9);
-    const denominator = runs.filter(run => center(run) > left && center(run) < end && top(run) >= y - .6 && top(run) <= y + body * .9 && !numerator.includes(run));
+    // Set as large as the words, a half stands close under the bar, its type reaching over it by what no digit or letter
+    // fills. Only with a numerator as close: a word under an overline has the line before it farther up.
+    const close = numerator.length > 0 && numerator.every(run => bottom(run) >= y - body * .45);
+    const below = (run: PdfRun) => top(run) >= y - .6 || close && !run.box && !/[\p{Script=Han}]/u.test(run.item.str) && run.y - run.height * .76 >= y - .6;
+    const under = runs.filter(run => center(run) > left && center(run) < end && below(run) && top(run) <= y + body * .9 && !numerator.includes(run));
+    // A tall brace of the next line reaches up to it, and is none of it.
+    const denominator = under.filter(run => !/^\s*[{}]\s*$/.test(run.item.str) || under.some(other => other !== run && !/^\s*[{}]\s*$/.test(other.item.str) && Math.abs(other.y - run.y) < run.height * .3));
     const span = (list: PdfRun[]) => [Math.min(...list.map(run => run.x)), Math.max(...list.map(right))];
     const centred = (list: PdfRun[]) => { const [from, to] = span(list); return Math.abs((from + to) / 2 - (left + end) / 2) <= Math.max(1.2, width * .18); };
     // The bar is as long as the wider half: k over 2m.
@@ -240,13 +264,13 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
       used.add(index); continue;
     }
     // An overline: a bar just over the tops of what it covers, with nothing over it.
-    const under = runs.filter(run => center(run) > left && center(run) < end && y >= top(run) - body * .1 && y <= top(run) + run.height * .4);
+    const covered = runs.filter(run => center(run) > left && center(run) < end && y >= top(run) - body * .1 && y <= top(run) + run.height * .4);
     // The bar of a root whose tick was not made out is no overline.
     const ticked = drawn.some(path => path[3] >= body * .4 && Math.abs(path[1] - y) <= 1.2 && (Math.abs(path[0] + path[2] - left) <= 1
       || left - path[0] >= 1.5 && left - path[0] <= body * 1.2 && Math.abs(path[0] + path[2] - end) <= 1));
-    if (!ticked && under.length && under.every(run => within(run, 2)) && centred(under) && spans(under)
-      && !runs.some(run => !under.includes(run) && overlap(run) > .5 && bottom(run) <= y + .6 && bottom(run) >= y - body * .9)) {
-      runs = [...runs.filter(run => !under.includes(run)), merged(under, `\\overline{${layoutLatex(under, upright)}}`, lineBaseline(under, runs, Math.max(...under.map(run => run.y)), body), body, [rule])];
+    if (!ticked && covered.length && covered.every(run => within(run, 2)) && centred(covered) && spans(covered)
+      && !runs.some(run => !covered.includes(run) && overlap(run) > .5 && bottom(run) <= y + .6 && bottom(run) >= y - body * .9)) {
+      runs = [...runs.filter(run => !covered.includes(run)), merged(covered, `\\overline{${layoutLatex(covered, upright)}}`, lineBaseline(covered, runs, Math.max(...covered.map(run => run.y)), body), body, [rule])];
       used.add(index);
     }
     // A root sign drawn whole whose radicand is not made out: its words alone would lose it.
@@ -271,6 +295,9 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
         if (!kept.length ? run.x - from > body * .9 : run.x - right(kept.at(-1)!) > body * 1.2) break;
         kept.push(run);
       }
+      // The comma after the brace, on the line of its middle row: that row has its own.
+      const stop = (run?: PdfRun) => !!run && /^\s*[,.;，．。；]\s*$/.test(run.item.str);
+      if (Math.abs((kept[0]?.y ?? 0) - brace.y) < body * .25 && stop(kept.at(-1)) && stop(kept.at(-2))) kept.pop();
       return kept;
     }).filter(row => row.length).sort((a, b) => a[0].y - b[0].y);
     for (const script of near.filter(run => !full(run))) {
@@ -286,6 +313,14 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     const parts = [brace, ...lines.flat()];
     runs = [...runs.filter(run => !parts.includes(run)), merged(parts, `\\begin{cases}${lines.map(row => layoutLatex(row, upright)).join("\\\\")}\\end{cases}`, brace.y, body)];
   }
+  // A tall bracket of an equation font hangs from its own line, above the one it stands in: {1, ½}.
+  runs = runs.map(run => {
+    if (run.math || run.box || !/^\s*[{}()[\]|]\s*$/.test(run.item.str)) return run;
+    if (runs.some(other => other !== run && !/^\s*[{}()[\]|]\s*$/.test(other.item.str) && Math.abs(other.y - run.y) < run.height * .3 && Math.abs(center(other) - center(run)) < run.height * 12)) return run;
+    const held = runs.filter(other => other.equation && other.box && other.y > run.y + run.height * .3 && other.y < run.y + run.height * 1.8 && top(other) < run.y + run.height * .3 && Math.abs(center(other) - center(run)) < run.height * 12)
+      .sort((a, b) => Math.abs(center(a) - center(run)) - Math.abs(center(b) - center(run)))[0];
+    return held ? { ...run, y: held.y, box: { top: top(held), bottom: bottom(held) } } : run;
+  });
   return { runs, rules: used, marks, unsettled };
 }
 
