@@ -46,7 +46,8 @@
     --chalklee-option-indent: 0px;
   }
   & > .chalklee-page-gap { display: block; }
-  & > [data-chalklee-options] ~ *,
+  /* Only answer space and solutions follow the choices. Keep :has() invalidation local to those parts. */
+  & > [data-chalklee-options] ~ :where(.node-answerLines, [data-chalklee-answer-lines], [data-chalklee-region], .ProseMirror-widget),
   & > .chalklee-page-gap {
     clear: both;
     --chalklee-question-gap: 0px;

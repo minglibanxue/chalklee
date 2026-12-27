@@ -4,7 +4,7 @@ import { Fragment, Schema, type Node } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
 import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
 import { removedPaperQuestions } from "./questionNumberStep";
-import { paperBlockOffset } from "./paperRange";
+import { initialPaperEnd, paperBlockOffset } from "./paperRange";
 import { pictureVisibility, picturePagePosition } from "./imageTargets";
 import { trackMeasurementImages } from "./imageDisplayUrls";
 
@@ -133,7 +133,7 @@ export function virtualizePaper(editor: Editor, initial: Content, initialize?: (
     const root = rootOf(view);
     if (root && typeof root.update === "function" && typeof root.updateChildren === "function" && typeof root.matchesNode === "function"
       && typeof root.parseRange === "function" && typeof root.innerDeco?.locals === "function") {
-      installViewport(editor, view, root);
+      installViewport(editor, view, root, initialPaperEnd(doc));
     }
     const plugins = view.state.plugins;
     view.updateState(initialize ? initialize(doc, plugins) : EditorState.create({ doc, plugins }));
@@ -141,7 +141,7 @@ export function virtualizePaper(editor: Editor, initial: Content, initialize?: (
   });
 }
 
-function installViewport(editor: Editor, view: EditorView, root: Root) {
+function installViewport(editor: Editor, view: EditorView, root: Root, initialEnd: number) {
   // Restrict the adapter to this editor's root. Nested views, the measurement
   // editor and short documents run prosemirror-view without any changes.
   trackMeasurementImages(editor);
@@ -152,7 +152,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root) {
     if (doc.type === this.node.type && !doc.sameMarkup(this.node)) this.node = doc;
     return update.call(this, doc, ...args);
   };
-  let from = 0, to = 32, start = 0, end = 0, changed = true;
+  let from = 0, to = initialEnd, start = 0, end = 0, changed = true;
   let spansNextPage = false, tail: Node | null = null;
   let overlap: [number, number] | undefined;
   let beforeSelection: (() => void) | undefined;

@@ -55,13 +55,17 @@ export function notePaperScroll(scroller: Element) {
   scrollTimes.set(scroller, performance.now());
 }
 
+export function paperScrollRemaining(scroller: Element) {
+  const last = scrollTimes.get(scroller);
+  return last === undefined ? 0 : Math.max(0, 100 - (performance.now() - last));
+}
+
 export function afterPaperScroll(target: Element, show: () => void) {
   const scroller = target.closest(".chalklee-editor-scroll");
   if (!scroller) { show(); return; }
   let timer: number | undefined;
   const check = () => {
-    const last = scrollTimes.get(scroller);
-    const remaining = last === undefined ? 0 : 100 - (performance.now() - last);
+    const remaining = paperScrollRemaining(scroller);
     if (remaining > 0) timer = window.setTimeout(check, Math.ceil(remaining));
     else show();
   };

@@ -1056,7 +1056,11 @@
   flex-flow: row wrap;
   column-gap: 0;
 
-  & > :not(.chalklee-page-gap) { flex: 1 1 100%; box-sizing: border-box; min-width: 0; }
+  /* Match just the group's parts. A universal target under :has() makes each new question invalidate
+     the style of every glyph in the paper, including those outside the group. */
+  & > :where([data-chalklee-region], [data-chalklee-options], [data-chalklee-subquestions], .chalklee-group-solution, .ProseMirror-widget):not(.chalklee-page-gap) {
+    flex: 1 1 100%; box-sizing: border-box; min-width: 0;
+  }
   & > [data-chalklee-region="material"]:not(#_) { flex: 0 0 auto; align-self: baseline; }
   /* Wide enough that nothing else goes on the line, short answers set across least of all; it grows into the rest. */
   & > [data-sub-beside="true"]:not(#_) { flex: 1 1 calc((100% - var(--chalklee-sub-stem, 40%)) * .9); align-self: baseline; margin-inline-start: 4pt; }

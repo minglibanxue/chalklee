@@ -17,7 +17,7 @@ import { seedPaperHeadings } from "./paperRange";
 import { yieldToEditorInput } from "./editing";
 import { unchangedPaperBlocks } from "./imageTargets";
 import { measuredPictureSlots, settleMeasuredPictures } from "./imageAnchors";
-import { chalkLeeElementScale } from "./viewport";
+import { chalkLeeElementScale, paperScrollRemaining } from "./viewport";
 import { chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 
 /** `measured` also has the breaks between empty lines at the end, which `breaks` leaves out (see trailingBlankPages.ts). */
@@ -401,7 +401,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
         });
         return measured;
       }, !geometry || geometry.through < geometry.doc.childCount,
-        () => !!geometry && geometry.breaks.length > last + 1 && (!!viewport.draggedPicture || !!content.querySelector(".is-drag-source, .is-resizing")),
+        () => {
+          if (!geometry) return;
+          // At the provisional end, publish new pages promptly so the scrollbar keeps moving.
+          if (geometry.breaks.length <= last + 1) return "near-end";
+          if (paperScrollRemaining(scroll) || viewport.draggedPicture || content.querySelector(".is-drag-source, .is-resizing")) return "pause";
+        },
         picture?.position);
     }
     void waitForInput().then(() => {
@@ -438,7 +443,7 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
       draw(true, true);
       // Do not add provisional page breaks to the layouts kept for undo.
       return undefined;
-    }, false, () => false);
+    }, false, () => undefined);
   }
 
   // A fitted-width change can reveal another page without scrolling. Page gaps are in unscaled

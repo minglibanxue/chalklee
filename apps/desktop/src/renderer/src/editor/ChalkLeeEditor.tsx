@@ -4891,7 +4891,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const scrollerRect = scroller.getBoundingClientRect();
       const sheets = paperSheetGeometry(paper, pageAppearanceRef.current, pageMetricsRef.current.pageCount);
       const pageTopInScroll = scroller.scrollTop + sheets.top(page - 1) - scrollerRect.top;
-      scroller.scrollTo({ top: Math.max(0, pageTopInScroll - 14), behavior: "smooth" });
+      // A distant page is mounted at its destination. Animating across unmounted sheets leaves the pane blank.
+      const top = Math.max(0, pageTopInScroll - 14);
+      scroller.scrollTo({ top, behavior: Math.abs(top - scroller.scrollTop) > scroller.clientHeight * 1.5 ? "instant" : "smooth" });
     },
     revealQuestion,
     ...(isSample ? {} : { saveAsTemplate: () => setSavingTemplate(true) }),

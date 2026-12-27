@@ -7,6 +7,37 @@ const origins = new WeakMap<Node, Origin>();
 const offsets = new WeakMap<Node, number[]>();
 const headingCounts = new WeakMap<Fragment, { level: number; before: number[][] }>();
 
+export const TILE_BUDGET = 800;
+const costs = new WeakMap<Node, number>();
+export function paperBlockCost(block: Node) {
+  const previous = costs.get(block);
+  if (previous) return previous;
+  let weight = 1;
+  block.descendants(node => {
+    const name = node.type.name;
+    weight += name === "mathInline" || name === "blockMath" ? 30 : name === "question" ? 35
+      : name === "imageInline" || name === "image" ? 14 : 1;
+  });
+  costs.set(block, weight);
+  return weight;
+}
+
+// A top-level question also mounts its own controls, just like a question in a group.
+export function paperMountCost(block: Node) {
+  return paperBlockCost(block) + (block.type.name === "question" ? 35 : 0);
+}
+
+/** Before the first page is measured, mount at most one batch. Even one question group may fill several pages. */
+export function initialPaperEnd(doc: Node) {
+  const limit = Math.min(32, doc.childCount);
+  let weight = 0;
+  for (let i = 0; i < limit; i++) {
+    weight += paperMountCost(doc.child(i));
+    if (weight > TILE_BUDGET) return Math.max(1, i);
+  }
+  return limit;
+}
+
 /** Seed the three automatic heading counters with the chapters before a
  * mounted range. Only numbered headings need a new set of counts. */
 export function paperHeadingCounts(doc: Node, from: number, level: number) {

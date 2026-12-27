@@ -3,38 +3,18 @@ import type { Node } from "@tiptap/pm/model";
 import { pictureDependencies, studentPictureTargets } from "./imageTargets";
 import { createPaperMeasurer } from "./paperMeasurement";
 import { chalkLeeElementScale, PAPER_LAYOUT_DENSITY, paperDisplayStyle } from "./viewport";
-import { paperHeadingCounts, paperRange } from "./paperRange";
+import { paperBlockCost, paperHeadingCounts, paperMountCost, paperRange, TILE_BUDGET } from "./paperRange";
 import { measurePaperRows, paperHeaderSignature } from "./paginationMeasure";
 import { paginateChalkLeeFlow, type ChalkLeePaginationBreak as PageBreak, type ChalkLeePaginationFlowItem as Line, type ChalkLeeRepeatedTableHeader as Header } from "./pagination";
 import { yieldToEditorInput } from "./editing";
 import { blockContentKinds, FREE, PICTURE } from "./blockContent";
 import { LEAD_IN_LINES } from "./closingFlow";
 
-const TILE_BUDGET = 800;
-const costs = new WeakMap<Node, number>();
-function cost(block: Node) {
-  const previous = costs.get(block);
-  if (previous) return previous;
-  let weight = 1;
-  block.descendants(node => {
-    const name = node.type.name;
-    weight += name === "mathInline" || name === "blockMath" ? 30 : name === "question" ? 35
-      : name === "imageInline" || name === "image" ? 14 : 1;
-  });
-  costs.set(block, weight);
-  return weight;
-}
-
-// A top-level question also mounts its own controls, just like a question in a group.
-function mountCost(block: Node) {
-  return cost(block) + (block.type.name === "question" ? 35 : 0);
-}
-
 // An image mounts its own view. A free picture also needs a host and a
 // measurement of the text without it. Keep this work out of the scroll budget.
 function measureCost(block: Node) {
   const kinds = blockContentKinds(block);
-  return cost(block) + (kinds & FREE ? 40 : kinds & PICTURE ? 20 : 0);
+  return paperBlockCost(block) + (kinds & FREE ? 40 : kinds & PICTURE ? 20 : 0);
 }
 
 function contextBlocks(doc: Node, start: number, direction: 1 | -1) {
@@ -43,7 +23,7 @@ function contextBlocks(doc: Node, start: number, direction: 1 | -1) {
   let count = 0, illustrated = 0;
   for (let i = start; i >= 0 && i < doc.childCount && count < 8; i += direction) {
     const block = doc.child(i);
-    if (count && cost(block) >= 40) break;
+    if (count && paperBlockCost(block) >= 40) break;
     if (blockContentKinds(block) & PICTURE && ++illustrated > 2) break;
     count++;
   }
@@ -75,7 +55,7 @@ export function pageBufferBlocks(doc: Node, start: number, end: number, directio
   let budget = TILE_BUDGET * .8;
   for (let i = 0; i < limit; i++) {
     const block = doc.child(direction === 1 ? start + i : end - 1 - i);
-    const weight = mountCost(block);
+    const weight = paperMountCost(block);
     if (weight > TILE_BUDGET / 4 || weight > budget) return i;
     budget -= weight;
   }
@@ -86,7 +66,7 @@ export function hasDenseContent(doc: Node, from: number, to: number) {
   // Switch to visible pages and bounded prefetch before a scroll would mount
   // more than a measurement batch of questions, pictures and formulas at once.
   let weight = 0;
-  for (let i = from; i < to; i++) if ((weight += mountCost(doc.child(i))) > TILE_BUDGET) return true;
+  for (let i = from; i < to; i++) if ((weight += paperMountCost(doc.child(i))) > TILE_BUDGET) return true;
   return false;
 }
 
@@ -202,7 +182,7 @@ function translate(item: Line, offset: number, top: number): Line {
 
 export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperTiles, scale: number, height: number,
   current: () => boolean, publish: (offsets: number[], rows: Line[], through: number, restored?: PageBreak[]) => PageBreak[] | undefined,
-  progressive: boolean, deferBackground: () => boolean, firstPicture?: () => number) {
+  progressive: boolean, reading: () => "pause" | "near-end" | undefined, firstPicture?: () => number) {
   // Borderline lines can round differently at a distant scroll position.
   // An exact undo must recover the same page breaks, including table headers.
   const paper = editor.view.dom.closest(".chalklee-paper")!;
@@ -249,9 +229,9 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
             lastScale = zoom;
             zoomingUntil = performance.now() + 100;
           }
-          // Let the drag preview paint first while there are pages ahead.
+          // Let the viewport paint first while there are pages ahead.
           // Scrolling towards the last measured page resumes pagination.
-          if (performance.now() >= zoomingUntil && !deferBackground()) break;
+          if (performance.now() >= zoomingUntil && reading() !== "pause") break;
           await new Promise(requestAnimationFrame);
           if (!current()) return;
         }
@@ -291,7 +271,9 @@ export async function measurePaperTiles(editor: Editor, doc: Node, tiles: PaperT
         if (!current()) return;
         slice = performance.now();
       }
-      if (i === doc.childCount || (progressive || showAfter) && i >= showAfter && rows.length && (!last || performance.now() - last > 900)) {
+      const elapsed = performance.now() - last;
+      const due = !last || elapsed > 900 || (progressive && elapsed > 100 && reading() === "near-end");
+      if (i === doc.childCount || (progressive || showAfter) && i >= showAfter && rows.length && due) {
         const opening = !last;
         const breaks = publish(offsets, rows, i);
         if (opening && showAfter && !breaks) continue;

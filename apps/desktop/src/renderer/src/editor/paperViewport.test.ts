@@ -76,6 +76,32 @@ describe("paged editor", () => {
     expect(paperHeadingCounts(doc, 7, 1)).toEqual([1, 2, 0]);
   });
 
+  it("defers offscreen formula groups on open without shortening the editable document", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const math = Node.create({ name: "mathInline", group: "inline", inline: true, atom: true, renderHTML: () => ["span", { "data-formula": "" }] });
+    const content = { type: "doc", content: Array.from({ length: 40 }, (_, i) => ({ type: "paragraph", content: [
+      { type: "text", text: "第" + i + "题" }, ...Array.from({ length: 60 }, () => ({ type: "mathInline" }))
+    ] })) };
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit, math], content,
+      onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+    });
+    try {
+      expect(editor.view.dom.querySelectorAll("[data-formula]")).toHaveLength(60);
+      expect(editor.state.doc.childCount).toBe(40);
+      paperViewport(editor)!.show(39, 40);
+      expect(editor.view.dom.textContent).toContain("第39题");
+      expect(editor.state.doc.firstChild?.textContent).toBe("第0题");
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the overlapping page and its text positions mounted in either scroll direction", () => {
     const { window, document } = parseHTML("<html><body><main></main></body></html>");
     vi.stubGlobal("window", window);
