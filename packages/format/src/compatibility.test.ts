@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
-import { createChalkLeeArchive, openChalkLeeArchiveForEditing, readChalkLeeArchive } from "./archive";
+import { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive } from "./archive";
 import { chalkLeeSchemaErrors } from "./schema";
 import { validateChalkLeeSemantics } from "./validate";
 import type { ChalkLeeDocument } from "./types";
@@ -25,6 +25,22 @@ async function rewritten(bytes: Uint8Array, change: { manifest?: (value: any) =>
   }
   return zip.generateAsync({ type: "uint8array" });
 }
+
+it("returns isolated copies of stored images and checks the bytes on every read", async () => {
+  const data = Uint8Array.of(137, 80, 78, 71, 2, 3, 4);
+  const image = { id: "a", path: "assets/a.png", mediaType: "image/png", data };
+  const bytes = await createChalkLeeArchive(paper([paragraph("p")]), [image], { storeCompressedImages: true });
+  const input = new Uint8Array(bytes.length + 4).subarray(4);
+  input.set(bytes);
+  const reader = await openChalkLeeArchiveForReading(input);
+  (await reader.readAsset(image.id)).fill(0);
+  expect(await reader.readAsset(image.id)).toEqual(data);
+  expect(input).toEqual(bytes);
+  const zip = await JSZip.loadAsync(bytes);
+  zip.file(image.path, data.slice().fill(0), { compression: "STORE" });
+  const damaged = await zip.generateAsync({ type: "uint8array" });
+  await expect(readChalkLeeArchive(damaged)).rejects.toThrow("素材校验失败");
+});
 
 describe("the format's own vocabulary", () => {
   it("knows its node and mark types with their attributes, and only those", () => {

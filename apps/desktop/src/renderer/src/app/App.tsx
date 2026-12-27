@@ -85,7 +85,7 @@ import { documentKindLabel, isConvertibleKind, isOriginalKind, isHtmlKind, isLat
 import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpItems, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpItemAnswerWaiting, followUpItemKey, followUpPlacesLeft } from "../../../shared/conversion/tasks";
-import { createEmptyChalkLeeDocument } from "../editor/editing";
+import { createEmptyChalkLeeDocument, yieldToEditorInput } from "../editor/editing";
 import { createChalkLeeDocumentFromLayout } from "../../../shared/document/newDocument";
 import { ChalkLeeNewDocumentDialog } from "../workspace/ChalkLeeNewDocumentDialog";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
@@ -894,7 +894,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else {
         const data = await documentData(file.path, source);
         // Keep the editable archive, so the original file buffer can be released.
-        const archive = file.extension === "chalklee" ? await openChalkLeeArchiveForEditing(data, { transfer: true }) : undefined;
+        const archive = file.extension === "chalklee"
+          ? await openChalkLeeArchiveForEditing(data, { transfer: true, yieldToInput: yieldToEditorInput }) : undefined;
         content = { value: archive ? {
           archive, preview: fingerprint ? { fingerprint, archive: archive.archive } : undefined
         } : { bytes: data } };

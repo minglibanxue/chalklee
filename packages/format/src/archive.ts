@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { zipChecksum } from "./zipChecksum";
 import { chalkLeeAppearanceChanges, chalkLeeResolvedAppearance, type ChalkLeeStoredAppearance } from "./appearance";
 import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeBoxedQuestionsByClass, chalkLeeClassBadgesAsNumbers, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance, restoreQuestionsInSolutions } from "./legacy";
@@ -90,6 +91,7 @@ const MANIFEST_PATH = "manifest.json";
 const DOCUMENT_PATH = "document.json";
 const COMPRESSED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const ZIP_STORE_METHOD = "\x00\x00";
+const SAVE_BATCH_BYTES = 4 * 1024 * 1024;
 
 interface ChalkLeeArchiveCreationOptions {
   /** Keep already compressed raster images as STORE entries. */
@@ -102,9 +104,12 @@ interface PackedArchive {
   assetBytes: number;
   hasStoredInput: boolean;
   partial?: boolean;
+  stored?: WeakMap<Uint8Array, { entry: PackedZipEntry; sha256: string; checksumReady: boolean }>;
 }
 
-type PackedZipEntry = JSZip.JSZipObject & { _data?: { compression?: { magic: string }; compressedContent?: Uint8Array } };
+type PackedZipEntry = JSZip.JSZipObject & {
+  _data?: { compression?: { magic: string }; compressedContent?: Uint8Array; uncompressedSize?: number; crc32?: number };
+};
 
 /** A prepared ZIP member must contain exactly the supplied JSON, path and timestamp. */
 type PrepareDocumentEntry = (path: string, text: string, date: Date) => Promise<JSZip.JSZipObject | undefined>;
@@ -121,15 +126,19 @@ export interface EditableChalkLeeArchive {
  * ArrayBuffer may transfer it, detaching the original even if validation subsequently fails. A file with node
  * or mark types this version does not define is refused: the editor would leave them out and save the file without them.
  */
-export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Array, options?: { transfer?: boolean }): Promise<EditableChalkLeeArchive> {
+export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Array,
+  options?: { transfer?: boolean; yieldToInput?: () => Promise<void> }): Promise<EditableChalkLeeArchive> {
   const bytes = input instanceof ArrayBuffer
     ? new Uint8Array(options?.transfer ? structuredClone(input, { transfer: [input] }) : input.slice(0))
     : Uint8Array.from(input);
+  const pause = bytes.byteLength >= 16 * 1024 * 1024 ? options?.yieldToInput : undefined;
+  if (pause) await pause();
   const zip = await JSZip.loadAsync(bytes);
+  if (pause) await pause();
   const reader = await archiveReader(zip);
   if (chalkLeeUnknownTypes(reader.document.content).length) throw new Error(NEEDS_LATER_VERSION);
-  const archive = await unpackChalkLeeArchive(reader);
-  let packed = retainPackedAssets(zip, archive.manifest);
+  const archive = await unpackChalkLeeArchive(reader, pause);
+  let packed = retainPackedAssets(zip, archive);
   return {
     archive,
     async prepareSave(document, assets, prepareEntry, yieldToInput) {
@@ -160,7 +169,7 @@ export async function openChalkLeeArchiveForEditing(input: ArrayBuffer | Uint8Ar
 
 // Leave the loaded ZIP outside the save closure when keeping its raster
 // entries would duplicate most of a large collection for very little gain.
-function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest): PackedArchive {
+function retainPackedAssets(zip: JSZip, { manifest, assets }: ChalkLeeArchive): PackedArchive {
   let size = 0, compressed = 0;
   for (const asset of manifest.assets) {
     if (!COMPRESSED_IMAGE_TYPES.has(asset.mediaType)) return packedArchive(zip, manifest);
@@ -172,11 +181,21 @@ function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest): PackedArchi
   // Illustrations can still benefit from DEFLATE in a book dominated by
   // photos. Copy just those compressed streams off the input buffer.
   const entries = new JSZip();
+  const stored: NonNullable<PackedArchive["stored"]> = new WeakMap();
   const assetHashes = new Map<string, string>();
   let assetBytes = 0;
   for (const asset of manifest.assets) {
     const entry = zip.file(asset.path) as PackedZipEntry | null;
     const bytes = entry?._data?.compressedContent;
+    if (entry?._data?.compression?.magic === ZIP_STORE_METHOD && typeof entry._data.crc32 === "number"
+      && bytes?.byteLength === asset.byteLength && entry._data.uncompressedSize === asset.byteLength) {
+      // Keep only the entry metadata while the editor owns this picture.
+      // A view into the original ZIP would keep the entire file in memory.
+      const data = assets[asset.id];
+      entry._data.compressedContent = data;
+      stored.set(data, { entry, sha256: asset.sha256, checksumReady: false });
+      continue;
+    }
     if (!entry?._data || !bytes || bytes.byteLength >= asset.byteLength * .95
       || assetBytes + bytes.byteLength > 8 * 1024 * 1024) continue;
     entry._data.compressedContent = Uint8Array.from(bytes);
@@ -184,7 +203,7 @@ function retainPackedAssets(zip: JSZip, manifest: ChalkLeeManifest): PackedArchi
     assetHashes.set(asset.path, asset.sha256);
     assetBytes += bytes.byteLength;
   }
-  return { loadZip: async () => entries, assetHashes, assetBytes, hasStoredInput: false, partial: true };
+  return { loadZip: async () => entries, assetHashes, assetBytes, hasStoredInput: false, partial: true, stored };
 }
 
 function packedArchive(source: JSZip | Uint8Array, manifest: ChalkLeeManifest): PackedArchive {
@@ -230,9 +249,10 @@ async function packChalkLeeArchive(
   // Web Crypto takes a copy before returning a promise. Bound that work and
   // the number of simultaneous copies when saving an illustrated paper.
   const descriptors: ChalkLeeManifest["assets"] = [];
+  const reusable = new Map<string, PackedZipEntry>();
   for (let start = 0; start < sortedAssets.length;) {
     let end = start, bytes = 0;
-    while (end < sortedAssets.length && (!pause || (end - start < 128 && bytes < 4 * 1024 * 1024))) {
+    while (end < sortedAssets.length && (!pause || (end - start < 128 && bytes < SAVE_BATCH_BYTES))) {
       bytes += sortedAssets[end++].data.byteLength;
     }
     const batch = await Promise.all(sortedAssets.slice(start, end).map(async asset => {
@@ -243,7 +263,23 @@ async function packChalkLeeArchive(
         }
         drawings.delete(asset.id);
       }
-      return { id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256: await sha256Hex(asset.data) };
+      const sha256 = await sha256Hex(asset.data);
+      const cached = previous?.stored?.get(asset.data);
+      if (cached && cached.sha256 === sha256 && cached.entry.name === asset.path && cached.entry._data) {
+        // Never trust a checksum supplied by another ZIP writer. Rebuild it
+        // once from the verified bytes, in the same bounded batches as SHA.
+        if (!cached.checksumReady) {
+          let crc = 0;
+          for (let offset = 0; offset < asset.data.byteLength; offset += SAVE_BATCH_BYTES) {
+            if (offset && pause) await pause();
+            crc = zipChecksum(asset.data.subarray(offset, offset + SAVE_BATCH_BYTES), crc);
+          }
+          cached.entry._data.crc32 = crc;
+          cached.checksumReady = true;
+        }
+        reusable.set(asset.path, cached.entry);
+      }
+      return { id: asset.id, path: asset.path, mediaType: asset.mediaType, byteLength: asset.data.byteLength, sha256 };
     }));
     for (const entry of batch) descriptors.push(entry);
     start = end;
@@ -287,7 +323,8 @@ async function packChalkLeeArchive(
     zip.file("assets/", new Uint8Array(), { compression: "STORE", createFolders: false, date: archiveDate, dir: true });
   }
   for (const [index, asset] of sortedAssets.entries()) {
-    const entry = previous?.assetHashes.get(asset.path) === manifest.assets[index].sha256 ? packed?.file(asset.path) : null;
+    const entry = reusable.get(asset.path) ??
+      (previous?.assetHashes.get(asset.path) === manifest.assets[index].sha256 ? packed?.file(asset.path) : null);
     // JSZip keeps the on-disk method on its packed data, independently of the write options.
     const packedData = (entry as PackedZipEntry | null | undefined)?._data;
     const storedBytes = packedData?.compression?.magic === ZIP_STORE_METHOD ? packedData.compressedContent : undefined;
@@ -317,11 +354,21 @@ export async function readChalkLeeArchive(input: ArrayBuffer | Uint8Array): Prom
   return unpackChalkLeeArchive(await openChalkLeeArchiveForReading(input));
 }
 
-async function unpackChalkLeeArchive({ manifest, document, readAsset }: ChalkLeeArchiveReader): Promise<ChalkLeeArchive> {
+async function unpackChalkLeeArchive({ manifest, document, readAsset }: ChalkLeeArchiveReader,
+  pause?: () => Promise<void>): Promise<ChalkLeeArchive> {
   const assets: Record<string, Uint8Array> = {};
+  let bytes = 0, count = 0;
+  if (pause) await pause();
   for (const descriptor of manifest.assets) {
     assets[descriptor.id] = await readAsset(descriptor.id);
+    bytes += descriptor.byteLength;
+    count++;
+    if (pause && (bytes >= 8 * 1024 * 1024 || count >= 128)) {
+      await pause();
+      bytes = count = 0;
+    }
   }
+  if (pause) await pause();
   return { manifest, document, assets };
 }
 
@@ -342,7 +389,13 @@ async function archiveReader(zip: JSZip): Promise<ChalkLeeArchiveReader> {
     async readAsset(id) {
       const descriptor = descriptors.get(id);
       if (!descriptor) throw new Error(`ChalkLee 缺少素材：${id}`);
-      const data = await requiredFile(zip, descriptor.path).async("uint8array");
+      const entry: PackedZipEntry = requiredFile(zip, descriptor.path);
+      const packed = entry._data;
+      const stored = packed?.compression?.magic === ZIP_STORE_METHOD ? packed.compressedContent : undefined;
+      // An uncompressed member needs a private copy, but no streaming decode.
+      // Keep both ZIP and manifest length checks, including for Buffer slices.
+      const data = stored instanceof Uint8Array && stored.byteLength === packed?.uncompressedSize
+        ? Uint8Array.from(stored) : await entry.async("uint8array");
       if (data.byteLength !== descriptor.byteLength) throw new Error(`素材长度不匹配：${descriptor.path}`);
       if (await sha256Hex(data) !== descriptor.sha256) throw new Error(`素材校验失败：${descriptor.path}`);
       return data;

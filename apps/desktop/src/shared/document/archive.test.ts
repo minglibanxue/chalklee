@@ -66,6 +66,28 @@ it.each([
 });
 
 describe("saving an editable ChalkLee archive", () => {
+  it("rebuilds a bad ZIP checksum and detects an in-place edit to a large stored picture", async () => {
+    const document = createEmptyChalkLeeDocument("图文卷");
+    const photo = { ...image("photo", []), data: new Uint8Array(16 * 1024 * 1024 + 7).fill(47) };
+    const input = Buffer.from(await createChalkLeeArchive(document, [photo], { storeCompressedImages: true }));
+    // Damage just the CRC in the central directory. The manifest and image still agree.
+    const central = input.lastIndexOf(photo.path) - 46;
+    expect(input.readUInt32LE(central)).toBe(0x02014b50);
+    input[central + 16] ^= 1;
+    await expect(JSZip.loadAsync(input, { checkCRC32: true })).rejects.toThrow();
+    const editor = await openChalkLeeArchiveForEditing(input);
+    const loaded = { ...photo, data: editor.archive.assets.photo };
+    for (const value of [47, 48, 47]) {
+      loaded.data[1] = value;
+      const { data } = await editor.prepareSave(document, [loaded]);
+      const checked = await JSZip.loadAsync(data, { checkCRC32: true });
+      const bytes = await checked.file(photo.path)!.async("uint8array");
+      expect(Buffer.from(bytes).equals(loaded.data)).toBe(true);
+      const { manifest } = await readChalkLeeArchive(data);
+      expect(manifest.assets[0].sha256).toBe(createHash("sha256").update(loaded.data).digest("hex"));
+    }
+  });
+
   it("saves large raster collections from the current assets through deletion, undo and replacement", async () => {
     const document = createEmptyChalkLeeDocument("图文卷");
     const photo = { ...image("photo", []), data: new Uint8Array(16 * 1024 * 1024).fill(47) };
