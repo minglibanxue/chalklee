@@ -43,6 +43,8 @@ export interface WhiteboardShapeItem {
   form?: WhiteboardPolygonForm;
   /** The letters at its corners as typed, such as ABC. */
   names?: string;
+  /** Where the middles of letters were dragged to, from their corners; null for one that finds its own place. */
+  lettersAt?: Array<[x: number, y: number] | null>;
 }
 
 export type WhiteboardSolidKind = "box" | "prism3" | "pyramid3" | "pyramid4" | "frustum4" | "cylinder" | "cone" | "frustum" | "sphere";
@@ -62,6 +64,7 @@ export interface WhiteboardSolidItem {
    */
   points: Array<[number, number]>;
   names?: string;
+  lettersAt?: Array<[x: number, y: number] | null>;
 }
 
 /** Colors by name, so that a curve is readable on every board surface. */

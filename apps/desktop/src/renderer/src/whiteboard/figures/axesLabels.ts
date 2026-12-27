@@ -46,7 +46,7 @@ export function sizeOf(latex: string): Spot {
   return [wide * LABEL_SIZE + 4, LABEL_SIZE * (tall ? 2.1 : 1.3)];
 }
 
-interface Box { x: number; y: number; w: number; h: number }
+export interface Box { x: number; y: number; w: number; h: number }
 const CELL = 8;
 
 /** What is already drawn, so that labels go where there is room. */
@@ -183,6 +183,22 @@ function lineLabels(item: WhiteboardAxesItem, scene: AxesScene): AxesLabel[] {
     for (const { from, to } of stretches) for (const x of [from, to]) if (Number.isFinite(x)) below(x, row, exactLatex(x) ?? `\\approx ${rounded(x)}`);
   });
   return labels;
+}
+
+/** What is written on a coordinate system or number line, about where it stands on the board: numbers, names and formulas. */
+export function wordsOn(item: WhiteboardAxesItem): Box[] {
+  const { x, y, width, height } = item, right = x + width, floor = y + height, { ux, uy } = axesView(item), [ox, oy] = onBoard(item, [0, 0]), words: Box[] = [];
+  const hasX = item.line || oy >= y && oy <= floor, hasY = !item.line && ox >= x && ox <= right, small = 14 / LABEL_SIZE;
+  if (item.numbers) {
+    const below = Math.max(y, Math.min(floor, oy)), beside = Math.max(x, Math.min(right, ox));
+    for (const { at, latex, over } of ticksOf(item.xMin, item.xMax, ux, item.pi ? 38 : 30, item.pi).ticks) { const w = sizeOf(latex)[0] * small; words.push({ x: onBoard(item, [at, 0])[0] - w / 2, y: below + 6, w, h: over ? 30 : 14 }); }
+    if (!item.line) for (const { at, latex } of ticksOf(item.yMin, item.yMax, uy, 26).ticks) { const w = sizeOf(latex)[0] * small; words.push({ x: beside - 6 - w, y: onBoard(item, [0, at])[1] - 7, w, h: 14 }); }
+  }
+  if (hasX && hasY) words.push({ x: ox - 20, y: oy + 4, w: 15, h: 15 });
+  if (hasX) words.push({ x: right - 13, y: oy + 6, w: 12, h: 15 });
+  if (hasY) words.push({ x: ox - 20, y: y - 4, w: 11, h: 16 });
+  for (const { latex, x: left, y: top, back } of axesLabels(item)) { const [w, h] = sizeOf(latex); words.push({ x: x + left + back[0] * w, y: y + top + back[1] * h, w, h }); }
+  return words;
 }
 /** Where numbers of a number line's own make way for the ends of its stretches. */
 export const numbersBeside = (item: WhiteboardAxesItem): number[] => item.line ? axesLabels(item).filter(({ key }) => key.includes("-under-")).map(({ x }) => x) : [];

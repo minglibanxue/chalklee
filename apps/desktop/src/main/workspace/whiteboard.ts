@@ -83,6 +83,12 @@ function sanitizeGuides(raw: unknown): WhiteboardFigureGuides | null {
 
 const colorOf = (value: unknown) => typeof value === "string" && value.trim() ? value.slice(0, 40) : "#1c2024";
 const namesOf = (value: unknown) => typeof value === "string" && value.trim() ? { names: value.trim().slice(0, 60) } : {};
+/** Where letters were dragged to, close to their corners as the board keeps them. */
+function lettersAtOf(value: unknown): { lettersAt?: Array<[number, number] | null> } {
+  if (!Array.isArray(value)) return {};
+  const lettersAt = value.slice(0, 40).map((place): [number, number] | null => Array.isArray(place) && place.length === 2 && place.every(Number.isFinite) && Math.hypot(place[0], place[1]) <= 100 ? [place[0], place[1]] : null);
+  return lettersAt.some(Boolean) ? { lettersAt } : {};
+}
 
 function places(value: unknown, most: number): Array<[number, number]> {
   if (!Array.isArray(value)) return [];
@@ -143,7 +149,7 @@ function sanitizeItem(raw: unknown): WhiteboardItem | null {
     const [least, most] = SHAPE_POINTS[shapeType], points = places(item.points, most);
     if (points.length < least) return null;
     const form = shapeType === "polygon" && FORMS.includes(item.form as WhiteboardPolygonForm) ? { form: item.form as WhiteboardPolygonForm } : {};
-    return { id, kind: "shape", shapeType, color: colorOf(item.color), width: finiteNumber(item.width, 3, 1, 40), ...(item.dashed === true ? { dashed: true } : {}), points, ...form, ...namesOf(item.names) };
+    return { id, kind: "shape", shapeType, color: colorOf(item.color), width: finiteNumber(item.width, 3, 1, 40), ...(item.dashed === true ? { dashed: true } : {}), points, ...form, ...namesOf(item.names), ...lettersAtOf(item.lettersAt) };
   }
 
   if (item.kind === "solid") {
@@ -151,7 +157,7 @@ function sanitizeItem(raw: unknown): WhiteboardItem | null {
     if (typeof solid !== "string" || !Object.hasOwn(SOLID_POINTS, solid)) return null;
     const points = places(item.points, SOLID_POINTS[solid]);
     if (points.length < SOLID_POINTS[solid]) return null;
-    return { id, kind: "solid", solid, color: colorOf(item.color), width: finiteNumber(item.width, 3, 1, 40), points, ...namesOf(item.names) };
+    return { id, kind: "solid", solid, color: colorOf(item.color), width: finiteNumber(item.width, 3, 1, 40), points, ...namesOf(item.names), ...lettersAtOf(item.lettersAt) };
   }
 
   if (item.kind === "axes") return sanitizeAxes(id, item);
@@ -236,6 +242,8 @@ interface FiguresPage {
   clearedBackup?: { at: number; item: unknown }[];
   /** Letters at the corners of shapes that are in the board's own file. */
   names?: Record<string, string>;
+  /** Where some of those were dragged to. */
+  lettersAt?: Record<string, unknown>;
 }
 interface FiguresFile { version: 1; relativePath: string; documentId: string; questionId: string; pages: FiguresPage[] }
 
@@ -249,7 +257,7 @@ async function readFiguresFile(file: string): Promise<FiguresFile | null> {
     const listed = (value: unknown) => Array.isArray(value) ? value.flatMap(entry => entry && typeof entry === "object" && entry.item ? [{ at: finiteNumber(entry.at, Number.MAX_SAFE_INTEGER, 0, Number.MAX_SAFE_INTEGER), item: entry.item as unknown }] : []) : [];
     return {
       ...parsed,
-      pages: parsed.pages.flatMap((page): FiguresPage[] => page && typeof page.id === "string" ? [{ id: page.id, items: listed(page.items), clearedBackup: listed(page.clearedBackup), names: page.names && typeof page.names === "object" ? page.names : {} }] : [])
+      pages: parsed.pages.flatMap((page): FiguresPage[] => page && typeof page.id === "string" ? [{ id: page.id, items: listed(page.items), clearedBackup: listed(page.clearedBackup), names: page.names && typeof page.names === "object" ? page.names : {}, lettersAt: page.lettersAt && typeof page.lettersAt === "object" ? page.lettersAt : {} }] : [])
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
@@ -267,7 +275,7 @@ function withFigures(data: WhiteboardData, figures: FiguresFile | null): Whitebo
   const pages = data.pages.map((page): WhiteboardPage => {
     const more = figures.pages.find(({ id }) => id === page.id);
     if (!more) return page;
-    const named = (items: readonly WhiteboardItem[]) => items.map(item => item.kind === "shape" && typeof more.names?.[item.id] === "string" ? { ...item, ...namesOf(more.names[item.id]) } : item), clearedBackup = into(named(page.clearedBackup ?? []), more.clearedBackup);
+    const named = (items: readonly WhiteboardItem[]) => items.map(item => item.kind === "shape" && typeof more.names?.[item.id] === "string" ? { ...item, ...namesOf(more.names[item.id]), ...lettersAtOf(more.lettersAt?.[item.id]) } : item), clearedBackup = into(named(page.clearedBackup ?? []), more.clearedBackup);
     return { id: page.id, items: into(named(page.items), more.items), ...(clearedBackup.length ? { clearedBackup } : {}) };
   });
   // An earlier version shows a page with nothing but such figures as a blank one, which may have been deleted there.
@@ -283,10 +291,11 @@ async function writeBoard(boardFile: string, data: WhiteboardData): Promise<void
     // What a later version drew and this one cannot read stays in the file.
     const unread = (entries: FiguresPage["items"] = []) => entries.filter(({ item }) => !sanitizeItem(item)), was = before?.pages.find(({ id }) => id === page.id);
     const items = [...apart(page.items), ...unread(was?.items)], clearedBackup = [...apart(page.clearedBackup ?? []), ...unread(was?.clearedBackup)];
-    const names = Object.fromEntries([...page.items, ...page.clearedBackup ?? []].flatMap(item => item.kind === "shape" && item.names && !isNewer(item) ? [[item.id, item.names]] : []));
-    return items.length || clearedBackup.length || Object.keys(names).length ? [{ id: page.id, items, ...(clearedBackup.length ? { clearedBackup } : {}), ...(Object.keys(names).length ? { names } : {}) }] : [];
+    const lettered = [...page.items, ...page.clearedBackup ?? []].flatMap(item => item.kind === "shape" && item.names && !isNewer(item) ? [item] : []), names = Object.fromEntries(lettered.map(({ id, names }) => [id, names!]));
+    const lettersAt = Object.fromEntries(lettered.flatMap(item => item.lettersAt ? [[item.id, item.lettersAt]] : []));
+    return items.length || clearedBackup.length || Object.keys(names).length ? [{ id: page.id, items, ...(clearedBackup.length ? { clearedBackup } : {}), ...(Object.keys(names).length ? { names } : {}), ...(Object.keys(lettersAt).length ? { lettersAt } : {}) }] : [];
   });
-  const older = (items: readonly WhiteboardItem[]) => items.filter(item => !isNewer(item)).map(item => { if (item.kind !== "shape" || !item.names) return item; const { names: _, ...rest } = item; return rest; });
+  const older = (items: readonly WhiteboardItem[]) => items.filter(item => !isNewer(item)).map(item => { if (item.kind !== "shape" || !item.names) return item; const { names: _, lettersAt: __, ...rest } = item; return rest; });
   const { relativePath, documentId, questionId } = data;
   if (pages.length) await writeAtomically(figuresFile, JSON.stringify({ version: 1, relativePath, documentId, questionId, pages } satisfies FiguresFile));
   await writeAtomically(boardFile, JSON.stringify({ ...data, pages: data.pages.map(({ id, items, clearedBackup }) => { const cleared = older(clearedBackup ?? []); return { id, items: older(items), ...(cleared.length ? { clearedBackup: cleared } : {}) }; }) }));

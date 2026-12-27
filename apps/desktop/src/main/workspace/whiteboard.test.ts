@@ -127,9 +127,9 @@ describe("whiteboard workspace storage", () => {
 
   describe("coordinate systems, solids and newer shapes", () => {
     const line: WhiteboardItem = { id: "l", kind: "shape", shapeType: "line", color: "#111", width: 3, points: [[0, 0], [9, 9]] };
-    const triangle: WhiteboardItem = { id: "t", kind: "shape", shapeType: "triangle", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]], names: "ABC" };
+    const triangle: WhiteboardItem = { id: "t", kind: "shape", shapeType: "triangle", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]], names: "ABC", lettersAt: [null, [12, -8]] };
     const right: WhiteboardItem = { id: "p", kind: "shape", shapeType: "polygon", form: "right", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]] };
-    const cube: WhiteboardItem = { id: "c", kind: "solid", solid: "box", color: "#111", width: 3, points: [[0, 9], [9, 9], [3, 6], [0, 0]], names: "ABCD-A₁B₁C₁D₁" };
+    const cube: WhiteboardItem = { id: "c", kind: "solid", solid: "box", color: "#111", width: 3, points: [[0, 9], [9, 9], [3, 6], [0, 0]], names: "ABCD-A₁B₁C₁D₁", lettersAt: [[-15.5, 4]] };
     const axes: WhiteboardItem = {
       id: "a", kind: "axes", x: 0, y: 0, width: 400, height: 400, xMin: -5, xMax: 5, yMin: -5, yMax: 5, color: "#111", grid: true, numbers: true, labels: true,
       rows: [{ id: "r", latex: "y=ax^2", hue: "red", marks: ["vertex"], spots: [[1, 2]] }], params: { a: 2 }
@@ -148,7 +148,7 @@ describe("whiteboard workspace storage", () => {
       const { read, main } = await setUp(), known = JSON.parse(await readFile(main("函数.chalklee"), "utf8")) as WhiteboardData;
       expect((await read())?.pages[0].items).toEqual(all);
       expect(known.pages[0].items.map(item => item.id)).toEqual(["l", "t"]);
-      expect(JSON.stringify(known)).not.toMatch(/names|axes|solid|polygon/);
+      expect(JSON.stringify(known)).not.toMatch(/names|lettersAt|axes|solid|polygon/);
     });
 
     it("outlive a save by 0.7.0, a page it deleted as blank and a move it made", async () => {
@@ -193,9 +193,9 @@ describe("whiteboard workspace storage", () => {
 
     it("leave out what cannot be drawn", async () => {
       const { root, file, board, read } = await setUp();
-      board.pages[0].items = [{ ...axes, xMax: -5 }, { ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "pink" as "red", marks: ["nose" as "vertex"] }], params: { a: Number.NaN } }, { ...cube, points: [[0, 0]] }];
+      board.pages[0].items = [{ ...axes, xMax: -5 }, { ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "pink" as "red", marks: ["nose" as "vertex"] }], params: { a: Number.NaN } }, { ...cube, points: [[0, 0]] }, { ...triangle, lettersAt: [["1", 2] as unknown as [number, number], [900, 0]] }];
       await writeQuestionWhiteboard(root, file, board);
-      expect((await read())?.pages[0].items).toEqual([{ ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "blue" }], params: {} }]);
+      expect((await read())?.pages[0].items).toEqual([{ ...axes, id: "b", rows: [{ id: "r", latex: "x", hue: "blue" }], params: {} }, { id: "t", kind: "shape", shapeType: "triangle", color: "#111", width: 3, points: [[0, 0], [9, 9], [0, 9]], names: "ABC" }]);
     });
   });
 });

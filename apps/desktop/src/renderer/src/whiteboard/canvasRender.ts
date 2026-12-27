@@ -13,7 +13,8 @@ import { renderMath } from "../markdown/render";
 import { chalkPicture } from "./chalkPicture";
 import { axesLabels, LABEL_SIZE } from "./figures/axesLabels";
 import { axesScene, type HeldAxis } from "./figures/axes";
-import { dashOf, dotRadius, drawAxes, drawDot, drawHeldAxis, drawShapeLetters, drawSolid, type FigureColors } from "./figures/drawFigures";
+import { dashOf, dotRadius, drawAxes, drawDot, drawHeldAxis, drawHeldLetter, drawLetters, drawSolid, type FigureColors } from "./figures/drawFigures";
+import type { PlacedLetter } from "./figures/letters";
 import { sectorArc, shapeCorners } from "./figures/flatShapes";
 import type { Holds } from "./figures/holds";
 import { buildStrokeOutline, exportFrame, itemBounds, rectsIntersect, unionBounds, unionRects, type RectBounds } from "./geometry";
@@ -57,6 +58,9 @@ export interface RenderWhiteboardOptions {
   lineMarks?: readonly LineMark[];
   /** The axis of a coordinate system that is being moved, or would be. */
   heldAxis?: { id: string; axis: HeldAxis } | null;
+  /** The letters at the corners of the items, where they stand. */
+  letters?: readonly PlacedLetter[];
+  heldLetter?: { id: string; index: number } | null;
   editingTextId?: string | null;
   /** When true, text items are rendered by the DOM text layer instead of Canvas. */
   skipCanvasText?: boolean;
@@ -256,7 +260,7 @@ export function lightCanvasPictures(items: readonly WhiteboardItem[], imageCache
 /** What lies behind the ink, except pictures. */
 function drawBehind(ctx: CanvasRenderingContext2D, item: WhiteboardItem, colors: FigureColors): void {
   if (item.kind === "axes") drawAxes(ctx, item, colors);
-  else if (item.kind === "solid") drawSolid(ctx, item, colors.board);
+  else if (item.kind === "solid") drawSolid(ctx, item);
 }
 
 /** Around the chalk that lies on light pictures, the board's color. It is drawn before all ink, so no line cuts another. */
@@ -266,7 +270,7 @@ function drawCasings(ctx: CanvasRenderingContext2D, items: readonly WhiteboardIt
     if (item.kind === "image" || item.kind === "axes" || !light.some(picture => rectsIntersect(picture, itemBounds(item)))) continue;
     if (item.kind === "stroke") drawStroke(ctx, item, color);
     else if (item.kind === "shape") drawShape(ctx, item, false, color);
-    else if (item.kind === "solid") drawSolid(ctx, item, color, { color, by: CASING });
+    else if (item.kind === "solid") drawSolid(ctx, item, { color, by: CASING });
     else if (withText(item)) drawTextItem(ctx, item, color);
   }
 }
@@ -328,7 +332,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   const {
     ctx, width, height, dpr, background, showGrid, viewport, items,
     activeStroke, previewShape, laserPoints, now = Date.now(),
-    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, heldAxis, editingTextId, skipCanvasText, exportMode
+    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, heldAxis, letters = [], heldLetter, editingTextId, skipCanvasText, exportMode
   } = options;
   const surface = WHITEBOARD_SURFACES[background], colors = figureColors(background);
 
@@ -366,7 +370,9 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     else if (item.kind === "text" && !skipCanvasText && (exportMode || item.id !== editingTextId)) drawTextItem(ctx, item);
   }
 
-  for (const item of items) if (item.kind === "shape" && item.names) drawShapeLetters(ctx, item, surface.background);
+  drawLetters(ctx, items, letters, surface.background);
+  const held = heldLetter && !exportMode ? letters.find(({ id, index }) => id === heldLetter.id && index === heldLetter.index) : undefined;
+  if (held) drawHeldLetter(ctx, held, viewport.zoom, SELECTION);
 
   if (previewShape?.kind === "shape") drawShape(ctx, previewShape, false);
   else if (activeStroke) drawStroke(ctx, activeStroke);
@@ -629,6 +635,7 @@ export async function exportWhiteboardPageToPng(params: {
   items: readonly WhiteboardItem[];
   imageCache: ReadonlyMap<string, HTMLImageElement>;
   lightPictures?: readonly RectBounds[];
+  letters?: readonly PlacedLetter[];
   questionElement?: HTMLElement | null;
   questionLayout?: { x: number; y: number; fontScale: number } | null;
 }): Promise<{ png: ArrayBuffer; width: number; height: number }> {
@@ -667,6 +674,7 @@ export async function exportWhiteboardPageToPng(params: {
     ctx.font = textFont(item);
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + 8 + wrapTextLines(ctx, item.text, Math.max(40, item.width - 8)).length * item.fontSize * 1.45 };
   });
+  for (const { x, y, w, h } of params.letters ?? []) bounds.push({ minX: x - w, minY: y - h, maxX: x + w, maxY: y + h });
   if (question && layout) bounds.push({ minX: layout.x, minY: layout.y, maxX: layout.x + question.width * layout.fontScale, maxY: layout.y + question.height * layout.fontScale });
   const { width, height, viewport } = exportFrame(params, params.viewport, bounds.length ? bounds.reduce(unionRects) : null);
 
@@ -700,7 +708,7 @@ export async function exportWhiteboardPageToPng(params: {
       else drawTextItem(ctx, item);
     }
   }
-  for (const item of params.items) if (item.kind === "shape" && item.names) drawShapeLetters(ctx, item, surface.background);
+  drawLetters(ctx, params.items, params.letters ?? [], surface.background);
   ctx.restore();
 
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));

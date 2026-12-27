@@ -55,6 +55,7 @@ import { loadFigureFonts } from "./figures/drawFigures";
 import { FigureIcon } from "./figures/FigureIcon";
 import { FigureLabels } from "./figures/FigureLabels";
 import { heldAt, holdsOf } from "./figures/holds";
+import { letterAt, lettersOn, withLetterAt, type PlacedLetter } from "./figures/letters";
 import { tidyNames } from "./figures/names";
 import { FIGURE_NAMES, figureAt, figureBetween, isDrawnOn, isFigureChoice, lettersTaken, namesFor, type FigureChoice } from "./figures/placing";
 import { SelectionBar, type SelectionLook } from "./figures/SelectionBar";
@@ -264,6 +265,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const heldShapeRef = useRef<{ shape: WhiteboardShapeItem; at: [number, number]; onFigure: boolean; marks: LineMark[] } | null>(null);
   const lineMarksRef = useRef<LineMark[]>([]);
   const heldAxisRef = useRef<{ id: string; axis: HeldAxis } | null>(null);
+  /** The letter that is being moved, or that a press would take hold of. */
+  const heldLetterRef = useRef<{ id: string; index: number } | null>(null);
   /** Coordinate systems whose axes were moved by hand. */
   const [placedAxes, setPlacedAxes] = useState<ReadonlySet<string>>(() => new Set());
   const laserRef = useRef<LaserTrailPoint[]>([]);
@@ -283,6 +286,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [figureGuides, setFigureGuides] = useState<ReadonlyMap<string, WhiteboardFigureGuides>>(() => new Map());
   /** The question's pictures that keep their light background on the dark board. */
   const [lightPictures, setLightPictures] = useState<RectBounds[]>([]);
+  /** The question's redrawn pictures, whose lines letters keep off. */
+  const [questionFigures, setQuestionFigures] = useState<BoardFigure[]>([]);
 
   const [renderTick, setRenderTick] = useState(0);
   const requestRedraw = useCallback(() => setRenderTick(t => t + 1), []);
@@ -490,6 +495,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
   const surface = WHITEBOARD_SURFACES[effectiveBackground];
   const displayItems = useMemo(() => whiteboardDisplayItems(activePage?.items ?? [], effectiveBackground), [activePage, effectiveBackground]);
+  const boardLetters = useMemo(() => lettersOn(displayItems, activePageIndex === 0 ? questionFigures : []), [activePageIndex, displayItems, questionFigures]);
   const effectivePenColor = useMemo(
     () => resolveReadableInkColor(prefs.penColor, effectiveBackground).color,
     [prefs.penColor, effectiveBackground]
@@ -686,6 +692,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         lightPictures: activePageIndex === 0 ? lightPictures : [],
         lineMarks: lineMarksRef.current,
         heldAxis: heldAxisRef.current,
+        letters: boardLetters,
+        heldLetter: heldLetterRef.current,
         editingTextId,
         skipCanvasText: true
       });
@@ -695,7 +703,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const ro = new ResizeObserver(paint);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [displayItems, activePageIndex, editingTextId, effectiveBackground, lightPictures, onlySelected, prefs.showGrid, renderTick, selectedIds, viewport]);
+  }, [displayItems, activePageIndex, boardLetters, editingTextId, effectiveBackground, lightPictures, onlySelected, prefs.showGrid, renderTick, selectedIds, viewport]);
 
   // Laser animation loop while laser trail has active points.
   useEffect(() => {
@@ -812,7 +820,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const light = questionPictures().filter(({ chalk }) => !chalk).map(({ x, y, width, height }) => ({ minX: x - PAPER_EDGE, minY: y - PAPER_EDGE, maxX: x + width + PAPER_EDGE, maxY: y + height + PAPER_EDGE }));
     const same = (a: RectBounds, b?: RectBounds) => b && Math.max(Math.abs(a.minX - b.minX), Math.abs(a.minY - b.minY), Math.abs(a.maxX - b.maxX), Math.abs(a.maxY - b.maxY)) < 0.5;
     setLightPictures(known => known.length === light.length && light.every((picture, i) => same(picture, known[i])) ? known : light);
-  }, [questionPictures]);
+    const drawn = questionPictures().flatMap(({ x, y, width, height, imageId }): BoardFigure[] => { const guides = figureGuides.get(imageId ?? ""); return guides ? [{ x, y, width, height, guides }] : []; });
+    const still = (a: BoardFigure, b?: BoardFigure) => b && a.guides === b.guides && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.width - b.width), Math.abs(a.height - b.height)) < 0.5;
+    setQuestionFigures(known => known.length === drawn.length && drawn.every((figure, i) => still(figure, known[i])) ? known : drawn);
+  }, [figureGuides, questionPictures]);
   useEffect(readLightPictures, [readLightPictures, questionLayout, showAnswer, showAnalysis, effectiveBackground, loaded]);
 
   /** The pictures on this page, with what lines can be lined up with on each. */
@@ -1215,6 +1226,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           window.removeEventListener("pointercancel", onUp);
           lineMarksRef.current = [];
           heldAxisRef.current = null;
+          heldLetterRef.current = null;
           setDragging(false);
           requestRedraw();
           if (e.type !== "pointercancel") end?.(moved);
@@ -1226,7 +1238,17 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       // A corner, side or radius of the figure that is selected.
       const hold = holds.at.map(([x, y], index) => ({ index, away: Math.hypot(wx - x, wy - y) })).sort((one, other) => one.away - other.away)[0];
-      if (only && hold && hold.away <= reachHere) {
+      // A letter is taken hold of by itself, one of the figure that is selected from a little further off.
+      const several = selectedIds.size > 1 ? selectedIds : null, own = only ? letterAt(boardLetters.filter(({ id }) => id === only.id), [wx, wy], reachHere * 0.4) : null;
+      const lettered = event.shiftKey ? null : own ?? letterAt(boardLetters.filter(({ id }) => !several?.has(id)), [wx, wy], 2 / viewport.zoom);
+      const isLetter = (away: number) => Boolean(own && lettered === own && own.away < away);
+      const moveLetter = ({ letter }: { letter: PlacedLetter }) => {
+        setSelectedIds(new Set([letter.id]));
+        heldLetterRef.current = { id: letter.id, index: letter.index };
+        requestRedraw();
+        follow((x, y) => showItems(itemsNow.map(item => item.id === letter.id && (item.kind === "shape" || item.kind === "solid") ? withLetterAt(item, letter, [letter.x + x - wx, letter.y + y - wy]) : item)));
+      };
+      if (only && hold && hold.away <= reachHere && !isLetter(hold.away)) {
         const guides = only.kind === "axes" ? guidesOnBoard([]) : boardGuides(only.id), reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
         follow((x, y, shift) => {
           let to: [number, number] = [x, y], mark: LineMark | null = null;
@@ -1251,7 +1273,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           { x: x + width, y: y + height, oppX: x, oppY: y },
           { x, y: y + height, oppX: x + width, oppY: y }
         ];
-        const corner = corners.find(c => Math.hypot(wx - c.x, wy - c.y) <= reachHere);
+        const corner = corners.find(c => { const away = Math.hypot(wx - c.x, wy - c.y); return away <= reachHere && !isLetter(away); });
         if (corner) {
           const scaled = withInkOnPictures(selectedIds, itemsNow), origDx = corner.x - corner.oppX, origDy = corner.y - corner.oppY;
           follow((nx, ny, shift) => {
@@ -1265,6 +1287,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           return;
         }
       }
+
+      if (lettered) { moveLetter(lettered); return; }
 
       const found = itemAt(itemsNow, wx, wy, 8 / viewport.zoom);
       // A closed shape is taken hold of by its lines, and once selected anywhere inside.
@@ -1345,19 +1369,25 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if (!stage || event.buttons || event.pointerType === "touch") return;
     if (tool !== "select" || (event.target as HTMLElement).closest(".wb-axes-panel, .wb-selection-bar, .wb-popover")) {
       if (stage.style.cursor) stage.style.cursor = "";
-      if (tool === "select" && (lineMarksRef.current.length || heldAxisRef.current)) { lineMarksRef.current = []; heldAxisRef.current = null; requestRedraw(); }
+      if (tool === "select" && (lineMarksRef.current.length || heldAxisRef.current || heldLetterRef.current)) { lineMarksRef.current = []; heldAxisRef.current = null; heldLetterRef.current = null; requestRedraw(); }
       return;
     }
     const [x, y] = clientToWorld(event.clientX, event.clientY), items = pagesRef.current[activePageIndexRef.current]?.items ?? [], holds = holdsOf(onlySelected, viewport.zoom), reach = HOLD_REACH.mouse / viewport.zoom;
     const frame = holds.frame ? selectionBoundsForIds(items, selectedIds) : null, box = frame && selectionFrame(frame, viewport.zoom, holds.pad);
-    const near = (at: readonly [number, number]) => Math.hypot(at[0] - x, at[1] - y) <= reach, hold = holds.at.findIndex(near);
+    const own = onlySelected ? letterAt(boardLetters.filter(({ id }) => id === onlySelected.id), [x, y], reach * 0.4) : null;
+    const near = (at: readonly [number, number]) => { const away = Math.hypot(at[0] - x, at[1] - y); return away <= reach && !(own && !event.shiftKey && own.away < away); }, hold = holds.at.findIndex(near);
     const corner = box ? ([[box.x, box.y], [box.x + box.width, box.y + box.height], [box.x + box.width, box.y], [box.x, box.y + box.height]] as const).findIndex(near) : -1;
-    const under = itemAt(items, x, y, 8 / viewport.zoom), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
+    const letter = hold >= 0 || corner >= 0 || event.shiftKey ? null : own ?? letterAt(boardLetters.filter(({ id }) => selectedIds.size < 2 || !selectedIds.has(id)), [x, y], 2 / viewport.zoom);
+    const under = letter ? undefined : itemAt(items, x, y, 8 / viewport.zoom), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
     const spot = hold < 0 && corner < 0 && under && under === onlySelected && under.kind === "axes" ? curveSpotNear(under, [x, y], reach) : null;
     const axis = hold < 0 && corner < 0 && under?.kind === "axes" && spot?.marked === undefined && !(selectedIds.size > 1 && selectedIds.has(under.id)) ? axisNear(under, [x, y], reach) : null;
-    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : axis ? { x: "row-resize", y: "col-resize", origin: "all-scroll" }[axis] : under || inside ? "move" : "";
+    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : axis ? { x: "row-resize", y: "col-resize", origin: "all-scroll" }[axis] : letter || under || inside ? "move" : "";
     const marks: LineMark[] = spot && spot.marked === undefined ? [{ at: spot.at, name: plainPlace(spot.spot, under?.kind === "axes" && Boolean(under.pi)) }] : [];
-    const was = heldAxisRef.current;
+    const was = heldAxisRef.current, wasLetter = heldLetterRef.current;
+    if (letter?.letter.id !== wasLetter?.id || letter?.letter.index !== wasLetter?.index) {
+      heldLetterRef.current = letter && { id: letter.letter.id, index: letter.letter.index };
+      requestRedraw();
+    }
     if (marks.length || lineMarksRef.current.length || was?.axis !== (axis ?? undefined) || axis && was?.id !== under?.id) {
       lineMarksRef.current = marks;
       heldAxisRef.current = axis && under ? { id: under.id, axis } : null;
@@ -1367,7 +1397,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   useEffect(() => {
     if (tool === "select") return;
     if (stageRef.current) stageRef.current.style.cursor = "";
-    if (heldAxisRef.current) { heldAxisRef.current = null; requestRedraw(); }
+    if (heldAxisRef.current || heldLetterRef.current) { heldAxisRef.current = null; heldLetterRef.current = null; requestRedraw(); }
   }, [requestRedraw, tool]);
 
   const handleStageDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1492,19 +1522,21 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const pagePicture = useCallback((index: number) => {
     const { width, height } = stageRef.current!.getBoundingClientRect(), question = index === 0 ? questionElRef.current : null;
     if (index === 0 && !question && !isBlank) throw new Error("题目还没有显示出来，请稍后重试。");
+    const items = whiteboardDisplayItems(pages[index]?.items ?? [], effectiveBackground);
     return exportWhiteboardPageToPng({
       width,
       height,
       background: effectiveBackground,
       showGrid: prefs.showGrid,
       viewport,
-      items: whiteboardDisplayItems(pages[index]?.items ?? [], effectiveBackground),
+      items,
+      letters: lettersOn(items, index === 0 ? questionFigures : []),
       imageCache: imageCacheRef.current,
       lightPictures: question ? lightPictures : [],
       questionElement: question,
       questionLayout: question ? questionLayout : null
     });
-  }, [effectiveBackground, isBlank, lightPictures, pages, prefs.showGrid, questionLayout, viewport]);
+  }, [effectiveBackground, isBlank, lightPictures, pages, prefs.showGrid, questionFigures, questionLayout, viewport]);
 
   const handleCopyPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
@@ -1612,8 +1644,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const aroundSelected = (() => {
     const bounds = tool === "select" && !editingTextId ? selectionBoundsForIds(activePage?.items ?? [], selectedIds) : null;
     if (!bounds) return null;
-    const { x, y, width, height } = selectionFrame(bounds, viewport.zoom, holdsOf(onlySelected, viewport.zoom).pad);
-    return { left: viewport.x + x * viewport.zoom, top: viewport.y + y * viewport.zoom, right: viewport.x + (x + width) * viewport.zoom, bottom: viewport.y + (y + height) * viewport.zoom };
+    const { x, y, width, height } = selectionFrame(bounds, viewport.zoom, holdsOf(onlySelected, viewport.zoom).pad), letters = boardLetters.filter(({ id }) => selectedIds.has(id));
+    // The letters are left free as well, to be taken hold of.
+    const top = Math.min(y, ...letters.map(letter => letter.y - letter.h)), bottom = Math.max(y + height, ...letters.map(letter => letter.y + letter.h));
+    return { left: viewport.x + x * viewport.zoom, top: viewport.y + top * viewport.zoom, right: viewport.x + (x + width) * viewport.zoom, bottom: viewport.y + bottom * viewport.zoom };
   })();
   const chosenItems = displayItems.filter(item => selectedIds.has(item.id)), onlyHighlighters = chosenItems.length > 0 && chosenItems.every(item => item.kind === "stroke" && item.tool === "highlighter");
   const selectionLook = ((): SelectionLook => {
@@ -1783,8 +1817,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           onDashed={dashed => changeSelected(item => { if (item.kind !== "shape" && !(item.kind === "stroke" && item.tool === "pen")) return item; const { dashed: _, ...rest } = item; return dashed ? { ...rest, dashed } : rest; })}
           onNames={names => {
             if (onlySelected?.kind !== "shape" && onlySelected?.kind !== "solid") return;
-            const { names: _, ...rest } = onlySelected, next = names === null ? namesFor(onlySelected, lettersTaken((activePage?.items ?? []).filter(item => item !== onlySelected))) : tidyNames(names);
-            changeItem(next ? { ...rest, names: next } : rest, names ? "names" : null);
+            const { names: _, lettersAt, ...rest } = onlySelected, next = names === null ? namesFor(onlySelected, lettersTaken((activePage?.items ?? []).filter(item => item !== onlySelected))) : tidyNames(names);
+            changeItem(next ? { ...rest, names: next, ...(lettersAt ? { lettersAt } : {}) } : rest, names ? "names" : null);
           }}
           onCopy={copySelection} onDelete={deleteSelected}
         />

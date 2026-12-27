@@ -1,10 +1,10 @@
-import type { WhiteboardAxesItem, WhiteboardHue, WhiteboardShapeItem, WhiteboardSolidItem } from "../../../../shared/whiteboard/types";
+import type { WhiteboardAxesItem, WhiteboardHue, WhiteboardItem, WhiteboardSolidItem } from "../../../../shared/whiteboard/types";
 import { axesScene, axesView, LINE_FOOT, LINE_HEIGHT, onBoard, ticksOf, type HeldAxis, type Tick } from "./axes";
 import { levelOf, numbersBeside } from "./axesLabels";
 import type { Spot } from "./curves";
-import { shapeLetters } from "./flatShapes";
-import type { Letter } from "./names";
-import { isRound, solidLetters, solidParts } from "./solids";
+import { shapeCenter } from "./flatShapes";
+import { LETTER_SIZE as LETTER, LETTER_DROP, LETTER_SMALL, type PlacedLetter } from "./letters";
+import { isRound, solidParts } from "./solids";
 
 export interface FigureColors {
   /** Of the board, kept clear around letters and numbers. */
@@ -13,7 +13,7 @@ export interface FigureColors {
   hues: Record<WhiteboardHue, { line: string; text: string }>;
 }
 
-const LETTER = 20, NUMBER = 14, MATH = "KaTeX_Math, 'Times New Roman', serif", UPRIGHT = "KaTeX_Main, 'Times New Roman', serif";
+const NUMBER = 14, MATH = "KaTeX_Math, 'Times New Roman', serif", UPRIGHT = "KaTeX_Main, 'Times New Roman', serif";
 let fontsAsked = false;
 /** Has the letters' fonts loaded, which the canvas does not do by itself, and tells when they are there. */
 export function loadFigureFonts(whenThere: () => void): void {
@@ -33,30 +33,43 @@ function text(ctx: CanvasRenderingContext2D, written: string, x: number, y: numb
   ctx.fillText(written, x, y);
 }
 
-/** A corner's letter beside it, on the side away from the figure. */
-function drawLetter(ctx: CanvasRenderingContext2D, { base, sub, prime }: Letter, [x, y]: Spot, [dx, dy]: Spot, reach: number, color: string, board: string): void {
+function drawLetter(ctx: CanvasRenderingContext2D, { letter: { base, sub, prime }, x, y, h, color }: PlacedLetter, board: string): void {
   ctx.save();
   ctx.setLineDash([]);
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
   ctx.font = `italic ${LETTER}px ${MATH}`;
-  const wide = ctx.measureText(base).width, small = LETTER * 0.68;
+  const wide = ctx.measureText(base).width, small = LETTER * LETTER_SMALL;
   ctx.font = `${small}px ${UPRIGHT}`;
   const beside = sub ? ctx.measureText(sub).width : 0, all = wide + Math.max(beside, prime ? ctx.measureText(prime).width : 0);
-  const left = x + dx * (reach + all / 2) - all / 2, floor = y + dy * (reach + LETTER * 0.34) + LETTER * 0.34;
-  if (sub) text(ctx, sub, left + wide + 0.5, floor + LETTER * 0.2, color, board);
+  const left = x - all / 2, floor = y + h - (sub ? LETTER * LETTER_DROP : 0);
+  if (sub) text(ctx, sub, left + wide + 0.5, floor + LETTER * LETTER_DROP, color, board);
   if (prime) text(ctx, prime, left + wide + 1, floor - LETTER * 0.3, color, board);
   ctx.font = `italic ${LETTER}px ${MATH}`;
   text(ctx, base, left, floor, color, board);
   ctx.restore();
 }
 
-export function drawShapeLetters(ctx: CanvasRenderingContext2D, shape: WhiteboardShapeItem, board: string): void {
-  for (const { letter, at, out } of shapeLetters(shape)) {
+export function drawLetters(ctx: CanvasRenderingContext2D, items: readonly WhiteboardItem[], letters: readonly PlacedLetter[], board: string): void {
+  for (const item of items) {
     // The middle of a circle is only seen when it has a name.
-    if (shape.shapeType === "circle" || shape.shapeType === "ellipse") dot(ctx, at, shape.width * 0.5 + 1.5, shape.color);
-    drawLetter(ctx, letter, at, out, 6 + shape.width / 2, shape.color, board);
+    const center = item.kind === "shape" && item.names ? shapeCenter(item) : null;
+    if (center && item.kind === "shape") dot(ctx, center, item.width * 0.5 + 1.5, item.color);
   }
+  for (const letter of letters) drawLetter(ctx, letter, board);
+}
+
+/** Shows which letter is held, or would be by a press. */
+export function drawHeldLetter(ctx: CanvasRenderingContext2D, { x, y, w, h }: PlacedLetter, zoom: number, color: string): void {
+  const off = 4 / zoom;
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.25 / zoom;
+  ctx.beginPath();
+  ctx.roundRect(x - w - off, y - h - off, 2 * (w + off), 2 * (h + off), 4 / zoom);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function dot(ctx: CanvasRenderingContext2D, [x, y]: Spot, r: number, color: string, hollow?: string): void {
@@ -75,7 +88,7 @@ export const drawDot = dot;
 function run(ctx: CanvasRenderingContext2D, line: readonly Spot[]): void { line.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); }
 
 /** With `casing`, only the edge of that color around its lines. */
-export function drawSolid(ctx: CanvasRenderingContext2D, item: WhiteboardSolidItem, board: string, casing?: { color: string; by: number }): void {
+export function drawSolid(ctx: CanvasRenderingContext2D, item: WhiteboardSolidItem, casing?: { color: string; by: number }): void {
   const { front, back, centers } = solidParts(item), { width } = item;
   ctx.save();
   ctx.lineCap = "round";
@@ -91,10 +104,7 @@ export function drawSolid(ctx: CanvasRenderingContext2D, item: WhiteboardSolidIt
   ctx.beginPath();
   for (const line of front) run(ctx, line);
   ctx.stroke();
-  if (!casing) {
-    if (item.names && isRound(item.solid)) for (const center of centers) dot(ctx, center, width * 0.5 + 1.5, item.color);
-    for (const { letter, at, out } of solidLetters(item)) drawLetter(ctx, letter, at, out, 6 + width / 2, item.color, board);
-  }
+  if (!casing && item.names && isRound(item.solid)) for (const center of centers) dot(ctx, center, width * 0.5 + 1.5, item.color);
   ctx.restore();
 }
 
