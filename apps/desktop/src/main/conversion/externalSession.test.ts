@@ -205,11 +205,13 @@ describe("external-agent conversion sessions", () => {
       // Unfinished, it is saved as a draft beside the original; delivered whole later, it goes into that same document.
       const draft: any = await service.finishOwn(sessionId, "Codex", { document: half }, true);
       expect(draft.record.conversion.status).toBe("draft");
+      expect(draft.delivered).not.toBe(true);
       // The draft's own file delivered whole is a delivery like any other: sent back once with what it lacks.
       expect(await service.finishOwn(sessionId, "Codex", { document: half }, false, { tags: {} })).toMatchObject({ delivered: false, problems: [{ id: preview.problems[0].id }] });
       const whole: any = await service.finishOwn(sessionId, "Codex", { document: await writeOwnArchive(outside, "whole.chalklee", ["小明从家出发沿一条笔直的公路向东走了三千米到达学校", "把一张长方形纸片沿虚线折叠，使两条边互相重合"]) }, false, { tags: {} });
       expect(whole.file.path).toBe(draft.file.path);
       expect(whole.record.conversion.status).toBe("converted");
+      expect(whole.delivered).toBe(true);
       expect(importText((await readChalkLeeArchive(await readFile(whole.file.path))).document.content)).toContain("长方形纸片");
       // Converting the original again, in a new session, goes into the document it already has. A line it keeps out is
       // kept with the agent's reason, and the teacher is pointed to it.
@@ -326,6 +328,7 @@ describe("external-agent conversion sessions", () => {
     expect(asked).toMatchObject({ delivered: false, tagging: { questions: [{ id: "q1" }, { id: "q2" }] } });
     expect(asked.next).toContain('questions:{"题目id":["题型","medium","标签名"]}');
     const delivered: any = await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile }, false, { questions: { q1: ["", "easy"], q2: ["", "medium"] } });
+    expect(delivered).toMatchObject({ delivered: true, record: { conversion: { tags: { questions: 0 } } } });
     const blocks = (await readChalkLeeArchive(await readFile(delivered.file.path))).document.content.content as any[];
     const questions = blocks.filter(block => block.type === "question");
     expect(questions.map(question => question.attrs.number.label)).toEqual(["1", "2"]);
@@ -335,7 +338,7 @@ describe("external-agent conversion sessions", () => {
     expect(importText(questions[1].content[0])).toContain("和 60°，第三个内角是多少度？");
     expect(importText(questions[1].content[0])).not.toContain("2．");
     // Delivered again, the plan is that delivery.
-    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ file: { path: delivered.file.path } });
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: planFile })).toMatchObject({ delivered: true, file: { path: delivered.file.path } });
   });
 
   it("points out once a question converting by rules was not sure of, delivered as written, and writes the starting document where asked", async () => {
@@ -361,7 +364,7 @@ describe("external-agent conversion sessions", () => {
     expect(delivered.record.conversion.followUp.items).toEqual([expect.objectContaining({ nodeId: "p6", reason: expect.stringContaining("没把握") })]);
     // Delivered whole, the starting document written in the workspace is gone; delivered again, it is that delivery.
     await expect(readdir(opened.start.folder)).rejects.toThrow();
-    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ file: { path: delivered.file.path } });
+    expect(await service.finishOwn(opened.sessionId, "WorkBuddy", { document: opened.start.folder })).toMatchObject({ delivered: true, file: { path: delivered.file.path } });
     await expect(service.previewOwn(opened.sessionId, path.join(root, "没有这个文件夹"))).rejects.toThrow("找不到");
     // A question changed, or kept with a reason, is not asked about.
     const changed: any = await service.openDocument("期中.docx");

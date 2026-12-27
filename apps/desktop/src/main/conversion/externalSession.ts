@@ -601,10 +601,11 @@ export class ExternalImportService {
         ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
         ...unread.length ? [`第 ${pageRuns(unread)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         ...scans.unplaced?.length ? [`第 ${pageRuns(scans.unplaced)} 页已经识别，只是有图放不回原来的位置，整页保留成图片：用 document_ocr 取这页的文字（不再计费），对照页面写进文档。`] : [],
-        `imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，${planned ? "ref 是它在 source.txt 中的段落，fragment 是它在 plan.json 中的片段，" : ""}nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。`,
+        `imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片的公式和表格处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，${planned ? "ref 是它在 source.txt 中的段落，fragment 是它在 plan.json 中的片段，" : ""}nodeId 是它在 document.json 中所在的题目。`,
         planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多，不用读 document.json。也可以改 document.json 交付文件夹，或自己做整份文档。"
-            + (long ? `原稿有 ${session.input.units.length} 页，不要逐页核对完再交：先改 unsure、没认出的题和看得出分错的题，就把整份交付，不用分册；截成图片的公式清楚可读，不必都改写；零星的错字和标题级别交付后用 question_update、content_update 改。` : "")
-          : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
+          : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。",
+        long ? `原稿有 ${session.input.units.length} ${pdf ? "页" : "部分"}，整份交付，不用分册。先处理 imagePages，再按 unsure 和预览中的 problems 对照相关页，改正漏题和分错的题。清楚的公式截图可以保留，不必逐页重写。零星的错字和标题级别交付后用 question_update、content_update 改。`
+          : "对照原稿把截成图片的公式和表格改成可编辑的公式和表格。"
       ].join(""),
       ...(planned ? { plan: path.join(folder, PLAN_FILE), source: path.join(folder, PLAN_SOURCE_FILE) } : {})
     };
@@ -901,14 +902,14 @@ export class ExternalImportService {
       const proofreading = !!session.result && proofreadable(session);
       // The starting document delivered whole is gone from the workspace; delivered again, as when the answer was lost, it is that delivery.
       if (proofreading && session.startFolder && [path.resolve(own.document), path.dirname(path.resolve(own.document))].includes(session.startFolder) && !await stat(own.document).catch(() => null))
-        return { ...session.result!, previewUrl: this.options.editorUrl(session.result!.file.path), note: "这份底稿已经交付，ChalkLee 已删除工作区中的底稿文件夹。" };
+        return { ...this.receipt(session.result!), note: "这份底稿已经交付，ChalkLee 已删除工作区中的底稿文件夹。" };
       const planned = isPlanFile(own.document);
       const mine = planned ? await this.planDocument(session, own.document) : { ...await this.ownDocument(session, own.document), plan: undefined };
       // A plan that could not be organized into a document at all is not delivered, however often it comes.
       if (mine.plan?.failure) return { delivered: false, problems: mine.plan.problems, next: PLAN_FAILED_NEXT };
       // The same file delivered the same way again is that delivery; the draft's file delivered whole is not.
       const again = session.deliveredRevision === mine.revision && (session.result?.record.conversion?.status === "draft") === draft;
-      if (session.result && (again || proofreading && draft)) return { ...session.result, previewUrl: this.options.editorUrl(session.result.file.path) };
+      if (session.result && (again || proofreading && draft)) return this.receipt(session.result);
       if (tags && (draft || proofreading)) throw new Error("题型、难度和标签随首次完整转换交付，已交付文档请使用正常题目编辑。");
       const checks = ownChecks(mine.document, own.checks ?? []);
       // A whole delivery is put right by the program as what ChalkLee's own conversion organizes is; a draft is kept as it was made.
@@ -948,7 +949,7 @@ export class ExternalImportService {
         const tagging = await conversionTaggingRequest(session.root, paper.document, path.relative(session.root, session.input.sourcePath), names);
         if (tagging) { session.tagNames = names; await this.store(session); }
         const left = keptPlaces.length + doubtPlaces.length;
-        if (tagging) return { delivered: false, tagging, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{questions:{"题目id":["题型","medium","标签名"]}}，每题一项，题目 id 照抄 tagging.questions 中的。都不标传 tags:{questions:{}}。` };
+        if (tagging) return { delivered: false, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{questions:{"题目id":["题型","medium","标签名"]}}，每题一项，题目 id 照抄 tagging.questions 中的。都不标传 tags:{questions:{}}。`, tagging };
       }
       // The agent's own draft cannot bypass the vocabulary by embedding labels in the question nodes.
       // Existing editor changes are preserved separately by the proofread merge.
@@ -1055,6 +1056,11 @@ export class ExternalImportService {
       return { ...mine, notices: [] as ImportNotice[], copies: [], changed: false };
     }
   }
+  /** A retry after a timeout confirms the same delivery, even if the starting folder is gone. */
+  private receipt(result: ImportResult) {
+    return { ...(result.record.conversion?.status === "converted" ? { delivered: true } : {}), ...result, previewUrl: this.options.editorUrl(result.file.path) };
+  }
+
   /** Saves a delivery as the session's conversion. Once one was delivered whole, the next is its proofread and goes into that document in place. */
   private async deliver(session: ExternalSession, agentName: string, delivery: Delivery, revision: string, draft: boolean, tags?: ExternalConversionTags) {
     const id = session.id, title = session.sourceName.replace(/\.(pdf|docx?|wsd|tex|md|markdown)$/i, ""), credentials = { model: `external:${agentName}`, baseUrl: "external-agent", apiKey: "" };
@@ -1069,7 +1075,7 @@ export class ExternalImportService {
       session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = revision; await this.store(session);
       this.notify({ kind: "finished", sessionId: id, result: session.result });
       this.sessions.delete(id);
-      return { ...session.result, previewUrl: this.options.editorUrl(updated.file.path), proofread: { applied: updated.applied, keptTeacherEdits: updated.kept } };
+      return { ...this.receipt(session.result), proofread: { applied: updated.applied, keptTeacherEdits: updated.kept } };
     }
     // A draft delivered before is gone on with in its document, as the original's earlier conversion is (input.into).
     const input = session.result ? { ...session.input, into: session.result.file.path } : session.input;
@@ -1080,10 +1086,13 @@ export class ExternalImportService {
     if (!draft) await this.dropStart(session);
     // ChalkLee tidies by the teacher's 转换要求 with its own model; an external delivery leaves that to the agent.
     const requirements = draft ? "" : await Promise.resolve().then(() => conversionRequirements()).catch(() => "");
-    return { ...result, previewUrl: this.options.editorUrl(result.file.path),
-      ...(draft ? {} : { next: requirements
-        ? "转换完成。老师设置了转换要求：请先用 conversion_requirements 传入这份文档的 path 按要求整理，再用 document_show 打开结果（窗口未开时会自动返回浏览器地址），简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
-        : "转换完成。请用 document_show 打开结果（窗口未开时会自动返回浏览器地址），简短报告文档位置和已知待核对项，然后结束本次转换。" }) };
+    const receipt = this.receipt(result);
+    if (draft) return receipt;
+    const counts = result.record.conversion?.tags ? "record.conversion.tags.questions 只统计打了标签的题，题型和难度不计入。" : "";
+    const next = requirements
+      ? "老师设置了转换要求，请先用 conversion_requirements 传入这份文档的 path 按要求整理，再用 document_show 打开结果，简短报告文档位置、整理情况和已知待核对项，然后结束本次转换。"
+      : "请用 document_show 打开结果（窗口未开时会自动返回浏览器地址），简短报告文档位置和已知待核对项，然后结束本次转换。";
+    return { ...receipt, next: `转换完成。${counts}${next}` };
   }
   /** Reads a .chalklee the agent made itself and makes it the conversion of this session's original. Its content is the agent's;
    * the original it converts, and the record of that, are ChalkLee's. */
