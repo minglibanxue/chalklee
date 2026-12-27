@@ -4,6 +4,7 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import { precompileBoxStyleValidator } from "./scripts/box-style-validator";
 import { standaloneMcpBridge } from "./scripts/build-mcp-bridge";
 import { thirdPartyLicenses } from "./scripts/third-party-licenses";
+import { typedZipReader } from "./scripts/zip-reader";
 
 const licenses = thirdPartyLicenses(resolve("out/THIRD_PARTY_LICENSES.txt"));
 
@@ -43,7 +44,7 @@ export default defineConfig({
   renderer: {
     root: resolve("src/renderer"),
     server: { host: "127.0.0.1", port: 5174, strictPort: true },
-    plugins: [react(), licenses],
+    plugins: [react(), typedZipReader(), licenses],
     worker: { format: "es" },
     build: {
       minify: "esbuild",
