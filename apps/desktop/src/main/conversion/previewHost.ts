@@ -8,6 +8,7 @@ import type { PreviewHtml } from "../../shared/conversion/previewHtml";
 import type { ChalkLeeLayoutReport } from "../../shared/document/layoutReport";
 import type { DocumentOutputOptions } from "../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../shared/document/outputBuffer";
+import { DOCUMENT_RANGE_BYTES } from "../../shared/document/ranges";
 
 /** A paper as it shows, laid out and checked. */
 export interface LaidOutPaper { pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; rendered?: PreviewHtml }
@@ -40,6 +41,24 @@ function evaluate<T>(window: BrowserWindow, script: string, signal: AbortSignal)
   });
 }
 
+/** Scope the prepared bytes to this frame and call. Embedding a book in a script creates
+ * several extra copies of its pictures and can exceed the IPC message limit. */
+let nextInput = 0;
+async function evaluateWithInput<T>(window: BrowserWindow, bytes: Uint8Array, method: "load" | "preparePdf" | "wordLayout" | "pages",
+  args: unknown[], signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  const ipc = window.webContents.mainFrame.ipc, id = ++nextInput, channel = `chalklee:preview-input:${id}`;
+  ipc.handle(channel, (_event, offset: number, length: number) => {
+    signal.throwIfAborted();
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0
+      || length > DOCUMENT_RANGE_BYTES || offset + length > bytes.byteLength) throw new Error("预览读取范围无效。");
+    return chalkLeeOutputBuffer(bytes.subarray(offset, offset + length));
+  });
+  try {
+    return await evaluate<T>(window, `window.__chalkleeImportPreview.${method}(${id},${bytes.byteLength},...${JSON.stringify(args)})`, signal);
+  } finally { ipc.removeHandler(channel); }
+}
+
 /** `exported`: a PDF the teacher keeps, with its structure and outline; a preview's is only looked at. */
 async function printPdf(window: BrowserWindow, page: Parameters<typeof validatedPdfPage>[0], signal: AbortSignal, pageRanges?: string, exported = true, scale?: number) {
   signal.throwIfAborted();
@@ -54,16 +73,15 @@ async function printPdf(window: BrowserWindow, page: Parameters<typeof validated
 
 export class ImportPreviewHost {
   private window?: BrowserWindow;
-  private preloaded = false;
   /** The paper the window laid out last and has not printed. */
   private laidOut?: Uint8Array;
   /** With `reuseWindow`, one window draws preview after preview instead of starting afresh for each. */
   constructor(private readonly options: { reuseWindow?: boolean } = {}) {}
-  private async open(signal: AbortSignal, preload?: string): Promise<BrowserWindow> {
+  private async open(signal: AbortSignal): Promise<BrowserWindow> {
     signal.throwIfAborted();
-    if (this.options.reuseWindow && !preload && !this.preloaded && this.window && !this.window.isDestroyed()) return this.window;
+    if (this.options.reuseWindow && this.window && !this.window.isDestroyed()) return this.window;
     this.close();
-    this.preloaded = !!preload;
+    const preload = path.join(__dirname, "../preload/pdfExport.cjs");
     const window = new BrowserWindow({ show: false, width: 1200, height: 1800,
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
     this.window = window;
@@ -80,10 +98,9 @@ export class ImportPreviewHost {
   async exportPdf(bytes: Uint8Array, signal: AbortSignal, view: PreviewView): Promise<Buffer> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
-      const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
-      window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
-      const prepared = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; pageRanges?: string; preparedPages?: number; printScale?: number }>(
-        window, `(async () => window.__chalkleeImportPreview.preparePdf(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
+      const window = await this.open(signal);
+      const prepared = await evaluateWithInput<{ page: Parameters<typeof validatedPdfPage>[0]; pageRanges?: string; preparedPages?: number; printScale?: number }>(
+        window, bytes, "preparePdf", [view], signal);
       const pdf = await printPdf(window, prepared.page, signal, prepared.pageRanges, true, prepared.printScale);
       if (prepared.preparedPages) await assertPdfPageCount(pdf, prepared.preparedPages);
       return pdf;
@@ -96,9 +113,8 @@ export class ImportPreviewHost {
   async wordLayout(bytes: Uint8Array, signal: AbortSignal, view: PreviewView): Promise<Record<string, number>> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
-      const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
-      window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
-      return await evaluate(window, `(async () => window.__chalkleeImportPreview.wordLayout(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
+      const window = await this.open(signal);
+      return await evaluateWithInput(window, bytes, "wordLayout", [view], signal);
     } finally {
       signal.removeEventListener("abort", abort);
       this.close();
@@ -113,7 +129,7 @@ export class ImportPreviewHost {
     try {
       const window = await this.open(signal);
       this.laidOut = undefined;
-      const loaded = await evaluate<Partial<LaidOutPaper>>(window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
+      const loaded = await evaluateWithInput<Partial<LaidOutPaper>>(window, bytes, "load", [view], signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
       this.laidOut = bytes;
       return { pageCount: loaded.layout?.used.length ?? 0, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], rendered: loaded.rendered };
@@ -145,7 +161,7 @@ export class ImportPreviewHost {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
-      return await evaluate(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(pdf.toString("base64"))},${JSON.stringify(pages)},false,false,${measure})`, signal);
+      return await evaluateWithInput(window, pdf, "pages", [pages, false, false, measure], signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
   /** Page images and text of an original PDF, outside any conversion; `forOcr` renders them as a conversion sends them to OCR, without text. */
@@ -153,7 +169,7 @@ export class ImportPreviewHost {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = this.window && !this.window.isDestroyed() ? this.window : await this.open(signal);
-      return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},${!forOcr},${forOcr},${measure})`, signal);
+      return await evaluateWithInput<SourcePages>(window, pdf, "pages", [pages, !forOcr, forOcr, measure], signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
   close() { this.laidOut = undefined; if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.window = undefined; }

@@ -1,10 +1,10 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { openChalkLeeArchiveForEditing, readChalkLeeArchive, type ChalkLeePageAppearance } from "@chalklee/format";
+import { openChalkLeeArchiveForEditing, type ChalkLeePageAppearance } from "@chalklee/format";
 import { getDocument, GlobalWorkerOptions, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDF_DECODERS } from "../viewers/pdfDecoders";
-import { ChalkLeeEditorPane, LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
+import { LoadedChalkLeeEditor } from "../editor/ChalkLeeEditor";
 import { createChalkLeePrintRoot } from "../editor/printRoot";
 import { createChalkLeePaginatedPrintRoot, printScaleOf } from "../editor/paginatedPrint";
 import { previewPagesToPrint, tooLargeAPrint } from "./previewPages";
@@ -20,15 +20,18 @@ import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "../editor/solutionsAppendix
 import { importPdfPageImageScale, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import { detectPdfSpread, type PdfSourceRegion } from "../../../shared/conversion/pdfSpread";
 import { measurePage, type PageMeasure } from "../../../shared/document/pageMeasure";
+import { readByteRanges } from "../../../shared/document/ranges";
 import { pdfNativeGeometry } from "./pdfNativeText";
 import { measurePdfPage } from "./pdfMeasure";
 
-/** Byte by byte: Uint8Array.from would first list every byte, which runs out of memory on a textbook-sized PDF. */
-const decode = (value: string) => {
-  const binary = atob(value), bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-};
+declare global {
+  interface Window {
+    readChalkLeePreviewChunk(id: number, offset: number, length: number): Promise<ArrayBuffer>;
+  }
+}
+
+const readInput = (id: number, size: number) =>
+  readByteRanges((offset, length) => window.readChalkLeePreviewChunk(id, offset, length), 0, size);
 const PAPER_SHEETS = ".chalklee-paper-sheets > .chalklee-paper-sheet";
 const elementCount = (root: HTMLElement) => root.getElementsByTagName("*").length;
 /** The print DOM with each block's pages, for previewHtmlOn: `print` is a copy, its blocks taken out of it. */
@@ -96,24 +99,22 @@ export function startImportPreview() {
   const root = createRoot(editorHost);
   let controller: PreviewController | null = null, failure = "", serial = 0;
   /** The paper load() laid out, for print(). */
-  let laidOut: { paper: HTMLElement; page: ChalkLeePageAppearance; view: DocumentOutputOptions; printRoot: HTMLElement } | null = null;
+  let laidOut: { paper: HTMLElement; page: ChalkLeePageAppearance; view: DocumentOutputOptions; printRoot: HTMLElement; pictureBytes: number } | null = null;
   const onController = (value: PreviewController | null) => { controller = value; };
   const onError = (message: string) => { failure = message; };
-  const openPaper = async (input: ArrayBuffer | string, output?: DocumentOutputOptions) => {
+  const openPaper = async (id: number, size: number, output?: DocumentOutputOptions) => {
     document.getElementById("chalklee-print-root")?.remove();
     document.getElementById("chalklee-paginated-print-root")?.remove();
     document.documentElement.classList.remove("chalklee-pdf-export");
     controller = null; failure = ""; laidOut = null;
-    const data = typeof input === "string" ? decode(input).buffer : input;
-    // Opened as the paper shows what is put out: a student's paper with its worked questions' room, paginated as on screen.
-    const editable = output && await openChalkLeeArchiveForEditing(data);
-    const archive = editable?.archive ?? await readChalkLeeArchive(data);
+    // The audit and editor share the same verified archive, including a book's full-resolution pictures.
+    const editable = await openChalkLeeArchiveForEditing(await readInput(id, size));
+    const { archive } = editable;
     const props = { filePath: "/import-preview.chalklee", modifiedAt: null, active: true,
       onController, onError, onState: noop, onOutline: noop, onDirtyChange: noop, onSaved: noop };
     editorHost.style.removeProperty("display");
     root.render(<div key={++serial} style={{ width: 1100, height: 1700 }}>
-      {editable ? <LoadedChalkLeeEditor {...props} editableArchive={editable} initialSolutionVisibility={output} />
-        : <ChalkLeeEditorPane {...props} data={data} />}
+      <LoadedChalkLeeEditor {...props} editableArchive={editable} initialSolutionVisibility={output} />
     </div>);
     const deadline = Date.now() + 25000;
     while (!controller && !failure && Date.now() < deadline) await pause(50);
@@ -121,8 +122,8 @@ export function startImportPreview() {
     return { archive, current: controller as PreviewController };
   };
   const api = {
-    async preparePdf(data: ArrayBuffer, view: DocumentOutputOptions = {}) {
-      const { archive: { document: model }, current } = await openPaper(data, view);
+    async preparePdf(id: number, size: number, view: DocumentOutputOptions = {}) {
+      const { archive: { document: model }, current } = await openPaper(id, size, view);
       const paper = await current.waitForPrintLayout?.();
       if (!paper) throw new Error("预览卷面未生成。");
       const page = model.appearance.page;
@@ -146,8 +147,8 @@ export function startImportPreview() {
      * The page of each heading the contents lists, and of the solutions collected at the end, as the paper prints, and how
      * many columns each break to a later column goes on by.
      */
-    async wordLayout(data: ArrayBuffer, view: DocumentOutputOptions = {}) {
-      const paper = await (await openPaper(data, view)).current.waitForPrintLayout?.();
+    async wordLayout(id: number, size: number, view: DocumentOutputOptions = {}) {
+      const paper = await (await openPaper(id, size, view)).current.waitForPrintLayout?.();
       const columns = Array.from(paper?.querySelectorAll<HTMLElement>("[data-chalklee-column-start]") ?? [], start =>
         [start.dataset.nodeId!, start.nextElementSibling?.matches(".chalklee-column-page-skip") ? start.nextElementSibling.childElementCount : 0] as const);
       return Object.fromEntries([...columns, ...Array.from(paper?.querySelectorAll<HTMLElement>(".chalklee-toc-entry") ?? []).flatMap(entry => {
@@ -156,8 +157,8 @@ export function startImportPreview() {
       })]);
     },
     /** Lays a paper out and checks it, leaving what is printed of it to print(). */
-    async load(base64: string, view: DocumentOutputOptions = {}) {
-      const { archive, current } = await openPaper(base64);
+    async load(id: number, size: number, view: DocumentOutputOptions = {}) {
+      const { archive, current } = await openPaper(id, size);
       // The paper as the output shows it, as the switches under it put it, so a student's copy paginates without answers.
       current.showOutput?.(view);
       // A long paper can settle with only the visible range mounted.
@@ -197,7 +198,8 @@ export function startImportPreview() {
       html.querySelectorAll("[data-chalklee-table] > thead").forEach(head => { head.nextElementSibling?.prepend(...Array.from(head.children)); head.remove(); });
       const rendered = renderedByPage(html, paper);
       const audit = auditImportRender(archive.document, inspectImportPrint(printRoot), view);
-      laidOut = { paper, page: archive.document.appearance.page, view, printRoot };
+      const pictureBytes = archive.manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0);
+      laidOut = { paper, page: archive.document.appearance.page, view, printRoot, pictureBytes };
       return { audit, layout, unmatchedCss, rendered };
     },
     /**
@@ -206,13 +208,13 @@ export function startImportPreview() {
      */
     async print(asked?: number[]) {
       if (!laidOut) throw new Error("预览卷面未生成。");
-      const { paper, page, view, printRoot } = laidOut;
+      const { paper, page, view, printRoot, pictureBytes } = laidOut;
       laidOut = null;
-      const draw = (pages?: number[]) => createChalkLeePaginatedPrintRoot(paper, page, { ...view, pages });
+      const draw = (pages?: number[]) => createChalkLeePaginatedPrintRoot(paper, page, { ...view, pages }, { trimColumnFlow: true });
       const count = paper.querySelectorAll(PAPER_SHEETS).length;
       let paginated = draw(asked), pages = paginated && asked && count ? [...new Set(asked)].sort((a, b) => a - b) : undefined;
       if (paginated && pages) {
-        const more = previewPagesToPrint(pages, count, elementCount(paginated) / pages.length), all = more.length === count;
+        const more = previewPagesToPrint(pages, count, elementCount(paginated) / pages.length, pictureBytes), all = more.length === count;
         const larger = more.length > pages.length ? draw(all ? undefined : more) : null;
         if (larger && !tooLargeAPrint(elementCount(larger))) { paginated = larger; pages = all ? undefined : more; }
         else if (pages.length === count) pages = undefined;
@@ -227,8 +229,8 @@ export function startImportPreview() {
       return { page, pages: paginated ? pages : undefined };
     },
     /** `forOcr` renders each page as a conversion sends it to OCR; `measure` adds where everything on the page is. */
-    async pages(base64: string, selected: number[] = [], withText = false, forOcr = false, measure = false) {
-      const task = getDocument({ data: decode(base64), isEvalSupported: false, ...PDF_DECODERS });
+    async pages(id: number, size: number, selected: number[] = [], withText = false, forOcr = false, measure = false) {
+      const task = getDocument({ data: await readInput(id, size), isEvalSupported: false, ...PDF_DECODERS });
       const pdf = await task.promise;
       try {
         const images: { page: number; dataUrl: string; text?: string; region?: PdfSourceRegion; measure?: PageMeasure }[] = [];
