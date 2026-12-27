@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
-import { layoutLatex, rebuildPdfFormulas, type PdfRule, type PdfRun } from "./pdfFormulaLayout";
+import { drawnRootBar, joinPdfEquations, layoutLatex, rebuildPdfFormulas, type PdfRule, type PdfRun } from "./pdfFormulaLayout";
 
 /** A printed run in page points, `y` its baseline from the top. */
 const run = (str: string, x: number, y: number, width: number, height = 10.4): PdfRun => ({
@@ -32,6 +32,8 @@ describe("formulas rebuilt from what a PDF prints", () => {
     const { runs, rules } = rebuild([run("2", 256.9, 346.5, 5.2)], [bar], [[253.6, 336.4, 2.2, 11.9], [240, 340, 14, 8], bar]);
     expect(formulas(runs)).toEqual([]);
     expect(rules.size).toBe(0);
+    // Nor is the bar of a sign drawn whole that meets one.
+    expect(formulas(rebuild([run("2", 256.9, 346.5, 5.2)], [bar], [[250.6, 336.4, 10.5, 11.9], [240, 340, 14, 8]]).runs)).toEqual([]);
   });
 
   it("cuts a root sign printed in one run with what it covers where its bar begins", () => {
@@ -51,6 +53,27 @@ describe("formulas rebuilt from what a PDF prints", () => {
   it("takes smaller type set right on the line after a letter for its subscript", () => {
     expect(layoutLatex([run("R", 164.3, 194.9, 6.4), run("2", 170.7, 195.2, 3.4, 6.8), run("3", 174.3, 191.3, 3.4, 6.8)], italic)).toBe("R_{2}^{3}");
   });
+});
+
+it("keeps an option's letter out of the equation set right after it", () => {
+  const { runs } = rebuild([{ ...run("B.", 60, 100, 10) }, run("2", 74.2, 100, 5.2), run("5", 74.2, 113, 5.2)], [[73, 103, 8, 0]]);
+  const joined = joinPdfEquations(runs, () => "FSMathType", () => true);
+  expect(joined.map(found => found.math?.latex ?? found.item.str)).toEqual(["B.", "\\dfrac{2}{5}"]);
+  // A letter closing an equation stays in it.
+  expect(joinPdfEquations([{ ...run("∠", 60, 100, 7), equation: true }, run("A.", 67.5, 100, 9)], () => "FSMathType", () => true)).toHaveLength(1);
+});
+
+it("finds the bar of a root sign drawn in one stroke", () => {
+  const sign: [number, number][] = [[72.9, 53.6], [74, 52.8], [76.1, 56.7], [80, 47.5], [85.9, 47.5]];
+  expect(drawnRootBar(sign)).toEqual([80, 47.5, 85.9 - 80, 0]);
+  expect(drawnRootBar([...sign].reverse())).toEqual([80, 47.5, 85.9 - 80, 0]);
+  const bar = drawnRootBar(sign)!, whole: PdfRule = [72.9, 47.5, 13, 9.2], fraction: PdfRule = [65.7, 58.6, 22.2, 0];
+  const { runs } = rebuild([run("4", 67.3, 56.5, 5.3), run("5", 80.2, 56.5, 5.3), run("5", 74.2, 68.9, 5.3)], [bar, fraction], [whole, [72.9, 52.8, 3.2, 3.6], fraction]);
+  expect(formulas(runs)).toEqual(["\\dfrac{4\\sqrt{5}}{5}"]);
+  // The corner of a figure, a step and an axis with its arrow are none.
+  expect(drawnRootBar([[10, 50], [10, 10], [60, 10]])).toBeUndefined();
+  expect(drawnRootBar([[10, 50], [30, 50], [30, 30], [60, 30]])).toBeUndefined();
+  expect(drawnRootBar([[0, 20], [5, 40], [10, 60], [40, 20], [90, 20]])).toBeUndefined();
 });
 
 it("names a root sign drawn whole whose radicand runs on past its bar", () => {

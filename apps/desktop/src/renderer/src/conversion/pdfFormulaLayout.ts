@@ -128,12 +128,25 @@ function merged(parts: PdfRun[], latex: string, y: number, body: number, extent:
     box: { top: Math.min(...parts.map(top), ...extent.map(rule => rule[1])), bottom: Math.max(y, ...parts.map(bottom)) } };
 }
 
+/** The bar of a root sign drawn with it in one stroke: `points` go down to its foot, up to its top, and along over what it covers. */
+export function drawnRootBar(points: readonly (readonly [number, number])[]): PdfRule | undefined {
+  const flat = (a?: readonly [number, number], b?: readonly [number, number]) => !!a && !!b && Math.abs(a[1] - b[1]) <= .3 && Math.abs(a[0] - b[0]) >= 2;
+  const path = flat(points.at(-2), points.at(-1)) ? points : flat(points[0], points[1]) ? [...points].reverse() : [];
+  if (path.length < 4 || path.length > 7) return undefined;
+  const [foot, start, end] = path.slice(-3), rise = foot[1] - start[1];
+  if (end[0] <= start[0] || rise < 4 || start[0] < foot[0] || start[0] - foot[0] > rise) return undefined;
+  // Its foot is the lowest point, its bar the highest, and the small stroke it opens with stands left of the foot.
+  if (path.slice(0, -3).some(([x, y]) => x > foot[0] + .3 || y >= foot[1] || y <= start[1] + rise * .1)) return undefined;
+  return [start[0], start[1], end[0] - start[0], 0];
+}
+
 /**
  * Fractions, roots and overlines from the bars printed with them, innermost first, then systems of equations from their
  * brace; runs consumed are replaced by one rebuilt formula each, standing on its line's baseline. Returns the rules used,
- * and `unsettled`: root signs drawn on the page whose formula could not be rebuilt.
+ * and `unsettled`: root signs drawn on the page whose formula could not be rebuilt. `signs`: those of `drawn` that are a
+ * whole root sign by their shape.
  */
-export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly PdfRule[], body: number, upright: UprightTest, pageWidth: number, drawn: readonly PdfRule[] = []): { runs: PdfRun[]; rules: Set<number>; marks: PdfRule[]; unsettled: PdfRule[] } {
+export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly PdfRule[], body: number, upright: UprightTest, pageWidth: number, drawn: readonly PdfRule[] = [], signs: ReadonlySet<PdfRule> = new Set()): { runs: PdfRun[]; rules: Set<number>; marks: PdfRule[]; unsettled: PdfRule[] } {
   let runs = input.map(plainMathLetters);
   // A root sign printed in one run with what it covers is cut where its bar begins.
   runs = runs.flatMap(run => {
@@ -142,7 +155,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     if (!sign || !bar) return [run];
     return [{ ...run, item: { ...run.item, str: sign[1] }, width: bar[0] - run.x }, { ...run, item: { ...run.item, str: sign[2] }, x: bar[0], width: right(run) - bar[0] }];
   });
-  const used = new Set<number>(), marks: PdfRule[] = [], unsettled: PdfRule[] = [];
+  const used = new Set<number>(), marks: PdfRule[] = [], unsettled: PdfRule[] = [], read = new Set<PdfRule>();
   const pending = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule[2] >= 2 && rule[2] < pageWidth * .4 && rule[3] <= 1.5).sort((a, b) => a.rule[2] - b.rule[2]);
   // Where a bar's root sign comes down to: its glyph's line, or the foot of a drawn tick.
   const footOf = (rule: PdfRule) => {
@@ -182,7 +195,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
           x = path[0]; grew = true;
         }
       }
-      return drawn.some(path => !inside(path) && touching(path)) ? undefined : [x, top, end - x, foot - top];
+      return !signs.has(tick) && drawn.some(path => !inside(path) && touching(path)) ? undefined : [x, top, end - x, foot - top];
     };
     const tick = radical ? undefined : drawn.find(path => path[3] >= body * .5 && path[3] <= body * 3.6 && Math.abs(path[1] - y) <= 1.2 && left - path[0] >= 1.5 && left - path[0] <= body * 1.2
       && (Math.abs(path[0] + path[2] - left) <= 1 || path[0] + path[2] >= end - 1 && path[0] + path[2] <= end + 1.5) && !!alone(path));
@@ -195,8 +208,8 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
           && run.y < foot - tick[3] * .3 && run.y > y - body * .6);
         const degree = degreeRuns.length ? layoutLatex(degreeRuns, upright) : "";
         const parts = [...degreeRuns, ...radicand];
-        runs = [...runs.filter(run => !parts.includes(run)), merged(parts, `\\sqrt${degree ? `[${degree}]` : ""}{${layoutLatex(radicand, upright)}}`, lineBaseline(radicand, runs, Math.max(...radicand.map(run => run.y)), body), body, [rule, tick])];
-        used.add(index); marks.push(alone(tick)!); continue;
+        runs = [...runs.filter(run => !parts.includes(run)), merged(parts, `\\sqrt${degree ? `[${degree}]` : ""}{${layoutLatex(radicand, upright)}}`, lineBaseline(radicand, runs, Math.max(...radicand.map(run => run.y)), body), body, [rule, alone(tick)!])];
+        used.add(index); marks.push(alone(tick)!); read.add(tick); continue;
       }
     }
     if (radical) {
@@ -229,15 +242,17 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     // An overline: a bar just over the tops of what it covers, with nothing over it.
     const under = runs.filter(run => center(run) > left && center(run) < end && y >= top(run) - body * .1 && y <= top(run) + run.height * .4);
     // The bar of a root whose tick was not made out is no overline.
-    const ticked = drawn.some(path => path[3] >= body * .4 && Math.abs(path[0] + path[2] - left) <= 1 && Math.abs(path[1] - y) <= 1.2);
+    const ticked = drawn.some(path => path[3] >= body * .4 && Math.abs(path[1] - y) <= 1.2 && (Math.abs(path[0] + path[2] - left) <= 1
+      || left - path[0] >= 1.5 && left - path[0] <= body * 1.2 && Math.abs(path[0] + path[2] - end) <= 1));
     if (!ticked && under.length && under.every(run => within(run, 2)) && centred(under) && spans(under)
       && !runs.some(run => !under.includes(run) && overlap(run) > .5 && bottom(run) <= y + .6 && bottom(run) >= y - body * .9)) {
       runs = [...runs.filter(run => !under.includes(run)), merged(under, `\\overline{${layoutLatex(under, upright)}}`, lineBaseline(under, runs, Math.max(...under.map(run => run.y)), body), body, [rule])];
       used.add(index);
     }
     // A root sign drawn whole whose radicand is not made out: its words alone would lose it.
-    if (tick && !used.has(index)) unsettled.push(alone(tick)!);
+    if (tick && !used.has(index)) { unsettled.push(alone(tick)!); read.add(tick); }
   }
+  for (const sign of signs) if (!read.has(sign) && runs.some(run => center(run) > sign[0] && center(run) < sign[0] + sign[2] && run.y > sign[1] && run.y <= sign[1] + sign[3] + body * .4)) unsettled.push(sign);
   // A system: two or more rows stacked right of a "{", around its middle.
   for (const brace of runs.filter(run => run.item.str.trim() === "{")) {
     if (!runs.includes(brace)) continue;
@@ -274,7 +289,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
   return { runs, rules: used, marks, unsettled };
 }
 
-const MATH_FONT = /math/i;
+const MATH_FONT = /math/i, OPTION_LETTER = /^\s*[A-H]\s*[.．、]\s*$/;
 /**
  * Runs of one equation printed apart on a line (2𝑥 + 5𝑦 = 8): consecutive runs of an equation font, close together,
  * become one formula where they hold math letters or a rebuilt formula. Digits and signs alone stay text.
@@ -291,6 +306,8 @@ export function joinPdfEquations(runs: readonly PdfRun[], fontName: (run: PdfRun
     row.sort((a, b) => a.x - b.x);
     let group: PdfRun[] = [];
     const flush = () => {
+      // An option's letter opens the equation set right after it, and is none of it.
+      if (group.length > 1 && !group[0].math && OPTION_LETTER.test(group[0].item.str)) out.push({ ...group.shift()!, equation: false });
       if (group.length > 1 && group.some(run => run.equation || run.math)) {
         const parts = group.flatMap(printedRunParts);
         out.push({ ...group[0], width: right(group.at(-1)!) - group[0].x, math: { prefix: "", latex: layoutLatex(group, upright) }, parts, equation: true,

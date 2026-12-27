@@ -4,7 +4,7 @@ import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalk
 import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import type { ImportImage, ImportUnit } from "../../../shared/conversion/types";
 import { joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, paragraphEndsAt, splitWordSourceBlocks, tidyWordInlines, wordSourceText } from "../../../shared/conversion/wordSource";
-import { joinPdfEquations, rebuildPdfFormulas, type PdfRun } from "./pdfFormulaLayout";
+import { drawnRootBar, joinPdfEquations, rebuildPdfFormulas, type PdfRun } from "./pdfFormulaLayout";
 import { pdfFigureAreas, pdfFrameAreas, pdfTableAreas, type PdfFigureArea } from "./pdfFigureAreas";
 
 type Matrix = number[];
@@ -17,7 +17,9 @@ export interface PdfNativeGeometry { transform: Matrix; width: number; height: n
   /** The colour each of `paths` is filled with; none for one only stroked. */
   paints?: Map<Box, string>;
   /** Those of `paths` drawn as a box: straight along most of each side, its corners square or rounded. */
-  boxes?: Set<Box>; invisibleText: boolean; fullPageImage: boolean;
+  boxes?: Set<Box>;
+  /** Those of `paths` drawn as a whole root sign, its bar with it in one stroke. */
+  signs?: Set<Box>; invisibleText: boolean; fullPageImage: boolean;
   /** Where runs of words set in white or drawn invisibly begin, in the page's own space as its text items are placed. */
   hiddenText?: [number, number][];
   fonts?: Record<string, { bold: boolean; italic: boolean; name?: string; measure: (text: string, size: number) => number }> }
@@ -36,7 +38,7 @@ const STROKED = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OP
 export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGeometry> {
   const viewport = page.getViewport({ scale: 1 }), ops = await page.getOperatorList();
   let matrix: Matrix = [1, 0, 0, 1, 0, 0], invisibleText = false, fullPageImage = false;
-  const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>(), paints = new Map<Box, string>(), boxes = new Set<Box>();
+  const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>(), paints = new Map<Box, string>(), boxes = new Set<Box>(), signs = new Set<Box>();
   // Where forms are drawn (an equation editor's equations often are), and in what colours, for the shapes that show.
   let placed: Matrix = [1, 0, 0, 1, 0, 0], fill = "#000000", stroke = "#000000";
   // Where the next words start, while it is known: after words are shown it has moved on by their width.
@@ -99,10 +101,12 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
         if (box[2] >= 8 && box[3] >= 3 && boxOutline(args[1]?.[0], multiply(viewport.transform, placed), box)) boxes.add(box);
         const points = straightCorners(args[1]?.[0], multiply(viewport.transform, placed));
         if (points) corners.set(box, points);
+        const bar = points && drawnRootBar(points);
+        if (bar) { formulaRules.push(bar); signs.add(box); }
       }
     }
   });
-  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, paints, boxes, invisibleText, fullPageImage, fonts, hiddenText };
+  return { transform: viewport.transform, width: viewport.width, height: viewport.height, rules, formulaRules, paths, corners, paints, boxes, signs, invisibleText, fullPageImage, fonts, hiddenText };
 }
 
 /** Whether a path, `box` on the page, is drawn as a box: straight lines along at least 60% of each of its sides. */
@@ -221,7 +225,8 @@ function attachPdfScripts(runs: PdfRun[], geometry: PdfNativeGeometry): PdfRun[]
       const gap = Math.abs(script.x - anchor.x - anchor.width), dy = script.y - base.y;
       // Smaller type set right against it on its line, or just under, is a subscript however little it drops (T₂).
       const kind = dy > base.height * .08 && dy < base.height * .6 || dy >= -base.height * .03 && dy <= base.height * .08 && gap < base.height * .25 ? "sub"
-        : dy < -base.height * .15 && dy > -base.height * .75 ? "sup" : undefined;
+        // After a bracket stretched round a fraction it stands at the bracket's top.
+        : dy < -base.height * .15 && dy > -Math.max(base.height * .75, base.math || !base.box ? 0 : base.y - base.box.top) ? "sup" : undefined;
       if (kind && gap < base.height * .5 && (!best || gap < best.gap)) best = { base, kind, gap };
     }
     if (best) owners.set(script, best);
@@ -293,6 +298,8 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
     // Stacked parts often sit in the gap between lines without touching either line's box.
     if (small) spans.push([top(run) - body * .35, run.y + body * .35]);
     else if (!run.math && FORMULA_SYMBOL.test(run.item.str)) spans.push([top(run), run.y]);
+    // A character no one can name, taken into a formula, would be lost in it.
+    else if (run.math && printedParts(run).some(part => /[\p{Co}\uFFFD]/u.test(part.item.str))) spans.push([top(run), run.box?.bottom ?? run.y]);
   }
   geometry.rules.forEach((rule, index) => {
     if (rule[2] > geometry.width * .4 || settled.has(index)) return;
@@ -412,6 +419,8 @@ const symbolCharacter = (char: string) => {
   const code = char.charCodeAt(0);
   return SYMBOL_ENCODING.get(code >= 0xF020 ? code - 0xF000 : code) ?? char;
 };
+/** The brackets and bars of WPS's equation font, which names no characters: one shape for both sides, the closing one mirrored. */
+const WPS_BRACKETS = new Map([["\uF0EE", "()"], ["\uF0CB", "()"], ["\uF0F6", "[]"], ["\uF0F4", "||"]]);
 /** Every math letter in pairs of the same letter. */
 const DOUBLED_MATH = /^(?:([\u{1D400}-\u{1D7FF}])\1|[^\u{1D400}-\u{1D7FF}])*$/u;
 
@@ -480,8 +489,15 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   if (pdfTextLayerThin(plain) && !shortKey) return result;
   if (geometry.invisibleText || geometry.fullPageImage) return { ...result, reason: "整页图像或隐藏文字层，需核对扫描原稿" };
   let positioned: PdfRun[] = items.map(item => {
-    const matrix = multiply(geometry.transform, item.transform);
-    return { item, x: matrix[4], y: matrix[5], height: Math.hypot(matrix[2], matrix[3]), width: item.width };
+    const matrix = multiply(geometry.transform, item.transform), mirrored = item.transform[0] < 0;
+    const bracket = /PMExtra/i.test(geometry.fonts?.[item.fontName]?.name ?? "") ? WPS_BRACKETS.get(item.str.trim())?.[mirrored ? 1 : 0] : undefined;
+    // A mirrored shape is set from its right edge.
+    const run = { item, x: mirrored ? matrix[4] - item.width : matrix[4], y: matrix[5], height: Math.hypot(matrix[2], matrix[3]), width: item.width };
+    if (!bracket) return run;
+    // Drawn at .81 of the type it stands in and stretched to what it holds, around the middle of the line.
+    const size = Math.hypot(matrix[0], matrix[1]) / .81;
+    const box = run.height > size * 1.1 ? { top: run.y - run.height * .92, bottom: run.y + run.height * .08 } : undefined;
+    return { ...run, item: { ...item, str: bracket }, y: run.y - run.height * .42 + size * .25, height: size, ...(box ? { box } : {}) };
   });
   // A horizontal baseline with a small shear is ordinary synthetic italic,
   // including punctuation. It does not change the page's reading order.
@@ -527,10 +543,12 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
   // Fractions, roots and systems an equation editor printed are settled by their bars and positions before scripts are read.
   const bars = geometry.formulaRules ?? geometry.rules;
-  const rebuilt = rebuildPdfFormulas(positioned, bars, body, upright, geometry.width, geometry.paths);
+  // A frame round the words, or a table's cell, is no line meeting a root sign in it.
+  const rebuilt = rebuildPdfFormulas(positioned, bars, body, upright, geometry.width, geometry.paths?.filter(path => !geometry.boxes?.has(path)), geometry.signs);
   const usedBars = [...rebuilt.rules].map(index => bars[index]);
   // What a rebuilt root is drawn with, its strokes and bar or the whole sign as one shape, is no figure.
   const drawnRoots = rebuilt.marks.map(mark => [mark[0] - .6, mark[1] - .6, mark[2] + 2.4, mark[3] + 1.2] as Box);
+  const inRoot = (path: Box) => drawnRoots.some(root => path[0] >= root[0] && path[1] >= root[1] && path[0] + path[2] <= root[0] + root[2] && path[1] + path[3] <= root[1] + root[3]);
   const settled = new Set(geometry.rules.flatMap((rule, index) => usedBars.some(bar => bar.every((value, at) => Math.abs(value - rule[at]) < .01)) ? [index] : []));
   let readable = rebuilt.runs;
   // Frames drawn round words, found before tables so that no table takes in a frame's edge or the lines under its words.
@@ -540,7 +558,6 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const inlineDrawn: [number, number][] = [];
   if (local) {
     const pictures = images.flatMap(image => image.pageBounds ? [[image.pageBounds[0] / 1000 * geometry.width, image.pageBounds[1] / 1000 * geometry.height, image.pageBounds[2] / 1000 * geometry.width, image.pageBounds[3] / 1000 * geometry.height] as Box] : []);
-    const inRoot = (path: Box) => drawnRoots.some(root => path[0] >= root[0] && path[1] >= root[1] && path[0] + path[2] <= root[0] + root[2] && path[1] + path[3] <= root[1] + root[3]);
     const areas = pdfFigureAreas((geometry.paths ?? []).filter(path => !inRoot(path) && !usedBars.some(bar => bar.every((value, at) => Math.abs(value - path[at]) < .01))), pictures, readable, geometry, body, geometry.corners);
     // A ruled table is cut whole, with whatever is drawn in its cells.
     const tables = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body, frameCandidates);
@@ -578,9 +595,15 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   if (!bands) return { ...result, reason: "本页公式较多，使用视觉识别" };
   const banded = new Set(bands.flatMap(band => band.runs)), bandRules = new Set(bands.flatMap(band => [...band.rules]));
   const rows: PdfRun[][] = [];
-  for (const item of runs.filter(run => !banded.has(run)).sort((a, b) => a.y - b.y || a.x - b.x)) {
+  const level = (a: PdfRun, b: PdfRun, reach: number) => Math.abs(a.y - b.y) <= Math.min(a.height, b.height) * reach;
+  const lined = runs.filter(run => !banded.has(run)).sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const [index, item] of lined.entries()) {
     const row = rows.at(-1);
-    if (row && Math.abs(row[0].y - item.y) <= Math.min(row[0].height, item.height) * .2) row.push(item);
+    // A letter of an equation set a little high opens the row, and its digits stand a little low: each is on the words'
+    // line, unless a line too low for the row follows that it is level with.
+    const low = () => level(row![0], item, .3) && level(row!.at(-1)!, item, .2)
+      && !lined.slice(index + 1).some(next => level(next, item, .2) && !level(row![0], next, .3));
+    if (row && (level(row[0], item, .2) || low())) row.push(item);
     else rows.push([item]);
   }
   // Some PDFs paint a full stop below the text baseline in a separate run.
@@ -661,7 +684,11 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     const x = row[0].x, right = Math.max(...row.map(i => i.x + i.width)), baseline = row[0].y, height = Math.max(...row.map(i => i.height));
     const text = row.map(i => i.item.str).join(" ");
     const marginText = text.replace(/\s+/g, " ").trim();
-    if ((baseline > geometry.height * .9 && /^(?:第\s*\d+\s*页\s*(?:[（(]?\s*[/／，,|｜]?\s*共\s*\d+\s*页\s*[）)]?)?|Page\s*\d+\s*(?:of\s*\d+)?|\d+\s*[/／]\s*\d+|学科网[（(]北京[）)]股份有限公司)$/i.test(marginText)) || (baseline > geometry.height * .93 && /^.{1,100}第\s*\d+\s*页\s*[/／|｜]?\s*共\s*\d+\s*页$/.test(marginText))) {
+    // A page's number between dashes or dots; without them only its own number, set apart from the text above.
+    const above = Math.max(0, ...rows.slice(0, index).flatMap(other => other.map(run => run.y)));
+    const numbered = baseline > geometry.height * .9 && index === rows.length - 1
+      && (/^([-—–−·•])\s*\d{1,4}\s*\1$/.test(marginText) || marginText === String(pageNumber) && baseline - height - above > body);
+    if (numbered || (baseline > geometry.height * .9 && /^(?:第\s*\d+\s*页\s*(?:[（(]?\s*[/／，,|｜]?\s*共\s*\d+\s*页\s*[）)]?)?|Page\s*\d+\s*(?:of\s*\d+)?|\d+\s*[/／]\s*\d+|学科网[（(]北京[）)]股份有限公司)$/i.test(marginText)) || (baseline > geometry.height * .93 && /^.{1,100}第\s*\d+\s*页\s*[/／|｜]?\s*共\s*\d+\s*页$/.test(marginText))) {
       result.omittedMargins.push(text); continue;
     }
     const id = `pdf_${pageNumber}_line_${index + 1}`;
@@ -813,7 +840,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       const rule = unhandled[at];
       if (rule[2] >= body * 8 && !runs.some(run => run.x < rule[0] + rule[2] && run.x + run.width > rule[0] && rule[1] - run.y > -1 && rule[1] - run.y < body * .4)) unhandled.splice(at, 1);
     }
-    const kept = (bar: Box) => usedBars.includes(bar) || figures.some(({ box: area }) => bar[0] >= area[0] - 1 && bar[1] >= area[1] - 1 && bar[0] + bar[2] <= area[0] + area[2] + 1 && bar[1] <= area[1] + area[3] + 1)
+    const kept = (bar: Box) => usedBars.includes(bar) || inRoot(bar) || figures.some(({ box: area }) => bar[0] >= area[0] - 1 && bar[1] >= area[1] - 1 && bar[0] + bar[2] <= area[0] + area[2] + 1 && bar[1] <= area[1] + area[3] + 1)
       || [...banded].some(run => run.x <= bar[0] + 1 && run.x + run.width >= bar[0] + bar[2] - 1 && (run.box?.top ?? run.y - run.height) - 1 <= bar[1] && (run.box?.bottom ?? run.y) + 1 >= bar[1]);
     for (const bar of bars.filter(found => found[2] < 8 && !kept(found)))
       if (runs.some(run => !banded.has(run) && run.x < bar[0] + bar[2] && run.x + run.width > bar[0] && Math.abs(run.y - run.height / 2 - bar[1]) < body))

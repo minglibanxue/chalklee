@@ -225,6 +225,16 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(value.omittedMargins).toEqual([]);
     expect(value.lines.at(-1)?.text).toBe("第 1 页 共 2 页");
   });
+  it("leaves out a page's number at its foot, but no number of the text", () => {
+    const last = (items: TextItem[]) => extract([...body, ...items]).omittedMargins;
+    expect(last([item("— 13 —", 280, 770, 30)])).toEqual(["— 13 —"]);
+    expect(last([item("·", 285, 770, 3), item("4", 290, 770, 5), item("·", 297, 770, 3)])).toHaveLength(1);
+    expect(last([item("1", 290, 770, 5)])).toEqual(["1"]);
+    // Another number, one right under the text, and one in the middle of the page.
+    expect(last([item("7", 290, 770, 5)])).toEqual([]);
+    expect(last([item("最后一行正文写到了页面的底部。", 50, 758, 160), item("1", 50, 772, 5)])).toEqual([]);
+    expect(last([item("— 13 —", 280, 400, 30)])).toEqual([]);
+  });
   it("recognizes an explicit publisher watermark and title-bearing page footer only in the bottom margin", () => {
     const value = extract([...body, { ...item("学科 网（北 京）股 份有限 公司", 50, 770, 15), height: 1, transform: [1, 0, 0, 1, 50, 30] }, item("2026 学年英语试卷 第 1 页 共 8 页", 150, 760, 300)]);
     expect(value.candidate).toBe(true);
@@ -280,6 +290,49 @@ describe("characters a Symbol font prints", () => {
     const value = read([item("坐标为(4,0", 50, 140, 50), bracket, item(".", 104, 140.3, 2.5)]);
     expect(value.lines.at(-1)?.text).toBe("坐标为(4,0).");
   });
+});
+
+it("reads the brackets and bars WPS draws its equations with, one shape for both sides", () => {
+  const fonts = { font: { bold: false, italic: false, measure: () => 0 }, extra: { bold: false, italic: false, name: "ABCDEF+PMExtra", measure: () => 0 } };
+  // Placed as drawn: smaller than the type it stands in, the closing side mirrored and set from its right edge.
+  const bracket = (code: string, x: number, top: number, closing = false, height = 8.1) => ({ ...item(code, x, top, 3.5), height, transform: [closing ? -8.1 : 8.1, 0, 0, height, x, 800 - top], fontName: "extra" });
+  const small = (text: string, x: number, top: number) => ({ ...item(text, x, top, 3.2), height: 6, transform: [6, 0, 0, 6, x, 800 - top] });
+  const rules = (items: TextItem[], extra: Partial<PdfNativeGeometry> = {}) => extractPdfNativeText({ items: [...body, ...items] }, { ...geometry, fonts, ...extra }, 1, [], { local: true });
+  const line = rules([item("点", 50, 140, 10), bracket("\uF0EE", 61, 140.9), item("1,0", 65, 140, 13), bracket("\uF0EE", 82, 140.9, true), item("到原点的距离为", 84, 140, 70), bracket("\uF0F4", 156, 140.5), item("a", 160, 140, 5), bracket("\uF0F4", 169, 140.5, true)]);
+  expect(line.local?.lines.at(-1)?.text.replace(/\s/g, "")).toBe("点(1,0)到原点的距离为|a|");
+  // Stretched round a fraction, it carries the square printed at its top.
+  const square = rules([bracket("\uF0CB", 50, 143.6, false, 15), item("m", 55, 134.5, 6), item("2", 55.5, 146.5, 5), bracket("\uF0CB", 67, 143.6, true, 15), small("2", 67.4, 131.4), item("=1", 72, 140, 14)], { formulaRules: [[54, 137, 8, 0]] });
+  expect(square.local?.lines.at(-1)?.text.replace(/\s/g, "")).toBe("($\\dfrac{\\mathrm{m}}{2})^{2}$=1");
+  // One no one can name is never dropped from a formula: its line stays as printed.
+  const unknown = rules([item("d=", 50, 140, 12), bracket("\uF099", 66, 134.5), item("1", 70, 134.5, 5), item("2", 70, 146.5, 5)], { formulaRules: [[65, 137, 12, 0]] });
+  expect(unknown.local?.lines.at(-1)?.text).not.toContain("frac");
+  expect(unknown.local?.regions).toHaveLength(1);
+});
+
+it("keeps a line whose equation letters stand a little high and digits a little low in one row", () => {
+  const value = extract([...body, item("则到", 50, 140, 20), item("x", 71, 138.4, 5), item("轴的距离为", 77, 140, 50), item("4", 128, 141.1, 5), item("．", 134, 140, 10)]);
+  expect(value.lines.at(-1)?.text.replace(/\s/g, "")).toBe("则到x轴的距离为4．");
+  // Two options of one line set a little apart: the first of the second is as near to both.
+  const two = extract([...body, item("C. 2a", 50, 138.8, 25), item("= 4a", 80, 140, 20), item("b", 212, 141.1, 6), item("D.", 200, 142.6, 11), item("+ 9 = 3", 220, 142.6, 35)]);
+  expect(two.lines.slice(-2).map(line => line.text.replace(/\s/g, ""))).toEqual(["C.2a=4a", "D.b+9=3"]);
+});
+
+it("reads a root drawn in strokes over a fraction, the short stroke it opens with taken for no line left over", () => {
+  const strokes: [number, number, number, number][] = [[75, 134.5, 2.5, 1.4], [77.5, 134.5, 6.9, 13.7], [84.4, 123.3, 4.3, 24.9], [88.7, 123.3, 10.4, 0], [89, 135.2, 10.9, 0]];
+  const { local } = extractPdfNativeText({ items: [...body, item("时间 t = 2", 24, 139.9, 50.6), item("2", 89.4, 132.7, 5), item("h", 94.8, 132.7, 5), item("g", 91.6, 145.6, 5)] }, { ...geometry, formulaRules: [strokes[0], strokes[3], strokes[4]], paths: strokes }, 1, [], { local: true });
+  // Set against the 2 before it, as the whole sign is.
+  expect(local?.lines.at(-1)?.text).toMatch(/2\$\\sqrt\{\\dfrac\{.*h.*\}\{.*g.*\}\}\$$/);
+  expect(local?.regions ?? []).toHaveLength(0);
+});
+
+it("keeps a line as printed when a root sign drawn on it is not made out", () => {
+  const sign: [number, number, number, number] = [68, 130, 60, 12], bar: [number, number, number, number] = [76, 130, 52, 0];
+  const read = (words: TextItem[]) => extractPdfNativeText({ items: [...body, item("r=", 50, 140, 12), ...words] }, { ...geometry, formulaRules: [bar], paths: [sign, [20, 40, 560, 740]], signs: new Set([sign]) }, 1, [], { local: true });
+  // Its shape says what it is, whatever is drawn round it.
+  expect(read([item("1+4", 78, 140, 40)]).local?.lines.at(-1)?.text).toContain("\\sqrt{1+4}");
+  const kept = read([item("1+4=5 runs on past the bar", 78, 140, 160)]).local;
+  expect(kept?.lines.at(-1)?.text).not.toContain("sqrt");
+  expect(kept?.regions).toHaveLength(1);
 });
 
 it("reads a question number's stop squeezed against the bracket after it as Chinese layout sets them", () => {
