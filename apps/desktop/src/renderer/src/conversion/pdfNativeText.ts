@@ -558,7 +558,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const inlineDrawn: [number, number][] = [];
   if (local) {
     const pictures = images.flatMap(image => image.pageBounds ? [[image.pageBounds[0] / 1000 * geometry.width, image.pageBounds[1] / 1000 * geometry.height, image.pageBounds[2] / 1000 * geometry.width, image.pageBounds[3] / 1000 * geometry.height] as Box] : []);
-    const areas = pdfFigureAreas((geometry.paths ?? []).filter(path => !inRoot(path) && !usedBars.some(bar => bar.every((value, at) => Math.abs(value - path[at]) < .01))), pictures, readable, geometry, body, geometry.corners);
+    const areas = pdfFigureAreas((geometry.paths ?? []).filter(path => !inRoot(path) && !usedBars.some(bar => bar.every((value, at) => Math.abs(value - path[at]) < .01))), pictures, readable, geometry, body, geometry.corners, geometry.paints);
     // A ruled table is cut whole, with whatever is drawn in its cells.
     const tables = pdfTableAreas(geometry.rules.filter((_, index) => !settled.has(index)), geometry.paths ?? [], readable, body, frameCandidates);
     const inTable = (box: Box) => tables.some(({ box: table }) => box[0] + box[2] / 2 > table[0] && box[0] + box[2] / 2 < table[0] + table[2] && box[1] + box[3] / 2 > table[1] && box[1] + box[3] / 2 < table[1] + table[3]);

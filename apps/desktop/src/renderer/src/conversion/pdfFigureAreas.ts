@@ -16,6 +16,8 @@ export interface PdfFigureArea { box: Box; labels: PdfRun[]; inline?: boolean; c
 const HAN = /\p{Script=Han}/gu;
 const WORD = /\p{Script=Han}{2}|[A-Za-z]{2,}[\s,.'’]+[A-Za-z]{2,}[\s,.'’]+[A-Za-z]{2,}/u;
 const LATIN = /[A-Za-z]{3,}/g;
+/** A line opening an answer or a solution, by its label. */
+const SOLUTION = /^\s*(?:【|(?:解|证\s*明)\s*[:：]|(?:答\s*案|解\s*析)(?!\s*\p{Script=Han}))/u;
 const right = (box: Box) => box[0] + box[2];
 const bottom = (box: Box) => box[1] + box[3];
 const near = (a: Box, b: Box, gap: number) => a[0] - gap < right(b) && b[0] - gap < right(a) && a[1] - gap < bottom(b) && b[1] - gap < bottom(a);
@@ -31,13 +33,80 @@ const runBox = (run: PdfRun): Box => {
 const textRule = (box: Box, page: { width: number; height: number }) => box[3] <= 1.5 || box[2] <= 1.5 && box[3] > page.height * .3 || box[2] > page.width * .5 && box[3] > page.height * .4;
 
 /**
+ * The page's lines of text. A line of text is words with what is printed close by on it; a label stands on its own, or
+ * among other labels. Runs on one baseline, a letter set in italics a little off it too, are read across, apart where a
+ * gap opens.
+ */
+function printedRows(runs: readonly PdfRun[], body: number) {
+  const baselines: PdfRun[][] = [], rows: PdfRun[][] = [];
+  for (const run of [...runs].sort((a, b) => a.y - b.y)) {
+    const line = baselines.find(found => Math.abs(found[0].y - run.y) <= Math.min(found[0].height, run.height) * .3);
+    if (line) line.push(run); else baselines.push([run]);
+  }
+  for (const line of baselines) {
+    let row: PdfRun[] = [];
+    for (const run of line.sort((a, b) => a.x - b.x)) {
+      if (row.length && run.x - (row.at(-1)!.x + row.at(-1)!.width) >= body * 1.5) { rows.push(row); row = []; }
+      row.push(run);
+    }
+    rows.push(row);
+  }
+  const prose = new Set(rows.filter(row => {
+    const text = row.map(run => run.item.str).join("");
+    return WORD.test(text) || /^\s*(?:[A-H]\s*[.．、]|[（(]?\d{1,3}[)）]?\s*[.．、)）])/.test(text);
+  }).flat());
+  // A script set against the words of a line, on a baseline of its own, is of that line.
+  for (const run of runs) {
+    if (!prose.has(run) && run.height < body * .85 && [...prose].some(word => word.height > run.height && Math.abs(run.x - word.x - word.width) < 2 && run.y > word.y - word.height && run.y < word.y + word.height * .5)) prose.add(run);
+  }
+  return { rows, prose };
+}
+
+/**
+ * Colour printed behind words: the panel a handout sets its solutions on, however many formulas and few words are in it,
+ * and the strip under a title, with the badge beside it. No figure, nor what joins the figures drawn on it into one.
+ */
+function wordBackings(paths: readonly Box[], rows: readonly PdfRun[][], page: { width: number; height: number }, body: number, paints?: ReadonlyMap<Box, string>): Set<Box> {
+  const found = new Set<Box>(), filled = paths.filter(path => paints?.has(path) && path[3] >= body * 1.2);
+  const words = (run: PdfRun[]) => run.map(item => item.item.str).join("");
+  const on = (path: Box) => rows.map(row => row.filter(run => {
+    const [x, y, width, height] = runBox(run), cx = x + width / 2, cy = y + height / 2;
+    return cx > path[0] && cx < right(path) && cy > path[1] && cy < bottom(path);
+  })).filter(row => row.length);
+  for (const path of filled) {
+    const strip = path[3] <= body * 3.2;
+    if (path[2] < page.width * (strip ? .2 : .4)) continue;
+    const lines = on(path);
+    const solution = lines.some(line => SOLUTION.test(words(line)) && line[0].x < path[0] + path[2] * .25);
+    if (solution || (strip ? lines.length && lines.every(line => Math.abs(line[0].y - lines[0][0].y) < body * .6) && (lines.map(words).join("").match(HAN)?.length ?? 0) >= 4
+      : lines.reduce((count, line) => count + (words(line).match(HAN)?.length ?? 0), 0) > 16)) found.add(path);
+  }
+  // Word shades a paragraph line by line, or part by part: a short line, an empty one and a tall one round a formula or a
+  // figure are shaded as wide as the others above and below them, or in their colour and filled with their words.
+  for (let last = -1; last !== found.size;) {
+    last = found.size;
+    for (const path of filled) {
+      if (found.has(path)) continue;
+      if ([...found].some(other => near(path, other, 1) && Math.abs(other[0] - path[0]) < 2 && Math.abs(other[2] - path[2]) < 2)
+        || path[3] <= body * 3.2 && [...found].some(other => paints!.get(other) === paints!.get(path)) && on(path).some(line => right(runBox(line.at(-1)!)) - line[0].x > path[2] * .6)) found.add(path);
+    }
+  }
+  for (const strip of [...found].filter(path => path[3] <= body * 3.2)) for (const path of filled) {
+    if (!found.has(path) && path[2] < strip[2] && Math.abs(path[1] - strip[1]) < body * .4 && Math.abs(path[3] - strip[3]) < body * .6 && near(path, strip, body * .6)) found.add(path);
+  }
+  return found;
+}
+
+/**
  * `paths`: everything drawn, in page points; `pictures`: the page's pictures; `runs`: its printed words, rebuilt
  * formulas included. Rules of the text (underlines, blanks, bars of fractions) are not figures by themselves, but join
  * the figure they touch, as an axis does.
  */
 export function pdfFigureAreas(paths: readonly Box[], pictures: readonly Box[], runs: readonly PdfRun[], page: { width: number; height: number }, body: number,
-  corners?: ReadonlyMap<Box, [number, number][]>): PdfFigureArea[] {
-  const seeds = [...paths.filter(box => !textRule(box, page) && box[2] + box[3] >= 3), ...pictures];
+  corners?: ReadonlyMap<Box, [number, number][]>, paints?: ReadonlyMap<Box, string>): PdfFigureArea[] {
+  const { rows, prose } = printedRows(runs, body);
+  const behind = wordBackings(paths, rows, page, body, paints);
+  const seeds = [...paths.filter(box => !behind.has(box) && !textRule(box, page) && box[2] + box[3] >= 3), ...pictures];
   let areas = seeds.map(box => [...box] as Box);
   const merge = (gap: number) => {
     for (let changed = true; changed;) {
@@ -59,25 +128,6 @@ export function pdfFigureAreas(paths: readonly Box[], pictures: readonly Box[], 
   merge(body * .6);
   areas = areas.filter(box => box[2] >= body * 1.6 && box[3] >= body * 1.6 && box[2] * box[3] < page.width * page.height * .6);
 
-  // A line of text is words with what is printed close by on it; a label stands on its own, or among other labels.
-  // Runs on one baseline, a letter set in italics a little off it too, are read across, apart where a gap opens.
-  const baselines: PdfRun[][] = [], rows: PdfRun[][] = [];
-  for (const run of [...runs].sort((a, b) => a.y - b.y)) {
-    const line = baselines.find(found => Math.abs(found[0].y - run.y) <= Math.min(found[0].height, run.height) * .3);
-    if (line) line.push(run); else baselines.push([run]);
-  }
-  for (const line of baselines) {
-    let row: PdfRun[] = [];
-    for (const run of line.sort((a, b) => a.x - b.x)) {
-      if (row.length && run.x - (row.at(-1)!.x + row.at(-1)!.width) >= body * 1.5) { rows.push(row); row = []; }
-      row.push(run);
-    }
-    rows.push(row);
-  }
-  const prose = new Set(rows.filter(row => {
-    const text = row.map(run => run.item.str).join("");
-    return WORD.test(text) || /^\s*(?:[A-H]\s*[.．、]|[（(]?\d{1,3}[)）]?\s*[.．、)）])/.test(text);
-  }).flat());
   const captions = rows.flatMap(row => {
     const number = questionCaptionNumber(row.map(run => run.item.str).join("").trim());
     return number ? [{ number, runs: row, box: row.map(runBox).reduce(union) }] : [];

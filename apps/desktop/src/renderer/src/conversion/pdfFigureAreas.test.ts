@@ -28,6 +28,38 @@ describe("figures of a page with a text layer", () => {
       run("More than once, I found myself wondering just how my students knew their subjects.", 60, 150, 460)])).toEqual([]);
   });
 
+  it("takes the colour behind a solution or a title for no figure, and keeps what is drawn on it", () => {
+    const panel: PdfRule = [68, 100, 389, 200], strip: PdfRule = [140, 60, 180, 21], badge: PdfRule = [68, 60, 72, 21];
+    const paints = new Map<PdfRule, string>([[panel, "#dbeef4"], [strip, "#24a3c7"], [badge, "#24a3c7"]]);
+    const runs = [run("专题5", 72, 75, 40), run("勾股定理", 150, 75, 42), run("【解析】", 71, 116, 42), run("a+b=c", 120, 116, 40), run("A", 356, 146, 7), run("B", 290, 212, 7), run("C", 382, 212, 7)];
+    const drawn: PdfRule[] = [[300, 150, 60, 50], [300, 200, 80, 1], [360, 150, 20, 50]];
+    const found = pdfFigureAreas([panel, strip, badge, ...drawn], [], runs, page, 10.5, undefined, paints);
+    expect(found).toHaveLength(1);
+    expect(found[0].labels.map(label => label.item.str)).toEqual(["A", "B", "C"]);
+    expect(found[0].box[2]).toBeLessThan(110);
+    // A tinted chart with its labels is still one figure.
+    const chart = pdfFigureAreas([panel, ...drawn], [], [run("时间", 400, 290, 21), run("A", 356, 146, 7)], page, 10.5, undefined, paints);
+    expect(chart).toHaveLength(1);
+    expect(chart[0].box[2]).toBeGreaterThan(380);
+  });
+
+  it("takes a paragraph shaded line by line for no figure, its short last line included, and keeps the figure in it", () => {
+    const shades: PdfRule[] = [[34, 100, 526, 15], [34, 115, 526, 15], [34, 130, 526, 90], [34, 220, 526, 15]];
+    const paints = new Map<PdfRule, string>(shades.map(shade => [shade, "#ffffcc"]));
+    const drawn: PdfRule[] = [[300, 150, 60, 50], [300, 200, 80, 1], [360, 150, 20, 50]];
+    const runs = [run("【详解】由图可知，两个力的方向相反，", 40, 112, 200), run("大小相等，作用在同一条直线上，物体保持静止，A 正", 40, 127, 480), run("F", 356, 148, 7), run("确。", 40, 232, 21), run("故选 A。", 70, 232, 40)];
+    const found = pdfFigureAreas([...shades, ...drawn], [], runs, page, 10.5, undefined, paints);
+    expect(found).toHaveLength(1);
+    expect(found[0].labels.map(label => label.item.str)).toEqual(["F"]);
+  });
+
+  it("leaves the exponent of the line under a figure to its words", () => {
+    const square = { ...run("2", 300, 190, 4), height: 7.7 };
+    const found = areas(triangle.map(([x, y, w, h]) => [x - 120, y, w, h] as PdfRule), [run("B", 270, 182, 7), run("假设关于 x 的方程 ax", 180, 194, 120), square, run("+ 2ax = 0 有实数根", 306, 194, 120)]);
+    expect(found).toHaveLength(1);
+    expect(found[0].labels.map(label => label.item.str)).toEqual(["B"]);
+  });
+
   it("marks a formula drawn in a line of text, the words running up to it, as no figure", () => {
     const root: PdfRule[] = [[204.7, 260.3, 1.2, 1.6], [205.9, 260.3, 2.9, 12.2], [208.8, 240.5, 3.2, 32], [204.6, 240.2, 44.7, 32.3]];
     const found = areas(root, [run("B.", 54, 259.9, 9.6), run("速率达到最大值时的位置", 68.9, 260, 115.5), run("x", 186.8, 259.6, 5.3), run("=", 195, 259.6, 6.6), run("kQq", 220.6, 252, 19.9), run("mg", 213.4, 269, 14.6)]);
