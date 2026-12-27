@@ -263,7 +263,7 @@ export async function writerRuleReading(input: PreparedImport, template: ChalkLe
   const copy: PreparedImport = { ...input, units: input.units.map(unit => ({ ...unit, blocks: structuredClone(unit.blocks),
     ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles } } : {}), ...(unit.sourceQuestionNumbers ? { sourceQuestionNumbers: { ...unit.sourceQuestionNumbers } } : {}) })) };
   let book = bookOutline(copy, new Set());
-  if (book && plainBrokenFormulas(copy).length) book = bookOutline(copy, new Set());
+  if (plainBrokenFormulas(copy).length && book) book = bookOutline(copy, new Set());
   if (book) keepPrintedNumbers(copy, book);
   return readRuleReading({ input: copy, working: copy, template, draft: newAutonomousDraft(), rules, book });
 }
@@ -292,8 +292,8 @@ export async function draftWithReferences(options: {
   let remarks = new Set<string>();
   const readOutline = () => bookOutline(workingReferenceInput(input, options.draft.sourceRevisions), remarks);
   let book = readOutline();
-  const unset = book ? plainBrokenFormulas(input) : [], unshown = book ? unshownFormulas(input) : [];
-  if (unset.length) book = readOutline();
+  const unset = plainBrokenFormulas(input), unshown = book ? unshownFormulas(input) : [];
+  if (unset.length && book) book = readOutline();
   if (book && !options.draft.fragments.length && !options.writer) {
     remarks = await bookRemarks(book, credentials, signal, call => calls.push(call));
     if (remarks.size) book = readOutline();
@@ -819,7 +819,7 @@ export async function draftWithReferences(options: {
       await options.persist(draft);
       options.progress("正在整理题目与原有答案", status().placedUnits);
       if (!await deliveryProblem() || await settleByRules() || await settleByRules(true)) {
-        concerns = [...new Set([...concerns, ...floorReminders(), ...bookConcerns()])];
+        concerns = [...new Set([...concerns, ...floorReminders(), ...readingConcerns()])];
         return true;
       }
     }
@@ -852,14 +852,15 @@ export async function draftWithReferences(options: {
     position = new Map(entries.map((entry, index) => [entry.ref, index]));
     unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
   };
-  /** What a book's reading leaves the teacher to look at: formulas, numbers it did not find and answers it did not place. */
-  const bookConcerns = (): string[] => {
-    if (!book) return [];
+  /** What the reading leaves the teacher to look at: formulas put as words and, in a book, numbers it did not find and answers it did not place. */
+  const readingConcerns = (): string[] => {
+    const plain = unset.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式没有识别好，已改成文字，请对照原稿检查`);
+    if (!book) return plain;
     let compiled: ReturnType<typeof compileAutonomousDraft>;
-    try { compiled = status().compiled; } catch { return []; }
+    try { compiled = status().compiled; } catch { return plain; }
     return [...compiled.notices.map(notice => notice.message).filter(text => text.includes("已保留在原答案位置待核对")),
       ...outlineLeft.map(ref => `${RECOGNITION_DOUBT}${ref} 没有整理成题目，请对照原稿整理`),
-      ...unset.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式没有识别好，已改成文字，请对照原稿检查`),
+      ...plain,
       ...unshown.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式可能显示不出来，请对照原稿检查`),
       ...unansweredExercises(book, compiled).concerns,
       ...book.gaps.map(gap => `${RECOGNITION_DOUBT}${gap.ref} 前面的第 ${gap.missing.join("、")} 题没有识别出来，请对照原稿补上`)];

@@ -207,7 +207,10 @@ const NO_MODEL = { model: "external-plan", baseUrl: "external-plan", apiKey: "ex
  * original as the rules read it for the starting plan, read again for each delivery: organizing changes it.
  */
 export async function planPaper(options: { input: PreparedImport; template: ChalkLeeDocument; plan: WrittenPlan; asked: boolean; rules?: SplitRules; sourceName: string; signal: AbortSignal }): Promise<PlanPaper> {
-  const { input, template, plan } = options;
+  const { template, plan } = options;
+  // Organizing puts right what was read wrong: on a copy, so each delivery is told of it again.
+  const input: PreparedImport = { ...options.input, units: options.input.units.map(unit => ({ ...unit,
+    ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles } } : {}), ...(unit.sourceQuestionNumbers ? { sourceQuestionNumbers: { ...unit.sourceQuestionNumbers } } : {}) })) };
   // Corrections that cannot be made are said before anything is organized.
   correctedInput(input, plan.corrections);
   type Settled = { dropped: { key: string; error: string }[]; blocking: string[] };

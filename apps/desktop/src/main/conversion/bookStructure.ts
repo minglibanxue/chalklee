@@ -336,12 +336,12 @@ export function unshownFormulas(input: PreparedImport): string[] {
 }
 
 /**
- * A formula that cannot be set would turn a whole book away. It becomes the words it has, and its paragraph is given
- * back so the teacher is told.
+ * A formula read wrong that cannot be set would turn a whole original away. It becomes the words it has, and its
+ * paragraph is given back so the teacher is told.
  */
 export function plainBrokenFormulas(input: PreparedImport): string[] {
-  const signs: Record<string, string> = { times: "×", div: "÷", equiv: "≡", square: "□", bigcirc: "○", leq: "≤", geq: "≥", neq: "≠", rightarrow: "→", cdots: "…", ldots: "…", triangle: "△", angle: "∠", pm: "±", circ: "°" };
-  const plain = (latex: string) => latex.replace(/\\([a-zA-Z]+)\s?/g, (_, name: string) => signs[name] ?? " ").replace(/\\_/g, "_").replace(/[{}\\$&]/g, " ").replace(/\s+/g, " ").trim();
+  const signs: Record<string, string> = { times: "×", div: "÷", equiv: "≡", square: "□", bigcirc: "○", leq: "≤", geq: "≥", neq: "≠", rightarrow: "→", cdots: "…", ldots: "…", triangle: "△", angle: "∠", pm: "±", circ: "°", xlongequal: "=" };
+  const plain = (latex: string) => latex.replace(/\\([a-zA-Z]+)\s?/g, (_, name: string) => signs[name] ?? " ").replace(/\\_/g, "_").replace(/[{}\\$&\p{Co}]/gu, " ").replace(/\s+/g, " ").trim();
   const broken: string[] = [];
   for (const unit of input.units) unit.blocks = unit.blocks.map(block => {
     let found = false;

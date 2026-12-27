@@ -227,7 +227,9 @@ function attachPdfArrowConditions(runs: PdfRun[], geometry: PdfNativeGeometry, b
     const command = ARROWS[arrow.item.str.trim()];
     if (!command || arrow.math || arrow.height < body * .9) continue;
     const middle = arrow.y - arrow.height / 2;
-    const near = runs.filter(run => run !== arrow && !taken.has(run) && run.height < arrow.height * .82 && !/[\\{}$^~]/.test(run.item.str)
+    // A glyph the text layer cannot name is no condition: some equation fonts set an empty one over every long "=".
+    // Its line is read from the page's picture, as any other line with such a glyph is.
+    const near = runs.filter(run => run !== arrow && !taken.has(run) && run.height < arrow.height * .82 && !/[\\{}$^~\p{Co}\uFFFD]/u.test(run.item.str)
       && run.x + run.width / 2 > arrow.x - arrow.width * .5 && run.x + run.width / 2 < arrow.x + arrow.width * 1.5);
     const offset = (run: PdfRun) => (run.y - run.height / 2) - middle;
     const above = near.filter(run => -offset(run) > arrow.height * .4 && -offset(run) < arrow.height * 1.4);

@@ -168,6 +168,13 @@ describe("a formula that cannot be set", () => {
     expect((input.units[0].blocks as any[])[1].content[0].attrs.latex).toBe("3 \\times 4");
   });
 
+  it("is told apart by a long equals sign over a glyph without a name", () => {
+    const input = book(["一段文字"]);
+    (input.units[0].blocks as any[])[0].content = [{ type: "mathInline", attrs: { latex: "a \\xlongequal{\\text{\uE123} b" } }];
+    expect(plainBrokenFormulas(input)).toEqual(["page_1_source_1"]);
+    expect((input.units[0].blocks as any[])[0].content[0]).toEqual({ type: "text", text: expect.stringMatching(/^a ?=\s*b$/) });
+  });
+
   it("points out a formula that may not be shown, and keeps it", () => {
     const input = book(["一", "二", "三"]);
     const math = (latex: string) => ({ type: "mathInline", attrs: { latex } });
