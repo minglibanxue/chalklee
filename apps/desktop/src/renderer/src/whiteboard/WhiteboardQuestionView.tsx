@@ -103,23 +103,23 @@ export function inspectQuestionSolutions(document: ChalkLeeDocument, questionId:
   return { hasAnswer, hasAnalysis };
 }
 
-function singleQuestionContent(document: ChalkLeeDocument, questionId: string, questionNumber?: string): JSONContent {
+/** The question alone under the number its paper gives it: counted by itself, any question or group would be the first. */
+export function singleQuestionContent(document: ChalkLeeDocument, questionId: string, questionNumber?: string): JSONContent {
   const prepared = prepareEditorContent(document);
   const question = findQuestionContentNode(document, questionId);
   if (!question) return { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "未能读取这道题目" }] }] };
   const cloned = JSON.parse(JSON.stringify(question)) as JSONContent;
-  if (cloned.type === "question") {
-    cloned.attrs = {
-      ...cloned.attrs,
-      number: questionNumber ? { mode: "fixed", label: questionNumber } : { mode: "none" }
-    };
-  } else if (chalkLeeGroupContinuesNumbers(cloned as never)) {
+  if (chalkLeeGroupContinuesNumbers(cloned as never)) {
     const first = Number(/^\d+/.exec(questionNumber ?? "")?.[0] ?? 1);
     const list = cloned.content?.find(part => part.type === "subQuestionList");
     list?.content?.forEach((sub, index) => {
       sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } };
     });
-    cloned.attrs = { ...cloned.attrs, number: { mode: "none" } };
+  } else {
+    cloned.attrs = {
+      ...cloned.attrs,
+      number: questionNumber ? { mode: "fixed", label: questionNumber } : { mode: "none" }
+    };
   }
   return { ...prepared, content: [cloned] };
 }

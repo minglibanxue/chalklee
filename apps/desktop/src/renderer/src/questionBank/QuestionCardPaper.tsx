@@ -55,7 +55,10 @@ const cardGuard = (questionId: string, assets: ReadonlyMap<string, CardAsset>) =
   })]
 });
 
-/** The question alone, numbered as the card shows it; the document's own numbers are put back when saving. */
+/**
+ * The question alone, numbered as the card shows it; the document's own numbers are put back when saving. The card's
+ * header has the number: a single question gives up its own here, a group's is left out by the card's style sheet.
+ */
 function cardContent(document: ChalkLeeDocument, questionId: string, number: string): JSONContent {
   // Where a paper prints the bracket to answer in, how wide, whether answers go in it, and where a group's stand are the
   // paper's: a card shows the stem as it is written, its answers under it.
@@ -67,7 +70,6 @@ function cardContent(document: ChalkLeeDocument, questionId: string, number: str
     const first = Number(/^\d+/.exec(number)?.[0] ?? 1);
     const list = question.content?.find(part => part.type === "subQuestionList");
     list?.content?.forEach((sub, index) => { sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } }; });
-    question.attrs = { ...question.attrs, number: { mode: "none" } };
   }
   return { ...content, content: [question] };
 }
