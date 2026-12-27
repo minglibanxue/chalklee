@@ -68,8 +68,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     }
   }
   // As on screen: a question's stem, figure and options stay together, while its
-  // shown answer and analysis may follow on the next page. Short solution regions
-  // stay whole; a long analysis keeps its label with the opening lines.
+  // shown answer and analysis go on to the next page, two lines or more on either side.
   for (const question of clone.querySelectorAll<HTMLElement>('.chalklee-question-object[data-pagination-keep-body="true"]')) {
     question.style.breakInside = "auto";
     const parts = Array.from(question.querySelector(":scope > .chalklee-question-object-content > [data-node-view-content-react]")?.children ?? []) as HTMLElement[];
@@ -78,10 +77,11 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     body.forEach((part, index) => { part.style.breakInside = "avoid"; if (index < body.length - 1) part.style.breakAfter = "avoid-page"; });
   }
   for (const question of clone.querySelectorAll<HTMLElement>(".chalklee-question-object:not(.group)[data-pagination-split=\"true\"]")) {
-    const kept = question.dataset.paginationKeepRegions?.split(" ") ?? [];
     for (const region of question.querySelectorAll<HTMLElement>(':scope > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"])')) {
-      if (kept.includes(region.dataset.chalkleeRegion ?? "")) region.style.breakInside = "avoid";
-      else region.querySelector<HTMLElement>(":scope > p")?.style.setProperty("break-after", "avoid");
+      const paragraphs = region.querySelectorAll<HTMLElement>(":scope > p");
+      if (paragraphs.length < 2) continue;
+      paragraphs[0].style.setProperty("break-after", "avoid");
+      paragraphs[paragraphs.length - 1].style.setProperty("break-before", "avoid");
     }
   }
   for (const paragraph of chalkLeeClosingKeepWithNext(clone)) {

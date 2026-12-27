@@ -193,6 +193,21 @@ describe("ChalkLee pagination", () => {
     const manual = flow.map(item => item.pos === 30 ? { ...item, forced: true } : item);
     expect(keepChalkLeeQuestionOpeningsTogether(manual, openings, 100)).toEqual(manual);
   });
+  it("goes on with an answer or analysis on the next page, two lines or more on either side", () => {
+    const lines = (count: number) => Array.from({ length: count }, (_, index) => ({ pos: 12 + index * 10, top: 100 + index * 20, bottom: 120 + index * 20 }));
+    const solution = (count: number) => ({ from: 11, to: 12 + count * 10, solutionBottom: 106 + count * 20, start: { pos: 10, top: 92 } });
+    const paged = (items: ReturnType<typeof lines>, count = items.length) => keepChalkLeeQuestionOpeningsTogether(items, [solution(count)], 600).map(item => [item.pos, item.top, item.bottom]);
+    // Its label and frame go with the first line and the last; up to three lines stay whole.
+    expect(paged(lines(6))).toEqual([[10, 92, 140], [32, 140, 160], [42, 160, 180], [52, 180, 226]]);
+    expect(paged(lines(3))).toEqual([[10, 92, 166]]);
+    expect(paged(lines(1))).toEqual([[10, 92, 126]]);
+    // An empty line is no second line, and a picture stands without one.
+    const spaced = lines(5).map((line, index) => index === 1 ? { ...line, blank: true } : line);
+    expect(paged(spaced)).toEqual([[10, 92, 160], [42, 160, 206]]);
+    const [first, second] = lines(2);
+    const drawn = [first, second, { pos: 32, top: 140, bottom: 440 }];
+    expect(paged(drawn)).toEqual([[10, 92, 140], [32, 140, 440]]);
+  });
   it("breaks before a long question, not inside its numbered first paragraph", () => {
     const flow = [{ pos: 1, top: 0, bottom: 90 }, { pos: 12, top: 92, bottom: 102 }, { pos: 20, top: 102, bottom: 112 }, { pos: 30, top: 112, bottom: 180 }];
     const opening = { from: 11, to: 25, start: { pos: 10, top: 90 } };

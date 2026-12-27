@@ -76,15 +76,15 @@ describe("question pagination in print", () => {
   it("keeps a question's stem and options together while its answer and analysis may follow on the next page", () => {
     const regions = '<section data-chalklee-region="stem"><p>如图，求角的度数。</p></section><section data-chalklee-options></section>'
       + '<section data-chalklee-region="answer"><p>B</p></section><section data-chalklee-region="analysis"><p>本题考查平行线。</p><p>故选：B．</p></section>';
-    const { paper } = paperFixture(`<section class="chalklee-question-object" data-pagination-split="true" data-pagination-keep-body="true" data-pagination-keep-regions="answer" style="break-inside:avoid">
+    const { paper } = paperFixture(`<section class="chalklee-question-object" data-pagination-split="true" data-pagination-keep-body="true" style="break-inside:avoid">
       <div class="chalklee-question-object-content"><div data-node-view-content-react>${regions}</div></div></section>`);
     const question = createChalkLeePrintRoot(paper, page).querySelector<HTMLElement>('[data-pagination-keep-body="true"]')!;
     const [stem, options, answer, analysis] = Array.from(question.querySelector("[data-node-view-content-react]")!.children) as HTMLElement[];
     expect(question.style.breakInside).toBe("auto");
     expect([stem.style.breakInside, stem.style.breakAfter, options.style.breakInside]).toEqual(["avoid", "avoid-page", "avoid"]);
-    expect(answer.style.breakInside).toBe("avoid");
-    expect(analysis.style.breakInside || "").toBe("");
-    expect(analysis.querySelector<HTMLElement>("p")!.style.breakAfter).toBe("avoid");
+    expect([answer, analysis].map(region => region.style.breakInside || "")).toEqual(["", ""]);
+    const [opening, closing] = Array.from(analysis.querySelectorAll<HTMLElement>("p"));
+    expect([opening.style.breakAfter, closing.style.breakBefore]).toEqual(["avoid", "avoid"]);
   });
   it("keeps a short letter closing together only in the print copy", () => {
     const { paper } = paperFixture('<section data-chalklee-region="stem"><p>Write a letter.</p><p style="text-align:right">Yours,</p><p style="text-align:right">Alex</p></section>');

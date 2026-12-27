@@ -10,7 +10,7 @@ import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeePageAppearan
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeeColumnSkip, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
-import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
+import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeeFlowOpening, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, chalkLeeSubquestionsShownBesideStem, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
@@ -449,7 +449,7 @@ function measureFragmentedReplacement(
     const targets = host.querySelectorAll<HTMLElement>(selector);
     for (const [i, source] of copy.querySelectorAll<HTMLElement>(selector).entries()) {
       const target = targets[i];
-      for (const key of ["paginationSplit", "paginationKeepTogether", "paginationKeepBody", "paginationKeepRegions", "paginationOverflow", "columnOptionsWrap"]) {
+      for (const key of ["paginationSplit", "paginationKeepTogether", "paginationKeepBody", "paginationOverflow", "columnOptionsWrap"]) {
         const value = source.dataset[key];
         if (target.dataset[key] === value) continue;
         if (value === undefined) delete target.dataset[key];
@@ -1490,60 +1490,22 @@ function collectChalkLeeFlowItems(
     items.push({ pos: from, image: true, top, bottom });
   }
 
-  // A long proof can span pages, but its number/region label and opening two
-  // blocks should not be left alone at the bottom of the previous page.
-  for (const solution of content.querySelectorAll<HTMLElement>(".chalklee-group-solution[data-pagination-split='true']")) {
-    if (solution.querySelector("[data-chalklee-page-break]")) continue;
-    const region = Array.from(solution.children).find(element => element.matches("[data-chalklee-region]") && element.getClientRects().length);
-    const opening = region && Array.from(region.children).filter(element => !element.matches(".chalklee-page-gap") && element.getClientRects().length).slice(0, 2);
-    const last = opening?.at(-1) as HTMLElement | undefined;
-    if (!last) continue;
-    const before = solution.getBoundingClientRect(), after = last.getBoundingClientRect();
-    const top = (before.top - contentTop - gapHeightAbove(before.top)) / scale;
-    const bottom = (after.bottom - contentTop - gapHeightAbove(after.bottom)) / scale;
-    const from = chalkLeeNodeStartPosition(editor, solution), end = chalkLeeNodeStartPosition(editor, last);
-    if (from == null || end == null || bottom - top > contentHeight * .65) continue;
-    const lastNode = editor.state.doc.nodeAt(end);
-    if (!lastNode) continue;
-    for (let i = items.length - 1; i >= 0; i--) if (items[i].pos >= from && items[i].pos < end + lastNode.nodeSize) items.splice(i, 1);
-    items.push({pos: from, top, bottom});
-  }
-
-  // A question's stem, figure and options move together; its answer and analysis
-  // may follow on the next page. A short solution region stays whole, and a long
-  // one keeps its label with its opening two blocks, as group solutions do.
+  // A question's stem, figure and options move together; its answer and analysis go on from there line by line.
   const flowRect = (element: Element) => {
     const rect = element.getBoundingClientRect();
     return { top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale, bottom: (rect.bottom - contentTop - gapHeightAbove(rect.bottom)) / scale };
   };
-  const keptRanges: { from: number; to: number; top: number; bottom: number }[] = [];
-  const keepRange = (from: number | null, to: number | null, top: number, bottom: number) => {
-    if (from == null || to == null || to <= from || bottom <= top || bottom - top > contentHeight * .65) return;
-    keptRanges.push({ from, to, top, bottom });
-  };
-  /** A long solution's label with its opening two blocks. */
-  const keepOpening = (region: HTMLElement, from: number | null, top: number) => {
-    const last = Array.from(region.children).filter(child => !child.matches(".chalklee-page-gap") && child.getClientRects().length).slice(0, 2).at(-1) as HTMLElement | undefined;
-    const lastPos = last ? chalkLeeNodeStartPosition(editor, last) : null;
-    const lastNode = lastPos == null ? undefined : editor.state.doc.nodeAt(lastPos);
-    if (last && lastNode) keepRange(from, lastPos! + lastNode.nodeSize, top, flowRect(last).bottom);
-  };
   const regionType = (region: HTMLElement) => region.dataset.chalkleeRegion === "answer" ? "questionAnswer" : "questionAnalysis";
-  for (const question of content.querySelectorAll<HTMLElement>(".chalklee-question-object:not(.group)")) {
-    const solutions = chalkLeeQuestionSolutions(question);
-    if (!solutions.length || question.querySelector("[data-chalklee-page-break]")) continue;
-    if (question.dataset.paginationKeepBody === "true") {
-      keepRange(chalkLeeNodeStartPosition(editor, question, "question"), chalkLeeNodeStartPosition(editor, solutions[0], regionType(solutions[0])),
-        flowRect(question).top, flowRect(solutions[0]).top);
-    }
-    for (const region of solutions) {
-      const from = chalkLeeNodeStartPosition(editor, region, regionType(region)), { top, bottom } = flowRect(region);
-      if (question.dataset.paginationKeepRegions?.split(" ").includes(region.dataset.chalkleeRegion ?? "")) { keepRange(from, chalkLeeNodeEndPosition(editor, region, regionType(region)), top, bottom); continue; }
-      keepOpening(region, from, top);
-    }
+  const bodies: { from: number; to: number; top: number; bottom: number }[] = [];
+  for (const question of content.querySelectorAll<HTMLElement>(".chalklee-question-object:not(.group)[data-pagination-keep-body='true']")) {
+    const solution = chalkLeeQuestionSolutions(question)[0];
+    if (!solution || question.querySelector("[data-chalklee-page-break]")) continue;
+    const from = chalkLeeNodeStartPosition(editor, question, "question"), to = chalkLeeNodeStartPosition(editor, solution, regionType(solution));
+    const top = flowRect(question).top, bottom = flowRect(solution).top;
+    if (from != null && to != null && to > from && bottom > top) bodies.push({ from, to, top, bottom });
   }
-  // The solutions collected at the end of the paper keep the same rules, and each question's headings go to a page
-  // with the opening of its solutions. The first takes the title of them all along.
+  // Among the solutions collected at the end of the paper, each question's headings go to a page with the opening of
+  // its solutions. The first takes the title of them all along.
   const solutionHeadings: { from: number; to: number }[] = [];
   for (const entry of content.querySelectorAll<HTMLElement>(".chalklee-print-solution-entry")) {
     const label = entry.querySelector<HTMLElement>(":scope > h4"), from = chalkLeeNodeStartPosition(editor, entry, "outputAppendixEntry");
@@ -1552,14 +1514,8 @@ function collectChalkLeeFlowItems(
     const opens = appendix?.querySelector(".chalklee-print-solution-entry") === entry ? appendix : entry;
     items.push({ pos: from, top: flowRect(opens).top, bottom: flowRect(label).bottom });
     solutionHeadings.push({ from, to: from + 1 });
-    for (const solution of entry.querySelectorAll<HTMLElement>(":scope > .chalklee-output-appendix-contents > [data-chalklee-region]")) {
-      if (!solution.getClientRects().length) continue;
-      const type = regionType(solution), start = chalkLeeNodeStartPosition(editor, solution, type), { top, bottom } = flowRect(solution);
-      if (bottom - top <= contentHeight / 3) keepRange(start, chalkLeeNodeEndPosition(editor, solution, type), top, bottom);
-      else keepOpening(solution, start, top);
-    }
   }
-  items = replaceChalkLeeFlowRanges(items, keptRanges);
+  items = replaceChalkLeeFlowRanges(items, bodies);
 
   // Questions whose pictures share a row move with the row as one block. This comes after each question's own
   // keep rules, which would otherwise replace the block with their parts and leave the row unmeasured.
@@ -1684,7 +1640,7 @@ function collectChalkLeeFlowItems(
   items = keepChalkLeeFrameOpeningsTogether(items, frameOpenings, contentHeight);
 
   const titles = new Set(chalkLeeMaterialTitles(content));
-  const openings = Array.from(content.querySelectorAll<HTMLElement>('[data-chalklee-region="stem"], [data-chalklee-region="material"]')).flatMap(stem => {
+  const openings: ChalkLeeFlowOpening[] = Array.from(content.querySelectorAll<HTMLElement>('[data-chalklee-region="stem"], [data-chalklee-region="material"]')).flatMap(stem => {
     const first = Array.from(stem.children).find(child => !child.matches(".chalklee-page-gap") && !titles.has(child as HTMLElement));
     if (!first?.matches("p") || first.closest("[data-pagination-keep-together='true']")) return [];
     const from = chalkLeeNodeStartPosition(editor, first as HTMLElement, "paragraph");
@@ -1700,6 +1656,20 @@ function collectChalkLeeFlowItems(
     const start = pos != null && rect ? { pos, top: (rect.top - contentTop - gapHeightAbove(rect.top)) / scale } : undefined;
     return [{ from, to: from + node.nodeSize, ...(start ? { start } : {}) }];
   });
+  // An answer or analysis breaks between any of its lines but the first two and the last two, wherever it stands:
+  // under its question, after a group's subquestions or at the end of the paper. Its label is drawn beside its first line.
+  for (const region of content.querySelectorAll<HTMLElement>('[data-chalklee-region="answer"], [data-chalklee-region="analysis"]')) {
+    if (!region.getClientRects().length) continue;
+    const from = chalkLeeNodeStartPosition(editor, region, regionType(region));
+    const node = from == null ? undefined : editor.state.doc.nodeAt(from);
+    if (from == null || !node) continue;
+    const summary = region.closest<HTMLElement>(".chalklee-group-solution");
+    const parts = Array.from(summary?.children ?? []).filter(child => child.matches("[data-chalklee-region]") && child.getClientRects().length);
+    const opens = summary && parts[0] === region ? summary : region, closes = summary && parts.at(-1) === region ? summary : region;
+    const pos = opens === region ? from : chalkLeeNodeStartPosition(editor, opens);
+    openings.push({ from, to: from + node.nodeSize, solutionBottom: flowRect(closes).bottom, ...(pos == null ? {} : { start: { pos, top: flowRect(opens).top } }) });
+  }
+  openings.sort((a, b) => a.from - b.from);
   const notes = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-question-note")).flatMap(note => {
     const question = note.parentElement;
     if (!question?.matches(".chalklee-question-object") || !note.getClientRects().length) return [];
@@ -2002,26 +1972,21 @@ export function syncQuestionPaginationLayout(content: HTMLElement, scale: number
   // writes here otherwise forces a full document layout for every question.
   const measurements = Array.from(questions, question => {
     // With its answer or analysis shown, a question keeps its stem, figure and
-    // options together, and the solution may continue on the next page rather
-    // than move the whole question and leave the previous page partly blank.
+    // options together, and the solution goes on to the next page wherever this one
+    // ends, however short it is, rather than leave the page partly blank.
     // In a box set in columns a short question stays whole in its column, answer and analysis too: columns are
     // narrow, and a solution at the head of the next column is easily taken for the next question's.
     const solutions = question.matches(".chalklee-question-object") && !question.closest(".chalklee-box[data-box-columns]")
       ? chalkLeeQuestionSolutions(question) : [];
     const rect = question.getBoundingClientRect();
     if (solutions.length) {
-      const solutionRects = solutions.map(region => region.getBoundingClientRect());
-      const body = flowHeight(rect.top, solutionRects[0].top);
-      // Recorded on the question: a flag on a region would be read back as an edit.
-      const kept = solutions.filter((_, index) => {
-        const { top, bottom } = solutionRects[index];
-        return flowHeight(top, bottom) <= contentHeight / 3 + .5;
-      });
-      return { question, split: true, keepTogether: false, keepBody: body > .5 && body <= contentHeight / 2, keptRegions: kept.map(region => region.dataset.chalkleeRegion).join(" ") };
+      const body = flowHeight(rect.top, solutions[0].getBoundingClientRect().top);
+      return { question, split: true, keepTogether: false, keepBody: body > .5 && body <= contentHeight / 2 };
     }
+    if (question.matches(".chalklee-group-solution") && !question.closest(".chalklee-box[data-box-columns]"))
+      return { question, split: true, keepTogether: false, keepBody: false };
     const authoredHeight = Math.max(0, rect.height - framedRoomHeight(question) - (gapHeights.get(question) ?? 0)) / safeScale;
-    // Long questions and solutions can continue on the next page. Keep a
-    // short solution intact and let its label follow its opening lines otherwise.
+    // Long questions can continue on the next page, and so can a long solution in a box's columns.
     // A box longer than a quarter page continues too, rather than leave up to half a page blank: the questions in it
     // keep their own rules, and its title stays with its first lines.
     const keepHeight = question.matches(".chalklee-group-solution") ? contentHeight / 3
@@ -2037,7 +2002,7 @@ export function syncQuestionPaginationLayout(content: HTMLElement, scale: number
   return layoutChanged ? undefined : gapHeightAbove;
 }
 
-type ChalkLeeQuestionPaginationHints = { split: boolean; keepTogether: boolean; keepBody: boolean; keptRegions: string };
+type ChalkLeeQuestionPaginationHints = { split: boolean; keepTogether: boolean; keepBody: boolean };
 
 function chalkLeeQuestionHeightHints(question: HTMLElement, height: number, keepHeight: number): ChalkLeeQuestionPaginationHints {
   // Shared material and its subquestions may span pages. Keep each short
@@ -2046,12 +2011,11 @@ function chalkLeeQuestionHeightHints(question: HTMLElement, height: number, keep
     split: height > keepHeight + .5,
     keepTogether: !question.classList.contains("group") && question.dataset.linkedPlaceholder !== "true"
       && height > .5 && height <= keepHeight + .5,
-    keepBody: false,
-    keptRegions: ""
+    keepBody: false
   };
 }
 
-function setChalkLeeQuestionPaginationHints(element: HTMLElement, { split, keepTogether, keepBody, keptRegions }: ChalkLeeQuestionPaginationHints) {
+function setChalkLeeQuestionPaginationHints(element: HTMLElement, { split, keepTogether, keepBody }: ChalkLeeQuestionPaginationHints) {
   let changed = false;
   const setHint = (key: string, value?: string) => {
     if (element.dataset[key] === value) return;
@@ -2062,7 +2026,6 @@ function setChalkLeeQuestionPaginationHints(element: HTMLElement, { split, keepT
   setHint("paginationSplit", split ? "true" : undefined);
   setHint("paginationKeepTogether", keepTogether ? "true" : undefined);
   setHint("paginationKeepBody", keepBody ? "true" : undefined);
-  setHint("paginationKeepRegions", keptRegions || undefined);
   return changed;
 }
 

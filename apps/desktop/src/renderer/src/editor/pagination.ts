@@ -603,10 +603,14 @@ function orderedQuestionFlow(items: ChalkLeePaginationFlowItem[], ranges: readon
     && items.every((item, index) => index === 0 || items[index - 1].pos <= item.pos);
 }
 
-/** Avoid isolated first or last lines in a question's opening paragraph. When
+/** A question's opening paragraph, or a whole answer or analysis, whose frame ends at `solutionBottom`. `start` is what a
+ * break at its first line moves. */
+export type ChalkLeeFlowOpening = { from: number; to: number; start?: { pos: number; top: number }; solutionBottom?: number };
+
+/** Avoid isolated first or last lines in a question's opening paragraph and in its answer and analysis. When
  * the paragraph opens the question, `start` is the question itself: its number
  * and frame sit above the first line, so a break there moves the whole question. */
-export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFlowItem[], openings: { from: number; to: number; start?: { pos: number; top: number } }[], contentHeight: number): ChalkLeePaginationFlowItem[] {
+export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFlowItem[], openings: readonly ChalkLeeFlowOpening[], contentHeight: number): ChalkLeePaginationFlowItem[] {
   const result = items.map(item => ({ ...item }));
   const orderedOpenings = openings.every((opening, i) => (!opening.start || opening.start.pos <= opening.from)
     && (i === 0 || openings[i - 1].to <= opening.from));
@@ -642,9 +646,25 @@ export function keepChalkLeeQuestionOpeningsTogether(items: ChalkLeePaginationFl
       if (count < 2 || lines.some(line => line.forced) || lines.at(-1)!.bottom - lines[0].top > contentHeight) return;
       result.splice(start, count, { ...lines[0], bottom: lines.at(-1)!.bottom });
     };
+    if (opening.solutionBottom !== undefined) {
+      const last = result[end - 1];
+      if (!last.forced) result[end - 1] = { ...last, bottom: Math.max(last.bottom, opening.solutionBottom) };
+      // Empty lines do not count, and a picture, a table or a tall formula needs no line beside it.
+      const written: number[] = [];
+      for (let i = first; i < end; i++) if (!result[i].blank) written.push(i);
+      const bind = (from: number, to: number) => {
+        if (result[to].bottom - result[from].top > contentHeight / 6 || result.slice(from, to + 1).some(line => line.kind === "table")) return false;
+        merge(from, to - from + 1);
+        return true;
+      };
+      if (written.length > 1 && (written.length > 3 || !bind(written[0], written.at(-1)!))) {
+        if (written.length > 2) bind(written.at(-2)!, written.at(-1)!);
+        bind(written[0], written[1]);
+      }
+    }
     // A three-line introduction remains whole. Longer paragraphs can split,
     // keeping two lines on either side without binding the whole question.
-    if (end - first <= 3) merge(first, end - first);
+    else if (end - first <= 3) merge(first, end - first);
     else { merge(end - 2, 2); merge(first, 2); }
     // Only the question's first measured line stands for the question start.
     const start = opening.start;
