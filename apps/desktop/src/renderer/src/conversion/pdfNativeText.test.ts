@@ -112,6 +112,35 @@ describe("native PDF text eligibility and source extraction", () => {
     expect(strip?.text).not.toMatch(/1\s*4\./);
     expect(strip!.box[0]).toBeGreaterThan(63 / 600 * 1000);
   });
+  it("keeps a number or a solution's mark printed in one piece with its words out of the formula cut from the line, when converting by rules", () => {
+    const prose = [200, 220, 240, 260].map(top => item("另一行完整的正文内容。", 50, top, 110)), fraction = [item("1", 133, 153, 5), item("3", 133, 165, 5)];
+    for (const [line, label, rest] of [["3．已知斜率为", "3．", "已知斜率为"], ["(2) 已知斜率", "(2)", "已知斜率"], ["【解析】斜率为", "【解析】", "斜率为"]]) {
+      const read = readPdfPageByRules({ items: [...body, ...prose, item(line, 50, 160, 80), ...fraction] }, geometry, 1);
+      const strip = read?.regions?.find(region => region.text.includes(rest));
+      expect(read?.lines.map(line => line.text)).toContain(label);
+      expect(strip?.text).not.toContain(label);
+      expect(strip!.box[0]).toBeGreaterThan(55 / 600 * 1000);
+    }
+    const apart = readPdfPageByRules({ items: [...body, ...prose, item("【解析】", 50, 160, 40), item("斜率为", 94, 160, 37), ...fraction] }, geometry, 1);
+    expect(apart?.lines.map(line => line.text)).toContain("【解析】");
+    // The words before a raised figure are cut as others are, and an answer's letter stays with its mark.
+    const small = { ...item("3", 131, 156, 4), height: 6, transform: [6, 0, 0, 6, 131, 644] };
+    const raised = readPdfPageByRules({ items: [...body, ...prose, item("1．已知集合 A={x", 50, 160, 80), small, item("1", 137, 153, 5), item("3", 137, 165, 5)] }, geometry, 1);
+    expect(raised?.lines.map(line => line.text)).toContain("1．");
+    const key = readPdfPageByRules({ items: [...body, ...prose, item("【答案】D", 50, 150, 46), item("【解析】因为斜率为", 50, 162, 80), item("1", 133, 155, 5), item("3", 133, 167, 5)] }, geometry, 1);
+    expect(key?.lines.map(line => line.text)).toEqual(expect.arrayContaining(["【答案】D", "【解析】"]));
+    // A decimal opens no question.
+    const decimal = readPdfPageByRules({ items: [...body, ...prose, item("3.5 倍的斜率为", 50, 160, 80), ...fraction] }, geometry, 1);
+    expect(decimal?.regions?.some(region => region.text.includes("3.5 倍"))).toBe(true);
+    const under = readPdfPageByRules({ items: [...body, ...prose, item("3．已知斜率为", 50, 160, 80), ...fraction, item("n+1", 50, 168, 14)] }, geometry, 1);
+    // A line under the number would lose its beginning to a cut after it: the number is taken out where it stands.
+    expect(under?.lines.map(line => line.text)).toContain("3．");
+    const whole = under!.regions!.find(region => region.text.includes("已知斜率为"))!, [number] = whole.erase!;
+    expect(whole.text).toContain("n+1");
+    expect(whole.box[0]).toBeLessThan(50 / 600 * 1000);
+    expect(number[0] + number[2]).toBeGreaterThan(60 / 600 * 1000);
+    expect(number[0] + number[2]).toBeLessThan(75 / 600 * 1000);
+  });
   it("joins the lines of a paragraph the page wrapped when converting by rules, but not across a question or a short line", () => {
     const read = readPdfPageByRules({ items: [
       item("5.某部门要在一条笔直的东西方向的马路边植树，准备利用运输车将树苗从集中存放点 M 处运", 50, 80, 510),

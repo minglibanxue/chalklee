@@ -141,12 +141,43 @@ function straightCorners(path: unknown, matrix: Matrix): [number, number][] | un
 }
 
 const printedParts = (run: PdfRun) => run.parts ?? [run];
-/** `labels`: the question number or option letter opening the strip's line, kept as text before it. */
-type PdfFormulaBand = { top: number; bottom: number; runs: PdfRun[]; rules: Set<number>; labels?: PdfRun[] };
+/** `labels`: the question number or option letter opening the strip's line, kept as text before it. `cut`: the type one was
+ * printed in together with the words after it, and those words. */
+type PdfFormulaBand = { top: number; bottom: number; runs: PdfRun[]; rules: Set<number>; labels?: PdfRun[]; cut?: Map<PdfRun, PdfRun> };
 /** A question number, a numbered part or an option letter printed by itself. */
 /** What a figure beside the lines it goes with stays before: a question, an option, a part, a section, a solution. */
 const PART_START = /^\s*(?:\d{1,3}\s*[.．、](?!\d)|[（(]?[A-H][)）]?\s*[.．、]|[（(]\d{1,2}[)）]|[一二三四五六七八九十]+\s*[、.．]|【|(?:答案|解析|解|证明)\s*[:：])/;
-const LEADING_LABEL = /^\s*(?:\d{1,3}\s*[.．、]|[（(]\d{1,2}[)）]|[A-H]\s*[.．、])\s*$/;
+const LEADING_LABEL = /^\s*(?:\d{1,3}\s*[.．、]|[（(]\d{1,2}[)）]|[A-H]\s*[.．、]|【(?:答案|解析|详解|分析|解答|解|证明|点睛|点评)】)\s*$/;
+/** The same, or the mark of an answer or a solution, printed in one piece with the words after it: "3．已知直线", "【解析】过点". */
+const OPENING_LABEL = /^(\s*(?:\d{1,3}\s*[.．、](?!\d)|[（(]\d{1,2}[)）]|[A-H]\s*[.．、]|【(?:答案|解析|详解|分析|解答|解|证明|点睛|点评)】)\s*)\S/;
+/** A line's type cut in two after its label. One piece holding both is cut by how wide its characters are, a Chinese one as
+ * wide as the type is high and the others sharing what is left; `swap` is that piece and what is left of it. */
+function cutLabel(run: PdfRun): { from: PdfRun; label: PdfRun; rest: PdfRun; swap?: [PdfRun, PdfRun] } | undefined {
+  const opening = OPENING_LABEL.exec(run.item.str)?.[1];
+  // The words before a formula's own letters ("1．已知集合A={x|x" with its raised 3) are cut as others are.
+  if (!opening || run.math && !(run.math.prefix.length > opening.length && run.item.str.startsWith(run.math.prefix))) return undefined;
+  const math = run.math && { ...run.math, prefix: run.math.prefix.slice(opening.length) };
+  const parts = printedParts(run), first = parts[0], str = run.item.str.slice(opening.length), bare = (text: string) => text.replace(/\s+/g, "");
+  for (let end = 1; end < parts.length; end++) {
+    const printed = bare(parts.slice(0, end).map(part => part.item.str).join(""));
+    if (printed.length < bare(opening).length) continue;
+    if (printed !== bare(opening)) break;
+    const last = parts[end - 1], next = parts[end];
+    return { from: run, label: { ...first, item: { ...first.item, str: opening.trim() }, width: last.x + last.width - first.x, parts: parts.slice(0, end) },
+      rest: { ...run, item: { ...run.item, str }, x: next.x, width: run.x + run.width - next.x, ...(math ? { math } : {}), parts: parts.slice(end) } };
+  }
+  if (!first.item.str.startsWith(opening) || first.item.str.length === opening.length) return undefined;
+  const square = (text: string) => text.match(/[\u2E80-\uFFEF]/g)?.length ?? 0, narrow = (text: string) => [...text].length - square(text);
+  const spare = (first.width - square(first.item.str) * first.height) / Math.max(1, narrow(first.item.str)) / first.height;
+  // Type set wider or closer than that is shared out by halves.
+  const half = !narrow(first.item.str) || spare < .15 || spare > .8 ? .5 : spare, wide = (text: string) => square(text) + narrow(text) * half;
+  const share = (text: string) => first.width * wide(text) / wide(first.item.str), width = share(opening);
+  const left: PdfRun = { ...first, item: { ...first.item, str: first.item.str.slice(opening.length) }, x: first.x + width, width: first.width - width };
+  return { from: run, label: { ...first, item: { ...first.item, str: opening.trimEnd() }, width: share(opening.trimEnd()) }, swap: [first, left],
+    rest: run.parts ? { ...run, item: { ...run.item, str }, x: left.x, width: run.x + run.width - left.x, ...(math ? { math } : {}), parts: [left, ...run.parts.slice(1)] } : left };
+}
+/** The answer to a question with options, all of its line. */
+const ANSWER_KEY = /^\s*【\s*答\s*案\s*】\s*[A-H]{1,8}\s*$/;
 const SCRIPT_TEXT = /^[A-Za-z0-9+\-−–()·.|′″]{1,8}$/;
 const FORMULA_TAIL = /[A-Za-z0-9.()[\]]+$/;
 const FORMULA_HEAD = /^[A-Za-z0-9]+/;
@@ -302,21 +333,33 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
   if (local) for (const band of bands) {
     // A label may be printed in pieces ("1" then "4."): the runs opening a line that together read as one.
     let found: PdfRun[][] = [];
+    const cuts = new Map<PdfRun, NonNullable<ReturnType<typeof cutLabel>>>();
     for (const first of band.runs) {
       const line = band.runs.filter(run => Math.abs(run.y - first.y) < first.height * .3).sort((a, b) => a.x - b.x);
       if (line[0] !== first) continue;
+      // "【答案】D" over a line with a tall formula is in the strip for its height alone.
+      if (!line.some(run => run.math) && ANSWER_KEY.test(line.map(run => run.item.str).join(""))) { found.push(line); continue; }
       for (let end = 1; end <= Math.min(3, line.length); end++) {
         const pieces = line.slice(0, end), last = pieces[end - 1];
         if (last.math || end > 1 && last.x - (pieces[end - 2].x + pieces[end - 2].width) > first.height * .3) break;
         if (LEADING_LABEL.test(pieces.map(run => run.item.str).join(""))) { found.push(pieces); break; }
       }
+      const cut = found.some(pieces => pieces.includes(first)) ? undefined : cutLabel(first);
+      if (cut) { found.push([cut.label]); cuts.set(cut.label, cut); }
     }
     // Options side by side in the strip stay in it together, the first letter too: kept out, it would stand alone as
     // the only option. The question's number still opens the question.
     const letter = (pieces: PdfRun[]) => /^\s*[A-H]/.test(pieces.map(run => run.item.str).join(""));
-    if (band.runs.some(run => !found.some(pieces => pieces.includes(run)) && /^\s*[A-H]\s*[.．、]/.test(run.item.str))) found = found.filter(pieces => !letter(pieces));
+    if (band.runs.some(run => !found.some(pieces => pieces.includes(run) || cuts.get(pieces[0])?.from === run) && /^\s*[A-H]\s*[.．、]/.test(run.item.str))) found = found.filter(pieces => !letter(pieces));
     const leading = found.flat();
     if (!leading.length || leading.length === band.runs.length) continue;
+    for (const label of leading) {
+      const cut = cuts.get(label);
+      if (!cut) continue;
+      runs.splice(runs.indexOf(cut.from), 1, label, cut.rest);
+      band.runs = band.runs.map(run => run === cut.from ? cut.rest : run);
+      if (cut.swap) (band.cut ??= new Map()).set(...cut.swap);
+    }
     band.runs = band.runs.filter(run => !leading.includes(run));
     band.labels = leading;
   }
@@ -585,7 +628,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
     bandRows.set(placeholder, band);
     rows.splice(at < 0 ? rows.length : at, 0, placeholder);
   }
-  const regions: { ref: string; text: string; box: Box; figure?: boolean; question?: string; table?: boolean }[] = [];
+  const regions: { ref: string; text: string; box: Box; figure?: boolean; question?: string; table?: boolean; erase?: Box[] }[] = [];
   for (const [index, row] of rows.entries()) {
     const band = bandRows.get(row);
     if (band) {
@@ -593,20 +636,25 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
       // conditions over an arrow in the strip were folded into it; they are printed in the strip too, if above its lines.
       const labels = new Set(band.labels?.flatMap(printedParts));
       const parts = [...new Set([...positioned.filter(part => part.y - part.height / 2 >= band.top - .5 && part.y - part.height / 2 <= band.bottom + .5),
-        ...band.runs.flatMap(run => run.parts ?? [])])].filter(part => !labels.has(part)).sort((a, b) => a.y - b.y);
+        ...band.runs.flatMap(run => run.parts ?? [])].map(part => band.cut?.get(part) ?? part))].filter(part => !labels.has(part)).sort((a, b) => a.y - b.y);
       const printed: PdfRun[][] = [];
       for (const part of parts) {
         const line = printed.find(line => Math.abs(line[0].y - line[0].height / 2 - part.y + part.height / 2) <= body * .6);
         if (line) line.push(part); else printed.push([part]);
       }
       const text = printed.map(line => line.sort((a, b) => a.x - b.x).map(part => part.item.str).join(" ")).join("\n");
-      const left = Math.max(0, ...[...labels].map(label => label.x + label.width + .5), Math.min(...parts.map(part => part.x)) - body * .5), right = Math.min(geometry.width, Math.max(...parts.map(part => part.x + part.width)) + body * .5);
+      // The strip is cut straight down after its labels, unless a line under one starts further left and would lose its
+      // beginning: then each label is taken out of the picture where it stands.
+      const starts = Math.min(...parts.map(part => part.x)), ends = Math.max(0, ...[...labels].map(label => label.x + label.width));
+      const within = labels.size > 0 && starts < ends - 1;
+      const left = Math.max(0, within ? 0 : ends && ends + .5, Math.min(starts, ...within ? [...labels].map(label => label.x) : []) - body * .5), right = Math.min(geometry.width, Math.max(...parts.map(part => part.x + part.width)) + body * .5);
       const from = Math.max(0, Math.min(band.top, ...parts.map(part => part.y - part.height)) - body * .3), to = Math.min(geometry.height, Math.max(band.bottom, ...parts.map(part => part.y)) + body * .3);
       const ref = `pdf_${pageNumber}_formula_${regions.length + 1}`;
       const box: Box = [left / geometry.width * 1000, from / geometry.height * 1000, (right - left) / geometry.width * 1000, (to - from) / geometry.height * 1000];
       result.blocks.push({ type: "paragraph", attrs: { id: ref, spaceAfterPt: 0 }, content: [{ type: "text", text }] });
       result.lines.push({ ref, text, box });
-      regions.push({ ref, text, box });
+      const erase = within ? [...labels].map((label): Box => [(label.x - 1) / geometry.width * 1000, (label.y - label.height) / geometry.height * 1000, (label.width + 1) / geometry.width * 1000, label.height * 1.25 / geometry.height * 1000]) : undefined;
+      regions.push({ ref, text, box, ...(erase ? { erase } : {}) });
       continue;
     }
     row.sort((a, b) => a.x - b.x);
@@ -788,8 +836,10 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   // Preserve an explicit new paragraph, but join an unindented continuation
   // that starts in the middle of an English sentence before freezing refs.
   const bodyWidth = body / geometry.width * 1000;
-  const reachesEdge = (box: Box) => box[0] + box[2] >= Math.max(...result.lines.filter(line => line.box[0] <= box[0] + bodyWidth && line.box[0] + line.box[2] > box[0] + box[2] / 2)
-    .map(line => line.box[0] + line.box[2])) - bodyWidth * 1.5;
+  // A formula's strip is cut half a character wider than what is printed; one opening with a label is no measure of the edge.
+  const strips = new Set(regions.flatMap(region => region.figure || region.table ? [] : [region.ref])), labelled = new Set(regions.flatMap(region => region.erase ? [region.ref] : []));
+  const reachesEdge = (box: Box) => box[0] + box[2] >= Math.max(...result.lines.filter(line => !labelled.has(line.ref) && line.box[0] <= box[0] + bodyWidth && line.box[0] + line.box[2] > box[0] + box[2] / 2)
+    .map(line => line.box[0] + line.box[2] - (strips.has(line.ref) ? bodyWidth * .5 : 0))) - bodyWidth * 1.5;
   // The last printed line of each block, as lines are joined.
   const tails = result.lines.map(line => ({ box: line.box, first: true }));
   for (let index = 1; index < result.blocks.length; index++) {

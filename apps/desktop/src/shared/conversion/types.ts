@@ -67,7 +67,7 @@ export interface ImportUnit {
      * paragraph may run to the edge of its column unfinished (`runsOver`), its first start at the left edge with no number
      * of its own (`opensFlush`): one paragraph the page break cut in two. */
     local?: { reason: string; blocks: ChalkLeeBlockNode[]; lines: { ref: string; text: string; box: [number, number, number, number] }[];
-      regions?: { ref: string; text: string; box: [number, number, number, number]; figure?: boolean; question?: string; table?: boolean }[];
+      regions?: { ref: string; text: string; box: [number, number, number, number]; figure?: boolean; question?: string; table?: boolean; erase?: [number, number, number, number][] }[];
       runsOver?: boolean; opensFlush?: boolean; frames?: ImportPageFrame[] } };
   /** Source content is fixed and must be referenced; includes recognized PDF content. */
   nativeReferences?: boolean;

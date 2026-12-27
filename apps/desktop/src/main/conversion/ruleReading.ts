@@ -35,7 +35,7 @@ function textLayerBlocks(unit: ImportUnit, page: ImportImage, crop: boolean): Pi
     const region = regions.get(String(block.attrs?.id));
     if (!region) return block;
     const id = `${region.ref}_image`, widthPt = region.box[2] / 1000 * page.widthPt, heightPt = region.box[3] / 1000 * page.heightPt;
-    strips.push({ id, dataUrl: crop ? cropImportFigure(unit, page, region.box).dataUrl : page.dataUrl, widthPt, heightPt, ...("question" in region && region.question ? { questionNumber: region.question } : {}) });
+    strips.push({ id, dataUrl: crop ? cropImportFigure(unit, page, region.box, undefined, undefined, "erase" in region ? region.erase : undefined).dataUrl : page.dataUrl, widthPt, heightPt, ...("question" in region && region.question ? { questionNumber: region.question } : {}) });
     return { type: "image", attrs: { id, assetId: id, widthPt, heightPt } };
   });
   // What the page frames stays together, read as a table of one cell: a box in the body, a framed table in a question.

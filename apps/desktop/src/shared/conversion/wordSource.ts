@@ -645,13 +645,27 @@ export function wordQuestionAnswerLabels(blocks: ChalkLeeBlockNode[]): Set<strin
     return false;
   };
   let question: number | undefined, newPart = false, answered = false;
+  const each = texts.filter(text => wordAnswerLabel.test(text)).length >= 3;
+  /**
+   * A label over something other than numbers, which a key would open with: a picture or words, the solution following
+   * before another number, or in a paper that labels the answer of every question.
+   */
+  const ownAnswer = (index: number) => {
+    const below = texts.findIndex((line, at) => at > index && line.trim());
+    if (below < 0 || plain[below] || startsPart(below)) return false;
+    const ends = texts.findIndex((line, at) => at >= below && (!!plain[at] || startsPart(at) || wordAnalysisLabel.test(line) || wordAnswerLabel.test(line)));
+    return each || ends >= 0 && !plain[ends] && !startsPart(ends) && wordAnalysisLabel.test(texts[ends]);
+  };
   texts.forEach((text, index) => {
     if (startsPart(index)) newPart = true;
     const number = plain[index] ? Number(plain[index]) : undefined;
     // An excerpt may open at any number; after that only the next one, or a part's restart, is a question.
     if (number !== undefined && (question === undefined || number === question + 1 || newPart && number <= question)) { question = number; newPart = false; }
-    if (question === undefined || !wordAnswerLabel.test(text)) return;
-    if (wordBareLabel.test(text) && isImportAnswerHeading(text)) {
+    if (!wordAnswerLabel.test(text)) return;
+    const bare = wordBareLabel.test(text) && isImportAnswerHeading(text);
+    if (bare && ownAnswer(index)) { labels.add(blocks[index].attrs.id); answered = true; return; }
+    if (question === undefined) return;
+    if (bare) {
       const below = texts.findIndex((line, at) => at > index && line.trim());
       if (below < 0 || startsPart(below)) return;
       if (plain[below] ? !answerPoints(index, question) : (() => {
@@ -783,6 +797,11 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
       return;
     }
     if (solving && knowledgeLabel.test(text)) { pendingKnowledge.push(index); if (!explained.size) labels.push(index); return; }
+    // Printed after a question and right over its solution, it opens that solution.
+    if (asked.size && knowledgeLabel.test(text)) {
+      const over = blocks.slice(index + 1, index + 4).map(wordSourceText), next = over.findIndex(line => wordAnswerLabel.test(line) || wordAnalysisLabel.test(line));
+      if (next >= 0 && !over.slice(0, next).some((_, at) => numbered[index + 1 + at] || blocks[index + 1 + at].type === "heading")) { knowledge.add(index); return; }
+    }
     const number = numbered[index];
     if (!number) return;
     if (solving && asked.has(number)) {
@@ -794,6 +813,12 @@ function readWordSourceEntries(blocks: ChalkLeeBlockNode[], roles?: Record<strin
     if (keyed.length) { keyed.forEach(key => asked.add(key)); return; }
     // A worked example opens a group of its own: the practice before it is not explained again in its solution.
     if (solving || !/^\d+$/.test(number)) end();
+    // Numbered again before anything was answered: what ran on from this number were points of knowledge over the
+    // questions ("1．方法一" "2．方法二", then question 1), and question 2 is not explained again where it is asked.
+    else if (asked.has(number)) {
+      const before = [...asked], from = before.indexOf(number);
+      for (let at = from; at < before.length && Number(before[at]) === Number(number) + at - from; at++) asked.delete(before[at]);
+    }
     asked.add(number);
   });
   const occurrences = new Map<string, number>();
