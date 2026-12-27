@@ -80,6 +80,10 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
   useLayoutEffect(() => {
     const label = labelRef.current;
     if (!label) return;
+    // Only a custom paper or box style can use the title width. In a plain
+    // measurement view, reading it would force layout of every new formula.
+    const measuring = label.closest("[data-paper-measurement]");
+    if (measuring && !measuring.closest(".chalklee-paper")?.querySelector("style[data-chalklee-design-sheet], style[data-chalklee-box-styles]")) return;
     const tell = (width: number) => widthListener.current?.(width);
     const forget = measureFrameLabel(label, tell);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => tell(label.offsetWidth));
