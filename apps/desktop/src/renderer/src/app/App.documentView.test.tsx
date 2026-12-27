@@ -257,7 +257,8 @@ describe("independent browser document view", () => {
     expect(document.querySelector(".workspace-left-footer .workspace-brand img")).not.toBeNull();
     expect(document.querySelector('[aria-label="ChalkLee 编辑工具栏"]')).not.toBeNull();
     expect(document.querySelector('.app-global-statusbar')).toBeNull();
-    expect(document.querySelector('.unified-document-content .workspace-view-controls .app-global-status-page-label')?.textContent).toBe("1 / 2");
+    expect(document.querySelector<HTMLInputElement>('.unified-document-content .workspace-view-controls .app-global-page-value')?.value).toBe("1");
+    expect(document.querySelector('.app-global-status-page-label')?.textContent).toBe("/ 2");
     expect(document.querySelectorAll(".cached-document-viewer")).toHaveLength(2);
   });
 
@@ -893,18 +894,18 @@ describe("independent browser document view", () => {
       const right = reportMockPagination;
       const readings = (path: string) => {
         const pane = document.querySelector(`[data-editor-path="${path}"]`)!.closest(".unified-document-frame")!;
-        return [pane.querySelector(".app-global-status-page-label")?.textContent, pane.querySelector<HTMLInputElement>(".app-global-zoom-value")?.value];
+        return [pane.querySelector<HTMLInputElement>(".app-global-page-value")?.value, pane.querySelector<HTMLInputElement>(".app-global-zoom-value")?.value];
       };
       await act(async () => {
         left({ currentPage: 2, zoom: 75 });
         right({ currentPage: 1, zoom: 115 });
       });
-      expect(readings(target.path)).toEqual(["2 / 2", "75%"]);
-      expect(readings(other.path)).toEqual(["1 / 2", "115%"]);
+      expect(readings(target.path)).toEqual(["2", "75%"]);
+      expect(readings(other.path)).toEqual(["1", "115%"]);
       await click(document.querySelector('[aria-label="左右交换"]'));
       await act(async () => { right({ currentPage: 2, zoom: 90 }); });
-      expect(readings(target.path)).toEqual(["2 / 2", "75%"]);
-      expect(readings(other.path)).toEqual(["2 / 2", "90%"]);
+      expect(readings(target.path)).toEqual(["2", "75%"]);
+      expect(readings(other.path)).toEqual(["2", "90%"]);
     });
 
     it("keeps the document current beside several searches, each closed on its own", async () => {

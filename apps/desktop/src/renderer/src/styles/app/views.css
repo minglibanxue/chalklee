@@ -557,11 +557,13 @@
   border-radius: 7px;
 }
 
+.app-global-status-page-label { display: inline-flex; align-items: center; justify-content: center; }
+/* As wide as the last page's number, so the bar holds still while the pages turn. */
+.app-global-status-page .app-global-page-value { width: calc(var(--page-digits, 2) * 1ch + 10px); min-width: 22px; height: 21px; }
+.app-global-zoom-controls .app-global-zoom-value { width: 42px; flex: 0 0 42px; margin: 0 1px; }
+.app-global-status-page .app-global-page-value,
 .app-global-zoom-controls .app-global-zoom-value {
-  width: 42px;
-  flex: 0 0 42px;
   box-sizing: border-box;
-  margin: 0 1px;
   padding: 0 4px;
   color: inherit;
   border: 0;
@@ -573,6 +575,10 @@
   text-align: center;
   cursor: text;
 }
+/* Beside the total it is read with, however few its digits. */
+.app-global-status-page .app-global-page-value { text-align: right; }
+.app-global-status-page .app-global-page-value:disabled { cursor: default; }
+.app-global-status-page .app-global-page-value:focus,
 .app-global-zoom-controls .app-global-zoom-value:focus {
   color: var(--cm-ui-text);
   background: var(--cm-ui-surface);

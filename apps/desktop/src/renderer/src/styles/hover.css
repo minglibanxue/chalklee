@@ -71,7 +71,8 @@
     background: var(--cm-theme-hover-bg);
   }
 
-  /* The typed zoom field shows it can be edited; while typing it keeps its field look. */
+  /* The typed page and zoom fields show they can be edited; while typing they keep their field look. */
+  :root[data-appearance] .app-global-status-page .app-global-page-value:not(:focus, :disabled):hover,
   :root[data-appearance] .app-global-zoom-controls .app-global-zoom-value:not(:focus, :disabled):hover {
     background: var(--cm-theme-hover-bg);
   }

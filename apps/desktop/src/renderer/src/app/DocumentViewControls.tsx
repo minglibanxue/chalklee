@@ -288,8 +288,10 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
   const [pendingPage, setPendingPage] = useState<number | null>(null);
   const pendingPageRef = useRef<number | null>(null);
   const pendingPageTimerRef = useRef<number | null>(null);
+  /** A page typed in while a long paper is still being divided into pages, gone to once it is there. */
+  const [awaitedPage, setAwaitedPage] = useState<number | null>(null);
   const activeFileId = file?.fileId ?? null;
-  const displayedPage = pendingPage ?? state.currentPage;
+  const displayedPage = awaitedPage ?? pendingPage ?? state.currentPage;
   const displayedZoom = displayZoomPercent(state.zoom);
 
   const clearPendingPage = useCallback(() => {
@@ -297,6 +299,7 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     pendingPageTimerRef.current = null;
     pendingPageRef.current = null;
     setPendingPage(null);
+    setAwaitedPage(null);
   }, []);
 
   useEffect(() => {
@@ -313,16 +316,38 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     if (pendingPageTimerRef.current !== null) window.clearTimeout(pendingPageTimerRef.current);
   }, []);
 
-  const stepPage = useCallback((delta: -1 | 1) => {
+  const goToPage = useCallback((page: number) => {
     if (!controller || state.pageCount < 1) return;
-    const targetPage = resolvePreviewPageStep(state.currentPage, state.pageCount, pendingPageRef.current, delta);
-    if (targetPage === (pendingPageRef.current ?? state.currentPage)) return;
-    pendingPageRef.current = targetPage;
-    setPendingPage(targetPage);
-    controller.goToPage(targetPage);
     if (pendingPageTimerRef.current !== null) window.clearTimeout(pendingPageTimerRef.current);
+    if (state.partialPages && page > state.pageCount) {
+      clearPendingPage();
+      setAwaitedPage(page);
+      return;
+    }
+    const shownPage = Math.max(1, Math.min(state.pageCount, page));
+    setAwaitedPage(null);
+    pendingPageRef.current = shownPage;
+    setPendingPage(shownPage);
+    // Past the last page the viewer decides: a Word original still laying out its pages waits for the one asked for.
+    controller.goToPage(Math.max(1, page));
     pendingPageTimerRef.current = window.setTimeout(clearPendingPage, 2500);
-  }, [clearPendingPage, controller, state.currentPage, state.pageCount]);
+  }, [clearPendingPage, controller, state.pageCount, state.partialPages]);
+
+  const stepPage = (delta: -1 | 1) => {
+    const targetPage = resolvePreviewPageStep(state.currentPage, state.pageCount, pendingPageRef.current, delta);
+    if (awaitedPage !== null || targetPage !== (pendingPageRef.current ?? state.currentPage)) goToPage(targetPage);
+  };
+
+  useEffect(() => {
+    if (awaitedPage === null || !controller) return;
+    if (!state.partialPages || awaitedPage <= state.pageCount) { goToPage(awaitedPage); return; }
+    // Scrolling, clicking or writing on the paper meanwhile is where the teacher wants to be instead.
+    const paper = controller.scrollElement?.();
+    const stay = () => setAwaitedPage(null);
+    const events = ["wheel", "pointerdown", "keydown"] as const;
+    for (const name of events) paper?.addEventListener(name, stay, { passive: true });
+    return () => { for (const name of events) paper?.removeEventListener(name, stay); };
+  }, [awaitedPage, controller, goToPage, state.pageCount, state.partialPages]);
 
   const barRef = useRef<HTMLDivElement>(null);
   const versions = state.paperView ? outputHasVersions({ ...state.solutionsPresent ?? { answers: false, analysis: false }, notes: Boolean(state.notesPresent) }) : null;
@@ -343,7 +368,11 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
     <div ref={barRef} className={`workspace-view-controls${pages ? "" : " app-global-status-actions"}`}>
       {pages && file && !isHtmlKind(file.extension) ? <span className="app-global-status-page">
         <button type="button" title="上一页" aria-label="上一页" disabled={!controller || displayedPage <= 1} onClick={() => stepPage(-1)}><ChevronLeft size={12} /></button>
-        <span className="app-global-status-page-label" aria-live="polite" aria-atomic="true" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>{displayedPage} / {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>
+        <span className="app-global-status-page-label" title={state.partialPages ? `正在分页，已排好 ${state.pageCount} 页` : `第 ${displayedPage} 页，共 ${state.pageCount || "—"} 页`}>
+          <StatusNumberInput className="app-global-page-value" label="页码" value={displayedPage} disabled={!controller || (state.pageCount < 2 && !state.partialPages)}
+            style={{ "--page-digits": state.partialPages ? 3 : String(state.pageCount).length } as CSSProperties} onCommit={goToPage} />
+          <span>/ {state.partialPages ? "正在分页…" : state.pageCount || "—"}</span>
+        </span>
         <button type="button" title="下一页" aria-label="下一页" disabled={!controller || !state.pageCount || displayedPage >= state.pageCount} onClick={() => stepPage(1)}><ChevronRight size={12} /></button>
       </span> : null}
       {file?.extension === "chalklee" && state.paperView ? (
@@ -379,7 +408,8 @@ export function DocumentViewControls({ file, state, controller, pages = true, or
           onChange={(event) => controller?.setZoom(Number(event.target.value))}
         />
         <button type="button" title="放大" disabled={!controller} onClick={() => controller?.zoomIn()}><ZoomIn size={14} /></button>
-        <ZoomPercentInput value={displayedZoom} disabled={!controller} onCommit={percent => controller?.setZoom(percent)} />
+        <StatusNumberInput className="app-global-zoom-value" label="缩放比例（%）" value={displayedZoom} unit="%" disabled={!controller}
+          onCommit={percent => controller?.setZoom(Math.min(200, Math.max(25, percent)))} />
         <i className="app-global-zoom-divider" aria-hidden="true" />
         <button type="button" title="适合页宽" aria-label="适合页宽" aria-pressed={state.zoomMode === "fit-width"}
           disabled={!controller} onClick={() => controller?.fitWidth()}><Fullscreen size={14} /></button>
@@ -403,24 +433,44 @@ function fitViewControls(bar: HTMLElement) {
   }
 }
 
-/** The zoom percentage, typed in: Enter or leaving the field applies it (25–200), Esc keeps the current zoom. */
-function ZoomPercentInput({ value, disabled, onCommit }: { value: number; disabled: boolean; onCommit(percent: number): void }) {
+/** A number in the bar that can be typed over: Enter, or leaving the field once it is changed, applies it; Esc keeps
+ * the current one. Until something is typed it follows the paper, as when scrolling with the field still focused. */
+function StatusNumberInput({ className, label, value, unit = "", disabled, style, onCommit }: {
+  className: string;
+  label: string;
+  value: number;
+  /** Shown after the number except while typing. */
+  unit?: string;
+  disabled: boolean;
+  style?: CSSProperties;
+  onCommit(value: number): void;
+}) {
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
-  const cancelledRef = useRef(false);
-  const commit = () => {
-    const typed = draft === null || cancelledRef.current ? Number.NaN : Number.parseInt(draft.replace(/[^\d]/g, ""), 10);
-    cancelledRef.current = false;
+  const leavingRef = useRef<"enter" | "escape" | null>(null);
+  useEffect(() => {
+    if (!focused || draft !== null) return;
+    const frame = requestAnimationFrame(() => fieldRef.current?.select());
+    return () => cancelAnimationFrame(frame);
+  }, [focused, draft, value]);
+  const leave = () => {
+    const typed = leavingRef.current === "escape" ? null : draft ?? (leavingRef.current === "enter" ? String(value) : null);
+    leavingRef.current = null;
+    setFocused(false);
     setDraft(null);
-    if (Number.isFinite(typed)) onCommit(Math.min(200, Math.max(25, typed)));
+    const number = Number.parseInt((typed ?? "").normalize("NFKC").replace(/[^\d]/g, ""), 10);
+    if (Number.isFinite(number)) onCommit(number);
   };
-  return <input className="app-global-zoom-value" type="text" inputMode="numeric" aria-label="缩放比例（%）" disabled={disabled}
-    value={draft ?? `${value}%`}
-    onFocus={event => { const field = event.currentTarget; setDraft(String(value)); requestAnimationFrame(() => field.select()); }}
+  return <input ref={fieldRef} className={className} type="text" inputMode="numeric" autoComplete="off" aria-label={label} disabled={disabled} style={style}
+    value={focused ? draft ?? String(value) : `${value}${unit}`}
+    onFocus={() => setFocused(true)}
     onChange={event => setDraft(event.currentTarget.value)}
-    onBlur={commit}
+    onBlur={leave}
     onKeyDown={event => {
-      if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelledRef.current = true; event.currentTarget.blur(); }
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Enter") { event.preventDefault(); leavingRef.current = "enter"; event.currentTarget.blur(); }
+      else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); leavingRef.current = "escape"; event.currentTarget.blur(); }
     }} />;
 }
 
