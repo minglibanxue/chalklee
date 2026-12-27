@@ -184,9 +184,12 @@ export function documentFingerprint(stats: Stats) {
 
 export const PREVIEW_PAPER_BYTES = 4 * 1024 * 1024;
 
-export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
+export async function readWorkspaceDocument(rootPath: string, filePath: string, limit?: { bytes: number; message: string }): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
-  return readDocumentBytes(canonicalFile, fileStats);
+  if (limit && fileStats.size > limit.bytes) throw new Error(limit.message);
+  const file = await readDocumentBytes(canonicalFile, fileStats);
+  if (limit && file.data.byteLength !== fileStats.size) throw new Error("文档已更改，请重新打开。");
+  return file;
 }
 
 async function readDocumentBytes(canonicalFile: string, fileStats: Stats): Promise<DocumentBytes> {

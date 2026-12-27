@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, truncate, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,14 @@ async function pairedDocument(withAnalysis = false) {
   return path.join(root, "数学.chalklee");
 }
 const paths = (snapshots: Awaited<ReturnType<typeof snapshotConversionSources>>) => snapshots.map(item => [path.basename(item.source.path), ...(item.joined ?? []).map(entry => path.basename(entry.source.path)), item.into && path.basename(item.into)]);
+
+it("checks the full source size for a page range and the combined size for a paper with answers", async () => {
+  const sourcePath = await original("paper.pdf", "paper"), answers = await original("answers.pdf", "");
+  await truncate(answers, 100 * 1024 * 1024);
+  await expect(snapshotConversionSources(root, { sourcePath, joined: [answers] })).rejects.toThrow("合计超过 100 MB");
+  await truncate(answers, 100 * 1024 * 1024 + 1);
+  await expect(snapshotConversionSources(root, { sourcePath: answers, part: { from: 1, to: 2 } })).rejects.toThrow("先拆分");
+});
 
 describe("what one start converts", () => {
   it("converts a paper and its answer file again together into their ChalkLee, from either of them, the answers edited or not", async () => {

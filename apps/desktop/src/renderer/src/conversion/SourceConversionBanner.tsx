@@ -5,7 +5,7 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { isKeptOriginal, sameWorkspaceDirectory } from "../../../shared/workspace/paths";
 import { conversionActivity, conversionIdleText, conversionIsActive, conversionIsRunning, conversionNextStep, conversionPages, conversionPagesText, conversionStatusText, conversionUnfinished, proofreadPending, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, conversionFollowUp, conversionServiceText, conversionStoppedByService } from "../../../shared/conversion/tasks";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
-import { LONG_ORIGINAL_PAGES, MAX_PART_PAGES, pageRangesText, remainingPages, SHORT_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
+import { LONG_ORIGINAL_PAGES, MAX_CONVERSION_BYTES, MAX_PART_PAGES, pageRangesText, remainingPages, SHORT_ORIGINAL_PAGES } from "../../../shared/conversion/parts";
 import { ConvertPartButton } from "./ConversionParts";
 import { ServiceSteps, type ConversionFallback } from "./ServiceSteps";
 import { outOfBalance, type TopUpPlace } from "./topUp";
@@ -123,6 +123,7 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
   const pages = hasResult && task.status === "completed" ? conversionPages(task)
     : !task && partly ? { count: partly.count, parts: partly.parts, left: remainingPages(partly.count, partly.parts) } : undefined;
   const inParts = !!pages?.left.length;
+  const needsSplit = isPdf && file.size > MAX_CONVERSION_BYTES && !active && !hasResult && !inParts && !kept && !notNeeded;
   // A long PDF is first tried on a few pages. One too long to convert at once can only be converted in parts.
   const tooLong = isPdf && pageCount > MAX_PART_PAGES;
   const partsFirst = isPdf && (askPart || !answerItem?.joined && pageCount > LONG_ORIGINAL_PAGES);
@@ -139,7 +140,8 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
     : task ? conversionIsRunning(task) && task.status !== "stopping" ? proofreading ? "ChalkLee AI 正在校对" : task.method === "rules" ? "正在按规则转换" : agent ? "外部 AI 正在转换" : "ChalkLee AI 正在转换" : conversionStatusText(task)
     : submitting ? "正在开始转换" : inParts ? `已转换第 ${pageRangesText(pages!.parts)} 页` : existing ? "已转换为 ChalkLee" : earlier ? "转换后改过的原稿" : kept ? "转换时的原稿" : note ? "Markdown 文档" : `${documentKindLabel(file.extension)} 原稿`;
   const pasteTo = resumeAgent ? "粘贴到任意已连接的外部 AI 应用中发送" : `粘贴到 WorkBuddy 等${EXTERNAL}中发送`;
-  const description = error || (handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : relay ? "，接着转换没转好的部分" : "，进度会显示在这里"}`
+  const description = error || (needsSplit ? "原稿超过 100 MB，请在目录中右键拆分后再转换"
+    : handedOff ? `已复制，${pasteTo}${resumeAgent ? "，从中断处接着转换" : relay ? "，接着转换没转好的部分" : "，进度会显示在这里"}`
     : active && agent ? [`进度在${EXTERNAL}中查看`, conversionIdleText(task, now)].filter(Boolean).join("，")
     : task?.status === "queued" ? "前面的转换完成后开始，可切换文档"
     : task?.status === "stopping" ? proofreading ? "初稿保持不变，可稍后继续校对" : "已完成的部分会保留，可稍后继续转换"
@@ -244,22 +246,22 @@ export function SourceConversionBanner({ file, answerItem, onAnswers, task, page
           </>}
         </>
         : (existing || earlier) && !submitting ? <>
-          <button type="button" disabled={disabled} title={`用 ChalkLee AI 再转换一次并更新这份 ChalkLee${conversionModel ? `（${conversionModel}）` : ""}；你改过的内容保留，更新前的内容保存在版本历史中`}
-            onClick={() => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, force: true, priority: true, into: (existing ?? earlier)! }))}>重新转换</button>
+          {!needsSplit && <button type="button" disabled={disabled} title={`用 ChalkLee AI 再转换一次并更新这份 ChalkLee${conversionModel ? `（${conversionModel}）` : ""}；你改过的内容保留，更新前的内容保存在版本历史中`}
+            onClick={() => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, force: true, priority: true, into: (existing ?? earlier)! }))}>重新转换</button>}
           <button type="button" className="primary" onClick={() => onOpenDocument((existing ?? earlier)!)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>
         </>
         : kept ? null
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
-          {answerItem && onAnswers && !tooLong && !partly && (!task || unavailableResult || task.method === "rules") ?
+          {answerItem && onAnswers && !needsSplit && !tooLong && !partly && (!task || unavailableResult || task.method === "rules") ?
             <AnswerLinkButton item={answerItem} onOpen={onAnswers} disabled={disabled || submitting} /> : null}
           {/* A note whose ChalkLee is gone may go back to being a note. */}
           {onSetConversionNeeded && (!task || task.method === "rules" || (note && unavailableResult)) && (canSkipConversion(file.extension) || note) ? <button type="button" className="is-quiet" disabled={disabled || submitting}
             title={note ? "只在这里编辑，不转换为 ChalkLee；以后仍可转换" : "课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"}
             onClick={() => mark(false)}>不需要转换</button> : null}
           {/* Nothing converted yet, or the rules could not: any of the three ways may be chosen. */}
-          {!task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split" data-rules={rulesPossible} data-external={externalPossible}>
+          {needsSplit ? null : !task || unavailableResult || task.method === "rules" ? <span className="source-conversion-split" data-rules={rulesPossible} data-external={externalPossible}>
             {offered === "rules" ? <button type="button" className="primary" disabled={disabled || submitting}
                 title="先查看题号和标记的识别结果，再在本机转换，不用 AI"
                 onClick={previewRules}>{CONVERSION_METHOD_LABELS.rules}</button>

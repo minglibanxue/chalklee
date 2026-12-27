@@ -5,7 +5,7 @@ import path from "node:path";
 import { readImportRetryHistory } from "./documentImport";
 import { documentKind, readWorkspaceDocument } from "../workspace/files";
 import type { ConversionPartRequest, StartConversionRequest } from "../../shared/conversion/tasks";
-import { MAX_PART_PAGES, pageRangeProblem, type PageRange } from "../../shared/conversion/parts";
+import { MAX_CONVERSION_BYTES, MAX_PART_PAGES, pageRangeProblem, type PageRange } from "../../shared/conversion/parts";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { readWorkspaceConversionSources, readWorkspaceSourceHash, sourceTypeOf } from "./workspaceLinks";
 import type { ChalkLeeSource } from "@chalklee/format";
@@ -82,8 +82,9 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
   const extension = documentKind(sourcePath);
   if (request.part !== undefined && extension !== "pdf") throw new Error("只有 PDF 可以按页分批转换。");
   if (!extension || !isConvertibleKind(extension)) throw new Error("请选择 DOC、DOCX、PDF、EE、LaTeX 或 Markdown 原稿。");
-  const bytes = await readWorkspaceDocument(workspaceRoot, sourcePath);
-  if (bytes.size > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");
+  const bytes = await readWorkspaceDocument(workspaceRoot, sourcePath, {
+    bytes: MAX_CONVERSION_BYTES, message: "单篇转换支持最大 100 MB 的原稿，请先拆分原稿。"
+  });
   if (request.expectedModifiedAt !== undefined && bytes.modifiedAt !== request.expectedModifiedAt) throw new Error("原稿已更新，请重新加载后转换。");
   const sourceHash = createHash("sha256").update(new Uint8Array(bytes.data)).digest("hex");
   const history = await readImportRetryHistory(workspaceRoot, request.retryOf, sourceHash);
@@ -101,10 +102,11 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
     if (joinedPath === sourcePath || joined.some(item => item.source.path === joinedPath)) continue;
     if (!kind || ![extension, kind].every(type => ["pdf", "doc", "docx"].includes(type))) throw new Error("请选择 PDF 或 Word 原稿。");
     if (request.part !== undefined) throw new Error("试卷和答案合成一份转换时不能按页分批。");
-    const joinedBytes = await readWorkspaceDocument(workspaceRoot, joinedPath);
+    const joinedBytes = await readWorkspaceDocument(workspaceRoot, joinedPath, {
+      bytes: MAX_CONVERSION_BYTES - total, message: "关联的原稿合计超过 100 MB，请减少关联的文件或分开转换。"
+    });
     total += joinedBytes.size;
     if (kind === "pdf") pdfs.push(joinedBytes.data);
-    if (total > 100 * 1024 * 1024) throw new Error("单篇转换支持最大 100 MB 的原稿。");
     joined.push({
       source: { kind: "file", id: `file:${joinedPath}`, fileId: joinedPath, path: joinedPath, name: path.basename(joinedPath), extension: kind, size: joinedBytes.size, modifiedAt: joinedBytes.modifiedAt, status: "unparsed" },
       sourceHash: createHash("sha256").update(new Uint8Array(joinedBytes.data)).digest("hex")

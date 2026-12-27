@@ -3,6 +3,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { conversionIsActive, type ConversionTask } from "../../../shared/conversion/tasks";
+import { MAX_CONVERSION_BYTES } from "../../../shared/conversion/parts";
 import { ImportDialog } from "./SingleImport";
 import { findWorkspaceNode } from "../workspace/breadcrumbs";
 import { conversionItems, type ConversionItem } from "../../../shared/conversion/answerConversions";
@@ -15,7 +16,7 @@ const filesOf = (node: WorkspaceNode): WorkspaceFileNode[] => node.kind === "fil
  * What a right-click can convert: originals in the folder (or the file itself) that have no ChalkLee yet and are not converting.
  * A folder leaves out originals marked as not needing conversion; a file chosen on its own is converted as asked.
  */
-export interface ConversionTargets { start: WorkspaceFileNode[]; converted: number; running: number; notNeeded: number }
+export interface ConversionTargets { start: WorkspaceFileNode[]; converted: number; running: number; notNeeded: number; oversized: number }
 
 export function conversionTargets(node: WorkspaceNode, tasks: readonly ConversionTask[]): ConversionTargets {
   const originals = (item: WorkspaceNode): WorkspaceFileNode[] => item.kind === "file"
@@ -27,13 +28,14 @@ export function conversionTargets(node: WorkspaceNode, tasks: readonly Conversio
 /** What is still to convert among these files; a batch leaves out what the teacher keeps unconverted. */
 function sortTargets(files: readonly WorkspaceFileNode[], tasks: readonly ConversionTask[], batch: boolean): ConversionTargets {
   const active = convertingPaths(tasks);
-  const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0 };
+  const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0, oversized: 0 };
   for (const file of files) {
     if (active.has(file.path)) targets.running++;
     else if (file.noConversion && batch) targets.notNeeded++;
     // An original edited after conversion is reconverted from its banner, not swept into a batch. A note edited after
     // its conversion converts to a new ChalkLee, as from its toolbar; only its present text counts as converted.
     else if (file.convertedTo?.length || file.earlierConversions?.length || file.partConversion || batch && file.markdownConversions?.some(entry => !entry.edited)) targets.converted++;
+    else if (file.extension === "pdf" && file.size > MAX_CONVERSION_BYTES) targets.oversized++;
     else targets.start.push(file);
   }
   return targets;
@@ -58,12 +60,13 @@ export function selectedConversionTargets(root: WorkspaceDirectoryNode, paths: r
 
 /** What a drop of files and folders brought in that can still be converted; null once none is left. */
 export function importedConversionTargets(root: WorkspaceDirectoryNode, paths: readonly string[], tasks: readonly ConversionTask[]): ConversionTargets | null {
-  const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0 };
+  const targets: ConversionTargets = { start: [], converted: 0, running: 0, notNeeded: 0, oversized: 0 };
   for (const entry of paths) {
     const node = findWorkspaceNode(root, entry);
     if (!node || node.kind === "file" && !isOriginalKind(node.extension)) continue;
     const found = conversionTargets(node, tasks);
     targets.start.push(...found.start); targets.converted += found.converted; targets.running += found.running; targets.notNeeded += found.notNeeded;
+    targets.oversized += found.oversized;
   }
   return targets.start.length ? targets : null;
 }
@@ -93,7 +96,7 @@ export function BatchConversionDialog({ root, targets, converting, model, cautio
     return next;
   });
   const left = [targets.converted ? `${targets.converted} 份已有转换结果` : "", targets.running ? `${targets.running} 份正在转换` : "",
-    targets.notNeeded ? `${targets.notNeeded} 份不需要转换` : ""].filter(Boolean);
+    targets.notNeeded ? `${targets.notNeeded} 份不需要转换` : "", targets.oversized ? `${targets.oversized} 份超过 100 MB 需先拆分` : ""].filter(Boolean);
   const all = chosen.length === items.length;
   // Markdown is no original, so a batch picking notes names them as what they are.
   const notes = items.some(item => isMarkdownKind(item.file.extension)), originals = items.some(item => !isMarkdownKind(item.file.extension));

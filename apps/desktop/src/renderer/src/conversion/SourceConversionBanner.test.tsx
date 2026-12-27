@@ -55,6 +55,21 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("source conversion banner", () => {
+  it("offers conversion through the size limit and explains how to split a larger PDF before hand-off", () => {
+    const limit = 100 * 1024 * 1024, over = { ...file, size: limit + 1 };
+    const callbacks = { ...handlers(), onSetConversionNeeded: vi.fn(async () => {}) };
+    render(undefined, callbacks, { ...file, size: limit }, { pageCount: 198 });
+    expect(labels()).toContain("先转一部分");
+    expect(methods()).toContain("交给外部 AI 应用");
+    render(undefined, callbacks, over, { pageCount: 198 });
+    expect(detail()).toContain("超过 100 MB");
+    expect(detail()).toContain("拆分");
+    expect(labels()).toEqual(["不需要转换"]);
+    expect(methodMenu()).toBeNull();
+    render(undefined, callbacks, { ...over, earlierConversions: ["/w/期中卷.chalklee"] });
+    expect(labels()).toEqual(["打开 ChalkLee"]);
+  });
+
   it.each([
     ["wsd", "EE 原稿"], ["md", "Markdown 文档"], ["markdown", "Markdown 文档"], ["tex", "LaTeX 原稿"]
   ] as const)("opens the same rules panel from the default button and menu for a .%s original", async (extension, title) => {

@@ -17,6 +17,8 @@ export const PART_PAGES = 20;
  * put together better than a few at a time.
  */
 export const MAX_PART_PAGES = 200;
+/** Even a range of pages is read from the original. Joined sources share this budget. */
+export const MAX_CONVERSION_BYTES = 100 * 1024 * 1024;
 
 /** The most page images one conversion reads: a sheet of two pages gives two, and a part comes with the pages beside it. */
 export const MAX_IMPORT_UNITS = MAX_PART_PAGES * 2 + 4;

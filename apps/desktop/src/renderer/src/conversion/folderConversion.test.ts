@@ -19,6 +19,15 @@ beforeEach(() => vi.stubGlobal("window", { chalkLee: { platform: "darwin" } }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("converting from the directory menu", () => {
+  it("leaves a PDF that needs splitting out of individual and batch conversions", () => {
+    const paper = file("/w/试卷.pdf"), large = { ...file("/w/课本.pdf"), size: 100 * 1024 * 1024 + 1 };
+    const tree = folder("/w", [paper, large]);
+    expect(conversionTargets(large, []).start).toEqual([]);
+    expect(conversionTargets(tree, [])).toMatchObject({ start: [paper], oversized: 1 });
+    expect(importedConversionTargets(tree, [large.path, paper.path], [])).toMatchObject({ start: [paper], oversized: 1 });
+    expect(selectedConversionTargets(tree, [large.path], [])).toBeNull();
+  });
+
   it("counts originals still to convert, skipping converted and converting ones", () => {
     const targets = conversionTargets(root, [running]);
     expect(targets.start.map(item => item.name)).toEqual(["期中.pdf", "期末.docx"]);
