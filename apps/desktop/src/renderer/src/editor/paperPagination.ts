@@ -70,7 +70,12 @@ function scrollingPaper(editor: Editor, viewport: PaperViewport) {
   let first = -1, last = -1, revision = 0, paint = 0;
   let dense = false, previousY = 0, contentTop = 0;
   let editingUntil = 0;
-  const input = () => { editingUntil = performance.now() + 100; requested = undefined; };
+  // Text wraps in the live editor immediately. Building the offscreen editor between
+  // consecutive keystrokes can block the next one for an entire measurement pass.
+  const input = (event: Event) => {
+    editingUntil = performance.now() + (event.type === "beforeinput" ? 250 : 100);
+    requested = undefined;
+  };
   content.addEventListener("beforeinput", input, { capture: true, signal });
   content.addEventListener("compositionstart", input, { capture: true, signal });
   // Arrow steps wrap the visible text immediately but never fire beforeinput.
