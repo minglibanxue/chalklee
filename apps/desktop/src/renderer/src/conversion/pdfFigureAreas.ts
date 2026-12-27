@@ -16,6 +16,13 @@ export interface PdfFigureArea { box: Box; labels: PdfRun[]; inline?: boolean; c
 const HAN = /\p{Script=Han}/gu;
 const WORD = /\p{Script=Han}{2}|[A-Za-z]{2,}[\s,.'’]+[A-Za-z]{2,}[\s,.'’]+[A-Za-z]{2,}/u;
 const LATIN = /[A-Za-z]{3,}/g;
+/** Brackets and punctuation alone. */
+const MARKS = /^[\s（）()【】，。、；：！？,.;:]+$/u;
+/** Two pieces of one word: side by side with no gap, on a line or as a script and what it is set against. */
+const joined = (a: PdfRun, b: PdfRun) => {
+  const [x, y, width, height] = runBox(a), [left, top, wide, high] = runBox(b);
+  return (Math.abs(left - x - width) < 1.5 || Math.abs(x - left - wide) < 1.5) && Math.min(y + height, top + high) - Math.max(y, top) > Math.min(height, high) * .5;
+};
 /** A line opening an answer or a solution, by its label. */
 const SOLUTION = /^\s*(?:【|(?:解|证\s*明)\s*[:：]|(?:答\s*案|解\s*析)(?!\s*\p{Script=Han}))/u;
 const right = (box: Box) => box[0] + box[2];
@@ -142,7 +149,14 @@ export function pdfFigureAreas(paths: readonly Box[], pictures: readonly Box[], 
     };
     let box: Box = [...area];
     // Brackets and punctuation outside it close a line of text; a figure is not labelled with them.
-    const labels = runs.filter(run => !captioning.has(run) && (inside(run) || !prose.has(run) && !/^[\s（）()【】，。、；：！？,.;:]+$/u.test(run.item.str) && near(box, runBox(run), body * .8)));
+    const labels = runs.filter(run => !captioning.has(run) && (inside(run) || !prose.has(run) && !MARKS.test(run.item.str) && near(box, runBox(run), body * .8)));
+    // A word set in pieces, its scripts smaller, is a label whole ("+P(OC₂H₅)₃→" between two structures), with the marks
+    // inside it and none that close it.
+    const loose = runs.filter(run => !prose.has(run) && !captioning.has(run) && run.item.str.trim() && run.x > area[0] - body * 6 && run.x + run.width < right(area) + body * 6);
+    for (let at = 0; at < labels.length; at++) {
+      labels.push(...loose.filter(run => !labels.includes(run) && joined(labels[at], run)
+        && (!MARKS.test(run.item.str) || loose.some(next => !labels.includes(next) && !MARKS.test(next.item.str) && joined(run, next)))));
+    }
     for (const label of labels) box = union(box, runBox(label));
     // A line of the figure reaching up or down to a line of text stops short of it: the cut takes no half of its words.
     for (const words of runs.filter(found => (prose.has(found) || captioning.has(found)) && !labels.includes(found) && found.x < right(box) && found.x + found.width > box[0])) {

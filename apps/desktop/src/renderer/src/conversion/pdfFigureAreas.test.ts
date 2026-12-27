@@ -53,6 +53,15 @@ describe("figures of a page with a text layer", () => {
     expect(found[0].labels.map(label => label.item.str)).toEqual(["F"]);
   });
 
+  it("takes a formula set in pieces between two structures whole", () => {
+    const small = (str: string, x: number, width: number) => ({ ...run(str, x, 252, width), height: 7 });
+    const formula = [run("+P(OC", 162, 250, 30), small("2", 192, 4), run("H", 196, 250, 8), small("5", 204, 4), run(")", 208, 250, 4), small("3", 212, 4), run("→", 216, 250, 12)];
+    const comma = run(",", 330.5, 250, 3);
+    const found = pdfFigureAreas([], [[60, 180, 100, 75], [230, 180, 100, 75]], [run("(4)", 40, 250, 14), ...formula, comma, run("H", 380, 250, 8)], page, 10.5);
+    expect(found).toHaveLength(1);
+    expect(found[0].labels.map(label => label.item.str).filter(text => text !== "(4)").sort()).toEqual(formula.map(piece => piece.item.str).sort());
+  });
+
   it("leaves the exponent of the line under a figure to its words", () => {
     const square = { ...run("2", 300, 190, 4), height: 7.7 };
     const found = areas(triangle.map(([x, y, w, h]) => [x - 120, y, w, h] as PdfRule), [run("B", 270, 182, 7), run("假设关于 x 的方程 ax", 180, 194, 120), square, run("+ 2ax = 0 有实数根", 306, 194, 120)]);
