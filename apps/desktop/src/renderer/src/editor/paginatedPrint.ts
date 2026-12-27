@@ -2,7 +2,7 @@ import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
 import { chalkLeeHeadingAnchorOf } from "./headingAnchors";
-import { preparePrintFragments } from "./printPageFragments";
+import { preparePrintFragments, preparePrintShell } from "./printPageFragments";
 import { chalkLeeElementScale } from "./viewport";
 
 const PRINT_ITEM = "data-chalklee-print-item";
@@ -173,16 +173,9 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
 
   // Split the cleaned snapshot before the continuous-flow fallback starts
   // removing or resizing blocks. The editor itself stays mounted and untouched.
-  const fragments = measured && singleColumn
+  const fragments = measured
     ? preparePrintFragments(paper, copy, sheetRange, selected, decorations, hiddenRegionSelector) : undefined;
-  let shell: HTMLElement | undefined;
-  if (fragments?.size) {
-    const content = copy.querySelector<HTMLElement>(".chalklee-editor-content")!;
-    const placeholder = content.cloneNode(false) as HTMLElement;
-    content.replaceWith(placeholder);
-    shell = copy.cloneNode(true) as HTMLElement;
-    placeholder.replaceWith(content);
-  }
+  const shell = fragments?.size ? preparePrintShell(paper, copy, sheetRange) : undefined;
   const needsFlow = measured && fragments?.size !== (selected?.size ?? sheets.length);
   const startParagraphs = needsFlow && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
   const finishBlocks = needsFlow ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density, singleColumn) : undefined;
@@ -204,13 +197,13 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     const container = paper.ownerDocument.createElement("section");
     container.className = "chalklee-print-sheet";
     const fragment = fragments?.get(index);
-    const sheetPaper = (fragment ? shell! : copy).cloneNode(true) as HTMLElement;
+    const sheetPaper = fragment ? shell!(index) : copy.cloneNode(true) as HTMLElement;
     if (fragment) {
       // Headers, page numbers and margin notes keep their original sheet coordinates.
       const surface = sheetPaper.querySelector<HTMLElement>(".chalklee-editor-surface")!;
-      surface.style.top = sheet.style.top;
+      if (!fragment.window) surface.style.top = sheet.style.top;
       surface.style.clipPath = "none";
-      surface.querySelector(".chalklee-editor-content")!.replaceWith(fragment);
+      surface.querySelector(".chalklee-editor-content")!.replaceWith(fragment.content);
     }
     // The sheet's offset is outside the inverse transform but participates in zoom. A book's left-hand page stands aside.
     sheetPaper.style.top = density === 1 || zoomed ? `-${sheet.style.top}` : `calc(-${offset(sheet.style.top)})`;

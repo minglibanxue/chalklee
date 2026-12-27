@@ -94,8 +94,9 @@ describe("independent sheet content", () => {
     const html = '<div data-top="10">甲<img data-image-layout="wrap-left" data-top="60" data-height="70"></div>' +
       gap(2) + '<p data-top="135">乙</p>' + gap(3) + '<p data-top="210">丙</p>';
     const [first, second, third] = snapshot(html);
-    expect(first.textContent).toContain("乙");
+    expect(first.querySelector("img")).not.toBeNull();
     expect(second.querySelector("img")).not.toBeNull();
+    expect(second.textContent).toContain("乙");
     expect(third.textContent?.trim()).toBe("页3丙");
   });
 });

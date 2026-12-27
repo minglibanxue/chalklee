@@ -1,3 +1,4 @@
+import { needsWholeFlow, preparePrintWindows } from "./printPageWindows";
 import { chalkLeeElementScale } from "./viewport";
 
 interface Cut {
@@ -152,17 +153,58 @@ function checkFragments(paper: HTMLElement, original: HTMLElement, sheets: reado
   }
 }
 
+/** What one sheet prints. `window`: a piece of the flow at its own place in it, rather than cut to start with the sheet. */
+export interface PrintSheetContent { content: HTMLElement; window?: true }
+
 export function preparePrintFragments(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[],
-  selected: Set<number> | null, styles: readonly Element[], hiddenRegionSelector: string) {
-  const fragments = new Map<number, HTMLElement>();
+  selected: Set<number> | null, styles: readonly Element[], hiddenRegionSelector: string): Map<number, PrintSheetContent> {
   const view = paper.ownerDocument.defaultView;
   const selector = ".chalklee-editor-surface > .chalklee-editor-content";
   const original = paper.querySelector<HTMLElement>(selector);
   const source = copy.querySelector<HTMLElement>(selector);
-  if (!original || !source || !view?.getComputedStyle || paper.matches("[data-heading-numbering], .solutions-at-end") ||
-      source.querySelector('.chalklee-front-spacer, [data-chalklee-list="ordered"]') ||
-      styles.some(style => dependsOnSiblings.test(style.textContent ?? ""))) return fragments;
+  if (!original || !source || !view?.getComputedStyle) return new Map();
+  const css = styles.map(style => style.textContent ?? "");
+  const numbered = paper.matches("[data-heading-numbering]") || source.querySelector('[data-chalklee-list="ordered"]') !== null;
+  const keepOrder = numbered || css.some(text => dependsOnSiblings.test(text));
+  const cut = keepOrder || Number(paper.dataset.columnCount || 1) !== 1 || paper.matches(".solutions-at-end") || source.querySelector(".chalklee-front-spacer") ? new Map<number, HTMLElement>()
+    : cutSheets(paper, original, source, sheets, selected, hiddenRegionSelector);
+  const contents = new Map<number, PrintSheetContent>([...cut].map(([index, content]) => [index, { content }]));
+  const rest = sheets.flatMap((_, index) => (!selected || selected.has(index + 1)) && !cut.has(index) ? [index] : []);
+  // The copy's own styles are out of the page by now, where no rules can be read off them.
+  const live = Array.from(paper.querySelectorAll("style"));
+  if (rest.length && !needsWholeFlow(original, live)) for (const [index, content] of preparePrintWindows(paper, original, source, sheets, rest, keepOrder, hiddenRegionSelector)) {
+    contents.set(index, { content, window: true });
+  }
+  return contents;
+}
 
+/**
+ * The copy without its text, for each sheet. A sheet shows its own header and footer: of a book's hundreds of pages, those
+ * of all the others are most of what it would otherwise hold.
+ */
+export function preparePrintShell(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[]): (index: number) => HTMLElement {
+  const content = copy.querySelector<HTMLElement>(".chalklee-editor-content")!, placeholder = content.cloneNode(false) as HTMLElement;
+  content.replaceWith(placeholder);
+  const shell = copy.cloneNode(true) as HTMLElement;
+  placeholder.replaceWith(content);
+  const selector = ".chalklee-paper-running > .chalklee-running-line";
+  const live = Array.from(paper.querySelectorAll(selector), line => line.getBoundingClientRect()), lines = Array.from(shell.querySelectorAll<HTMLElement>(selector));
+  const layers = lines.map(line => line.parentElement!);
+  const own = live.length === lines.length && live.every(line => line.height > 0)
+    ? lines.map((_, item) => sheets.findIndex(sheet => live[item].top < sheet.bottom && live[item].bottom > sheet.top)) : [];
+  own.forEach((page, item) => { if (page >= 0) lines[item].remove(); });
+  return index => {
+    const shown = own.flatMap((page, item) => page === index ? [item] : []);
+    for (const item of shown) layers[item].append(lines[item]);
+    const result = shell.cloneNode(true) as HTMLElement;
+    for (const item of shown) lines[item].remove();
+    return result;
+  };
+}
+
+/** The sheets between breaks where the text can be cut, each with its own text alone. */
+function cutSheets(paper: HTMLElement, original: HTMLElement, source: HTMLElement, sheets: readonly DOMRect[], selected: Set<number> | null, hiddenRegionSelector: string) {
+  const fragments = new Map<number, HTMLElement>(), view = paper.ownerDocument.defaultView!;
   const gaps = Array.from(source.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
   const live = original.querySelectorAll<HTMLElement>(".chalklee-page-gap");
   if (gaps.length !== sheets.length - 1 || live.length !== gaps.length ||
