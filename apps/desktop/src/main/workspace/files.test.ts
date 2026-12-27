@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceFileNode } from "../../shared/contracts";
-import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "./files";
+import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, readWindowDocument, readWindowDocumentRange, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "./files";
+import { DOCUMENT_RANGE_BYTES, readDocumentRange } from "../../shared/document/ranges";
 import { WorkspaceTreeService } from "./treeService";
 
 const temporaryRoots: string[] = [];
@@ -185,6 +186,32 @@ describe("workspace scanning", () => {
     const result = await readWorkspaceDocument(root, filePath);
     expect(new TextDecoder().decode(result.data)).toBe("pdf-bytes");
     await expect(readWorkspaceDocument(root, outsideFile)).rejects.toThrow("不在当前工作区");
+  });
+
+  it("reads a large PDF across range boundaries and rejects stale or out-of-workspace reads", async () => {
+    const root = await createTemporaryRoot(), other = await createTemporaryRoot();
+    const file = path.join(root, "book.pdf"), size = 16 * 1024 * 1024 + 7;
+    const bytes = Buffer.alloc(size);
+    bytes.write("%PDF-1.7");
+    bytes.write("boundary", size - DOCUMENT_RANGE_BYTES - 4);
+    bytes.write("%%EOF", size - 5);
+    await writeFile(file, bytes);
+    const source = await readWindowDocument(root, file);
+    if ("data" in source) throw new Error("Expected a range source");
+    const read = readWindowDocumentRange.bind(null, root);
+    const part = (start: number, end: number) => readDocumentRange(read, file, source, start, end);
+    expect(Buffer.from(await part(0, 8)).toString()).toBe("%PDF-1.7");
+    expect(Buffer.from(await part(size - 5, size)).toString()).toBe("%%EOF");
+    expect(Buffer.from(await part(0, size)).equals(bytes)).toBe(true);
+    for (const [offset, length] of [[-1, 1], [0, 0], [.5, 2], [size - 1, 2], [0, DOCUMENT_RANGE_BYTES + 1]]) {
+      await expect(read(file, source.fingerprint, offset, length)).rejects.toThrow("范围");
+    }
+    await expect(readWindowDocumentRange(other, file, source.fingerprint, 0, 1)).rejects.toThrow("不在当前工作区");
+    const replacement = path.join(root, "new.pdf");
+    await writeFile(replacement, Buffer.alloc(size, 1));
+    await fs.utimes(replacement, new Date(), new Date(source.modifiedAt));
+    await fs.rename(replacement, file);
+    await expect(part(0, 8)).rejects.toThrow("已更改");
   });
 
   it("lists and reads legacy DOC originals without allowing them to be overwritten", async () => {

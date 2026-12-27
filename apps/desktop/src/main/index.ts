@@ -22,7 +22,7 @@ import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
 import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
 import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
-import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, documentKind, inspectWorkspaceDocument, openPaperHistoryId, PREVIEW_PAPER_BYTES, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
+import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, documentKind, inspectWorkspaceDocument, openPaperHistoryId, PREVIEW_PAPER_BYTES, readWindowDocument, readWindowDocumentRange, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
 import { setAnswerLinks } from "./workspace/answerLinks";
@@ -1722,13 +1722,16 @@ function registerIpc(): void {
   const deliveries = new Map<string, { sender: number; source: WeakRef<ArrayBuffer> }>();
   handleDesktop("document:read", async (event, filePath: string) => {
     const workspaceRoot = requireRoot();
-    const file = await readWorkspaceDocument(workspaceRoot, filePath);
-    if (file.data.byteLength < PREVIEW_PAPER_BYTES || !event.senderFrame) return file;
+    if (!event.senderFrame) return readWorkspaceDocument(workspaceRoot, filePath);
+    const file = await readWindowDocument(workspaceRoot, filePath);
+    if (!("data" in file) || file.data.byteLength < PREVIEW_PAPER_BYTES) return file;
     const receipt = randomUUID();
     if (deliveries.size >= 16) deliveries.delete(deliveries.keys().next().value!);
     deliveries.set(receipt, { sender: event.sender.id, source: new WeakRef(file.data) });
     return { ...file, receipt };
   });
+  ipcMain.handle("document:read-range", (_event, filePath: string, fingerprint: string, offset: number, length: number) =>
+    readWindowDocumentRange(requireRoot(), filePath, fingerprint, offset, length));
   ipcMain.on("document:received", (event, receipt: string) => {
     const delivery = deliveries.get(receipt);
     if (!delivery || delivery.sender !== event.sender.id) return;

@@ -108,7 +108,7 @@ import { areaTabs, besideOpen, canWriteIn, currentTabId, lastDocumentOn, restore
 import { otherSide, type SplitSide } from "./splitView";
 import { PaneHost } from "./PaneHost";
 import { documentStripTab, TabStrip, type StripTab } from "./TabStrip";
-import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, blankTabId, createTab, isBlankTabId, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
+import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, blankTabId, createTab, documentData, isBlankTabId, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, clampTypesetWidth, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded, loadTypesetWidth, saveTypesetWidth } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
@@ -887,12 +887,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       ? { ...tab, file, loading: true, error: null, missing: false }
       : tab));
     try {
-      const [{ data, size, modifiedAt, identity, fingerprint }] = await Promise.all([window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
-      // Keep the editable archive, so the original file buffer can be released.
-      const archive = file.extension === "chalklee" ? await openChalkLeeArchiveForEditing(data, { transfer: true }) : undefined;
-      const content: TabContent = { value: archive ? {
-        archive, preview: fingerprint ? { fingerprint, archive: archive.archive } : undefined
-      } : { bytes: data } };
+      const [source] = await Promise.all([window.chalkLee.readDocument(file.path), prepareDocumentViewer(file.extension)]);
+      const { size, modifiedAt, identity, fingerprint } = source;
+      let content: TabContent;
+      if (file.extension === "pdf") content = { value: { pdf: source } };
+      else {
+        const data = await documentData(file.path, source);
+        // Keep the editable archive, so the original file buffer can be released.
+        const archive = file.extension === "chalklee" ? await openChalkLeeArchiveForEditing(data, { transfer: true }) : undefined;
+        content = { value: archive ? {
+          archive, preview: fingerprint ? { fingerprint, archive: archive.archive } : undefined
+        } : { bytes: data } };
+      }
       setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
         ? {
             ...tab,
@@ -3979,7 +3985,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         // What is split is what is saved, so the open editor's changes are saved first.
         const release = await prepareWorkspaceEditors(path, true);
         release();
-        return (await window.chalkLee.readDocument(path)).data;
+        return documentData(path, await window.chalkLee.readDocument(path));
       },
       onSaveAsTemplate: file => { openFile(file); setSaveTemplateRequest(file.fileId); showPlace("documents"); }
     },

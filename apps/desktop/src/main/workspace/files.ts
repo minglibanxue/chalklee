@@ -1,4 +1,5 @@
 import { isMarkdownKind, isOriginalKind } from "../../shared/document/kinds";
+import { DOCUMENT_RANGE_BYTES } from "../../shared/document/ranges";
 import { readMarkdownSource } from "../../shared/markdown/source";
 import { validateMarkdownBytes } from "./markdownSource";
 import { recordPageVersion } from "./pageVersions";
@@ -22,6 +23,7 @@ import { workspaceEntryName } from "../../shared/workspace/names";
 import { compareWorkspaceEntries, directoryEntry, documentKind, fileEntry, fileIdentity, isGoneTreeEntry, isIgnoredName } from "./treeEntries";
 import type {
   DocumentBytes,
+  DocumentRead,
   WriteDocumentResult,
   WorkspaceDirectoryNode,
   WorkspaceFileNode,
@@ -184,6 +186,10 @@ export const PREVIEW_PAPER_BYTES = 4 * 1024 * 1024;
 
 export async function readWorkspaceDocument(rootPath: string, filePath: string): Promise<DocumentBytes> {
   const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
+  return readDocumentBytes(canonicalFile, fileStats);
+}
+
+async function readDocumentBytes(canonicalFile: string, fileStats: Stats): Promise<DocumentBytes> {
   const buffer = await readFile(canonicalFile);
   // This read belongs exclusively to the caller. Only copy a subrange when
   // the backing store could expose bytes outside the file to the renderer.
@@ -192,6 +198,44 @@ export async function readWorkspaceDocument(rootPath: string, filePath: string):
   const fingerprint = data.byteLength >= PREVIEW_PAPER_BYTES && documentKind(canonicalFile) === "chalklee"
     && documentFingerprint(fileStats) === documentFingerprint(await lstat(canonicalFile)) ? documentFingerprint(fileStats) : undefined;
   return { data, modifiedAt: fileStats.mtimeMs, size: fileStats.size, identity: fileIdentity(fileStats), fingerprint };
+}
+
+/** Avoid serializing a whole book into a single Electron message. */
+export async function readWindowDocument(rootPath: string, filePath: string): Promise<DocumentRead> {
+  const { canonicalFile, fileStats } = await inspectWorkspaceDocument(rootPath, filePath);
+  const limit = (documentKind(canonicalFile) === "pdf" ? 16 : 64) * 1024 * 1024;
+  if (fileStats.size >= limit) {
+    return { size: fileStats.size, modifiedAt: fileStats.mtimeMs, identity: fileIdentity(fileStats), fingerprint: documentFingerprint(fileStats) };
+  }
+  const file = await readDocumentBytes(canonicalFile, fileStats);
+  if (file.data.byteLength !== fileStats.size) throw new Error("文档已更改，请重新打开。");
+  return file;
+}
+
+export async function readWindowDocumentRange(root: string, filePath: string, fingerprint: string, offset: number, length: number) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0 || length > DOCUMENT_RANGE_BYTES) {
+    throw new Error("读取文档的范围无效。");
+  }
+  const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
+  const check = (stats: Stats) => {
+    if (documentFingerprint(stats) !== fingerprint) throw new Error("文档已更改，请重新打开。");
+  };
+  check(fileStats);
+  if (offset > fileStats.size - length) throw new Error("读取文档的范围无效。");
+  const file = await open(canonicalFile, "r");
+  try {
+    check(await file.stat());
+    const data = new Uint8Array(length);
+    for (let at = 0; at < length;) {
+      const { bytesRead } = await file.read(data, at, length - at, offset + at);
+      if (!bytesRead) throw new Error("未能完整读取文档，请重新打开。");
+      at += bytesRead;
+    }
+    check(await file.stat());
+    return data.buffer;
+  } finally {
+    await file.close();
+  }
 }
 
 /** Resolve menu targets against the current workspace before handing them to the OS. */

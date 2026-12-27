@@ -218,6 +218,7 @@ const api: ChalkLeeDesktopApi = {
     if (receipt) ipcRenderer.send("document:received", receipt);
     return file;
   },
+  readDocumentRange: (path, fingerprint, offset, length) => ipcRenderer.invoke("document:read-range", path, fingerprint, offset, length),
   matchesOpenPaper: (path, fingerprint) => ipcRenderer.invoke("document:matches-open-paper", path, fingerprint),
   readMarkdownImage: (path, src) => ipcRenderer.invoke("document:read-image", path, src),
   htmlPageUrl: path => ipcRenderer.invoke("document:html-page-url", path),

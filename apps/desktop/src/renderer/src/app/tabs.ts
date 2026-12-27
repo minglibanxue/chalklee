@@ -1,5 +1,6 @@
 import type { ChalkLeeArchive, ChalkLeeDocument, EditableChalkLeeArchive } from "@chalklee/format";
-import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocumentResult } from "../../../shared/contracts";
+import type { DocumentRead, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WriteDocumentResult } from "../../../shared/contracts";
+import { readDocumentRange } from "../../../shared/document/ranges";
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
 import type { ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import type { FigureActivity } from "../editor/figureRedraws";
@@ -14,7 +15,13 @@ export interface TabContent {
     archive: EditableChalkLeeArchive;
     savedDocument?: ChalkLeeDocument;
     preview?: { fingerprint: string; archive: ChalkLeeArchive };
-  } | { bytes: ArrayBuffer } | null;
+  } | { pdf: DocumentRead } | { bytes: ArrayBuffer } | null;
+}
+
+/** Editors and splitting need the entire file. A PDF preview can fetch just the ranges it shows. */
+export function documentData(path: string, file: DocumentRead) {
+  if ("data" in file) return file.data;
+  return readDocumentRange(window.chalkLee.readDocumentRange!, path, file, 0, file.size);
 }
 
 export interface OpenTab {

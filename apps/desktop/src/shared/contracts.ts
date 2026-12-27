@@ -161,6 +161,10 @@ export interface DocumentBytes {
   identity?: string;
 }
 
+/** Large desktop files are read in bounded ranges, all from the same revision. */
+export type DocumentRanges = Omit<DocumentBytes, "data"> & { fingerprint: string };
+export type DocumentRead = DocumentBytes | DocumentRanges;
+
 export interface WriteDocumentResult {
   /** Identifies the saved bytes for a preview of a large paper. */
   fingerprint?: string;
@@ -520,7 +524,8 @@ export interface ChalkLeeDesktopApi {
   splitWorkspaceEntry(path: string, parts: WorkspaceSplitPart[]): Promise<WorkspaceCombineResult>;
   /** The disk path of a dropped file; empty for content that is not a file on disk. */
   pathForFile(file: File): string;
-  readDocument(path: string): Promise<DocumentBytes>;
+  readDocument(path: string): Promise<DocumentRead>;
+  readDocumentRange?(path: string, fingerprint: string, offset: number, length: number): Promise<ArrayBuffer>;
   matchesOpenPaper?(path: string, fingerprint: string): Promise<boolean>;
   /** A picture a Markdown note shows from its folder, by its address in the note; null when the workspace has no such picture. */
   readMarkdownImage(path: string, src: string): Promise<{ data: ArrayBuffer; mediaType: string } | null>;

@@ -220,6 +220,8 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
             onOpenAiSettings={onOpenAiSettings}
             onOpenConnectionSettings={onOpenConnectionSettings}
           />
+        ) : "pdf" in content ? (
+          <PdfViewer source={content.pdf} filePath={tab.file.path} active={visible} resizing={resizing} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : isMarkdownKind(tab.file.extension) && !original ? (
           <MarkdownEditor banner={banner} data={content.bytes} filePath={tab.file.path} modifiedAt={tab.loadedModifiedAt} active={active} visible={visible} showToolbar={showToolbar} readOnly={readOnly} conversion={markdownConversion} onPaperLike={handlePaperLike}
             onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError}
@@ -232,9 +234,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
           <LatexSourceViewer data={content.bytes} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
         ) : isHtmlKind(tab.file.extension) ? (
           <HtmlViewer data={content.bytes} filePath={tab.file.path} fileName={tab.file.name} modifiedAt={tab.loadedModifiedAt} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
-        ) : (
-          <PdfViewer data={content.bytes} active={visible} resizing={resizing} onController={handleController} onState={handlePreviewState} onOutline={handleOutline} onError={handleViewerError} />
-        )}
+        ) : null}
       </Suspense> : null}
       {visible && showControls ? <DocumentViewControls file={tab.file} state={state} controller={controller} original={original} /> : null}
     </div>
