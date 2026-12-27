@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("pdfjs-dist", () => ({ OPS: Object.fromEntries([
   "save", "restore", "transform", "setFillRGBColor", "setTextRenderingMode", "beginText", "endText", "setTextMatrix", "moveText",
-  "setLeadingMoveText", "nextLine", "setLeading", "setTextRise", "showText", "showSpacedText", "setFont"
+  "setLeadingMoveText", "nextLine", "setLeading", "setTextRise", "showText", "showSpacedText", "setFont",
+  "setGState", "constructPath", "stroke", "fill", "eoFill", "fillStroke", "eoFillStroke", "closeStroke", "closeFillStroke", "closeEOFillStroke", "endPath"
 ].map((name, index) => [name, index + 1])) }));
 import { OPS } from "pdfjs-dist";
 import type { PDFPageProxy, TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
@@ -79,5 +80,16 @@ describe("where words in white or drawn invisibly begin", () => {
     // later text until the state is restored.
     expect(found.hiddenText).toEqual([[0, 0], [50, 10], [50, -30 + 5], [100, 101], [30, 40]]);
     expect(found.invisibleText).toBe(true);
+  });
+
+  it("ignores transparent paths without losing visible fills or later strokes", async () => {
+    const box = [null, [100, 100, 160, 150]];
+    const found = await pdfNativeGeometry(pageOf([
+      ["save"], ["setGState", [[["CA", 0], ["ca", .5]]]], ["constructPath", [OPS.stroke, ...box]],
+      ["constructPath", [OPS.stroke, null, [20, 30, 80, 30]]], ["constructPath", [OPS.fill, null, [10, 10, 40, 40]]], ["restore"],
+      ["constructPath", [OPS.stroke, null, [200, 100, 260, 150]]]
+    ]));
+    expect(found.paths).toEqual([[10, 760, 30, 30], [200, 650, 60, 50]]);
+    expect(found.rules).toEqual([]);
   });
 });

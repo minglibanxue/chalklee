@@ -324,6 +324,42 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
   return { runs, rules: used, marks, unsettled };
 }
 
+/**
+ * A tall inline equation may sit on the text baseline with its bottom edge. Use the surrounding
+ * words to place it in reading order, keeping its printed bounds for cropping. Attach scripts first.
+ */
+export function settleRaisedEquations(runs: PdfRun[], body: number): PdfRun[] {
+  const words = (run: PdfRun) => !run.math && /[\p{Script=Han}，。；：、．]/u.test(run.item.str);
+  const prose = runs.filter(words);
+  const moved = new Map<PdfRun, PdfRun>();
+  for (const fraction of runs) {
+    if (!fraction.equation || !fraction.box || moved.has(fraction)) continue;
+    const lines = [...new Set(prose.filter(run => run.y - fraction.y > body * .3 && run.y - fraction.y < body * 1.6
+      && Math.abs(run.y - bottom(fraction)) < body * .6).map(run => run.y))];
+    // A fraction with words already beside it stays on its own line.
+    if (!lines.length || prose.some(run => Math.abs(run.y - fraction.y) < body * .25
+      && run.x < right(fraction) + body * 12 && right(run) > fraction.x - body * 12)) continue;
+    for (const y of lines.sort((a, b) => Math.abs(a - bottom(fraction)) - Math.abs(b - bottom(fraction)))) {
+      const line = runs.filter(run => Math.abs(run.y - y) < body * .15).sort((a, b) => a.x - b.x);
+      const before = line.filter(run => center(run) < center(fraction)).at(-1), after = line.find(run => center(run) > center(fraction));
+      const from = before ? right(before) - body * .5 : 0, to = after ? after.x + body * .5 : Infinity;
+      if (from > fraction.x || to < right(fraction)) continue;
+      const own = runs.filter(run => !line.includes(run) && !moved.has(run) && center(run) > from && center(run) < to
+        && run.y > top(fraction) - body * .1 && run.y < y + body * .6);
+      const left = Math.min(...own.map(run => run.x)), end = Math.max(...own.map(right));
+      if (own.some(words) || !(before && left - right(before) < body * 1.5 || after && after.x - end < body * 1.5)) continue;
+      // A shorter expression immediately before the separating comma may be raised too.
+      const earlier = before ? line.filter(run => center(run) < center(before)).at(-1) : undefined;
+      const lone = before && words(before) ? runs.filter(run => !line.includes(run) && !own.includes(run) && !words(run)
+        && center(run) < before.x && center(run) > (earlier ? right(earlier) : 0) && y - run.y > 0 && y - run.y < body * .4) : [];
+      for (const run of own) moved.set(run, { ...run, y: run.y + y - fraction.y, box: { top: top(run), bottom: bottom(run) } });
+      for (const run of lone) moved.set(run, { ...run, y });
+      break;
+    }
+  }
+  return moved.size ? runs.map(run => moved.get(run) ?? run) : runs;
+}
+
 const MATH_FONT = /math/i, OPTION_LETTER = /^\s*[A-H]\s*[.．、]\s*$/;
 /**
  * Runs of one equation printed apart on a line (2𝑥 + 5𝑦 = 8): consecutive runs of an equation font, close together,

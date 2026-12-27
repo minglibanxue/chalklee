@@ -4,7 +4,7 @@ import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalk
 import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import type { ImportImage, ImportUnit } from "../../../shared/conversion/types";
 import { joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, paragraphEndsAt, splitWordSourceBlocks, tidyWordInlines, wordSourceText } from "../../../shared/conversion/wordSource";
-import { drawnRootBar, joinPdfEquations, rebuildPdfFormulas, type PdfRun } from "./pdfFormulaLayout";
+import { drawnRootBar, joinPdfEquations, rebuildPdfFormulas, runLatex, settleRaisedEquations, type PdfRun, type UprightTest } from "./pdfFormulaLayout";
 import { pdfFigureAreas, pdfFrameAreas, pdfTableAreas, type PdfFigureArea } from "./pdfFigureAreas";
 
 type Matrix = number[];
@@ -40,10 +40,10 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
   let matrix: Matrix = [1, 0, 0, 1, 0, 0], invisibleText = false, fullPageImage = false;
   const stack: Matrix[] = [], rules: Box[] = [], formulaRules: Box[] = [], paths: Box[] = [], corners = new Map<Box, [number, number][]>(), paints = new Map<Box, string>(), boxes = new Set<Box>(), signs = new Set<Box>();
   // Where forms are drawn (an equation editor's equations often are), and in what colours, for the shapes that show.
-  let placed: Matrix = [1, 0, 0, 1, 0, 0], fill = "#000000", stroke = "#000000";
+  let placed: Matrix = [1, 0, 0, 1, 0, 0], fill = "#000000", stroke = "#000000", fillAlpha = 1, strokeAlpha = 1;
   // Where the next words start, while it is known: after words are shown it has moved on by their width.
   let textMatrix: Matrix | undefined, lineMatrix: Matrix = [1, 0, 0, 1, 0, 0], leading = 0, rise = 0, renderMode = 0;
-  const placedStack: { placed: Matrix; fill: string; stroke: string; leading: number; rise: number; renderMode: number }[] = [], forms: Matrix[] = [];
+  const placedStack: { placed: Matrix; fill: string; stroke: string; fillAlpha: number; strokeAlpha: number; leading: number; rise: number; renderMode: number }[] = [], forms: Matrix[] = [];
   const hiddenText: [number, number][] = [];
   const line = (matrix: Matrix) => { lineMatrix = matrix; textMatrix = matrix; };
   const fonts: NonNullable<PdfNativeGeometry["fonts"]> = {};
@@ -57,16 +57,20 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
           measure: (text, size) => { context.font = `${size}px "${font.loadedName}"`; return context.measureText(text).width; } };
       } catch { /* Unavailable font metrics keep partial underlines on the visual path. */ }
     }
-    if (op === OPS.save) { stack.push([...matrix]); placedStack.push({ placed: [...placed], fill, stroke, leading, rise, renderMode }); }
+    if (op === OPS.save) { stack.push([...matrix]); placedStack.push({ placed: [...placed], fill, stroke, fillAlpha, strokeAlpha, leading, rise, renderMode }); }
     else if (op === OPS.restore) {
       matrix = stack.pop() ?? [1, 0, 0, 1, 0, 0];
-      ({ placed, fill, stroke, leading, rise, renderMode } = placedStack.pop() ?? { placed: [1, 0, 0, 1, 0, 0], fill: "#000000", stroke: "#000000", leading: 0, rise: 0, renderMode: 0 });
+      ({ placed, fill, stroke, fillAlpha, strokeAlpha, leading, rise, renderMode } = placedStack.pop() ?? { placed: [1, 0, 0, 1, 0, 0], fill: "#000000", stroke: "#000000", fillAlpha: 1, strokeAlpha: 1, leading: 0, rise: 0, renderMode: 0 });
     }
     else if (op === OPS.transform) { matrix = multiply(matrix, args); placed = multiply(placed, args); }
     else if (op === OPS.paintFormXObjectBegin) { forms.push([...placed]); if (args?.[0]?.length === 6) placed = multiply(placed, Array.from(args[0] as ArrayLike<number>)); }
     else if (op === OPS.paintFormXObjectEnd) placed = forms.pop() ?? placed;
     else if (op === OPS.setFillRGBColor && typeof args?.[0] === "string") fill = args[0].toLowerCase();
     else if (op === OPS.setStrokeRGBColor && typeof args?.[0] === "string") stroke = args[0].toLowerCase();
+    else if (op === OPS.setGState && Array.isArray(args?.[0])) for (const [key, value] of args[0] as [string, unknown][]) {
+      if (key === "ca" && typeof value === "number") fillAlpha = value;
+      if (key === "CA" && typeof value === "number") strokeAlpha = value;
+    }
     else if (op === OPS.setTextRenderingMode) { renderMode = args[0]; if ([3, 7].includes(renderMode)) invisibleText = true; }
     else if (op === OPS.beginText) line([1, 0, 0, 1, 0, 0]);
     else if (op === OPS.setTextMatrix) line(Array.from((args?.length === 6 ? args : args?.[0]) as ArrayLike<number>));
@@ -88,13 +92,12 @@ export async function pdfNativeGeometry(page: PDFPageProxy): Promise<PdfNativeGe
       if (box[2] * box[3] > viewport.width * viewport.height * .65) fullPageImage = true;
     } else if (op === OPS.constructPath && args?.[2]?.length === 4 && PAINTED.has(args[0])) {
       const [x, y, right, bottom] = args[2];
-      if ([OPS.stroke, OPS.fill, OPS.eoFill].includes(args[0])) {
-        const box = bounds(multiply(viewport.transform, placed), x, y, right - x, bottom - y);
-        if (box[2] >= 8 && box[3] <= 1.5) rules.push(box);
-      }
-      const strokes = STROKED.has(args[0]), fills = args[0] !== OPS.stroke && args[0] !== OPS.closeStroke;
+      // An invisible path is neither a figure nor a rule under the words.
+      const strokes = STROKED.has(args[0]) && strokeAlpha > .02, fills = args[0] !== OPS.stroke && args[0] !== OPS.closeStroke && fillAlpha > .02;
+      if (!strokes && !fills) return;
+      const box = bounds(multiply(viewport.transform, placed), x, y, right - x, bottom - y);
+      if ([OPS.stroke, OPS.fill, OPS.eoFill].includes(args[0]) && box[2] >= 8 && box[3] <= 1.5) rules.push(box);
       if (strokes && stroke !== "#ffffff" || fills && fill !== "#ffffff") {
-        const box = bounds(multiply(viewport.transform, placed), x, y, right - x, bottom - y);
         if (box[2] >= 2 && box[3] <= 1.5) formulaRules.push(box);
         paths.push(box);
         if (fills && fill !== "#ffffff") paints.set(box, fill);
@@ -252,9 +255,9 @@ function attachPdfScripts(runs: PdfRun[], geometry: PdfNativeGeometry): PdfRun[]
     const part = (list: PdfRun[]) => list.sort((a, b) => a.x - b.x).map(script => formulaText(script.item.str.trim(), upright(script))).join("");
     // A prime is printed raised but written after its letter: A′ is A'.
     const sup = part(entry.sup), primes = /^[′″]+$/.test(sup) ? sup.replace(/″/g, "''").replace(/′/g, "'") : undefined;
-    const latex = formulaText(token, upright(run)) + (entry.sub.length ? `_{${part(entry.sub)}}` : "") + (primes ?? (entry.sup.length ? `^{${sup}}` : ""));
+    const latex = (run.math ? run.math.latex : formulaText(token, upright(run))) + (entry.sub.length ? `_{${part(entry.sub)}}` : "") + (primes ?? (entry.sup.length ? `^{${sup}}` : ""));
     const right = Math.max(run.x + run.width, ...[...entry.sub, ...entry.sup].map(script => script.x + script.width));
-    return { ...run, width: right - run.x, math: { prefix: run.item.str.slice(0, -token.length), latex }, parts: [run, ...entry.sub, ...entry.sup] };
+    return { ...run, width: right - run.x, math: { prefix: run.math ? run.math.prefix : run.item.str.slice(0, -token.length), latex }, parts: [...printedParts(run), ...entry.sub, ...entry.sup] };
   });
 }
 
@@ -430,20 +433,42 @@ const symbolCharacter = (char: string) => {
 };
 /** The brackets and bars of WPS's equation font, which names no characters: one shape for both sides, the closing one mirrored. */
 const WPS_BRACKETS = new Map([["\uF0EE", "()"], ["\uF0CB", "()"], ["\uF0F6", "[]"], ["\uF0F4", "||"]]);
-/** Its other marks: the leaders of a contents page and the primes. */
-const WPS_MARKS: Readonly<Record<string, string>> = { "\uF001": ".", "\uF00A": "′", "\uF00B": "″" };
+/** Its equation space, the leaders of a contents page and the primes. */
+const WPS_MARKS: Readonly<Record<string, string>> = { "\uEF02": " ", "\uF001": ".", "\uF00A": "′", "\uF00B": "″" };
 const wpsFont = (name?: string) => /PMExtra/i.test(name ?? "");
-/** Its tall brace is printed in three pieces, one over another, the top one on the baseline of the line the brace stands in. */
-function joinWpsBraces(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"], body: number): PdfRun[] {
-  const piece = (run: PdfRun, code: string) => run.item.str.trim() === code && wpsFont(fonts?.[run.item.fontName]?.name);
-  const taken = new Set<PdfRun>(), braces = new Map<PdfRun, PdfRun>();
-  for (const head of runs.filter(run => piece(run, "\uF0E0"))) {
-    const rest = ["\uF0E1", "\uF0E2"].map(code => runs.find(run => piece(run, code) && !taken.has(run) && Math.abs(run.x - head.x) < 1 && run.y >= head.y - 1 && run.y <= head.y + head.height));
-    if (!rest.every(run => run)) continue;
-    rest.forEach(run => taken.add(run!));
-    braces.set(head, { ...head, item: { ...head.item, str: "{" }, height: body, box: { top: head.y - head.height * 1.05, bottom: head.y + head.height * .68 } });
+/** Its tall brackets are printed in pieces, one over another: top, middles and foot. */
+const WPS_TALL: readonly { codes: string; sides: string }[] = [{ codes: "\uF0E0\uF0E1\uF0E2", sides: "{}" }, { codes: "\uF0E8\uF0EA\uF0E9", sides: "[]" }];
+/** Its arrow over a vector: a shaft and a head, or a short one over one letter. */
+const WPS_ARROW = /^[\uF099\uF097\uF029]$/;
+/** The tall brackets of WPS's equation font put together, and the letters it prints an arrow over read as vectors. */
+function joinWpsShapes(runs: PdfRun[], fonts: PdfNativeGeometry["fonts"], body: number, upright: UprightTest): PdfRun[] {
+  const pieces = runs.filter(run => run.item.str.trim().length === 1 && wpsFont(fonts?.[run.item.fontName]?.name));
+  if (!pieces.length) return runs;
+  const taken = new Set<PdfRun>(), read = new Map<PdfRun, PdfRun>();
+  for (const { codes, sides } of WPS_TALL) for (const head of pieces.filter(run => run.item.str.trim() === codes[0])) {
+    const rest = pieces.filter(run => codes.includes(run.item.str.trim()) && run !== head && !taken.has(run)
+      && Math.abs(run.x - head.x) < 1 && run.y >= head.y - 1 && run.y <= head.y + head.height * 6).sort((a, b) => a.y - b.y);
+    // Down to its foot: another bracket may stand under it.
+    const foot = rest.findIndex(run => run.item.str.trim() === codes[2]);
+    if (foot < 0 || rest.slice(0, foot).some(run => run.item.str.trim() === codes[0])) continue;
+    const own = rest.filter(run => run.y <= rest[foot].y + 1), last = rest[foot];
+    if (!own.some(run => run.item.str.trim() === codes[1])) continue;
+    own.forEach(run => taken.add(run));
+    // The pieces of a brace are as tall as half of it, its top one on the line; those of a bracket are of one size.
+    const [y, top, bottom] = sides === "{}" ? [head.y, head.y - head.height * 1.05, head.y + head.height * .68]
+      : [(head.y + last.y) / 2 - head.height * .06, head.y - head.height * .92, last.y + head.height * .08];
+    read.set(head, { ...head, item: { ...head.item, str: sides[head.item.transform[0] < 0 ? 1 : 0] }, y, height: body, box: { top, bottom } });
   }
-  return braces.size ? runs.filter(run => !taken.has(run)).map(run => braces.get(run) ?? run) : runs;
+  for (const letters of runs) {
+    if (!/^\s*[A-Za-z]{1,3}\s*$/.test(letters.item.str)) continue;
+    const arrow = pieces.filter(run => WPS_ARROW.test(run.item.str.trim()) && !taken.has(run) && letters.y - run.y > run.height * .45 && letters.y - run.y < run.height * 1.1
+      && run.x < letters.x + letters.width + run.height * .35 && run.x + run.width > letters.x);
+    if (!arrow.some(run => run.item.str.trim() !== "\uF099")) continue;
+    arrow.forEach(run => taken.add(run));
+    read.set(letters, { ...letters, math: { prefix: "", latex: `\\overrightarrow{${runLatex(letters.item.str, upright(letters))}}` }, parts: [letters, ...arrow.map(run => ({ ...run, item: { ...run.item, str: "→" } }))], equation: true,
+      box: { top: Math.min(...arrow.map(run => run.y - run.height * .5)), bottom: letters.y } });
+  }
+  return read.size ? runs.filter(run => !taken.has(run)).map(run => read.get(run) ?? run) : runs;
 }
 /** Every math letter in pairs of the same letter. */
 const DOUBLED_MATH = /^(?:([\u{1D400}-\u{1D7FF}])\1|[^\u{1D400}-\u{1D7FF}])*$/u;
@@ -520,9 +545,16 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   let positioned: PdfRun[] = items.map(item => {
     const matrix = multiply(geometry.transform, item.transform), mirrored = item.transform[0] < 0;
     const wps = wpsFont(geometry.fonts?.[item.fontName]?.name), bracket = wps ? WPS_BRACKETS.get(item.str.trim())?.[mirrored ? 1 : 0] : undefined;
-    if (wps && /[\uF001\uF00A\uF00B]/.test(item.str)) item = { ...item, str: item.str.replace(/[\uF001\uF00A\uF00B]/g, mark => WPS_MARKS[mark]) };
+    if (wps) item = { ...item, str: item.str.replace(/[\uEF02\uF001\uF00A\uF00B]/g, mark => WPS_MARKS[mark]) };
     // A mirrored shape is set from its right edge.
     const run = { item, x: mirrored ? matrix[4] - item.width : matrix[4], y: matrix[5], height: Math.hypot(matrix[2], matrix[3]), width: item.width };
+    // The space a run ends with is no part of what is printed: "= " does not reach over the fraction after it. Its
+    // spaces share what its words leave.
+    const ending = item.str.length - item.str.trimEnd().length;
+    if (ending && !mirrored) {
+      const words = geometry.fonts?.[item.fontName]?.measure(item.str.replace(/\s/g, ""), run.height) ?? 0;
+      if (words > 0 && words < run.width) run.width -= (run.width - words) / item.str.match(/\s/g)!.length * ending;
+    }
     if (!bracket) return run;
     // Drawn at .81 of the type it stands in and stretched to what it holds, around the middle of the line.
     const size = Math.hypot(matrix[0], matrix[1]) / .81;
@@ -570,8 +602,8 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const sizes = new Map<number, number>();
   for (const part of positioned) sizes.set(Math.round(part.height * 2) / 2, (sizes.get(Math.round(part.height * 2) / 2) ?? 0) + part.item.str.length);
   const body = [...sizes].sort((a, b) => b[1] - a[1])[0][0];
-  positioned = joinWpsBraces(positioned, geometry.fonts, body);
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
+  positioned = joinWpsShapes(positioned, geometry.fonts, body, upright);
   // Fractions, roots and systems an equation editor printed are settled by their bars and positions before scripts are read.
   const bars = geometry.formulaRules ?? geometry.rules;
   // A frame round the words, or a table's cell, is no line meeting a root sign in it.
@@ -619,7 +651,7 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const frameEdge = (rule: Box) => frameBoxes.some(frame => Math.abs(rule[0] - frame[0]) <= 3 && Math.abs(rule[2] - frame[2]) <= 6
     && (Math.abs(rule[1] - frame[1]) <= 2 || Math.abs(rule[1] - frame[1] - frame[3]) <= 2));
   if (pageFrames.length) result.frames = pageFrames.map(box => ({ box, refs: [] }));
-  const runs = joinPdfEquations(attachPdfArrowConditions(attachPdfScripts(readable, geometry), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
+  const runs = joinPdfEquations(attachPdfArrowConditions(settleRaisedEquations(attachPdfScripts(readable, geometry), body), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
   // A root sign drawn whose formula was not rebuilt is recognized with its row, as an unrebuilt "√" is.
   const roots = rebuilt.unsettled.map(root => [root[1], root[1] + root[3]] as [number, number]);
   const bands = pdfFormulaBands(runs, geometry, body, settled, local ? { spans: options.spans ?? [] } : undefined, [...roots, ...local ? [] : options.spans ?? []]);

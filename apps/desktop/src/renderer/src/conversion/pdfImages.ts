@@ -49,7 +49,10 @@ export async function extractPdfFigures(page: PDFPageProxy, pageNumber: number, 
         const canvas = document.createElement("canvas");
         canvas.width = raw.width; canvas.height = raw.height;
         const context = canvas.getContext("2d")!;
-        if (raw.bitmap) context.drawImage(raw.bitmap, 0, 0);
+        if (raw.bitmap) {
+          context.drawImage(raw.bitmap, 0, 0);
+          if (leavesNoMark(canvas, context)) { canvas.width = canvas.height = 1; continue; }
+        }
         else {
           const rgba = context.createImageData(raw.width, raw.height);
           if (raw.data?.length === rgba.data.length) rgba.data.set(raw.data);
@@ -58,6 +61,7 @@ export async function extractPdfFigures(page: PDFPageProxy, pageNumber: number, 
               rgba.data[p * 4] = raw.data[p * 3]; rgba.data[p * 4 + 1] = raw.data[p * 3 + 1]; rgba.data[p * 4 + 2] = raw.data[p * 3 + 2]; rgba.data[p * 4 + 3] = 255;
             }
           } else continue;
+          if (blankPixels(rgba.data)) { canvas.width = canvas.height = 1; continue; }
           context.putImageData(rgba, 0, 0);
         }
         const dataUrl = canvas.toDataURL("image/png");
@@ -74,6 +78,23 @@ export async function extractPdfFigures(page: PDFPageProxy, pageNumber: number, 
   // is an isolated illustration; drop them so recognition crops real drawings from the rendered page instead.
   if (isTiledPageScan(images)) return [];
   return images;
+}
+
+/** Whether these pixels (RGBA) leave the paper white: a watermark set wholly transparent, a blank patch. */
+function blankPixels(pixels: Uint8ClampedArray): boolean {
+  for (let at = 0; at < pixels.length; at += 4) {
+    if (pixels[at + 3] * (255 - Math.min(pixels[at], pixels[at + 1], pixels[at + 2])) > 255 * 4) return false;
+  }
+  return true;
+}
+
+/** Nothing of such a picture is seen, and the words it lies over are no part of it. A small copy settles most of them. */
+function leavesNoMark(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D): boolean {
+  const small = document.createElement("canvas");
+  small.width = Math.min(64, canvas.width); small.height = Math.min(64, canvas.height);
+  const copy = small.getContext("2d")!;
+  copy.drawImage(canvas, 0, 0, small.width, small.height);
+  return blankPixels(copy.getImageData(0, 0, small.width, small.height).data) && blankPixels(context.getImageData(0, 0, canvas.width, canvas.height).data);
 }
 
 /** Whether extracted PDF image objects tile most of the page like scanner strips rather than separate drawings. */

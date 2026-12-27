@@ -127,10 +127,21 @@ export function pdfFigureAreas(paths: readonly Box[], pictures: readonly Box[], 
     }
   };
   merge(body * .6);
-  // Rules a figure is drawn with: an axis, the rows of a grid.
-  for (const rule of paths.filter(box => box[3] <= 1.5 && box[2] < page.width * .8)) {
+  // Rules a figure is drawn with: an axis, the rows of a grid. A rail may end in a separate
+  // short stroke. Join that part only at an aligned end, not every nearby underline.
+  const rules = paths.filter(box => box[3] <= 1.5 && box[2] < page.width * .8);
+  const rails: { area: Box; rule: Box }[] = [];
+  for (const rule of rules) {
     const area = areas.find(found => near(found, rule, 1));
-    if (area) Object.assign(area, union(area, rule));
+    if (!area) continue;
+    Object.assign(area, union(area, rule));
+    if (rule[2] > body * 2) rails.push({ area, rule });
+  }
+  for (const end of rules) {
+    if (end[2] > body * 2) continue;
+    const rail = rails.find(({ rule }) => Math.abs(end[1] - rule[1]) < .5
+      && (Math.abs(right(end) - rule[0]) < 2 || Math.abs(end[0] - right(rule)) < 2));
+    if (rail) Object.assign(rail.area, union(rail.area, end));
   }
   merge(body * .6);
   areas = areas.filter(box => box[2] >= body * 1.6 && box[3] >= body * 1.6 && box[2] * box[3] < page.width * page.height * .6);

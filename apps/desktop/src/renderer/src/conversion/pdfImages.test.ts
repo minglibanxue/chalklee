@@ -5,15 +5,16 @@ import { extractPdfFigures, isTiledPageScan } from "./pdfImages";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-function pageFixture(width = 240, height = 180, x = 20, y = 30) {
-  const raw = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4) };
+function pageFixture(width = 240, height = 180, x = 20, y = 30, pixel = [0, 0, 0, 255], bitmap = false) {
+  const data = Uint8ClampedArray.from({ length: 8 * 8 * 4 }, (_, at) => pixel[at % pixel.length]);
+  const raw = { width: 8, height: 8, data, bitmap };
   const get = vi.fn((_id: string, callback?: (value: unknown) => void) => {
     if (!callback) throw new Error("Requesting object that isn't resolved yet");
     queueMicrotask(() => callback(raw));
   });
   vi.stubGlobal("document", { createElement: () => ({
     width: 0, height: 0,
-    getContext: () => ({ createImageData: () => ({ data: new Uint8Array(8 * 8 * 4) }), putImageData: vi.fn() }),
+    getContext: () => ({ createImageData: () => ({ data: new Uint8ClampedArray(data.length) }), putImageData: vi.fn(), drawImage: vi.fn(), getImageData: () => ({ data }) }),
     toDataURL: () => "data:image/png;base64,aW1hZ2U="
   }) });
   const page = {
@@ -32,6 +33,13 @@ describe("PDF import figures", () => {
     expect(images).toHaveLength(1);
     expect(images[0]).toMatchObject({ id: "pdf_image_2_1", widthPt: 240, heightPt: 180, dataUrl: "data:image/png;base64,aW1hZ2U=" });
     expect(images[0].pageBounds).toEqual([20 / 600 * 1000, 30 / 800 * 1000, 400, 225]);
+  });
+
+  it.each([false, true])("ignores invisible images but keeps faint marks (bitmap: %s)", async bitmap => {
+    const read = (pixels: number[]) => extractPdfFigures(pageFixture(240, 180, 20, 30, pixels, bitmap).page, 1);
+    for (const pixel of [[0, 0, 0, 0], [255, 255, 255, 255], [90, 90, 90, 1]]) expect(await read(pixel)).toEqual([]);
+    expect(await read([255, 255, 255, 255, 200, 200, 200, 255])).toHaveLength(1);
+    expect(await read([255, 255, 255, 255, 0, 0, 0, 40])).toHaveLength(1);
   });
 
   it("leaves full-page scans for visual transcription instead of inserting a page image", async () => {

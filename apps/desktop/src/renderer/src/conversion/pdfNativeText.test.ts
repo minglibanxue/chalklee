@@ -10,6 +10,21 @@ const body = [item("An original reading passage with enough native text to inspe
 const extract = (items = body, extra: Partial<PdfNativeGeometry> = {}) => extractPdfNativeText({ items }, { ...geometry, ...extra }, 1);
 
 describe("native PDF text eligibility and source extraction", () => {
+  it("keeps the page editable when a rail ends in a separate short stroke, leaving a nearby blank in the text", () => {
+    const rail: [number, number, number, number] = [120, 225, 140, 0];
+    const end: typeof rail = [106, 225.2, 12.5, 0];
+    const blank: typeof rail = [72, 205, 46, 0];
+    const words = [...body, item("15．如图，金属杆在导轨上运动。", 50, 150, 165), item("速度", 50, 204, 20)];
+    for (const rules of [[end, rail, blank], [rail, end, blank]]) {
+      const page = readPdfPageByRules({ items: words }, { ...geometry, rules, paths: [...rules, [120, 175, 140, 50]] }, 1);
+      expect(page?.lines.some(line => line.text.startsWith("15．"))).toBe(true);
+      const figures = page?.regions?.filter(region => region.figure);
+      expect(figures).toHaveLength(1);
+      expect(figures![0].box[0] * geometry.width / 1000).toBeLessThanOrEqual(end[0]);
+      expect(page?.lines.find(line => line.text.startsWith("速度"))?.text).toContain("_");
+    }
+  });
+
   it.each([[116, "^"], [124, "_"]])("rebuilds a smaller script after its base as a formula instead of another paragraph (baseline %s)", (baseline, kind) => {
     const small = { ...item("2", 58, baseline, 4), height: 6, transform: [6, 0, 0, 6, 58, 800 - baseline] };
     const value = extract([...body, item("F", 50, 120, 7), small, item("offspring", 66, 120)]);
@@ -361,6 +376,39 @@ describe("formulas set as large as the words round them", () => {
     const system = read([item("∴", 50, 140, 8), mark("\uF0E0", 60, 139.5, 14), mark("\uF0E1", 60, 145.8, 14), mark("\uF0E2", 60, 146, 14), item("x=46，", 66, 133.5, 25), item("y=30．", 66, 147, 25)]);
     expect(last(system)).toBe("∴$\\begin{cases}\\mathrm{x}=46,\\\\\\mathrm{y}=30\\text{．}\\end{cases}$");
     expect(system.regions ?? []).toHaveLength(0);
+  });
+
+  it("only interprets a private spacing glyph in the font that defines it", () => {
+    const line = (gap: TextItem) => read([item("从", 50, 140, 10), gap, item("原点出发", 64, 140, 40)]);
+    expect(last(line(mark("\uEF02", 60, 140)))).toBe("从原点出发");
+    expect(line(item("\uEF02", 60, 140, 4)).regions).toHaveLength(1);
+  });
+
+  it("reads the tall square brackets WPS prints in pieces, and the arrow over a vector", () => {
+    const flipped = (code: string, x: number, top: number) => ({ ...mark(code, x, top), transform: [-10, 0, 0, 10, x + 4, 800 - top] });
+    const value = read([item("α∈", 50, 140, 12), mark("\uF0E8", 64, 136.5), mark("\uF0EA", 64, 140.8), mark("\uF0E9", 64, 144.7), item("0，", 70, 140, 8), item("π", 81, 134.5, 5), item("3", 81, 146.8, 5),
+      flipped("\uF0E8", 90, 136.5), flipped("\uF0EA", 90, 140.8), flipped("\uF0E9", 90, 144.7), item("时", 97, 140, 10)], [[79, 137.3, 9, 0]]);
+    expect(last(value)).toBe("α∈[0，$\\dfrac{\\pi}{3}$]时");
+    expect(value.regions ?? []).toHaveLength(0);
+    const vector = read([item("由", 50, 140, 10), item("PM", 62, 140, 11), mark("\uF099", 65, 131), mark("\uF097", 70, 131), item("=3", 76, 140, 10), item("v", 90, 140, 5), mark("\uF029", 91, 134), item("，得", 98, 140, 15)]);
+    expect(last(vector)).toMatch(/^由\$\\overrightarrow\{.*PM.*\}\$=3\$\\overrightarrow\{.*v.*\}\$，得$/);
+    expect(vector.regions ?? []).toHaveLength(0);
+  });
+
+  it("reads an equation that stands on the words' line with its foot in the gap it is printed in", () => {
+    const raised = (gapAfter: TextItem[]) => read([item("所需时间分别为", 50, 160, 70), item("t", 122, 148, 4), small("1", 126, 150.5), item("=", 131, 148, 6), item("3", 142, 142, 5), item("10", 140, 157, 10), item("s", 152, 148, 5), ...gapAfter],
+      [[139, 145.5, 12, 0]]);
+    expect(last(raised([item("，然后停下", 158, 160, 50)]))).toBe("所需时间分别为$\\mathrm{t}_{1}$=$\\dfrac{3}{10}\\mathrm{s}$，然后停下");
+    // Words on the fraction's own line keep it there, whatever is printed under them.
+    const own = raised([item("，然后停下", 158, 148, 50)]);
+    expect(own.lines.at(-1)?.text).not.toContain("dfrac");
+  });
+
+  it("does not count the space a sign ends with as printed over the fraction after it", () => {
+    const measured = { ...fonts, font: { bold: false, italic: false, measure: (text: string) => text.length * 5 } };
+    const value = read([item("d= ", 50, 140, 22), item("1", 63, 134.5, 5), item("2", 63, 146.8, 5), item("时", 72, 140, 10)], [[61, 137.3, 9, 0]], { fonts: measured });
+    expect(last(value)).toBe("d=$\\dfrac{1}{2}$时");
+    expect(value.regions ?? []).toHaveLength(0);
   });
 
   it("reads what a quantity is of, in words or a figure's sign under its letter", () => {
