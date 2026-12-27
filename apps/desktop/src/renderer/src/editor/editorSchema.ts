@@ -34,6 +34,7 @@ import { ChalkLeeReviewMarkerExtension } from "./reviewMarkers";
 import { ChalkLeeTidyExtension } from "./tidyMode";
 import { ChalkLeeWaitingAnswerExtension } from "./waitingAnswerActions";
 import { ChalkLeeAutoNumberExtension } from "./autoNumbers";
+import { ChalkLeeTitleAcrossExtension } from "./titleAcross";
 import { ChalkLeeQuestionStripesExtension } from "./questionStripes";
 import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
 import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode, ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
@@ -191,6 +192,7 @@ export const chalkLeeExtensions = [
   ChalkLeeTidyExtension,
   ChalkLeeWaitingAnswerExtension,
   ChalkLeeAutoNumberExtension,
+  ChalkLeeTitleAcrossExtension,
   ChalkLeeQuestionStripesExtension,
   ChalkLeeTransientAnswerSpaceExtension,
   ChalkLeeOutputAppendixNode,

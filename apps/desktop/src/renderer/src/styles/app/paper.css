@@ -239,6 +239,24 @@ img.ProseMirror-separator {
 }
 
 
+/* 大标题 reaching across the columns, which start again under it. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-editor-content > [data-across-columns] {
+  column-span: all;
+}
+
+/* The line between the columns where ChalkLeeColumnRules draws it. */
+.chalklee-paper[data-column-count][data-column-rules="drawn"] .chalklee-editor-content { column-rule: none; }
+.chalklee-column-rule { position: absolute; width: 0; }
+
+/* No column break holds before a block across the columns. A new sheet for it takes the room left in the last column. */
+.chalklee-paper:not([data-column-count="1"])[data-column-count] [data-chalklee-page-break]:has(+ .chalklee-column-page-skip[data-rest]) {
+  break-after: auto;
+}
+.chalklee-column-page-skip > :is(.chalklee-column-page-place, .chalklee-column-page-rest) {
+  break-after: auto;
+  break-inside: avoid;
+}
+
 /* A page break on the following block would override the last column break of the skip. */
 .chalklee-column-page-skip + *,
 .chalklee-column-page-skip + .react-renderer > .chalklee-question-object,

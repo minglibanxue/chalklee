@@ -1,5 +1,6 @@
 import { chalkLeePaperMarks, chalkLeePaperMarksRedrawn } from "../../../shared/document/paperMarks";
 import { CHALKLEE_PAPERS, chalkLeeMmToPt as mmToPt, chalkLeePaperSize as paperSize } from "../../../shared/document/papers";
+import { chalkLeeWithTitleAcross } from "../../../shared/document/titleAcross";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { EditorState } from "@tiptap/pm/state";
 import { chalkLeePortraitPageSize, type ChalkLeePageAppearance } from "@chalklee/format";
@@ -60,7 +61,7 @@ export function chalkLeePageSettingsTransaction(state: EditorState, patch: Chalk
   if (!current) return null;
   const { widthPt: _width, heightPt: _height, ...kept } = current;
   // A size of its own goes with it when the page takes a paper that has a name.
-  const page = { ...patch.size && patch.size !== "custom" ? kept : current, ...patch, marginsPt: { ...current.marginsPt, ...patch.marginsPt } };
+  const page = chalkLeeWithTitleAcross(current, { ...patch.size && patch.size !== "custom" ? kept : current, ...patch, marginsPt: { ...current.marginsPt, ...patch.marginsPt } });
   const { width, height } = chalkLeePageSizePt(page);
   const margins = page.marginsPt;
   if (![width, height].every(value => Number.isFinite(value) && value > 0)

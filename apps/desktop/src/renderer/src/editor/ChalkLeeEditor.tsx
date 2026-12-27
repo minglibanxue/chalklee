@@ -30,6 +30,7 @@ import type { ChalkLeeCopyFile } from "./clipboardAttributes";
 import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
+import { chalkLeeHasTitleAcross } from "./titleAcross";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingBlankPages";
@@ -180,7 +181,7 @@ import { chalkLeeCaretIn, chalkLeeCaretKindLookTransaction, chalkLeeKindLookWord
 import { chalkLeeDefaultBoxKeywords, chalkLeeLabelKind, chalkLeeLayoutAppliedBody, chalkLeeLayoutFromDocument, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument } from "../../../shared/document/layoutSample";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, ChalkLeeBoxStylePreviewContext, chalkLeeBoxKindPreview, chalkLeeBoxStylesCss, type ChalkLeeBoxStylePreview } from "./boxStyles";
-import { ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, chalkLeeLayoutNamesHeadings, chalkLeeSheetShiftPx, usePaperPageRange, type ChalkLeeRunningHeadings } from "./ChalkLeeRunningLines";
+import { ChalkLeeColumnRules, ChalkLeePageDecorationLayer, ChalkLeePaperSheets, ChalkLeeRunningLines, chalkLeeLayoutNamesHeadings, chalkLeeSheetShiftPx, usePaperPageRange, type ChalkLeeRunningHeadings } from "./ChalkLeeRunningLines";
 import { chalkLeeSequentialNumbersAsAuto } from "../../../shared/document/numbering";
 import { SaveSplitControl, ChalkLeeToolbarCombo, ToolbarButton, ChalkLeeTextColorPalette, ChalkLeeHighlightColorPalette, LineHeightMenu, FontSettingMenuItem, ToolbarSplitMenu } from "./toolbarControls";
 import { chalkLeeExtensions } from "./editorSchema";
@@ -190,7 +191,7 @@ import { base64, ChalkLeeImageDisplayContext, chalkLeeClipboardExtension, create
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
 import { releaseChalkLeeHistoryCache } from "./historyCache";
 import { paperSheetGeometry, pageStyle, pageBackgroundStyle, pageSizePx, pageContentHeightPx, type ChalkLeeZoomAnchor, captureChalkLeeZoomAnchor, restoreChalkLeeZoomAnchor, keepChalkLeeColumnPosition, clampZoom } from "./pageView";
-import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
+import { applyChalkLeeMeasuredGaps, discardChalkLeeColumnQuestionMeasurer, discardChalkLeeFlowMeasurements, fitChalkLeeWideFormulas, reflowChalkLeeColumns, type ChalkLeeColumnRuleStretch, measureChalkLeePagination, rememberChalkLeeDisplayedFlow, rememberIntactBlocks, intactBlockEditKeepsPagination, type IntactBlockMeasurements } from "./paginationMeasure";
 import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
@@ -624,6 +625,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [zoomScheduler]);
   const [zoomMode, setZoomMode] = useState<PreviewState["zoomMode"]>(initialDormantView?.zoomMode ?? "fit-width");
   const [pageMetrics, setPageMetrics] = useState({ currentPage: 1, pageCount: 1 });
+  const [columnRules, setColumnRules] = useState<ChalkLeeColumnRuleStretch[] | null>(null);
   const [partialPages, setPartialPages] = useState(false);
   const [paginationReady, setPaginationReady] = useState(false);
   const [fitReady, setFitReady] = useState(false);
@@ -3534,6 +3536,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const content = paper?.querySelector<HTMLElement>(".chalklee-editor-content");
     if (!editor || !paper || !content || content.querySelector(".chalklee-image-node:is(.is-resizing, .is-drag-source)")) return;
     if (!content.getClientRects().length) return;
+    // Only the whole flow tells where the columns under each title start.
+    if (paperViewport(editor) && chalkLeeHasTitleAcross(editor.state.doc)) return paperViewport(editor)?.expand();
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
@@ -3586,7 +3590,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     }
     let pageCount: number;
     // Whether this pagination measured all of the layout and placed its page gaps.
-    let measured = false;
+    let measured = false, rules: ChalkLeeColumnRuleStretch[] | null = null;
     if (columns) {
       const sameDesign = (designRef.current?.css ?? "") === designSource;
       const customLayout = designStyles?.affectsLayout === true || !sameDesign;
@@ -3596,6 +3600,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         previous, customLayout, measurementCss: designStyles?.measurementCss ?? ""
       });
       pageCount = columns.pageCount;
+      rules = columns.rules;
       measured = !previous && !customLayout && !designSource;
     } else {
       // Measuring everything also keeps what each block measured, so that the first edit after opening the paper
@@ -3626,6 +3631,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       // After an edit too: the blocks it reused are those that kept their content and size.
       measured = true;
     }
+    setColumnRules(current => JSON.stringify(current) === JSON.stringify(rules) ? current : rules);
     if (paginationReadyRevisionRef.current === revisionRef.current) paginatedDocRef.current = editor.state.doc;
     const measuredLayout = editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
     if (measuredLayout?.tableOfContents || chalkLeeLayoutNamesHeadings(measuredLayout)) {
@@ -5933,6 +5939,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-zoom={zoom / 100}
               data-layout-density={PAPER_LAYOUT_DENSITY}
               data-column-count={columnCount}
+              data-column-rules={columnCount > 1 && columnRules ? "drawn" : undefined}
               data-long-columns={columnCount > 1 && pageMetrics.pageCount >= LONG_COLUMN_PAGES ? "" : undefined}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
               data-column-blocks={columnCount > 1 && !designSource && !designStyles ? "" : undefined}
@@ -6029,6 +6036,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               <div ref={paperSheetsRef} className="chalklee-paper-sheets" aria-hidden="true">
                 <ChalkLeePaperSheets editor={editor} pageCount={pageMetrics.pageCount} background={pageBackground} height={pageHeight}
                   page={layoutDocument.appearance.page} front={frontPages} />
+                {columnCount > 1 && columnRules ? <ChalkLeeColumnRules page={layoutDocument.appearance.page} stretches={columnRules} /> : null}
                 <ChalkLeePageDecorationLayer range={sheetRange} layout={shownLayout} page={layoutDocument.appearance.page} title={paperTitle} headings={runningHeadings}
                   pageCount={pageMetrics.pageCount} front={frontPages} pageHeightPx={pageHeight} places={["left", "right"]} />
               </div>

@@ -9,7 +9,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
-import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
+import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeeColumnSkip, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
 import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
@@ -278,26 +278,53 @@ export function reflowChalkLeeColumns(
   const columns = chalkLeeColumnLayout(document.appearance.page);
   const pageBreaks = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-page-break]"));
   const { before } = stylePagination(editor, content);
+  const { marginsPt } = document.appearance.page;
+  const sheetStep = contentHeight + (marginsPt.top + marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX;
+  const skipOf = (element: Element | null) => element?.matches(".chalklee-column-page-skip") ? element as HTMLElement : null;
+  const isAcross = (element: Element | null | undefined) => Boolean(element?.matches("[data-across-columns]"));
   // Earlier manual breaks can move later ones to a different column. Iterate
-  // until their skip counts settle; at most one pass per authored break.
-  for (let pass = 0; pass <= pageBreaks.length + before.size; pass += 1) {
-    const left = pageBreaks.length || before.size ? content.getBoundingClientRect().left : 0;
-    const specs = pageBreaks.flatMap(element => {
+  // until their skip counts settle; at most one pass per authored break, and two
+  // more for each before a title across the columns, which are measured in steps.
+  const titles = pageBreaks.filter(element => isAcross(skipOf(element.nextElementSibling)?.nextElementSibling ?? element.nextElementSibling)).length
+    + Array.from(before.values()).filter(isAcross).length;
+  for (let pass = 0; pass <= pageBreaks.length + before.size + titles * 2; pass += 1) {
+    const { left, top } = pageBreaks.length || before.size ? content.getBoundingClientRect() : { left: 0, top: 0 };
+    const remaining = (rect: DOMRect) => chalkLeeColumnsRemaining((rect.left - left) / scale, columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count);
+    /** The room under a place in its column, less a pixel for rounding: no title fits in that. */
+    const roomUnder = (y: number) => {
+      // A column measured a hair above its sheet still starts it.
+      const offset = Math.max(0, (y - top) / scale + .5);
+      return Math.max(0, Math.floor(contentHeight - offset % sheetStep) - 1);
+    };
+    /** The last column of the sheet, filled from where it starts, once the breaks before it are placed. */
+    const lastColumn = (skip: HTMLElement | null, emptyColumns: number) => {
+      const rest = skip?.querySelector<HTMLElement>(".chalklee-column-page-rest"), rect = rest?.getClientRects()[0];
+      const breaks = skip?.querySelectorAll("span:not([class])").length;
+      return rect && !skip?.hasAttribute("data-rest") && breaks === emptyColumns && remaining(rect) === 0 ? roomUnder(rect.top) : Math.floor(contentHeight) - 1;
+    };
+    const specs: ChalkLeeColumnSkip[] = pageBreaks.flatMap((element): ChalkLeeColumnSkip[] => {
       const pos = chalkLeeNodeEndPosition(editor, element, "pageBreak");
       if (pos == null) return [];
-      const rect = element.getClientRects()[0];
-      return [{ pos, emptyColumns: rect ? chalkLeeColumnsRemaining((rect.left - left) / scale,
-        columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count) : 0 }];
+      const rect = element.getClientRects()[0], skip = skipOf(element.nextElementSibling);
+      const emptyColumns = rect ? remaining(rect) : 0;
+      if (!rect || !isAcross(skip ? skip.nextElementSibling : element.nextElementSibling)) return [{ pos, emptyColumns }];
+      if (emptyColumns) return [{ pos, emptyColumns: emptyColumns - 1, restPx: lastColumn(skip, emptyColumns - 1) }];
+      return [{ pos, emptyColumns: 0, rest: true, restPx: roomUnder(rect.bottom + (parseFloat(getComputedStyle(element).marginBottom) || 0) * scale) }];
     });
     for (const [pos, element] of before) {
+      if (isAcross(element)) {
+        const skip = skipOf(element.previousElementSibling), place = skip?.querySelector(".chalklee-column-page-place")?.getClientRects()[0];
+        const emptyColumns = place ? remaining(place) : 0;
+        specs.push({ pos, emptyColumns, place: true, restPx: !place ? 0 : emptyColumns ? lastColumn(skip, emptyColumns) : roomUnder(place.bottom) });
+        continue;
+      }
       // Measure the first skip already placed, not the block it pushed to the next sheet.
       const host = element.matches(".chalklee-question-object") && element.parentElement?.matches(".react-renderer")
         ? element.parentElement : element;
       const previous = host.previousElementSibling;
       const start = previous?.matches(".chalklee-column-page-skip") ? previous.firstElementChild : host;
       const rect = start?.getClientRects()[0];
-      if (rect) specs.push({ pos, emptyColumns: 1 + chalkLeeColumnsRemaining((rect.left - left) / scale,
-        columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count) });
+      if (rect) specs.push({ pos, emptyColumns: 1 + remaining(rect) });
     }
     if (!setChalkLeeColumnPageBreaks(editor, specs)) break;
   }
@@ -307,7 +334,40 @@ export function reflowChalkLeeColumns(
   const pages = (height: number) => chalkLeeColumnPageCount(height, pageSizePx(document).height,
     (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX);
   const pageCount = pages(size.height);
-  return { size, pageCount: chooseChalkLeeBlankPages(editor, pageCount, Math.min(pageCount, pages(writtenColumnHeight(editor, content, rect.top, before) / scale))) };
+  const shownPages = chooseChalkLeeBlankPages(editor, pageCount, Math.min(pageCount, pages(writtenColumnHeight(editor, content, rect.top, before) / scale)));
+  return { size, pageCount: shownPages, rules: document.appearance.page.columnRule ? columnRules(content, rect.top, scale, shownPages, sheetStep, contentHeight) : null };
+}
+
+/** A stretch of the line between the columns, in the paper's own pixels from the top of the body. */
+export type ChalkLeeColumnRuleStretch = { top: number; height: number };
+
+/**
+ * Where the line between the columns runs on a paper with titles across them; null where there are none, or one at its
+ * very start, and the columns' own line is right. Under any other, Chromium draws the first sheet's line through the
+ * title and none below it.
+ */
+function columnRules(content: HTMLElement, top: number, scale: number, pageCount: number, sheetStep: number, contentHeight: number): ChalkLeeColumnRuleStretch[] | null {
+  const across = Array.from(content.querySelectorAll<HTMLElement>(":scope > [data-across-columns]"));
+  const starts = across.filter(element => !element.previousElementSibling?.matches("[data-across-columns]"));
+  if (!starts.length || starts.length === 1 && !starts[0].previousElementSibling) return null;
+  const at = (y: number) => (y - top) / scale, margin = (element: Element, side: "marginTop" | "marginBottom") => parseFloat(getComputedStyle(element)[side]) || 0;
+  const stretches: ChalkLeeColumnRuleStretch[] = [];
+  const add = (from: number, to: number) => {
+    for (let sheet = Math.max(0, Math.floor(from / sheetStep)); sheet < pageCount && sheet * sheetStep < to; sheet += 1) {
+      const start = Math.max(from, sheet * sheetStep), end = Math.min(to, sheet * sheetStep + contentHeight);
+      if (end - start > 2) stretches.push({ top: Math.round(start * 10) / 10, height: Math.round((end - start) * 10) / 10 });
+    }
+  };
+  // The pages of a cover and contents have no columns.
+  let from = (Number(content.querySelector<HTMLElement>(":scope > [data-chalklee-front-spacer]")?.dataset.pages) || 0) * sheetStep;
+  for (const start of starts) {
+    let end = start;
+    while (end.nextElementSibling?.matches("[data-across-columns]")) end = end.nextElementSibling as HTMLElement;
+    add(from, at(start.getBoundingClientRect().top) - margin(start, "marginTop"));
+    from = at(end.getBoundingClientRect().bottom) + margin(end, "marginBottom");
+  }
+  add(from, pageCount * sheetStep);
+  return stretches;
 }
 
 /** How far down the sheets the columns are written, above the empty lines the paper ends in. Pages asked for there stay. */

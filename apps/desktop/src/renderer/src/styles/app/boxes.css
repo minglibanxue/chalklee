@@ -278,7 +278,7 @@
 }
 .chalklee-look-sheet[data-wide-right="true"] { padding-right: 118pt; }
 .chalklee-look-sheet[data-columns="2"] { padding-inline: 28pt; }
-.chalklee-look-sheet[data-columns="2"] .chalklee-look-sheet-content > h1 { column-span: all; }
+.chalklee-look-sheet[data-title-across] .chalklee-look-sheet-content > h1 { column-span: all; }
 .chalklee-look-sheet-header { display: flex; gap: 12pt; margin: -14pt 0 16pt; padding-bottom: 3pt; white-space: nowrap; }
 .chalklee-look-sheet[data-wide-right="true"] > .chalklee-look-sheet-header { margin-right: -82pt; }
 .chalklee-look-sheet-content { display: block; min-height: 0; }

@@ -254,6 +254,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
 function prepareCompletedPrintBlocks(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], density: number, singleColumn: boolean) {
   const view = paper.ownerDocument.defaultView;
   if (!view?.getComputedStyle) return;
+  // The columns above a title across them are evened out by where their blocks can break, as a box's are.
+  if (!singleColumn && copy.querySelector(".chalklee-editor-content > * + [data-across-columns]")) return;
   const selector = ".chalklee-editor-content :is(p, h1, h2, h3, h4, h5, h6, .node-question, .node-questionGroup, .node-box, [data-chalklee-region], .chalklee-group-solution)";
   const targets = copy.querySelectorAll<HTMLElement>(selector);
   const changes = sheets.map(() => [] as { block: HTMLElement; height: number }[]);

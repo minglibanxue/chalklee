@@ -12,6 +12,7 @@ import { CHALKLEE_BUILTIN_LAYOUTS, chalkLeeLayoutNameNow } from "../document/bui
 import { chalkLeeDecorationPresetOf } from "../document/decorationPresets";
 import { isChalkLeePagePicture } from "../document/pagePictures";
 import { chalkLeeWithSvgRootAttribute } from "../document/pageDrawings";
+import { chalkLeeWithTitleAcross } from "../document/titleAcross";
 import { chalkLeePaperNamed, chalkLeePaperSize } from "../document/papers";
 import { chalkLeeBlockTextWith } from "../document/blockText";
 import { chalkLeeIsRenamedRole, chalkLeeStyleKeyLabel, chalkLeeStyleTableWith, chalkLeeStyleTableWithOrdinary, chalkLeeWithIndentPoints, type ChalkLeeStylePatch } from "../document/styleEdits";
@@ -65,7 +66,7 @@ export type AgentDesignPatch = {
   /** Rules added after the current CSS, so they win over earlier ones. */
   appendCss?: string;
   /** `size` also takes a paper by name that the format keeps by its size: B4, 8开, 大16开. */
-  page?: { size?: ChalkLeePageAppearance["size"] | string; columnRule?: ChalkLeePageAppearance["columnRule"] | null } & Partial<Pick<ChalkLeePageAppearance, "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
+  page?: { size?: ChalkLeePageAppearance["size"] | string; columnRule?: ChalkLeePageAppearance["columnRule"] | null } & Partial<Pick<ChalkLeePageAppearance, "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "titleAcrossColumns" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeePageAppearance["marginsPt"]> };
   /** Document-wide body text appearance (matches “样式 › 正文”), kept in templates and Word export. */
   body?: AgentBodyPatch;
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
@@ -345,7 +346,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     if (columnRule) page.columnRule = columnRule;
     if (columnRule === null || count === 1) delete page.columnRule;
     if (!page.differentOddEven) delete page.differentOddEven;
-    next.appearance.page = page;
+    next.appearance.page = chalkLeeWithTitleAcross(next.appearance.page, page);
   }
   if (patch.sealLine !== undefined || patch.watermark !== undefined || patch.page && next.appearance.pageDecorations) {
     const sealOn = patch.sealLine === undefined ? undefined : patch.sealLine !== false;

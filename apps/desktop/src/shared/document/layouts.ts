@@ -45,7 +45,7 @@ export type ChalkLeeLayout = {
    */
   content?: ChalkLeeRootNode;
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
-  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "columnRule" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeeSpacing> };
+  page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "columnRule" | "titleAcrossColumns" | "printBackground" | "differentOddEven">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   /**
    * The body text's fonts, size, line height and space after paragraphs, all together: no space after when absent,
    * and the computer's default fonts when it has none of its own. A layout without it leaves the document's, as the
@@ -472,9 +472,12 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
     if (was.columnCount !== undefined && appearance.page.columnCount === was.columnCount) delete appearance.page.columnCount;
     if (was.columnGapPt !== undefined && appearance.page.columnGapPt === was.columnGapPt) delete appearance.page.columnGapPt;
     if (was.columnRule !== undefined && sameChalkLeeValue(appearance.page.columnRule, was.columnRule)) delete appearance.page.columnRule;
+    if (was.titleAcrossColumns && (appearance.page.columnCount ?? 1) <= 1) delete appearance.page.titleAcrossColumns;
     if (was.size !== undefined && appearance.page.size === was.size) appearance.page.size = standard.size;
     if (was.orientation !== undefined && appearance.page.orientation === was.orientation) appearance.page.orientation = standard.orientation;
   }
+  // A template in columns says where its title stands, one saved without a word of it in its column.
+  if ((layout.page?.columnCount ?? 1) > 1) delete appearance.page.titleAcrossColumns;
   if (layout.page) appearance.page = { ...appearance.page, ...structuredClone(layout.page), marginsPt: { ...appearance.page.marginsPt, ...layout.page.marginsPt } };
   appearance.body = chalkLeeLayoutAppliedBody(appearance.body, layout, previous);
   if (Object.keys(styles).length) appearance.boxStyles = styles;

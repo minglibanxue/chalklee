@@ -173,6 +173,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     }
   }
   clone.querySelector(".chalklee-paper-sheets")?.remove();
+  clone.removeAttribute("data-column-rules");
   // The cover and contents leave the pages they were drawn over for sheets of their own, before the body.
   clone.querySelector("[data-chalklee-front-spacer]")?.remove();
   const surface = clone.querySelector<HTMLElement>(".chalklee-editor-surface");
@@ -252,6 +253,9 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
       next = following;
     }
   }
+  // A title across the columns that starts a sheet, by its style and not after a manual break.
+  const newSheets = Array.from(clone.querySelectorAll(".chalklee-column-page-skip + [data-across-columns]"))
+    .filter(title => !title.previousElementSibling?.previousElementSibling?.matches("[data-chalklee-page-break]"));
   clone.querySelectorAll(".chalklee-column-page-skip").forEach(element => element.remove());
   // Empty lines left at the end of the paper must not start a sheet of their own.
   const body = clone.querySelector<HTMLElement>(".chalklee-editor-content");
@@ -307,7 +311,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   }
   if (Number(paper.dataset.columnCount) > 1) {
     const content = clone.querySelector<HTMLElement>(".chalklee-editor-content");
-    if (content?.querySelector(":scope > [data-chalklee-page-break], :scope > .chalklee-print-appendix")) {
+    if (content?.querySelector(":scope > [data-chalklee-page-break], :scope > .chalklee-print-appendix") || content && newSheets.length) {
       // Chromium does not reliably honour a page break inside a multicol box.
       // End that box at each authored break so the next flow starts on a sheet,
       // including consecutive breaks that intentionally create an empty page.
@@ -322,6 +326,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
       for (const child of Array.from(content.childNodes)) {
         if (child instanceof HTMLElement && child.matches("[data-chalklee-page-break]")) section = newSection();
         else if (child instanceof HTMLElement && child.matches(".chalklee-print-appendix")) { section = newSection(); section.append(child); }
+        else if (newSheets.includes(child as Element)) { section = newSection(); section.append(child); }
         else section.append(child);
       }
       content.replaceWith(sections);

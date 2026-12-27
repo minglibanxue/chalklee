@@ -1106,7 +1106,8 @@
         "printBackground": { "type": "boolean" },
         "columnCount": { "type": "integer", "minimum": 1, "maximum": 12 },
         "columnGapPt": { "type": "number", "minimum": 0 },
-        "columnRule": { "$ref": "#/$defs/columnRule" }
+        "columnRule": { "$ref": "#/$defs/columnRule" },
+        "titleAcrossColumns": { "type": "boolean" }
       },
       "allOf": [
         {

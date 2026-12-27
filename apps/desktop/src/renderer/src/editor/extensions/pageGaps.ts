@@ -224,20 +224,36 @@ export function chalkLeePageGapTransaction(editor: Editor, specs: ChalkLeePageGa
     .setMeta("addToHistory", false);
 }
 
+/**
+ * What a new sheet skips in the columns: `emptyColumns` breaks. Before a block across the columns, where no break holds,
+ * the last column is filled for `restPx` instead; `rest` says that is the column the manual break itself is in, and
+ * `place` marks where the text before it ends.
+ */
+export type ChalkLeeColumnSkip = { pos: number; emptyColumns: number; restPx?: number; rest?: boolean; place?: boolean };
+
 /** A manual page break skips the remaining columns, without adding saved nodes. */
-export function setChalkLeeColumnPageBreaks(editor: Editor, specs: { pos: number; emptyColumns: number }[]) {
-  const signature = `columns:${specs.map(spec => `${spec.pos}:${spec.emptyColumns}`).join("|")}`;
+export function setChalkLeeColumnPageBreaks(editor: Editor, specs: ChalkLeeColumnSkip[]) {
+  const keyOf = (spec: ChalkLeeColumnSkip) => `${spec.emptyColumns}${spec.restPx === undefined ? "" : `-${spec.rest ? "rest" : "fill"}-${spec.restPx}`}${spec.place ? "-place" : ""}`;
+  const signature = `columns:${specs.map(spec => `${spec.pos}:${keyOf(spec)}`).join("|")}`;
   const current = chalkLeePaginationGapsKey.getState(editor.state);
   if (current?.signature === signature) return false;
-  const decorations = blockDecorationSet(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0).map(spec =>
+  const decorations = blockDecorationSet(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0 || spec.restPx !== undefined).map(spec =>
     Decoration.widget(spec.pos, () => {
       const skip = document.createElement("span");
       skip.className = "chalklee-column-page-skip";
       skip.contentEditable = "false";
       skip.setAttribute("aria-hidden", "true");
+      if (spec.place) skip.append(Object.assign(document.createElement("span"), { className: "chalklee-column-page-place" }));
       for (let index = 0; index < spec.emptyColumns; index += 1) skip.append(document.createElement("span"));
+      if (spec.restPx !== undefined) {
+        const rest = document.createElement("span");
+        rest.className = "chalklee-column-page-rest";
+        rest.style.height = `${spec.restPx}px`;
+        skip.append(rest);
+        if (spec.rest) skip.dataset.rest = "";
+      }
       return skip;
-    }, { side: -1, key: `chalklee-column-page-skip-${spec.emptyColumns}` })
+    }, { side: -1, key: `chalklee-column-page-skip-${keyOf(spec)}` })
   ));
   // A text edit can move a break without changing which column it ends in.
   // Its existing skip widget has already moved with the document transaction.

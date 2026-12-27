@@ -178,6 +178,20 @@ describe("print and PDF solution choices", () => {
     }
   });
 
+  it("starts a sheet for a title across the columns that breaks before itself", () => {
+    const { paper, model } = outputFixture();
+    paper.dataset.columnCount = "2";
+    paper.dataset.columnRules = "drawn";
+    paper.querySelector(".chalklee-editor-content")!.insertAdjacentHTML("beforeend",
+      '<span class="chalklee-column-page-skip"><span></span></span><h1 data-across-columns="">第二套</h1><p>第二套的内容</p>');
+    const root = createChalkLeePrintRoot(paper, { ...page, columnCount: 2 }, {}, model);
+    const sections = root.querySelectorAll(".chalklee-print-column-section");
+    expect(sections).toHaveLength(2);
+    expect(sections[1].firstElementChild?.textContent).toBe("第二套");
+    // Its columns draw their own line again: what the screen drew in their place is not printed.
+    expect(root.querySelector("[data-column-rules], .chalklee-column-page-skip")).toBeNull();
+  });
+
   it("starts the appendix in a separate page flow for multi-column papers", () => {
     const { paper, model } = outputFixture();
     paper.dataset.columnCount = "2";

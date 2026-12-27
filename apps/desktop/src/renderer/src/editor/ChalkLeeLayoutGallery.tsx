@@ -143,7 +143,7 @@ export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减
       <style>{css.design}{css.boxes}</style>
       {decorated?.picture ? <img className="chalklee-look-sheet-decoration" src={decorated.picture} alt="" /> : null}
       <span className="chalklee-look-sheet chalklee-number-thumb" data-chalklee-design={scope} data-heading-apart={chalkLeeHeadingLevelsNumberedApart(layout.design?.css)}
-        data-columns={columns > 1 ? columns : undefined} data-wide-right={!decorated && wideRight || undefined} {...numbers.attributes}
+        data-columns={columns > 1 ? columns : undefined} data-title-across={columns > 1 && layout.page?.titleAcrossColumns || undefined} data-wide-right={!decorated && wideRight || undefined} {...numbers.attributes}
         style={{ ...numbers.style, ...chalkLeePaperFontStyle(body.fontFamilies),
           fontSize: `${body.fontSizePt}pt`, lineHeight: body.lineHeight, color: body.color, padding: decorated?.padding } as React.CSSProperties}>
         {header ? <span className="chalklee-look-sheet-header" style={{

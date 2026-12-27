@@ -1,3 +1,4 @@
+import { chalkLeeTitleAcross, chalkLeeTitleRunsIn } from "./titleAcross";
 import { imageSvgWithText } from "./svgLabels";
 import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
@@ -38,6 +39,7 @@ export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
 type ImageReader = (data: Uint8Array, mediaType: string) => Promise<DocxImage>;
 type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
+const PAGE_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const relType = (type: string) => `${R}/${type}`;
@@ -151,8 +153,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const contentWidth = (pageWidth - page.marginsPt.left - page.marginsPt.right - ((page.columnCount ?? 1) - 1) * (page.columnGapPt ?? 24)) / (page.columnCount ?? 1);
   const pageTextHeight = pageHeight - page.marginsPt.top - page.marginsPt.bottom;
   // Runs of the body set in columns, each a section of its own in Word, marked in the body as it is written.
-  const columnRuns: ChalkLeeColumns[] = [];
+  const columnRuns: ChalkLeeColumns[] = [], newPageRuns = new Set<number>();
   const columnsMark = (index: number | "end") => `\u0001columns:${index}\u0001`;
+  // A title across the columns is a section of its own too, in one; Word evens out the columns above it, as the paper does.
+  const titleRuns = chalkLeeTitleAcross(page) ? chalkLeeTitleRunsIn(document.content.content) : [];
 
   type Embedded = { id: string; width: number; height: number };
   const images = new Map<string, Embedded>();
@@ -598,8 +602,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     let lead = at.lead;
     // A picture the words flow around, and about how much of its height the words beside it have not yet filled.
     let beside: WrappedPicture | undefined;
+    const across = nodes === document.content.content ? titleRuns : [];
     for (let index = 0; index < nodes.length; index++) {
       const node = nodes[index];
+      if (across.some(([, end]) => end === index)) parts.push(columnsMark("end"));
+      if (across.some(([start]) => start === index)) {
+        const run = columnRuns.push({ count: 1 }) - 1;
+        // A title after a page break starts its section on the new page: a break inside the columns before it would leave them a line there.
+        if (index > 1 && parts.at(-1) === PAGE_BREAK) { parts.pop(); newPageRuns.add(run); }
+        parts.push(columnsMark(run));
+      }
       if (beside) {
         // Words beside the picture take the width it leaves; other content goes below it.
         if (node.type === "paragraph") {
@@ -729,7 +741,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
           parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: node.attrs.textAlign ?? "center", keepNext }));
           break;
-        case "pageBreak": parts.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); break;
+        case "pageBreak": parts.push(PAGE_BREAK); break;
         case "divider": parts.push(p("", { leftPt: at.leftPt, borders: '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>' })); break;
         case "answerLines": {
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
@@ -764,6 +776,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const open = opening(lead, at);
       if (open.runs) parts.push(p(open.runs, { ...open.props, style: at.style }));
     }
+    if (across.some(([, end]) => end === nodes.length)) parts.push(columnsMark("end"));
     // Only the stem's own choices can continue alongside its picture, with room for a readable row.
     if (beside && beside.remaining > fontPt / 2) {
       if (wrapChoices && at.width - at.leftPt - beside.width >= Math.max(at.width / 2, 12 * fontPt)) wrapChoices(beside);
@@ -1544,14 +1557,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   };
   // The body in sections: one for each run in columns, and one for each stretch across the page between them. Each
   // after the first goes on from the same page, and Word evens out the columns of each before the next, as the paper does.
-  const sections: Array<{ columns: string; body: string }> = [];
+  const sections: Array<{ columns: string; body: string; newPage?: boolean }> = [];
   for (const [index, piece] of content.split(/\u0001columns:(\d+|end)\u0001/).entries()) {
-    if (index % 2) { sections.push({ columns: piece === "end" ? pageColumns : (() => { const run = columnRuns[Number(piece)]; return `<w:cols w:num="${run.count}" w:space="${twips(run.gapPt ?? 18)}"${run.rule ? ' w:sep="1"' : ""}/>`; })(), body: "" }); continue; }
+    if (index % 2) { sections.push({ columns: piece === "end" ? pageColumns : (() => { const run = columnRuns[Number(piece)]; return `<w:cols w:num="${run.count}" w:space="${twips(run.gapPt ?? 18)}"${run.rule ? ' w:sep="1"' : ""}/>`; })(), body: "", newPage: piece !== "end" && newPageRuns.has(Number(piece)) }); continue; }
     if (!sections.length) sections.push({ columns: pageColumns, body: "" });
     sections[sections.length - 1].body += piece;
   }
   const bodySections = sections.filter((part, index) => part.body || index === sections.length - 1);
-  const sectionFor = (part: { columns: string }, index: number) => sectionProperties(references.join("") + (index ? '<w:type w:val="continuous"/>' : ""),
+  const sectionFor = (part: { columns: string; newPage?: boolean }, index: number) => sectionProperties(references.join("") + (index ? `<w:type w:val="${part.newPage ? "nextPage" : "continuous"}"/>` : ""),
     `${!index && front ? '<w:pgNumType w:start="1"/>' : ""}${part.columns}${!index && headerFooter.differentFirstPage ? "<w:titlePg/>" : ""}`);
   const bodyXml = bodySections.map((part, index) => index < bodySections.length - 1
     // The paragraph ending a section takes as little room as Word allows.

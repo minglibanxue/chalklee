@@ -2,7 +2,7 @@ import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import {
   CHALKLEE_BORDER_SIDES, CHALKLEE_ORDINARY_CATEGORY, CHALKLEE_ORDINARY_QUESTION, chalkLeeBorderSides, chalkLeeCategorySpacePt, chalkLeeClassSpacePt, chalkLeeClassStyleKey, chalkLeeDrawnNumbering, chalkLeeOrdinaryNumbering, chalkLeeParagraphLooks, chalkLeeQuestionSpacePt,
-  chalkLeeStyleSelector, chalkLeeStyleTableForOwnLook, chalkLeeCategoryNumberText, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeBlockText, type ChalkLeeBorderSide, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
+  chalkLeeStyleSelector, chalkLeeStyleTableForOwnLook, chalkLeeCategoryNumberText, isChalkLeeNumberedCategory, isChalkLeeOrdinaryApart, type ChalkLeeBlockText, type ChalkLeePageAppearance, type ChalkLeeBorderSide, type ChalkLeeCategoryNumberLook, type ChalkLeeDesign, type ChalkLeeParagraphLook, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook, type ChalkLeeTextAppearance
 } from "@chalklee/format";
 import { ChevronRight, Plus } from "lucide-react";
 import { chalkLeeQuestionStyleKey as chalkLeeQuestionStyleKeyOf, chalkLeeDesignQuestionGround, CHALKLEE_SOLUTION_SPACE_MAX_PT, type ChalkLeeNumberWords, type ChalkLeeQuestionNumberWords } from "@chalklee/format";
@@ -19,6 +19,10 @@ import { chalkLeeApplyStyle, useChalkLeeStyleRevision } from "./styleSteps";
 import { ChalkLeeAlignRow, ChalkLeeIndentRows, ChalkLeeParagraphRoomRows, NumberRow } from "./ChalkLeeParagraphRows";
 import { ChalkLeeFaceRows, ChalkLeeLineHeightRow, ChalkLeeWordRows, ColorRow, ToggleRow, type ChalkLeeWordsPatch } from "./ChalkLeeWordRows";
 import { chalkLeeBlockTextWith } from "../../../shared/document/blockText";
+import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
+import { chalkLeeTitleAcross } from "../../../shared/document/titleAcross";
+import { CHALKLEE_COLUMN_LABELS } from "./columnOptions";
+import { chalkLeePageSettingsTransaction } from "./pageSettings";
 import { ChalkLeeKindFits } from "./ChalkLeeKindFits";
 import { ChalkLeeKindScope } from "./ChalkLeeKindScope";
 import { chalkLeeTypesetSelector } from "./typesetTargets";
@@ -662,6 +666,7 @@ export function ChalkLeeStyleDetail({ editor, body, css, styleKey, ask = true, o
       <header><strong>段落</strong></header>
       <div className="chalklee-property-card">
         <ChalkLeeAlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
+        {headingLevel === 1 ? <TitleAcrossRow editor={editor} /> : null}
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} body={body} onPatch={onPatch} />
         <ChalkLeeParagraphRoomRows name={name} look={look} sizePt={look.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onPatch={onPatch} />
       </div>
@@ -727,11 +732,27 @@ function OneHeading({ editor, body, css, name, at, kind, styleKey }: {
       <header><strong>段落</strong></header>
       <div className="chalklee-property-card">
         <ChalkLeeAlignRow name={name} look={look} shown={shown?.align ?? null} onPatch={onPatch} />
+        {/* The only 大标题 is all of them. */}
+        {styleKey === "h1" && titleCount(editor) === 1 ? <TitleAcrossRow editor={editor} /> : null}
         <ChalkLeeLineHeightRow name={name} look={look} shown={shown} body={body} onPatch={onPatch} />
         <ChalkLeeParagraphRoomRows name={name} look={look} sizePt={look.fontSizePt ?? shown?.sizePt ?? body.fontSizePt} onPatch={onPatch} />
       </div>
     </section>
   </>;
+}
+
+function titleCount(editor: Editor) {
+  let count = 0;
+  editor.state.doc.forEach(node => { if (node.type.name === "heading" && node.attrs.level === 1) count += 1; });
+  return count;
+}
+
+/** 横跨两栏, on a paper in columns: every 大标题 above the columns, or each in its own. */
+function TitleAcrossRow({ editor }: { editor: Editor }) {
+  const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance | null, columns = page ? chalkLeeColumnLayout(page).count : 1;
+  if (!page || columns < 2) return null;
+  return <ToggleRow label={`横跨${CHALKLEE_COLUMN_LABELS[columns - 1]}`} checked={chalkLeeTitleAcross(page)}
+    onChange={on => chalkLeeApplyStyle(editor, chalkLeePageSettingsTransaction(editor.state, { titleAcrossColumns: on }))} />;
 }
 
 /** ＋ 新种类: a kind of question by its name, which it prints before its numbers until that is changed on the paper. */

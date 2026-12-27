@@ -891,6 +891,32 @@ describe("editable Word export", () => {
     expect(paper).toMatch(/<w:cols w:num="2" w:space="\d+" w:sep="1"\/>/);
   });
 
+  it("sets a title across the columns in a section of its own, and leaves one in its column otherwise", async () => {
+    const document = createEmptyChalkLeeDocument("期中测试");
+    const words = (type: string, attrs: Record<string, unknown>, value: string) => ({ type, attrs, content: [{ type: "text", text: value }] });
+    document.appearance.page = { ...document.appearance.page, columnCount: 2, titleAcrossColumns: true };
+    document.content.content = [
+      words("heading", { id: "t1", level: 1 }, "第一套"), words("paragraph", { id: "n1" }, "班级：____ 姓名：____"), words("paragraph", { id: "a" }, "第一套的内容"),
+      { type: "pageBreak", attrs: { id: "b" } }, words("heading", { id: "t2", level: 1 }, "第二套"), words("paragraph", { id: "c" }, "第二套的内容")
+    ] as never;
+    const written = async () => (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    const body = await written();
+    expect(XMLValidator.validate(body)).toBe(true);
+    const parts = body.split(/<w:sectPr>/);
+    expect([...body.matchAll(/<w:cols w:num="(\d)"/g)].map(match => match[1])).toEqual(["1", "2", "1", "2"]);
+    // The second starts its page as a section of its own, with no break left in the columns before it.
+    expect([...body.matchAll(/<w:type w:val="(\w+)"\/>/g)].map(match => match[1])).toEqual(["continuous", "nextPage", "continuous"]);
+    expect(body).not.toContain('<w:br w:type="page"/>');
+    expect(parts[0]).toContain("姓名");
+    expect(parts[0]).not.toContain("第一套的内容");
+    expect(parts[1]).toContain("第一套的内容");
+    expect(parts[2]).toContain("第二套");
+    expect(parts[2]).not.toContain("第二套的内容");
+
+    delete document.appearance.page.titleAcrossColumns;
+    expect([...(await written()).matchAll(/<w:sectPr>/g)]).toHaveLength(1);
+  });
+
   it("preserves class and individual frame titles inside a run of columns without nesting boxes in the file", async () => {
     const document = createEmptyChalkLeeDocument("讲义");
     document.appearance.boxStyles = { "box.cols": { name: "分栏" }, "box.line": { border: { style: "solid", widthPt: .75, color: "#111111" } } };

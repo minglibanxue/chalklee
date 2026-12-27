@@ -2,11 +2,13 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
+import type { DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { ChalkLeeTitleAcrossExtension } from "./titleAcross";
 import { CHALKLEE_PAPERS, chalkLeeMarginPreset, chalkLeePageSettingsTransaction, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, chalkLeeShownBody, chalkLeeTypedFontSize, chalkLeeTypedLineHeight } from "./bodySettings";
 import { chalkLeeDocumentFontFamilies } from "./latinFont";
@@ -22,6 +24,28 @@ function setup() {
 }
 
 describe("editable paper properties", () => {
+  it("sets the title across the columns a one-column paper is given, and marks it with the lines under it", () => {
+    const { document } = setup();
+    const heading = (id: string, level: number, text: string) => ({ type: "heading", attrs: { id, level }, content: [{ type: "text", text }] });
+    const line = (id: string, text: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }] });
+    const doc = schema.nodeFromJSON({ type: "doc", attrs: { runtimePage: document.appearance.page }, content: [
+      heading("title", 1, "期中测试"), line("name", "班级：____ 姓名：____"), heading("part", 2, "一、选择题"), line("body", "正文")] });
+    let state = EditorState.create({ schema, doc, plugins: [history(), ...ChalkLeeTitleAcrossExtension.config.addProseMirrorPlugins!.call({} as never)] });
+    const marked = () => (state.plugins.at(-1)!.getState(state) as DecorationSet).find().map(mark => state.doc.nodeAt(mark.from)!.textContent);
+    const set = (patch: Parameters<typeof chalkLeePageSettingsTransaction>[1]) => { state = state.apply(closeHistory(chalkLeePageSettingsTransaction(state, patch)!)); };
+    expect(marked()).toEqual([]);
+    set({ columnCount: 2 });
+    expect(marked()).toEqual(["期中测试", "班级：____ 姓名：____"]);
+    set({ titleAcrossColumns: false });
+    expect(marked()).toEqual([]);
+    // What the teacher chose holds when the columns are taken off and set again.
+    set({ columnCount: 1 });
+    set({ columnCount: 3 });
+    expect(marked()).toEqual([]);
+    for (let step = 0; step < 4; step += 1) undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.attrs.runtimePage).toEqual(document.appearance.page);
+  });
+
   it("defaults older documents to one column and calculates A3 column widths", () => {
     const { document } = setup();
     expect(chalkLeeColumnLayout(document.appearance.page).count).toBe(1);

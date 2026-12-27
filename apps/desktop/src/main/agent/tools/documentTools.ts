@@ -196,6 +196,7 @@ const StyleUpdate = Type.Object({
     widthPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })), heightPt: Type.Optional(Type.Number({ minimum: 144, maximum: 14400 })),
     columnCount: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })), columnGapPt: Type.Optional(Type.Number({ minimum: 0 })),
     columnRule: Type.Optional(Type.Union([ColumnRule, Type.Null()], { description: "整份分栏时栏间的分隔线；null 不要" })),
+    titleAcrossColumns: Type.Optional(Type.Boolean({ description: "整份分栏时大标题（连同下面的副标题、姓名班级行）横跨各栏，内容在它下面分栏；false 排在左栏里。从一栏改成多栏时默认 true" })),
     printBackground: Type.Optional(Type.Boolean()),
     differentOddEven: Type.Optional(Type.Boolean({ description: "奇偶页不同，双面印刷装订成书时用：双数页（书的左手页）是单数页左右对调——marginsPt.left 是装订一侧（内侧）、right 是外侧；页眉页脚左右对调，页码始终在外侧，headerFooter.evenHeader、evenFooter 可另写双数页的文字；false 关闭" })),
     marginsPt: Type.Optional(Type.Object({

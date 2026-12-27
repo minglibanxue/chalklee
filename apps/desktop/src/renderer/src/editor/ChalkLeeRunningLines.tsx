@@ -13,6 +13,8 @@ import { chalkLeeDecorationOnEvenPage } from "../../../shared/document/pageDrawi
 import { paperViewport } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
+import { chalkLeeColumnRuleCss } from "./boxColumns";
+import type { ChalkLeeColumnRuleStretch } from "./paginationMeasure";
 import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
@@ -62,6 +64,14 @@ export const ChalkLeePaperSheets = memo(function ChalkLeePaperSheets({ editor, p
   }
   return <>{batches}</>;
 });
+
+/** The line between the columns, drawn here where the columns' own runs through a title across them (see columnRules). */
+export function ChalkLeeColumnRules({ page, stretches }: { page: ChalkLeePageAppearance; stretches: readonly ChalkLeeColumnRuleStretch[] }) {
+  const { count, widthPt, gapPt } = chalkLeeColumnLayout(page), line = chalkLeeColumnRuleCss(page.columnRule);
+  return <>{stretches.flatMap(({ top, height }) => Array.from({ length: count - 1 }, (_, index) =>
+    <div key={`${top}-${index}`} className="chalklee-column-rule" style={{ borderLeft: line, height, top: `calc(${page.marginsPt.top}pt + ${top}px)`,
+      left: `${page.marginsPt.left + (index + 1) * widthPt + (index + .5) * gapPt - (page.columnRule?.widthPt ?? .5) / 2}pt` }} />))}</>;
+}
 
 type Place = "header" | "footer";
 /** The header repeats on every sheet; only the one clicked is edited. */

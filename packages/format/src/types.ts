@@ -1022,6 +1022,8 @@ export type ChalkLeePageAppearance = {
   columnGapPt?: number;
   /** A line down the middle of the space between columns; absent, none. */
   columnRule?: ChalkLeeColumnRule;
+  /** On a page in columns, 大标题 and the lines that go with it reach across all of them; absent, they stay in their column. */
+  titleAcrossColumns?: boolean;
   marginsPt: ChalkLeeSpacing;
   /**
    * 奇偶页不同: printed on both sides and bound, as a book, whose even pages, the left-hand ones, are the odd pages the

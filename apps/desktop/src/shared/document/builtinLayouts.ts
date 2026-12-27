@@ -526,7 +526,7 @@ const GROUPED_LAYOUTS: readonly GroupedLayout[] = [
     // High-density A4 two-column practice & quiz sheet: crisp solid column rule, tight margins, monochrome print clarity.
     name: "双栏",
     design: { css: design({ primary: ink, secondary: inkSoft, soft: inkWash }, "slim", { solutions: "plain", extra: `${BOX} strong { color: inherit; }` }) },
-    page: { columnCount: 2, columnGapPt: 20, columnRule: { style: "solid", widthPt: .5, color: inkLine }, marginsPt: { top: 44, right: 36, bottom: 44, left: 36 } },
+    page: { columnCount: 2, titleAcrossColumns: true, columnGapPt: 20, columnRule: { style: "solid", widthPt: .5, color: inkLine }, marginsPt: { top: 44, right: 36, bottom: 44, left: 36 } },
     body: { fontSizePt: 9.5, lineHeight: 1.48 },
     boxStyles: {
       "box.cols": tightBox(""),
@@ -544,7 +544,7 @@ const GROUPED_LAYOUTS: readonly GroupedLayout[] = [
     // Modern A4 two-column study & practice sheet: indigo + plum, dashed column divider, slim bar headings & compact cards.
     name: "讲练",
     design: { css: design({ primary: indigo, secondary: plum, soft: indigoSoft }, "round", { lineHeight: 1.54, solutions: "plain", kaitiAnalysis: true }) },
-    page: { printBackground: true, columnCount: 2, columnGapPt: 20, columnRule: { style: "dashed", widthPt: .6, color: indigoLine }, marginsPt: { top: 46, right: 38, bottom: 46, left: 38 } },
+    page: { printBackground: true, columnCount: 2, titleAcrossColumns: true, columnGapPt: 20, columnRule: { style: "dashed", widthPt: .6, color: indigoLine }, marginsPt: { top: 46, right: 38, bottom: 46, left: 38 } },
     body: { fontSizePt: 9.5, lineHeight: 1.52 },
     boxStyles: {
       "box.study": paleCard(indigo, indigoFaint, ""),
