@@ -35,9 +35,13 @@ export const CHALKLEE_IMAGE_TEXT = "image-text";
 /** A cell can contain a grid of its own, including merged cells. */
 export const CHALKLEE_NESTED_TABLES = "nested-tables";
 
+/** What follows starts in a later column of its sheet: readers without it would start a new page there. */
+export const CHALKLEE_COLUMN_START = "column-start";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
 const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([
-  CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES
+  CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES,
+  CHALKLEE_COLUMN_START
 ]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
@@ -61,6 +65,7 @@ function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, 
       }
     }
     if ((node?.type === "question" || node?.type === "questionGroup") && chalkLeeNumberStart((node.attrs as { number?: unknown } | undefined)?.number) !== null) used.add(CHALKLEE_QUESTION_NUMBER_START);
+    if (node?.type === "pageBreak" && (node.attrs as { column?: unknown } | undefined)?.column != null) used.add(CHALKLEE_COLUMN_START);
     if (!Array.isArray(node?.content)) return;
     const parts = node.content as Part[];
     if (node.type === "question" && parts.some(part => part?.type === "answerLines")) used.add(CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS);

@@ -36,6 +36,13 @@ function sample(): ChalkLeeDocument {
 const ids = (document: ChalkLeeDocument) => agentDocumentOutline(document).blocks.map(block => block.id);
 
 describe("formulas in concise content", () => {
+  it("starts what follows in a later column, and only there", () => {
+    const [start, page] = agentContentBlocks([{ type: "pageBreak", column: 2 }, { type: "pageBreak" }]) as Array<{ type: string; attrs: Record<string, unknown> }>;
+    expect([start.type, start.attrs.column, page.attrs.column]).toEqual(["pageBreak", 2, undefined]);
+    expect(agentDocumentOutline({ ...sample(), content: { type: "doc", content: [{ type: "pageBreak", attrs: { id: "s", column: 2 } }] } } as never)).toMatchObject({ blocks: [{ id: "s", type: "pageBreak", column: 2 }] });
+    for (const block of [{ type: "pageBreak", column: 1 }, { type: "paragraph", text: "右栏", column: 2 }]) expect(() => agentContentBlocks([block])).toThrow("column");
+  });
+
   it("reads one on a line of its own in double dollars, with nothing left of them", () => {
     const [node] = agentContentBlocks([{ type: "question", stem: ["解："], analysis: ["$$\\begin{cases}x=1\\\\y=2\\end{cases}$$", "$$x=1$$，又 $y$$z$"] }]) as any[];
     expect(node.content[1].content.map((line: any) => line.content.map((item: any) => item.attrs?.latex ?? item.text)))

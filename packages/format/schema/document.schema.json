@@ -355,7 +355,13 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["id"],
-          "properties": { "id": { "$ref": "#/$defs/id" } }
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "column": {
+              "description": "On a page in columns, what follows starts in this column of its sheet instead of a new page.",
+              "type": "integer", "minimum": 2, "maximum": 12
+            }
+          }
         }
       }
     },

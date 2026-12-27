@@ -15,6 +15,7 @@ import { SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, subquestionLayoutWithin, s
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
+import { startsChalkLeeColumn } from "./columnStart";
 import { printedCitation, questionCitation } from "./citation";
 import { CHALKLEE_DIFFICULTY_COLORS, chalkLeeDifficultyStep, printedDifficulty } from "./printedDifficulty";
 import { chalkLeeTint } from "./colorTint";
@@ -40,6 +41,8 @@ export type DocxExportOptions = DocumentOutputOptions;
 export interface DocxImage { data: Uint8Array; mediaType: string; width: number; height: number }
 type ImageReader = (data: Uint8Array, mediaType: string) => Promise<DocxImage>;
 type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
+/** On to a later column, in a paragraph that takes as little room as Word allows at the top of it. */
+const columnBreaks = (count: number) => count < 1 ? "" : `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr><w:r>${'<w:br w:type="column"/>'.repeat(count)}</w:r></w:p>`;
 const PAGE_BREAK = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -130,13 +133,17 @@ type Place = {
   bracket?: { text: string; block: number; letters?: string };
 };
 
-/** The page each heading is on, by its id, as the paper's contents lists them; Word writes its own as it updates the contents. */
-export type DocxContentsPages = Record<string, number>;
+/**
+ * What only the laid out paper tells, by id: the page each heading is on, as the paper's contents lists them (Word writes
+ * its own as it updates the contents), and how many columns each break to a later column goes on by, none where the text
+ * already reaches it.
+ */
+export type DocxLaidOut = Record<string, number>;
 /** What the solutions collected at the end are listed as in the contents. */
 export const DOCX_SOLUTIONS_ID = "solutions-at-end";
 
 /** A DOCX contains structured Word content, never screenshots or HTML import instructions. */
-export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader, contentsPages: DocxContentsPages = {}): Promise<Uint8Array> {
+export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions, readImage: ImageReader, laidOut: DocxLaidOut = {}): Promise<Uint8Array> {
   // A student version leaves its worked questions room to write in, even where the document holds none.
   // A question of a framed class is written in its frame, as a box numbered by its title (例1).
   const { document, columnContents } = chalkLeeClassFramesAsBoxes(studentAnswerSpace(archive.document, options).document);
@@ -593,6 +600,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
 
   type WrappedPicture = { side: "left" | "right"; width: number; remaining: number; free?: boolean };
   const clearPicture = '<w:r><w:br w:type="textWrapping" w:clear="all"/></w:r>';
+  const inColumns = (page.columnCount ?? 1) > 1;
+  /** A break before a block that already starts it on a new page or in a column of its own. */
+  const startsAnew = (node: ChalkLeeBlockNode) => node.type === "pageBreak" && (inColumns || !startsChalkLeeColumn(node));
   const startsPage = (node: Question) => {
     const style = document.appearance.questionStyles[node.attrs.styleRef ?? document.appearance.defaults.questionStyleRef];
     const category = chalkLeeQuestionCategoryOf(node.attrs.category);
@@ -742,7 +752,11 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
           parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
           break;
-        case "pageBreak": parts.push(PAGE_BREAK); break;
+        case "pageBreak":
+          if (!startsChalkLeeColumn(node)) parts.push(PAGE_BREAK);
+          // A title across the columns stands in none.
+          else if (inColumns && !across.some(([start]) => start === index + 1)) parts.push(columnBreaks(laidOut[node.attrs.id] ?? 1));
+          break;
         case "divider": parts.push(p("", { leftPt: at.leftPt, borders: '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="000000"/>' })); break;
         case "answerLines": {
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
@@ -762,13 +776,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           break;
         case "box": {
           const first = node.content[0];
-          const breakBefore = index > 0 && nodes[index - 1].type !== "pageBreak"
+          const breakBefore = index > 0 && !startsAnew(nodes[index - 1])
             && (first?.type === "question" || first?.type === "questionGroup") && startsPage(first);
           parts.push(await box(node, at.width, breakBefore));
           break;
         }
         case "question": case "questionGroup": {
-          parts.push(await question(node, at.width, { pageBreak: index > 0 && nodes[index - 1].type !== "pageBreak" && startsPage(node) }));
+          parts.push(await question(node, at.width, { pageBreak: index > 0 && !startsAnew(nodes[index - 1]) && startsPage(node) }));
           break;
         }
       }
@@ -1483,7 +1497,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       return !lead ? [first, ...rest] : "text" in first && !first.script ? [{ text: lead + first.text }, ...rest] : [{ text: lead }, first, ...rest];
     };
     // The page is a field of its own in the entry, as Word writes it.
-    const pageOf = (id: string) => contentsPages[id] === undefined ? "" : `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF ${bookmarks.get(id)} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(String(contentsPages[id]))}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+    const pageOf = (id: string) => laidOut[id] === undefined ? "" : `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF ${bookmarks.get(id)} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(String(laidOut[id]))}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const title = chalkLeeTocTitle(toc);
     const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
     const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;

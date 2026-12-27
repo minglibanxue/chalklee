@@ -11,6 +11,7 @@ import { applyChalkLeeFixedNumberRuns, finishPaperQuestionDeletion, syncChalkLee
 import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, preserveChalkLeeQuestionSelection } from "../editorContext";
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberKeepingStart, chalkLeeNumberShowsPosition, chalkLeeNumberWithStart } from "../../../../shared/document/numbering";
+import { isChalkLeeColumnStart } from "../columnStart";
 import { chalkLeeQuestionTypeMark } from "../questionTypeMarks";
 import { chalkLeeBoxNamedQuestionIds } from "../boxNumbering";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
@@ -49,26 +50,33 @@ export function chalkLeeQuestionReorderTransaction(state: EditorState, id: strin
   return closeHistory(transaction).scrollIntoView();
 }
 
+/** The question or group next to one, and where a later column was made to start between the two. */
+function questionBeside(doc: ProseMirrorNode, position: number, direction: -1 | 1) {
+  const $position = doc.resolve(position), siblings = $position.parent, between: ProseMirrorNode[] = [];
+  for (let index = $position.index() + direction; index >= 0 && index < siblings.childCount; index += direction) {
+    const node = siblings.child(index);
+    if (isQuestionObject(node.type.name)) return { node, between, size: between.reduce((size, mark) => size + mark.nodeSize, 0) };
+    if (!isChalkLeeColumnStart(node)) return null;
+    between.push(node);
+  }
+  return null;
+}
+
+/** Swaps places with the question next to it; one made to start in a later column changes with the one that was there. */
 export function moveQuestion(editor: Editor, position: number, direction: -1 | 1) {
   const { doc, tr, selection } = editor.state;
   const current = doc.nodeAt(position);
   if (!current) return;
   let sequencePosition = position;
+  const beside = questionBeside(doc, position, direction), linkedNodes = beside && questionMoveNodes(current, beside.node);
+  if (!linkedNodes) return;
+  const { between, size } = beside, [moved, other] = linkedNodes;
   if (direction < 0) {
-    const before = doc.resolve(position).nodeBefore;
-    if (!before || !isQuestionObject(before.type.name)) return;
-    const linkedNodes = questionMoveNodes(current, before);
-    if (!linkedNodes) return;
-    sequencePosition = position - before.nodeSize;
-    tr.replaceWith(sequencePosition, position + current.nodeSize, Fragment.fromArray(linkedNodes));
+    sequencePosition = position - size - beside.node.nodeSize;
+    tr.replaceWith(sequencePosition, position + current.nodeSize, Fragment.fromArray([moved, ...between.reverse(), other]));
   } else {
-    const nextPosition = position + current.nodeSize;
-    const after = doc.nodeAt(nextPosition);
-    if (!after || !isQuestionObject(after.type.name)) return;
-    const linkedNodes = questionMoveNodes(current, after);
-    if (!linkedNodes) return;
-    tr.replaceWith(position, nextPosition + after.nodeSize, Fragment.fromArray([linkedNodes[1], linkedNodes[0]]));
-    sequencePosition = position + after.nodeSize;
+    tr.replaceWith(position, position + current.nodeSize + size + beside.node.nodeSize, Fragment.fromArray([other, ...between, moved]));
+    sequencePosition = position + other.nodeSize + size;
   }
   applyChalkLeeFixedNumberRuns(tr, doc, new Set([String(current.attrs.id)]));
   if (selection instanceof TextSelection && selection.from > position && selection.to < position + current.nodeSize) {
@@ -200,13 +208,11 @@ export function questionMoveAvailability(editor: Editor, position: number) {
   try {
     const current = safeNodeAt(editor, position);
     if (!current) return { up: false, down: false };
-    const resolved = editor.state.doc.resolve(position);
-    const before = resolved.nodeBefore;
-    const after = safeNodeAt(editor, position + current.nodeSize);
-    return {
-      up: Boolean(before && isQuestionObject(before.type.name) && questionMoveNodes(current, before)),
-      down: Boolean(after && isQuestionObject(after.type.name) && questionMoveNodes(current, after))
+    const can = (direction: -1 | 1) => {
+      const beside = questionBeside(editor.state.doc, position, direction);
+      return Boolean(beside && questionMoveNodes(current, beside.node));
     };
+    return { up: can(-1), down: can(1) };
   } catch {
     // React node views from the previous document can render once while
     // setContent is replacing the editor state. Their getPos is stale.

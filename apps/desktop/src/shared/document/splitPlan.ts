@@ -1,5 +1,6 @@
 import { chalkLeeQuestionCounter, chalkLeeQuestionLabelValue, type ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeHeadingLevelName } from "./specialParagraphs";
+import { startsChalkLeeColumn } from "./columnStart";
 
 type Node = { type?: string; attrs?: Record<string, unknown>; content?: Node[]; text?: string };
 
@@ -68,7 +69,7 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
   const titled = opening !== null && ((opening === Math.min(...levels) && levels.filter(level => level === opening).length === 1) || (next !== null && next <= opening));
   blocks.forEach(block => {
     const id = block.attrs?.id;
-    if (typeof id !== "string" || isEmpty(block)) return;
+    if (typeof id !== "string" || isEmpty(block) || startsChalkLeeColumn(block)) return;
     if (block.type === "heading") {
       const level = Number(block.attrs?.level ?? 1);
       result.push({ id, kind: "heading", level, text: short(plain(block)) || "（空标题）", questions: 0, ...(titled && block === shown[0] ? { title: true } : {}) });

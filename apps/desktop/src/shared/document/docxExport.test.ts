@@ -905,6 +905,20 @@ describe("editable Word export", () => {
     expect(paper).toMatch(/<w:cols w:num="2" w:space="\d+" w:sep="1"\/>/);
   });
 
+  it("goes on to the column text was made to start in, as far as the paper laid out says", async () => {
+    const document = createEmptyChalkLeeDocument("讲义");
+    const start = (id: string, column: number) => ({ type: "pageBreak", attrs: { id, column } });
+    document.appearance.page.columnCount = 3;
+    document.content.content = [paragraph("a", "第一栏"), start("s1", 3), paragraph("b", "第三栏"), start("s2", 3), paragraph("c", "接着排"), start("s3", 2), paragraph("d", "默认")] as never;
+    const written = async (laidOut?: Record<string, number>) => (await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader, laidOut))).file("word/document.xml")!.async("string"))
+      .match(/<w:br w:type="\w+"\/>|第一栏|第三栏|接着排|默认/g)!.map(part => part.startsWith("<") ? part.slice(14, -3) : part).join(" ");
+    expect(await written({ s1: 2, s2: 0, s3: 1 })).toBe("第一栏 column column 第三栏 接着排 column 默认");
+    expect(await written()).toBe("第一栏 column 第三栏 column 接着排 column 默认");
+    // A paper in one column goes straight on, on the same page.
+    document.appearance.page.columnCount = 1;
+    expect(await written({ s1: 0 })).toBe("第一栏 第三栏 接着排 默认");
+  });
+
   it("sets a title across the columns in a section of its own, and leaves one in its column otherwise", async () => {
     const document = createEmptyChalkLeeDocument("期中测试");
     const words = (type: string, attrs: Record<string, unknown>, value: string) => ({ type, attrs, content: [{ type: "text", text: value }] });

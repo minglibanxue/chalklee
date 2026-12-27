@@ -348,7 +348,15 @@ export type ChalkLeeTableCellNode = {
 
 export type ChalkLeePageBreakNode = {
   type: "pageBreak";
-  attrs: { id: ChalkLeeId };
+  attrs: {
+    id: ChalkLeeId;
+    /**
+     * On a page in columns, what follows starts in this column of its sheet (2 for the second) instead of a new page. It
+     * goes straight on where the text before already reaches that column, and on a page in fewer columns the last one
+     * counts; in one column it does nothing. Only in the body itself. A file with it requires `column-start`.
+     */
+    column?: number;
+  };
 };
 
 /** A thin rule across the text width that separates parts of the body. */

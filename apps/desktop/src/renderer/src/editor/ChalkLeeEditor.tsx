@@ -51,7 +51,8 @@ import { chalkLeeCategoryCounts,
   chalkLeeCategoryFirstNumber, chalkLeeCategoryNameIn, chalkLeeClassKey, chalkLeeClassKind, chalkLeeClassOfKind, chalkLeeDocumentCategories, chalkLeeSetQuestionsCategoryTransaction
 } from "./questionCategories";
 import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, chalkLeeContentForLayout, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
-import type { ChalkLeeInsertCommandId } from "./insertCommands";
+import { CHALKLEE_INSERT_COMMANDS, chalkLeeInsertCommandsWithColumn, type ChalkLeeInsertCommandId } from "./insertCommands";
+import { chalkLeeCaretNextColumn, insertChalkLeeColumnStart } from "./columnStart";
 import { CHALKLEE_QUESTION_ROOM_SHOW_EVENT } from "./questionRoom";
 import { ChalkLeeQuestionRoomLayer } from "./ChalkLeeQuestionRoomLayer";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -3369,6 +3370,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         setEditorNotice(lineTarget ? "已在当前行插入分页符，并已选中" : "已在当前内容块后插入分页符，并已选中");
         setInsertMenuOpen(false);
         return;
+      case "column-start":
+        insertChalkLeeColumnStart(editor.view, lineTarget?.from ?? topLevelInsertPosition(editor), lineTarget?.to);
+        setInsertMenuOpen(false);
+        return;
       case "cover":
       case "toc":
       case "header":
@@ -5430,7 +5435,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     setInsertPicking(null);
                     insertTable(rows, columns);
                   }} /> : insertPicking === "knowledge" ? <ChalkLeeKnowledgeKindPicker editor={editor!} byKeyboard={insertMenuByKeyboardRef.current}
-                  onBack={() => setInsertPicking(null)} onPick={insertKnowledgeBlock} /> : <ChalkLeeInsertGrid itemRole="menuitem" imageBusy={insertingImage} onPick={(command) => executeInsertCommand(command)} />}
+                  onBack={() => setInsertPicking(null)} onPick={insertKnowledgeBlock} /> : <ChalkLeeInsertGrid commands={chalkLeeInsertCommandsWithColumn(CHALKLEE_INSERT_COMMANDS, editor ? chalkLeeCaretNextColumn(editor.view) : null)} itemRole="menuitem" imageBusy={insertingImage} onPick={(command) => executeInsertCommand(command)} />}
               </div>
             ) : null}
           </div>

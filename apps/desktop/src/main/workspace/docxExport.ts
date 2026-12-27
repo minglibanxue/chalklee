@@ -1,8 +1,9 @@
 import { BrowserWindow, nativeImage } from "electron";
 import { createChalkLeeArchive, type ChalkLeeArchive } from "@chalklee/format";
-import { createChalkLeeDocx, type DocxContentsPages, type DocxExportOptions } from "../../shared/document/docxExport";
+import { createChalkLeeDocx, type DocxLaidOut, type DocxExportOptions } from "../../shared/document/docxExport";
 import { createChalkLeeWsd } from "../../shared/document/wsdExport";
 import { chalkLeeWordDefaultsDocument } from "../../shared/document/bodyFonts";
+import { startsChalkLeeColumn } from "../../shared/document/columnStart";
 import { ImportPreviewHost } from "../conversion/previewHost";
 
 let defaultFonts: { latin?: string; chinese?: string } = {};
@@ -22,20 +23,22 @@ export function setDocxDefaultFonts(value: unknown) {
  * is no larger than it has to be; other pictures and drawings become PNG, which every Word version opens.
  */
 export async function renderChalkLeeDocx(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<Uint8Array> {
-  const pages = archive.document.appearance.tableOfContents ? await contentsPages(archive, options) : {};
-  return renderEditable(archive, options, (document, view, readImage) => createChalkLeeDocx(document, view, readImage, pages));
+  const { appearance, content } = archive.document;
+  const asks = appearance.tableOfContents || (appearance.page.columnCount ?? 1) > 1 && content.content.some(startsChalkLeeColumn);
+  const laidOut = asks ? await layOut(archive, options) : {};
+  return renderEditable(archive, options, (document, view, readImage) => createChalkLeeDocx(document, view, readImage, laidOut));
 }
 
 /**
- * The pages the contents lists, laid out as this paper prints. Word fills in its own when it updates the contents, so a
- * paper too long to lay out in time goes without them.
+ * The pages the contents lists and the columns breaks go on by, laid out as this paper prints. Word fills in its own pages
+ * when it updates the contents, so a paper too long to lay out in time goes without them.
  */
-async function contentsPages(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<DocxContentsPages> {
+async function layOut(archive: ChalkLeeArchive, options: DocxExportOptions): Promise<DocxLaidOut> {
   try {
     const bytes = await createChalkLeeArchive(archive.document, archive.manifest.assets.map(asset => ({ ...asset, data: archive.assets[asset.id] })));
-    return await new ImportPreviewHost().contentsPages(bytes, AbortSignal.timeout(30_000), { ...options, pages: undefined });
+    return await new ImportPreviewHost().wordLayout(bytes, AbortSignal.timeout(30_000), { ...options, pages: undefined });
   } catch (error) {
-    console.warn("[docx] 目录页码未能算出，由 Word 更新目录时填写", error);
+    console.warn("[docx] 卷面未能排出，目录页码由 Word 更新目录时填写", error);
     return {};
   }
 }

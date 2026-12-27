@@ -170,6 +170,17 @@ describe("files from later versions", () => {
     expect(archive.document.content.content[1]).toEqual(document.content.content[1]);
     expect(chalkLeeSchemaErrors(paper([question("q1", { mode: "auto", start: 0 })]))).not.toEqual([]);
   });
+
+  it("says a file needs text that starts in a later column, which an earlier version would put on a new page", async () => {
+    const start = (column?: unknown) => ({ type: "pageBreak", attrs: { id: "b", ...(column === undefined ? {} : { column }) } });
+    const document = paper([paragraph("p1"), start(2), paragraph("p2")]);
+    expect(chalkLeeSchemaErrors(document)).toEqual([]);
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(document));
+    expect(archive.manifest.requires).toEqual(["column-start"]);
+    expect(archive.document.content.content[1]).toEqual(start(2));
+    expect((await readChalkLeeArchive(await createChalkLeeArchive(paper([paragraph("p1"), start(), paragraph("p2")])))).manifest).not.toHaveProperty("requires");
+    for (const column of [1, 13, "2"]) expect(chalkLeeSchemaErrors(paper([start(column)]))).not.toEqual([]);
+  });
 });
 
 it("accepts the sources the format names, a LaTeX original among them", () => {

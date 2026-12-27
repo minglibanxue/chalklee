@@ -91,13 +91,13 @@ export class ImportPreviewHost {
       this.close();
     }
   }
-  /** The page of each heading a paper's contents lists, by the heading's id, laid out as `view` prints it. */
-  async contentsPages(bytes: Uint8Array, signal: AbortSignal, view: PreviewView): Promise<Record<string, number>> {
+  /** What Word is told of a paper laid out as `view` prints it (DocxLaidOut). */
+  async wordLayout(bytes: Uint8Array, signal: AbortSignal, view: PreviewView): Promise<Record<string, number>> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = await this.open(signal, path.join(__dirname, "../preload/pdfExport.cjs"));
       window.webContents.mainFrame.ipc.handleOnce("chalklee:pdf-export-archive", () => chalkLeeOutputBuffer(bytes));
-      return await evaluate(window, `(async () => window.__chalkleeImportPreview.contentsPages(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
+      return await evaluate(window, `(async () => window.__chalkleeImportPreview.wordLayout(await window.readChalkLeePdfArchive(), ${JSON.stringify(view)}))()`, signal);
     } finally {
       signal.removeEventListener("abort", abort);
       this.close();

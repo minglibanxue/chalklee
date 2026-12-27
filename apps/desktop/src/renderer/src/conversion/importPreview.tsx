@@ -119,13 +119,18 @@ export function startImportPreview() {
       return { page, preparedPages: paginated ? pages?.length ?? sheetCount : undefined, printScale: paginated ? printScaleOf(paginated) : 1,
         ...(!paginated && pages ? { pageRanges: formatElectronPageRanges(pages) } : {}) };
     },
-    /** The page of each heading the contents lists, and of the solutions collected at the end, as the paper prints. */
-    async contentsPages(data: ArrayBuffer, view: DocumentOutputOptions = {}) {
+    /**
+     * The page of each heading the contents lists, and of the solutions collected at the end, as the paper prints, and how
+     * many columns each break to a later column goes on by.
+     */
+    async wordLayout(data: ArrayBuffer, view: DocumentOutputOptions = {}) {
       const paper = await (await openPaper(data, view)).current.waitForPrintLayout?.();
-      return Object.fromEntries(Array.from(paper?.querySelectorAll<HTMLElement>(".chalklee-toc-entry") ?? []).flatMap(entry => {
+      const columns = Array.from(paper?.querySelectorAll<HTMLElement>("[data-chalklee-column-start]") ?? [], start =>
+        [start.dataset.nodeId!, start.nextElementSibling?.matches(".chalklee-column-page-skip") ? start.nextElementSibling.childElementCount : 0] as const);
+      return Object.fromEntries([...columns, ...Array.from(paper?.querySelectorAll<HTMLElement>(".chalklee-toc-entry") ?? []).flatMap(entry => {
         const page = Number(entry.querySelector(".chalklee-toc-page-number")?.textContent), id = entry.dataset.heading;
-        return id && page ? [[id === CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID ? DOCX_SOLUTIONS_ID : id, page]] : [];
-      }));
+        return id && page ? [[id === CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID ? DOCX_SOLUTIONS_ID : id, page] as const] : [];
+      })]);
     },
     /** Lays a paper out and checks it, leaving what is printed of it to print(). */
     async load(base64: string, view: DocumentOutputOptions = {}) {

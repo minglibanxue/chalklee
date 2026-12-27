@@ -10,6 +10,7 @@ import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CHALKLEE_BADGE_GAP, CHALKLEE_CIRCLED_NUMBER_MAX, chalkLeeQuestionCategoryOf, isChalkLeeNumberedCategory, chalkLeeCategoryBadgeIsTwoPart, chalkLeeCategoryBadgeSplit, chalkLeeCategoryFixedName, chalkLeeCategoryNumberParts, chalkLeeCategoryNumberWrapper, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberColumnPt, chalkLeeQuestionNumberLook, type ChalkLeeCategoryCount, type ChalkLeeFrameNumber, type ChalkLeeQuestionNumbering, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { isChalkLeeColumnStart } from "./columnStart";
 import { chalkLeeQuestionRoomStyle } from "./questionRoomStyle";
 
 const NUMBERED_NODES = new Set(["question", "questionGroup"]);
@@ -114,7 +115,9 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
         }
         const styles = countsRead ? [] : chalkLeeNumberStyles(autoNumber, categoryCount);
         // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
-        const following = paper ? parent.maybeChild(index + 1) : null;
+        const beside = paper ? parent.maybeChild(index + 1) : null;
+        // Nor does a later column's start, which what follows can have passed.
+        const following = isChalkLeeColumnStart(beside) ? parent.maybeChild(index + 2) : beside;
         if (following && NUMBERED_NODES.has(following.type.name)) {
           attrs["data-following-block"] = "question";
           // A class with a 题间距 of its own has it here, before its questions.
@@ -206,6 +209,7 @@ function mapFixedPaperSpacing(transaction: Transaction, previous: DecorationSet)
   const doc = transaction.doc, mapped = previous.map(transaction.mapping, doc);
   const preceding = deletion.index > 0 ? doc.child(deletion.index - 1) : null;
   const next = doc.maybeChild(deletion.index);
+  if (isChalkLeeColumnStart(next)) return;
   if (preceding?.type.name !== "question" || next?.type.name === "question") return mapped;
   const end = deletion.from, start = end - preceding.nodeSize;
   const spacing = mapped.find(start, end).filter(mark => mark.from === start && mark.to === end);

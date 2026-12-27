@@ -9,6 +9,7 @@ import { writeWsd, type WsdInline, type WsdPaper, type WsdParagraph, type WsdTab
 import { studentAnswerSpace } from "./answerSpace";
 import { ANSWER_ROW_PT, outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
 import { chalkLeeBlanksWithOwnAnswers } from "./answersInStem";
+import { startsChalkLeeColumn } from "./columnStart";
 import { printedCitation, questionCitation } from "./citation";
 import type { DocxImage } from "./docxExport";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
@@ -196,7 +197,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
           break;
         }
         case "table": rows.push({ parts: [{ table: await table(node, available) }] }); break;
-        case "pageBreak": nextPage = true; continue;
+        case "pageBreak": nextPage ||= !startsChalkLeeColumn(node); continue;
         case "divider": rows.push(paragraph("─".repeat(Math.max(1, Math.floor(available / paper.size) - 1)))); break;
         case "answerLines":
           for (const row of chalkLeeAnswerLineRows(node).content ?? []) {

@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Columns2, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -32,6 +32,7 @@ import type { ChalkLeeClassFrame } from "../layoutAppearance";
 import { chalkLeeUntitledFrameStyle } from "../questionAppearance";
 import { chalkLeeHasManualNumber, clearChalkLeeManualNumbers } from "../clearManualNumbers";
 import { chalkLeeNumberRestartOffer, setChalkLeeNumberRestart } from "../restartNumbers";
+import { chalkLeeColumnStartOffer, setChalkLeeColumnStart } from "../columnStart";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
 import { chalkLeeConfirmAiSolutionsTransaction } from "../aiSolutions";
@@ -294,6 +295,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const manuallyNumbered = actionsOpen && editor.isEditable && wholeQuestion && !frameNumber && chalkLeeHasManualNumber(node);
   // A section of the paper can be numbered from 1 again, at its first question.
   const restartOffer = actionsOpen && editor.isEditable && wholeQuestion && position !== false ? chalkLeeNumberRestartOffer(editor.state.doc, position) : null;
+  // On a page in columns it can start in the next, whatever is written before it.
+  const columnOffer = actionsOpen && editor.isEditable && wholeQuestion && position !== false ? chalkLeeColumnStartOffer(editor.view, position) : null;
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
 
@@ -954,6 +957,10 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             aria-label={restartOffer === "restart" ? "从 1 重新编号" : "接着前面编号"}
             onClick={run(() => withPosition(value => { setChalkLeeNumberRestart(editor.view, value, restartOffer === "restart"); }), true)}>
             {restartOffer === "restart" ? <ListStart size={14} /> : <ListEnd size={14} />}<span>{restartOffer === "restart" ? "从 1 重新编号" : "接着前面编号"}</span>
+          </button> : null}
+          {columnOffer ? <button type="button" title={columnOffer.title} aria-label={columnOffer.label}
+            onClick={run(() => withPosition(value => { setChalkLeeColumnStart(editor.view, value, columnOffer.start); }), true)}>
+            <Columns2 size={14} /><span>{columnOffer.label}</span>
           </button> : null}
           {manuallyNumbered ? <button type="button" title="按顺序或种类自动编号，小题一起" aria-label="取消手动编号" onClick={run(() => withPosition(value => {
             const current = editor.state.doc.nodeAt(value);

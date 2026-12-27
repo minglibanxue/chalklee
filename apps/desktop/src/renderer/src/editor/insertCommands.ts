@@ -1,4 +1,4 @@
-import { Book, BookOpenText, ImagePlus, Lightbulb, Minus, PanelBottom, PanelTop, SeparatorHorizontal, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
+import { Book, BookOpenText, ImagePlus, Lightbulb, Minus, PanelBottom, PanelTop, SeparatorHorizontal, SeparatorVertical, Sigma, SquarePen, Table2, TableOfContents } from "lucide-react";
 
 /**
  * What the toolbar's insert menu offers, in this order.
@@ -22,7 +22,10 @@ export const CHALKLEE_INSERT_COMMANDS = [
   { id: "footer", label: "页脚", icon: PanelBottom }
 ] as const;
 
-export type ChalkLeeInsertCommand = (typeof CHALKLEE_INSERT_COMMANDS)[number];
+/** On a page in columns, after 分页符: what follows starts in the next column. */
+const COLUMN_START_COMMAND = { id: "column-start", label: "分栏符", icon: SeparatorVertical } as const;
+
+export type ChalkLeeInsertCommand = (typeof CHALKLEE_INSERT_COMMANDS)[number] | typeof COLUMN_START_COMMAND;
 export type ChalkLeeInsertCommandId = ChalkLeeInsertCommand["id"];
 
 /** Belong to the paper rather than a line. */
@@ -30,3 +33,7 @@ const PAPER_COMMANDS: ReadonlySet<ChalkLeeInsertCommandId> = new Set(["cover", "
 
 /** What the blank line's ＋ menu offers: everything that goes on that line. */
 export const CHALKLEE_LINE_INSERT_COMMANDS: readonly ChalkLeeInsertCommand[] = CHALKLEE_INSERT_COMMANDS.filter(command => !PAPER_COMMANDS.has(command.id));
+
+/** The same with 分栏符, where there is a column after the one the caret is in. */
+export const chalkLeeInsertCommandsWithColumn = (commands: readonly ChalkLeeInsertCommand[], nextColumn: number | null): readonly ChalkLeeInsertCommand[] =>
+  nextColumn === null ? commands : commands.flatMap<ChalkLeeInsertCommand>(command => command.id === "page-break" ? [command, COLUMN_START_COMMAND] : [command]);

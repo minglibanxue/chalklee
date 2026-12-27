@@ -104,6 +104,7 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
       if (node.type === "heading") entry.level = node.attrs.level;
       if (node.type === "heading" && node.attrs.omitFromContents) entry.inContents = false;
       if ((node.type === "paragraph" || node.type === "heading") && node.attrs.role) entry.role = node.attrs.role;
+      if (node.type === "pageBreak" && node.attrs.column) entry.column = node.attrs.column;
       if (!depth && node.attrs?.knowledge && typeof node.attrs.knowledge === "object") entry.knowledge = node.attrs.knowledge;
       if (node.type === "box") {
         if (typeof node.attrs.kind === "string") entry.kind = node.attrs.kind;

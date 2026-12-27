@@ -1,3 +1,4 @@
+import { isChalkLeeColumnStart } from "./columnStart";
 import { Extension } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -106,7 +107,7 @@ function questionLists(doc: ProseMirrorNode, rootOnly: boolean) {
         onlyEmptyLines = false;
         walk(node, position + 1);
         onlyEmptyLines = false;
-      } else if (!(node.type.name === "paragraph" && node.content.size === 0)) {
+      } else if (!(node.type.name === "paragraph" && node.content.size === 0) && !isChalkLeeColumnStart(node)) {
         onlyEmptyLines = false;
       }
     });

@@ -25,6 +25,11 @@ describe("ChalkLee split suggestions", () => {
     expect(splitBlocks(document(question("辨1 判断", { mode: "none" })))[0].numbers).toBeUndefined();
   });
 
+  it("takes a later column's start for no place to split at", () => {
+    const blocks = splitBlocks(document(question("甲"), { type: "pageBreak", attrs: { id: id(), column: 2 } }, question("乙"), { type: "pageBreak", attrs: { id: id() } }, question("丙")));
+    expect(blocks.map(block => block.kind)).toEqual(["question", "question", "pageBreak", "question"]);
+  });
+
   it("offers each heading level that repeats and the document's dividers, never a cut before everything", () => {
     const blocks = splitBlocks(document(heading(2, "第一节"), question("甲"), heading(2, "第二节"), question("乙"), { type: "pageBreak", attrs: { id: id() } }, question("丙")));
     const presets = splitPresets(blocks);

@@ -256,7 +256,8 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
   // A title across the columns that starts a sheet, by its style and not after a manual break.
   const newSheets = Array.from(clone.querySelectorAll(".chalklee-column-page-skip + [data-across-columns]"))
     .filter(title => !title.previousElementSibling?.previousElementSibling?.matches("[data-chalklee-page-break]"));
-  clone.querySelectorAll(".chalklee-column-page-skip").forEach(element => element.remove());
+  // What starts in a later column of its sheet is held there by its own.
+  clone.querySelectorAll(":not([data-chalklee-column-start]) + .chalklee-column-page-skip").forEach(element => element.remove());
   // Empty lines left at the end of the paper must not start a sheet of their own.
   const body = clone.querySelector<HTMLElement>(".chalklee-editor-content");
   for (let last = body?.lastElementChild; last && (last.matches(".chalklee-page-gap") || last.matches("p") && !last.textContent?.trim()

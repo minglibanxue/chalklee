@@ -3,7 +3,8 @@ import { Plus } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { chalkLeeLineInsertTarget, resolveChalkLeeLineInsertTarget, type ChalkLeeLineInsertTarget } from "./lineInsert";
-import { CHALKLEE_LINE_INSERT_COMMANDS, type ChalkLeeInsertCommandId } from "./insertCommands";
+import { CHALKLEE_LINE_INSERT_COMMANDS, chalkLeeInsertCommandsWithColumn, type ChalkLeeInsertCommandId } from "./insertCommands";
+import { chalkLeeCaretNextColumn } from "./columnStart";
 import { ChalkLeeKnowledgeKindPicker } from "./ChalkLeeKnowledgeKindPicker";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { CHALKLEE_INSERT_PANEL_WIDTH, ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -164,7 +165,7 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
       }}>
       {picking === "table" ? <ChalkLeeTableSizePicker onPick={insertTable} onBack={() => setPicking(null)} />
         : picking === "knowledge" ? <ChalkLeeKnowledgeKindPicker editor={editor} byKeyboard={byKeyboardRef.current} onPick={insertKnowledge} onBack={() => setPicking(null)} />
-        : <ChalkLeeInsertGrid commands={CHALKLEE_LINE_INSERT_COMMANDS} itemRole="menuitem" imageBusy={imageBusy} onPick={choose} />}
+        : <ChalkLeeInsertGrid commands={chalkLeeInsertCommandsWithColumn(CHALKLEE_LINE_INSERT_COMMANDS, chalkLeeCaretNextColumn(editor.view))} itemRole="menuitem" imageBusy={imageBusy} onPick={choose} />}
     </div> : null}
   </div>;
 }

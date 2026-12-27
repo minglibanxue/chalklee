@@ -3,6 +3,7 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import { CHALKLEE_REVEAL_QUESTION_EVENT, findChalkLeeQuestionContext, selectedChalkLeeQuestionContext } from "./editorContext";
 import { isChalkLeeGapCursorValid } from "./extensions/questionCommands";
+import { chalkLeeColumnPlaceAt, pressChalkLeeEmptyColumn } from "./columnStart";
 import { onPress } from "./press";
 import { chalkLeeQuestionAt } from "./questionPicking";
 
@@ -16,12 +17,13 @@ export function chalkLeeBlankPaperCaret(editor: Editor, x: number, y: number): S
   if (x < bounds.left || x > bounds.right) return;
   let above: number | undefined;
   const boundary = (index: number) => {
-    let pos: number;
     try {
-      pos = editor.view.posAtDOM(content, index);
+      return caretAt(editor.view.posAtDOM(content, index));
     } catch {
       return;
     }
+  };
+  const caretAt = (pos: number) => {
     const $pos = editor.state.doc.resolve(pos);
     if ($pos.depth !== 0) return;
     if (isChalkLeeGapCursorValid($pos)) return new GapCursor($pos);
@@ -29,6 +31,10 @@ export function chalkLeeBlankPaperCaret(editor: Editor, x: number, y: number): S
     if ($pos.nodeAfter?.isTextblock) return TextSelection.create(editor.state.doc, pos + 1);
     return Selection.findFrom($pos, -1, true) ?? Selection.findFrom($pos, 1, true) ?? undefined;
   };
+  if (Number(content.closest<HTMLElement>(".chalklee-paper")?.dataset.columnCount) > 1) {
+    const place = chalkLeeColumnPlaceAt(editor.view, x, y);
+    return place && place.column === null ? caretAt(place.position) : undefined;
+  }
   for (const [index, child] of Array.from(content.childNodes).entries()) {
     if (!(child instanceof HTMLElement) || child.matches(".ProseMirror-gapcursor")) continue;
     const rect = child.getBoundingClientRect();
@@ -114,6 +120,10 @@ export function trackChalkLeeQuestionSelection(
         event.preventDefault();
         // A tap is heard from its mousedown, which ProseMirror would take up as well.
         if (event.type === "mousedown") event.stopPropagation();
+        if (element === content && event.button === 0 && !event.ctrlKey && pressChalkLeeEmptyColumn(editor.view, event.clientX, event.clientY)) {
+          dismissed = false;
+          return;
+        }
         const caret = element === content && event.button === 0 ? chalkLeeBlankPaperCaret(editor, event.clientX, event.clientY) : undefined;
         if (caret) {
           dismissed = false;

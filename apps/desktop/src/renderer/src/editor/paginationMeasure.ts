@@ -6,7 +6,7 @@ import { renderChalkLeeMathMarkup } from "./mathMarkup";
 import { chalkLeeClosingKeepWithNext, chalkLeeHeldQuestionLeadIns, chalkLeeMaterialTitles, chalkLeeQuestionLeadInRun, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns, type ChalkLeeLeadInHold } from "./closingFlow";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeePageAppearance, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeeColumnSkip, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
@@ -219,6 +219,7 @@ function stylePagination(editor: Editor, content: HTMLElement) {
   const table: ChalkLeeStyleTable | undefined = editor.state.doc.attrs.runtimeLayout?.styles;
   const before = new Map<number, HTMLElement>();
   const keep = new Set<HTMLElement>();
+  const page = editor.state.doc.attrs.runtimePage as ChalkLeePageAppearance | null, inColumns = !!page && chalkLeeColumnLayout(page).count > 1;
   const add = (element: HTMLElement) => {
     let block = element;
     const question = element.closest<HTMLElement>(".chalklee-question-object");
@@ -233,7 +234,10 @@ function stylePagination(editor: Editor, content: HTMLElement) {
       : block !== region ? undefined
       : region.dataset.chalkleeRegion === "answer" ? "questionAnswer" : "questionAnalysis";
     const pos = chalkLeeNodeStartPosition(editor, block, type);
-    if (pos == null || pos <= 0 || editor.state.doc.resolve(pos).nodeBefore?.type.name === "pageBreak") return;
+    const above = pos ? editor.state.doc.resolve(pos).nodeBefore : null;
+    // A break to a later column starts nothing itself in one column, nor before a title across the columns.
+    if (pos == null || pos <= 0 || above?.type.name === "pageBreak"
+      && !(above.attrs.column && (!inColumns || block.matches("[data-across-columns]")))) return;
     before.set(pos, block.parentElement?.dataset.frameRoom === "true" ? block.parentElement : block);
   };
   for (const key of Object.keys(table?.paragraphs ?? {})) {
@@ -277,6 +281,7 @@ export function reflowChalkLeeColumns(
   pendingPaper?.removeAttribute("data-column-layout-pending");
   const columns = chalkLeeColumnLayout(document.appearance.page);
   const pageBreaks = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-page-break]"));
+  const columnStarts = Array.from(content.querySelectorAll<HTMLElement>(":scope > [data-chalklee-column-start]"));
   const { before } = stylePagination(editor, content);
   const { marginsPt } = document.appearance.page;
   const sheetStep = contentHeight + (marginsPt.top + marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX;
@@ -287,8 +292,8 @@ export function reflowChalkLeeColumns(
   // more for each before a title across the columns, which are measured in steps.
   const titles = pageBreaks.filter(element => isAcross(skipOf(element.nextElementSibling)?.nextElementSibling ?? element.nextElementSibling)).length
     + Array.from(before.values()).filter(isAcross).length;
-  for (let pass = 0; pass <= pageBreaks.length + before.size + titles * 2; pass += 1) {
-    const { left, top } = pageBreaks.length || before.size ? content.getBoundingClientRect() : { left: 0, top: 0 };
+  for (let pass = 0; pass <= pageBreaks.length + columnStarts.length + before.size + titles * 2; pass += 1) {
+    const { left, top } = pageBreaks.length || columnStarts.length || before.size ? content.getBoundingClientRect() : { left: 0, top: 0 };
     const remaining = (rect: DOMRect) => chalkLeeColumnsRemaining((rect.left - left) / scale, columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count);
     /** The room under a place in its column, less a pixel for rounding: no title fits in that. */
     const roomUnder = (y: number) => {
@@ -311,6 +316,13 @@ export function reflowChalkLeeColumns(
       if (emptyColumns) return [{ pos, emptyColumns: emptyColumns - 1, restPx: lastColumn(skip, emptyColumns - 1) }];
       return [{ pos, emptyColumns: 0, rest: true, restPx: roomUnder(rect.bottom + (parseFloat(getComputedStyle(element).marginBottom) || 0) * scale) }];
     });
+    for (const element of columnStarts) {
+      const pos = chalkLeeNodeEndPosition(editor, element, "pageBreak"), rect = element.getClientRects()[0];
+      const next = skipOf(element.nextElementSibling)?.nextElementSibling ?? element.nextElementSibling;
+      // Text that already reaches the column goes on in it, and a title across the columns stands in none.
+      if (pos != null && rect && !isAcross(next)) specs.push({ pos, emptyColumns: Math.max(0,
+        Math.min(columns.count, Number(element.dataset.chalkleeColumnStart)) - (columns.count - remaining(rect))) });
+    }
     for (const [pos, element] of before) {
       if (isAcross(element)) {
         const skip = skipOf(element.previousElementSibling), place = skip?.querySelector(".chalklee-column-page-place")?.getClientRects()[0];

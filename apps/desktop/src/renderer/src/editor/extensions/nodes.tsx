@@ -29,6 +29,7 @@ import { imageTextFind } from "../imageText";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
 import { tabStopsAttribute } from "../tabStops";
+import { chalkLeeStartColumn } from "../../../../shared/document/columnStart";
 
 export const commonIdAttribute = {
   id: { default: null },
@@ -375,11 +376,13 @@ export const ChalkLeePageBreakNode = Node.create({
   atom: true,
   addAttributes: () => ({
     id: { default: null },
+    // What follows starts in this column of its sheet instead of a new page (see columnStart.ts).
+    column: { default: null, rendered: false, parseHTML: element => chalkLeeStartColumn(element.getAttribute("data-chalklee-column-start")) },
     // The break the solutions collected at the end of the paper start after: the editor's alone (see solutionsAppendix.ts).
     runtimeAuto: { default: null, rendered: false, parseHTML: () => null }
   }),
-  parseHTML: () => [{ tag: "div[data-chalklee-page-break]" }, { tag: "hr[data-chalklee-page-break]" }],
-  renderHTML: ({ node }) => ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符 · 下一页"]]
+  parseHTML: () => [{ tag: "div[data-chalklee-page-break]" }, { tag: "hr[data-chalklee-page-break]" }, { tag: "div[data-chalklee-column-start]" }],
+  renderHTML: ({ node }) => node.attrs.column ? ["div", { "data-chalklee-column-start": node.attrs.column, "data-node-id": node.attrs.id }] : ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符 · 下一页"]]
 });
 
 /** A thin rule across the text width; a pasted `<hr>` becomes one unless it marks a page break. */

@@ -630,6 +630,9 @@
   white-space: nowrap;
 }
 
+/* Where a later column of the sheet starts takes no room and is not shown: the empty column tells it. */
+[data-chalklee-column-start] { height: 0; margin: 0; pointer-events: none; }
+
 [data-chalklee-page-break]::before,
 [data-chalklee-page-break]::after {
   content: "";
