@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +30,7 @@ vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
   close() {}
 } }));
 import { ExternalImportService, renderChalkLeePreview } from "./externalSession";
+import { loadExternalSession, storeExternalSession } from "./externalSessionStore";
 import type { ExternalConversionEvent } from "./taskQueue";
 import { getAiCredentials } from "../settings/ai";
 import { runImportAgent } from "./model";
@@ -619,6 +620,54 @@ describe("external-agent conversion sessions", () => {
       await vi.waitFor(() => expect(track).toHaveBeenCalledWith({ kind: "finished", sessionId: second.sessionId, result: expect.objectContaining({ file: result.file }) }));
       expect(track.mock.calls.find(([event]) => event.kind === "open" && event.sessionId === second.sessionId)?.[0]).toMatchObject({ agent: "外部 Agent", own: true });
     } finally { await rm(outside, { recursive: true, force: true }); await tracked.close(); }
+  });
+
+  it("continues a legacy session without rewriting its prepared pages for each review", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    await service.close();
+    const directory = await conversionStorageDirectory(root, "external-imports", sessionId);
+    const file = path.join(directory, "session.json"), pages = path.join(directory, "units.jsonl");
+    const workspace = await realpath(root);
+    const original = await loadExternalSession(workspace, sessionId);
+    original.input.units[0].text = "试卷\n" + "题目".repeat(200000);
+    original.input.units.push({ ...original.input.units[0], id: "page_2", page: 2, text: "第二页" });
+    await writeFile(file, JSON.stringify({ ...original, version: 1 }));
+    await rm(pages);
+    const resumed = await loadExternalSession(workspace, sessionId);
+    expect(resumed).toEqual(original);
+    await storeExternalSession(resumed);
+    const first = await stat(pages);
+    const loaded = await loadExternalSession(workspace, sessionId);
+    expect(loaded.input.units).toEqual(original.input.units);
+    loaded.sentBack = true;
+    await storeExternalSession(loaded);
+    expect((await stat(pages)).ino).toBe(first.ino);
+    expect((await loadExternalSession(workspace, sessionId)).sentBack).toBe(true);
+    service = new ExternalImportService(options());
+    expect(await service.listSessions()).toMatchObject([{ sessionId, source: input.sourcePath }]);
+    const document = await writeOwnArchive(starts, "reviewed.chalklee", ["原文"]);
+    const saved: any = await service.finishOwn(sessionId, "Codex", { document }, false, { tags: {} });
+    expect(saved.delivered).toBe(true);
+    await service.close();
+    service = new ExternalImportService(options());
+    const retry: any = await service.finishOwn(sessionId, "Codex", { document }, false, { tags: {} });
+    expect(retry.file).toEqual(saved.file);
+  });
+
+  it("refuses to deliver from a changed or incomplete page file after reopening", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    await service.close();
+    const pages = path.join(await conversionStorageDirectory(root, "external-imports", sessionId), "units.jsonl");
+    const document = await writeOwnArchive(starts, "other.chalklee", ["原文"]);
+    service = new ExternalImportService(options());
+    const deliver = () => service.finishOwn(sessionId, "Codex", { document }, false, { tags: {} });
+    const original = await readFile(pages, "utf8");
+    await writeFile(pages, original.replace("原文", "改文"));
+    await expect(deliver()).rejects.toThrow("与保存时不一致");
+    await writeFile(pages, "");
+    await expect(deliver()).rejects.toThrow("不完整");
+    expect((await readdir(root)).filter(name => name.endsWith(".chalklee") && name !== ".chalklee")).toEqual([]);
+    expect(await readFile(input.sourcePath, "utf8")).toBe("%PDF-test");
   });
 
   it("retains prepared source data after cancellation and can resume through a new connection", async () => {

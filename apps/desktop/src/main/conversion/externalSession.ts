@@ -5,7 +5,7 @@ import { conversionRequirements } from "../settings/ai";
 import { sourceFormat } from "../../shared/document/kinds";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chalkLeeReferencedAssetIds, readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
@@ -19,7 +19,8 @@ import type { ConversionWorkerHost } from "./workerHost";
 import { applyProofread } from "./proofread";
 import { finalizeImportDocument, readImportHistory, saveImportDocument } from "./documentImport";
 import { makeDocument } from "./replyBlocks";
-import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
+import { conversionStorageNames, openConversionStorage } from "./cacheStorage";
+import { loadExternalSession, readExternalProgress, storeExternalSession, type ExternalSession, type StartDoubt } from "./externalSessionStore";
 import { autonomousIssueId } from "./autonomous/state";
 import { ImportPreviewHost, type LaidOutPaper, type PreviewView, type PrintedPages } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
@@ -54,32 +55,6 @@ import { readMarkerRules } from "../workspace/conversionRules";
 
 /** After a whole delivery, the session stays open to proofread it; an unfinished draft is continued in place. */
 const proofreadable = (session: ExternalSession) => !session.result || session.result.record.conversion?.status === "converted";
-
-interface ExternalSession {
-  version: 1; id: string; root: string; sourceName: string; sourceCopy: string; input: PreparedImport;
-  template: ChalkLeeDocument; result?: ImportResult; agent?: string; stopped?: boolean;
-  /** The file hash as last delivered; finishing again without changes returns that result. */
-  deliveredRevision?: string;
-  /** Why the converting AI kept each finding it checked against the original, by finding id. */
-  keepReasons?: Record<string, string>;
-  /** The starting document's folder, where the agent asked for it to be written; ChalkLee's own temporary folder otherwise. */
-  startFolder?: string;
-  /** Places of the starting document converting by rules was not sure of, each with the digest of its question as written. */
-  unsure?: StartDoubt[];
-  /** Whether a delivery was already sent back with what its checks found: the next is delivered, and what is left pointed out to the teacher. */
-  sentBack?: boolean;
-  /** The pages the starting document keeps as their picture, to be written out: still there at delivery, they are asked about. */
-  keptPages?: { assetId: string; page: number }[];
-  /** The starting document is ChalkLee AI's unfinished conversion, not what converting by rules makes of the original. */
-  relay?: boolean;
-  /** The digest of source.txt, the rules' reading a plan.json delivered is written over: there is one only where one was given. */
-  planSource?: string;
-  /** What the questions sent to be tagged were called, each with its node ID. */
-  tagNames?: Record<string, string>;
-}
-
-/** A question of the starting document converting by rules was not sure of: delivered as it was written, it is pointed out once. */
-interface StartDoubt { id: string; nodeId: string; digest: string; question?: string; page?: number; text?: string; reason: string }
 
 export interface ExternalImportOptions {
   workspace(): Promise<string>;
@@ -433,14 +408,6 @@ export class ExternalImportService {
     await this.pending;
     clearTimeout(this.releaseTimer); this.sessions.clear();
   }
-  private async store(session: ExternalSession) {
-    const directory = await openConversionStorage(session.root, "external-imports", session.id);
-    const temporary = path.join(directory, `${randomUUID()}.next`);
-    try {
-      await writeFile(temporary, JSON.stringify(session), { mode: 0o600, flag: "wx" });
-      await rename(temporary, path.join(directory, "session.json"));
-    } finally { await rm(temporary, { force: true }); }
-  }
   private client = new AsyncLocalStorage<ExternalClient>();
   withClient<T>(client: ExternalClient, task: () => Promise<T>): Promise<T> { return this.client.run(client, task); }
   private notify(event: ExternalConversionEvent) {
@@ -484,25 +451,15 @@ export class ExternalImportService {
     this.sessions.clear();
     if (!session.result && !session.stopped) this.sessions.set(session.id, session);
   }
-  /** `keep`: hold it as the session in use. A listing reads sessions without displacing the one being worked on. */
-  private async load(id: string, workspaceRoot?: string, keep = true) {
-    if (!/^[\da-f-]{36}$/.test(id)) throw new Error("无效的转换会话 ID。");
+  private async load(id: string, workspaceRoot?: string) {
     const root = workspaceRoot ?? await realpath(await this.options.workspace());
     let session = this.sessions.get(id);
     if (!session) {
-      const directory = await conversionStorageDirectory(root, "external-imports", id);
-      const file = path.join(directory, "session.json");
-      if ((await lstat(file)).isSymbolicLink()) throw new Error("转换进度不能是符号链接。");
-      session = JSON.parse(await readFile(file, "utf8")) as ExternalSession;
-      if (session.version !== 1 || session.id !== id || session.root !== root) throw new Error("转换进度与当前工作区不一致。");
-      if (keep) this.remember(session);
+      session = await loadExternalSession(root, id);
+      this.remember(session);
     }
     if (session.root !== root) throw new Error("请在 ChalkLee 打开此转换会话所属工作区。");
     return session;
-  }
-  /** A session of this workspace for listing; null for another workspace's or an unreadable one. */
-  private async peek(id: string, root: string) {
-    try { return await this.load(id, root, false); } catch { return null; }
   }
   private async entry(candidate = ".", directory = false) {
     const root = await realpath(await this.options.workspace());
@@ -536,9 +493,9 @@ export class ExternalImportService {
           const into = await existingConversion(entry.path, source.sourceHash);
           const input = into ? { ...prepared, into } : prepared;
           const title = source.source.name.replace(/\.(pdf|docx?|wsd|tex|md|markdown)$/i, "");
-          const session: ExternalSession = { version: 1, id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
+          const session: ExternalSession = { id, root: entry.root, sourceName: source.source.name, sourceCopy: source.snapshot.path, input,
             template: makeDocument(title, input, path.relative(entry.root, source.snapshot.path).split(path.sep).join("/")), agent };
-          await this.store(session); this.remember(session);
+          await storeExternalSession(session); this.remember(session);
           // What ChalkLee AI already converted is gone on with; failing that, the original is started from as it would be anyway.
           const relay = await this.relayStart(session, title, startIn).catch(error => { console.warn("[conversion:external-relay]", error instanceof Error ? error.message : error); return undefined; });
           return { session, title, relay };
@@ -549,7 +506,7 @@ export class ExternalImportService {
           signal.throwIfAborted();
           if (scans) this.doing("正在按题号、选项和答案的写法整理底稿");
           const started = relay ?? await this.start(session, title, signal, scans!, startIn);
-          await this.store(session); this.remember(session);
+          await storeExternalSession(session); this.remember(session);
           return { ...this.describe(session), ...started };
         });
       } catch (error) {
@@ -842,7 +799,7 @@ export class ExternalImportService {
       try { session = await this.load(id, workspaceRoot); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; } // Preparation failed before saving.
       if (session.result || session.stopped) return;
-      session.stopped = true; await this.store(session); this.sessions.delete(id);
+      session.stopped = true; await storeExternalSession(session); this.sessions.delete(id);
     });
   }
   private describe(session: ExternalSession) {
@@ -862,7 +819,7 @@ export class ExternalImportService {
       const sessions = [];
       // Sessions are kept with the app for every workspace; list this workspace's.
       for (const id of await conversionStorageNames(root, "external-imports")) {
-        const session = await this.peek(id, root);
+        const session = await readExternalProgress(root, id).then(record => record.progress).catch(() => null);
         if (!session) continue;
         sessions.push({ sessionId: id, source: session.input.sourcePath, result: session.result?.file.path, ...(session.stopped ? { stopped: true } : {}) });
       }
@@ -933,12 +890,12 @@ export class ExternalImportService {
       // with the agent's reason where it gave one.
       let kept: { issue: string; reason: string }[] = [], keptPlaces: ImportFollowUpItem[] = [], doubtPlaces: ImportFollowUpItem[] = [];
       if (!draft) {
-        if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await this.store(session); }
+        if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await storeExternalSession(session); }
         const problems = mine.plan ? mine.plan.problems.map(problem => ({ ...problem, place: problem.issue, nodeId: undefined, page: undefined })) : this.problems(session, paper);
         const reason = (id: string) => session.keepReasons?.[id];
         const unsure = proofreading || mine.plan ? [] : this.unchangedDoubts(session, mine.document), open = problems.filter(problem => !reason(problem.id));
         if ((open.length || unsure.length) && !session.sentBack) {
-          session.sentBack = true; await this.store(session);
+          session.sentBack = true; await storeExternalSession(session);
           return { delivered: false,
             ...(open.length ? { problems: open.map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}) })) } : {}),
             ...(unsure.length ? { unsure: unsure.map(({ digest, ...place }) => place) } : {}),
@@ -958,7 +915,7 @@ export class ExternalImportService {
       if (!draft && !proofreading && !tags) {
         const names = taggingNames(paper.document);
         const tagging = await conversionTaggingRequest(session.root, paper.document, path.relative(session.root, session.input.sourcePath), names);
-        if (tagging) { session.tagNames = names; await this.store(session); }
+        if (tagging) { session.tagNames = names; await storeExternalSession(session); }
         const left = keptPlaces.length + doubtPlaces.length;
         if (tagging) return { delivered: false, next: `${left ? `文档已检查，还有 ${left} 处会列给老师核对。` : "文档已通过检查。"}按 tagging.instructions 标注题型和难度，只从可选范围打标签，没有可选标签则留空。再调用 conversion_deliver，document 不变，传 tags:{questions:{"题目id":["题型","medium","标签名"]}}，每题一项，题目 id 照抄 tagging.questions 中的。都不标传 tags:{questions:{}}。`, tagging };
       }
@@ -1084,7 +1041,7 @@ export class ExternalImportService {
       const assets = await runConversionWork("compactPictures", [delivery.assets], this.controller.signal);
       const proofread = finalizeImportDocument({ input: session.input, title, sourceName: session.sourceName, credentials }, delivery.document, assets, delivery.notices, { ...record("converted"), proofread: "done" });
       const updated = await applyProofread({ root: session.root, file: session.result.file, by: agentName, editors: this.options.editors, changed: this.options.changed }, proofread);
-      session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = revision; await this.store(session);
+      session.result = { file: updated.file, record: updated.record }; session.deliveredRevision = revision; await storeExternalSession(session);
       this.notify({ kind: "finished", sessionId: id, result: session.result });
       this.sessions.delete(id);
       return { ...this.receipt(session.result), proofread: { applied: updated.applied, keptTeacherEdits: updated.kept } };
@@ -1093,7 +1050,7 @@ export class ExternalImportService {
     const input = session.result ? { ...session.input, into: session.result.file.path } : session.input;
     const result = await saveImportDocument({ root: session.root, input, title, sourceName: session.sourceName, credentials }, delivery.document, delivery.assets, delivery.notices,
       record(draft ? "draft" : "converted"), this.controller.signal, () => {}, tags);
-    session.result = result; session.deliveredRevision = revision; await this.store(session); this.remember(session); this.options.changed(result.file.path, result.file.path === input.into ? "changed" : "added");
+    session.result = result; session.deliveredRevision = revision; await storeExternalSession(session); this.remember(session); this.options.changed(result.file.path, result.file.path === input.into ? "changed" : "added");
     this.notify({ kind: "finished", sessionId: id, result });
     if (!draft) await this.dropStart(session);
     // ChalkLee tidies by the teacher's 转换要求 with its own model; an external delivery leaves that to the agent.
