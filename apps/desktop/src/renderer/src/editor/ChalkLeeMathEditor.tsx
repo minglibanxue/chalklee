@@ -211,7 +211,7 @@ function withTextFaces(field: MathfieldElement, text: Element | null) {
  * formula it takes the place of stands out of its box instead of moving the line. Both are measured from the baseline,
  * the foot of MathLive's strut. A formula going on over lines has no one box to keep to.
  */
-function keepLineOf(formula: Element | null | undefined, field: MathfieldElement, inline: boolean) {
+function keepLineOf(formula: Element | null | undefined, field: MathfieldElement, blockLine: HTMLElement | null) {
   const measure = (box: Element, strut: Element | null | undefined) => {
     const height = strut ? Number.parseFloat(getComputedStyle(strut).height) : 0;
     if (!strut || !height) return null;
@@ -219,12 +219,14 @@ function keepLineOf(formula: Element | null | undefined, field: MathfieldElement
     return { above: (foot.bottom - outer.top) / scale, below: (outer.bottom - foot.bottom) / scale, width: outer.width / scale };
   };
   if (!formula || formula.querySelector("[data-broken]")) return;
-  const shown = measure(formula, formula.querySelector(".ML__strut")), drawn = measure(field, field.shadowRoot?.querySelector(".ML__strut"));
+  // A standalone formula's padding belongs to the whole line. For inline math the field itself carries it.
+  const shown = measure(formula, formula.querySelector(".ML__strut"));
+  const drawn = measure(blockLine ?? field, field.shadowRoot?.querySelector(".ML__strut"));
   if (!shown || !drawn) return;
   const keep = (side: "marginTop" | "marginBottom" | "marginRight", room: number) => { if (Math.abs(room) > .05) field.style[side] = `${room.toFixed(2)}px`; };
   keep("marginTop", shown.above - drawn.above);
   keep("marginBottom", shown.below - drawn.below);
-  if (inline) keep("marginRight", shown.width - drawn.width);
+  if (!blockLine) keep("marginRight", shown.width - drawn.width);
 }
 
 /** The smallest a formula shown going on over lines of text is drawn in one line to write it; one longer scrolls in its field. */
@@ -468,7 +470,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     const frame = window.requestAnimationFrame(() => {
       const now = chalkLeeInlineMathEditingKey.getState(editor.state);
       fit();
-      keepLineOf(shownFormula(), field, !block);
+      keepLineOf(shownFormula(), field, block ? wrapper : null);
       written.observe(field);
       wrapper.classList.remove("is-drawing");
       if (now?.key === sessionKey) editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, { ...now, shown: true }));
