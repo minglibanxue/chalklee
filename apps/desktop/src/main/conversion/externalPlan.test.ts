@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { chalkLeeCategoryNumberText, chalkLeeCategoryNumbering } from "@chalklee/format";
 import type { PreparedImport } from "../../shared/conversion/types";
+import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { importAppearance } from "../../shared/conversion/importDocument";
-import { correctedInput, planFileText, planProblems, readPlan, startingPlan } from "./externalPlan";
+import { correctedInput, planFileText, planPaper, planProblems, printedNumbers, readPlan, startingPlan } from "./externalPlan";
 import type { RuleReading } from "./referenceAgent";
 
 const paper = (blocks: any[]): PreparedImport => ({ sourcePath: "/paper.docx", sourceHash: "0".repeat(64), page: importAppearance().page, warnings: [],
@@ -48,6 +51,32 @@ describe("plans an external AI application writes", () => {
     const written = ["专题一 勾股定理", "1 求 BC 的长", "【解析】连接 MN", "∴ BC = 5", "2 求 AC 的长", "【解析】作 AE ⊥ BC", "专题二 四边形", "矩形的对角线相等"];
     const input = paper(written.map((text, index) => ({ type: /^专题/.test(text) ? "heading" : "paragraph", attrs: { id: `s${index + 1}`, ...(/^专题/.test(text) ? { level: 2 } : {}) }, content: [{ type: "text", text }] })));
     expect(startingPlan({ items: [] } as unknown as RuleReading, input).flatMap(fragment => fragment.blocks)).toEqual([{ refs: "s1~s4" }, { refs: "s5~s6" }, { refs: "s7~s8" }]);
+  });
+
+  it("names questions as a badge beside the number prints them, without writing them out again", async () => {
+    const input = paper(["1．计算 2+3 的值.", "【解析】5", "1．计算 4+5 的值.", "【解析】9", "2．计算 6+7 的值.", "【解析】13"].map((text, index) => ({ type: "paragraph", attrs: { id: `s${index + 1}` }, content: [{ type: "text", text }] })));
+    const organize = (fragments: any[]) => planPaper({ input, template: createEmptyChalkLeeDocument("讲义"), plan: { corrections: [], fragments }, asked: false, sourceName: "讲义.pdf", signal: new AbortController().signal });
+    // As the paper prints them, a question numbered by its kind included.
+    const labels = (document: any) => {
+      const { places, categories } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+      return document.content.content.filter((block: any) => block.type === "question").map(({ attrs }: any) => {
+        const look = chalkLeeCategoryNumbering(document.appearance.styles, attrs.category), count = categories.get(attrs.id);
+        return attrs.number.mode === "fixed" ? attrs.number.label : look && count ? chalkLeeCategoryNumberText(look, count.count, count.lead) : String(places.get(attrs.id));
+      });
+    };
+    const same = await organize([{ key: "r1", blocks: [{ rules: "R1" }] }, { key: "r2", blocks: [{ rules: "R2" }] }, { key: "r3", blocks: [{ rules: "R3" }] }]);
+    expect(labels(same.compiled.document)).toEqual(["1", "1", "2"]);
+    expect(planProblems(same).join()).toContain('"number":"例1"');
+    const named = await organize([{ key: "r1", blocks: [{ rules: "R1", number: "例1" }] }, { key: "q2", blocks: [{ type: "question", number: "练1", kind: "free-response", stem: [{ ref: "s3", stripPrefix: "1．" }], analysis: [{ ref: "s4" }] }] }, { key: "r3", blocks: [{ rules: "R3", number: "练2" }] }]);
+    expect(planProblems(named)).toEqual([]);
+    expect(labels(named.compiled.document)).toEqual(["例1", "练1", "练2"]);
+    expect(JSON.stringify(named.compiled.document)).not.toContain("1．计算");
+    // A name whose number is not the one printed is not used, and said; one for several questions at once cannot be.
+    const wrong = await organize([{ key: "r1", blocks: [{ rules: "R1~R2" }] }, { key: "r3", blocks: [{ rules: "R3", number: "练3" }] }]);
+    expect(labels(wrong.compiled.document)[2]).toBe("2");
+    expect(planProblems(wrong).join()).toContain("片段 r3 的 number“练3”没有用上");
+    expect(() => printedNumbers([{ key: "r1", blocks: [{ rules: "R1~R2", number: "例1" }] }], input)).toThrow("一次只能配一项");
+    expect(() => printedNumbers([{ key: "r1", blocks: [{ rules: "R1", number: "7" }] }], input)).toThrow("只用来补");
   });
 
   it("says what kept a plan from being organized, and each fragment left to the rules once", () => {

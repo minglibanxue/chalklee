@@ -2,6 +2,8 @@ import type { ChalkLeeDocument, ChalkLeeInlineNode, ChalkLeeMark } from "@chalkl
 import type { ImportFollowUp, PreparedImport } from "../../shared/conversion/types";
 import type { SplitRules } from "../../shared/conversion/splitRules";
 import { conciseInline } from "../../shared/conversion/inlineText";
+import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
+import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 import { normalizeNumberedBlanks, wordSourceText } from "../../shared/conversion/wordSource";
 import { compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { collectSourceRefs, compileUnfinishedReferenceDraft, referenceSourceEntries } from "./referenceDraft";
@@ -9,6 +11,8 @@ import { followUpInDocument, recognitionDoubtConcerns, referenceFollowUp } from 
 import { draftWithReferences, REFERENCE_PRINCIPLES, REFERENCE_STRUCTURE, type ReferenceRepair, type RuleReading } from "./referenceAgent";
 import { PLAN_JOIN_RULE, REFERENCE_RULES_SHORTHAND, type PlannedFragment } from "./referencePlan";
 import { usableFormulaLatex } from "./formulaLatex";
+import { numberImportPrintedLabels } from "./importNumbers";
+import { questionOpening } from "./ruleReview";
 
 /**
  * An external AI application's conversion written as ChalkLee AI's model writes one: a short plan over the paper as the
@@ -197,6 +201,61 @@ export function correctedInput(input: PreparedImport, corrections: readonly Plan
   return { ...input, units };
 }
 
+/** A question's number as the page prints it: of the rules' item `rule`, or of the question opening with paragraph `ref`. */
+export interface PrintedNumber { key: string; label: string; digits: string; rule?: number; ref?: string }
+
+/**
+ * The names a badge prints before a number, drawn and not in the words ("例 1", "练 1"), taken out of the plan: the checks
+ * go by the number the words have, which is why "例1" would be refused, and the document is given them at the end. A
+ * question whose words print the name too is left as written.
+ */
+export function printedNumbers(fragments: readonly PlannedFragment[], input: PreparedImport): { fragments: PlannedFragment[]; numbers: PrintedNumber[] } {
+  const entries = new Map(referenceSourceEntries(input).map(entry => [entry.ref, entry])), numbers: PrintedNumber[] = [];
+  const digitsOf = (label: string) => { const printed = importPrintedExampleLabel(label); return printed && printed.sub === undefined ? String(printed.number) : undefined; };
+  const opening = (value: any): string | undefined => typeof value === "string" ? undefined : Array.isArray(value) ? value.map(opening).find(Boolean) : value?.ref ?? (typeof value?.refs === "string" ? value.refs.split(/[~～]/)[0].trim() : undefined);
+  const take = (value: any, key: string): any => {
+    if (Array.isArray(value)) return value.map(item => take(item, key));
+    if (!value || typeof value !== "object") return value;
+    const { number, ...rest } = value, rule = typeof value.rules === "string" ? value.rules : value.rule;
+    if (typeof rule === "string" && value.type === undefined && number !== undefined) {
+      const label = String(number).trim(), digits = digitsOf(label), index = /^\s*R?(\d+)\s*$/i.exec(rule)?.[1];
+      if (!index) throw new Error(`片段 ${key} 的 ${JSON.stringify({ rules: rule, number })}：number 一次只能配一项，写成 {"rules":"R7","number":"例1"}。`);
+      if (!digits) throw new Error(`片段 ${key} 的 number“${label}”：只用来补题号前印着、文字里没有的“例”“练”“变式”等字，写成“例1”；题号读错时按“结构”写成 question。`);
+      numbers.push({ key, label, digits, rule: Number(index) });
+      return rest;
+    }
+    const digits = typeof number === "string" && (value.type === "question" || value.type === "questionGroup") ? digitsOf(number.trim()) : undefined;
+    const ref = digits && (opening(value.material) ?? opening(value.stem));
+    if (digits && ref && (entries.get(ref)?.questionNumber === digits || new RegExp(`^\\s*${digits}(?!\\d)`).test(entries.get(ref)?.text ?? ""))) {
+      numbers.push({ key, label: number.trim(), digits, ref });
+      return { ...value, number: digits };
+    }
+    return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, take(inner, key)]));
+  };
+  return { fragments: fragments.map(fragment => ({ ...fragment, blocks: take(fragment.blocks, fragment.key) })), numbers };
+}
+
+/** Names the questions of an organized paper as the page prints them, each then of that kind (例题, 练习); what cannot be is said. */
+function nameQuestions(document: ChalkLeeDocument, sourceNodes: ReadonlyMap<string, string>, reading: RuleReading, numbers: readonly PrintedNumber[]): string[] {
+  const owners = new Map<string, any>(), problems: string[] = [];
+  const visit = (node: any, question?: any) => {
+    const own = question ?? (node?.type === "question" || node?.type === "questionGroup" ? node : undefined);
+    if (own && typeof node?.attrs?.id === "string") owners.set(node.attrs.id, own);
+    if (Array.isArray(node?.content)) for (const child of node.content) visit(child, own);
+  };
+  visit(document.content);
+  const { places } = chalkLeeQuestionNumbers(document.content.content, document.appearance);
+  for (const { key, label, digits, rule, ref } of numbers) {
+    const opening = ref ?? (reading.items[rule! - 1]?.blocks as any[] | undefined)?.map(questionOpening).find(Boolean), node = opening && sourceNodes.get(opening);
+    const question = node ? owners.get(node) : undefined, printed = question?.attrs?.number?.mode === "fixed" ? String(question.attrs.number.label ?? "").trim() : String(places.get(question?.attrs?.id) ?? "");
+    if (!question) problems.push(`片段 ${key} 的 number“${label}”没有用上：${rule ? `R${rule}` : "这一项"} 不是题目`);
+    else if (printed !== digits) problems.push(`片段 ${key} 的 number“${label}”没有用上：原稿文字中这道题的题号是“${printed || "没有题号"}”`);
+    else question.attrs.number = { mode: "fixed", label };
+  }
+  numberImportPrintedLabels(document);
+  return problems;
+}
+
 /**
  * The plan written out as a document. `repair`: what the checks found, for the agent to put right; `dropped`: fragments
  * the paper could not be saved with, organized by the rules instead; `failure`, with `blocking`, what kept it from being
@@ -211,6 +270,8 @@ export interface PlanPaper {
   failure: string;
   followUp?: ImportFollowUp;
   source: string;
+  /** What the printed names of the questions came to: those given, and what kept one from being used. */
+  numbers?: { given: PrintedNumber[]; problems: string[] };
 }
 
 /** ChalkLee AI's credentials stand for no model here: nothing is asked of one. */
@@ -229,18 +290,21 @@ export async function planPaper(options: { input: PreparedImport; template: Chal
     ...(unit.sourceRoles ? { sourceRoles: { ...unit.sourceRoles } } : {}), ...(unit.sourceQuestionNumbers ? { sourceQuestionNumbers: { ...unit.sourceQuestionNumbers } } : {}) })) };
   // Corrections that cannot be made are said before anything is organized.
   correctedInput(input, plan.corrections);
+  const { fragments, numbers } = printedNumbers(plan.fragments, input);
   type Settled = { dropped: { key: string; error: string }[]; blocking: string[] };
   // A paper that could not be organized at all is said by what last stood in the way, not by the rules then organizing all of it.
-  let repair: ReferenceRepair | undefined, source = "", settled: Settled = { dropped: [], blocking: [] }, stopped: Settled | undefined;
+  let repair: ReferenceRepair | undefined, rules: RuleReading | undefined, settled: Settled = { dropped: [], blocking: [] }, stopped: Settled | undefined;
   const run = await draftWithReferences({ input, template, draft: newAutonomousDraft(), actions: [], resumed: false, credentials: NO_MODEL, sourceName: options.sourceName,
     signal: options.signal, progress: () => {}, persist: async () => {}, rules: options.rules,
-    writer: { fragments: plan.fragments, asked: options.asked, found: found => { repair = found; }, read: reading => { source = reading.source; }, settled: report => { settled = report; if (report.blocking.length) stopped = report; } } });
+    writer: { fragments, asked: options.asked, found: found => { repair = found; }, read: reading => { rules = reading; }, settled: report => { settled = report; if (report.blocking.length) stopped = report; } } });
   // The paragraphs are organized as the rules read them; the words are the corrected ones.
   const corrected = correctedInput(input, plan.corrections);
   const compiled = run.failure ? compileUnfinishedReferenceDraft(corrected, template, run.draft) : compileAutonomousDraft(corrected, template, run.draft);
+  const problems = numbers.length && rules ? nameQuestions(compiled.document, compiled.sourceNodes, rules, numbers) : [];
   const places = run.failure ? undefined : referenceFollowUp(corrected, run.organized ?? [], [...run.concerns, ...recognitionDoubtConcerns(corrected)], [], undefined, false, run.doubts);
   const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
-  return { compiled, input: corrected, ...(repair ? { repair } : {}), dropped: (run.failure ? stopped ?? settled : settled).dropped, blocking: run.failure ? stopped?.blocking ?? [] : [], failure: run.failure, ...(followUp ? { followUp } : {}), source };
+  return { compiled, input: corrected, ...(repair ? { repair } : {}), dropped: (run.failure ? stopped ?? settled : settled).dropped, blocking: run.failure ? stopped?.blocking ?? [] : [], failure: run.failure, ...(followUp ? { followUp } : {}), source: rules?.source ?? "",
+    ...(numbers.length ? { numbers: { given: numbers, problems } } : {}) };
 }
 
 /**
@@ -254,8 +318,11 @@ function unreadQuestion(fragment: PlannedFragment, error: string): string | unde
 }
 
 /** What the checks found in a plan, each said the way the agent puts it right in plan.json. */
-export function planProblems(paper: Pick<PlanPaper, "repair" | "failure" | "dropped" | "blocking">): string[] {
+export function planProblems(paper: Pick<PlanPaper, "repair" | "failure" | "dropped" | "blocking" | "numbers">): string[] {
   const repair = paper.repair;
+  // 例1 and 练1 are both "1" to the checks: told apart by the names given, they are not one question in two pieces.
+  const named = new Set(paper.numbers?.given.map(number => number.digits));
+  const twice = (issue: string) => issue.match(/^第(\S+?)题写成了相邻的两道题/)?.[1];
   // The paragraphs of a fragment not taken are left out because of it: said with it, not again.
   const refused = new Set(collectSourceRefs((repair?.refused ?? []).map(({ fragment }) => fragment.blocks)));
   const missing = (repair?.missing ?? []).filter(entry => !refused.has(entry.ref));
@@ -267,7 +334,9 @@ export function planProblems(paper: Pick<PlanPaper, "repair" | "failure" | "drop
     ...(repair?.refused ?? []).map(({ fragment, error }) => unreadQuestion(fragment, error) ?? `片段 ${fragment.key} 没有收下，程序改按规则整理了它的段落：${error}`),
     ...missing.length ? [`有 ${missing.length} 段没有写进 fragments，程序按规则放了它们：${missing.slice(0, 20).map(entry => `${entry.ref}（${entry.text.replace(/\s+/g, " ").slice(0, 24)}）`).join("、")}${missing.length > 20 ? " 等" : ""}`] : [],
     // Said to ChalkLee AI's model, which delivers by finishing; the agent keeps a place with its reason.
-    ...(repair?.issues ?? []).map(issue => issue.replace(/保持原样再次 finish/g, "在 keep 中写明原因"))
+    ...(repair?.issues ?? []).filter(issue => !named.has(twice(issue) ?? "")).map(issue => issue.replace(/保持原样再次 finish/g, "在 keep 中写明原因")
+      + (twice(issue) ? "；题号前还印着“例”“练”等字、文字里没有时，给这两题写上，如 {\"rules\":\"R7\",\"number\":\"例1\"}" : "")),
+    ...paper.numbers?.problems ?? []
   ];
 }
 
@@ -293,6 +362,7 @@ conversion_open 返回 start.plan 时，可以不改整份 document.json，而�
 
 1. 对照原稿页面（document_preview）读 source.txt，找出程序整理错或没整理的地方：说明文字被当成题、没认出的题、该成题组的材料和小题、放错题的答案和解析、选项和小问没分开、标题级别、“规则存疑”处。
 2. 在 plan.json 中只改这些地方的片段：把 {"rules":"R5"} 或 {"refs":…} 换成按下文“结构”写的 blocks，或合并、拆分几个片段；结构对的片段不动。片段收不收按整个片段算，一道题一个片段，改错一处不影响别处。
+   题号前印着“例”“练”“变式”等字、source.txt 里却只有数字时（多半画在图标里），这道题不用重写，只补题号：{"rules":"R7","number":"例1"}。
 3. 文字层或文字识别读错的字、截成图片的公式写进 corrections（见下文）。
 4. conversion_deliver({sessionId, document:start.plan, preview:true, pages:[1,2,3]}) 看成品页面和 problems，改好后去掉 preview 交付。
 5. 没改的片段照程序的整理交付，不用逐段核对或整份重写 plan.json。原稿有几十页时先改 start.unsure、没认出的题和看得出分错的题，就交付整份，不用分册；交付后仍是普通的 ChalkLee 文档，零星的错字、标题级别、题图大小用 question_update、content_update 接着改。
