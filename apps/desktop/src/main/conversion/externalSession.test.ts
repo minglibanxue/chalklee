@@ -454,12 +454,25 @@ describe("external-agent conversion sessions", () => {
       render: async (_pdf: Uint8Array, pages: number[]) => ({ count: 2, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }) }));
     const opened: any = await service.openDocument(input.sourcePath);
     expect(opened.start).toMatchObject({ ocrPages: [1], imagePages: [2] });
+    expect(opened.start.note).toContain("第 2 页文字识别失败");
+    expect(opened.start.note).not.toContain("没来得及识别");
     const problem = { page: 2, issue: expect.stringContaining("第2页还是底稿里整页保留的图片") };
     expect(await service.previewOwn(opened.sessionId, opened.start.folder)).toMatchObject({ problems: [problem] });
     expect(await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} })).toMatchObject({ delivered: false, problems: [problem] });
     // Delivered again as it was, the page is pointed out to the teacher.
     const delivered: any = await service.finishOwn(opened.sessionId, "Codex", { document: opened.start.folder }, false, { tags: {} });
     expect(delivered.record.conversion.followUp.items).toEqual(expect.arrayContaining([expect.objectContaining({ page: 2, reason: "第2页还是整页图片，没有转成文字" })]));
+  });
+
+  it("distinguishes a failed OCR service from running out of time without exposing response details", async () => {
+    await service.close();
+    service = new ExternalImportService(options({ ocr: async () => ({ provider: "paddleocr-vl" }),
+      recognizer: { recognize: async () => { throw new Error("HTTP 500 private details"); } },
+      render: async () => ({ count: 1, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }] }) }));
+    const result: any = await service.openDocument(input.sourcePath);
+    expect(result.start).toBeUndefined();
+    expect(result.startNote).toContain("第 1 页文字识别失败");
+    expect(result.startNote).not.toMatch(/没来得及识别|private details/);
   });
 
   it("reads a scan's pages with the OCR chosen for external AI into its starting document, as far as there is time for", async () => {

@@ -103,10 +103,9 @@ export interface ExternalImportOptions {
   ocrFallback?(from: string, skip: readonly string[]): Promise<ChosenOcr | undefined>;
 }
 
-/** A scan's pages as the chosen OCR read them, for the starting document; `left`: those there was no time for or that could not be read,
- * `unplaced` of them read, but with a picture that could not be put back in its place. */
+/** Of the pages left as images, distinguish failed requests and readings with unplaced figures from pages not yet tried. */
 interface ScanReadings {
-  units: Map<string, ImportUnit>; pages: number[]; left: number[]; unplaced?: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
+  units: Map<string, ImportUnit>; pages: number[]; left: number[]; failed?: number[]; unplaced?: number[]; unsure: RuleStartPlace[]; ocr: boolean; service?: string; error?: string;
   readBy: Map<number, string>; switched?: { from: string; to: string }; transcripts: Map<string, ImportTranscript>;
 }
 
@@ -571,7 +570,10 @@ export class ExternalImportService {
       return { startNote: "没能按规则整理出底稿，请按 conversion_guide 的推荐做法从原稿开始做。" };
     }
     if (!made) {
-      const why = scans.error ? `文字识别没有完成（${scans.error}），` : scans.ocr ? "没来得及识别，" : "老师没有给外部 AI 选用文字识别，";
+      const why = scans.error ? `文字识别没有完成（${scans.error}），`
+        : scans.failed?.length ? `第 ${pageRuns(scans.failed)} 页文字识别失败，`
+        : scans.unplaced?.length ? "识别出的题图无法放回原位，"
+        : scans.ocr ? "没来得及识别，" : "老师没有给外部 AI 选用文字识别，";
       return { startNote: `这份 PDF 的文字不能直接读取（多为扫描件），${why}没有底稿。返回了 ocr 时用 document_ocr 识别各页，否则看页面图转写，按 conversion_guide 的推荐做法从头写成文件夹。` };
     }
     const { ids } = await writeOwnFolder(folder, made.bytes, made.pictures);
@@ -584,7 +586,7 @@ export class ExternalImportService {
     session.keptPages = [...made.pictures].flatMap(([assetId, kind]) => { const page = kind === "pages" ? pageOf(assetId) : undefined; return page ? [{ assetId, page }] : []; });
     const unsure = [...made.unsure.map(({ nodeId, ref, ...place }) => ({ ...place, ...(nodeId && ids.has(nodeId) ? { nodeId: ids.get(nodeId)! } : {}), ...(planned && ref ? { ref, ...(planned.has(ref) ? { fragment: planned.get(ref)! } : {}) } : {}) })), ...scans.unsure];
     await this.rememberDoubts(session, folder, unsure);
-    const unread = scans.left.filter(page => !scans.unplaced?.includes(page));
+    const unread = scans.left.filter(page => !scans.unplaced?.includes(page) && !scans.failed?.includes(page));
     const count = (kind: string) => [...made.pictures.values()].filter(group => group === kind).length;
     const pdf = sourceFormat(session.sourceName) === "pdf", long = session.input.units.length >= LONG_ORIGINAL;
     const start: ExternalStart = {
@@ -599,6 +601,7 @@ export class ExternalImportService {
         ...pdf && !long ? ["PDF 的底稿按页面上的文字位置读出，题目分错、选项和小问读错比 Word 多，英语等文科卷尤其要逐题对照原稿核对。"] : [],
         ...scans.pages.length ? ["ocrPages 是用文字识别读出的扫描页：文字通常也准确，看页面时看出读错的再改，不必逐字核对；题图范围在 preview 的成品页面上对照原稿看，不必逐张打开 assets 里的图片。"] : [],
         ...scans.switched ? [`${ocrSwitchedText(scans.switched)}。`] : [],
+        ...scans.failed?.length ? [`第 ${pageRuns(scans.failed)} 页文字识别失败，整页保留成图片。可用 document_ocr 重试，仍然失败时请对照原图转写。`] : [],
         ...unread.length ? [`第 ${pageRuns(unread)} 页${scans.error ? `文字识别没有完成（${scans.error}），` : "没来得及识别，"}整页保留成图片，可用 document_ocr 识别（识别过的页不再计费）。`] : [],
         ...scans.unplaced?.length ? [`第 ${pageRuns(scans.unplaced)} 页已经识别，只是有图放不回原来的位置，整页保留成图片：用 document_ocr 取这页的文字（不再计费），对照页面写进文档。`] : [],
         `imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片的公式和表格处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，${planned ? "ref 是它在 source.txt 中的段落，fragment 是它在 plan.json 中的片段，" : ""}nodeId 是它在 document.json 中所在的题目。`,
@@ -736,18 +739,20 @@ export class ExternalImportService {
     const going = this.goingOn(chosen, reading?.recognizer);
     let { ocr, name } = chosen;
     const pages = [...new Set(unread.map(unit => unit.page!))].sort((a, b) => a - b), readings = new Map<number, OcrReference>();
+    const failed = new Set<number>();
     const until = Date.now() + (reading?.ms ?? START_OCR_MS);
     let service: string | undefined, error: string | undefined, switched: { from: string; to: string } | undefined;
     try {
       const pdf = new Uint8Array((await readConversionSource(session.root, session.input.sourceSnapshotPath ?? session.input.sourcePath, session.input.sourceHash)).bytes.data);
       const render: SourceOcrOptions["render"] = reading?.render ?? ((bytes, selected, stop) => renderSourcePages(bytes, selected, this.controller.signal, stop, { forOcr: true }));
       for (let at = 0; at < pages.length && Date.now() < until; at += START_OCR_BATCH) {
-        this.doing(`正在识别扫描页（已完成 ${at} / ${pages.length} 页）`);
+        this.doing(`正在识别扫描页（已识别 ${readings.size} / ${pages.length} 页${failed.size ? `，${failed.size} 页失败` : ""}）`);
         const found = await readSourcePages({ pdf, root: session.root, ocr, name, render, signal, fallback: going?.fallback, ...(reading?.recognizer ? { recognizer: reading.recognizer } : {}) }, pages.slice(at, at + START_OCR_BATCH), false, until);
         service = found.service; ocr = found.ocr;
         // The next pages are read with the one that went on.
         if (found.switched) { switched = { from: switched?.from ?? found.switched.from, to: found.switched.to }; name = found.switched.to; }
         for (const [page, value] of found.readings) readings.set(page, value);
+        for (const page of found.failures.keys()) failed.add(page);
         for (const [page, by] of found.readBy) readBy.set(page, by);
       }
       if (going && readings.size) this.ocrSpent.delete(going.current());
@@ -768,7 +773,8 @@ export class ExternalImportService {
       } catch (problem) { console.warn("[conversion:external-start]", unit.label, problem instanceof Error ? problem.message : problem); }
     }
     for (const page of readBy.keys()) if (!done.has(page)) readBy.delete(page);
-    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), unplaced: pages.filter(page => !done.has(page) && readings.has(page)), unsure, ocr: true, readBy, transcripts,
+    return { units, pages: [...done].sort((a, b) => a - b), left: pages.filter(page => !done.has(page)), failed: [...failed],
+      unplaced: pages.filter(page => !done.has(page) && readings.has(page)), unsure, ocr: true, readBy, transcripts,
       ...(service ? { service } : {}), ...(error ? { error } : {}), ...(switched ? { switched } : {}) };
   }
   /** A scanned page's pictures placed by its print, so the agent has fewer of them to look at and to cut again; as they were read where that fails. */
