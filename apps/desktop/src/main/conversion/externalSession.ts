@@ -21,7 +21,7 @@ import { finalizeImportDocument, readImportHistory, saveImportDocument } from ".
 import { makeDocument } from "./replyBlocks";
 import { conversionStorageDirectory, conversionStorageNames, openConversionStorage } from "./cacheStorage";
 import { autonomousIssueId } from "./autonomous/state";
-import { ImportPreviewHost, type AutonomousPreview, type PreviewView } from "./previewHost";
+import { ImportPreviewHost, type LaidOutPaper, type PreviewView, type PrintedPages } from "./previewHost";
 import { readSourcePages, recognizeSourcePages, type SourceOcrOptions } from "./sourceOcr";
 import { ocrSwitchedText } from "../../shared/settings/ocr";
 import { externalOcr, type ChosenOcr } from "../settings/ocr";
@@ -266,35 +266,51 @@ function ownChecks(document: ChalkLeeDocument, checks: ExternalCheck[]): { follo
 }
 
 /**
- * The documents last drawn through the editor and print path, by their bytes. An agent looks at a document a few pages at
- * a time, and delivers what it last looked at: the same document is drawn once while it reads the same, for some minutes,
- * so that a font or setting changed meanwhile is soon drawn with.
+ * The documents last laid out in the editor and what was printed of them, by their bytes. An agent looks at a document a
+ * few pages at a time, and delivers what it last looked at: the same document is laid out once while it reads the same,
+ * for some minutes, so that a font or setting changed meanwhile is soon drawn with.
  */
-const drawnPreviews: { key: string; at: number; value: AutonomousPreview }[] = [];
-const DRAWN_PREVIEWS = 2, DRAWN_PREVIEW_BYTES = 32 * 1024 * 1024, DRAWN_PREVIEW_MS = 10 * 60_000;
-async function drawPreview(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal): Promise<AutonomousPreview> {
+interface DrawnPaper { key: string; at: number; paper: LaidOutPaper; prints: PrintedPages[] }
+const drawnPapers: DrawnPaper[] = [];
+const DRAWN_PAPERS = 2, DRAWN_PRINT_BYTES = 32 * 1024 * 1024, DRAWN_PAPER_MS = 10 * 60_000;
+async function drawnPaper(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal): Promise<DrawnPaper> {
   const key = createHash("sha256").update(bytes).digest("hex");
-  const drawn = drawnPreviews.find(item => item.key === key && Date.now() - item.at < DRAWN_PREVIEW_MS);
-  if (drawn) return drawn.value;
-  const value = await host.render(bytes, signal);
-  const others = drawnPreviews.filter(item => item.key !== key);
-  drawnPreviews.splice(0, Infinity, ...value.pdf.byteLength <= DRAWN_PREVIEW_BYTES ? [{ key, at: Date.now(), value }] : [], ...others);
-  drawnPreviews.splice(DRAWN_PREVIEWS);
-  return value;
+  const before = drawnPapers.find(item => item.key === key && Date.now() - item.at < DRAWN_PAPER_MS);
+  if (before) return before;
+  const drawn: DrawnPaper = { key, paper: await host.check(bytes, signal), at: Date.now(), prints: [] };
+  drawnPapers.splice(0, Infinity, drawn, ...drawnPapers.filter(item => item.key !== key));
+  drawnPapers.splice(DRAWN_PAPERS);
+  return drawn;
+}
+/** What is printed of a paper with all of `pages` on it, printed now unless it was before. */
+async function printedPages(host: ImportPreviewHost, bytes: Uint8Array, drawn: DrawnPaper, pages: number[], signal: AbortSignal): Promise<PrintedPages> {
+  const before = drawn.prints.find(print => !print.pages || pages.every(page => print.pages!.includes(page)));
+  if (before) return before;
+  const print = await host.print(bytes, signal, pages);
+  drawn.prints.unshift(print);
+  // The editor's pages print as the same pages; should they ever differ, the printed count stands.
+  if (!print.pages) drawn.paper.pageCount = print.count;
+  let kept = 0;
+  drawn.prints = drawn.prints.filter(item => (kept += item.pdf.byteLength) <= DRAWN_PRINT_BYTES);
+  return print;
 }
 
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
 export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal, measure = false) {
   const host = new ImportPreviewHost(), signal = stop ? AbortSignal.any([shutdown, stop]) : shutdown;
   try {
-    const value = await drawPreview(host, bytes, signal);
-    const selected = pages ?? Array.from({ length: Math.min(3, value.pageCount) }, (_, i) => i + 1);
-    if (selected.some(page => page > value.pageCount)) throw new Error(`文档共 ${value.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
-    const images = await host.pages(value.pdf, selected, signal, measure);
-    // The editor's pages print as the same pages; should they ever differ, the printed count stands.
-    const layout = value.layout && value.layout.used.length !== value.pageCount
-      ? { ...value.layout, note: `编辑区分为 ${value.layout.used.length} 页，打印为 ${value.pageCount} 页，页数以 pageCount 为准` } : value.layout;
-    return { pageCount: value.pageCount, audit: value.audit, layout, unmatchedCss: value.unmatchedCss ?? [], renderedHtml: value.renderedHtml, htmlTruncated: value.htmlTruncated, images: images.images };
+    const drawn = await drawnPaper(host, bytes, signal), { paper } = drawn;
+    const select = () => {
+      if (pages?.some(page => page > paper.pageCount)) throw new Error(`文档共 ${paper.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
+      return pages ?? Array.from({ length: Math.min(3, paper.pageCount) }, (_, i) => i + 1);
+    };
+    const print = await printedPages(host, bytes, drawn, select(), signal), selected = select();
+    // A print of some pages numbers them from 1.
+    const { images } = await host.pages(print.pdf, selected.map(page => print.pages ? print.pages.indexOf(page) + 1 : page), signal, measure);
+    const layout = paper.layout && paper.layout.used.length !== paper.pageCount
+      ? { ...paper.layout, note: `编辑区分为 ${paper.layout.used.length} 页，打印为 ${paper.pageCount} 页，页数以 pageCount 为准` } : paper.layout;
+    return { pageCount: paper.pageCount, audit: paper.audit, layout, unmatchedCss: paper.unmatchedCss ?? [], renderedHtml: paper.renderedHtml, htmlTruncated: paper.htmlTruncated,
+      images: images.map((image, index) => ({ ...image, page: selected[index] })) };
   } finally { host.close(); }
 }
 
@@ -1050,13 +1066,13 @@ export class ExternalImportService {
     const checked = await runConversionWork("archive", [document, assets]);
     return { document, assets, bytes: checked, revision: `own:${revision}`, cuts };
   }
-  /** Prints the document through the real editor, as finish does; a layout the print loses stops delivery. */
+  /** Lays the document out in the real editor, as finish does; content the paper loses stops delivery. Nothing is printed: a long paper takes minutes. */
   private async renderOwn(bytes: Uint8Array) {
     const host = new ImportPreviewHost();
     try {
-      const value = await drawPreview(host, bytes, this.controller.signal);
-      if (value.audit.issues.length) throw new Error(`排版检查未通过：\n${value.audit.issues.join("\n")}`);
-      return value.pageCount;
+      const { paper } = await drawnPaper(host, bytes, this.controller.signal);
+      if (paper.audit.issues.length) throw new Error(`排版检查未通过：\n${paper.audit.issues.join("\n")}`);
+      return paper.pageCount;
     } finally { host.close(); }
   }
   async editorUrl(candidate?: string) {

@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { openChalkLeeArchiveForEditing, readChalkLeeArchive } from "@chalklee/format";
+import { openChalkLeeArchiveForEditing, readChalkLeeArchive, type ChalkLeePageAppearance } from "@chalklee/format";
 import { getDocument, GlobalWorkerOptions, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDF_DECODERS } from "../viewers/pdfDecoders";
@@ -27,6 +27,10 @@ const decode = (value: string) => {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 };
+/** Pages holding this many elements altogether print in some five seconds, and are then there to look at one after another. */
+const WHOLE_PRINT_ELEMENTS = 400_000;
+const PAPER_SHEETS = ".chalklee-paper-sheets > .chalklee-paper-sheet";
+const elementCount = (root: HTMLElement) => root.getElementsByTagName("*").length;
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const noop = () => {};
 
@@ -68,13 +72,15 @@ export function startImportPreview() {
   const editorHost = document.getElementById("root")!;
   const root = createRoot(editorHost);
   let controller: PreviewController | null = null, failure = "", serial = 0;
+  /** The paper load() laid out, for print(). */
+  let laidOut: { paper: HTMLElement; page: ChalkLeePageAppearance; view: DocumentOutputOptions; printRoot: HTMLElement } | null = null;
   const onController = (value: PreviewController | null) => { controller = value; };
   const onError = (message: string) => { failure = message; };
   const openPaper = async (input: ArrayBuffer | string, output?: DocumentOutputOptions) => {
     document.getElementById("chalklee-print-root")?.remove();
     document.getElementById("chalklee-paginated-print-root")?.remove();
     document.documentElement.classList.remove("chalklee-pdf-export");
-    controller = null; failure = "";
+    controller = null; failure = ""; laidOut = null;
     const data = typeof input === "string" ? decode(input).buffer : input;
     // Opened as the paper shows what is put out: a student's paper with its worked questions' room, paginated as on screen.
     const editable = output && await openChalkLeeArchiveForEditing(data);
@@ -97,7 +103,7 @@ export function startImportPreview() {
       const paper = await current.waitForPrintLayout?.();
       if (!paper) throw new Error("预览卷面未生成。");
       const page = model.appearance.page;
-      const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
+      const sheetCount = paper.querySelectorAll(PAPER_SHEETS).length;
       const pages = sheetCount > 0 ? normalizeOutputPages(view.pages, sheetCount) : undefined;
       const effectiveView = pages ? { ...view, pages } : { ...view, pages: undefined };
       const paginated = createChalkLeePaginatedPrintRoot(paper, page, effectiveView, { trimColumnFlow: true, printerScales: true });
@@ -121,6 +127,7 @@ export function startImportPreview() {
         return id && page ? [[id === CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID ? DOCX_SOLUTIONS_ID : id, page]] : [];
       }));
     },
+    /** Lays a paper out and checks it, leaving what is printed of it to print(). */
     async load(base64: string, view: DocumentOutputOptions = {}) {
       const { archive, current } = await openPaper(base64);
       // The paper as the output shows it, as the switches under it put it, so a student's copy paginates without answers.
@@ -162,13 +169,33 @@ export function startImportPreview() {
       html.querySelectorAll("[data-chalklee-table] > thead").forEach(head => { head.nextElementSibling?.prepend(...Array.from(head.children)); head.remove(); });
       const renderedHtml = html.outerHTML;
       const audit = auditImportRender(archive.document, inspectImportPrint(printRoot), view);
-      const paginated = createChalkLeePaginatedPrintRoot(paper, archive.document.appearance.page, view);
+      laidOut = { paper, page: archive.document.appearance.page, view, printRoot };
+      return { audit, layout, unmatchedCss, renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
+    },
+    /**
+     * Prepares the paper load() laid out for printing, once: all of it, or only the `asked` pages where all of it is a lot to
+     * print, as a page that a question runs over holds a copy of the whole paper. Returns the pages it holds when not all.
+     */
+    async print(asked?: number[]) {
+      if (!laidOut) throw new Error("预览卷面未生成。");
+      const { paper, page, view, printRoot } = laidOut;
+      laidOut = null;
+      const draw = (pages?: number[]) => createChalkLeePaginatedPrintRoot(paper, page, { ...view, pages });
+      // Most papers have few such pages: all of it is drawn to be counted, unless that alone could be far too much.
+      const most = elementCount(paper) * paper.querySelectorAll(PAPER_SHEETS).length;
+      let paginated = !asked || most <= WHOLE_PRINT_ELEMENTS * 4 ? draw() : null, pages: number[] | undefined;
+      if (asked && (!paginated || elementCount(paginated) > WHOLE_PRINT_ELEMENTS)) {
+        pages = [...new Set(asked)].sort((a, b) => a - b);
+        paginated = draw(pages);
+      }
       if (paginated) {
         printRoot.replaceWith(paginated);
         await Promise.all(Array.from(paginated.querySelectorAll("img"), image => image.decode().catch(() => undefined)));
       }
-      return { page: archive.document.appearance.page, audit, layout, unmatchedCss,
-        renderedHtml: renderedHtml.slice(0, 150_000), htmlTruncated: renderedHtml.length > 150_000 };
+      // As for a PDF export: the editor's own layout is let go before the pages are laid out.
+      editorHost.style.display = "none";
+      void editorHost.offsetWidth;
+      return { page, pages: paginated ? pages : undefined };
     },
     /** `forOcr` renders each page as a conversion sends it to OCR; `measure` adds where everything on the page is. */
     async pages(base64: string, selected: number[] = [], withText = false, forOcr = false, measure = false) {

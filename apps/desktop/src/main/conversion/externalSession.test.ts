@@ -18,10 +18,15 @@ const image = { getSize: () => ({ width: 1000, height: 1000 }), toBitmap: () => 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(() => { throw new Error("External conversion must not load internal AI credentials"); }), conversionRequirements: vi.fn(async () => "") }));
 vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test", runImportAgent: vi.fn(() => { throw new Error("External conversion must not run internal AI"); }) }));
-const drawn = vi.hoisted(() => ({ count: 0 }));
+// `long`: a paper of 40 pages, too much to print whole. An image tells which page of which print it is.
+const drawn = vi.hoisted(() => ({ count: 0, prints: [] as number[][], long: false, issues: [] as string[] }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
-  async render() { drawn.count++; return { pdf: Buffer.from("%PDF-test"), pageCount: 2, audit: { issues: [] } }; }
-  async pages(_pdf: Buffer, pages: number[]) { return { count: 2, images: pages.map(page => ({ page, dataUrl: "data:image/png;base64,aW1hZ2U=" })) }; }
+  async check() { drawn.count++; return { pageCount: drawn.long ? 40 : 2, audit: { issues: [...drawn.issues] } }; }
+  async print(_bytes: Uint8Array, _signal: AbortSignal, pages: number[]) {
+    drawn.prints.push(pages);
+    return drawn.long ? { pdf: Buffer.from(`print of ${pages}`), count: pages.length, pages } : { pdf: Buffer.from("%PDF-test"), count: 2 };
+  }
+  async pages(pdf: Buffer, pages: number[]) { return { count: 2, images: pages.map(page => ({ page, dataUrl: drawn.long ? `${pdf}: ${page}` : "data:image/png;base64,aW1hZ2U=" })) }; }
   close() {}
 } }));
 import { ExternalImportService, renderChalkLeePreview } from "./externalSession";
@@ -33,7 +38,7 @@ let root: string, starts: string, service: ExternalImportService, input: Prepare
 // No OCR unless a test gives one: a scan's starting document never reaches a real service.
 const options = (scanReading: any = { ocr: async () => undefined }) => ({ workspace: async () => root, worker: { prepare: vi.fn(async () => input) }, editorUrl: (file?: string) => `http://localhost/?file=${file ?? ""}`, changed: vi.fn(), startRoot: starts, scanReading });
 beforeEach(async () => {
-  vi.clearAllMocks(); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-")); starts = await mkdtemp(path.join(tmpdir(), "chalklee-starts-"));
+  vi.clearAllMocks(); Object.assign(drawn, { prints: [], long: false, issues: [] }); root = await mkdtemp(path.join(tmpdir(), "chalklee-external-")); starts = await mkdtemp(path.join(tmpdir(), "chalklee-starts-"));
   const bytes = Buffer.from("%PDF-test"), sourcePath = path.join(root, "paper.pdf"); await writeFile(sourcePath, bytes);
   input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [], units: [{ id: "page_1", label: "第1页", page: 1, blocks: [], text: "原文", images: [{ id: "page_1", dataUrl: "data:image/png;base64,aW1hZ2U=", widthPt: 600, heightPt: 800 }] }] };
   service = new ExternalImportService(options());
@@ -78,8 +83,33 @@ describe("external-agent conversion sessions", () => {
     expect((await renderChalkLeePreview(document, [1], shutdown)).images.map(image => image.page)).toEqual([1]);
     expect((await renderChalkLeePreview(document, [2], shutdown)).images.map(image => image.page)).toEqual([2]);
     expect(drawn.count - before).toBe(1);
+    expect(drawn.prints).toHaveLength(1);
     await renderChalkLeePreview(changed, [1], shutdown);
     expect(drawn.count - before).toBe(2);
+  });
+  it("prints only the pages looked at of a long document, under their own numbers", async () => {
+    drawn.long = true;
+    const shutdown = new AbortController().signal, document = Buffer.from(`long ${Math.random()}`);
+    const look = async (pages?: number[]) => { const { pageCount, images } = await renderChalkLeePreview(document, pages, shutdown); return { pageCount, images: images.map(image => [image.page, image.dataUrl]) }; };
+    expect(await look()).toEqual({ pageCount: 40, images: [[1, "print of 1,2,3: 1"], [2, "print of 1,2,3: 2"], [3, "print of 1,2,3: 3"]] });
+    expect(await look([21, 20])).toEqual({ pageCount: 40, images: [[21, "print of 21,20: 1"], [20, "print of 21,20: 2"]] });
+    expect((await look([3])).images).toEqual([[3, "print of 1,2,3: 3"]]);
+    expect(drawn.prints).toEqual([[1, 2, 3], [21, 20]]);
+    await expect(look([41])).rejects.toThrow("文档共 40 页");
+  });
+  it("delivers a long document by what shows of it, without printing it", async () => {
+    drawn.long = true;
+    const { sessionId } = await service.openDocument(input.sourcePath), outside = await mkdtemp(path.join(tmpdir(), "chalklee-own-"));
+    try {
+      const file = await writeOwnArchive(outside, "paper.chalklee", ["原文"]);
+      drawn.issues = ["缺少公式：x"];
+      await expect(service.finishOwn(sessionId, "Codex", { document: file }, false, { questions: {} })).rejects.toThrow("排版检查未通过：\n缺少公式：x");
+      drawn.issues = [];
+      const changed = await writeOwnArchive(outside, "changed.chalklee", ["原文。"]);
+      const result: any = await service.finishOwn(sessionId, "Codex", { document: changed }, false, { questions: {} });
+      expect(result.record.conversion.agent.previewPages).toBe(40);
+      expect(drawn.prints).toEqual([]);
+    } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
   it("delivers a whole document the agent made with its own tools as the conversion of the original", async () => {

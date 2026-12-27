@@ -8,7 +8,11 @@ import type { ChalkLeeLayoutReport } from "../../shared/document/layoutReport";
 import type { DocumentOutputOptions } from "../../shared/document/output";
 import { chalkLeeOutputBuffer } from "../../shared/document/outputBuffer";
 
-export interface AutonomousPreview { pdf: Buffer; pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }
+/** A paper as it shows, laid out and checked. */
+export interface LaidOutPaper { pageCount: number; audit: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }
+export interface AutonomousPreview extends LaidOutPaper { pdf: Buffer }
+/** Printed pages of a paper: those listed, in that order, or all `count` of them. */
+export interface PrintedPages { pdf: Buffer; count: number; pages?: number[] }
 /** What the paper shows, as the answer and analysis toggles do before exporting. */
 export type PreviewView = DocumentOutputOptions;
 /** `region`, for a page read in parts: where this part lies on the page, as fractions [x, y, width, height]. */
@@ -50,6 +54,8 @@ async function printPdf(window: BrowserWindow, page: Parameters<typeof validated
 export class ImportPreviewHost {
   private window?: BrowserWindow;
   private preloaded = false;
+  /** The paper the window laid out last and has not printed. */
+  private laidOut?: Uint8Array;
   /** With `reuseWindow`, one window draws preview after preview instead of starting afresh for each. */
   constructor(private readonly options: { reuseWindow?: boolean } = {}) {}
   private async open(signal: AbortSignal, preload?: string): Promise<BrowserWindow> {
@@ -97,34 +103,40 @@ export class ImportPreviewHost {
       this.close();
     }
   }
-  private load(window: BrowserWindow, bytes: Uint8Array, signal: AbortSignal, view: PreviewView) {
-    return evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; audit?: ImportRenderAudit; layout?: ChalkLeeLayoutReport | null; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean }>(
-      window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
-  }
   /**
    * What is wrong with a paper as it shows, and on how many pages it is, without printing it: a book's hundred and more
-   * pages show in some ten seconds and were not printed in two minutes.
+   * pages show in some ten seconds and were not printed in eight minutes.
    */
-  async check(bytes: Uint8Array, signal: AbortSignal): Promise<Pick<AutonomousPreview, "audit" | "pageCount">> {
-    const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
-    try {
-      const loaded = await this.load(await this.open(signal), bytes, signal, {});
-      if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
-      return { audit: loaded.audit, pageCount: loaded.layout?.used.length ?? 0 };
-    } catch (error) { this.close(); throw error; }
-    finally { signal.removeEventListener("abort", abort); }
-  }
-  async render(bytes: Uint8Array, signal: AbortSignal, view: PreviewView = {}): Promise<AutonomousPreview> {
+  async check(bytes: Uint8Array, signal: AbortSignal, view: PreviewView = {}): Promise<LaidOutPaper> {
     const abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
       const window = await this.open(signal);
-      const loaded = await this.load(window, bytes, signal, view);
-      const pdf = await printPdf(window, loaded.page, signal, undefined, false);
-      const rendered = await this.pages(pdf, [], signal);
+      this.laidOut = undefined;
+      const loaded = await evaluate<Partial<LaidOutPaper>>(window, `window.__chalkleeImportPreview.load(${JSON.stringify(Buffer.from(bytes).toString("base64"))},${JSON.stringify(view)})`, signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
-      return { pdf, pageCount: rendered.count, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], renderedHtml: loaded.renderedHtml, htmlTruncated: loaded.htmlTruncated };
+      this.laidOut = bytes;
+      return { pageCount: loaded.layout?.used.length ?? 0, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], renderedHtml: loaded.renderedHtml, htmlTruncated: loaded.htmlTruncated };
     } catch (error) { this.close(); throw error; }
     finally { signal.removeEventListener("abort", abort); }
+  }
+  /** Prints a paper: `asked` pages of it at least, and all of it when that is little to print or none are asked for. */
+  async print(bytes: Uint8Array, signal: AbortSignal, asked?: number[]): Promise<PrintedPages> {
+    // A window prints what it laid out once, letting the editor go; a paper laid out before is laid out again.
+    if (this.laidOut !== bytes || !this.window || this.window.isDestroyed()) await this.check(bytes, signal);
+    this.laidOut = undefined;
+    const window = this.window!, abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
+    try {
+      const { page, pages } = await evaluate<{ page: Parameters<typeof validatedPdfPage>[0]; pages?: number[] }>(window, `window.__chalkleeImportPreview.print(${JSON.stringify(asked) ?? ""})`, signal);
+      const pdf = await printPdf(window, page, signal, undefined, false);
+      if (pages) await assertPdfPageCount(pdf, pages.length);
+      return { pdf, ...(pages ? { pages, count: pages.length } : { count: (await this.pages(pdf, [], signal)).count }) };
+    } catch (error) { this.close(); throw error; }
+    finally { signal.removeEventListener("abort", abort); }
+  }
+  /** Lays out, checks and prints all of a paper. */
+  async render(bytes: Uint8Array, signal: AbortSignal, view: PreviewView = {}): Promise<AutonomousPreview> {
+    const paper = await this.check(bytes, signal, view), { pdf, count } = await this.print(bytes, signal);
+    return { ...paper, pdf, pageCount: count };
   }
   /** Images of `pages` of a PDF drawn for a preview, each with where everything on it is when asked to `measure`, in the window that drew it or, for one drawn before, a window of its own. */
   async pages(pdf: Buffer, pages: number[], signal: AbortSignal, measure = false): Promise<{ count: number; images: { page: number; dataUrl: string; measure?: PageMeasure }[] }> {
@@ -143,5 +155,5 @@ export class ImportPreviewHost {
       return await evaluate<SourcePages>(window, `window.__chalkleeImportPreview.pages(${JSON.stringify(Buffer.from(pdf).toString("base64"))},${JSON.stringify(pages)},${!forOcr},${forOcr},${measure})`, signal);
     } finally { signal.removeEventListener("abort", abort); }
   }
-  close() { if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.window = undefined; }
+  close() { this.laidOut = undefined; if (this.window && !this.window.isDestroyed()) this.window.destroy(); this.window = undefined; }
 }
