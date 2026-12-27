@@ -44,6 +44,12 @@ describe("plans an external AI application writes", () => {
     expect(() => readPlan(JSON.stringify({ fragments: [], corrections: [{ ref: "s1", text: "a" }, { ref: "s1", text: "b" }] }))).toThrow("改了两次");
   });
 
+  it("keeps a question the rules missed in a fragment with its solution, apart from the next one's", () => {
+    const written = ["专题一 勾股定理", "1 求 BC 的长", "【解析】连接 MN", "∴ BC = 5", "2 求 AC 的长", "【解析】作 AE ⊥ BC", "专题二 四边形", "矩形的对角线相等"];
+    const input = paper(written.map((text, index) => ({ type: /^专题/.test(text) ? "heading" : "paragraph", attrs: { id: `s${index + 1}`, ...(/^专题/.test(text) ? { level: 2 } : {}) }, content: [{ type: "text", text }] })));
+    expect(startingPlan({ items: [] } as unknown as RuleReading, input).flatMap(fragment => fragment.blocks)).toEqual([{ refs: "s1~s4" }, { refs: "s5~s6" }, { refs: "s7~s8" }]);
+  });
+
   it("says what kept a plan from being organized, and each fragment left to the rules once", () => {
     const fragment = { key: "q2", blocks: [{ ref: "p2" }] };
     const problems = planProblems({ failure: "题目还没整理完，进度已保存", blocking: ["原稿原生公式被改写或遗漏：m^{2}。请保留原公式或原生ref。"],
