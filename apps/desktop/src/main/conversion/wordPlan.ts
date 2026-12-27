@@ -830,9 +830,10 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       if (listedItem) listed.add(`${questionNumber}/${entry.questionNumber}`);
       // A bare label ("【解析】" on its own) names a region, not a question: the number it inherits from the line before says nothing.
       const bareLabel = !(wordAnswerLabel.test(entry.text) ? entry.text.replace(wordAnswerLabel, "") : wordAnalysisLabel.test(entry.text) ? entry.text.replace(wordAnalysisLabel, "") : "x").trim();
-      // A line printed with this question's own number in a form the reading missed ("7" alone, "23,A. look up") starts it,
-      // and the lines printed right after it go with it.
-      const ownNumber = !!questionNumber && /^\d{1,3}$/.test(questionNumber) && new RegExp(`^\\s*${questionNumber}(?:\\s*[,，]|\\s*$)`).test(entry.text);
+      // A line printed with this question's own number in a form the reading missed ("7" alone, "23,A. look up"), or read as
+      // a point of the solution above it, starts it, and the lines printed right after it go with it.
+      const ownNumber = !!questionNumber && /^\d{1,3}$/.test(questionNumber) && (new RegExp(`^\\s*${questionNumber}(?:\\s*[,，]|\\s*$)`).test(entry.text)
+        || !["answer", "analysis"].includes(region) && importQuestionAnchors(entry.text).some(match => match.index === 0 && match[1] === questionNumber));
       const startedHere = ownNumber || !!previous && !!questionNumber && previous.startedAt === questionNumber && positions.get(previous.ref) === positions.get(entry.ref)! - 1;
       // An answer printed under a misprinted number belongs where the key's count puts it.
       const misprint = misprinted?.get(entry.ref);

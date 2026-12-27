@@ -678,6 +678,20 @@ describe("organizing what the agent left", () => {
     expect(compiled.doubts.join("\n")).not.toContain("不能移入第 41 题");
   });
 
+  it("takes a question the reading ran into the solution above it, once it is put under the number printed on it", () => {
+    const input = prepared(["4．求边 AB 的长。", "【解析】作高。", "6．求边 BC 的长。", "【解析】连接 AC。", "4．如图，求四边形的周长。", "【详解】四边相加。"]);
+    // Numbered as a question before it, it is read as a point of question 6's solution.
+    expect(wordSourceEntries(input.units[0].blocks).slice(4).map(entry => [entry.role, entry.questionNumber])).toEqual([["analysis", "6"], ["analysis", "6"]]);
+    const question = (number: string, stem: string, analysis: string) => ({ type: "question", number, kind: "response", stem: [{ ref: stem, stripPrefix: `${number}．` }], analysis: [{ ref: analysis }] });
+    const base = template(input), written = (last: string) => ({ ...newAutonomousDraft(), seenUnits: ["part_1"], fragments: [{ key: "q", order: 0, unitIds: ["part_1"], continuesPrevious: false, warnings: [],
+      blocks: [question("4", "source_1", "source_2"), question("6", "source_3", "source_4"), { ...question("4", "source_5", "source_6"), number: last }] }] });
+    const draft = written("4"), compiled = compileAutonomousDraft(input, base, draft as any);
+    expect(questions(compiled.document).map(block => block.attrs.number.label)).toEqual(["4", "6", "4"]);
+    expect(assessAutonomousDraft(input, draft as any, compiled).filter(issue => issue.includes("答案结构校验未通过"))).toEqual([]);
+    // Under another number it would renumber the paper.
+    expect(() => compileAutonomousDraft(input, base, written("7") as any)).toThrow("不能移入第 7 题");
+  });
+
   it("tells a passage put in another question once, at the question it went into", () => {
     const input = prepared(["40. 第四十题", "41. 第四十一题", "36. cleaner 37. her 38. the 39. herself 40. cheerful", "37. to make 42. so 43. are 44. on 45. wrote"]);
     const doubt = "结构存疑（核对原稿后，确属这样可以保留）：原稿片段 source_4 属于第 37 题，不能移入第 41 题。请保留实际印刷题号，不按顺序或答案表改号。";

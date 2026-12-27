@@ -488,7 +488,9 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
       // A bare label ("【解析】" on its own) has nothing to place; left outside, it is cleared with the other emptied titles.
       const bareLabel = !(wordAnswerLabel.test(entry.text) ? entry.text.replace(wordAnswerLabel, "") : wordAnalysisLabel.test(entry.text) ? entry.text.replace(wordAnalysisLabel, "") : "x").trim();
       if (entry.text.trim() && references.get(entry.ref) === 1 && ["answer", "analysis"].includes(entry.role) && !regions.get(entry.ref)?.has(entry.role) && !bareLabel) {
-        if (entry.role === "analysis" && !wordAnalysisLabel.test(entry.text) && !importQuestionAnchors(entry.text).some(match => match.index === 0)) followingAnalysis.push(entry.ref);
+        // Put in a stem, a numbered line without a label is that question's own first line, which the reading ran into the
+        // solution above it.
+        if (entry.role === "analysis" && !wordAnalysisLabel.test(entry.text) && (regions.get(entry.ref)?.has("stem") || !importQuestionAnchors(entry.text).some(match => match.index === 0))) followingAnalysis.push(entry.ref);
         else issues.push(`答案结构校验未通过：${entry.ref} 是${entry.role === "answer" ? "答案" : "解析"}，须归入对应题目的 ${entry.role} 或独立 answerEntry，不能留作普通正文。`);
       }
       // An empty answer bracket followed by a printed number is an explicit

@@ -139,6 +139,8 @@ const START_ROOT = () => path.join(tmpdir(), "chalklee-conversion");
 /** Starting documents of sessions this old are cleared away when another is written. */
 const START_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 const UNSURE_LISTED = 40;
+/** Pages from which an agent is told to deliver the whole before going over every page: checking them all first, it may never deliver. */
+const LONG_ORIGINAL = 20;
 /** The picture of a page ChalkLee AI did not convert, kept in its place (preserveImportPage). */
 const KEPT_PAGE = "_unconverted_source";
 /**
@@ -601,6 +603,7 @@ export class ExternalImportService {
         ...scans.unplaced?.length ? [`第 ${pageRuns(scans.unplaced)} 页已经识别，只是有图放不回原来的位置，整页保留成图片：用 document_ocr 取这页的文字（不再计费），对照页面写进文档。`] : [],
         "imagePages 是整页保留成图片、要转成文字的页（图片在 assets/pages/）；formulaPictures、tablePictures 是截成图片、要改写成公式和表格的处数（图片在 assets/formulas/、assets/tables/）；unsure 是程序没把握的地方，nodeId 是它在 document.json 中所在的题目，交付时还和底稿一模一样的会再提醒一次。",
         planned ? "推荐对照原稿改 plan（plan.json，写法见 conversion_guide({part:\"plan\"})）：source 是它依据的原稿清单，每段一行，标着程序的整理；只改分错的结构和读错的字，再把 plan.json 交给 conversion_deliver，比改整份 document.json 快得多。也可以改 document.json 交付文件夹，或自己做整份文档。"
+            + (session.input.units.length >= LONG_ORIGINAL ? `原稿有 ${session.input.units.length} 页，不要逐页核对完再交：先改 unsure、没认出的题和看得出分错的题，就把整份交付，不用分册；零星的错字和标题级别交付后用 question_update、content_update 改。` : "")
           : "推荐对照原稿改这个文件夹里的 document.json，再把文件夹交给 conversion_deliver；也可以不用它，自己做整份文档。"
       ].join(""),
       ...(planned ? { plan: path.join(folder, PLAN_FILE), source: path.join(folder, PLAN_SOURCE_FILE) } : {})

@@ -275,6 +275,7 @@ conversion_open 返回 start.plan 时，可以不改整份 document.json，而�
 2. 在 plan.json 中只改这些地方的片段：把 {"rules":"R5"} 或 {"refs":…} 换成按下文“结构”写的 blocks，或合并、拆分几个片段；结构对的片段不动。片段收不收按整个片段算，一道题一个片段，改错一处不影响别处。
 3. 文字层或文字识别读错的字、截成图片的公式写进 corrections（见下文）。
 4. conversion_deliver({sessionId, document:start.plan, preview:true, pages:[1,2,3]}) 看成品页面和 problems，改好后去掉 preview 交付。
+5. 没改的片段照程序的整理交付，不用逐段核对或整份重写 plan.json。原稿有几十页时先改 start.unsure、没认出的题和看得出分错的题，就交付整份，不用分册；交付后仍是普通的 ChalkLee 文档，零星的错字、标题级别、题图大小用 question_update、content_update 接着改。
 
 ${REFERENCE_PRINCIPLES}${REFERENCE_STRUCTURE}## 片段
 
