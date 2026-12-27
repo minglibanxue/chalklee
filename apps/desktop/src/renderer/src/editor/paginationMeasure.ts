@@ -55,6 +55,8 @@ const PAGINATION_ATOMS = [
  */
 export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   const changes: { render: HTMLElement; zoom: string }[] = [];
+  // Broken once all are measured: a book with a hundred wide formulas was laid out again after each.
+  const breaks: { render: HTMLElement; parts: string[] }[] = [];
   // Subquestions side by side take their columns first: a formula is fitted to the one it is in.
   let broken = fitChalkLeeSubquestionColumns(content, scale);
   const paragraphWidths = new Map<HTMLElement, { width: number; padding: number; indent: number }>();
@@ -81,9 +83,9 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     }
     const padding = dimensions.padding + (paragraph === formula ? 0 : horizontalPadding(getComputedStyle(formula)));
     const available = dimensions.width - padding - dimensions.indent;
-    if (paragraph !== formula && parts[0] === render && available > 0 && widths[0].width > available && breakPaperFormula(render)) {
-      broken = true;
-      continue;
+    if (paragraph !== formula && parts[0] === render && available > 0 && widths[0].width > available) {
+      const pieces = chalkLeeFormulaBreaks(render.getAttribute("aria-label") ?? "");
+      if (pieces.length > 1) { breaks.push({ render, parts: pieces }); continue; }
     }
     for (const { part, shown, width } of widths) {
       if (!width) continue;
@@ -97,14 +99,14 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     }
   }
   for (const { render, zoom } of changes) render.style.zoom = zoom;
+  for (const { render, parts } of breaks) breakPaperFormula(render, parts);
+  if (breaks.length) broken = true;
   // Last: a tab makes room for the formulas after it as they are now drawn.
   return fitChalkLeeTabStops(content, scale) || broken || changes.length > 0;
 }
 
 /** Draws a formula as its parts, with a place to break between each; the formula's text is its label. */
-function breakPaperFormula(render: HTMLElement) {
-  const parts = chalkLeeFormulaBreaks(render.getAttribute("aria-label") ?? "");
-  if (parts.length < 2) return false;
+function breakPaperFormula(render: HTMLElement, parts: string[]) {
   render.style.zoom = "";
   render.setAttribute("data-broken", "");
   render.replaceChildren(...parts.flatMap((part, index) => {
@@ -114,7 +116,6 @@ function breakPaperFormula(render: HTMLElement) {
     piece.innerHTML = renderChalkLeeMathMarkup(part);
     return index ? [render.ownerDocument.createElement("wbr"), piece] : [piece];
   }));
-  return true;
 }
 
 // Page breaks map through edits in an unbroken question or a single line of text when

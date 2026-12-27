@@ -3,6 +3,7 @@ import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { ChalkLeeBoxFrame } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { measureFrameLabel } from "./frameLabelWidths";
 
 export function normalizeChalkLeeFrameLabel(value: string) {
   return Array.from(value.replace(/[\r\n\t\u2028\u2029]+/g, " ")).slice(0, 120).join("");
@@ -79,11 +80,11 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
   useLayoutEffect(() => {
     const label = labelRef.current;
     if (!label) return;
-    const measure = () => widthListener.current?.(label.offsetWidth);
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    const tell = (width: number) => widthListener.current?.(width);
+    const forget = measureFrameLabel(label, tell);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => tell(label.offsetWidth));
     observer?.observe(label);
-    return () => observer?.disconnect();
+    return () => { forget(); observer?.disconnect(); };
   }, [readOnly]);
 
   if (readOnly) {
