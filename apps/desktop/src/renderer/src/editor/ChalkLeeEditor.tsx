@@ -1912,7 +1912,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setOpenDocumentStyles(null);
     setOpenTemplateBoxId(null);
   }, [selectedPaperElement]);
-  const hasQuestions = Boolean(questionStats?.total);
   useTypesetGuard(editor, typesetting && !isSample);
   const changeTypesetting = useCallback((on: boolean) => {
     if (on === typesettingRef.current) return;
@@ -5317,7 +5316,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           <ChalkLeeStyleAsk placeholders={TYPESET_ASK_PLACEHOLDERS} onAsk={wish => inspector.askAssistant?.(`调整这份文档的排版样式：${wish}`)} />
         </div> : null}
         {typesetting && !isSample && looks ? <ChalkLeeTypesetLooks looks={looks} onOpenGallery={() => setOpenDocumentStyles("layout")} /> : null}
-        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={documentBody} documentBody={bodyAppearance} defaultFonts={defaultBodyFonts} onBodyChange={changeBody} template={documentTemplate} looks={layoutSample ? undefined : looks} hasQuestions={hasQuestions}
+        <ChalkLeeDocumentStyles editor={editor} design={design} layout={layout} body={documentBody} documentBody={bodyAppearance} defaultFonts={defaultBodyFonts} onBodyChange={changeBody} template={documentTemplate} looks={layoutSample ? undefined : looks}
           templateListed={typesetting && !isSample}
           printed={typesetting && !isSample ? { elements: paperElements, labels: paperLabels, open: openPaperElementPage } : undefined}
           palettes={isSample && chalkLeeLookHasColours({ ...(design ? { design } : {}) }) ? { palette, preview: previewPalette, apply: applyPalette } : undefined}

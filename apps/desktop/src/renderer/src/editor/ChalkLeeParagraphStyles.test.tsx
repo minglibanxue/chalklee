@@ -9,6 +9,7 @@ import { CHALKLEE_STANDARD_APPEARANCE, type ChalkLeeStyleTable } from "@chalklee
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeStyleRows } from "./ChalkLeeParagraphStyles";
+import { ChalkLeeDocumentStyles } from "./ChalkLeeDocumentStyles";
 import { ChalkLeeInspectorContext } from "./inspectorContext";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 
@@ -30,8 +31,8 @@ const styles: ChalkLeeStyleTable = {
 };
 
 /** An editor whose state the panel can read and whose dispatches it hears about, as the real one does. */
-function fakeEditor(layout: ChalkLeeEditorLayout) {
-  const doc = schema.nodes.doc.create({ runtimeLayout: layout }, [heading("h", 2, "一、知识梳理"), paragraph("p", "正文")]);
+function fakeEditor(layout: ChalkLeeEditorLayout, first = heading("h", 2, "一、知识梳理")) {
+  const doc = schema.nodes.doc.create({ runtimeLayout: layout }, [first, paragraph("p", "正文")]);
   let state = EditorState.create({ doc, selection: TextSelection.create(doc, 1) });
   const listeners = new Set<() => void>();
   return {
@@ -75,6 +76,23 @@ function show(editor: ReturnType<typeof fakeEditor>, title: string, keys: Array<
 }
 
 describe("paragraph types under a look", () => {
+  it("opens the title settings and changes its span before any questions are added", () => {
+    const layout = { boxStyles: {} }, editor = fakeEditor(layout, heading("h", 1, "一次函数"));
+    const { body, page: paper } = CHALKLEE_STANDARD_APPEARANCE;
+    editor.view.dispatch(editor.state.tr.setDocAttribute("runtimePage", { ...paper, columnCount: 2 }));
+    const hosts = { selection: null, document: page as HTMLDivElement, library: null } as never;
+    act(() => root.render(<ChalkLeeInspectorContext.Provider value={{ host: null, setHost: () => undefined, subpageHosts: hosts } as never}>
+      <ChalkLeeDocumentStyles editor={editor as never} design={undefined} layout={layout} body={body} documentBody={body}
+        defaultFonts={[]} onBodyChange={vi.fn()} open={null} onOpenChange={vi.fn()} onHeadingPreview={vi.fn()}
+        onNumberingPreview={vi.fn()} onTablePreview={vi.fn()} onNotice={vi.fn()} />
+    </ChalkLeeInspectorContext.Provider>));
+    expect(row("小题号")).toBeDefined();
+    expect(row("答案解析标签")).toBeDefined();
+    press(row("大标题"));
+    toggle("横跨两栏");
+    expect(editor.state.doc.attrs.runtimePage.titleAcrossColumns).toBe(true);
+  });
+
   it("lists the types, saying which the document has changed", () => {
     show(fakeEditor({ boxStyles: {}, styles }), "各级标题", [["h1", "标题 1"], ["h2", "标题 2"]]);
     expect(rows().map(item => item.textContent)).toEqual(["标题 1", "标题 2已改"]);

@@ -37,6 +37,7 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
 
 export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "tables" | "numbers" | "solutions" | "subNumbers" | "labels";
+type StylePage = { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode };
 
 export interface ChalkLeeTemplateBoxItem {
   id: string;
@@ -61,7 +62,7 @@ const TEMPLATE_ASK_PLACEHOLDERS = [
  * in. In template editing, a ChalkLee AI field comes first, and 题目 and 知识 list the template's styles with the names
  * each is for, with a way to add one.
  */
-export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, printed, palettes, hasQuestions, open, onOpenChange, onPickKind, unframed, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
+export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentBody, defaultFonts, onBodyChange, template: look, looks, templateListed = false, printed, palettes, open, onOpenChange, onPickKind, unframed, openKind, onHeadingPreview, onNumberingPreview, onTablePreview, onNotice, templateBoxes, openBoxId, onOpenBoxChange, onHoverBox, onBoxPreview, onAddTemplateBox, onRenameTemplateBox, onDeleteTemplateBox, onChangeTemplateBoxKeywords }: {
   editor: Editor;
   design: ChalkLeeDesign | undefined;
   layout: ChalkLeeEditorLayout;
@@ -82,8 +83,6 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
   printed?: { elements: ChalkLeePaperElements; labels?: Partial<Record<ChalkLeePaperElement, string | null>>; open(element: ChalkLeePaperElement): void };
   /** A template being edited: its colours, all changed together. */
   palettes?: { palette: ChalkLeePalette | null; preview(palette: ChalkLeePalette | null | undefined): void; apply(palette: ChalkLeePalette | null): void };
-  /** Question numbers and answers only matter to a document with questions. */
-  hasQuestions: boolean;
   /** The row whose choices show, kept by the editor so they still show when the properties come back. */
   open: ChalkLeeDocumentStylePart | null;
   onOpenChange(open: ChalkLeeDocumentStylePart | null): void;
@@ -144,7 +143,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       ...present && !present.has(key) ? { none: true } : {} }))} look={look} lead={lead} trail={trail} onPick={onPickKind} addCategory={addCategory} openRequest={openKind}
     onLookPreview={onHeadingPreview} onNotice={onNotice}
     numbers={addCategory ? <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} row /> : undefined} />;
-  const parts: Partial<Record<ChalkLeeDocumentStylePart, { name: string; title?: string; Icon: LucideIcon; current: string | null | undefined; action?: ReactNode; choices(): ReactNode }>> = {
+  // A blank paper can already set the styles of the questions that will be added to it.
+  const parts: Record<Exclude<ChalkLeeDocumentStylePart, "layout">, StylePage> & { layout?: StylePage } = {
     ...(looks ? { layout: { name: "模板", Icon: LayoutTemplate, current: looks.current,
       ...(looks.createSample ? { action: <button type="button" className="inspector-subpage-action" title="从空白样式新建一套我的模板" onClick={looks.createSample}>
         <Plus size={13} strokeWidth={2.2} aria-hidden="true" /><span>新建模板</span>
@@ -159,15 +159,13 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       </>) },
     tables: { name: "表格", title: "表格样式", Icon: Table2, ...hasTables ? {} : { action: <ChalkLeeNoneInDocument /> }, current: hasTables ? chalkLeeTableStyleChoice(layout.tableStyle).name : "暂无",
       choices: () => withAsk("表格", <ChalkLeeTableStyles editor={editor} layout={layout} body={documentBody} css={design?.css} place={!template} onPreview={onTablePreview} />) },
-    ...(hasQuestions ? {
-      numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
-        choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
-      solutions: { name: "答案解析", title: "答案解析样式", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name,
-        choices: () => withAsk("答案和解析", <ChalkLeeSolutionStyles editor={editor} />) },
-      subNumbers: { name: "小题号", Icon: Hash, current: chalkLeeSubNumbersName(layout.questionNumbering), choices: () => <ChalkLeeSubNumberSettings editor={editor} numbering={layout.questionNumbering} /> },
-      labels: { name: "答案解析标签", Icon: CircleCheck, current: chalkLeeSolutionLabelsName(layout.solutionLabels, design?.css),
-        choices: () => <ChalkLeeSolutionLabelSettings editor={editor} labels={layout.solutionLabels} body={documentBody} css={design?.css} /> }
-    } : {})
+    numbers: { name: "题号", Icon: Hash, current: chalkLeeCurrentQuestionNumberingPreset(layout.questionNumbering, design?.css)?.name,
+      choices: () => withAsk("题号", <ChalkLeeQuestionNumberingStyles editor={editor} numbering={layout.questionNumbering} css={design?.css} onPreview={onNumberingPreview} />) },
+    solutions: { name: "答案解析", title: "答案解析样式", Icon: CircleCheck, current: chalkLeeCurrentSolutionPreset(design?.css)?.name,
+      choices: () => withAsk("答案和解析", <ChalkLeeSolutionStyles editor={editor} />) },
+    subNumbers: { name: "小题号", Icon: Hash, current: chalkLeeSubNumbersName(layout.questionNumbering), choices: () => <ChalkLeeSubNumberSettings editor={editor} numbering={layout.questionNumbering} /> },
+    labels: { name: "答案解析标签", Icon: CircleCheck, current: chalkLeeSolutionLabelsName(layout.solutionLabels, design?.css),
+      choices: () => <ChalkLeeSolutionLabelSettings editor={editor} labels={layout.solutionLabels} body={documentBody} css={design?.css} /> }
   };
   const shown = open && parts[open] ? open : null;
   const openBox = openBoxId && templateBoxes ? templateBoxes.find(box => box.id === openBoxId) ?? null : null;
