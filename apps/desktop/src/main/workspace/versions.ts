@@ -68,30 +68,51 @@ async function saveBlob(directory: string, data: Uint8Array, hash = sha(data)) {
   return hash;
 }
 
-/** Only one decoded picture is needed at a time. Stage new blobs beside the
- * history until the final asset has passed its length and digest checks. */
+const ASSET_BATCH_COUNT = 8;
+const ASSET_BATCH_BYTES = 4 * 1024 * 1024;
+
+/** Wait for every open file before cleaning up the staging directory on failure. */
+async function finishWrites(writes: Promise<unknown>[]) {
+  const failed = (await Promise.allSettled(writes)).find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/** Bound both the number and the combined size of decoded pictures. Publish
+ * nothing until even the last picture has passed its length and digest checks. */
 async function saveVersionAssets(directory: string, archive: ChalkLeeArchiveReader) {
-  const assets: StoredVersion["assets"] = [];
-  if (!archive.manifest.assets.length) return assets;
+  const assets = archive.manifest.assets.map(descriptor => ({ descriptor, blob: descriptor.sha256 }));
+  if (!assets.length) return assets;
   const existing = new Set(await readdir(directory));
-  const pending = new Set<string>();
+  const pending: string[] = [];
   let staging: string | undefined;
   try {
-    for (const descriptor of archive.manifest.assets) {
-      // Even an existing digest must be verified against this archive.
-      const data = await archive.readAsset(descriptor.id);
-      const blob = descriptor.sha256;
-      if (!existing.has(blob) && !pending.has(blob)) {
-        staging ??= await mkdtemp(path.join(directory, ".assets-"));
-        await saveBlob(staging, data, blob);
-        pending.add(blob);
+    for (let start = 0; start < assets.length;) {
+      let end = start, bytes = 0;
+      while (end < assets.length && end - start < ASSET_BATCH_COUNT) {
+        bytes += assets[end].descriptor.byteLength;
+        if (end > start && bytes > ASSET_BATCH_BYTES) break;
+        end++;
       }
-      assets.push({ descriptor, blob });
+      // Even duplicate or previously saved digests must be verified in this archive.
+      const batch = assets.slice(start, end);
+      const images = await Promise.all(batch.map(({ descriptor }) => archive.readAsset(descriptor.id)));
+      const writes: Promise<string>[] = [];
+      for (const [index, { blob }] of batch.entries()) {
+        if (existing.has(blob)) continue;
+        staging ??= await mkdtemp(path.join(directory, ".assets-"));
+        existing.add(blob);
+        pending.push(blob);
+        writes.push(saveBlob(staging, images[index], blob));
+      }
+      await finishWrites(writes);
+      start = end;
     }
     if (staging) {
-      for (const blob of pending) {
-        await copyFile(path.join(staging, blob), path.join(directory, blob),
-          constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE).catch(error => { if (error.code !== "EEXIST") throw error; });
+      const source = staging;
+      for (let i = 0; i < pending.length; i += ASSET_BATCH_COUNT) {
+        await finishWrites(pending.slice(i, i + ASSET_BATCH_COUNT).map(blob =>
+          copyFile(path.join(source, blob), path.join(directory, blob),
+            constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE).catch(error => { if (error.code !== "EEXIST") throw error; })));
       }
     }
     return assets;

@@ -37,10 +37,13 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 describe("automatic document versions", () => {
   it("does not publish staged pictures if the final asset fails validation, then retries with the complete paper", async () => {
     const second = { ...image, id: "asset_2", path: "assets/asset_2.png", data: image.data.slice(0, -1) };
-    const same = { ...image, id: "asset_3", path: "assets/asset_3.png" };
-    const original = await createChalkLeeArchive(document, [image, second, same]);
+    const copies = Array.from({ length: 18 }, (_, i) => ({
+      ...image, id: `copy_${i}`, path: `assets/copy_${i + 10}.png`
+    }));
+    const pictures = [image, second, ...copies];
+    const original = await createChalkLeeArchive(document, pictures);
     const zip = await JSZip.loadAsync(original);
-    zip.file(same.path, same.data.slice().fill(7));
+    zip.file(copies.at(-1)!.path, image.data.slice().fill(7));
     const damaged = await zip.generateAsync({ type: "uint8array" });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -53,7 +56,7 @@ describe("automatic document versions", () => {
     const saved = await recordDocumentVersion(root, file, async () => original, "edit");
     expect(await readdir(blobs)).toHaveLength(3);
     const restored = await readChalkLeeArchive(await readDocumentVersion(root, document.id, saved!.id));
-    expect(restored.assets).toEqual({ asset_1: image.data, asset_2: second.data, asset_3: same.data });
+    expect(restored.assets).toEqual(Object.fromEntries(pictures.map(picture => [picture.id, picture.data])));
   });
 
   it("keeps an image-only replacement under the same asset id and skips an exact repeat", async () => {
