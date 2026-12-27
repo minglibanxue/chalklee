@@ -109,14 +109,25 @@ export async function renderPdfTextDetails(input: PdfSources, unit: ImportUnit, 
  */
 export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeArchiveAssetInput[], readSource: () => Promise<Uint8Array>, signal: AbortSignal, render = renderer): Promise<ChalkLeeArchiveAssetInput[]> {
   if (!render || !/\.pdf$/i.test(input.sourcePath)) return assets;
+  // Verifying cached crops can decode a whole book of PNGs on the main thread.
+  // Give the windows a turn between short batches, including while restoring masks.
+  let nextYield = performance.now() + 12;
+  const pause = async () => {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    signal.throwIfAborted();
+    nextYield = performance.now() + 12;
+  };
+  signal.throwIfAborted();
   const pages = new Map<string, { page: number; key: string; sourceRegion?: [number, number, number, number] }>();
   for (const unit of input.units) {
+    if (performance.now() >= nextYield) await pause();
     const image = unit.page ? unit.images.find(image => image.id === unit.id) : undefined;
     if (image) pages.set(unit.id, { page: unit.page!, key: pageImageKey(image), ...(unit.sourceRegion ? { sourceRegion: unit.sourceRegion } : {}) });
   }
   const targets: { index: number; region: PdfFigureRegion; prefix?: PixelRect; erase?: Uint8Array }[] = [];
-  assets.forEach((asset, index) => {
-    if (asset.mediaType !== "image/png") return;
+  for (const [index, asset] of assets.entries()) {
+    if (performance.now() >= nextYield) await pause();
+    if (asset.mediaType !== "image/png") continue;
     const assetHash = sha256(asset.data);
     let from = croppedFrom.get(assetHash);
     // The same picture cropped from another PDF (the paper converted twice) is located on that one's pages, not these.
@@ -140,7 +151,7 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
     }
     const page = from && pages.get(from.unitId);
     if (from && page && page.key === from.pageImage) targets.push({ index, region: { page: page.page, rect: from.rect, ...(page.sourceRegion ? { sourceRegion: page.sourceRegion } : {}) }, ...(from.prefix ? { prefix: from.prefix } : {}), ...(from.erase ? { erase: from.erase } : {}) });
-  });
+  }
   if (!targets.length) return assets;
   // Drawn from each file its pages were read from: the paper, and the answer file converted with it.
   const figures: (string | null)[] = targets.map(() => null);
@@ -164,7 +175,8 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
   }
   if (!figures.some(figure => typeof figure === "string")) return assets;
   const sharpened = [...assets];
-  targets.forEach(({ index, region, prefix, erase }, order) => {
+  for (const [order, { index, region, prefix, erase }] of targets.entries()) {
+    if (performance.now() >= nextYield) await pause();
     const figure = figures[order];
     const match = typeof figure === "string" && figure.match(/^data:image\/png;base64,([a-zA-Z0-9+/=]+)$/);
     if (match) {
@@ -176,6 +188,6 @@ export async function sharpenPdfFigures(input: PreparedImport, assets: ChalkLeeA
         sharpened[index] = { ...assets[index], data };
       } catch { /* Keep the reviewed pixels if the sharper crop cannot retain its mask. */ }
     }
-  });
+  }
   return sharpened;
 }

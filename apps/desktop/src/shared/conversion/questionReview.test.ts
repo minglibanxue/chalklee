@@ -46,6 +46,21 @@ describe("question-level conversion review", () => {
     expect([...questionReviewNotices(notices).keys()]).toEqual(["child"]);
     expect(associateQuestionNotices(notices, doc([group]))).toEqual(notices);
   });
+  it("uses every anchor of a subquestion for its group, keeping separate PDFs on the same page distinct", () => {
+    const group = (id: string) => ({ type: "questionGroup", attrs: { id, number: { mode: "fixed", label: "5" } }, content: [q(id + "_sub", "(1)")] });
+    const document = doc([group("a"), group("b")]);
+    document.provenance = { method: "import",
+      sources: ["paper", "answers"].map(id => ({ id, type: "pdf", fileName: id + ".pdf" })),
+      anchors: [
+        { nodeId: "a_sub_p", sourceId: "paper", locator: { kind: "pdf", page: 1 } },
+        { nodeId: "a_sub_p", sourceId: "paper", locator: { kind: "pdf", page: 2 } },
+        { nodeId: "b_sub_p", sourceId: "answers", locator: { kind: "pdf", page: 2 } }
+      ] };
+    const result = associateQuestionNotices([
+      { message: "第5题待核对", page: 2 }, { message: "第5/1题待核对", page: 2, sourceId: "answers" }, { message: "第5题待核对", page: 3 }
+    ], document);
+    expect(result.map(item => item.questionIds)).toEqual([["a"], ["b_sub"], []]);
+  });
   it("retains explicit association across renumbering and ignores deleted questions", () => {
     const notices = associateQuestionNotices([{ message: "第1题公式模糊", questionIds: ["q", "q", "deleted"] }], doc([q("q", "9")]));
     expect(notices[0].questionIds).toEqual(["q"]);

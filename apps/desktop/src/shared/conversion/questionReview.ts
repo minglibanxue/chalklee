@@ -21,18 +21,36 @@ interface ReviewNode {
 export function associateQuestionNotices(notices: ImportNotice[], document: ChalkLeeDocument): ImportNotice[] {
   // A notice names the original its page is of only when it is not the first, as an answer file converted with its paper.
   const firstSource = document.provenance?.sources?.[0]?.id;
-  const questions: { id: string; path: string[]; nodes: Set<string> }[] = [];
+  // Printed numbers often restart on every exercise sheet. Look up only the anchors of a
+  // candidate's own nodes instead of scanning the book's anchors for each repeated number.
+  const anchors = document.provenance?.anchors ?? [];
+  const index = <T>(map: Map<string, T[]>, key: string, value: T) => {
+    const found = map.get(key);
+    if (found) found.push(value);
+    else map.set(key, [value]);
+  };
+  const byNode = new Map<string, typeof anchors>();
+  const resolveNumbers = notices.some(notice => !notice.questionIds);
+  if (resolveNumbers) for (const anchor of anchors) index(byNode, anchor.nodeId, anchor);
+  type Question = { id: string; anchors: typeof anchors };
+  const questionIds = new Set<string>();
+  const byNumber = new Map<string, Question[]>(), byPath = new Map<string, Question[]>();
   const markers: ImportNotice[] = [];
-  const visit = (node: ReviewNode, parents: string[], owners: typeof questions) => {
+  const visit = (node: ReviewNode, parents: string[], owners: Question[]) => {
     const id = node.attrs?.id;
     if (id && (node.type === "question" || node.type === "questionGroup")) {
       const label = node.attrs?.number?.mode === "fixed" ? normalizeImportNumber(node.attrs.number.label ?? "") : "";
-      const question = { id, path: [...parents, label], nodes: new Set<string>() };
-      questions.push(question);
+      const question: Question = { id, anchors: [] };
+      questionIds.add(id);
+      parents = [...parents, label];
+      if (resolveNumbers) {
+        index(byNumber, label, question);
+        if (parents.length > 1) index(byPath, JSON.stringify(parents), question);
+      }
       owners = [...owners, question];
-      parents = question.path;
     }
-    if (id) owners.forEach(owner => owner.nodes.add(id));
+    const locations = id && byNode.get(id);
+    if (locations) for (const owner of owners) for (const anchor of locations) owner.anchors.push(anchor);
     if (node.text && REVIEW_MARKER_PATTERN.test(node.text) && owners.length) {
       const owner = owners.at(-1)!;
       if (!markers.some(notice => notice.questionIds?.includes(owner.id))) markers.push({
@@ -42,8 +60,6 @@ export function associateQuestionNotices(notices: ImportNotice[], document: Chal
     node.content?.forEach(child => visit(child, parents, owners));
   };
   visit(document.content, [], []);
-  const anchors = document.provenance?.anchors ?? [];
-  const questionIds = new Set(questions.map(question => question.id));
   const resolved = notices.map(notice => {
     if (notice.questionIds) return { ...notice, questionIds: [...new Set(notice.questionIds.filter(id => questionIds.has(id)))] };
     if (/^(本页有从页面裁取的题图|已保留原稿副本|局部校对修订公式|局部图像核对已按原稿保留文字)/.test(notice.message)) return { ...notice, questionIds: [] };
@@ -55,14 +71,13 @@ export function associateQuestionNotices(notices: ImportNotice[], document: Chal
       // “第1、2题” lists peers; “第20 · 1题” identifies a nested question.
       const references = paths.length === 1 ? paths[0].split("、").map(label => [label]) : [paths];
       for (const reference of references) {
-        let candidates = questions.filter(question => reference.length > 1
-          ? JSON.stringify(question.path) === JSON.stringify(reference)
-          : question.path.at(-1) === reference[0]);
+        let candidates = reference.length > 1 ? byPath.get(JSON.stringify(reference)) : byNumber.get(reference[0]);
+        if (!candidates) continue;
         if (candidates.length > 1) {
-          const origin = anchors.find(anchor => anchor.nodeId === notice.nodeId)?.locator;
-          const scoped = candidates.filter(question => anchors.some(anchor => question.nodes.has(anchor.nodeId)
-            && (notice.page ? anchor.locator.kind === "pdf" && anchor.locator.page === notice.page && anchor.sourceId === (notice.sourceId ?? firstSource ?? anchor.sourceId)
-              : (origin?.kind === "doc" || origin?.kind === "docx" || origin?.kind === "wsd" || origin?.kind === "markdown") && anchor.locator.kind === origin.kind && anchor.locator.note === origin.note)));
+          const origin = notice.nodeId ? byNode.get(notice.nodeId)?.[0].locator : undefined;
+          const scoped = candidates.filter(question => question.anchors.some(anchor => notice.page
+            ? anchor.locator.kind === "pdf" && anchor.locator.page === notice.page && anchor.sourceId === (notice.sourceId ?? firstSource ?? anchor.sourceId)
+            : (origin?.kind === "doc" || origin?.kind === "docx" || origin?.kind === "wsd" || origin?.kind === "markdown") && anchor.locator.kind === origin.kind && anchor.locator.note === origin.note));
           if (scoped.length) candidates = scoped;
         }
         if (candidates.length === 1) ids.add(candidates[0].id);
