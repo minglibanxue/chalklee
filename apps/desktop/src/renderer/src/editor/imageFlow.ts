@@ -107,7 +107,7 @@ export function chalkLeeImageFlowDecorations(doc: ProseMirrorNode) {
 }
 
 /** The same for a picture about to be placed free at `pos`, as its drag preview shows it. */
-export function chalkLeeImageFlowFrom(doc: ProseMirrorNode, pos: number, untilIndex = doc.childCount) {
+export function chalkLeeImageFlowFrom(doc: ProseMirrorNode, pos: number, untilIndex = doc.childCount, flowFor?: string) {
   const start = doc.resolve(Math.min(pos, doc.content.size));
   const index = start.index(0);
   const decorations: Decoration[] = [];
@@ -118,7 +118,8 @@ export function chalkLeeImageFlowFrom(doc: ProseMirrorNode, pos: number, untilIn
     if (i > index && (block.type.name === "heading" || block.type.name === "pageBreak")) break;
     // The existing run already reaches the next section. Do not redraw it on every preview.
     if (existing.find(at, at).some(mark => mark.from === at)) break;
-    if (chalkLeeFlowingQuestion(block)) decorations.push(Decoration.node(at, at + block.nodeSize, { "data-image-flow": i === index ? "own" : "beside" }));
+    if (chalkLeeFlowingQuestion(block)) decorations.push(Decoration.node(at, at + block.nodeSize,
+      { "data-image-flow": i === index ? "own" : "beside" }, { flowFor }));
     at += block.nodeSize;
   }
   return decorations;

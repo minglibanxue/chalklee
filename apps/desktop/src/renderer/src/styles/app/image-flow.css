@@ -147,6 +147,9 @@
   /* A group's answers and analyses stand together in one strip, which narrows the same way. */
   & > .chalklee-group-solution { display: flow-root; clear: none; }
   & > .chalklee-page-gap { display: block; }
+  /* Block flow has no flex gap to subtract between the answer and analysis.
+     Changing the question height here can move a float back and forth across its end. */
+  & > [data-chalklee-region="answer"] ~ [data-chalklee-region="analysis"],
   & > [data-chalklee-options] ~ *,
   & > .chalklee-page-gap {
     --chalklee-question-gap: 0px;

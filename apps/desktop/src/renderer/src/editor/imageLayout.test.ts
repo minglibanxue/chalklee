@@ -20,7 +20,7 @@ import { pictureAnchorPlugin } from "./imageAnchors";
 import { pictureDependencies, picturePagePosition, picturesInWindow, pictureVisibility, studentPictureTargets, unchangedPaperBlocks } from "./imageTargets";
 import { chalkLeeNudgeSelectedImage, locateChalkLeeImageDrop } from "./imageDrag";
 import { captureFigureInsertion, insertFigures, pasteFigureFiles, replaceFigureAsset } from "./figureEditing";
-import { chalkLeeImageFlowDecorations, chalkLeeLiftedPictures } from "./imageFlow";
+import { chalkLeeImageFlowDecorations, chalkLeeImageFlowPlugin, chalkLeeLiftedPictures } from "./imageFlow";
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
@@ -191,6 +191,102 @@ describe("picture insertion and layout modes", () => {
 });
 
 describe("image flow and ownership", () => {
+  it.each(["wrapping", "shared flow", "slot", "offset"])("settles a picture at a question boundary after %s changes the measured text", cause => {
+    const { window, document } = parseHTML('<html><body><main class="chalklee-paper"></main></body></html>');
+    let frame: FrameRequestCallback | undefined;
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("Event", window.Event);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("requestAnimationFrame", (next: FrameRequestCallback) => { frame = next; return 1; });
+    vi.stubGlobal("cancelAnimationFrame", () => { frame = undefined; });
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const first = schema.nodes.question.create({ id: "first" }, [
+      schema.nodes.questionStem.create({ id: "stem" }, p("题目")),
+      schema.nodes.questionAnswer.create({ id: "answer" }, p("答案", "a")),
+      schema.nodes.questionAnalysis.create({ id: "analysis" }, p("解析", "b"))
+    ]);
+    const anchor = { blockId: "first", side: "right", offsetPt: 75, insetPt: 0 };
+    const picture = schema.nodes.image.create({ ...img().attrs, layout: "wrap-right", freeFloat: true, pictureAnchor: anchor });
+    const other = schema.nodes.image.create({ ...picture.attrs, id: "other", pictureAnchor: { ...anchor, blockId: "p", offsetPt: 6 } });
+    const stem = [picture, ...(cause === "shared flow" ? [other] : []), p("下一题", "next")];
+    const second = schema.nodes.question.create({ id: "second" }, schema.nodes.questionStem.create({ id: "s" }, stem));
+    const doc = schema.nodes.doc.create(null, [first, second]);
+    const pos = first.nodeSize + 2;
+    const state = EditorState.create({ doc, selection: NodeSelection.create(doc, pos), plugins: [history(), chalkLeeImageFlowPlugin(), pictureAnchorPlugin()] });
+    let editor: EditorView | undefined;
+    try {
+      const view = editor = new EditorView(document.querySelector("main"), { state });
+      const question = (pos: number) => view.nodeDOM(pos) as HTMLElement;
+      const slot = (id = "img") => view.dom.querySelector<HTMLElement>(`[data-chalklee-image-slot="${id}"]`);
+      const drop = () => parseFloat(slot()?.style.getPropertyValue("--chalklee-image-drop") ?? "0");
+      const inFirst = () => question(0).contains(slot());
+      // The image belongs to the second question but sits in the gap above it.
+      // A change of wrapping mode, or a style sensitive to the widget itself,
+      // can pull the start of the second question back across that gap.
+      const secondTop = () => (cause === "wrapping" || cause === "shared flow" ? question(0).hasAttribute("data-image-flow")
+        : cause === "slot" && inFirst()) ? 98 : 102;
+      const firstTop = () => cause === "offset" && drop() === 6 ? 1 : 0;
+      const line = question(2);
+      Object.defineProperty(line, "getClientRects", { value: () => [line.getBoundingClientRect()] });
+      line.getBoundingClientRect = () => ({ top: 0, bottom: 20, height: 20 }) as DOMRect;
+      for (const at of [0, first.nodeSize]) {
+        const el = question(at);
+        Object.defineProperty(el, "getClientRects", { value: () => [el.getBoundingClientRect()] });
+        el.getBoundingClientRect = () => (at
+          ? { top: secondTop(), bottom: 200, height: 200 - secondTop() }
+          : { top: firstTop(), bottom: secondTop() - 8, height: secondTop() - 8 - firstTop() }) as DOMRect;
+      }
+      // A moved widget mounts the figure again and requests a new measurement.
+      const measure = () => view.dom.dispatchEvent(new window.Event("chalklee:image-layout-ready"));
+      const moved = vi.fn(() => {
+        slot()!.getBoundingClientRect = () => ({ top: inFirst() ? 94 : secondTop() }) as DOMRect;
+        measure();
+      });
+      view.dom.addEventListener("chalklee:image-layout", moved);
+      const settle = () => {
+        for (let i = 0; frame && i < 10; i++) {
+          const paint = frame;
+          frame = undefined;
+          paint(i);
+        }
+        expect(frame).toBeUndefined();
+      };
+      settle();
+      const checkPlacement = () => {
+        if (cause === "shared flow") {
+          expect(question(0).contains(slot("other"))).toBe(true);
+          expect(inFirst()).toBe(false);
+        } else {
+          expect(inFirst()).toBe(true);
+          expect(drop()).toBeCloseTo(6, 0);
+        }
+      };
+      checkPlacement();
+      if (cause === "wrapping") expect(moved).toHaveBeenCalledTimes(1);
+      moved.mockClear();
+      const settled = drop();
+      measure();
+      settle();
+      expect(moved).not.toHaveBeenCalled();
+      expect(drop()).toBe(settled);
+      expect(view.state.doc).toBe(doc);
+      expect(view.state.selection.eq(state.selection)).toBe(true);
+      // A real move must still cross the boundary, and undo must restore the anchor.
+      view.dispatch(view.state.tr.setNodeAttribute(pos, "pictureAnchor", { ...anchor, offsetPt: 90 }));
+      settle();
+      expect(inFirst()).toBe(false);
+      expect(drop()).toBe(120 - secondTop());
+      expect(undo(view.state, view.dispatch)).toBe(true);
+      settle();
+      expect(view.state.doc.eq(doc)).toBe(true);
+      checkPlacement();
+    } finally {
+      editor?.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps repeated pictures by the same options stable through paste and undo", () => {
     const { window, document } = parseHTML('<html><body><main class="chalklee-paper"></main></body></html>');
     let frame: FrameRequestCallback | undefined;

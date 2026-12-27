@@ -223,13 +223,17 @@ export function anchoredHolder(slot: HTMLElement, anchor: Pick<Anchor, "side" | 
   slot.style.setProperty("--chalklee-picture-inset", anchor.insetPt + "pt");
 }
 
+type PictureGroup = { slots: HTMLElement[]; flow: number[] };
+
 // Two pictures anchored to the same line can each displace the other's
 // reference (for example, both can push down a row of options). Measure
 // that line with the whole group out of flow, then let the floats clear.
-function sharedPictureSlots(view: EditorView, visible: ReturnType<typeof projection>["visible"], hosts: Map<string, HTMLElement>) {
-  if (visible.length < 2) return;
-  const groups = new Map<string, HTMLElement[]>();
-  const byPicture = new Map<string, HTMLElement[]>();
+function pictureGroups(view: EditorView, visible: ReturnType<typeof projection>["visible"], hosts: Map<string, HTMLElement>, current: DecorationSet) {
+  const viewport = paperViewport(view);
+  const marks = current.find(viewport?.start, viewport?.end, spec => spec.flowFor);
+  if (visible.length < 2 && !marks.length) return;
+  const groups = new Map<string, PictureGroup>();
+  const byPicture = new Map<string, PictureGroup>();
   for (const { node, owner, hidden, pos, remote } of visible) {
     const { id, pictureAnchor, studentAnchor } = node.attrs;
     const slot = hosts.get(id);
@@ -240,19 +244,30 @@ function sharedPictureSlots(view: EditorView, visible: ReturnType<typeof project
     if (!target) continue;
     const key = (anchor?.textOffset ?? "") + ":" + target;
     let group = groups.get(key);
-    if (!group) groups.set(key, group = []);
-    if (slot) group.push(slot);
+    if (!group) groups.set(key, group = { slots: [], flow: [] });
+    if (slot) group.slots.push(slot);
     // Until its portal mounts, the picture still occupies its original block.
     if (!remote && !slot?.firstElementChild) {
       const block = view.nodeDOM(pos) as HTMLElement | null;
-      if (block) group.push(block);
+      if (block) group.slots.push(block);
     }
     byPicture.set(id, group);
   }
+  // A cross-question float can switch the preceding question from flex to
+  // block layout. Hiding the picture alone would still measure the wrapping
+  // it introduced. Keep any flow needed by a different group of pictures.
+  const owners = new Map<number, PictureGroup | null>();
+  for (const { from, spec } of marks) {
+    const group = byPicture.get(spec.flowFor);
+    if (!group) continue;
+    const prior = owners.get(from);
+    owners.set(from, prior === undefined || prior === group ? group : null);
+  }
+  for (const [pos, group] of owners) group?.flow.push(pos);
   return byPicture;
 }
 
-function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: HTMLElement | null, measure: () => T, group?: HTMLElement[]) {
+function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: HTMLElement | null, measure: () => T, group?: PictureGroup) {
   let result!: T;
   chalkLeeMeasureWithout(view, pos, () => {
     // Removing the figure alone leaves the narrower column count from the last layout. Measure
@@ -270,13 +285,21 @@ function withPictureRemoved<T>(view: EditorView, pos: number | undefined, slot: 
       }
     }
     const columns = groups.map(group => group.dataset.autoColumns);
-    const others = group && group.length > 1 ? group.filter(other => other !== slot && !other.style.display) : [];
+    const others = group && group.slots.length > 1 ? group.slots.filter(other => other !== slot && !other.style.display) : [];
     for (const other of others) other.style.display = "none";
     if (slot) slot.style.display = "none";
+    const restore: [HTMLElement, string][] = [];
     try {
+      if (group) for (const at of group.flow) {
+        const block = view.nodeDOM(at) as HTMLElement | null;
+        if (!block?.dataset?.imageFlow) continue;
+        restore.push([block, block.dataset.imageFlow]);
+        delete block.dataset.imageFlow;
+      }
       if (groups.length) chooseChalkLeeOptionColumns(groups);
       result = measure();
     } finally {
+      for (const [block, mode] of restore) block.dataset.imageFlow = mode;
       groups.forEach((group, index) => { group.dataset.autoColumns = columns[index]; });
       if (slot) slot.style.display = "";
       for (const other of others) other.style.display = "";
@@ -419,7 +442,7 @@ export function rememberPictureDrop(view: EditorView, tr: Transaction, id: strin
   const slot = layout.widget(id, at, placement.anchor, distance, placement.slotOrder);
   // The new slot needs the flow before the editor applies this transaction.
   if (inPlace) reusePictureFlow(tr.before, doc);
-  tr.setMeta(anchorKey, blockDecorationSet(doc, [...marks, slot, ...chalkLeeImageFlowFrom(doc, at)]));
+  tr.setMeta(anchorKey, blockDecorationSet(doc, [...marks, slot, ...chalkLeeImageFlowFrom(doc, at, undefined, id)]));
   pending.seeded = true;
 }
 
@@ -478,6 +501,29 @@ export function followSelectedPicture(view: EditorView, change: () => void) {
 }
 
 type PicturePlan = { id: string; at: number; ownerPos: number; student: boolean; fallback?: boolean; anchor: Anchor; top: number };
+
+// Different floats, page gaps and custom styles can still move one another.
+// Remember only transitions that actually changed this view. Seeing the same
+// placement request from the same starting geometry again closes a cycle.
+// A new measurement can proceed as soon as any of its inputs change.
+function pictureLayoutSteps() {
+  let inputs: unknown[] = [];
+  const steps: string[] = [];
+  return {
+    repeats(next: unknown[], step: string) {
+      if (next.some((value, i) => inputs[i] !== value)) {
+        inputs = next;
+        steps.length = 0;
+      }
+      return steps.includes(step);
+    },
+    applied(step: string) {
+      if (steps.length === 8) steps.shift();
+      steps.push(step);
+    },
+    reset() { steps.length = 0; inputs = []; }
+  };
+}
 
 // A preceding edit often just translates a complete question. Its own float still fits at the same
 // distance from its reference. Reuse only a placement local to that question, never a fallback,
@@ -588,6 +634,7 @@ export function pictureAnchorPlugin() {
       const origin = () => measuring ? paperRangeOrigin(view.state.doc) : undefined;
       const participating = () => pictures(origin()?.paper ?? view.state.doc).length > 0;
       const local = new WeakMap<HTMLElement, LocalPlacement>();
+      const steps = pictureLayoutSteps();
       const widget = (id: string, at: number, anchor: Anchor, drop = 0, side = 1) => Decoration.widget(at, () => {
         const existing = hosts.get(id);
         if (existing) return existing;
@@ -606,10 +653,14 @@ export function pictureAnchorPlugin() {
         frame = 0;
         const paper = view.dom.closest<HTMLElement>(".chalklee-paper");
         if (!paper || !view.dom.isConnected) return;
-        const dragging = paperViewport(view)?.draggedPicture;
-        if (!dragging && view.dom.querySelector(".is-drag-source")) return;
+        const viewport = paperViewport(view);
+        const dragging = viewport?.draggedPicture;
+        if (dragging || view.dom.querySelector(".is-drag-source")) {
+          steps.reset();
+          if (!dragging) return;
+        }
         const current = anchorKey.getState(view.state)!;
-        if (current === DecorationSet.empty && !participating()) { hosts.clear(); remoteViews.clear(); return; }
+        if (current === DecorationSet.empty && !participating()) { steps.reset(); hosts.clear(); remoteViews.clear(); return; }
         const { visible, outside } = Number(paper.dataset.columnCount) > 1 ? { visible: [], outside: [] } : projection(view, paper);
         remoteViews.sync(visible);
         const pending = pendingDrops.get(view);
@@ -643,7 +694,7 @@ export function pictureAnchorPlugin() {
         const mode = paper.className;
         let correction: { pos: number; key: string; anchor: Anchor } | undefined;
         const plans: PicturePlan[] = [];
-        const shared = sharedPictureSlots(view, visible, hosts);
+        const groups = pictureGroups(view, visible, hosts, current);
         const unchanged = new Set<string>();
         for (const { owner, node, pos, remote, hidden } of visible) {
           const id = String(node.attrs.id);
@@ -708,16 +759,37 @@ export function pictureAnchorPlugin() {
               }
             }
             return { id, at, ownerPos: remote ? -1 : owner.pos, student: desired.hidden, fallback, anchor: desired.anchor, top };
-          }, shared?.get(id));
+          }, groups?.get(id));
           if (plan) plans.push(plan);
         }
         plans.sort((a, b) => a.at - b.at || a.top - b.top);
         const live = new Set(plans.map(plan => plan.id));
         for (const id of hosts.keys()) if (!live.has(id)) hosts.delete(id);
         slots.sort((a, b) => a.from - b.from);
-        if (slots.length !== plans.length || (!plans.length && !outside.length && current !== DecorationSet.empty)
+        const moveSlots = slots.length !== plans.length || (!plans.length && !outside.length && current !== DecorationSet.empty)
           || parked.length !== outside.length || parked.some((mark, i) => mark.from !== outside[i])
-          || plans.some(({ id, at }, i) => slots[i]?.spec.pictureId !== id || slots[i]?.from !== at)) {
+          || plans.some(({ id, at }, i) => slots[i]?.spec.pictureId !== id || slots[i]?.from !== at);
+        let step: string | undefined;
+        if (!dragging && plans.length && plans.length === slots.length && (moveSlots || unchanged.size !== plans.length)
+          && plans.every(plan => hosts.get(plan.id)?.isConnected)) {
+          // Relative coordinates exclude scrolling. Include the old drop and slot order:
+          // placing the same picture twice can be necessary when its portal first mounts.
+          step = JSON.stringify(plans.map(({ id, at, student, fallback, top }, i) => {
+            const slot = hosts.get(id)!;
+            return [slots[i].spec.pictureId, slots[i].from, id, at, student, !!fallback,
+              slot.style.getPropertyValue("--chalklee-image-drop"), slot.dataset.pictureTogether, slot.dataset.studentPlacement,
+              slot.style.getPropertyValue("--chalklee-picture-leading"),
+              round((top - slot.getBoundingClientRect().top) / scale)];
+          }));
+        } else steps.reset();
+        // When the two sides of a boundary disagree, the earlier slot can
+        // still reach the target with a positive drop. The later one cannot.
+        const repeats = step !== undefined && steps.repeats([view.state.doc, mode, view.dom.clientWidth, scale, paged,
+          viewport?.from, viewport?.to, pending, pending?.paginated], step);
+        const earlier = repeats && moveSlots && plans.every(({ id, at }, i) => id === slots[i].spec.pictureId && at <= slots[i].from)
+          && plans.some(({ at }, i) => at < slots[i].from);
+        const hold = repeats && !earlier;
+        if (!hold && moveSlots) {
           const decorations = outside.map(pos => Decoration.node(pos, pos + 1, { class: "chalklee-image-outside" }, { outside: true }));
           let order = 0;
           for (const [i, { id, at, ownerPos, anchor }] of plans.entries()) {
@@ -725,7 +797,7 @@ export function pictureAnchorPlugin() {
             decorations.push(widget(id, at, anchor, 0, order));
             // A destination on either side can be separated from its owner by a new section.
             if (ownerPos < 0 || view.state.doc.resolve(at).index(0) !== view.state.doc.resolve(ownerPos).index(0)) {
-              decorations.push(...chalkLeeImageFlowFrom(view.state.doc, at));
+              decorations.push(...chalkLeeImageFlowFrom(view.state.doc, at, undefined, id));
             }
           }
           view.dispatch(view.state.tr.setMeta(anchorKey, blockDecorationSet(view.state.doc, decorations)).setMeta("addToHistory", false));
@@ -735,7 +807,7 @@ export function pictureAnchorPlugin() {
         const updates = [];
         const sources = measuring ? new Map(visible.map(item => [item.node.attrs.id, item])) : undefined;
         for (const { id, at, anchor, top, student, fallback } of plans) {
-          if (unchanged.has(id)) continue;
+          if (hold || unchanged.has(id)) continue;
           const slot = hosts.get(id);
           if (!slot?.isConnected) continue;
           const questionId = remoteOwners.get(id);
@@ -762,7 +834,11 @@ export function pictureAnchorPlugin() {
           anchoredHolder(slot, anchor, drop);
           changed = true;
         }
-        if (!dragging && hosts.size && (!changed || pending) && alignPictureFloats(view.dom, scale)) changed = true;
+        if (!hold && !dragging && hosts.size && (!changed || pending) && alignPictureFloats(view.dom, scale)) changed = true;
+        if (!repeats && step) {
+          if (changed || moveSlots) steps.applied(step);
+          else steps.reset();
+        }
         const pin = pinned.get(view);
         if (pin && !pin.waiting) {
           const scroller = view.dom.closest(".chalklee-editor-scroll");
@@ -867,8 +943,10 @@ export function pictureAnchorPlugin() {
         schedule();
       };
       sheet?.addEventListener("chalklee:pagination-change", paginated);
-      const events = ["chalklee:image-load", "chalklee:image-layout-ready"];
-      for (const type of events) view.dom.addEventListener(type, schedule);
+      const loaded = () => { steps.reset(); schedule(); };
+      view.dom.addEventListener("chalklee:image-load", loaded);
+      view.dom.ownerDocument.fonts?.addEventListener("loadingdone", loaded);
+      view.dom.addEventListener("chalklee:image-layout-ready", schedule);
       return {
         update(next, previous) {
           if (next.state.doc !== previous.doc) {
@@ -886,7 +964,9 @@ export function pictureAnchorPlugin() {
           pendingDrops.delete(view);
           pinned.get(view)?.stop();
           sheet?.removeEventListener("chalklee:pagination-change", paginated);
-          for (const type of events) view.dom.removeEventListener(type, schedule);
+          view.dom.removeEventListener("chalklee:image-load", loaded);
+          view.dom.ownerDocument.fonts?.removeEventListener("loadingdone", loaded);
+          view.dom.removeEventListener("chalklee:image-layout-ready", schedule);
         }
       };
     }
