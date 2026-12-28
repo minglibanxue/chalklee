@@ -115,7 +115,9 @@ import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
 import type { ChalkLeeLayout } from "../shared/document/layouts";
 import { BoxStyleLibrary } from "./settings/boxStyles";
+import { PartStyleLibrary } from "./settings/partStyles";
 import type { ChalkLeeNamedBoxStyle } from "../shared/document/boxStyleCheck";
+import type { ChalkLeeNamedPartStyle } from "../shared/document/savedPartStyle";
 import { AssistantService } from "./agent/assistant/service";
 import { AssistantUiBridge } from "./agent/assistant/uiBridge";
 import { normalizeAssistantSendRequest, type AssistantUiReply } from "../shared/agent/assistant";
@@ -377,6 +379,7 @@ function assistantUiFor(client?: string, root = currentWorkspace().root) {
 const layoutLibrary = new LayoutLibrary(path.join(app.getPath("userData"), "layouts.json"));
 /** 我的样式: box styles teachers saved, shared by every workspace. */
 const boxStyleLibrary = new BoxStyleLibrary(path.join(app.getPath("userData"), "box-styles.json"));
+const partStyleLibrary = new PartStyleLibrary(path.join(app.getPath("userData"), "part-styles.json"));
 const assistantPreviews = new AbortController();
 function sendToWorkspace(root: string, channel: string, value: unknown, desktop = true) {
   if (desktop && root === workspaceRoot && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value);
@@ -1373,6 +1376,10 @@ function registerIpc(): void {
   handleDesktop("box-styles:save", (_event, style: ChalkLeeNamedBoxStyle) => boxStyleLibrary.save(style));
   handleDesktop("box-styles:rename", (_event, id: string, name: string) => boxStyleLibrary.rename(id, name));
   handleDesktop("box-styles:delete", (_event, id: string) => boxStyleLibrary.delete(id));
+  handleDesktop("part-styles:list", () => partStyleLibrary.list());
+  handleDesktop("part-styles:save", (_event, style: ChalkLeeNamedPartStyle) => partStyleLibrary.save(style));
+  handleDesktop("part-styles:rename", (_event, id: string, name: string) => partStyleLibrary.rename(id, name));
+  handleDesktop("part-styles:delete", (_event, id: string) => partStyleLibrary.delete(id));
   handleDesktop("layouts:list", () => layoutLibrary.saved());
   handleDesktop("layouts:save", (_event, layout: ChalkLeeLayout) => layoutLibrary.save(layout));
   handleDesktop("layouts:rename", (_event, name: string, next: string) => layoutLibrary.rename(name, next));

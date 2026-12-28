@@ -65,6 +65,7 @@ const browserChannels = new Set([
   "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-bank:whereabouts", "question-basket:read", "question-basket:write",
   "question-tags:read", "question-tags:write", "question-tagging:read", "question-tagging:update", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:set-questions-category", "question-bank:tag-questions", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
+  "part-styles:list", "part-styles:save", "part-styles:rename", "part-styles:delete",
   "box-styles:list", "box-styles:save", "box-styles:rename", "box-styles:delete", "layouts:list", "layouts:save", "layouts:rename", "layouts:delete",
   "chalklee:download",
   "assistant:status", "assistant:list", "assistant:open", "assistant:send", "assistant:abort", "assistant:retry", "assistant:undo-run", "assistant:redo-run", "assistant:approve", "assistant:delete", "assistant:ui-reply",

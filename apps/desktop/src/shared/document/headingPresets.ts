@@ -421,8 +421,15 @@ function keepingColours(css: string | undefined, change: (rest: string) => strin
 
 /** The colour a level's headings are given of their own; null where they take the layout's. */
 export function chalkLeeHeadingLevelColour(css: string | undefined, level: number): string | null {
-  const body = colourBlock(level).exec(css ?? "")?.[1] ?? "";
+  const body = chalkLeeHeadingLevelVariables(css, level) ?? "";
   return /--design-primary:\s*(#[0-9a-f]{6})\b/i.exec(body)?.[1]?.toLowerCase() ?? null;
+}
+
+/** Save the already resolved colours. Generating a palette again can darken a light primary colour. */
+export function chalkLeeHeadingLevelVariables(css: string | undefined, level: number) {
+  const body = colourBlock(level).exec(css ?? "")?.[1] ?? "";
+  const variables = body.match(/--design-(?:primary|secondary|soft):\s*#[0-9a-f]{6}\b/gi);
+  return variables?.length ? `${variables.join("; ")};` : undefined;
 }
 
 /** The document CSS with a level's headings in a colour of their own, given as its variables; null takes the layout's again. */

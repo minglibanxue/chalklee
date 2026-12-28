@@ -280,6 +280,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     revealAppData: desktopOnly, revealLogs: desktopOnly, openLicense: desktopOnly, openProjectHome: desktopOnly, copyText: copyBrowserText, readText: readBrowserText,
     listBoxStyles: () => invoke("box-styles:list"), saveBoxStyle: style => invoke("box-styles:save", style),
     renameBoxStyle: (id, name) => invoke("box-styles:rename", id, name), deleteBoxStyle: id => invoke("box-styles:delete", id),
+    listPartStyles: () => invoke("part-styles:list"), savePartStyle: style => invoke("part-styles:save", style),
+    renamePartStyle: (id, name) => invoke("part-styles:rename", id, name), deletePartStyle: id => invoke("part-styles:delete", id),
     listLayouts: () => invoke("layouts:list"), saveLayout: layout => invoke("layouts:save", layout),
     renameLayout: (name, next) => invoke("layouts:rename", name, next), deleteLayout: name => invoke("layouts:delete", name),
     testAiConnection: () => invoke("ai:test"), importDocument: () => Promise.reject(new Error("请通过转换任务或 MCP 转换文档。")),

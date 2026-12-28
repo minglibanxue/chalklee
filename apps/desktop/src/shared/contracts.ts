@@ -32,6 +32,7 @@ import type { WhiteboardBlobData, WhiteboardBlobResult, WhiteboardData, Whiteboa
 import type { DocumentKind } from "./document/kinds";
 import type { ChalkLeeNamedBoxStyle } from "./document/boxStyleCheck";
 import type { SavedBoxStyle } from "./document/savedBoxStyle";
+import type { ChalkLeeNamedPartStyle, SavedPartStyle } from "./document/savedPartStyle";
 import type { ChalkLeeLayout } from "./document/layouts";
 export type { DocumentKind } from "./document/kinds";
 
@@ -459,6 +460,10 @@ export interface ChalkLeeDesktopApi {
   saveBoxStyle(style: ChalkLeeNamedBoxStyle): Promise<SavedBoxStyle[]>;
   renameBoxStyle(id: string, name: string): Promise<SavedBoxStyle[]>;
   deleteBoxStyle(id: string): Promise<SavedBoxStyle[]>;
+  listPartStyles(): Promise<SavedPartStyle[]>;
+  savePartStyle(style: ChalkLeeNamedPartStyle): Promise<SavedPartStyle[]>;
+  renamePartStyle(id: string, name: string): Promise<SavedPartStyle[]>;
+  deletePartStyle(id: string): Promise<SavedPartStyle[]>;
   /** 我的模板: whole looks saved from a document, shared by every workspace; built-in ones ship with the app. */
   listLayouts(): Promise<ChalkLeeLayout[]>;
   saveLayout(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]>;
