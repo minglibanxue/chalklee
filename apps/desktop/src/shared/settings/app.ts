@@ -73,6 +73,12 @@ export interface AppUpdateState {
   status: AppUpdateStatus;
   checkedAt?: string;
   release?: AppUpdateRelease;
+  transfer?: {
+    phase: "available" | "downloading" | "paused" | "failed" | "ready" | "preparing";
+    received: number;
+    restart: boolean;
+    error?: string;
+  };
   /** Version whose unobtrusive badge was dismissed until a newer release ships. */
   dismissedVersion?: string;
   error?: string;

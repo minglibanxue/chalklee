@@ -329,7 +329,7 @@ export interface ChalkLeeDesktopApi {
    */
   reportUnsavedChanges(unsaved: boolean, inEditor: boolean): void;
   /** The window is closing or the app quitting; answer whether to go on. */
-  onCloseRequest(listener: (kind: "close" | "quit") => void): () => void;
+  onCloseRequest(listener: (kind: "close" | "quit" | "update") => void): () => void;
   answerCloseRequest(proceed: boolean): void;
   getConversionTasks(): Promise<ConversionTask[]>;
   startConversion(request: StartConversionRequest): Promise<ConversionTask>;
@@ -442,6 +442,7 @@ export interface ChalkLeeDesktopApi {
   getAppUpdateState(): Promise<AppUpdateState>;
   checkAppUpdate(): Promise<AppUpdateState>;
   dismissAppUpdate(version: string): Promise<AppUpdateState>;
+  manageAppUpdate(action: "download" | "cancel" | "install", version: string): Promise<void>;
   openAppUpdateDownload(target?: "installer" | "release"): Promise<void>;
   onAppUpdateState(listener: (state: AppUpdateState) => void): () => void;
   revealAppData(): Promise<void>;

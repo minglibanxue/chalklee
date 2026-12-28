@@ -258,7 +258,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   else if (page === "mcp") content = <McpSettings settings={mcp} loadError={errors.mcp} client={mcpClient} onClient={openMcpClient} onSettings={setMcp}
     workspaceRoot={workspaceRoot} services={services} onServices={setServices} leaveGuard={leaveGuard} />;
   else if (page === "remote") content = <RemoteAccessSettings view={remote} loadError={errors.remote} onView={setRemote} />;
-  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} tips={tips} />;
+  else content = <AboutSettings info={about} loadError={errors.about} logoSrc={logoSrc} update={effectiveUpdate} onUpdate={applyUpdate} onLater={close} tips={tips} />;
 
   return <div className="chalklee-dialog-backdrop settings-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
     <div ref={dialogRef} className="settings-dialog" role="dialog" aria-modal="true" aria-label="设置"

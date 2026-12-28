@@ -1,6 +1,9 @@
 import type { AppUpdateRelease, AppUpdateState } from "../../shared/settings/app";
 
-export const UPDATE_REPOSITORY = "seven0x16/chalklee";
+import { UPDATE_REPOSITORY, verifyFeed, type UpdateChannel, type VerifiedUpdate } from "./updateChannel";
+import { readFeed, retireOldDownloads, UpdateDownload } from "./updateDownload";
+
+export { UPDATE_REPOSITORY };
 export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases/latest`;
 export const RELEASES_LATEST_URL = `https://github.com/${UPDATE_REPOSITORY}/releases/latest`;
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -44,6 +47,13 @@ export interface AppUpdateServiceOptions {
   openExternal(url: string): Promise<void>;
   onChange?(state: AppUpdateState): void;
   timeoutMs?: number;
+  signed?: {
+    channel: UpdateChannel;
+    directory: string;
+    request: typeof fetch;
+    restart: boolean;
+    install(download: UpdateDownload): Promise<void>;
+  };
 }
 
 export function parseSemver(input: string): ParsedSemver | null {
@@ -225,6 +235,8 @@ export class AppUpdateService {
   private etag?: string;
   private cachedRelease: AppUpdateRelease | null = null;
   private inFlight?: Promise<AppUpdateState>;
+  private download?: UpdateDownload;
+  private operation?: AbortController;
 
   constructor(private readonly options: AppUpdateServiceOptions) {
     this.platform = options.platform ?? process.platform;
@@ -276,6 +288,7 @@ export class AppUpdateService {
   async check(options: { silent?: boolean } = {}): Promise<AppUpdateState> {
     const silent = options.silent === true;
     await this.ensurePreferences();
+    if (this.operation) return this.snapshot();
     if (this.inFlight) return this.inFlight;
 
     const previousState = this.state;
@@ -292,20 +305,34 @@ export class AppUpdateService {
 
   private async runCheck(silent: boolean, previousState: AppUpdateState): Promise<AppUpdateState> {
     try {
-      const release = await this.fetchLatestRelease();
+      const signed = this.options.signed;
+      const found = signed ? await this.fetchSigned(signed) : undefined;
+      const release = found ? found.release : await this.fetchLatestRelease();
+      if (signed && found?.installer) {
+        await retireOldDownloads(signed.directory, isNewerVersion(found.release.version, this.state.currentVersion)
+          ? found.installer.sha256 : undefined).catch(() => {});
+      }
       const checkedAt = new Date().toISOString();
       if (release && isNewerVersion(release.version, this.state.currentVersion)) {
+        const download = signed && found?.installer ? new UpdateDownload(signed.directory, found.installer) : undefined;
+        const ready = await download?.ready().catch(() => false);
+        this.download = download;
         return this.setState({
           ...this.state,
           status: "available",
+          transfer: download ? {
+            phase: ready ? "ready" : "available", received: ready ? download.installer.size : 0, restart: !!signed?.restart
+          } : undefined,
           checkedAt,
           release,
           error: undefined
         });
       }
+      this.download = undefined;
       return this.setState({
         ...this.state,
         status: "up-to-date",
+        transfer: undefined,
         checkedAt,
         release: undefined,
         error: undefined
@@ -317,8 +344,61 @@ export class AppUpdateService {
       return this.setState({
         ...this.state,
         status: "error",
-        error: updateErrorMessage(error)
+        error: this.options.signed ? "无法获取或验证更新，请稍后重试。" : updateErrorMessage(error)
       });
+    }
+  }
+
+  private async fetchSigned(signed: NonNullable<AppUpdateServiceOptions["signed"]>): Promise<VerifiedUpdate> {
+    for (const url of signed.channel.feeds) {
+      try {
+        return verifyFeed(await readFeed(signed.request, url, this.timeoutMs), signed.channel, this.platform, this.arch);
+      } catch {
+        // A failed mirror must never downgrade the client to unsigned metadata.
+      }
+    }
+    throw new Error("无法验证更新。");
+  }
+
+  async manage(action: unknown, version: unknown): Promise<void> {
+    const { transfer, release } = this.state;
+    const signed = this.options.signed;
+    const download = this.download;
+    if (!signed || !download || !transfer || !release || version !== release.version || this.state.status !== "available") return;
+    if (action === "cancel" && transfer.phase === "downloading") {
+      this.operation?.abort();
+      return;
+    }
+    if (this.operation || this.inFlight) return;
+    const controller = new AbortController();
+    const report = (phase: typeof transfer.phase, received = 0, error?: string) => {
+      this.setState({ ...this.state, transfer: { phase, received, error, restart: signed.restart } });
+    };
+    this.operation = controller;
+    try {
+      if (action === "download" && transfer.phase !== "ready") {
+        report("downloading", transfer.received);
+        await download.run(signed.request, controller.signal, bytes => report("downloading", bytes));
+        report("ready", download.installer.size);
+      } else if (action === "install" && transfer.phase === "ready") {
+        report("preparing", transfer.received);
+        if (!await download.ready()) {
+          report("failed", 0, "安装包已变化，请重新下载。");
+          return;
+        }
+        try {
+          await signed.install(download);
+          report("ready", transfer.received);
+        } catch (error) {
+          report("ready", transfer.received, error instanceof Error ? error.message : "无法打开安装包。");
+        }
+      }
+    } catch (error) {
+      if (controller.signal.aborted) report("paused", this.state.transfer?.received);
+      else report("failed", 0, (error as NodeJS.ErrnoException).code === "ENOSPC"
+        ? "磁盘空间不足，请清理后重试。" : "更新未能下载或校验，请重试。");
+    } finally {
+      this.operation = undefined;
     }
   }
 

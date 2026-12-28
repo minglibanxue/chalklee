@@ -32,13 +32,14 @@ function formatReleaseNotes(notes: string): string {
     .trim();
 }
 
-export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips }: {
+export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onLater, tips }: {
   /** The first-run tips: on from where they were skipped, or from the start. */
   tips?: { label: "开始" | "继续" | "重新开始"; onStart(): void };
   info: AboutInfo | null;
   loadError?: string;
   logoSrc: string;
   update?: AppUpdateState | null;
+  onLater(): void;
   onUpdate?(state: AppUpdateState): void;
 }) {
   const [error, setError] = useState("");
@@ -49,6 +50,14 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
 
   const checking = update?.status === "checking";
   const release = update?.status === "available" ? update.release : undefined;
+  const transfer = release && update?.transfer;
+  const busy = transfer?.phase === "downloading" || transfer?.phase === "preparing";
+  const percent = transfer && release?.assetSize ? Math.floor(transfer.received * 100 / release.assetSize) : 0;
+  const manage = (action: "download" | "cancel" | "install") => {
+    if (!release) return;
+    setUpdateActionError("");
+    window.chalkLee.manageAppUpdate(action, release.version).catch(cause => setUpdateActionError(settingsErrorMessage(cause)));
+  };
   const publishedDate = formatPublishedDate(release?.publishedAt);
   const assetSize = formatAssetSize(release?.assetSize);
   const notes = release?.notes ? formatReleaseNotes(release.notes) : undefined;
@@ -100,7 +109,7 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
         <SettingsRow id="about-version" label="版本" description={versionDescription} error={update?.status === "error" ? update.error : updateActionError || undefined}>
           <div className="settings-about-version-control">
             <span className="settings-value">{info.version}</span>
-            <button type="button" className="settings-secondary" disabled={checking} onClick={checkUpdate}>
+            <button type="button" className="settings-secondary" disabled={checking || busy} onClick={checkUpdate}>
               {checking ? <LoaderCircle size={13} className="settings-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
               {checking ? "正在检查…" : "检查更新"}
             </button>
@@ -115,16 +124,36 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
             {publishedDate ? <span className="settings-update-meta">发布于 {publishedDate}</span> : null}
           </div>
           {notes ? <div className="settings-update-notes">{notes}</div> : null}
-          {release.assetName ? <p className="settings-update-asset">安装包：{release.assetName}{assetSize ? `（${assetSize}）` : ""}</p> : null}
+          {transfer && (transfer.phase === "downloading" || transfer.phase === "paused") ? <>
+            <div className="settings-update-progress" role="progressbar" aria-label="下载更新" aria-valuenow={percent}>
+              <div style={{ width: percent + "%" }} />
+            </div>
+            <span className="settings-update-asset">
+              {transfer.phase === "paused" ? "已暂停" : percent === 100 ? "正在校验" : "正在下载"} {percent}%（{formatAssetSize(transfer.received) ?? "0 B"} / {assetSize}）
+            </span>
+          </> : transfer?.phase === "ready" ? <span className="settings-update-asset" role="status">新版本已下载</span>
+          : release.assetName ? <p className="settings-update-asset">安装包：{release.assetName}{assetSize ? `（${assetSize}）` : ""}</p> : null}
+          {transfer?.error ? <span role="alert" className="settings-update-error">{transfer.error}</span> : null}
           <div className="settings-update-actions">
-            <button type="button" className="settings-primary" onClick={() => openDownload("installer")}>
-              {release.downloadUrl ? <Download size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
-              {release.downloadUrl ? "下载安装包" : "前往下载"}
-            </button>
-            {release.downloadUrl ? <button type="button" className="settings-secondary" onClick={() => openDownload("release")}>
+            {transfer ? transfer.phase === "downloading" ?
+              <button type="button" className="settings-secondary" onClick={() => manage("cancel")}>取消</button>
+              : transfer.phase === "ready" || transfer.phase === "preparing" ?
+                <button type="button" disabled={busy} className="settings-primary" onClick={() => manage("install")}>
+                  {busy ? "正在准备…" : transfer.restart ? "重启并更新" : "打开安装包"}
+                </button>
+              : <button type="button" className="settings-primary" onClick={() => manage("download")}>
+                  <Download size={13} aria-hidden="true" />
+                  {transfer.phase === "paused" ? "继续下载" : transfer.phase === "failed" ? "重新下载" : "下载更新"}
+                </button>
+            : <button type="button" className="settings-primary" onClick={() => openDownload("installer")}>
+                {release.downloadUrl ? <Download size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
+                {release.downloadUrl ? "下载安装包" : "前往下载"}
+              </button>}
+            {release.downloadUrl && (!transfer || transfer.error) ? <button type="button" className="settings-secondary" onClick={() => openDownload("release")}>
               <ExternalLink size={13} aria-hidden="true" />打开发布页
             </button> : null}
-            {!dismissed ? <button type="button" className="settings-text-button" onClick={dismiss}>暂不提醒</button> : null}
+            {transfer?.phase === "ready" ? <button type="button" className="settings-text-button" onClick={onLater}>稍后</button>
+              : !dismissed && !busy ? <button type="button" className="settings-text-button" onClick={dismiss}>暂不提醒</button> : null}
           </div>
         </div> : null}
         <SettingsRow id="about-runtime" label="运行环境" description={`${info.os}（${info.arch}）`}>

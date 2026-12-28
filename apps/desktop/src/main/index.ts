@@ -141,7 +141,9 @@ import { isSearchProvider, type SearchConfigDraft } from "../shared/settings/web
 import { chooseExternalOcr, chooseOcr, deleteOcrConfig, externalOcrFallbackAllowed, getOcrSettings, onOcrSwitched, revealOcrKey, saveOcrConfig, setExternalOcrFallback, switchExternalOcrForBalance, testOcrConnection } from "./settings/ocr";
 import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./diagnostics/log";
-import { cleanWindowsUpgradeFiles } from "./windowsUpgrade";
+import { acknowledgeMacUpdate, checkMacInstall, scheduleMacUpdate } from "./macUpgrade";
+import type { UpdateDownload } from "./settings/updateDownload";
+import { canRestartWindowsUpdate, cleanWindowsUpgradeFiles } from "./windowsUpgrade";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
@@ -240,6 +242,8 @@ const revealMainWindow = () => {
   mainWindow.show(); mainWindow.focus();
   return true;
 };
+let pendingUpdate: { download: UpdateDownload; cancel(): void } | undefined;
+let approvedUpdate: UpdateDownload | undefined;
 const unsavedClose = createUnsavedCloseGuard({
   ask: kind => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
@@ -247,7 +251,15 @@ const unsavedClose = createUnsavedCloseGuard({
     return true;
   },
   reveal: revealMainWindow,
-  proceed: kind => { if (kind === "quit") app.quit(); else mainWindow?.close(); },
+  cancelUpdate: () => pendingUpdate?.cancel(),
+  proceed: kind => {
+    if (kind === "update") {
+      approvedUpdate = pendingUpdate?.download;
+      pendingUpdate = undefined;
+    }
+    if (kind === "close") mainWindow?.close();
+    else app.quit();
+  },
   edited: unsaved => { if (process.platform === "darwin" && mainWindow && !mainWindow.isDestroyed()) mainWindow.setDocumentEdited(unsaved); }
 });
 /** The notification-area icon: with the window hidden it is the way back, and the only way to quit. */
@@ -1099,12 +1111,49 @@ function licensePath(): string {
   return app.isPackaged ? path.join(process.resourcesPath, "LICENSE.txt") : path.resolve(app.getAppPath(), "../../LICENSE");
 }
 
+declare const __UPDATE_CHANNEL__: import("./settings/updateChannel").UpdateChannel | null;
 let appUpdates: AppUpdateService | null = null;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 
 function updateService(): AppUpdateService {
+  const channel = typeof __UPDATE_CHANNEL__ !== "undefined" && __UPDATE_CHANNEL__;
+  const restart = app.isPackaged && !!channel && (
+    (process.platform === "win32" && channel.windowsRestart === true)
+    || (process.platform === "darwin" && channel.macRestart === true)
+  );
   appUpdates ??= new AppUpdateService({
     currentVersion: app.getVersion(),
+    signed: channel ? {
+      channel,
+      directory: path.join(app.getPath("userData"), "updates"),
+      request: fetch,
+      restart,
+      install: async download => {
+        if (!restart) {
+          const error = await shell.openPath(download.file);
+          if (error) throw new Error("无法打开安装包，请重试。");
+          return;
+        }
+        if (process.platform === "darwin") {
+          await checkMacInstall().catch(() => { throw new Error("无法在当前位置更新，请从发布页下载安装包。"); });
+        }
+        else if (!await canRestartWindowsUpdate(process.execPath)) {
+          throw new Error("无法确认安装位置，请从发布页下载安装包。");
+        }
+        if (activeImport || conversionQueue?.list().some(conversionIsActive)
+          || [...workspaces.values()].some(service => service.assistant.busy)) {
+          throw new Error("请等转换和 ChalkLee AI 任务完成后再更新。");
+        }
+        if (quitting || unsavedClose.asking || pendingUpdate) throw new Error("请先完成当前操作。");
+        await new Promise<void>((resolve, reject) => {
+          pendingUpdate = { download, cancel: () => { pendingUpdate = undefined; resolve(); } };
+          if (!unsavedClose.hold("update")) {
+            pendingUpdate = undefined;
+            reject(new Error("无法确认文档是否已保存，请稍后重试。"));
+          }
+        });
+      }
+    } : undefined,
     request: (input, init) => net.fetch(input instanceof URL ? input.href : input as string | Request, init),
     preferences: { read: readAppPreferences, update: updateAppPreferences },
     openExternal: url => shell.openExternal(url),
@@ -1251,6 +1300,11 @@ function registerSettingsIpc(): void {
     if (typeof version !== "string" || !version.trim()) throw new Error("版本号无效。");
     return updateService().dismissUpdate(version);
   });
+  ipcMain.handle("settings:manage-update", (event, action: unknown, version: unknown) => {
+    fromWindow(event);
+    if (event.senderFrame !== mainWindow?.webContents.mainFrame) throw new Error("请在主窗口中更新。");
+    return updateService().manage(action, version);
+  });
   ipcMain.handle("settings:open-update-download", (event, target: unknown) => {
     fromWindow(event);
     const kind = target === "release" ? "release" : "installer";
@@ -1336,6 +1390,9 @@ function registerIpc(): void {
   ipcMain.on("document:open-ready", event => {
     if (event.sender !== mainWindow?.webContents) return;
     const window = mainWindow;
+    if (process.platform === "darwin" && app.isPackaged) {
+      void acknowledgeMacUpdate().catch(error => console.error("[update] 无法确认启动", error));
+    }
     desktopDocumentLinks.ready(request => window.webContents.send("document:open-request", request));
     systemDocuments.ready(openSystemDocument);
   });
@@ -2868,23 +2925,39 @@ app.on("before-quit", event => {
   if (startupUpdateTimer) { clearTimeout(startupUpdateTimer); startupUpdateTimer = null; }
   desktopDocumentLinks.close();
   const services = [emptyWorkspace, ...workspaces.values()];
-  const assistantClosing = Promise.allSettled(services.map(service => service.assistant.shutdown()));
+  const assistantClosing = services.map(service => service.assistant.shutdown());
   assistantUi.close();
   for (const { bridge } of pageAssistantUi.values()) bridge.close();
-  void pluginHandlers?.close();
+  const pluginsClosing = pluginHandlers?.close();
   assistantPreviews.abort();
   agentEditors.close();
   activeImport?.controller.abort();
   workspaceTree.close();
-  void Promise.allSettled([assistantClosing, externalImports?.close(), localAgentServer?.close(), remoteDevices?.flush(), conversionQueue?.shutdown(), ...services.map(service => service.watcher?.close()), libraryEditing]).then(async () => {
+  void Promise.allSettled([...assistantClosing, pluginsClosing, externalImports?.close(), localAgentServer?.close(), remoteDevices?.flush(), conversionQueue?.shutdown(), ...services.map(service => service.watcher?.close()), libraryEditing]).then(async results => {
+    let safeToInstall = results.every(result => result.status === "fulfilled");
     // A conversion finishing its save may still write tag groups. Stop those
     // producers first, then drain the question bank's durable writes.
-    await Promise.all(services.map(service => service.questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error))));
+    await Promise.all(services.map(service => service.questionBank.dispose().catch(error => {
+      safeToInstall = false;
+      console.error("[question-bank] 退出时无法完成写入", error);
+    })));
     conversionWorker.close();
     conversionWorkWindow.close();
     // The icon is the last way back into a session that is ending; take it away with the window.
     appTray?.close();
     appTray = null;
+    // Schedule the installer only for the exit approved by the live editor. Recheck the
+    // file after all saves, as a save prompt can stay open for an arbitrary time.
+    if (approvedUpdate) {
+      try {
+        if (!safeToInstall || !await approvedUpdate.ready()) throw new Error("无法确认保存结果或安装包完整性。");
+        if (process.platform === "darwin") await scheduleMacUpdate(approvedUpdate);
+        else app.relaunch({ execPath: approvedUpdate.file, args: ["/S", "--updated", "--force-run", "--keep-shortcuts"] });
+      } catch (error) {
+        console.error("[update] 取消安装", error);
+        dialog.showErrorBox("更新未完成", "无法安全安装更新，已保留当前版本。请重新打开 ChalkLee。");
+      }
+    }
     shutdownComplete = true;
     app.quit();
   });

@@ -9,7 +9,7 @@ import type { OpenTab } from "./tabs";
 import { useUnsavedClose } from "./UnsavedClose";
 
 let root: Root;
-let requestClose: (kind?: "close" | "quit") => void;
+let requestClose: (kind?: "close" | "quit" | "update") => void;
 let answer: ReturnType<typeof vi.fn>;
 let unregister: () => void;
 const prepare = vi.fn(async (_save: boolean, _closing?: boolean) => () => {});
@@ -46,6 +46,24 @@ const button = (text: string) => Array.from(dialog()!.querySelectorAll("footer b
 const click = async (target: Element) => { await act(async () => { target.dispatchEvent(new window.Event("click", { bubbles: true })); }); };
 
 describe("closing the window with unsaved documents", () => {
+  it("saves before updating even when ordinary auto-save is off", async () => {
+    mount([tab("试卷.chalklee", true)]);
+    await act(async () => requestClose("update"));
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(true, true);
+    expect(answer).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("blocks an update after a failed save and never offers to discard edits", async () => {
+    prepare.mockRejectedValueOnce(new Error("保存失败"));
+    mount([tab("试卷.chalklee", true)]);
+    await act(async () => requestClose("update"));
+    expect(answer).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("保存失败");
+    expect(button("不保存")).toBeUndefined();
+    await click(button("取消"));
+    expect(answer).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it("goes on at once when every document is saved", () => {
     mount([tab("试卷.chalklee", false)]);
     act(() => requestClose());

@@ -1,0 +1,131 @@
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseUpdateChannel } from "./updateChannel";
+import { retireOldDownloads } from "./updateDownload";
+import { AppUpdateService } from "./updates";
+
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const channel = parseUpdateChannel({
+  publicKey: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+  feeds: ["https://updates.example.org/latest.json", "https://backup.example.org/latest.json"],
+  mirrors: ["https://downloads.example.org/"]
+});
+const version = "1.2.3";
+const body = "sample-package";
+const sha256 = createHash("sha256").update(body).digest("hex");
+const name = `ChalkLee-${version}-win-x64.exe`;
+function feed(changes = {}, damaged = false) {
+  const payload = JSON.stringify({
+    product: "com.chalklee.desktop", version, publishedAt: "2026-01-01", notes: "说明",
+    files: [{ name, sha256, size: body.length }], ...changes
+  });
+  const signature = sign(null, Buffer.from(payload), privateKey).toString("base64");
+  return new Response(JSON.stringify({ payload: damaged ? payload + " " : payload, signature }));
+}
+
+let directory: string;
+beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "app-update-")); });
+afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
+
+function client() {
+  const request = vi.fn<typeof fetch>();
+  const install = vi.fn(async () => {});
+  const legacy = vi.fn<typeof fetch>();
+  const service = new AppUpdateService({
+    currentVersion: "1.2.2", platform: "win32", arch: "x64",
+    preferences: { read: async () => ({}), update: async () => ({}) },
+    openExternal: async () => {}, request: legacy, signed: { channel, directory, request, restart: true, install }
+  });
+  return { service, request, install, legacy };
+}
+
+describe("signed updates", () => {
+  it("uses a verified backup feed and falls back after a rate limit, rechecking the cache before install", async () => {
+    const { service, request, install } = client();
+    request.mockResolvedValueOnce(feed({}, true)).mockResolvedValueOnce(feed())
+      .mockResolvedValueOnce(new Response(null, { status: 429 })).mockResolvedValueOnce(new Response(body));
+    expect((await service.check()).release?.assetName).toBe(name);
+    await service.manage("download", version);
+    expect((await service.getState()).transfer?.phase).toBe("ready");
+    expect(request.mock.calls[2][0]).toBe(channel.mirrors[0] + "v" + version + "/" + name);
+    expect(request).toHaveBeenCalledTimes(4);
+    await service.manage("install", "1.2.4");
+    expect(install).not.toHaveBeenCalled();
+    await service.manage("install", version);
+    expect(install).toHaveBeenCalledOnce();
+    const next = client();
+    next.request.mockResolvedValueOnce(feed());
+    expect((await next.service.check()).transfer?.phase).toBe("ready");
+    await writeFile(join(directory, sha256 + ".exe"), "x".repeat(body.length));
+    await next.service.manage("install", version);
+    expect(next.install).not.toHaveBeenCalled();
+    expect((await next.service.getState()).transfer?.phase).toBe("failed");
+  });
+
+  it("rejects tampering, mismatched targets and prereleases without ever falling back to unsigned data", async () => {
+    for (const invalid of [() => feed({}, true), () => feed({ product: "other" }),
+      () => feed({ version: "1.3.0-beta.1" }), () => feed({ files: [] })]) {
+      const { request, service, legacy, install } = client();
+      request.mockImplementation(async () => invalid());
+      expect((await service.check({ silent: true })).status).toBe("idle");
+      expect((await service.check()).status).toBe("error");
+      await service.manage("install", version);
+      expect(install).not.toHaveBeenCalled();
+      expect(legacy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("resumes across mirrors and ignores another download while one is in progress", async () => {
+    const { service, request } = client();
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response(body.slice(0, 4)))
+      .mockResolvedValueOnce(new Response(body.slice(4), { status: 206, headers: {
+        "Content-Range": `bytes 4-${body.length - 1}/${body.length}`
+      } }));
+    await service.check();
+    await Promise.all([service.manage("download", version), service.manage("download", version)]);
+    expect(request.mock.calls[2][1]?.headers).toMatchObject({ Range: "bytes=4-" });
+    expect(await readFile(join(directory, sha256 + ".exe"), "utf8")).toBe(body);
+  });
+
+  it("keeps a cancelled prefix and restarts cleanly when the mirror ignores Range", async () => {
+    const { service, request } = client();
+    request.mockResolvedValueOnce(feed()).mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.from("sam"));
+        init?.signal?.addEventListener("abort", () => controller.error(new Error("cancelled")));
+      }
+    }))).mockResolvedValueOnce(new Response(body));
+    await service.check();
+    const running = service.manage("download", version);
+    await vi.waitFor(async () => expect((await service.getState()).transfer?.received).toBe(3));
+    await service.manage("cancel", version);
+    await running;
+    expect((await service.getState()).transfer?.phase).toBe("paused");
+    await service.manage("download", version);
+    expect(request.mock.calls[2][1]?.headers).toMatchObject({ Range: "bytes=3-" });
+    expect(await readFile(join(directory, sha256 + ".exe"), "utf8")).toBe(body);
+  });
+
+  it("retires only obsolete update packages, keeping the current prefix and unrelated files", async () => {
+    const files = [sha256 + ".exe.part", "a".repeat(64) + ".dmg", "lesson.exe", "readme.txt"];
+    for (const file of files) await writeFile(join(directory, file), body);
+    await retireOldDownloads(directory, sha256);
+    expect((await readdir(directory)).sort()).toEqual([files[0], files[2], files[3]].sort());
+  });
+
+  it("rejects misdirected or corrupt downloads and does not leave an executable", async () => {
+    const { service, request, install } = client();
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response(null, {
+      status: 302, headers: { location: "http://other.invalid/installer" }
+    })).mockResolvedValueOnce(new Response("x".repeat(body.length)));
+    await service.check();
+    await service.manage("download", version);
+    expect((await service.getState()).transfer?.phase).toBe("failed");
+    expect(await readdir(directory)).toEqual([]);
+    await service.manage("install", version);
+    expect(install).not.toHaveBeenCalled();
+  });
+});

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { parseUpdateChannel } from "./src/main/settings/updateChannel";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
@@ -10,6 +12,10 @@ const licenses = thirdPartyLicenses(resolve("out/THIRD_PARTY_LICENSES.txt"));
 
 export default defineConfig({
   main: {
+    define: {
+      __UPDATE_CHANNEL__: JSON.stringify(process.env.CHALKLEE_UPDATE_CONFIG
+        ? parseUpdateChannel(JSON.parse(readFileSync(process.env.CHALKLEE_UPDATE_CONFIG, "utf8"))) : null)
+    },
     plugins: [externalizeDepsPlugin({ exclude: ["@chalklee/format", "@chalklee/tikz", "@chalklee/word", "mathlive"] }), precompileBoxStyleValidator(), standaloneMcpBridge(), licenses],
     build: {
       rollupOptions: {

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import os from "node:os";
 import path from "node:path";
 import { it, expect } from "vitest";
-import { cleanWindowsUpgradeFiles } from "./windowsUpgrade";
+import { canRestartWindowsUpdate, cleanWindowsUpgradeFiles } from "./windowsUpgrade";
 
 it("removes retired images but preserves recovery files, documents and linked folders", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "chalklee-upgrade-"));
@@ -25,4 +25,16 @@ it("removes retired images but preserves recovery files, documents and linked fo
     expect(await readFile(path.join(stage("failed"), "old", "ChalkLee.exe"), "utf8")).toBe("old");
     expect(await readFile(path.join(stage("extra"), "old", "lesson.chalklee"), "utf8")).toBe("lesson");
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it("only restarts a single registered per-user installation in its own folder", async () => {
+  const exe = "C:\\Users\\Teacher\\Programs\\ChalkLee\\ChalkLee.exe";
+  const folder = path.win32.dirname(exe);
+  const check = (user: string, machine: string | undefined) =>
+    canRestartWindowsUpdate(exe, async hive => hive === "HKCU" ? user : machine);
+  expect(await check(folder.toLowerCase(), "")).toBe(true);
+  expect(await check(folder, "C:\\Program Files\\ChalkLee")).toBe(false);
+  expect(await check(folder, undefined)).toBe(false);
+  expect(await check("C:\\Other", "")).toBe(false);
+  expect(await check("", folder)).toBe(false);
 });

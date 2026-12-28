@@ -1,4 +1,4 @@
-export type CloseKind = "close" | "quit";
+export type CloseKind = "close" | "quit" | "update";
 
 /**
  * Closing the main window or quitting while its documents have unsaved edits waits for the teacher to decide in
@@ -9,6 +9,7 @@ export function createUnsavedCloseGuard(host: {
   ask(kind: CloseKind): boolean;
   /** Brings the window forward while the question is still open. */
   reveal(): void;
+  cancelUpdate?(): void;
   proceed(kind: CloseKind): void;
   /** Mirrors the state on the window, e.g. the dot in the macOS close button. */
   edited?(unsaved: boolean): void;
@@ -28,7 +29,7 @@ export function createUnsavedCloseGuard(host: {
       if (approved || !ready) return false;
       if (pending) {
         // A quit asked while the window was closing takes over, so the answer quits the app.
-        if (kind === "quit") pending = kind;
+        if (kind === "quit" && pending === "close") pending = kind;
         host.reveal();
         return true;
       }
@@ -40,6 +41,7 @@ export function createUnsavedCloseGuard(host: {
     answer(proceed: boolean) {
       const kind = pending;
       pending = null;
+      if (!proceed && kind === "update") host.cancelUpdate?.();
       if (!kind || !proceed) return;
       approved = true;
       host.proceed(kind);
@@ -51,6 +53,9 @@ export function createUnsavedCloseGuard(host: {
     /** An editor lies over the documents: closing the window means closing that. */
     get within() { return within; },
     /** A new window starts clean. */
-    reset() { ready = false; unsaved = false; within = false; approved = false; pending = null; }
+    reset() {
+      if (pending === "update") host.cancelUpdate?.();
+      ready = false; unsaved = false; within = false; approved = false; pending = null;
+    }
   };
 }

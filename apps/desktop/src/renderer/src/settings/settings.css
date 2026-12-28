@@ -890,6 +890,14 @@
   color: var(--cm-ui-muted);
   font-size: var(--cm-font-size-small);
 }
+.settings-update-progress {
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--settings-track);
+}
+.settings-update-progress > div { height: 100%; background: var(--cm-theme-accent); }
+.settings-update-error { color: var(--cm-ui-danger); font-size: var(--cm-font-size-small); }
 .settings-update-actions {
   display: flex;
   align-items: center;

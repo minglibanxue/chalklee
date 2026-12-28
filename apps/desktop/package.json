@@ -9,6 +9,7 @@
     "start": "electron-vite preview",
     "preview": "electron-vite preview",
     "dev": "electron-vite dev",
+    "updates:sign": "tsx scripts/sign-update.ts",
     "mcp:config": "node scripts/chalklee-mcp-config.mjs",
     "build": "electron-vite build",
     "package:dir": "electron-builder --dir --publish never",

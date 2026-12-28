@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
@@ -24,4 +25,27 @@ export async function cleanWindowsUpgradeFiles(directory: string): Promise<void>
       await rmdir(root);
     } catch { /* A client may still be using the old runtime. Try on a later launch. */ }
   }
+}
+
+// The assisted NSIS installer chooses a machine-wide install if both scopes
+// exist. Never silently migrate installations or update another copy.
+async function registeredLocation(hive: "HKCU" | "HKLM") {
+  if (!process.env.SystemRoot) return undefined;
+  const reg = path.win32.join(process.env.SystemRoot, "System32", "reg.exe");
+  // electron-builder's UUID v5 for com.chalklee.desktop.
+  const key = "Software\\1fb13e94-2017-5b9e-9dd0-9525b65e2cfc";
+  return new Promise<string | undefined>(resolve => {
+    execFile(reg, ["query", hive + "\\" + key, "/v", "InstallLocation", "/reg:64"],
+      { windowsHide: true, timeout: 3000 }, (error, stdout) => {
+        if (error) return resolve(error.code === 1 ? "" : undefined);
+        resolve(stdout.match(/InstallLocation\s+REG_SZ\s+(.+)/i)?.[1].trim());
+      });
+  });
+}
+
+export async function canRestartWindowsUpdate(executable: string, query = registeredLocation) {
+  if (path.win32.basename(executable).toLowerCase() !== "chalklee.exe") return false;
+  const [user, machine] = await Promise.all([query("HKCU"), query("HKLM")]);
+  return !!user && path.win32.isAbsolute(user) && machine === ""
+    && path.win32.relative(user, path.win32.dirname(executable)) === "";
 }

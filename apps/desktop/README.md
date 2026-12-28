@@ -72,6 +72,34 @@ Markdown（`.md`、`.markdown`，UTF-8，最大 10 MB）不算原稿，用 CodeM
 从 Release 标签指向的提交构建安装包，并在同一 Release 中提供该提交的对应源码下载。
 GitHub 的 `Source code` 下载项取自这个标签。若安装包另有下载页面，也在那里给出对应源码入口。
 
+### 应用内更新
+
+未配置更新源时，应用保留原有的版本检查和浏览器下载。启用签名更新时，在构建、打包和生成清单的进程中，将环境变量 `CHALKLEE_UPDATE_CONFIG` 指向同一个 JSON 文件的绝对路径。配置会编译进主进程，只能包含公开信息。
+
+```json
+{
+  "publicKey": "<Ed25519 SPKI DER 的 Base64>",
+  "feeds": ["https://updates.example.org/latest.json", "https://backup.example.org/latest.json"],
+  "mirrors": ["https://downloads.example.org/releases/"],
+  "macRestart": false,
+  "windowsRestart": false
+}
+```
+
+- `feeds` 按顺序尝试。清单的 `payload` 是 UTF-8 JSON 字符串，`signature` 是对字符串原始字节所作的 Ed25519 签名，以 Base64 表示。所有源都不可用或验签失败时停止检查。
+- `mirrors` 填以斜线结尾的 HTTPS 目录，按顺序拼接 `v<版本>/<安装包文件名>`，最后尝试项目的 GitHub Releases。支持字节范围请求时可以断点续传。跨域重定向限于已允许的附件域名。
+- 两个重启选项默认关闭。启用前需要用相邻版本验证安装、重启、保存失败和更新失败。Windows 静默安装仅用于已登记的当前用户单一安装。Mac 需要在可写的应用程序目录中以当前用户身份运行，打包机需要 Xcode 命令行工具。启用后打包步骤会编译含两种架构的更新程序。清单验签独立于操作系统对应用签名和公证的检查。
+
+发布方持有 Ed25519 私钥（PKCS#8 PEM），保存在仓库和分发目录以外并妥善备份。可用 Node.js 的 `crypto.createPublicKey` 从私钥导出公钥并以 `{type: "spki", format: "der"}` 编码。客户端内置的公钥必须能验证下一版清单。切换密钥前要给已安装的客户端安排升级路径。
+
+将正式版文件放在同一发布目录，名称为 `ChalkLee-<版本>-win-x64.exe`、`ChalkLee-<版本>-mac-arm64.dmg`、`ChalkLee-<版本>-mac-x64.dmg` 和 `release-notes-v<版本>.md`。在仓库根目录运行以下命令。版本取自桌面应用的 package.json。
+
+```sh
+npm run updates:sign -w @chalklee/desktop -- /absolute/release-directory /absolute/private-key.pem
+```
+
+命令会检查密钥是否匹配，计算文件大小和 SHA-256，签名后逐个平台验证，最后新建 `latest.json`。已有同名文件时会停止。先分发安装包和对应源码，确认各下载地址可以匿名访问，再发布同一份 `latest.json`。清单应使用短缓存，已发布的版本目录内不要替换文件。
+
 ## 文件关联与图标
 
 macOS 应用包声明 `com.chalklee.document` 文件类型，Windows 安装程序注册 `.chalklee`。安装后可以在系统的“打开方式”中选择 ChalkLee，默认应用沿用系统和用户的选择。

@@ -87,6 +87,7 @@ const api = (deepSeek = false) => ({
   getAppUpdateState: vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "idle" })),
   checkAppUpdate: vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "up-to-date" })),
   dismissAppUpdate: vi.fn(async (version: string): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "available", dismissedVersion: version })),
+  manageAppUpdate: vi.fn(async () => undefined),
   openAppUpdateDownload: vi.fn(async () => undefined),
   openProjectHome: vi.fn(async () => undefined),
   onAppUpdateState: vi.fn(() => () => undefined),
@@ -1627,6 +1628,31 @@ describe("settings window", () => {
     expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({
       provider: "qianwen-token-plan", name: "千问AI平台 qwen-custom-vl", models: ["qwen-custom-vl"], apiKey: "sk-qw"
     }));
+  });
+
+  it("downloads, cancels and restarts only on request for the displayed version", async () => {
+    const chalkLee = api();
+    const release = { version: "1.0.0", tagName: "v1.0.0", releaseUrl: "https://example.org", assetSize: 100 };
+    let publish!: (state: AppUpdateState) => void;
+    Object.assign(chalkLee, { onAppUpdateState: (listener: typeof publish) => { publish = listener; return () => {}; } });
+    await mount(chalkLee);
+    await click(button("关于"));
+    await flush();
+    const show = (transfer: AppUpdateState["transfer"]) => act(() => publish({
+      status: "available", currentVersion: "0.9.0", release, transfer
+    }));
+    show({ phase: "available", received: 0, restart: true });
+    await click(button("下载更新"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("download", "1.0.0");
+    show({ phase: "downloading", received: 60, restart: true });
+    expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("60");
+    await click(button("取消"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("cancel", "1.0.0");
+    show({ phase: "ready", received: 100, restart: true });
+    expect(chalkLee.manageAppUpdate).toHaveBeenCalledTimes(2);
+    await click(button("重启并更新"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("install", "1.0.0");
+    expect(chalkLee.openAppUpdateDownload).not.toHaveBeenCalled();
   });
 
   it("checks for updates in About, displays release notes and download actions, and dismisses the badge", async () => {

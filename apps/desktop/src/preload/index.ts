@@ -40,7 +40,7 @@ const api: ChalkLeeDesktopApi = {
   },
   reportUnsavedChanges: (unsaved, inEditor) => ipcRenderer.send("app:unsaved-changes", unsaved, inEditor),
   onCloseRequest: listener => {
-    const handler = (_event: Electron.IpcRendererEvent, kind: "close" | "quit") => listener(kind);
+    const handler = (_event: Electron.IpcRendererEvent, kind: "close" | "quit" | "update") => listener(kind);
     ipcRenderer.on("app:close-request", handler);
     return () => ipcRenderer.removeListener("app:close-request", handler);
   },
@@ -154,6 +154,7 @@ const api: ChalkLeeDesktopApi = {
   getAppUpdateState: () => ipcRenderer.invoke("settings:update-state"),
   checkAppUpdate: () => ipcRenderer.invoke("settings:check-update"),
   dismissAppUpdate: version => ipcRenderer.invoke("settings:dismiss-update", version),
+  manageAppUpdate: (action, version) => ipcRenderer.invoke("settings:manage-update", action, version),
   openAppUpdateDownload: target => ipcRenderer.invoke("settings:open-update-download", target),
   onAppUpdateState: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: AppUpdateState) => listener(state);

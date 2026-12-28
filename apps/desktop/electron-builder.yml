@@ -1,5 +1,6 @@
 appId: com.chalklee.desktop
 productName: ChalkLee
+afterPack: scripts/pack-update-helper.cjs
 toolsets:
   nsis: "1.2.1"
 directories:
