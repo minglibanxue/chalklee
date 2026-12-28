@@ -96,6 +96,49 @@ describe("Backspace inside a question", () => {
     expect(blankFirst.state().selection.$from.parent.attrs.id).toBe("written");
   });
 
+  it("returns to the original empty subquestion after Enter and two Backspaces", () => {
+    const part = schema.nodes.question.create({ id: "part", number: { mode: "auto" } }, region("questionStem", "stem", [p("opening")]));
+    const group = schema.nodes.questionGroup.create({ id: "group", number: { mode: "auto" } }, [
+      region("questionMaterial", "material", [p("prompt", "计算")]), region("subQuestionList", "parts", [part])
+    ]);
+    const h = harness([group], "opening");
+    const original = h.state().doc;
+    h.key("Enter");
+    h.key("Backspace");
+    const outdented = h.state().doc;
+    expect(h.state().selection.$from.parent.attrs.indentLeftPt).toBe(0);
+    if (!h.key("Backspace")) joinBackward(h.state(), h.dispatch);
+    expect(h.state().doc.eq(original)).toBe(true);
+    expect(h.state().selection.$from.parent.attrs.id).toBe("opening");
+    expect(h.undo()).toBe(true);
+    expect(h.state().doc.eq(outdented)).toBe(true);
+    expect(h.redo()).toBe(true);
+    h.dispatch(h.state().tr.insertText("求面积"));
+    h.key("Enter");
+    expect(h.state().selection.$from.parent.attrs.indentLeftPt).toBeNull();
+  });
+
+  it.each(["blank", "written"])("restores number space when removing a blank opening from the %s line", id => {
+    const h = harness([question("q", { stem: [p("blank"), p("written", "求面积", { indentLeftPt: 0, lineHeight: 2 })] })], id);
+    caretAt(h, id);
+    if (!h.key("Backspace")) joinBackward(h.state(), h.dispatch);
+    const cursor = h.state().selection.$from;
+    expect(cursor.node(-1).childCount).toBe(1);
+    expect(cursor.parent.attrs).toMatchObject({ id: "written", indentLeftPt: null, lineHeight: 2 });
+    expect(cursor.parent.textContent).toBe("求面积");
+    expect(cursor.parentOffset).toBe(0);
+  });
+
+  it("continues an old numbered opening at the visible indent without changing its stored formatting", () => {
+    for (const [indentLeftPt, next] of [[0, null], [9, null], [36, 36]] as const) {
+      const h = harness([question("q", { stem: [p("opening", "计算", { indentLeftPt })] })], "opening");
+      h.key("Enter");
+      const cursor = h.state().selection.$from;
+      expect(cursor.node(-1).firstChild!.attrs.indentLeftPt).toBe(indentLeftPt);
+      expect(cursor.parent.attrs.indentLeftPt).toBe(next);
+    }
+  });
+
   it("first takes away the indent of a later stem line, then joins it to the line above", () => {
     const first = "第一行";
     const h = harness([question("question", { stem: [p("first", first), p("later", "第二行")] })], "later");

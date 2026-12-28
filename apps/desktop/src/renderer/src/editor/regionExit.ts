@@ -1,6 +1,9 @@
 import { closeHistory } from "@tiptap/pm/history";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
 import { PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
+import { chalkLeeQuestionNumberSlotPt } from "@chalklee/format";
+import { chalkLeeMaterialIsStem } from "./kindLook";
+import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeePreviousVisibleCaret } from "./optionEditing";
 import { chalkLeeQuestionRole } from "./questionTypeMarks";
 
@@ -9,6 +12,21 @@ export const chalkLeeRegionExitKey = new PluginKey("chalkLeeQuestionRegionAuthor
 const isQuestionObject = (name: string) => name === "question" || name === "questionGroup";
 
 const REGION_TYPES = new Set(["questionStem", "questionMaterial", "option", "questionAnswer", "questionAnalysis"]);
+
+/** Where the text of a numbered stem starts, measured from the number. Resolve just before the paragraph. */
+export function chalkLeeStemInsetPt(line: ResolvedPos) {
+  if (line.depth < 2) return 0;
+  const owner = line.node(-1);
+  const numbering = (line.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.questionNumbering;
+  if (line.parent.type.name === "questionMaterial") {
+    return line.index() === 0 && chalkLeeMaterialIsStem(owner) ? chalkLeeQuestionNumberSlotPt(numbering) : 0;
+  }
+  if (line.parent.type.name !== "questionStem" || owner.attrs.sourceBlankId || owner.attrs.number?.mode === "none") return 0;
+  if (line.node(-2).type.name === "subQuestionList" && line.node(-3).attrs.number?.mode !== "continue") {
+    return chalkLeeQuestionNumberSlotPt({ style: numbering?.subStyle ?? "paren" });
+  }
+  return chalkLeeQuestionNumberSlotPt(numbering);
+}
 
 /**
  * Backspace at the start of a question part (stem, option, answer, analysis) stays inside it: the part
@@ -21,8 +39,23 @@ export function chalkLeeRegionStartBackspaceTransaction(state: EditorState) {
   const cursor = selection.$from;
   if (cursor.depth < 2 || !cursor.parent.isTextblock) return null;
   const region = cursor.node(cursor.depth - 1);
-  if (!REGION_TYPES.has(region.type.name) || cursor.index(cursor.depth - 1) !== 0) return null;
-  if (cursor.parent.content.size > 0 || region.childCount === 1) return state.tr;
+  const index = cursor.index(-1);
+  if (!REGION_TYPES.has(region.type.name) || index > 1) return null;
+  const first = region.firstChild!;
+  if (first.content.size > 0 || region.childCount === 1) return index === 0 ? state.tr : null;
+  // Removing a blank opening from either side can promote a line outdented by Backspace.
+  // Keep the original opening if both are blank, otherwise keep the written line and its formatting.
+  const second = region.child(1);
+  if (region.type.name === "questionStem" && first.type.name === "paragraph" && first.attrs.listType == null
+    && second.type.name === "paragraph" && second.attrs.listType == null && second.attrs.indentLeftPt === 0
+    && chalkLeeStemInsetPt(state.doc.resolve(cursor.before())) > 0) {
+    const start = cursor.start(-1);
+    const tr = index === 1 && second.content.size === 0
+      ? state.tr.delete(cursor.before(), cursor.after())
+      : state.tr.delete(start, start + first.nodeSize).setNodeAttribute(start, "indentLeftPt", null);
+    return tr.setSelection(TextSelection.create(tr.doc, start + 1)).scrollIntoView();
+  }
+  if (index !== 0) return null;
   const transaction = state.tr.delete(cursor.before(), cursor.after());
   const next = TextSelection.findFrom(transaction.doc.resolve(cursor.before()), 1, true);
   return next ? transaction.setSelection(next).scrollIntoView() : transaction;

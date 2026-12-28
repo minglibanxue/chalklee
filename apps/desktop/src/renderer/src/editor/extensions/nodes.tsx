@@ -474,7 +474,7 @@ function paragraphStyle(attrs: Record<string, unknown>, firstLine: string | null
     styles.push(`counter-reset:chalklee-list-item ${Number(attrs.listStart) - 1}`);
   }
   if (attrs.textAlign) styles.push(`text-align:${attrs.textAlign}`);
-  if (attrs.indentLeftPt != null) styles.push(`padding-left:${attrs.indentLeftPt}pt`);
+  if (attrs.indentLeftPt != null) styles.push(`padding-left:max(${attrs.indentLeftPt}pt, var(--chalklee-number-inset, 0pt))`);
   if (attrs.indentRightPt != null) styles.push(`padding-right:${attrs.indentRightPt}pt`);
   if (firstLine) styles.push(`text-indent:${firstLine}`);
   if (attrs.lineHeight != null) styles.push(`line-height:${attrs.lineHeight}`);

@@ -5,7 +5,7 @@ import { AlignCenter, AlignJustify, AlignLeft, AlignRight } from "lucide-react";
 import { chalkLeeSetBlockStyleTransaction, chalkLeeToggleListTransaction } from "./numberedBlocks";
 import { applyChalkLeeTextStyleAttributeToRange, mergeChalkLeeTextStyleAttribute, type ChalkLeeTextStyleAttribute, type ChalkLeeTextStyleValue } from "./editing";
 import { chalkLeeChosenSpanFontFamily, type ChalkLeeFontScript } from "../../../shared/document/bodyFonts";
-import { chalkLeeIsAlignedPartLine, chalkLeeIsWritingPromptOpening } from "./regionExit";
+import { chalkLeeIsAlignedPartLine, chalkLeeIsWritingPromptOpening, chalkLeeStemInsetPt } from "./regionExit";
 
 export function setSelectedBlockStyle(editor: Editor, value: string) {
   const transaction = chalkLeeSetBlockStyleTransaction(editor.state, value);
@@ -187,8 +187,13 @@ export function chalkLeeBlockIndentTransaction(state: EditorState, deltaPt: numb
         continue;
       }
     }
-    const current = Number(item.node.attrs.indentLeftPt ?? 0);
-    const next = Math.max(0, Math.min(144, current + deltaPt)) || null;
+    // The stored indent includes the number column. Step from the visible text edge and
+    // return to the document's alignment when the extra indent has been taken away.
+    const line = state.doc.resolve(item.position);
+    const inset = item.node.type.name === "paragraph" && item.node.attrs.listType == null ? chalkLeeStemInsetPt(line) : 0;
+    const current = Math.max(line.index() === 0 ? inset : 0, item.node.attrs.indentLeftPt ?? inset);
+    const moved = Math.min(144, current + deltaPt);
+    const next = moved > inset ? moved : null;
     // Later lines hung under the first go back with the indent they hang from, or the first would stick out to the left.
     const hangs = deltaPt < 0 && next === null && item.node.attrs.firstLineIndentPt < 0;
     // Already at either end: leave nothing to undo.

@@ -18,6 +18,26 @@ const lines = (state: EditorState) => chalkLeeFirstLines(state).map(line => Stri
 const own = (state: EditorState) => state.doc.content.content.map(node => [node.attrs.firstLineIndentPt, node.attrs.firstLineIndentChars]);
 
 describe("first-line indent from the toolbar", () => {
+  it("moves numbered lines from their text edge and restores the default number columns", () => {
+    const question = { type: "question", attrs: { id: "q", number: { mode: "auto" } },
+      content: [{ type: "questionStem", content: [p("opening", { indentLeftPt: 0 }), p("later")] }] };
+    const group = { type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", content: [p("material")] }, { type: "subQuestionList", content: [question] }
+    ] };
+    const indents = (state: EditorState) => {
+      const values: (number | null)[] = [];
+      state.doc.descendants(node => { if (node.type.name === "paragraph") values.push(node.attrs.indentLeftPt); });
+      return values;
+    };
+    let state = open([group]);
+    state = state.apply(chalkLeeBlockIndentTransaction(state, 18));
+    expect(indents(state)).toEqual([36, 40, 40]);
+    state = state.apply(chalkLeeBlockIndentTransaction(state, -18));
+    expect(indents(state)).toEqual([null, null, null]);
+    state = state.apply(state.tr.setDocAttribute("runtimeLayout", { questionNumbering: { slotPt: 30, subStyle: "circle" } }));
+    expect(indents(state.apply(chalkLeeBlockIndentTransaction(state, 18)))).toEqual([48, 36, 36]);
+  });
+
   it("is for running text, and for headings and questions where nothing else is selected, never a list, a centred line or one after a number", () => {
     const heading = { type: "heading", attrs: { id: "h", level: 2 }, content: [text("标题")] };
     const question = { type: "question", attrs: { id: "q", number: { mode: "auto" } }, content: [{ type: "questionStem", content: [p("opening"), p("later")] }] };

@@ -5,7 +5,7 @@ import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeListKeyTransaction, chalkLeeLiteralNumberSource, undoChalkLeeNumberAutoformat } from "../numberedBlocks";
-import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction } from "../regionExit";
+import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction, chalkLeeStemInsetPt } from "../regionExit";
 import { matchChalkLeeQuestionNumberMarkerInput, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodeIdOccursOnce, dispatchChalkLeeFreeAuthoringStatus, chalkLeeQuestionVisibleInteger, chalkLeeNodeById, chalkLeeQuestionIsFinalTopLevelBlock, chalkLeeStableNodeId } from "./authoringShared";
 import { chalkLeeStemLineKeyTransaction, chalkLeeSubquestionsShownBesideStem } from "../subquestionColumns";
 import { chalkLeeDeleteQuestionInTransaction } from "./questionCommands";
@@ -297,6 +297,11 @@ function splitChalkLeeQuestionRegionParagraph(
   const nextAttributes = Object.fromEntries(
     Object.entries(paragraph.attrs).filter(([name]) => !["id", "listStart", "runtimeAuthoringSource"].includes(name))
   );
+  // Older documents can have an outdent on the numbered opening. Continue at its visible text edge.
+  if (nextAttributes.indentLeftPt != null && $cursor.index(-1) === 0) {
+    const inset = chalkLeeStemInsetPt(view.state.doc.resolve($cursor.before()));
+    if (inset > 0 && nextAttributes.indentLeftPt <= inset) nextAttributes.indentLeftPt = null;
+  }
   const nextParagraphId = `node_${crypto.randomUUID()}`;
   const paragraphId = chalkLeeStableNodeId(paragraph);
   const containerId = chalkLeeStableNodeId(container);
