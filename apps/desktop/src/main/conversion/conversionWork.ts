@@ -1,8 +1,10 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { validatedImportArchive } from "../../shared/conversion/importDocument";
+import { writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { compactConvertedPictures } from "./compactPictures";
 import { cropImportImage } from "./cropImage";
+import { usableFormulaLatex } from "./formulaLatex";
 import { pageHalfImages } from "./pageHalves";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
@@ -20,7 +22,34 @@ function paperByRules(input: PreparedImport, sourcePath: string, title: string, 
   if (!organized) return undefined;
   const template: ChalkLeeDocument = organized.template;
   if (sourceName) template.provenance!.sources[0].fileName = sourceName;
-  return { ...organized, compiled: compileUnfinishedReferenceDraft(organized.input, template, organized.filled.draft) };
+  // The draft, template and intermediate checks can contain another copy of
+  // every question. Pass on just what the caller needs from the compilation.
+  const { document, assets, notices, answers, sourceNodes } = compileUnfinishedReferenceDraft(organized.input, template, organized.filled.draft);
+  // The positioned PDF text stays on the original. A replacement reading,
+  // such as one supplied for a scan, must travel with its own unit.
+  const originalText: number[] = [];
+  const units = organized.input.units.map((unit, index) => {
+    if (!unit.pdfText || unit.pdfText !== input.units[index]?.pdfText) return unit;
+    originalText.push(index);
+    return { ...unit, pdfText: undefined };
+  });
+  return { input: { ...organized.input, units }, originalText, kept: organized.kept, doubts: organized.filled.doubts, questions: organized.filled.organized.length,
+    compiled: { document, assets, notices, answers, sourceNodes } };
+}
+
+/** The first version stays as converted, including when the worker is unavailable.
+ * Collecting names and writing the formulas check many of the same expressions. */
+function plainMath(original: ChalkLeeDocument) {
+  const document = structuredClone(original);
+  const valid = new Map<string, boolean>();
+  const written = writePlainMathAsFormulas(document, latex => {
+    const known = valid.get(latex);
+    if (known !== undefined) return known;
+    const result = usableFormulaLatex(latex);
+    valid.set(latex, result);
+    return result;
+  });
+  return written ? { document, written } : undefined;
 }
 
 /**
@@ -39,6 +68,7 @@ export const conversionWork = {
   visionImages: (dataUrls: string[]) => dataUrls.map(importVisionImage),
   compactPictures: (assets: Parameters<typeof compactConvertedPictures>[0]) => compactConvertedPictures(assets),
   paperByRules,
+  plainMath,
   previewByRules: previewRuleConversion,
   rulesReading,
   remainingReferences: organizeRemainingReferences,

@@ -30,7 +30,15 @@ describe("work done outside the main process", () => {
     const sent = withoutSent(result, args) as any;
     expect(sent.images[0].dataUrl.length).toBeLessThan(20);
     expect(sent.images[1].dataUrl).toBe(made);
+    expect(result.images[0].dataUrl).toBe(page);
+    expect(result.at.get("p1")?.page).toBe(page);
     expect(withSent(structuredClone(sent), args)).toEqual(result);
+  });
+
+  it("preserves literal text that looks like a reference to a picture", () => {
+    const args = [{ page }];
+    const content = [{ text: "\u0000sent:0" }, { text: "\u0000sent:\u0000sent:1" }, { image: page }];
+    expect(withSent(structuredClone(withoutSent(content, args)), args)).toEqual(content);
   });
 
   it("does work again in a new window when the one it was in is lost, once", async () => {

@@ -13,6 +13,12 @@ import { KEPT_PAGE, organizeByRules, ruleLayer, UNREADABLE_PDF, withMarkers, typ
 /** Nothing here asks a model: the record names the rules, and no tags or 转换要求 are applied afterwards. */
 const NO_MODEL = { model: "rules", baseUrl: "rules", apiKey: "" };
 
+async function prepareRulePaper(input: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, sourceName?: string, recognized?: RecognizedPages) {
+  const paper = await runConversionWork("paperByRules", [input, sourcePath, title, sourceName, recognized], signal);
+  if (paper) for (const i of paper.originalText) paper.input.units[i].pdfText = input.units[i].pdfText;
+  return paper;
+}
+
 /**
  * An original as the rules read it for its starting document, each paragraph a ref the starting plan cites: the pages a
  * text layer holds read from it, a scan's from what recognized them. `undefined` when no page can be read.
@@ -35,9 +41,9 @@ export interface RuleStartPlace { question?: string; page?: number; text?: strin
  * `undefined` when no page can be read, as with a scan.
  */
 export async function ruleStartDocument(root: string, prepared: PreparedImport, sourcePath: string, title: string, signal: AbortSignal, recognized?: RecognizedPages) {
-  const organized = await runConversionWork("paperByRules", [withMarkers(prepared), sourcePath, title, undefined, recognized], signal);
+  const organized = await prepareRulePaper(withMarkers(prepared), sourcePath, title, signal, undefined, recognized);
   if (!organized) return undefined;
-  const { input, kept, filled, compiled } = organized;
+  const { input, kept, doubts, questions, compiled } = organized;
   const used = chalkLeeReferencedAssetIds(compiled.document);
   let assets = compiled.assets.filter(asset => used.has(asset.id));
   assets = await sharpenPdfFigures(input, assets, async () => new Uint8Array((await readConversionSource(root, input.sourceSnapshotPath ?? input.sourcePath, input.sourceHash)).bytes.data), signal);
@@ -62,14 +68,14 @@ export async function ruleStartDocument(root: string, prepared: PreparedImport, 
     if (Array.isArray(node?.content)) for (const child of node.content) visit(child, top, asked);
   };
   for (const child of compiled.document.content.content ?? []) visit(child);
-  const unsure = filled.doubts.flatMap((doubt): RuleStartPlace[] => {
+  const unsure = doubts.flatMap((doubt): RuleStartPlace[] => {
     const line = lines.get(doubt.ref);
     if (!line) return [];
     const text = line.text.replace(/\[图片 [^\]]*\]/g, "［图片］").replace(/\s+/g, " ").trim();
     const page = pages.get(line.unitId), node = compiled.sourceNodes.get(doubt.ref), nodeId = node && owners.get(node);
     return [{ ...(doubt.number ? { question: doubt.number } : {}), ...(page ? { page } : {}), text: text.length > 60 ? `${text.slice(0, 60)}…` : text, reason: doubt.reason, ...(nodeId ? { nodeId } : {}), ref: doubt.ref }];
   });
-  return { bytes, questions: filled.organized.length, imagePages: kept, pictures, unsure, input };
+  return { bytes, questions, imagePages: kept, pictures, unsure, input };
 }
 
 /**
@@ -92,13 +98,13 @@ export async function importDocumentByRules(rootPath: string, input: PreparedImp
   const sourceName = retry?.record.sourceName ?? path.basename(input.sourcePath);
   const title = path.basename(sourceName, path.extname(sourceName));
   progress({ sourcePath: input.sourcePath, completed: 0, total: input.units.length, message: "正在按规则整理题目" });
-  const organized = await runConversionWork("paperByRules", [input, path.relative(root, sourceFile).split(path.sep).join("/"), title, sourceName], signal);
+  const organized = await prepareRulePaper(input, path.relative(root, sourceFile).split(path.sep).join("/"), title, signal, sourceName);
   if (!organized) throw new Error(UNREADABLE_PDF);
-  const { filled, kept, compiled } = organized;
+  const { doubts, kept, compiled } = organized;
   input = organized.input;
   signal.throwIfAborted();
   // Every question is the program's, so only where it was not sure how the paper divides is pointed out, with the pages kept as images.
-  const places = kept.length || filled.doubts.length ? referenceFollowUp(input, [], [], kept, undefined, false, filled.doubts) : undefined;
+  const places = kept.length || doubts.length ? referenceFollowUp(input, [], [], kept, undefined, false, doubts) : undefined;
   const followUp = places && followUpInDocument(places, compiled.sourceNodes, compiled.document);
   const units = input.units.map((unit): ImportUnitResult => {
     const image = !!unit.page && kept.includes(unit.page);

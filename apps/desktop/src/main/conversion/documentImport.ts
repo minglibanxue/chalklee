@@ -32,8 +32,7 @@ import { WORD_PLAN_PROMPT } from "./wordPlan";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
 import { importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { resolveWordFormulaImages } from "./wordFormulas";
-import { usableFormulaLatex } from "./formulaLatex";
-import { isMathematicsPaper, writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
+import { isMathematicsPaper } from "../../shared/conversion/plainMath";
 import { questionPaperSubject } from "../../shared/questionBank/search";
 import { reconcileImportAnswers, type ImportAnswerEntry } from "./answers";
 import { associateQuestionNotices } from "../../shared/conversion/questionReview";
@@ -709,17 +708,17 @@ export async function saveImportDocument(
   // paper naming no subject is told by its words, as converting by rules gives it none.
   let plainMath = 0;
   if (conversion.status !== "draft" && isMathematicsPaper(tagged, questionPaperSubject(tagged, path.relative(root, input.sourcePath).split(path.sep).join("/")))) {
-    const before = structuredClone(tagged);
-    const written = writePlainMathAsFormulas(tagged, usableFormulaLatex);
-    if (written) {
-      try {
-        delivered = await packed(tagged);
-        plainMath = written;
+    try {
+      const math = await runConversionWork("plainMath", [tagged], signal);
+      if (math) {
+        delivered = await packed(math.document);
+        Object.assign(tagged, math.document);
+        plainMath = math.written;
         finalized.record.conversion = { ...finalized.record.conversion!, plainMath };
-      } catch (error) {
-        console.warn("[import] 字母和算式写成公式后的文档未通过校验", error instanceof Error ? error.message : error);
-        Object.assign(tagged, before);
       }
+    } catch (error) {
+      signal.throwIfAborted();
+      console.warn("[import] 字母和算式写成公式后的文档未通过校验", error instanceof Error ? error.message : error);
     }
   }
   // What explains becomes blocks of knowledge a teacher sees on the paper: as ChalkLee AI read the outline, or, where no
