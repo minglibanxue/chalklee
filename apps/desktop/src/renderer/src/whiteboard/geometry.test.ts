@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { WhiteboardItem, WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint } from "../../../shared/whiteboard/types";
-import { buildStrokeOutline, eraseItems, exportFrame, hitTestItem, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, translateItem, whiteboardZoomPivot } from "./geometry";
+import type { WhiteboardItem, WhiteboardShapeItem, WhiteboardStrokeItem, WhiteboardStrokePoint, WhiteboardTextItem } from "../../../shared/whiteboard/types";
+import { heldAt, holdsOf } from "./figures/holds";
+import { buildStrokeOutline, eraseItems, exportFrame, hitTestItem, itemBounds, itemInsideLasso, partialEraseStroke, recognizeHeldShape, scaleItem, snapLineEndpoint, straightenHighlighterEndpoints, translateItem, whiteboardZoomPivot } from "./geometry";
 import { resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 
@@ -158,6 +159,62 @@ describe("erasing on a page", () => {
   it("gives the same items back when nothing is touched", () => {
     const items = [picture, stroke];
     expect(eraseItems(items, 100, 90, 15, "stroke", () => "part")).toBe(items);
+  });
+
+  it("erases only highlighter strokes when highlighter-only mode is active", () => {
+    const highlight: WhiteboardStrokeItem = { id: "h", kind: "stroke", tool: "highlighter", color: "#f3d673", width: 18, points: [[0, 50], [200, 50]] };
+    const left = eraseItems([picture, stroke, highlight], 100, 50, 15, "stroke", () => "part", true);
+    expect(left).toEqual([picture, stroke]);
+  });
+});
+
+describe("freehand lasso selection and highlighter straightening", () => {
+  it("picks encircled strokes without grabbing nearby ink outside the loop", () => {
+    const loop: Array<[number, number]> = [[0, 0], [100, 0], [100, 100], [0, 100]];
+    const inside: WhiteboardStrokeItem = { id: "in", kind: "stroke", tool: "pen", color: "#000", width: 3, points: [[20, 30], [50, 50], [80, 70]] };
+    const diagonalOutside: WhiteboardStrokeItem = { id: "out", kind: "stroke", tool: "pen", color: "#000", width: 3, points: [[-20, 120], [50, 140], [130, 80], [140, -10]] };
+    expect(itemInsideLasso(inside, loop)).toBe(true);
+    expect(itemInsideLasso(diagonalOutside, loop)).toBe(false);
+  });
+
+  it("snaps near-horizontal and near-vertical highlighter bars cleanly", () => {
+    expect(straightenHighlighterEndpoints([10, 50], [210, 58])).toEqual([210, 50]);
+    expect(straightenHighlighterEndpoints([50, 10], [55, 180])).toEqual([50, 180]);
+    expect(straightenHighlighterEndpoints([0, 0], [100, 60])).toEqual([100, 60]);
+    const stepped = straightenHighlighterEndpoints([0, 0], [100, 20], 15);
+    expect(Math.atan2(stepped[1], stepped[0]) * 180 / Math.PI).toBeCloseTo(15, 2);
+  });
+});
+
+describe("text selection handles and scaling", () => {
+  const text: WhiteboardTextItem = { id: "t1", kind: "text", x: 100, y: 80, width: 240, text: "勾股定理", color: "#1c2024", fontSize: 18 };
+
+  it("exposes left and right side handles using measured text height and resizes width without changing font size", () => {
+    const measured = new Map([["t1", 96]]);
+    expect(itemBounds(text, measured)).toEqual({ minX: 100, minY: 80, maxX: 340, maxY: 176 });
+    const holds = holdsOf(text, 1, measured);
+    expect(holds.at).toEqual([[94, 128], [346, 128]]);
+
+    // Drag right handle wider then narrower down to minimum width; font size stays untouched.
+    const wider = heldAt(text, 1, [506, 128], false, 1) as WhiteboardTextItem;
+    expect(wider).toMatchObject({ x: 100, width: 400, fontSize: 18 });
+    const narrower = heldAt(wider, 1, [120, 128], false, 1) as WhiteboardTextItem;
+    expect(narrower).toMatchObject({ x: 100, width: 60, fontSize: 18 });
+
+    // Drag left handle inward keeps the right edge fixed.
+    const fromLeft = heldAt(text, 0, [200, 128], false, 1) as WhiteboardTextItem;
+    expect(fromLeft.x + fromLeft.width).toBe(340);
+    expect(fromLeft.width).toBe(134);
+    expect(fromLeft.fontSize).toBe(18);
+  });
+
+  it("scales text width and font size in lockstep from corners and stops cleanly at the minimum font size", () => {
+    const bigger = scaleItem(text, 100, 80, 2, 2) as WhiteboardTextItem;
+    expect(bigger).toMatchObject({ x: 100, y: 80, width: 480, fontSize: 36 });
+
+    const shrunk = scaleItem(text, 100, 80, 0.2, 0.2) as WhiteboardTextItem;
+    expect(shrunk.fontSize).toBe(12);
+    expect(shrunk.width).toBeCloseTo(240 * (12 / 18), 3);
   });
 });
 

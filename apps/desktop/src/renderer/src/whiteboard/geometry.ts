@@ -80,20 +80,25 @@ export function buildStrokeOutline(points: readonly WhiteboardStrokePoint[], bas
     return circle;
   }
 
-  // Lightly smooth noisy pointer samples before offsetting left/right edges.
-  const smoothed: WhiteboardStrokePoint[] = [points[0]];
-  for (let i = 1; i < points.length - 1; i++) {
-    const prev = points[i - 1], curr = points[i], next = points[i + 1];
-    const x = prev[0] * 0.2 + curr[0] * 0.6 + next[0] * 0.2;
-    const y = prev[1] * 0.2 + curr[1] * 0.6 + next[1] * 0.2;
-    const p = curr[2];
-    smoothed.push(p === undefined ? [x, y] : [x, y, p]);
-  }
-  smoothed.push(points[points.length - 1]);
+  // Two light smoothing passes keep hand-drawn curves fluid while anchoring both ends.
+  const smoothPass = (src: readonly WhiteboardStrokePoint[]): WhiteboardStrokePoint[] => {
+    if (src.length <= 2) return [...src];
+    const out: WhiteboardStrokePoint[] = [src[0]];
+    for (let i = 1; i < src.length - 1; i++) {
+      const prev = src[i - 1], curr = src[i], next = src[i + 1];
+      const x = prev[0] * 0.22 + curr[0] * 0.56 + next[0] * 0.22;
+      const y = prev[1] * 0.22 + curr[1] * 0.56 + next[1] * 0.22;
+      const p = curr[2];
+      out.push(p === undefined ? [x, y] : [x, y, p]);
+    }
+    out.push(src[src.length - 1]);
+    return out;
+  };
+  const smoothed = points.length >= 5 ? smoothPass(smoothPass(points)) : smoothPass(points);
 
   const left: Array<[number, number]> = [];
   const right: Array<[number, number]> = [];
-  let prevRadius = baseWidth * 0.45;
+  let prevRadius = baseWidth * 0.46;
 
   for (let i = 0; i < smoothed.length; i++) {
     const curr = smoothed[i];
@@ -108,12 +113,12 @@ export function buildStrokeOutline(points: readonly WhiteboardStrokePoint[], bas
 
     const step = i === 0 ? 0 : dist(prev[0], prev[1], curr[0], curr[1]);
     const hasRealPressure = curr[2] !== undefined && curr[2] > 0 && curr[2] !== 0.5;
-    // Faster strokes thin slightly; explicit pen pressure takes precedence when reported.
-    const velocityFactor = Math.max(0.55, Math.min(1.12, 1.08 - step / 42));
-    const pressureFactor = hasRealPressure ? 0.45 + curr[2]! * 0.9 : velocityFactor;
-    const endTaper = i === 0 || i === smoothed.length - 1 ? 0.68 : i === 1 || i === smoothed.length - 2 ? 0.86 : 1;
+    // Faster strokes thin gently; explicit stylus pressure takes precedence when reported.
+    const velocityFactor = Math.max(0.68, Math.min(1.1, 1.06 - step / 58));
+    const pressureFactor = hasRealPressure ? 0.42 + curr[2]! * 0.96 : velocityFactor;
+    const endTaper = i === 0 || i === smoothed.length - 1 ? 0.72 : i === 1 || i === smoothed.length - 2 ? 0.88 : 1;
     const targetRadius = Math.max(0.65, baseWidth * 0.5 * pressureFactor * endTaper);
-    const radius = prevRadius * 0.55 + targetRadius * 0.45;
+    const radius = prevRadius * 0.62 + targetRadius * 0.38;
     prevRadius = radius;
 
     left.push([curr[0] + nx * radius, curr[1] + ny * radius]);
@@ -121,6 +126,21 @@ export function buildStrokeOutline(points: readonly WhiteboardStrokePoint[], bas
   }
 
   return [...left, ...right.reverse()];
+}
+
+/** Snaps a highlighter stroke to a clean straight bar, aligning near-horizontal or near-vertical lines within 6 degrees. */
+export function straightenHighlighterEndpoints(
+  origin: [number, number],
+  target: [number, number],
+  stepDegrees?: number
+): [number, number] {
+  if (stepDegrees) return snapLineEndpoint(origin, target, stepDegrees);
+  const dx = target[0] - origin[0], dy = target[1] - origin[1];
+  if (Math.hypot(dx, dy) < 12) return target;
+  const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  if (Math.abs(deg) < 6 || Math.abs(Math.abs(deg) - 180) < 6) return [target[0], origin[1]];
+  if (Math.abs(Math.abs(deg) - 90) < 6) return [origin[0], target[1]];
+  return target;
 }
 
 function rdpSimplify(points: Array<[number, number]>, epsilon: number): Array<[number, number]> {
@@ -247,7 +267,7 @@ export function recognizeHeldShape(rawPoints: readonly WhiteboardStrokePoint[]):
   return null;
 }
 
-export function itemBounds(item: WhiteboardItem): RectBounds {
+export function itemBounds(item: WhiteboardItem, textHeights?: ReadonlyMap<string, number>): RectBounds {
   if (item.kind === "stroke") {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const [x, y] of item.points) {
@@ -272,8 +292,9 @@ export function itemBounds(item: WhiteboardItem): RectBounds {
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
   }
   if (item.kind === "text") {
+    const measured = textHeights?.get(item.id);
     const lines = Math.max(1, item.text.split("\n").length);
-    const estHeight = Math.max(item.fontSize * 1.6, lines * item.fontSize * 1.45 + 12);
+    const estHeight = measured && measured > 0 ? measured : Math.max(item.fontSize * 1.6, lines * item.fontSize * 1.45 + 12);
     return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + estHeight };
   }
   return { minX: item.x, minY: item.y, maxX: item.x + item.width, maxY: item.y + item.height };
@@ -283,11 +304,11 @@ export function unionRects(a: RectBounds, b: RectBounds): RectBounds {
   return { minX: Math.min(a.minX, b.minX), minY: Math.min(a.minY, b.minY), maxX: Math.max(a.maxX, b.maxX), maxY: Math.max(a.maxY, b.maxY) };
 }
 
-export function unionBounds(items: readonly WhiteboardItem[]): RectBounds | null {
+export function unionBounds(items: readonly WhiteboardItem[], textHeights?: ReadonlyMap<string, number>): RectBounds | null {
   if (!items.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const item of items) {
-    const b = itemBounds(item);
+    const b = itemBounds(item, textHeights);
     if (b.minX < minX) minX = b.minX;
     if (b.minY < minY) minY = b.minY;
     if (b.maxX > maxX) maxX = b.maxX;
@@ -296,8 +317,8 @@ export function unionBounds(items: readonly WhiteboardItem[]): RectBounds | null
   return { minX, minY, maxX, maxY };
 }
 
-export function hitTestItem(item: WhiteboardItem, x: number, y: number, tolerance = 8): boolean {
-  const b = itemBounds(item);
+export function hitTestItem(item: WhiteboardItem, x: number, y: number, tolerance = 8, textHeights?: ReadonlyMap<string, number>): boolean {
+  const b = itemBounds(item, textHeights);
   if (x < b.minX - tolerance || x > b.maxX + tolerance || y < b.minY - tolerance || y > b.maxY + tolerance) return false;
 
   if (item.kind === "text" || item.kind === "image" || item.kind === "axes" || item.kind === "solid") return true;
@@ -347,13 +368,68 @@ export function insideShape(shape: WhiteboardShapeItem, x: number, y: number): b
 export const isBehindInk = (item: WhiteboardItem): item is Extract<WhiteboardItem, { kind: "image" | "axes" | "solid" }> => item.kind === "image" || item.kind === "axes" || item.kind === "solid";
 
 /** The item at a place: ink before what lies behind it, and what was added last first. */
-export function itemAt(items: readonly WhiteboardItem[], x: number, y: number, tolerance: number): WhiteboardItem | undefined {
+export function itemAt(items: readonly WhiteboardItem[], x: number, y: number, tolerance: number, textHeights?: ReadonlyMap<string, number>): WhiteboardItem | undefined {
   const latest = [...items].reverse();
-  return latest.find(item => !isBehindInk(item) && hitTestItem(item, x, y, tolerance)) ?? latest.find(item => isBehindInk(item) && item.kind !== "image" && hitTestItem(item, x, y, tolerance)) ?? latest.find(item => item.kind === "image" && hitTestItem(item, x, y, tolerance));
+  return latest.find(item => !isBehindInk(item) && hitTestItem(item, x, y, tolerance, textHeights)) ?? latest.find(item => isBehindInk(item) && item.kind !== "image" && hitTestItem(item, x, y, tolerance, textHeights)) ?? latest.find(item => item.kind === "image" && hitTestItem(item, x, y, tolerance, textHeights));
 }
 
 export function rectsIntersect(a: RectBounds, b: RectBounds): boolean {
   return a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
+}
+
+/** Whether a point lies inside a closed polygon via ray casting. */
+export function pointInPolygon(x: number, y: number, polygon: readonly (readonly [number, number])[]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Whether an item is encircled by a freehand lasso loop. Checks actual stroke points and figure corners
+ * rather than sloppy bounding boxes, so dense handwriting can be picked out cleanly.
+ */
+export function itemInsideLasso(item: WhiteboardItem, polygon: readonly (readonly [number, number])[]): boolean {
+  if (polygon.length < 3) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [px, py] of polygon) {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  }
+  const box = itemBounds(item);
+  if (!rectsIntersect(box, { minX, minY, maxX, maxY })) return false;
+
+  if (item.kind === "stroke") {
+    if (!item.points.length) return false;
+    let insideCount = 0;
+    for (const [px, py] of item.points) {
+      if (pointInPolygon(px, py, polygon)) insideCount += 1;
+    }
+    return insideCount > 0 && insideCount / item.points.length >= 0.4;
+  }
+
+  if (item.kind === "shape" || item.kind === "solid") {
+    const sample = item.kind === "solid" ? solidParts(item).front.flat() : item.points;
+    if (!sample.length) return false;
+    const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+    if (pointInPolygon(cx, cy, polygon)) return true;
+    let insideCount = 0;
+    for (const [px, py] of sample) {
+      if (pointInPolygon(px, py, polygon)) insideCount += 1;
+    }
+    return insideCount > 0 && insideCount / sample.length >= 0.5;
+  }
+
+  // Text, images, and coordinate systems: center inside loop, or at least two corners inside.
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
+  if (pointInPolygon(cx, cy, polygon)) return true;
+  const corners: Array<[number, number]> = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]];
+  return corners.filter(([px, py]) => pointInPolygon(px, py, polygon)).length >= 2;
 }
 
 export function translateItem(item: WhiteboardItem, dx: number, dy: number): WhiteboardItem {
@@ -394,12 +470,17 @@ export function scaleItem(
     };
   }
   if (item.kind === "text") {
+    const uniform = Math.abs(Math.abs(sx) - Math.abs(sy)) < 1e-3;
+    const fontSize = Math.max(12, Math.min(72, Math.round(item.fontSize * avg)));
+    const actual = uniform ? fontSize / item.fontSize : Math.abs(sx);
+    const width = Math.max(60, item.width * actual);
+    const moveScale = uniform ? width / item.width : sx;
     return {
       ...item,
-      x: originX + (item.x - originX) * sx,
-      y: originY + (item.y - originY) * sy,
-      width: Math.max(80, item.width * Math.abs(sx)),
-      fontSize: Math.max(12, Math.min(72, Math.round(item.fontSize * avg)))
+      x: originX + (item.x - originX) * moveScale,
+      y: originY + (item.y - originY) * (uniform ? moveScale : sy),
+      width,
+      fontSize
     };
   }
   if (item.kind === "axes") {
@@ -464,10 +545,12 @@ export function eraseItems(
   y: number,
   radius: number,
   mode: WhiteboardEraserMode,
-  makeId: () => string
+  makeId: () => string,
+  highlighterOnly = false
 ): readonly WhiteboardItem[] {
   let changed = false;
   const left = items.flatMap(item => {
+    if (highlighterOnly && !(item.kind === "stroke" && item.tool === "highlighter")) return [item];
     const rest = isBehindInk(item) ? null
       : mode === "partial" && item.kind === "stroke" ? partialEraseStroke(item, x, y, radius, makeId)
       : hitTestItem(item, x, y, radius) ? [] : null;

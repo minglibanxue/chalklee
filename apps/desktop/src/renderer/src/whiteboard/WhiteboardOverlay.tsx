@@ -1,12 +1,13 @@
 import { chalkLeeQuestionNumberName, type ChalkLeeDocument } from "@chalklee/format";
 import {
   ArrowLeft,
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   Eraser,
+  Eye,
+  EyeOff,
   Grid2x2,
   Hand,
   Highlighter,
@@ -20,10 +21,12 @@ import {
   Redo2,
   RotateCcw,
   Shapes,
+  SlidersHorizontal,
   Trash2,
   Type,
   Undo2,
   Unlock,
+  X,
   ZoomIn,
   ZoomOut
 } from "lucide-react";
@@ -47,8 +50,8 @@ import {
   type WhiteboardTextItem,
   type WhiteboardTool
 } from "../../../shared/whiteboard/types";
-import { exportWhiteboardPageToPng, lightCanvasPictures, renderWhiteboardCanvas, selectionBoundsForIds, selectionFrame, type LaserTrailPoint, type WhiteboardViewport } from "./canvasRender";
-import { eraseItems, hitTestItem, insideShape, isBehindInk, itemAt, recognizeHeldShape, rectsIntersect, scaleItem, translateItem, itemBounds, whiteboardZoomPivot, type RectBounds } from "./geometry";
+import { exportWhiteboardPageToPng, lightCanvasPictures, renderHighlighterCanvas, renderWhiteboardCanvas, selectionBoundsForIds, selectionFrame, type LaserTrailPoint, type WhiteboardPattern, type WhiteboardToolCursor, type WhiteboardViewport } from "./canvasRender";
+import { eraseItems, hitTestItem, insideShape, isBehindInk, itemAt, itemBounds, itemInsideLasso, recognizeHeldShape, rectsIntersect, scaleItem, straightenHighlighterEndpoints, translateItem, whiteboardZoomPivot, type RectBounds } from "./geometry";
 import { axisNear, curveSpotNear, onBoard, slidAxes, type HeldAxis } from "./figures/axes";
 import { AxesPanel } from "./figures/AxesPanel";
 import { loadFigureFonts } from "./figures/drawFigures";
@@ -64,12 +67,21 @@ import { guidesOfRedraw } from "./figureGuides";
 import { clonePages, createWhiteboardHistory, pushWhiteboardHistory, redoWhiteboardHistory, undoWhiteboardHistory, type WhiteboardHistoryState } from "./history";
 import { guidesOnBoard, lineEnd, lineStart, lineUpShape, type BoardFigure, type LineMark } from "./lineUp";
 import { inkOnPicture, withInkOnPictures, type BoardPicture } from "./pictureInk";
-import { figureColors, penSwatchesForBackground, resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_PEN_WIDTHS, WHITEBOARD_SURFACES } from "./palette";
+import { PenAnchorPopover, PenInlineShortcuts, type PenPopoverState } from "./PenShortcutBar";
+import { adaptPenColorForSurface, defaultPenShortcuts, migrateLegacyDefaultColor, readPenShortcuts, shortcutKeys, type PenShortcuts } from "./penShortcuts";
+import { figureColors, penSwatchesForBackground, resolveReadableInkColor, whiteboardDisplayItems, WHITEBOARD_HIGHLIGHTER_SWATCHES, WHITEBOARD_SURFACES } from "./palette";
 import { hasWhiteboardMath, renderWhiteboardRichTextHtml } from "./textMath";
 import { inspectQuestionSolutions, questionRedraws, WHITEBOARD_QUESTION_PICTURES, WhiteboardQuestionView, type WhiteboardAssetBinary, type WhiteboardExtractedImage } from "./WhiteboardQuestionView";
 
 const PREFS_STORAGE_KEY = "chalklee:whiteboard:prefs:v3";
-const HOLD_SHAPE_DELAY_MS = 750;
+const HOLD_SHAPE_DELAY_MS = 480;
+const ERASER_SIZES = [12, 22, 38] as const;
+const WHITEBOARD_PATTERNS: ReadonlyArray<{ id: WhiteboardPattern; label: string }> = [
+  { id: "none", label: "无" },
+  { id: "dots", label: "点阵" },
+  { id: "grid", label: "方格" },
+  { id: "lined", label: "横线" }
+];
 /** How close, in screen pixels, a line must come to a figure's point or line to be put on it. */
 const LINE_UP_REACH = { mouse: 10, pen: 14 };
 /** How far the light paper behind a picture reaches past it, as in whiteboard.css. */
@@ -91,6 +103,7 @@ const HOLD_REACH = { mouse: 10, pen: 14, touch: 20 };
 const ALONG_SLACK = 12;
 /** The room the toolbar takes at the right edge. */
 const TOOLBAR_ROOM = 72;
+const INITIAL_VIEWPORT: WhiteboardViewport = { x: 0, y: 0, zoom: 1 };
 /** How far a copy is put from what it was made of. */
 const COPY_OFF = 28;
 const MIN_ZOOM = 0.25;
@@ -100,14 +113,18 @@ interface WhiteboardPrefs {
   /** null means follow app appearance (light -> light, dark -> chalkboard) until manually switched. */
   background: WhiteboardBackground | null;
   showGrid: boolean;
+  pattern: WhiteboardPattern;
+  shortcuts: PenShortcuts;
   penColor: string;
   penWidth: number;
   penDashed: boolean;
-  penArrow: boolean;
   highlighterColor: string;
   highlighterWidth: number;
+  highlighterStraight: boolean;
   eraserMode: WhiteboardEraserMode;
   eraserSize: number;
+  eraserHighlighterOnly: boolean;
+  eraserAutoReturn: boolean;
   /** The shape chosen last. */
   figure: FigureChoice | null;
   defaultQuestionWidth: number;
@@ -122,14 +139,18 @@ function createDefaultPrefs(fallbackBackground: WhiteboardBackground): Whiteboar
   return {
     background: null,
     showGrid: false,
+    pattern: "none",
+    shortcuts: defaultPenShortcuts,
     penColor: WHITEBOARD_SURFACES[fallbackBackground].defaultInk,
     penWidth: 3,
     penDashed: false,
-    penArrow: false,
     highlighterColor: WHITEBOARD_HIGHLIGHTER_SWATCHES[0].color,
     highlighterWidth: 18,
+    highlighterStraight: false,
     eraserMode: "stroke",
-    eraserSize: 20,
+    eraserSize: 22,
+    eraserHighlighterOnly: false,
+    eraserAutoReturn: false,
     figure: null,
     defaultQuestionWidth: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.width,
     defaultFontScale: DEFAULT_WHITEBOARD_QUESTION_LAYOUT.fontScale
@@ -146,18 +167,31 @@ function readWhiteboardPrefs(fallbackBackground: WhiteboardBackground): Whiteboa
         ? raw.background
         : null;
     const activeBackground = background ?? fallbackBackground;
-    const rawPenColor = typeof raw.penColor === "string" && raw.penColor ? raw.penColor : WHITEBOARD_SURFACES[activeBackground].defaultInk;
+    const rawPenColor = typeof raw.penColor === "string" && raw.penColor
+      ? migrateLegacyDefaultColor(raw.penColor, false, raw.shortcuts)
+      : WHITEBOARD_SURFACES[activeBackground].defaultInk;
+    const rawHighlighterColor = typeof raw.highlighterColor === "string"
+      ? migrateLegacyDefaultColor(raw.highlighterColor, true, raw.shortcuts)
+      : defaults.highlighterColor;
+    const pattern: WhiteboardPattern =
+      raw.pattern === "none" || raw.pattern === "dots" || raw.pattern === "grid" || raw.pattern === "lined"
+        ? raw.pattern
+        : raw.showGrid === true ? "grid" : "none";
     return {
       background,
-      showGrid: raw.showGrid === true,
+      showGrid: pattern === "grid",
+      pattern,
+      shortcuts: readPenShortcuts(raw.shortcuts),
       penColor: resolveReadableInkColor(rawPenColor, activeBackground).color,
       penWidth: typeof raw.penWidth === "number" ? raw.penWidth : defaults.penWidth,
       penDashed: raw.penDashed === true,
-      penArrow: raw.penArrow === true,
-      highlighterColor: typeof raw.highlighterColor === "string" ? raw.highlighterColor : defaults.highlighterColor,
+      highlighterColor: rawHighlighterColor,
       highlighterWidth: typeof raw.highlighterWidth === "number" ? raw.highlighterWidth : defaults.highlighterWidth,
+      highlighterStraight: raw.highlighterStraight === true,
       eraserMode: raw.eraserMode === "partial" ? "partial" : "stroke",
-      eraserSize: typeof raw.eraserSize === "number" ? raw.eraserSize : defaults.eraserSize,
+      eraserSize: typeof raw.eraserSize === "number" ? Math.max(8, Math.min(64, raw.eraserSize)) : defaults.eraserSize,
+      eraserHighlighterOnly: raw.eraserHighlighterOnly === true,
+      eraserAutoReturn: raw.eraserAutoReturn === true,
       figure: isFigureChoice(raw.figure) ? raw.figure : null,
       defaultQuestionWidth: typeof raw.defaultQuestionWidth === "number" ? Math.max(360, Math.min(1400, raw.defaultQuestionWidth)) : defaults.defaultQuestionWidth,
       defaultFontScale: typeof raw.defaultFontScale === "number" ? Math.max(0.7, Math.min(2, raw.defaultFontScale)) : defaults.defaultFontScale
@@ -206,12 +240,19 @@ interface LoadedQuestionBundle {
   questionNumber?: string;
 }
 
-type OpenPopover = "pen" | "shape" | "eraser" | "questions" | "pages" | "surface" | "export" | null;
+type OpenPopover =
+  | PenPopoverState
+  | { kind: "shape" | "eraser" | "questions" | "pages" | "surface" | "export" }
+  | null;
+
+const isPenPopover = (p: OpenPopover): p is PenPopoverState =>
+  p !== null && (p.kind === "highlighter" || p.kind === "color" || p.kind === "stroke");
 
 export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const highlighterCanvasRef = useRef<HTMLCanvasElement>(null);
   const questionElRef = useRef<HTMLElement | null>(null);
 
   const resolvedAppearance: "light" | "dark" =
@@ -219,8 +260,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const fallbackBackground = defaultBackgroundForAppearance(resolvedAppearance);
 
   const [prefs, setPrefs] = useState<WhiteboardPrefs>(() => readWhiteboardPrefs(fallbackBackground));
-  const [tool, setTool] = useState<WhiteboardTool>("pen");
+  const [chosenTool, setTool] = useState<WhiteboardTool>("pen");
+  const lastWritingToolRef = useRef<"pen" | "highlighter">("pen");
+  const [writingHidden, setWritingHidden] = useState(false);
+  const [spacePan, setSpacePan] = useState(false);
+  // While reading a solution or holding Space, a drag pans the page without disturbing ink.
+  const tool = writingHidden && chosenTool !== "laser" ? "hand" : spacePan ? "hand" : chosenTool;
   const [popover, setPopover] = useState<OpenPopover>(null);
+  const [subbarHidden, setSubbarHidden] = useState(false);
+  const [pickedSlots, setPickedSlots] = useState({ penColor: 0, penWidth: 1, hiColor: 0, hiWidth: 1 });
   const questionsMenuRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [notice, setNotice] = useState<{ message: string; firstPage: boolean } | null>(null);
@@ -239,7 +287,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [questionUnlocked, setQuestionUnlocked] = useState(false);
   const [showAnswer, setShowAnswer] = useState(false);
   const [showAnalysis, setShowAnalysis] = useState(false);
-  const [viewport, setViewport] = useState<WhiteboardViewport>({ x: 0, y: 0, zoom: 1 });
+  const [viewport, setViewport] = useState<WhiteboardViewport>(INITIAL_VIEWPORT);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [history, setHistory] = useState<WhiteboardHistoryState>(() => createWhiteboardHistory());
@@ -271,6 +319,21 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const [placedAxes, setPlacedAxes] = useState<ReadonlySet<string>>(() => new Set());
   const laserRef = useRef<LaserTrailPoint[]>([]);
   const marqueeRef = useRef<RectBounds | null>(null);
+  const lassoRef = useRef<Array<[number, number]> | null>(null);
+  const toolCursorRef = useRef<WhiteboardToolCursor | null>(null);
+  const lastPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
+  const paintCanvasRef = useRef<(() => void) | null>(null);
+  const paintRafRef = useRef<number | null>(null);
+  const scheduleCanvasPaint = useCallback(() => {
+    if (paintRafRef.current !== null) return;
+    paintRafRef.current = window.requestAnimationFrame(() => {
+      paintRafRef.current = null;
+      paintCanvasRef.current?.();
+    });
+  }, []);
+  useEffect(() => () => {
+    if (paintRafRef.current !== null) window.cancelAnimationFrame(paintRafRef.current);
+  }, []);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
@@ -301,7 +364,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
   /** Another tool than the selection leaves nothing selected behind that a key could delete unseen. */
   const chooseTool = useCallback((next: WhiteboardTool, menu: OpenPopover = null) => {
+    if (next !== "hand" && next !== "laser") setWritingHidden(false);
+    if (next === "pen" || next === "highlighter") lastWritingToolRef.current = next;
     setTool(next);
+    setSubbarHidden(false);
     setPopover(menu);
     if (next !== "select") setSelectedIds(new Set());
   }, []);
@@ -388,7 +454,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     setQuestionUnlocked(false);
     setShowAnswer(false);
     setShowAnalysis(false);
-    setViewport({ x: 0, y: 0, zoom: 1 });
+    setViewport(INITIAL_VIEWPORT);
     setHistory(createWhiteboardHistory());
 
     (async () => {
@@ -490,11 +556,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   }, [loaded]);
 
   const activePage = pages[activePageIndex] ?? pages[0];
+  // Keep the previous page hidden until its replacement has actually loaded.
+  useLayoutEffect(() => { setWritingHidden(false); }, [activePage?.id, loaded]);
   /** The one item selected, which can be reshaped. */
   const onlySelected = tool === "select" && selectedIds.size === 1 ? activePage?.items.find(item => selectedIds.has(item.id)) : undefined;
   const effectiveBackground: WhiteboardBackground = prefs.background ?? fallbackBackground;
   const surface = WHITEBOARD_SURFACES[effectiveBackground];
-  const displayItems = useMemo(() => whiteboardDisplayItems(activePage?.items ?? [], effectiveBackground), [activePage, effectiveBackground]);
+  const displayItems = useMemo(() => writingHidden ? [] : whiteboardDisplayItems(activePage?.items ?? [], effectiveBackground), [activePage, effectiveBackground, writingHidden]);
   const boardLetters = useMemo(() => lettersOn(displayItems, activePageIndex === 0 ? questionFigures : []), [activePageIndex, displayItems, questionFigures]);
   const effectivePenColor = useMemo(
     () => resolveReadableInkColor(prefs.penColor, effectiveBackground).color,
@@ -656,6 +724,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
+  const readTextHeights = useCallback((): ReadonlyMap<string, number> => {
+    const heights = new Map<string, number>();
+    stageRef.current?.querySelectorAll<HTMLElement>("[data-text-id]").forEach(el => {
+      const id = el.dataset.textId;
+      if (id && el.offsetHeight > 0) heights.set(id, el.offsetHeight);
+    });
+    return heights;
+  }, []);
+
   // Keep canvas sized to stage container and redraw whenever state or animations update.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -673,21 +750,24 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
+      const textHeights = readTextHeights();
       renderWhiteboardCanvas({
         ctx,
         width: rect.width,
         height: rect.height,
         dpr,
         background: effectiveBackground,
-        showGrid: prefs.showGrid,
+        pattern: prefs.pattern,
         viewport,
         items: displayItems,
         activeStroke: activeStrokeRef.current,
         previewShape: previewShapeRef.current,
         laserPoints: laserRef.current,
         selectedIds,
-        holds: holdsOf(onlySelected, viewport.zoom),
+        holds: holdsOf(onlySelected, viewport.zoom, textHeights),
         marquee: marqueeRef.current,
+        lasso: lassoRef.current,
+        toolCursor: toolCursorRef.current,
         imageCache: imageCacheRef.current,
         lightPictures: activePageIndex === 0 ? lightPictures : [],
         lineMarks: lineMarksRef.current,
@@ -695,15 +775,41 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         letters: boardLetters,
         heldLetter: heldLetterRef.current,
         editingTextId,
-        skipCanvasText: true
+        textHeights,
+        skipCanvasText: true,
+        skipHighlighters: true
       });
+      const hiCanvas = highlighterCanvasRef.current;
+      if (hiCanvas) {
+        if (hiCanvas.width !== targetW || hiCanvas.height !== targetH) {
+          hiCanvas.width = targetW;
+          hiCanvas.height = targetH;
+        }
+        const hiCtx = hiCanvas.getContext("2d");
+        if (hiCtx) {
+          renderHighlighterCanvas({
+            ctx: hiCtx,
+            width: rect.width,
+            height: rect.height,
+            dpr,
+            background: effectiveBackground,
+            viewport,
+            items: displayItems,
+            activeStroke: activeStrokeRef.current
+          });
+        }
+      }
     };
 
+    paintCanvasRef.current = paint;
     paint();
     const ro = new ResizeObserver(paint);
     ro.observe(stage);
-    return () => ro.disconnect();
-  }, [displayItems, activePageIndex, boardLetters, editingTextId, effectiveBackground, lightPictures, onlySelected, prefs.showGrid, renderTick, selectedIds, viewport]);
+    return () => {
+      if (paintCanvasRef.current === paint) paintCanvasRef.current = null;
+      ro.disconnect();
+    };
+  }, [displayItems, activePageIndex, boardLetters, editingTextId, effectiveBackground, lightPictures, onlySelected, prefs.pattern, readTextHeights, renderTick, selectedIds, viewport]);
 
   // Laser animation loop while laser trail has active points.
   useEffect(() => {
@@ -712,14 +818,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       const now = Date.now();
       const before = laserRef.current.length;
       if (before) {
-        laserRef.current = laserRef.current.filter(p => now - p.time <= 950);
-        requestRedraw();
+        laserRef.current = laserRef.current.filter(p => now - p.time <= 1100);
+        paintCanvasRef.current?.();
       }
       if (laserRef.current.length) raf = window.requestAnimationFrame(step);
     };
     if (laserRef.current.length) raf = window.requestAnimationFrame(step);
     return () => { if (raf) window.cancelAnimationFrame(raf); };
-  }, [renderTick, requestRedraw]);
+  }, [renderTick]);
 
   /** A copy of what is selected beside it, with what is written on it and letters of its own. */
   const copySelection = useCallback(() => {
@@ -765,6 +871,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       if (mod && event.key.toLowerCase() === "z") {
         event.preventDefault();
         event.stopPropagation();
+        if (writingHidden) return;
         if (event.shiftKey) handleRedo();
         else handleUndo();
         return;
@@ -784,18 +891,34 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         return;
       }
       if (mod || event.altKey) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        if (!event.repeat) setSpacePan(true);
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key === "v") chooseTool("select");
       else if (key === "h") chooseTool("hand");
       else if (key === "p") chooseTool("pen");
-      else if (key === "s") setPopover(current => current === "shape" ? null : "shape");
+      else if (key === "m") chooseTool("highlighter");
+      else if (key === "s") setPopover(current => current?.kind === "shape" ? null : { kind: "shape" });
       else if (key === "e") chooseTool("eraser");
       else if (key === "l") chooseTool("laser");
       else if (key === "t") chooseTool("text");
     };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") setSpacePan(false);
+    };
+    const onBlur = () => setSpacePan(false);
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [chooseTool, copySelection, editingTextId, handleRedo, handleUndo, popover, questionUnlocked, selectedIds, tool, updateActivePageItems]);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [chooseTool, copySelection, editingTextId, handleRedo, handleUndo, popover, questionUnlocked, selectedIds, tool, updateActivePageItems, writingHidden]);
 
   const clientToWorld = useCallback((clientX: number, clientY: number): [number, number] => {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -842,7 +965,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     if (!rect) return;
     const page = activePageIndexRef.current;
     const question = page === 0 ? questionLayoutRef.current : null;
-    const items = pagesRef.current[page]?.items ?? [];
+    const items = writingHidden ? [] : pagesRef.current[page]?.items ?? [];
     setViewport(prev => {
       const { x: pivotX, y: pivotY } = clientX !== undefined && clientY !== undefined
         ? { x: clientX - rect.left, y: clientY - rect.top } : whiteboardZoomPivot(rect, prev, question, items);
@@ -854,7 +977,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         y: pivotY - (pivotY - prev.y) * ratio
       };
     });
-  }, []);
+  }, [writingHidden]);
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -873,6 +996,45 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     }
   };
 
+  const coalescedPointerEvents = (e: PointerEvent): readonly PointerEvent[] => {
+    const samples = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+    return samples.length ? samples : [e];
+  };
+
+  const updateStageCursor = useCallback((clientX: number, clientY: number, kindOverride?: WhiteboardToolCursor["kind"]) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const active = kindOverride ?? (erasingForNow ? "eraser" : tool);
+    if (active !== "pen" && active !== "highlighter" && active !== "eraser" && active !== "laser") {
+      if (toolCursorRef.current) {
+        toolCursorRef.current = null;
+        scheduleCanvasPaint();
+      }
+      return;
+    }
+    toolCursorRef.current = {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+      kind: active,
+      color: active === "highlighter" ? prefs.highlighterColor : effectivePenColor,
+      radius: active === "eraser" ? prefs.eraserSize : active === "highlighter" ? (prefs.highlighterWidth * viewport.zoom) / 2 : (prefs.penWidth * viewport.zoom) / 2,
+      highlighterOnly: active === "eraser" ? prefs.eraserHighlighterOnly : undefined
+    };
+    scheduleCanvasPaint();
+  }, [effectivePenColor, erasingForNow, prefs.eraserHighlighterOnly, prefs.eraserSize, prefs.highlighterColor, prefs.highlighterWidth, prefs.penWidth, scheduleCanvasPaint, tool, viewport.zoom]);
+
+  useEffect(() => {
+    const active = erasingForNow ? "eraser" : tool;
+    if (active === "pen" || active === "highlighter" || active === "eraser" || active === "laser") {
+      if (lastPointerRef.current) {
+        updateStageCursor(lastPointerRef.current.clientX, lastPointerRef.current.clientY);
+      }
+    } else if (toolCursorRef.current) {
+      toolCursorRef.current = null;
+      scheduleCanvasPaint();
+    }
+  }, [erasingForNow, scheduleCanvasPaint, tool, updateStageCursor]);
+
   /** Erases along a drag until it ends, for a moment too when the chosen tool is another (`forNow`). */
   const startErasing = (event: ReactPointerEvent<HTMLDivElement>, forNow: boolean) => {
     event.preventDefault();
@@ -880,6 +1042,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     const pageIdx = activePageIndexRef.current, radius = prefs.eraserSize / viewport.zoom, on = itemAt(pagesRef.current[pageIdx]?.items ?? [], ...clientToWorld(clientX, clientY), radius);
     let at: [number, number] | null = null, recorded = false;
     const eraseTo = (e: { clientX: number; clientY: number; pointerType: string; pressure: number; buttons: number }) => {
+      if (e.pointerType !== "touch") updateStageCursor(e.clientX, e.clientY, "eraser");
       if (forNow && !recorded && !at && e.pointerType === "mouse" && Math.hypot(e.clientX - clientX, e.clientY - clientY) < TAP_SLACK) return;
       // A side button can be held while the pen is still in the air.
       if (forNow && e.pointerType === "pen" && !(e.buttons & PEN_ERASER_HELD) && e.pressure === 0) { at = null; return; }
@@ -890,7 +1053,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       const steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / radius));
       const before: readonly WhiteboardItem[] = pagesRef.current[pageIdx]?.items ?? [];
       let left = before;
-      for (let i = 1; i <= steps; i++) left = eraseItems(left, from[0] + (x - from[0]) * i / steps, from[1] + (y - from[1]) * i / steps, radius, prefs.eraserMode, () => nextId("stroke"));
+      for (let i = 1; i <= steps; i++) left = eraseItems(left, from[0] + (x - from[0]) * i / steps, from[1] + (y - from[1]) * i / steps, radius, prefs.eraserMode, () => nextId("stroke"), prefs.eraserHighlighterOnly);
       if (left === before) return;
       if (!recorded) { recordUndo(); recorded = true; }
       // The next point may come before the board is drawn again.
@@ -899,14 +1062,23 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       scheduleSave();
     };
     eraseTo(event);
-    const onMove = (e: PointerEvent) => { if (e.pointerId === pointerId) eraseTo(e); };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      for (const sample of coalescedPointerEvents(e)) eraseTo(sample);
+    };
     const onUp = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      if (forNow) setErasingForNow(false);
-      else if (!recorded && (on?.kind === "axes" || on?.kind === "solid")) flashNotice(`${on.kind === "solid" ? "立体图形" : on.line ? "数轴" : "坐标系"}用“选择”点中后可以删除`);
+      if (forNow) {
+        setErasingForNow(false);
+      } else {
+        if (!recorded && !prefs.eraserHighlighterOnly && (on?.kind === "axes" || on?.kind === "solid")) {
+          flashNotice(`${on.kind === "solid" ? "立体图形" : on.line ? "数轴" : "坐标系"}用“选择”点中后可以删除`);
+        }
+        if (prefs.eraserAutoReturn && recorded) chooseTool(lastWritingToolRef.current);
+      }
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
@@ -916,23 +1088,23 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const erasesNow = event.button === PEN_ERASER_BUTTON || event.button === PEN_SIDE_BUTTON;
     if (event.button !== 0 && !erasesNow) return;
-    if ((event.target as HTMLElement).closest(".wb-toolbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn, .wb-axes-panel, .wb-selection-bar")) {
+    if ((event.target as HTMLElement).closest(".wb-right-bar, .wb-right-subbar, .wb-bottom-bar, .wb-corner-btn, .wb-popover, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn, .wb-axes-panel, .wb-selection-bar")) {
       return;
     }
     // A formula or letters being typed are done with. The press itself leaves the focus where it is.
     const typedIn = document.activeElement;
     if (typedIn instanceof HTMLElement && typedIn.closest(".wb-axes-panel, .wb-selection-bar")) typedIn.blur();
     if (editingTextId) setEditingTextId(null);
+    const closesPenSettings = isPenPopover(popover);
     if (popover) {
       setPopover(null);
-      // Pressing beside a menu of the bottom bar only closes it. The settings of the pen and the eraser open as the tool is
-      // chosen, so there the first stroke goes straight on, though a mere tap beside the pen's leaves no dot.
-      if (popover !== "pen" && popover !== "eraser") return;
+      // Pressing beside a menu only closes it. Beside the pen, highlighter, color/width, or eraser popover,
+      // a drag goes straight on writing or erasing, while a mere tap beside pen controls leaves no dot.
+      if (!closesPenSettings && popover.kind !== "eraser") return;
     }
-    const closesPenSettings = popover === "pen";
 
     if (erasesNow) {
-      startErasing(event, true);
+      if (!writingHidden) startErasing(event, true);
       return;
     }
 
@@ -958,10 +1130,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     // Text tool: click on canvas creates an editable text box (or opens existing text item).
     if (tool === "text") {
       event.preventDefault();
-      const existing = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 6)) as WhiteboardTextItem | undefined;
+      const textHeights = readTextHeights();
+      const existing = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 6, textHeights)) as WhiteboardTextItem | undefined;
       if (existing) {
         setEditingTextId(existing.id);
-        setSelectedIds(new Set([existing.id]));
         return;
       }
       const ink = resolveReadableInkColor(effectivePenColor, effectiveBackground);
@@ -977,19 +1149,22 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       };
       updateActivePageItems(items => [...items, item], true);
       setEditingTextId(item.id);
-      setSelectedIds(new Set([item.id]));
       return;
     }
 
-    // Laser pointer: ephemeral red trail.
+    // Laser pointer: ephemeral glowing red trail.
     if (tool === "laser") {
       event.preventDefault();
+      if (event.pointerType !== "touch") updateStageCursor(event.clientX, event.clientY, "laser");
       laserRef.current.push({ x: wx, y: wy, time: Date.now() });
       requestRedraw();
       const onMove = (e: PointerEvent) => {
-        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-        laserRef.current.push({ x: nx, y: ny, time: Date.now() });
-        requestRedraw();
+        if (e.pointerType !== "touch") updateStageCursor(e.clientX, e.clientY, "laser");
+        for (const sample of coalescedPointerEvents(e)) {
+          const [nx, ny] = clientToWorld(sample.clientX, sample.clientY);
+          laserRef.current.push({ x: nx, y: ny, time: Date.now() });
+        }
+        paintCanvasRef.current?.();
       };
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
@@ -1010,19 +1185,58 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         flashNotice(checked.notice);
       }
 
+      // Straight highlighter bar when straight mode is enabled or Shift is held.
+      if (tool === "highlighter" && (prefs.highlighterStraight || event.shiftKey)) {
+        const origin: [number, number] = [wx, wy];
+        const bar: WhiteboardStrokeItem = {
+          id: nextId("stroke"),
+          kind: "stroke",
+          tool: "highlighter",
+          color: checked.color,
+          width: prefs.highlighterWidth,
+          points: [origin, origin]
+        };
+        activeStrokeRef.current = bar;
+        previewShapeRef.current = null;
+        scheduleCanvasPaint();
+
+        const onMove = (e: PointerEvent) => {
+          if (e.pointerType !== "touch") updateStageCursor(e.clientX, e.clientY, "highlighter");
+          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+          const end = straightenHighlighterEndpoints(origin, [nx, ny], e.shiftKey ? 15 : undefined);
+          activeStrokeRef.current = { ...bar, points: [origin, end] };
+          scheduleCanvasPaint();
+        };
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          const finished = activeStrokeRef.current;
+          activeStrokeRef.current = null;
+          if (finished) {
+            const [a, b] = finished.points;
+            if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 4 / viewport.zoom) {
+              updateActivePageItems(items => [...items, finished], true);
+            }
+          }
+          scheduleCanvasPaint();
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        return;
+      }
+
       // Lines go to the points and lines of a figure they come close to.
       const guides = tool === "pen" ? boardGuides() : guidesOnBoard([]);
       const reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
       lineMarksRef.current = [];
 
-      // Arrow mode or holding Shift with pen draws a crisp straight line/arrow immediately.
-      if (tool === "pen" && (prefs.penArrow || event.shiftKey)) {
-        const shapeType = prefs.penArrow ? "arrow" : "line";
+      // Holding Shift with pen draws a crisp straight line immediately.
+      if (tool === "pen" && event.shiftKey) {
         const start = lineStart(guides, [wx, wy], reach), origin = start?.at ?? [wx, wy];
         const shape: WhiteboardShapeItem = {
           id: nextId("shape"),
           kind: "shape",
-          shapeType,
+          shapeType: "line",
           color: checked.color,
           width: prefs.penWidth,
           ...(prefs.penDashed ? { dashed: true } : {}),
@@ -1031,14 +1245,15 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         activeStrokeRef.current = null;
         previewShapeRef.current = shape;
         lineMarksRef.current = start ? [start] : [];
-        requestRedraw();
+        scheduleCanvasPaint();
 
         const onMove = (e: PointerEvent) => {
+          if (e.pointerType !== "touch") updateStageCursor(e.clientX, e.clientY, "pen");
           const [nx, ny] = clientToWorld(e.clientX, e.clientY);
           const { end, mark } = lineEnd(guides, origin, [nx, ny], reach, { onFigure: Boolean(start), steps: e.shiftKey });
           previewShapeRef.current = { ...shape, points: [origin, end] };
           lineMarksRef.current = [start, mark].flatMap(found => found ?? []);
-          requestRedraw();
+          scheduleCanvasPaint();
         };
         const onUp = () => {
           window.removeEventListener("pointermove", onMove);
@@ -1052,7 +1267,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
               updateActivePageItems(items => [...items, finished], true);
             }
           }
-          requestRedraw();
+          scheduleCanvasPaint();
         };
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
@@ -1072,14 +1287,25 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       previewShapeRef.current = null;
       holdAnchorRef.current = [wx, wy];
       heldShapeRef.current = null;
-      requestRedraw();
+      let heldHighlighterOrigin: [number, number] | null = null;
+      scheduleCanvasPaint();
 
       const armHoldShape = () => {
         clearHoldTimer();
-        if (tool !== "pen") return;
         holdTimerRef.current = window.setTimeout(() => {
           const current = activeStrokeRef.current;
           if (!current) return;
+          if (tool === "highlighter") {
+            if (current.points.length < 3) return;
+            const start: [number, number] = [current.points[0][0], current.points[0][1]];
+            const lastPt = current.points[current.points.length - 1];
+            const end = straightenHighlighterEndpoints(start, [lastPt[0], lastPt[1]]);
+            if (Math.hypot(end[0] - start[0], end[1] - start[1]) < 18 / viewport.zoom) return;
+            heldHighlighterOrigin = start;
+            activeStrokeRef.current = { ...current, points: [start, end] };
+            scheduleCanvasPaint();
+            return;
+          }
           const drawn = recognizeHeldShape(current.points);
           if (!drawn) return;
           const { shape: recognized, onFigure, marks } = lineUpShape(guides, drawn, reach);
@@ -1097,15 +1323,23 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           heldShapeRef.current = { shape, at: [x, y], onFigure, marks };
           lineMarksRef.current = marks;
           flashNotice("已修正形状，拖动可调整大小");
-          requestRedraw();
+          scheduleCanvasPaint();
         }, HOLD_SHAPE_DELAY_MS);
       };
       armHoldShape();
 
       const onMove = (e: PointerEvent) => {
-        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+        if (e.pointerType !== "touch") updateStageCursor(e.clientX, e.clientY, tool);
+        if (heldHighlighterOrigin && activeStrokeRef.current) {
+          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
+          const end = straightenHighlighterEndpoints(heldHighlighterOrigin, [nx, ny], e.shiftKey ? 15 : undefined);
+          activeStrokeRef.current = { ...activeStrokeRef.current, points: [heldHighlighterOrigin, end] };
+          scheduleCanvasPaint();
+          return;
+        }
         const held = heldShapeRef.current;
         if (held) {
+          const [nx, ny] = clientToWorld(e.clientX, e.clientY);
           // Once recognized, dragging moves a line's end or scales the shape. Trembling while letting go does neither.
           const { shape, at, onFigure, marks } = held;
           if (Math.hypot(nx - at[0], ny - at[1]) < HELD_SHAPE_SLACK / viewport.zoom) {
@@ -1121,19 +1355,24 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             previewShapeRef.current = scaleItem(shape, cx, cy, ratio, ratio) as WhiteboardShapeItem;
             lineMarksRef.current = [];
           }
-          requestRedraw();
+          scheduleCanvasPaint();
           return;
         }
         const current = activeStrokeRef.current;
         if (!current) return;
-        const last = current.points[current.points.length - 1];
-        if (Math.hypot(nx - last[0], ny - last[1]) < 1.2 / viewport.zoom) return;
-        current.points.push([nx, ny, e.pressure]);
-        if (holdAnchorRef.current && Math.hypot(nx - holdAnchorRef.current[0], ny - holdAnchorRef.current[1]) > 7 / viewport.zoom) {
-          holdAnchorRef.current = [nx, ny];
-          armHoldShape();
+        let added = false;
+        for (const sample of coalescedPointerEvents(e)) {
+          const [nx, ny] = clientToWorld(sample.clientX, sample.clientY);
+          const last = current.points[current.points.length - 1];
+          if (Math.hypot(nx - last[0], ny - last[1]) < 1.2 / viewport.zoom) continue;
+          current.points.push([nx, ny, sample.pressure]);
+          added = true;
+          if (holdAnchorRef.current && Math.hypot(nx - holdAnchorRef.current[0], ny - holdAnchorRef.current[1]) > 7 / viewport.zoom) {
+            holdAnchorRef.current = [nx, ny];
+            armHoldShape();
+          }
         }
-        requestRedraw();
+        if (added) scheduleCanvasPaint();
       };
 
       const onUp = () => {
@@ -1151,7 +1390,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         } else if (finished && !(closesPenSettings && finished.points.every(([x, y]) => Math.hypot(x - wx, y - wy) < TAP_SLACK / viewport.zoom))) {
           updateActivePageItems(items => [...items, finished], true);
         }
-        requestRedraw();
+        scheduleCanvasPaint();
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
@@ -1208,8 +1447,9 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       event.preventDefault();
       const pageIdx = activePageIndexRef.current;
       const itemsNow = pagesRef.current[pageIdx]?.items ?? [];
+      const textHeights = readTextHeights();
 
-      const only = selectedIds.size === 1 ? itemsNow.find(item => selectedIds.has(item.id)) : undefined, holds = holdsOf(only, viewport.zoom);
+      const only = selectedIds.size === 1 ? itemsNow.find(item => selectedIds.has(item.id)) : undefined, holds = holdsOf(only, viewport.zoom, textHeights);
       const hitR = HOLD_REACH[event.pointerType as keyof typeof HOLD_REACH] ?? HOLD_REACH.mouse, reachHere = hitR / viewport.zoom, { pointerId } = event;
       /** Follows the pointer until it is lifted; `drag` is told of moves once it has gone far enough to be one. */
       const follow = (drag: (x: number, y: number, shift: boolean) => void, end?: (moved: boolean) => void) => {
@@ -1249,14 +1489,14 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         follow((x, y) => showItems(itemsNow.map(item => item.id === letter.id && (item.kind === "shape" || item.kind === "solid") ? withLetterAt(item, letter, [letter.x + x - wx, letter.y + y - wy]) : item)));
       };
       if (only && hold && hold.away <= reachHere && !isLetter(hold.away)) {
-        const guides = only.kind === "axes" ? guidesOnBoard([]) : boardGuides(only.id), reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
+        const guides = only.kind === "axes" || only.kind === "text" ? guidesOnBoard([]) : boardGuides(only.id), reach = (event.pointerType === "mouse" ? LINE_UP_REACH.mouse : LINE_UP_REACH.pen) / viewport.zoom;
         follow((x, y, shift) => {
           let to: [number, number] = [x, y], mark: LineMark | null = null;
           if (only.kind === "shape" && (only.shapeType === "line" || only.shapeType === "arrow")) { const found = lineEnd(guides, only.points[1 - hold.index], to, reach, { onFigure: true, steps: shift }); to = found.end; mark = found.mark; }
-          else if (only.kind !== "axes") { mark = lineStart(guides, to, reach); to = mark?.at ?? to; }
+          else if (only.kind !== "axes" && only.kind !== "text") { mark = lineStart(guides, to, reach); to = mark?.at ?? to; }
           const next = heldAt(only, hold.index, to, shift, viewport.zoom);
           // A corner that is kept from going there has not been lined up with anything.
-          const there = holdsOf(next, viewport.zoom).at[hold.index];
+          const there = holdsOf(next, viewport.zoom, textHeights).at[hold.index];
           lineMarksRef.current = mark && there && Math.hypot(there[0] - mark.at[0], there[1] - mark.at[1]) < 1 ? [mark] : [];
           showItems(itemsNow.map(item => item.id === only.id ? next : item));
         });
@@ -1264,7 +1504,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       }
 
       // The corners of the frame enlarge what is selected.
-      const selBounds = holds.frame ? selectionBoundsForIds(itemsNow, selectedIds) : null;
+      const selBounds = holds.frame ? selectionBoundsForIds(itemsNow, selectedIds, textHeights) : null;
       if (selBounds) {
         const { x, y, width, height } = selectionFrame(selBounds, viewport.zoom, holds.pad);
         const corners: Array<{ x: number; y: number; oppX: number; oppY: number }> = [
@@ -1276,12 +1516,19 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         const corner = corners.find(c => { const away = Math.hypot(wx - c.x, wy - c.y); return away <= reachHere && !isLetter(away); });
         if (corner) {
           const scaled = withInkOnPictures(selectedIds, itemsNow), origDx = corner.x - corner.oppX, origDy = corner.y - corner.oppY;
+          const origLenSq = origDx * origDx + origDy * origDy;
           follow((nx, ny, shift) => {
             const rawSx = Math.abs(origDx) > 4 ? (nx - corner.oppX) / origDx : 1;
             const rawSy = Math.abs(origDy) > 4 ? (ny - corner.oppY) / origDy : 1;
-            const uniform = Math.max(0.15, Math.min(8, (Math.abs(rawSx) + Math.abs(rawSy)) / 2));
-            // A coordinate system keeps its proportions, and what is written on it stays on it.
-            const free = shift && only?.kind !== "axes", sx = free ? Math.max(0.15, Math.min(8, Math.abs(rawSx))) : uniform, sy = free ? Math.max(0.15, Math.min(8, Math.abs(rawSy))) : uniform;
+            // Project onto the anchor-to-corner diagonal so dragging inward shrinks monotonically and never flips.
+            const projected = origLenSq > 16
+              ? ((nx - corner.oppX) * origDx + (ny - corner.oppY) * origDy) / origLenSq
+              : 1;
+            const uniform = Math.max(0.15, Math.min(8, projected));
+            // Coordinate systems and single text boxes scale uniformly from corners (width reflow uses left/right side handles).
+            const free = shift && only?.kind !== "axes" && only?.kind !== "text";
+            const sx = free ? Math.max(0.15, Math.min(8, rawSx)) : uniform;
+            const sy = free ? Math.max(0.15, Math.min(8, rawSy)) : uniform;
             showItems(itemsNow.map(item => scaled.has(item.id) ? scaleItem(item, corner.oppX, corner.oppY, sx, sy) : item));
           });
           return;
@@ -1290,7 +1537,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       if (lettered) { moveLetter(lettered); return; }
 
-      const found = itemAt(itemsNow, wx, wy, 8 / viewport.zoom);
+      const found = itemAt(itemsNow, wx, wy, 8 / viewport.zoom, textHeights);
       // A closed shape is taken hold of by its lines, and once selected anywhere inside.
       const hit = (!found || isBehindInk(found)) && only?.kind === "shape" && insideShape(only, wx, wy) ? only : found;
       if (hit) {
@@ -1338,50 +1585,98 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         return;
       }
 
-      // Empty area drag -> marquee selection.
+      // Pressing anywhere inside an active selection box drags the whole selection; a plain click dismisses it.
+      if (!event.shiftKey && selectedIds.size > 0 && selBounds) {
+        const frame = selectionFrame(selBounds, viewport.zoom, holds.pad);
+        if (wx >= frame.x && wx <= frame.x + frame.width && wy >= frame.y && wy <= frame.y + frame.height) {
+          const movedIds = withInkOnPictures(selectedIds, itemsNow);
+          follow(
+            (x, y) => showItems(itemsNow.map(item => movedIds.has(item.id) ? translateItem(item, x - wx, y - wy) : item)),
+            moved => { if (!moved) setSelectedIds(new Set()); }
+          );
+          return;
+        }
+      }
+
+      // Empty area drag -> freehand lasso selection.
       setSelectedIds(new Set());
-      marqueeRef.current = { minX: wx, minY: wy, maxX: wx, maxY: wy };
-      requestRedraw();
+      lassoRef.current = [[wx, wy]];
+      scheduleCanvasPaint();
       const onMove = (e: PointerEvent) => {
-        const [nx, ny] = clientToWorld(e.clientX, e.clientY);
-        marqueeRef.current = { minX: Math.min(wx, nx), minY: Math.min(wy, ny), maxX: Math.max(wx, nx), maxY: Math.max(wy, ny) };
-        requestRedraw();
+        const path = lassoRef.current;
+        if (!path) return;
+        let added = false;
+        for (const sample of coalescedPointerEvents(e)) {
+          const [nx, ny] = clientToWorld(sample.clientX, sample.clientY);
+          const last = path[path.length - 1];
+          if (Math.hypot(nx - last[0], ny - last[1]) >= 3 / viewport.zoom) {
+            path.push([nx, ny]);
+            added = true;
+          }
+        }
+        if (added) scheduleCanvasPaint();
       };
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
-        const box = marqueeRef.current;
-        marqueeRef.current = null;
-        if (box && (box.maxX - box.minX > 4 || box.maxY - box.minY > 4)) {
-          const picked = new Set(itemsNow.filter(item => rectsIntersect(itemBounds(item), box)).map(item => item.id));
-          setSelectedIds(picked);
+        const loop = lassoRef.current;
+        lassoRef.current = null;
+        if (loop && loop.length >= 3) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (const [lx, ly] of loop) {
+            if (lx < minX) minX = lx;
+            if (ly < minY) minY = ly;
+            if (lx > maxX) maxX = lx;
+            if (ly > maxY) maxY = ly;
+          }
+          if (Math.hypot(maxX - minX, maxY - minY) > 8 / viewport.zoom) {
+            const picked = new Set(itemsNow.filter(item => itemInsideLasso(item, loop)).map(item => item.id));
+            setSelectedIds(picked);
+          }
         }
-        requestRedraw();
+        scheduleCanvasPaint();
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
     }
   };
 
-  /** Tells by the pointer what a press would take hold of, and shows the place on a curve that a click would mark. */
+  /** Tells by the pointer what a press would take hold of, shows live nib/eraser/laser previews, and curve spots. */
   const handleStageHover = (event: ReactPointerEvent<HTMLDivElement>) => {
     const stage = stageRef.current;
     if (!stage || event.buttons || event.pointerType === "touch") return;
-    if (tool !== "select" || (event.target as HTMLElement).closest(".wb-axes-panel, .wb-selection-bar, .wb-popover")) {
+    const overChrome = Boolean((event.target as HTMLElement).closest(".wb-axes-panel, .wb-selection-bar, .wb-popover, .wb-right-bar, .wb-right-subbar, .wb-bottom-bar, .wb-corner-btn, .wb-text-editor-box, .wb-question-drag-bar, .wb-question-resize-handle, .wb-image-extract-btn"));
+    if (overChrome) {
+      lastPointerRef.current = null;
+      if (toolCursorRef.current) {
+        toolCursorRef.current = null;
+        scheduleCanvasPaint();
+      }
+    } else {
+      lastPointerRef.current = { clientX: event.clientX, clientY: event.clientY };
+      if (tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser") {
+        updateStageCursor(event.clientX, event.clientY);
+      } else if (toolCursorRef.current) {
+        toolCursorRef.current = null;
+        scheduleCanvasPaint();
+      }
+    }
+    if (tool !== "select" || overChrome) {
       if (stage.style.cursor) stage.style.cursor = "";
-      if (tool === "select" && (lineMarksRef.current.length || heldAxisRef.current || heldLetterRef.current)) { lineMarksRef.current = []; heldAxisRef.current = null; heldLetterRef.current = null; requestRedraw(); }
+      if (tool === "select" && (lineMarksRef.current.length || heldAxisRef.current || heldLetterRef.current)) { lineMarksRef.current = []; heldAxisRef.current = null; heldLetterRef.current = null; scheduleCanvasPaint(); }
       return;
     }
-    const [x, y] = clientToWorld(event.clientX, event.clientY), items = pagesRef.current[activePageIndexRef.current]?.items ?? [], holds = holdsOf(onlySelected, viewport.zoom), reach = HOLD_REACH.mouse / viewport.zoom;
-    const frame = holds.frame ? selectionBoundsForIds(items, selectedIds) : null, box = frame && selectionFrame(frame, viewport.zoom, holds.pad);
+    const [x, y] = clientToWorld(event.clientX, event.clientY), items = pagesRef.current[activePageIndexRef.current]?.items ?? [], textHeights = readTextHeights(), holds = holdsOf(onlySelected, viewport.zoom, textHeights), reach = HOLD_REACH.mouse / viewport.zoom;
+    const frame = holds.frame ? selectionBoundsForIds(items, selectedIds, textHeights) : null, box = frame && selectionFrame(frame, viewport.zoom, holds.pad);
     const own = onlySelected ? letterAt(boardLetters.filter(({ id }) => id === onlySelected.id), [x, y], reach * 0.4) : null;
     const near = (at: readonly [number, number]) => { const away = Math.hypot(at[0] - x, at[1] - y); return away <= reach && !(own && !event.shiftKey && own.away < away); }, hold = holds.at.findIndex(near);
     const corner = box ? ([[box.x, box.y], [box.x + box.width, box.y + box.height], [box.x + box.width, box.y], [box.x, box.y + box.height]] as const).findIndex(near) : -1;
     const letter = hold >= 0 || corner >= 0 || event.shiftKey ? null : own ?? letterAt(boardLetters.filter(({ id }) => selectedIds.size < 2 || !selectedIds.has(id)), [x, y], 2 / viewport.zoom);
-    const under = letter ? undefined : itemAt(items, x, y, 8 / viewport.zoom), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
+    const under = letter ? undefined : itemAt(items, x, y, 8 / viewport.zoom, textHeights), inside = onlySelected?.kind === "shape" && insideShape(onlySelected, x, y);
+    const inSelectionBox = Boolean(box && selectedIds.size > 0 && x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height);
     const spot = hold < 0 && corner < 0 && under && under === onlySelected && under.kind === "axes" ? curveSpotNear(under, [x, y], reach) : null;
     const axis = hold < 0 && corner < 0 && under?.kind === "axes" && spot?.marked === undefined && !(selectedIds.size > 1 && selectedIds.has(under.id)) ? axisNear(under, [x, y], reach) : null;
-    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : axis ? { x: "row-resize", y: "col-resize", origin: "all-scroll" }[axis] : letter || under || inside ? "move" : "";
+    stage.style.cursor = hold >= 0 ? onlySelected?.kind === "text" ? "ew-resize" : onlySelected?.kind === "axes" ? hold < 2 ? "ew-resize" : "ns-resize" : "pointer" : corner >= 0 ? corner < 2 ? "nwse-resize" : "nesw-resize" : spot ? "pointer" : axis ? { x: "row-resize", y: "col-resize", origin: "all-scroll" }[axis] : letter || under || inside || inSelectionBox ? "move" : "";
     const marks: LineMark[] = spot && spot.marked === undefined ? [{ at: spot.at, name: plainPlace(spot.spot, under?.kind === "axes" && Boolean(under.pi)) }] : [];
     const was = heldAxisRef.current, wasLetter = heldLetterRef.current;
     if (letter?.letter.id !== wasLetter?.id || letter?.letter.index !== wasLetter?.index) {
@@ -1403,7 +1698,8 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const handleStageDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (tool !== "select") return;
     const [wx, wy] = clientToWorld(event.clientX, event.clientY);
-    const hit = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 8 / viewport.zoom));
+    const textHeights = readTextHeights();
+    const hit = [...(activePage?.items ?? [])].reverse().find(item => item.kind === "text" && hitTestItem(item, wx, wy, 8 / viewport.zoom, textHeights));
     if (hit) setEditingTextId(hit.id);
   };
 
@@ -1455,10 +1751,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       ...(guides ? { guides } : {})
     };
     updateActivePageItems(items => [...items, item], true);
-    setTool("select");
+    chooseTool("select");
     setSelectedIds(new Set([item.id]));
     flashNotice("已将图片放到画布，可拖动或缩放标注");
-  }, [figureGuides, flashNotice, storeCanvasPicture, updateActivePageItems]);
+  }, [chooseTool, figureGuides, flashNotice, storeCanvasPicture, updateActivePageItems]);
 
   // Paste clipboard image (Cmd/Ctrl+V) directly onto the whiteboard, stored as a workspace blob.
   useEffect(() => {
@@ -1505,7 +1801,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             ...stored.item
           };
           updateActivePageItems(list => [...list, item], true);
-          setTool("select");
+          chooseTool("select");
           setSelectedIds(new Set([item.id]));
           requestRedraw();
           flashNotice("已粘贴图片到画布");
@@ -1516,18 +1812,18 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [editingTextId, flashNotice, requestRedraw, storeCanvasPicture, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
+  }, [chooseTool, editingTextId, flashNotice, requestRedraw, storeCanvasPicture, updateActivePageItems, viewport.x, viewport.y, viewport.zoom]);
 
   /** A page as it is exported, the first with its question whichever page is shown. */
   const pagePicture = useCallback((index: number) => {
     const { width, height } = stageRef.current!.getBoundingClientRect(), question = index === 0 ? questionElRef.current : null;
     if (index === 0 && !question && !isBlank) throw new Error("题目还没有显示出来，请稍后重试。");
-    const items = whiteboardDisplayItems(pages[index]?.items ?? [], effectiveBackground);
+    const items = index === activePageIndex ? displayItems : whiteboardDisplayItems(pages[index]?.items ?? [], effectiveBackground);
     return exportWhiteboardPageToPng({
       width,
       height,
       background: effectiveBackground,
-      showGrid: prefs.showGrid,
+      pattern: prefs.pattern,
       viewport,
       items,
       letters: lettersOn(items, index === 0 ? questionFigures : []),
@@ -1536,7 +1832,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       questionElement: question,
       questionLayout: question ? questionLayout : null
     });
-  }, [effectiveBackground, isBlank, lightPictures, pages, prefs.showGrid, questionFigures, questionLayout, viewport]);
+  }, [activePageIndex, displayItems, effectiveBackground, isBlank, lightPictures, pages, prefs.pattern, questionFigures, questionLayout, viewport]);
 
   const handleCopyPng = useCallback(async () => {
     if (exporting || !stageRef.current) return;
@@ -1600,18 +1896,38 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   );
 
   // Text is not drawn on the canvas; on a light picture it needs the board's color around it as other chalk does.
-  const lightUnderText = surface.isDark && activePage?.items.some(item => item.kind === "text")
-    ? [...(activePageIndex === 0 ? lightPictures : []), ...lightCanvasPictures(activePage.items, imageCacheRef.current)] : [];
+  const lightUnderText = surface.isDark && displayItems.some(item => item.kind === "text")
+    ? [...(activePageIndex === 0 ? lightPictures : []), ...lightCanvasPictures(displayItems, imageCacheRef.current)] : [];
 
-  // A menu of the bottom bar opens above its own button and stays inside the window.
+  // Anchor right-side and bottom-bar popovers directly to their trigger buttons while staying clear of the subbar.
   useLayoutEffect(() => {
     if (!popover) return;
     const place = () => {
-      const menu = overlayRef.current?.querySelector<HTMLElement>(".wb-popover-bottom");
-      const button = overlayRef.current?.querySelector<HTMLElement>('.wb-bottom-bar [aria-expanded="true"]');
-      if (!menu || !button) return;
-      const { left, width } = button.getBoundingClientRect(), reach = menu.offsetWidth / 2 + MENU_EDGE;
-      menu.style.left = `${Math.max(reach, Math.min(window.innerWidth - reach, left + width / 2))}px`;
+      const root = overlayRef.current;
+      if (!root) return;
+      const rightMenu = root.querySelector<HTMLElement>(".wb-popover-right");
+      const rightButton = root.querySelector<HTMLElement>('.wb-right-subbar [aria-expanded="true"], .wb-right-bar [aria-expanded="true"]');
+      if (rightMenu && rightButton) {
+        const subbar = root.querySelector<HTMLElement>(".wb-right-subbar");
+        const bar = root.querySelector<HTMLElement>(".wb-right-bar");
+        const anchorLeft = Math.min(
+          subbar ? subbar.getBoundingClientRect().left : Infinity,
+          bar ? bar.getBoundingClientRect().left : Infinity,
+          rightButton.getBoundingClientRect().left
+        );
+        const { top, height } = rightButton.getBoundingClientRect();
+        const menuH = rightMenu.offsetHeight;
+        const maxTop = Math.max(MENU_EDGE, window.innerHeight - 74 - menuH);
+        rightMenu.style.top = `${Math.round(Math.max(MENU_EDGE, Math.min(maxTop, top + height / 2 - menuH / 2)))}px`;
+        rightMenu.style.right = `${Math.round(window.innerWidth - anchorLeft + 10)}px`;
+      }
+      const bottomMenu = root.querySelector<HTMLElement>(".wb-popover-bottom");
+      const bottomButton = root.querySelector<HTMLElement>('.wb-bottom-bar [aria-expanded="true"]');
+      if (bottomMenu && bottomButton) {
+        const { left, width } = bottomButton.getBoundingClientRect();
+        const reach = bottomMenu.offsetWidth / 2 + MENU_EDGE;
+        bottomMenu.style.left = `${Math.max(reach, Math.min(window.innerWidth - reach, left + width / 2))}px`;
+      }
     };
     place();
     window.addEventListener("resize", place);
@@ -1620,7 +1936,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
   // The questions open at the one on the board.
   useLayoutEffect(() => {
-    if (popover === "questions") questionsMenuRef.current?.querySelector(".active")?.scrollIntoView({ block: "center" });
+    if (popover?.kind === "questions") questionsMenuRef.current?.querySelector(".active")?.scrollIntoView({ block: "center" });
   }, [popover, currentQuestionId]);
 
   const changeFontScale = (value: number) => {
@@ -1639,12 +1955,21 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
     else setShowAnalysis(next);
     if (activePageIndex > 0) flashNotice(`已在第 1 页${next ? "显示" : "隐藏"}${part}`, true);
   };
+
+  const toggleWriting = () => {
+    setPopover(null);
+    setSelectedIds(new Set());
+    setEditingTextId(null);
+    lineMarksRef.current = [];
+    setWritingHidden(hidden => !hidden);
+  };
   const colors = useMemo(() => figureColors(effectiveBackground), [effectiveBackground]);
   /** What is selected, on the screen. */
   const aroundSelected = (() => {
-    const bounds = tool === "select" && !editingTextId ? selectionBoundsForIds(activePage?.items ?? [], selectedIds) : null;
+    const textHeights = readTextHeights();
+    const bounds = tool === "select" && !editingTextId ? selectionBoundsForIds(activePage?.items ?? [], selectedIds, textHeights) : null;
     if (!bounds) return null;
-    const { x, y, width, height } = selectionFrame(bounds, viewport.zoom, holdsOf(onlySelected, viewport.zoom).pad), letters = boardLetters.filter(({ id }) => selectedIds.has(id));
+    const { x, y, width, height } = selectionFrame(bounds, viewport.zoom, holdsOf(onlySelected, viewport.zoom, textHeights).pad), letters = boardLetters.filter(({ id }) => selectedIds.has(id));
     // The letters are left free as well, to be taken hold of.
     const top = Math.min(y, ...letters.map(letter => letter.y - letter.h)), bottom = Math.max(y + height, ...letters.map(letter => letter.y + letter.h));
     return { left: viewport.x + x * viewport.zoom, top: viewport.y + top * viewport.zoom, right: viewport.x + (x + width) * viewport.zoom, bottom: viewport.y + bottom * viewport.zoom };
@@ -1662,10 +1987,36 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
   const changeSelected = (change: (item: WhiteboardItem) => WhiteboardItem) => updateActivePageItems(items => items.map(item => selectedIds.has(item.id) ? change(item) : item));
   const deleteSelected = () => { updateActivePageItems(items => items.filter(item => !selectedIds.has(item.id))); setSelectedIds(new Set()); };
 
+  const selectionSwatches = useMemo(() => {
+    const base = onlyHighlighters ? WHITEBOARD_HIGHLIGHTER_SWATCHES : penSwatchesForBackground(effectiveBackground);
+    const shortcutColors = prefs.shortcuts[shortcutKeys(onlyHighlighters, effectiveBackground).colors];
+    const seen = new Set(base.map(s => s.color.toLowerCase()));
+    const extras = shortcutColors
+      .filter(c => !seen.has(c.toLowerCase()))
+      .map((c, i) => ({ id: `custom-${i}`, label: c.toUpperCase(), color: c }));
+    return [...base, ...extras];
+  }, [effectiveBackground, onlyHighlighters, prefs.shortcuts]);
+
   const revealed = [showAnswer && "答案", showAnalysis && "解析"].filter(Boolean).join("和");
   const shownTool = erasingForNow ? "eraser" : tool;
   /** The button lit in the toolbar: choosing a shape, no other tool looks to be at work. */
-  const litTool = popover === "shape" ? "shape" : shownTool;
+  const litTool = popover?.kind === "shape" ? "shape" : shownTool;
+  const activePenKeys = shortcutKeys(chosenTool === "highlighter", effectiveBackground);
+  const activePenColors = prefs.shortcuts[activePenKeys.colors];
+  const activePenWidths = prefs.shortcuts[activePenKeys.widths];
+  const currentStrokeColor = chosenTool === "highlighter" ? prefs.highlighterColor : effectivePenColor;
+  const currentStrokeWidth = chosenTool === "highlighter" ? prefs.highlighterWidth : prefs.penWidth;
+  const preferredColorSlot = chosenTool === "highlighter" ? pickedSlots.hiColor : pickedSlots.penColor;
+  const preferredWidthSlot = chosenTool === "highlighter" ? pickedSlots.hiWidth : pickedSlots.penWidth;
+  const activeColorSlot = preferredColorSlot >= 0 && preferredColorSlot < activePenColors.length && activePenColors[preferredColorSlot].toLowerCase() === currentStrokeColor.toLowerCase()
+    ? preferredColorSlot
+    : activePenColors.findIndex(c => c.toLowerCase() === currentStrokeColor.toLowerCase());
+  const strokeMatchesSlot = (slotIndex: number) =>
+    activePenWidths[slotIndex] === currentStrokeWidth &&
+    (chosenTool === "highlighter" || Boolean(prefs.shortcuts.penDashed[slotIndex]) === prefs.penDashed);
+  const activeWidthSlot = preferredWidthSlot >= 0 && preferredWidthSlot < activePenWidths.length && strokeMatchesSlot(preferredWidthSlot)
+    ? preferredWidthSlot
+    : activePenWidths.findIndex((_, i) => strokeMatchesSlot(i));
   const canvasInteractive = tool === "pen" || tool === "highlighter" || tool === "eraser" || tool === "laser" || tool === "hand" || tool === "text" || tool === "shape";
 
   const overlayThemeVars = {
@@ -1699,6 +2050,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         className={`wb-stage wb-tool-${shownTool}`}
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStageHover}
+        onPointerLeave={() => {
+          lastPointerRef.current = null;
+          if (toolCursorRef.current) {
+            toolCursorRef.current = null;
+            scheduleCanvasPaint();
+          }
+        }}
         onDoubleClick={handleStageDoubleClick}
         onContextMenu={event => { if (!(event.target as HTMLElement).closest(".wb-text-editor-box")) event.preventDefault(); }}
         onWheel={handleWheel}
@@ -1736,6 +2094,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         {loadError ? <div className="wb-error-banner" role="alert">{loadError}</div> : null}
 
         <canvas ref={canvasRef} className="wb-canvas" />
+        <canvas ref={highlighterCanvasRef} className="wb-highlighter-canvas" />
 
         {/* Rendered text annotations (supports inline/display $LaTeX$). */}
         <div
@@ -1749,6 +2108,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             return (
               <div
                 key={item.id}
+                data-text-id={item.id}
                 className={`wb-text-item${lightUnderText.some(picture => rectsIntersect(picture, itemBounds(item))) ? " is-on-picture" : ""}`}
                 style={{
                   left: `${item.x}px`,
@@ -1775,14 +2135,23 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           >
             <textarea
               autoFocus
+              rows={1}
               value={editingTextItem.text}
               placeholder="输入文字，支持 $LaTeX$ 公式"
               style={{
                 color: editingTextItem.color,
                 fontSize: `${editingTextItem.fontSize * viewport.zoom}px`
               }}
+              ref={el => {
+                if (!el) return;
+                el.style.height = "auto";
+                el.style.height = `${el.scrollHeight}px`;
+              }}
               onChange={event => {
-                const value = event.target.value;
+                const el = event.currentTarget;
+                el.style.height = "auto";
+                el.style.height = `${el.scrollHeight}px`;
+                const value = el.value;
                 updateActivePageItems(items => items.map(item => (item.id === editingTextItem.id && item.kind === "text" ? { ...item, text: value } : item)), false);
               }}
               onBlur={() => {
@@ -1805,13 +2174,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
 
       {aroundSelected && onlySelected?.kind === "axes" ? (
         <AxesPanel
-          key={onlySelected.id} item={onlySelected} colors={colors} around={aroundSelected} right={TOOLBAR_ROOM} isNew={onlySelected.id === newAxesId} byTouch={byTouchRef.current} away={dragging || popover === "shape"}
+          key={onlySelected.id} item={onlySelected} colors={colors} around={aroundSelected} right={TOOLBAR_ROOM} isNew={onlySelected.id === newAxesId} byTouch={byTouchRef.current} away={dragging || popover?.kind === "shape"}
           staysPut={placedAxes.has(onlySelected.id) || inkOnPicture(onlySelected, (activePage?.items ?? []).slice((activePage?.items ?? []).indexOf(onlySelected) + 1)).size > 0}
           onChange={changeItem} onDelete={deleteSelected}
         />
       ) : aroundSelected && !dragging && !popover ? (
         <SelectionBar
-          key={[...selectedIds].join()} look={selectionLook} swatches={onlyHighlighters ? WHITEBOARD_HIGHLIGHTER_SWATCHES : penSwatchesForBackground(effectiveBackground)} around={aroundSelected} right={TOOLBAR_ROOM}
+          key={[...selectedIds].join()} look={selectionLook} swatches={selectionSwatches} around={aroundSelected} right={TOOLBAR_ROOM}
           onColor={color => changeSelected(item => item.kind === "image" ? item : { ...item, color: onlyHighlighters ? color : resolveReadableInkColor(color, effectiveBackground).color })}
           onWidth={width => changeSelected(item => item.kind === "shape" || item.kind === "solid" || item.kind === "stroke" && item.tool === "pen" ? { ...item, width } : item)}
           onDashed={dashed => changeSelected(item => { if (item.kind !== "shape" && !(item.kind === "stroke" && item.tool === "pen")) return item; const { dashed: _, ...rest } = item; return dashed ? { ...rest, dashed } : rest; })}
@@ -1840,147 +2209,222 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
       </button>
 
-      {/* Right floating toolbar (lean MVP set) */}
-      <aside className="wb-toolbar" aria-label="白板工具">
-        <button type="button" className={litTool === "select" ? "active" : ""} title="选择 (V)" aria-label="选择" onClick={() => chooseTool("select")}>
-          <MousePointer2 size={16} />
-        </button>
-        <button type="button" className={litTool === "hand" ? "active" : ""} title="抓手平移 (H)" aria-label="抓手平移" onClick={() => chooseTool("hand")}>
-          <Hand size={16} />
-        </button>
-        <button
-          type="button"
-          className={litTool === "pen" || litTool === "highlighter" ? "active" : ""}
-          title="画笔与荧光笔 (P)"
-          aria-label="画笔"
-          onClick={() => {
-            if (tool !== "pen" && tool !== "highlighter") chooseTool("pen", "pen");
-            else setPopover(current => (current === "pen" ? null : "pen"));
-          }}
-        >
-          {tool === "highlighter" ? <Highlighter size={16} /> : <PenTool size={16} />}
-        </button>
-        <button
-          type="button"
-          className={litTool === "shape" ? "active" : ""}
-          title={shownTool === "shape" && prefs.figure ? `图形：${FIGURE_NAMES[prefs.figure]} (S)` : "坐标系与图形 (S)"}
-          aria-label="坐标系与图形"
-          aria-expanded={popover === "shape"}
-          onClick={() => setPopover(current => (current === "shape" ? null : "shape"))}
-        >
-          {tool === "shape" && prefs.figure ? <FigureIcon choice={prefs.figure} size={18} /> : <Shapes size={16} />}
-        </button>
-        <button
-          type="button"
-          className={litTool === "eraser" ? "active" : ""}
-          title="橡皮与清空 (E)"
-          aria-label="橡皮"
-          onClick={() => {
-            if (tool !== "eraser") chooseTool("eraser", "eraser");
-            else setPopover(current => (current === "eraser" ? null : "eraser"));
-          }}
-        >
-          <Eraser size={16} />
-        </button>
-        <button type="button" className={litTool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => chooseTool("laser")}>
-          <Pointer size={16} />
-        </button>
-        <button type="button" className={litTool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => chooseTool("text")}>
-          <Type size={16} />
-        </button>
-        <span className="wb-toolbar-sep" aria-hidden="true" />
-        <button type="button" title="撤销" aria-label="撤销" disabled={!history.past.length} onClick={handleUndo}>
-          <Undo2 size={16} />
-        </button>
-        <button type="button" title="重做" aria-label="重做" disabled={!history.future.length} onClick={handleRedo}>
-          <Redo2 size={16} />
-        </button>
+      {/* Right primary floating toolbar (compact, stationary) */}
+      <aside className="wb-right-bar" aria-label="白板工具">
+        <div className="wb-right-group">
+          <button type="button" className={litTool === "select" ? "active" : ""} title="套索与选择 (V)" aria-label="选择" onClick={() => chooseTool("select")}>
+            <MousePointer2 size={16} />
+          </button>
+          <button type="button" className={litTool === "hand" ? "active" : ""} title="抓手平移 (H / 按住空格)" aria-label="抓手平移" onClick={() => chooseTool("hand")}>
+            <Hand size={16} />
+          </button>
+          <button
+            type="button"
+            className={litTool === "pen" ? "active" : ""}
+            title={chosenTool === "pen" ? (subbarHidden ? "画笔（再点一次显示快捷栏）" : "画笔（再点一次收起快捷栏）") : "画笔 (P)"}
+            aria-label="画笔"
+            onClick={() => {
+              if (chosenTool !== "pen" || writingHidden) chooseTool("pen");
+              else {
+                setPopover(null);
+                setSubbarHidden(hidden => !hidden);
+              }
+            }}
+          >
+            <PenTool size={16} />
+          </button>
+          <button
+            type="button"
+            className={litTool === "highlighter" ? "active" : ""}
+            title={chosenTool === "highlighter" ? "荧光笔（再点一次设置绘制方式）" : "荧光笔 (M)"}
+            aria-label="荧光笔"
+            aria-expanded={popover?.kind === "highlighter"}
+            onClick={() => {
+              if (chosenTool !== "highlighter" || writingHidden) chooseTool("highlighter");
+              else setPopover(current => (current?.kind === "highlighter" ? null : { kind: "highlighter" }));
+            }}
+          >
+            <Highlighter size={16} />
+          </button>
+          <button
+            type="button"
+            className={litTool === "shape" ? "active" : ""}
+            title={shownTool === "shape" && prefs.figure ? `图形：${FIGURE_NAMES[prefs.figure]} (S)` : "坐标系与图形 (S)"}
+            aria-label="坐标系与图形"
+            aria-expanded={popover?.kind === "shape"}
+            onClick={() => setPopover(current => (current?.kind === "shape" ? null : { kind: "shape" }))}
+          >
+            {tool === "shape" && prefs.figure ? <FigureIcon choice={prefs.figure} size={18} /> : <Shapes size={16} />}
+          </button>
+          <button
+            type="button"
+            className={litTool === "eraser" ? "active" : ""}
+            title={chosenTool === "eraser" ? "橡皮（再点一次打开设置与清空）" : "橡皮与清空 (E)"}
+            aria-label="橡皮"
+            aria-expanded={popover?.kind === "eraser"}
+            onClick={() => {
+              if (chosenTool !== "eraser" || writingHidden) chooseTool("eraser");
+              else setPopover(current => (current?.kind === "eraser" ? null : { kind: "eraser" }));
+            }}
+          >
+            <Eraser size={16} />
+          </button>
+          <button type="button" className={litTool === "laser" ? "active" : ""} title="激光笔 (L)" aria-label="激光笔" onClick={() => chooseTool("laser")}>
+            <Pointer size={16} />
+          </button>
+          <button type="button" className={litTool === "text" ? "active" : ""} title="文字 (T)" aria-label="文字" onClick={() => chooseTool("text")}>
+            <Type size={16} />
+          </button>
+        </div>
+
+        <span className="wb-right-sep" aria-hidden="true" />
+
+        <div className="wb-right-group">
+          <button type="button" title="撤销" aria-label="撤销" disabled={writingHidden || !history.past.length} onClick={handleUndo}>
+            <Undo2 size={16} />
+          </button>
+          <button type="button" title="重做" aria-label="重做" disabled={writingHidden || !history.future.length} onClick={handleRedo}>
+            <Redo2 size={16} />
+          </button>
+        </div>
       </aside>
 
-      {/* Pen & Highlighter popover */}
-      {popover === "pen" ? (
-        <div className="wb-popover wb-popover-right" style={{ top: "50%", transform: "translateY(-50%)" }} role="dialog" aria-label="画笔设置">
-          <div className="wb-popover-row wb-segmented">
-            <button type="button" className={tool === "pen" ? "active" : ""} onClick={() => setTool("pen")}>画笔</button>
-            <button type="button" className={tool === "highlighter" ? "active" : ""} onClick={() => setTool("highlighter")}>荧光笔</button>
-          </div>
-          {tool === "pen" ? (
-            <>
-              <div className="wb-popover-label">线型</div>
-              <div className="wb-popover-row wb-segmented">
-                <button type="button" className={!prefs.penDashed ? "active" : ""} onClick={() => updatePrefs({ penDashed: false })}>实线</button>
-                <button type="button" className={prefs.penDashed ? "active" : ""} onClick={() => updatePrefs({ penDashed: true })}>虚线</button>
-                <button
-                  type="button"
-                  className={prefs.penArrow ? "active" : ""}
-                  title="开启后直接拖出带箭头的直线"
-                  onClick={() => updatePrefs({ penArrow: !prefs.penArrow })}
-                >
-                  <ArrowUpRight size={13} /><span>箭头</span>
-                </button>
-              </div>
-            </>
-          ) : null}
-          <div className="wb-popover-label">粗细</div>
-          <div className="wb-popover-row">
-            {WHITEBOARD_PEN_WIDTHS.map(w => {
-              const targetW = tool === "highlighter" ? w * 3 + 6 : w;
-              const selected = tool === "highlighter" ? prefs.highlighterWidth === targetW : prefs.penWidth === w;
-              return (
-                <button
-                  key={w}
-                  type="button"
-                  className={`wb-width-btn${selected ? " active" : ""}`}
-                  aria-label={`粗细 ${w}`}
-                  onClick={() => updatePrefs(tool === "highlighter" ? { highlighterWidth: targetW } : { penWidth: w })}
-                >
-                  <span style={{ width: `${Math.min(14, w + 3)}px`, height: `${Math.min(14, w + 3)}px` }} />
-                </button>
-              );
-            })}
-          </div>
-          <div className="wb-popover-label">颜色</div>
-          <div className="wb-swatch-grid">
-            {(tool === "highlighter" ? WHITEBOARD_HIGHLIGHTER_SWATCHES : penSwatchesForBackground(effectiveBackground)).map(swatch => {
-              const currentColor = tool === "highlighter" ? prefs.highlighterColor : effectivePenColor;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  className={`wb-swatch-btn${currentColor === swatch.color ? " active" : ""}`}
-                  style={{ backgroundColor: swatch.color }}
-                  title={swatch.label}
-                  aria-label={swatch.label}
-                  onClick={() => {
-                    if (tool === "highlighter") {
-                      updatePrefs({ highlighterColor: swatch.color });
-                    } else {
-                      const checked = resolveReadableInkColor(swatch.color, effectiveBackground);
-                      updatePrefs({ penColor: checked.color });
-                      if (checked.adjusted && checked.notice) flashNotice(checked.notice);
-                    }
-                  }}
-                />
-              );
-            })}
-          </div>
-          {tool === "pen" ? (
-            <p className="wb-popover-hint">
-              {prefs.penArrow ? "拖动绘制带箭头的直线，按住 Shift 吸附角度" : "画完停笔片刻，会自动变成标准图形；按住 Shift 直接拉直线"}
-            </p>
-          ) : null}
-        </div>
+      {/* Compact contextual subbar beside the right toolbar; each active slot opens its own micro-popover on click */}
+      {(chosenTool === "pen" || chosenTool === "highlighter") && !writingHidden && !subbarHidden && popover?.kind !== "shape" ? (
+        <PenInlineShortcuts
+          background={effectiveBackground}
+          tool={chosenTool}
+          color={currentStrokeColor}
+          width={currentStrokeWidth}
+          dashed={prefs.penDashed}
+          activeColorSlot={activeColorSlot}
+          activeWidthSlot={activeWidthSlot}
+          shortcuts={prefs.shortcuts}
+          openPopover={isPenPopover(popover) ? popover : null}
+          onSelectColor={(slot, value) => {
+            setPopover(null);
+            if (chosenTool === "highlighter") {
+              setPickedSlots(s => ({ ...s, hiColor: slot }));
+              updatePrefs({ highlighterColor: value });
+            } else {
+              setPickedSlots(s => ({ ...s, penColor: slot }));
+              updatePrefs({ penColor: value });
+            }
+          }}
+          onSelectStroke={(slot, width, dashed) => {
+            setPopover(null);
+            if (chosenTool === "highlighter") {
+              setPickedSlots(s => ({ ...s, hiWidth: slot }));
+              updatePrefs({ highlighterWidth: width });
+            } else {
+              setPickedSlots(s => ({ ...s, penWidth: slot }));
+              updatePrefs({ penWidth: width, penDashed: dashed });
+            }
+          }}
+          onToggleColorPopover={slot => setPopover(current =>
+            current?.kind === "color" && current.tool === chosenTool && current.slot === slot
+              ? null
+              : { kind: "color", tool: chosenTool, slot }
+          )}
+          onToggleStrokePopover={slot => setPopover(current =>
+            current?.kind === "stroke" && current.tool === chosenTool && current.slot === slot
+              ? null
+              : { kind: "stroke", tool: chosenTool, slot }
+          )}
+        />
       ) : null}
 
-      {popover === "shape" ? <ShapePicker chosen={tool === "shape" ? prefs.figure : null} onChoose={figure => { updatePrefs({ figure }); chooseTool("shape"); }} /> : null}
+      {chosenTool === "eraser" && !writingHidden && popover?.kind !== "eraser" && popover?.kind !== "shape" ? (
+        <aside className="wb-right-subbar" aria-label="橡皮快捷栏">
+          <div className="wb-right-group" role="group" aria-label="橡皮大小">
+            {ERASER_SIZES.map((size, idx) => {
+              const label = idx === 0 ? "小橡皮" : idx === 1 ? "中橡皮" : "大橡皮";
+              const dot = idx === 0 ? 7 : idx === 1 ? 11 : 15;
+              return (
+                <button
+                  key={size}
+                  type="button"
+                  className={`wb-right-slot${prefs.eraserSize === size ? " active" : ""}`}
+                  aria-pressed={prefs.eraserSize === size}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => {
+                    setPopover(null);
+                    updatePrefs({ eraserSize: size });
+                  }}
+                >
+                  <span className="wb-width-dot" style={{ width: dot, height: dot }} />
+                </button>
+              );
+            })}
+          </div>
+          <span className="wb-right-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="wb-right-slot"
+            title="橡皮设置与清空"
+            aria-label="橡皮设置"
+            onClick={() => setPopover({ kind: "eraser" })}
+          >
+            <SlidersHorizontal size={14} />
+          </button>
+        </aside>
+      ) : null}
+
+      {/* Focused single-purpose micro-popover beside the clicked color slot, stroke slot, or highlighter button */}
+      {isPenPopover(popover) ? (
+        <PenAnchorPopover
+          popover={popover}
+          background={effectiveBackground}
+          highlighterStraight={prefs.highlighterStraight}
+          shortcuts={prefs.shortcuts}
+          onChangeHighlighterStraight={highlighterStraight => updatePrefs({ highlighterStraight })}
+          onUpdateSlotColor={(slotTool, slot, color, shortcuts) => {
+            if (slotTool === "highlighter") {
+              setPickedSlots(s => ({ ...s, hiColor: slot }));
+              updatePrefs({ highlighterColor: color, shortcuts });
+            } else {
+              setPickedSlots(s => ({ ...s, penColor: slot }));
+              updatePrefs({ penColor: color, shortcuts });
+            }
+          }}
+          onUpdateSlotStroke={(slotTool, slot, width, dashed, shortcuts) => {
+            if (slotTool === "highlighter") {
+              setPickedSlots(s => ({ ...s, hiWidth: slot }));
+              updatePrefs({ highlighterWidth: width, shortcuts });
+            } else {
+              setPickedSlots(s => ({ ...s, penWidth: slot }));
+              updatePrefs({ penWidth: width, penDashed: dashed, shortcuts });
+            }
+          }}
+          onNotice={flashNotice}
+        />
+      ) : null}
+
+      {popover?.kind === "shape" ? <ShapePicker chosen={tool === "shape" ? prefs.figure : null} onChoose={figure => { updatePrefs({ figure }); chooseTool("shape"); }} /> : null}
 
       {/* Eraser popover */}
-      {popover === "eraser" ? (
-        <div className="wb-popover wb-popover-right" style={{ top: "50%", transform: "translateY(-50%)" }} role="dialog" aria-label="橡皮设置">
+      {popover?.kind === "eraser" ? (
+        <div className="wb-popover wb-popover-right wb-tool-popover" role="dialog" aria-label="橡皮设置">
+          <div className="wb-popover-head">
+            <span>橡皮设置</span>
+            <button type="button" className="wb-popover-close" title="收起设置" aria-label="收起设置" onClick={() => setPopover(null)}>
+              <X size={14} />
+            </button>
+          </div>
           <div className="wb-popover-row wb-segmented">
             <button type="button" className={prefs.eraserMode === "stroke" ? "active" : ""} onClick={() => updatePrefs({ eraserMode: "stroke" })}>整笔擦除</button>
             <button type="button" className={prefs.eraserMode === "partial" ? "active" : ""} onClick={() => updatePrefs({ eraserMode: "partial" })}>局部擦除</button>
           </div>
+          <label className="wb-popover-check">
+            <input type="checkbox" checked={prefs.eraserHighlighterOnly} onChange={event => updatePrefs({ eraserHighlighterOnly: event.target.checked })} />
+            <span>仅擦除荧光笔</span>
+          </label>
+          <label className="wb-popover-check">
+            <input type="checkbox" checked={prefs.eraserAutoReturn} onChange={event => updatePrefs({ eraserAutoReturn: event.target.checked })} />
+            <span>擦完自动切回画笔</span>
+          </label>
+          <span className="wb-popover-sep" aria-hidden="true" />
           <button type="button" className="wb-popover-action danger" disabled={!activePage?.items.length} onClick={handleClearCurrentPage}>
             <Trash2 size={14} /><span>清空本页板书</span>
           </button>
@@ -2001,10 +2445,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
             </button>
             <button
               type="button"
-              className={`wb-bar-text-btn${popover === "questions" ? " active" : ""}`}
-              aria-expanded={popover === "questions"}
+              className={`wb-bar-text-btn${popover?.kind === "questions" ? " active" : ""}`}
+              aria-expanded={popover?.kind === "questions"}
               title="切换题目"
-              onClick={() => setPopover(current => (current === "questions" ? null : "questions"))}
+              onClick={() => setPopover(current => (current?.kind === "questions" ? null : { kind: "questions" }))}
             >
               {isBlank ? "空白白板" : loaded?.questionNumber ? chalkLeeQuestionNumberName(String(loaded.questionNumber)) : questionPlace(currentQuestionIndex)}
             </button>
@@ -2014,13 +2458,13 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           </div>
         ) : null}
 
-        {isBlank ? null : <><div className="wb-bar-group">
+        {isBlank ? null : <div className="wb-bar-group">
           <button
             type="button"
             className={questionUnlocked ? "active" : ""}
             title={questionUnlocked ? "锁定题面" : "解锁移动题面"}
             aria-label={questionUnlocked ? "锁定题面" : "解锁移动题面"}
-            onClick={() => { setQuestionUnlocked(v => !v); if (!questionUnlocked) setTool("select"); }}
+            onClick={() => { setQuestionUnlocked(v => !v); if (!questionUnlocked) chooseTool("select"); }}
           >
             {questionUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
           </button>
@@ -2048,30 +2492,43 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           >
             A+
           </button>
-        </div>
+        </div>}
 
         <div className="wb-bar-group">
+          {!isBlank && <>
+            <button
+              type="button"
+              className={`wb-bar-text-btn${showAnswer ? " active" : ""}`}
+              disabled={!solutionsInfo.hasAnswer}
+              aria-pressed={showAnswer}
+              title={solutionsInfo.hasAnswer ? `${activePageIndex ? "在第 1 页" : ""}${showAnswer ? "隐藏" : "显示"}答案` : "这道题没有答案"}
+              onClick={() => toggleSolution("答案")}
+            >
+              {showAnswer ? "隐藏答案" : "显示答案"}
+            </button>
+            <button
+              type="button"
+              className={`wb-bar-text-btn${showAnalysis ? " active" : ""}`}
+              disabled={!solutionsInfo.hasAnalysis}
+              aria-pressed={showAnalysis}
+              title={solutionsInfo.hasAnalysis ? `${activePageIndex ? "在第 1 页" : ""}${showAnalysis ? "隐藏" : "显示"}解析` : "这道题没有解析"}
+              onClick={() => toggleSolution("解析")}
+            >
+              {showAnalysis ? "隐藏解析" : "显示解析"}
+            </button>
+          </>}
           <button
             type="button"
-            className={`wb-bar-text-btn${showAnswer ? " active" : ""}`}
-            disabled={!solutionsInfo.hasAnswer}
-            aria-pressed={showAnswer}
-            title={solutionsInfo.hasAnswer ? `${activePageIndex ? "在第 1 页" : ""}${showAnswer ? "隐藏" : "显示"}答案` : "这道题没有答案"}
-            onClick={() => toggleSolution("答案")}
+            className={`wb-bar-text-btn${writingHidden ? " active" : ""}`}
+            disabled={!writingHidden && !activePage?.items.length}
+            title={writingHidden ? "显示本页板书" : "临时隐藏本页板书"}
+            aria-label={writingHidden ? "显示板书" : "隐藏板书"}
+            onClick={toggleWriting}
           >
-            {showAnswer ? "隐藏答案" : "显示答案"}
+            {writingHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+            <span>{writingHidden ? "显示板书" : "隐藏板书"}</span>
           </button>
-          <button
-            type="button"
-            className={`wb-bar-text-btn${showAnalysis ? " active" : ""}`}
-            disabled={!solutionsInfo.hasAnalysis}
-            aria-pressed={showAnalysis}
-            title={solutionsInfo.hasAnalysis ? `${activePageIndex ? "在第 1 页" : ""}${showAnalysis ? "隐藏" : "显示"}解析` : "这道题没有解析"}
-            onClick={() => toggleSolution("解析")}
-          >
-            {showAnalysis ? "隐藏解析" : "显示解析"}
-          </button>
-        </div></>}
+        </div>
 
         <div className="wb-bar-group">
           <button type="button" title="上一页" aria-label="上一页" disabled={activePageIndex <= 0} onClick={() => setActivePageIndex(i => Math.max(0, i - 1))}>
@@ -2079,10 +2536,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           </button>
           <button
             type="button"
-            className={`wb-bar-text-btn${popover === "pages" ? " active" : ""}`}
-            aria-expanded={popover === "pages"}
+            className={`wb-bar-text-btn${popover?.kind === "pages" ? " active" : ""}`}
+            aria-expanded={popover?.kind === "pages"}
             title="切换或删除板书页"
-            onClick={() => setPopover(current => (current === "pages" ? null : "pages"))}
+            onClick={() => setPopover(current => (current?.kind === "pages" ? null : { kind: "pages" }))}
           >
             {activePageIndex + 1} / {pages.length} 页
           </button>
@@ -2098,7 +2555,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
           <button type="button" title={isBlank ? "缩小" : "一起缩小题目和板书"} aria-label="缩小画布" onClick={() => zoomAt(1 / 1.2)}>
             <ZoomOut size={15} />
           </button>
-          <button type="button" className="wb-bar-text-btn" title="恢复 100% 视野" onClick={() => setViewport({ x: 0, y: 0, zoom: 1 })}>
+          <button type="button" className="wb-bar-text-btn" title="恢复 100% 视野" onClick={() => setViewport(INITIAL_VIEWPORT)}>
             {Math.round(viewport.zoom * 100)}%
           </button>
           <button type="button" title={isBlank ? "放大" : "一起放大题目和板书"} aria-label="放大画布" onClick={() => zoomAt(1.2)}>
@@ -2109,20 +2566,20 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
         <div className="wb-bar-group">
           <button
             type="button"
-            className={`wb-bar-text-btn${popover === "surface" ? " active" : ""}`}
-            aria-expanded={popover === "surface"}
-            title="底色与网格"
-            onClick={() => setPopover(current => (current === "surface" ? null : "surface"))}
+            className={`wb-bar-text-btn${popover?.kind === "surface" ? " active" : ""}`}
+            aria-expanded={popover?.kind === "surface"}
+            title="底色与底纹"
+            onClick={() => setPopover(current => (current?.kind === "surface" ? null : { kind: "surface" }))}
           >
             <Grid2x2 size={14} /><span>底色</span>
           </button>
           <button
             type="button"
-            className={`wb-bar-text-btn${popover === "export" ? " active" : ""}`}
-            aria-expanded={popover === "export"}
+            className={`wb-bar-text-btn${popover?.kind === "export" ? " active" : ""}`}
+            aria-expanded={popover?.kind === "export"}
             disabled={exporting}
             title="导出板书"
-            onClick={() => setPopover(current => (current === "export" ? null : "export"))}
+            onClick={() => setPopover(current => (current?.kind === "export" ? null : { kind: "export" }))}
           >
             <Download size={14} /><span>{exporting ? "导出中…" : "导出"}</span>
           </button>
@@ -2130,7 +2587,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       </footer>
 
       {/* Surface & grid popover */}
-      {popover === "surface" ? (
+      {popover?.kind === "surface" ? (
         <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="底色与网格">
           <div className="wb-popover-label">白板底色</div>
           <div className="wb-popover-row">
@@ -2141,9 +2598,10 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
                 className={`wb-surface-option${effectiveBackground === item.id ? " active" : ""}`}
                 aria-pressed={effectiveBackground === item.id}
                 onClick={() => {
-                  const checked = resolveReadableInkColor(effectivePenColor, item.id);
-                  updatePrefs({ background: item.id, penColor: checked.color });
-                  if (checked.adjusted && checked.notice) flashNotice(checked.notice);
+                  const adapted = adaptPenColorForSurface(effectivePenColor, effectiveBackground, item.id, prefs.shortcuts, chosenTool === "pen" ? activeColorSlot : -1);
+                  if (adapted.slot >= 0) setPickedSlots(s => ({ ...s, penColor: adapted.slot }));
+                  updatePrefs({ background: item.id, penColor: adapted.color });
+                  if (adapted.adjusted && adapted.notice) flashNotice(adapted.notice);
                 }}
               >
                 <span className="wb-surface-dot" style={{ backgroundColor: item.background }} />
@@ -2151,15 +2609,25 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
               </button>
             ))}
           </div>
-          <label className="wb-popover-check">
-            <input type="checkbox" checked={prefs.showGrid} onChange={event => updatePrefs({ showGrid: event.target.checked })} />
-            <span>显示方格底纹</span>
-          </label>
+          <div className="wb-popover-label">板面底纹</div>
+          <div className="wb-popover-row wb-segmented">
+            {WHITEBOARD_PATTERNS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={prefs.pattern === item.id ? "active" : ""}
+                aria-pressed={prefs.pattern === item.id}
+                onClick={() => updatePrefs({ pattern: item.id, showGrid: item.id === "grid" })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       ) : null}
 
       {/* The blank board and the questions, to go straight to one */}
-      {popover === "questions" && session.questionList ? (
+      {popover?.kind === "questions" && session.questionList ? (
         <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="切换题目">
           <div ref={questionsMenuRef} className="wb-pages-list">
             {session.questionList.map((question, index) => (
@@ -2175,7 +2643,7 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       ) : null}
 
       {/* Pages management popover */}
-      {popover === "pages" ? (
+      {popover?.kind === "pages" ? (
         <div className="wb-popover wb-popover-bottom wb-pages-popover" role="dialog" aria-label="板书页面">
           <div className="wb-popover-label">板书页面</div>
           <div className="wb-pages-list">
@@ -2210,8 +2678,9 @@ export function WhiteboardOverlay({ session, appearance, onClose }: WhiteboardOv
       ) : null}
 
       {/* Export popover */}
-      {popover === "export" ? (
+      {popover?.kind === "export" ? (
         <div className="wb-popover wb-popover-bottom" role="dialog" aria-label="导出板书">
+          {writingHidden ? <div className="wb-popover-label">复制和导出时不含第 {activePageIndex + 1} 页已隐藏的板书</div> : null}
           <button type="button" className="wb-popover-action" onClick={() => void handleCopyPng()}>
             <Copy size={14} /><span>复制当前页为图片</span>
           </button>

@@ -34,13 +34,25 @@ export interface WhiteboardViewport {
   zoom: number;
 }
 
+export type WhiteboardPattern = "none" | "dots" | "grid" | "lined";
+
+export interface WhiteboardToolCursor {
+  x: number;
+  y: number;
+  kind: "pen" | "highlighter" | "eraser" | "laser";
+  color: string;
+  radius: number;
+  highlighterOnly?: boolean;
+}
+
 export interface RenderWhiteboardOptions {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
   dpr: number;
   background: WhiteboardBackground;
-  showGrid: boolean;
+  showGrid?: boolean;
+  pattern?: WhiteboardPattern;
   viewport: WhiteboardViewport;
   items: readonly WhiteboardItem[];
   activeStroke?: WhiteboardStrokeItem | null;
@@ -51,6 +63,8 @@ export interface RenderWhiteboardOptions {
   /** How the selected item is taken hold of. */
   holds?: Holds;
   marquee?: RectBounds | null;
+  lasso?: readonly (readonly [number, number])[] | null;
+  toolCursor?: WhiteboardToolCursor | null;
   imageCache: ReadonlyMap<string, HTMLImageElement>;
   /** Pictures of the question that keep their light background on a dark board. */
   lightPictures?: readonly RectBounds[];
@@ -62,8 +76,12 @@ export interface RenderWhiteboardOptions {
   letters?: readonly PlacedLetter[];
   heldLetter?: { id: string; index: number } | null;
   editingTextId?: string | null;
+  /** Measured world-space heights of DOM-rendered text items so selection frames hug wrapped text and formulas. */
+  textHeights?: ReadonlyMap<string, number>;
   /** When true, text items are rendered by the DOM text layer instead of Canvas. */
   skipCanvasText?: boolean;
+  /** When true, highlighter strokes are rendered on their own blend-mode layer instead of this canvas. */
+  skipHighlighters?: boolean;
   /** Skip drawing selection boxes/handles/laser when exporting clean board images. */
   exportMode?: boolean;
 }
@@ -71,19 +89,41 @@ export interface RenderWhiteboardOptions {
 /** How far the board's color reaches past chalk on a light picture, so that it can be seen there. */
 const CASING = 1.75;
 
+function traceSmoothPolyline(ctx: CanvasRenderingContext2D, points: readonly (readonly [number, number, ...unknown[]])[]): void {
+  ctx.moveTo(points[0][0], points[0][1]);
+  if (points.length === 1) {
+    ctx.lineTo(points[0][0] + 0.1, points[0][1] + 0.1);
+  } else if (points.length === 2) {
+    ctx.lineTo(points[1][0], points[1][1]);
+  } else {
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i + 1][0]) / 2;
+      const my = (points[i][1] + points[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last[0], last[1]);
+  }
+}
+
 /** With `casing`, only the edge of that color around the stroke. */
-export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokeItem, casing?: string): void {
+export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStrokeItem, casing?: string, isDark = false): void {
   if (!stroke.points.length || casing && stroke.tool === "highlighter") return;
   ctx.save();
   if (stroke.tool === "highlighter") {
-    ctx.globalAlpha = 0.34;
+    if (!isDark) {
+      ctx.globalCompositeOperation = "multiply";
+      ctx.globalAlpha = 0.78;
+    } else {
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = 0.36;
+    }
     ctx.strokeStyle = stroke.color;
     ctx.lineWidth = stroke.width;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-    for (let i = 1; i < stroke.points.length; i++) ctx.lineTo(stroke.points[i][0], stroke.points[i][1]);
+    traceSmoothPolyline(ctx, stroke.points);
     ctx.stroke();
     ctx.restore();
     return;
@@ -96,31 +136,61 @@ export function drawStroke(ctx: CanvasRenderingContext2D, stroke: WhiteboardStro
     ctx.lineJoin = "round";
     ctx.setLineDash([Math.max(7, stroke.width * 2.8), Math.max(6, stroke.width * 2.2)]);
     ctx.beginPath();
-    ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-    if (stroke.points.length === 1) {
-      ctx.lineTo(stroke.points[0][0] + 0.1, stroke.points[0][1] + 0.1);
-    } else if (stroke.points.length === 2) {
-      ctx.lineTo(stroke.points[1][0], stroke.points[1][1]);
-    } else {
-      for (let i = 1; i < stroke.points.length - 1; i++) {
-        const mx = (stroke.points[i][0] + stroke.points[i + 1][0]) / 2;
-        const my = (stroke.points[i][1] + stroke.points[i + 1][1]) / 2;
-        ctx.quadraticCurveTo(stroke.points[i][0], stroke.points[i][1], mx, my);
-      }
-      const last = stroke.points[stroke.points.length - 1];
-      ctx.lineTo(last[0], last[1]);
-    }
+    traceSmoothPolyline(ctx, stroke.points);
     ctx.stroke();
     ctx.restore();
     return;
   }
 
+  if (stroke.points.length === 1) {
+    const [x, y] = stroke.points[0];
+    const r = Math.max(0.8, stroke.width * 0.5) + (casing ? CASING : 0);
+    ctx.fillStyle = casing ?? stroke.color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
   const outline = buildStrokeOutline(stroke.points, stroke.width);
-  if (!outline.length) { ctx.restore(); return; }
+  if (outline.length < 4) { ctx.restore(); return; }
+  const half = outline.length >> 1;
+  const left = outline.slice(0, half);
+  const right = outline.slice(half);
+
   ctx.fillStyle = casing ?? stroke.color;
   ctx.beginPath();
-  ctx.moveTo(outline[0][0], outline[0][1]);
-  for (let i = 1; i < outline.length; i++) ctx.lineTo(outline[i][0], outline[i][1]);
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (let i = 1; i < left.length - 1; i++) {
+    const mx = (left[i][0] + left[i + 1][0]) / 2;
+    const my = (left[i][1] + left[i + 1][1]) / 2;
+    ctx.quadraticCurveTo(left[i][0], left[i][1], mx, my);
+  }
+  const leftEnd = left[left.length - 1], rightStart = right[0];
+  ctx.lineTo(leftEnd[0], leftEnd[1]);
+
+  const endMx = (leftEnd[0] + rightStart[0]) / 2, endMy = (leftEnd[1] + rightStart[1]) / 2;
+  const endR = Math.hypot(leftEnd[0] - rightStart[0], leftEnd[1] - rightStart[1]) / 2;
+  if (endR > 0.2) {
+    ctx.arc(endMx, endMy, endR, Math.atan2(leftEnd[1] - endMy, leftEnd[0] - endMx), Math.atan2(rightStart[1] - endMy, rightStart[0] - endMx), true);
+  } else {
+    ctx.lineTo(rightStart[0], rightStart[1]);
+  }
+
+  for (let i = 1; i < right.length - 1; i++) {
+    const mx = (right[i][0] + right[i + 1][0]) / 2;
+    const my = (right[i][1] + right[i + 1][1]) / 2;
+    ctx.quadraticCurveTo(right[i][0], right[i][1], mx, my);
+  }
+  const rightEnd = right[right.length - 1], leftStart = left[0];
+  ctx.lineTo(rightEnd[0], rightEnd[1]);
+
+  const startMx = (rightEnd[0] + leftStart[0]) / 2, startMy = (rightEnd[1] + leftStart[1]) / 2;
+  const startR = Math.hypot(rightEnd[0] - leftStart[0], rightEnd[1] - leftStart[1]) / 2;
+  if (startR > 0.2) {
+    ctx.arc(startMx, startMy, startR, Math.atan2(rightEnd[1] - startMy, rightEnd[0] - startMx), Math.atan2(leftStart[1] - startMy, leftStart[0] - startMx), true);
+  }
   ctx.closePath();
   ctx.fill();
   if (casing) {
@@ -254,7 +324,7 @@ export function drawImageItem(
 
 /** Pictures on the canvas that keep their light background on a dark board. */
 export function lightCanvasPictures(items: readonly WhiteboardItem[], imageCache: ReadonlyMap<string, HTMLImageElement>): RectBounds[] {
-  return items.filter(item => item.kind === "image" && !(imageCache.has(item.assetId) && chalkPicture(imageCache.get(item.assetId)!))).map(itemBounds);
+  return items.filter(item => item.kind === "image" && !(imageCache.has(item.assetId) && chalkPicture(imageCache.get(item.assetId)!))).map(item => itemBounds(item));
 }
 
 /** What lies behind the ink, except pictures. */
@@ -299,26 +369,45 @@ function drawLineMarks(ctx: CanvasRenderingContext2D, marks: readonly LineMark[]
   ctx.restore();
 }
 
-export function drawWhiteboardGrid(
+export function drawWhiteboardPattern(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   viewport: WhiteboardViewport,
-  gridColor: string
+  gridColor: string,
+  pattern: WhiteboardPattern
 ): void {
-  const stepWorld = 32;
+  if (pattern === "none") return;
+  const stepWorld = pattern === "dots" ? 28 : pattern === "lined" ? 36 : 32;
   const stepScreen = stepWorld * viewport.zoom;
   if (stepScreen < 8) return;
   const startX = ((viewport.x % stepScreen) + stepScreen) % stepScreen;
   const startY = ((viewport.y % stepScreen) + stepScreen) % stepScreen;
   ctx.save();
+  if (pattern === "dots") {
+    ctx.fillStyle = gridColor;
+    ctx.globalAlpha = 0.58;
+    const r = Math.max(0.9, Math.min(1.8, 1.2 * viewport.zoom));
+    ctx.beginPath();
+    for (let x = startX; x < width; x += stepScreen) {
+      for (let y = startY; y < height; y += stepScreen) {
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = gridColor;
-  ctx.globalAlpha = 0.45;
+  ctx.globalAlpha = pattern === "lined" ? 0.48 : 0.45;
   ctx.lineWidth = 0.5;
   ctx.beginPath();
-  for (let x = startX; x < width; x += stepScreen) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
+  if (pattern === "grid") {
+    for (let x = startX; x < width; x += stepScreen) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
   }
   for (let y = startY; y < height; y += stepScreen) {
     ctx.moveTo(0, y);
@@ -328,13 +417,113 @@ export function drawWhiteboardGrid(
   ctx.restore();
 }
 
+export function drawWhiteboardGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  viewport: WhiteboardViewport,
+  gridColor: string
+): void {
+  drawWhiteboardPattern(ctx, width, height, viewport, gridColor, "grid");
+}
+
+function drawToolCursor(ctx: CanvasRenderingContext2D, cursor: WhiteboardToolCursor, boardColor: string, chromeText: string): void {
+  ctx.save();
+  const { x, y, kind, color, radius } = cursor;
+  if (kind === "laser") {
+    const glow = ctx.createRadialGradient(x, y, 1, x, y, 16);
+    glow.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    glow.addColorStop(0.28, "rgba(229, 72, 77, 0.92)");
+    glow.addColorStop(0.6, "rgba(229, 72, 77, 0.34)");
+    glow.addColorStop(1, "rgba(229, 72, 77, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(x, y, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  if (kind === "eraser") {
+    const r = Math.max(5, radius);
+    ctx.fillStyle = "rgba(128, 128, 128, 0.12)";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = boardColor;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.strokeStyle = chromeText;
+    ctx.lineWidth = 1;
+    if (cursor.highlighterOnly) ctx.setLineDash([4, 3]);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (kind === "highlighter") {
+    const r = Math.max(4, radius);
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = chromeText;
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  // Pen nib preview: filled dot in current ink color with contrasting outer halo.
+  const r = Math.max(2.5, radius);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = boardColor;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x, y, r + 1.25, 0, Math.PI * 2);
+  ctx.strokeStyle = chromeText;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 0.75;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Renders only highlighter strokes onto a dedicated blend-mode canvas so DOM question text stays crisp. */
+export function renderHighlighterCanvas(options: {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  dpr: number;
+  background: WhiteboardBackground;
+  viewport: WhiteboardViewport;
+  items: readonly WhiteboardItem[];
+  activeStroke?: WhiteboardStrokeItem | null;
+}): void {
+  const { ctx, width, height, dpr, background, viewport, items, activeStroke } = options;
+  const surface = WHITEBOARD_SURFACES[background];
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.translate(viewport.x, viewport.y);
+  ctx.scale(viewport.zoom, viewport.zoom);
+  for (const item of items) {
+    if (item.kind === "stroke" && item.tool === "highlighter") drawStroke(ctx, item, undefined, surface.isDark);
+  }
+  if (activeStroke?.tool === "highlighter") drawStroke(ctx, activeStroke, undefined, surface.isDark);
+  ctx.restore();
+}
+
 export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   const {
-    ctx, width, height, dpr, background, showGrid, viewport, items,
+    ctx, width, height, dpr, background, showGrid, pattern, viewport, items,
     activeStroke, previewShape, laserPoints, now = Date.now(),
-    selectedIds, holds, marquee, imageCache, lightPictures = [], lineMarks, heldAxis, letters = [], heldLetter, editingTextId, skipCanvasText, exportMode
+    selectedIds, holds, marquee, lasso, toolCursor, imageCache, lightPictures = [], lineMarks, heldAxis, letters = [], heldLetter, editingTextId, textHeights, skipCanvasText, skipHighlighters, exportMode
   } = options;
   const surface = WHITEBOARD_SURFACES[background], colors = figureColors(background);
+  const resolvedPattern: WhiteboardPattern = pattern ?? (showGrid ? "grid" : "none");
 
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -345,7 +534,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     ctx.clearRect(0, 0, width, height);
   }
 
-  if (showGrid) drawWhiteboardGrid(ctx, width, height, viewport, surface.gridColor);
+  if (resolvedPattern !== "none") drawWhiteboardPattern(ctx, width, height, viewport, surface.gridColor, resolvedPattern);
 
   ctx.save();
   ctx.translate(viewport.x, viewport.y);
@@ -355,6 +544,14 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   for (const item of items) {
     if (item.kind === "image") drawImageItem(ctx, item, imageCache, surface.isDark);
   }
+  // Highlighters sit on their own blend-mode layer during live editing; render here only when compositing single-canvas.
+  if (!skipHighlighters) {
+    for (const item of items) {
+      if (item.kind === "stroke" && item.tool === "highlighter") drawStroke(ctx, item, undefined, surface.isDark);
+    }
+    if (activeStroke?.tool === "highlighter") drawStroke(ctx, activeStroke, undefined, surface.isDark);
+  }
+
   if (surface.isDark) {
     const drawing = previewShape ?? activeStroke;
     drawCasings(ctx, drawing ? [...items, drawing] : items, [...lightPictures, ...lightCanvasPictures(items, imageCache)], surface.background, () => false);
@@ -365,7 +562,7 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   }
   if (previewShape) drawBehind(ctx, previewShape, colors);
   for (const item of items) {
-    if (item.kind === "stroke") drawStroke(ctx, item);
+    if (item.kind === "stroke" && item.tool !== "highlighter") drawStroke(ctx, item, undefined, surface.isDark);
     else if (item.kind === "shape") drawShape(ctx, item);
     else if (item.kind === "text" && !skipCanvasText && (exportMode || item.id !== editingTextId)) drawTextItem(ctx, item);
   }
@@ -375,42 +572,59 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   if (held) drawHeldLetter(ctx, held, viewport.zoom, SELECTION);
 
   if (previewShape?.kind === "shape") drawShape(ctx, previewShape, false);
-  else if (activeStroke) drawStroke(ctx, activeStroke);
+  else if (activeStroke && activeStroke.tool !== "highlighter") drawStroke(ctx, activeStroke, undefined, surface.isDark);
   if (!exportMode && lineMarks?.length) drawLineMarks(ctx, lineMarks, viewport.zoom, surface.chromeSelectedFg, surface.background);
 
-  // Laser pointer trail fades out over ~1 second.
+  // Glowing laser pointer trail fades smoothly over ~1.1 seconds.
   if (!exportMode && laserPoints && laserPoints.length >= 2) {
+    const life = 1100;
     for (let i = 1; i < laserPoints.length; i++) {
       const prev = laserPoints[i - 1], curr = laserPoints[i];
       const age = now - curr.time;
-      if (age > 950) continue;
-      const alpha = Math.max(0, 1 - age / 950);
+      if (age > life) continue;
+      const alpha = Math.max(0, 1 - age / life);
+      const ease = alpha * alpha;
       ctx.save();
-      ctx.strokeStyle = `rgba(229, 72, 77, ${alpha * 0.88})`;
-      ctx.lineWidth = (3 + alpha * 4) / viewport.zoom;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(prev.x, prev.y);
       ctx.lineTo(curr.x, curr.y);
+      ctx.strokeStyle = `rgba(229, 72, 77, ${ease * 0.28})`;
+      ctx.lineWidth = (9 + ease * 8) / viewport.zoom;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(229, 72, 77, ${alpha * 0.92})`;
+      ctx.lineWidth = (2.5 + ease * 4.5) / viewport.zoom;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 245, 245, ${ease * 0.9})`;
+      ctx.lineWidth = (1 + ease * 1.6) / viewport.zoom;
       ctx.stroke();
       ctx.restore();
     }
     const tip = laserPoints[laserPoints.length - 1];
     const tipAge = now - tip.time;
-    if (tipAge < 950) {
-      const alpha = Math.max(0, 1 - tipAge / 950);
+    if (tipAge < life) {
+      const alpha = Math.max(0, 1 - tipAge / life);
       ctx.save();
-      ctx.fillStyle = `rgba(229, 72, 77, ${alpha})`;
+      const glowR = 14 / viewport.zoom;
+      const glow = ctx.createRadialGradient(tip.x, tip.y, 1 / viewport.zoom, tip.x, tip.y, glowR);
+      glow.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      glow.addColorStop(0.32, `rgba(229, 72, 77, ${alpha * 0.95})`);
+      glow.addColorStop(1, "rgba(229, 72, 77, 0)");
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(tip.x, tip.y, 5 / viewport.zoom, 0, Math.PI * 2);
+      ctx.arc(tip.x, tip.y, glowR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
 
   // Selection box with its 4 corner scale handles, and the places a single figure is reshaped by.
-  if (!exportMode && selectedIds && selectedIds.size > 0) {
-    const bounds = selectionBoundsForIds(items, selectedIds);
+  // Skip the text item currently being typed into so its DOM editor doesn't sit inside a second canvas box.
+  const visibleSelectedIds = editingTextId && selectedIds?.has(editingTextId)
+    ? new Set([...selectedIds].filter(id => id !== editingTextId))
+    : selectedIds;
+  if (!exportMode && visibleSelectedIds && visibleSelectedIds.size > 0) {
+    const bounds = selectionBoundsForIds(items, visibleSelectedIds, textHeights);
     ctx.save();
     ctx.strokeStyle = SELECTION;
     ctx.fillStyle = "#ffffff";
@@ -435,6 +649,22 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
     ctx.restore();
   }
 
+  // Freehand lasso selection loop.
+  if (!exportMode && lasso && lasso.length >= 2) {
+    ctx.save();
+    ctx.fillStyle = "rgba(53, 116, 240, 0.08)";
+    ctx.strokeStyle = SELECTION;
+    ctx.lineWidth = 1.25 / viewport.zoom;
+    ctx.setLineDash([5 / viewport.zoom, 3 / viewport.zoom]);
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    traceSmoothPolyline(ctx, lasso);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Marquee selection rectangle.
   if (!exportMode && marquee) {
     ctx.save();
@@ -448,6 +678,9 @@ export function renderWhiteboardCanvas(options: RenderWhiteboardOptions): void {
   }
 
   ctx.restore();
+
+  if (!exportMode && toolCursor) drawToolCursor(ctx, toolCursor, surface.background, surface.chromeText);
+
   ctx.restore();
 }
 
@@ -459,10 +692,10 @@ export function selectionFrame({ minX, minY, maxX, maxY }: RectBounds, zoom: num
   return { x: minX - pad, y: minY - pad, width: maxX - minX + 2 * pad, height: maxY - minY + 2 * pad };
 }
 
-export function selectionBoundsForIds(items: readonly WhiteboardItem[], selectedIds: ReadonlySet<string>): RectBounds | null {
+export function selectionBoundsForIds(items: readonly WhiteboardItem[], selectedIds: ReadonlySet<string>, textHeights?: ReadonlyMap<string, number>): RectBounds | null {
   if (!selectedIds.size) return null;
   const matched = items.filter(item => selectedIds.has(item.id));
-  return matched.length ? unionBounds(matched) : null;
+  return matched.length ? unionBounds(matched, textHeights) : null;
 }
 
 export function itemBoundsForSelection(item: WhiteboardItem): RectBounds {
@@ -630,7 +863,8 @@ export async function exportWhiteboardPageToPng(params: {
   width: number;
   height: number;
   background: WhiteboardBackground;
-  showGrid: boolean;
+  showGrid?: boolean;
+  pattern?: WhiteboardPattern;
   viewport: WhiteboardViewport;
   items: readonly WhiteboardItem[];
   imageCache: ReadonlyMap<string, HTMLImageElement>;
@@ -684,7 +918,8 @@ export async function exportWhiteboardPageToPng(params: {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.fillStyle = surface.background;
   ctx.fillRect(0, 0, width, height);
-  if (params.showGrid) drawWhiteboardGrid(ctx, width, height, viewport, surface.gridColor);
+  const resolvedPattern: WhiteboardPattern = params.pattern ?? (params.showGrid ? "grid" : "none");
+  if (resolvedPattern !== "none") drawWhiteboardPattern(ctx, width, height, viewport, surface.gridColor, resolvedPattern);
 
   ctx.save();
   ctx.translate(viewport.x, viewport.y);
@@ -700,7 +935,7 @@ export async function exportWhiteboardPageToPng(params: {
     if (labels && item.kind === "axes") ctx.drawImage(labels.img, item.x - LABEL_EDGE, item.y - LABEL_EDGE, labels.width, labels.height);
   }
   for (const item of params.items) {
-    if (item.kind === "stroke") drawStroke(ctx, item);
+    if (item.kind === "stroke" && item.tool !== "highlighter") drawStroke(ctx, item, undefined, surface.isDark);
     else if (item.kind === "shape") drawShape(ctx, item);
     else if (item.kind === "text") {
       const mathImg = mathTextImages.get(item.id);
@@ -709,6 +944,9 @@ export async function exportWhiteboardPageToPng(params: {
     }
   }
   drawLetters(ctx, params.items, params.letters ?? [], surface.background);
+  for (const item of params.items) {
+    if (item.kind === "stroke" && item.tool === "highlighter") drawStroke(ctx, item, undefined, surface.isDark);
+  }
   ctx.restore();
 
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));

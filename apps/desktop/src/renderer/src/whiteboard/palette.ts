@@ -5,14 +5,17 @@ import {
   blueDark,
   green,
   greenDark,
+  mint,
   orange,
   orangeDark,
+  pink,
   red,
   redDark,
   sageDark,
   slate,
   violet,
-  violetDark
+  violetDark,
+  yellow
 } from "@radix-ui/colors";
 import type { WhiteboardBackground, WhiteboardHue, WhiteboardItem } from "../../../shared/whiteboard/types";
 import type { FigureColors } from "./figures/drawFigures";
@@ -145,10 +148,10 @@ export const WHITEBOARD_CHALK_SWATCHES: WhiteboardInkSwatch[] = [
 /** High-legibility ink swatches for light and warm surfaces (Radix light steps 9-12). */
 export const WHITEBOARD_PEN_SWATCHES: WhiteboardInkSwatch[] = [
   { id: "ink", label: "深墨", color: slate.slate12 },
-  { id: "red", label: "批注红", color: red.red9 },
-  { id: "blue", label: "讲解蓝", color: blue.blue9 },
-  { id: "green", label: "重点绿", color: green.green9 },
-  { id: "amber", label: "提醒黄", color: amber.amber9 },
+  { id: "red", label: "批注红", color: red.red10 },
+  { id: "blue", label: "讲解蓝", color: blue.blue11 },
+  { id: "green", label: "重点绿", color: green.green10 },
+  { id: "orange", label: "活力橙", color: orange.orange10 },
   { id: "violet", label: "强调紫", color: violet.violet9 },
   { id: "white", label: "白色", color: "#ffffff" }
 ];
@@ -158,10 +161,10 @@ export function penSwatchesForBackground(background: WhiteboardBackground): Whit
 }
 
 export const WHITEBOARD_HIGHLIGHTER_SWATCHES: WhiteboardInkSwatch[] = [
-  { id: "amber", label: "浅黄荧光", color: amber.amber7 },
-  { id: "green", label: "浅绿荧光", color: green.green7 },
-  { id: "blue", label: "浅蓝荧光", color: blue.blue7 },
-  { id: "orange", label: "浅橙荧光", color: orange.orange7 }
+  { id: "yellow", label: "柠檬黄", color: yellow.yellow5 },
+  { id: "mint", label: "薄荷绿", color: mint.mint6 },
+  { id: "blue", label: "晴空蓝", color: blue.blue6 },
+  { id: "pink", label: "樱花粉", color: pink.pink6 }
 ];
 
 const same = (color: string) => ({ line: color, text: color });

@@ -9,7 +9,7 @@ export function ShapePicker({ chosen, onChoose }: { chosen: FigureChoice | null;
     </button>
   );
   return (
-    <div className="wb-popover wb-popover-right wb-shapes" style={{ top: "50%", transform: "translateY(-50%)" }} role="dialog" aria-label="图形">
+    <div className="wb-popover wb-popover-right wb-shapes" role="dialog" aria-label="图形">
       <div className="wb-popover-row">{button("axes", true)}{button("numberLine", true)}</div>
       <div className="wb-popover-label">平面图形</div>
       <div className="wb-shape-grid">{FLAT_CHOICES.map(choice => button(choice))}</div>
