@@ -227,12 +227,14 @@ export async function createChalkLeeArchive(
   return (await packChalkLeeArchive(document, assets, undefined, options)).data;
 }
 
-async function packChalkLeeArchive(
-  document: ChalkLeeDocument,
-  assets: ChalkLeeArchiveAssetInput[],
-  previous?: PackedArchive,
-  options?: ChalkLeeArchiveCreationOptions & { prepareEntry?: PrepareDocumentEntry; yieldToInput?: () => Promise<void> }
-) {
+/** Build and check the same manifest as a saved file before deciding which
+ * version to write. An intermediate document need not become a ZIP. */
+export async function createChalkLeeManifest(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[] = []): Promise<ChalkLeeManifest> {
+  return (await prepareArchive(document, assets)).manifest;
+}
+
+async function prepareArchive(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[],
+  previous?: PackedArchive, pause?: () => Promise<void>) {
   if (document.appearance.design) validateChalkLeeDesign(document.appearance.design.css);
   validateBoxStyles(document);
   if (document.schemaVersion !== CHALKLEE_SCHEMA_VERSION) {
@@ -243,7 +245,6 @@ async function packChalkLeeArchive(
   assertArchiveAssetInputs(sortedAssets);
   const drawings = new Map<string, ChalkLeeSvgLabel[]>();
   const requires = collectCapabilities(document, drawings);
-  const pause = options?.yieldToInput;
   if (pause) await pause();
 
   // Web Crypto takes a copy before returning a promise. Bound that work and
@@ -297,7 +298,17 @@ async function packChalkLeeArchive(
   };
   if (drawings.size) throw new Error("图中文字缺少对应的原图，请核对图片。");
   if (requires.length) manifest.requires = requires;
+  return { manifest, sortedAssets, reusable };
+}
 
+async function packChalkLeeArchive(
+  document: ChalkLeeDocument,
+  assets: ChalkLeeArchiveAssetInput[],
+  previous?: PackedArchive,
+  options?: ChalkLeeArchiveCreationOptions & { prepareEntry?: PrepareDocumentEntry; yieldToInput?: () => Promise<void> }
+) {
+  const pause = options?.yieldToInput;
+  const { manifest, sortedAssets, reusable } = await prepareArchive(document, assets, previous, pause);
   const archiveDate = validArchiveDate(document.metadata.updatedAt);
   const packed = previous && manifest.assets.some(asset => previous.assetHashes.get(asset.path) === asset.sha256)
     ? await previous.loadZip() : null;

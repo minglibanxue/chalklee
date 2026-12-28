@@ -41,6 +41,33 @@ describe("work done outside the main process", () => {
     expect(withSent(structuredClone(withoutSent(content, args)), args)).toEqual(content);
   });
 
+  it("releases a large submission before preview and leaves overlapping work intact", async () => {
+    vi.useFakeTimers();
+    const host = new ConversionWorkWindow();
+    try {
+      const paper = { bytes: new Uint8Array(20 * 1024 * 1024) };
+      let finish: () => void;
+      state.work = ({ request, window }: { request: WorkRequest; window: any }) => {
+        if (request.name === "submittedPaper") reply(window, { id: request.id, value: paper });
+        else finish = () => reply(window, { id: request.id, value: ["done"] });
+      };
+      await host.run("submittedPaper", []);
+      const pending = host.run("visionImages", [[]]);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(state.windows[0].isDestroyed()).toBe(false);
+      finish!();
+      await expect(pending).resolves.toEqual(["done"]);
+      await host.run("submittedPaper", []);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(state.windows[0].isDestroyed()).toBe(true);
+      await host.run("submittedPaper", []);
+      expect(state.windows).toHaveLength(2);
+    } finally {
+      host.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("does work again in a new window when the one it was in is lost, once", async () => {
     const host = new ConversionWorkWindow();
     state.work = ({ request, window }: { request: WorkRequest; window: any }) => state.windows.length === 1 ? window.destroy() : reply(window, { id: request.id, value: ["done"] });

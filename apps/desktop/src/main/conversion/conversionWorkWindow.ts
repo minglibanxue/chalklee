@@ -72,10 +72,11 @@ export class ConversionWorkWindow {
       return (conversionWork[name] as (...args: unknown[]) => unknown)(...args);
     }
     const id = ++this.next;
+    let idleMs = IDLE_MS;
     let lost = false, stop: (() => void) | undefined;
     try {
       signal?.throwIfAborted();
-      return await new Promise<unknown>((resolve, reject) => {
+      const result = await new Promise<unknown>((resolve, reject) => {
         this.jobs.set(id, { args, resolve, reject, lost: () => { lost = true; reject(new Error(INTERRUPTED)); } });
         stop = () => {
           this.jobs.delete(id);
@@ -86,6 +87,13 @@ export class ConversionWorkWindow {
         signal?.addEventListener("abort", stop, { once: true });
         window.webContents.send(WORK_RUN, { id, name, args });
       });
+      // A separate renderer lays out the book next. Give back the worker's
+      // copies of a large submission before the preview reaches its peak.
+      if (name === "submittedPaper") {
+        const paper = result as Awaited<ReturnType<typeof conversionWork.submittedPaper>>;
+        if (paper.bytes.byteLength >= 16 * 1024 * 1024) idleMs = 1000;
+      }
+      return result;
     } catch (error) {
       if (lost && again && !this.closed && !signal?.aborted) return await this.run(name, args, signal, false);
       throw error;
@@ -93,7 +101,10 @@ export class ConversionWorkWindow {
       if (stop) signal?.removeEventListener("abort", stop);
       this.jobs.delete(id);
       clearTimeout(this.idle);
-      if (!this.jobs.size) { this.idle = setTimeout(() => { if (!this.jobs.size) this.window?.destroy(); }, IDLE_MS); this.idle.unref?.(); }
+      if (!this.jobs.size) {
+        this.idle = setTimeout(() => { if (!this.jobs.size) this.window?.destroy(); }, idleMs);
+        this.idle.unref?.();
+      }
     }
   }
   close() { this.closed = true; clearTimeout(this.idle); this.window?.destroy(); }

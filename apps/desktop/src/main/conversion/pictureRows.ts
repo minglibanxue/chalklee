@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { importText } from "../../shared/conversion/importDocument";
-import type { PreparedImport } from "../../shared/conversion/types";
+import type { ImportImage } from "../../shared/conversion/types";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
+
+export type PictureRowSource = { units: { id: string; images: Pick<ImportImage, "id" | "pageBounds">[] }[] };
 
 type Bounds = readonly [number, number, number, number];
 
@@ -29,7 +31,7 @@ const isLabel = (block: any) => block?.type === "paragraph" && !(block.content ?
  * pictures, "(1) [picture] (2) [picture]": only where a picture comes first and each has a label after it is it plain
  * whose a label is. Parts that are questions of their own stay as they are.
  */
-export function arrangePictureRows(document: ChalkLeeDocument, input: Pick<PreparedImport, "units">): void {
+export function arrangePictureRows(document: ChalkLeeDocument, input: PictureRowSource): void {
   const printed = new Map<string, { page: string; bounds: Bounds }>();
   for (const unit of input.units) for (const image of unit.images) if (image.pageBounds) printed.set(image.id, { page: unit.id, bounds: image.pageBounds });
   const anchors = document.provenance?.anchors, lineWidth = chalkLeeColumnLayout(document.appearance.page).widthPt - NUMBER_PT;

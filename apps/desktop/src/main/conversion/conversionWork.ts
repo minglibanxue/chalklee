@@ -1,5 +1,5 @@
-import type { ChalkLeeDocument } from "@chalklee/format";
-import { validatedImportArchive } from "../../shared/conversion/importDocument";
+import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
+import { checkImportSubmission, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
 import { compactConvertedPictures } from "./compactPictures";
@@ -8,6 +8,7 @@ import { usableFormulaLatex } from "./formulaLatex";
 import { pageHalfImages } from "./pageHalves";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { compileUnfinishedReferenceDraft } from "./referenceDraft";
+import { settleDeliveredDocument, type OrganizationSource } from "./organizedDocument";
 import { organizeRemainingReferences } from "./referenceFallback";
 import { organizeByRules, previewRuleConversion, type RecognizedPages } from "./ruleReading";
 import { rulesReading } from "./rulesReading";
@@ -35,6 +36,22 @@ function paperByRules(input: PreparedImport, sourcePath: string, title: string, 
   });
   return { input: { ...organized.input, units }, originalText, kept: organized.kept, doubts: organized.filled.doubts, questions: organized.filled.organized.length,
     compiled: { document, assets, notices, answers, sourceNodes } };
+}
+
+/** Only send back the archive that will be shown. Check the submission in
+ * its own right, then work on a copy so a failed repair cannot affect it. */
+async function submittedPaper(original: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], source: OrganizationSource) {
+  await checkImportSubmission(original, assets);
+  try {
+    const document = structuredClone(original);
+    const { notices, copies } = settleDeliveredDocument(document, assets, source);
+    const bytes = await validatedImportArchive(document, assets);
+    const changed = JSON.stringify(document.content) !== JSON.stringify(original.content);
+    return { bytes, settled: { document, notices, copies, changed } };
+  } catch (error) {
+    console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
+    return { bytes: await validatedImportArchive(original, assets), settled: undefined };
+  }
 }
 
 /** The first version stays as converted, including when the worker is unavailable.
@@ -68,6 +85,7 @@ export const conversionWork = {
   visionImages: (dataUrls: string[]) => dataUrls.map(importVisionImage),
   compactPictures: (assets: Parameters<typeof compactConvertedPictures>[0]) => compactConvertedPictures(assets),
   paperByRules,
+  submittedPaper,
   plainMath,
   previewByRules: previewRuleConversion,
   rulesReading,

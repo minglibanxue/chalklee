@@ -30,7 +30,7 @@ import { isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry } from "../
 import { builtInProgress } from "../../shared/conversion/tasks";
 import { previewHtmlOn } from "../../shared/conversion/previewHtml";
 import { ownDocumentGaps, type OwnDocumentGap } from "./ownDocumentGaps";
-import { settleDeliveredDocument } from "./organizedDocument";
+import type { settleDeliveredDocument } from "./organizedDocument";
 import { readWorkspaceConversionSources, sourceTypeOf } from "./workspaceLinks";
 import { ruleStartDocument, ruleStartInput, type RuleStartPlace } from "./ruleImport";
 import { unreadUnits } from "./ruleReading";
@@ -1012,19 +1012,6 @@ export class ExternalImportService {
     this.findings.set(paper.document, problems);
     return problems;
   }
-  /** A document put right as ChalkLee's own conversion puts right what its model organized. A fix after which the document
-   * would not be saved is not made: it is delivered as the agent made it. */
-  private async settled(session: ExternalSession, mine: CheckedPaper): Promise<SettledPaper | undefined> {
-    const document = structuredClone(mine.document);
-    try {
-      const { notices, copies } = settleDeliveredDocument(document, mine.assets, session.input);
-      const bytes = await runConversionWork("archive", [document, mine.assets]);
-      return { ...mine, document, bytes, notices, copies, changed: JSON.stringify(document.content) !== JSON.stringify(mine.document.content) };
-    } catch (error) {
-      console.warn("[conversion:external-settle]", error instanceof Error ? error.message : error);
-      return undefined;
-    }
-  }
   /** A retry after a timeout confirms the same delivery, even if the starting folder is gone. */
   private receipt(result: ImportResult) {
     return { ...(result.record.conversion?.status === "converted" ? { delivered: true } : {}), ...result, previewUrl: this.options.editorUrl(result.file.path) };
@@ -1100,12 +1087,16 @@ export class ExternalImportService {
       metadata: { ...own.metadata, title: own.metadata?.title?.trim() || session.template.metadata.title, createdAt: now, updatedAt: now },
       provenance: { method: "import", sources: [structuredClone(original)], anchors } };
     const assets = archive.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: archive.assets[asset.id] }));
-    // The same checks every delivered document passes: the schema, the structure, and every picture it refers to.
-    const checked = await runConversionWork("archive", [document, assets]);
-    const mine = { document, assets, bytes: checked };
-    const paper = draft ? undefined : await this.settled(session, mine);
-    if (!paper) return { document, revision, cuts, paper: { ...mine, notices: [], copies: [], changed: false } };
-    const submission = { document, revision, cuts, paper };
+    // Fitting pictures needs their locations on the page, not another copy of
+    // the source images or the positioned text of the entire book.
+    const result = draft ? { bytes: await runConversionWork("archive", [document, assets]), settled: undefined }
+      : await runConversionWork("submittedPaper", [document, assets, {
+        frameLooks: session.input.frameLooks,
+        units: session.input.units.map(({ id, images }) => ({ id, images: images.map(({ id, pageBounds }) => ({ id, pageBounds })) }))
+      }]);
+    const { bytes, settled } = result;
+    if (!settled) return { document, revision, cuts, paper: { document, assets, bytes, notices: [], copies: [], changed: false } };
+    const submission = { document, revision, cuts, paper: { ...settled, assets, bytes } };
     this.settledPapers.set(session, submission);
     return submission;
   }

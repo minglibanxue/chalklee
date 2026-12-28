@@ -48,7 +48,7 @@ function answerBracketRoom(node: any, shared = false): void {
 }
 
 /** How a converted document is laid out: what its questions and pictures are kept together with, and the blanks its questions are for. */
-export function normalizeImportLayout(document: ChalkLeeDocument, input: PreparedImport) {
+export function normalizeImportLayout(document: ChalkLeeDocument, input: Pick<PreparedImport, "frameLooks">) {
   formulaLines(document.content);
   applyImportLayoutRules(document, input.frameLooks);
   // A collection's “（2018 蛟川二模）” before a question becomes its citation, still printed after the number.

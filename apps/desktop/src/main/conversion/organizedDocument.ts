@@ -11,11 +11,12 @@ import { joinBrokenLines } from "./brokenLines";
 import { takeBackChoices } from "./strayChoices";
 import { splitSecondChoiceRuns } from "./secondChoices";
 import { groupMaterials } from "./materials";
-import { arrangePictureRows } from "./pictureRows";
+import { arrangePictureRows, type PictureRowSource } from "./pictureRows";
 import { applyImportScores } from "./scores";
 import { settleRepeatedAnswers } from "./answers";
 import { reconcileRepeatedQuestions } from "./repeatedQuestions";
 
+export type OrganizationSource = PictureRowSource & Pick<PreparedImport, "frameLooks">;
 type Block = ChalkLeeDocument["content"]["content"][number];
 
 /**
@@ -27,7 +28,7 @@ type Block = ChalkLeeDocument["content"]["content"][number];
  * pictures printed in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
  * be told of the paper and the formulas taken out on purpose, which are not missing from it.
  */
-export function settleOrganizedDocument(document: ChalkLeeDocument, input: PreparedImport, layout?: (document: ChalkLeeDocument) => void) {
+export function settleOrganizedDocument(document: ChalkLeeDocument, input: OrganizationSource, layout?: (document: ChalkLeeDocument) => void) {
   placePartSolutions(document);
   moveNamedFiguresToStems(document);
   const removedFormulas = dropRepeatedEndings(document);
@@ -51,7 +52,7 @@ export function settleOrganizedDocument(document: ChalkLeeDocument, input: Prepa
  * printed twice is one; and the rest as in `settleOrganizedDocument`. Returns what is to be told of the paper, and the
  * copies that may be the same as a question before them but could not be joined, which the agent is asked about.
  */
-export function settleDeliveredDocument(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], input: PreparedImport) {
+export function settleDeliveredDocument(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], input: OrganizationSource) {
   numbersFromStems(document);
   const repeated = reconcileRepeatedQuestions(document, assets);
   const answers = settleRepeatedAnswers(document);

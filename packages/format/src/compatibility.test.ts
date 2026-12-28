@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
-import { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveFiles } from "./archive";
+import { createChalkLeeArchive, createChalkLeeManifest, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveFiles } from "./archive";
 import { chalkLeeSchemaErrors } from "./schema";
 import { validateChalkLeeSemantics } from "./validate";
 import type { ChalkLeeDocument } from "./types";
@@ -112,6 +112,7 @@ describe("image text in archived papers", () => {
   it("requires support even inside a question and keeps edits independent when the original is shared", async () => {
     const doc = inQuestion(["丙", ""]);
     const { document, manifest, assets } = await readChalkLeeArchive(await createChalkLeeArchive(doc, [asset]));
+    expect(await createChalkLeeManifest(doc, [asset])).toEqual(manifest);
     expect(manifest.requires).toEqual(["image-text"]);
     expect(document.content).toMatchObject(doc.content);
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
@@ -128,6 +129,7 @@ describe("image text in archived papers", () => {
     await expect(createChalkLeeArchive(doc, [asset])).rejects.toThrow("不匹配");
     const wrongKind = paper([{ type: "image", attrs: { id: "i", assetId: "a", svgText: ["乙", { latex: "x" }] } }]);
     await expect(createChalkLeeArchive(wrongKind, [asset])).rejects.toThrow("不匹配");
+    await expect(createChalkLeeManifest(wrongKind, [asset])).rejects.toThrow("不匹配");
   });
 });
 

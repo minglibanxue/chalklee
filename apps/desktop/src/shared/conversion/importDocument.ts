@@ -1,5 +1,5 @@
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
-import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeePageAppearance } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, createChalkLeeManifest, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
+import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeManifest, ChalkLeePageAppearance } from "@chalklee/format";
 import { settleQuestionKinds } from "../questionBank/settleTypes";
 import { questionNote } from "../document/note";
 
@@ -87,17 +87,33 @@ export function assertImportDocument(document: ChalkLeeDocument, fragment = fals
   if (issues.length) throw new Error(`${subject}未通过结构校验：${issues.slice(0, 4).map(issue => issue.message).join("；")}`);
 }
 
-/** The paper a conversion or agent made, as it is saved: converters' kinds have become types where they tell one. */
-export async function validatedImportArchive(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
+function checkedDocument(made: ChalkLeeDocument) {
   const document = settleChalkLeeWordMarks(settleQuestionKinds(made));
   assertImportDocument(document);
+  return document;
+}
+
+function assertImportReferences(document: ChalkLeeDocument, manifest: ChalkLeeManifest) {
+  const issues = validateChalkLeeSemantics(document, manifest);
+  if (issues.length) throw new Error(`转换内容的素材或引用不完整：${issues.map(issue => issue.message).join("；")}`);
+}
+
+/** Check a submission before any repairs can remove a faulty reference.
+ * Anything actually previewed or written still goes through a full round trip. */
+export async function checkImportSubmission(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]) {
+  const document = checkedDocument(made);
+  assertImportReferences(document, await createChalkLeeManifest(document, assets));
+}
+
+/** The paper a conversion or agent made, as it is saved: converters' kinds have become types where they tell one. */
+export async function validatedImportArchive(made: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[]): Promise<Uint8Array> {
+  const document = checkedDocument(made);
   // A book's pictures are packed several times, including for the version before tagging.
   // Keep the original PNG/JPEG streams for large collections. Text and SVG still use DEFLATE.
   const storeCompressedImages = assets.reduce((sum, asset) => sum + asset.data.byteLength, 0) >= 16 * 1024 * 1024;
   const bytes = await createChalkLeeArchive(document, assets, { storeCompressedImages });
   const archive = await readChalkLeeArchive(bytes);
-  const issues = validateChalkLeeSemantics(document, archive.manifest);
-  if (issues.length) throw new Error(`转换内容的素材或引用不完整：${issues.map(issue => issue.message).join("；")}`);
+  assertImportReferences(document, archive.manifest);
   return bytes;
 }
 

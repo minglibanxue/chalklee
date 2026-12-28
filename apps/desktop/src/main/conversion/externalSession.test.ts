@@ -8,6 +8,7 @@ import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
 import type { ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { readImportHistory, saveImportDocument } from "./documentImport";
 import { makeDocument } from "./replyBlocks";
+import * as organization from "./organizedDocument";
 import { conversionStorageDirectory } from "./cacheStorage";
 import { preserveImportPage } from "./draft";
 import { builtInProgress } from "../../shared/conversion/tasks";
@@ -164,6 +165,37 @@ describe("external-agent conversion sessions", () => {
       expect(importText((await readChalkLeeArchive(await readFile(result.file.path))).document.content)).toContain("火柴棒摆成");
       expect(getAiCredentials).not.toHaveBeenCalled(); expect(runImportAgent).not.toHaveBeenCalled();
     } finally { await rm(outside, { recursive: true, force: true }); }
+  });
+
+  it("rejects an unresolved picture in the submission but keeps the original if only the repair breaks it", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    const file = path.join(starts, "paper.chalklee");
+    const own = makeDocument("试卷", input, "paper.pdf");
+    own.content.content = [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "原文" }] },
+      { type: "image", attrs: { id: "i", assetId: "fig", widthPt: 100, heightPt: 80 } }];
+    await writeFile(file, await createChalkLeeArchive(own));
+    await expect(service.previewOwn(sessionId, file)).rejects.toThrow("未在 manifest 中找到素材 fig");
+
+    const data = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1);
+    await writeFile(file, await createChalkLeeArchive(own, [{ id: "fig", path: "assets/fig.png", mediaType: "image/png", data }]));
+    const repair = vi.spyOn(organization, "settleDeliveredDocument").mockImplementationOnce(copy => {
+      copy.content.content.splice(0, 1);
+      const image = copy.content.content[0];
+      if (image.type === "image") image.attrs.assetId = "missing";
+      return { notices: [], copies: [] };
+    });
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result: any = await service.finishOwn(sessionId, "Codex", { document: file }, false, { tags: {} });
+      const saved = await readChalkLeeArchive(await readFile(result.file.path));
+      expect(importText(saved.document.content)).toContain("原文");
+      expect(saved.document.content.content[1]).toMatchObject({ type: "image", attrs: { assetId: "fig" } });
+      expect(saved.assets.fig).toEqual(data);
+      expect(warning).toHaveBeenCalledWith("[conversion:external-settle]", expect.stringContaining("missing"));
+    } finally {
+      repair.mockRestore();
+      warning.mockRestore();
+    }
   });
 
   it("rechecks revised pictures, missing assets and edited text after previewing the same folder", async () => {
