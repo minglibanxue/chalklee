@@ -212,6 +212,13 @@ export function attachLetterKeyboard(field: MathfieldElement, host: HTMLElement)
   const sink = field.shadowRoot?.querySelector<HTMLInputElement>("input.ML__keyboard-sink");
   if (!sink) return () => {};
   const follow = () => { sink.type = field.mode === "text" ? "text" : "password"; };
+  // MathLive selects the sink's DOM contents when it clears a placeholder on keydown. Restore the input's
+  // own caret before Chromium inserts that same key, or the first character in the box is lost.
+  const restoreCaret = () => {
+    if (sink.type === "password" && !sink.value && field.selectionIsCollapsed && field.shadowRoot?.activeElement === sink) {
+      sink.setSelectionRange(0, 0);
+    }
+  };
   const clear = (event: Event) => { if (!(event as InputEvent).isComposing) sink.value = ""; };
   const composed = () => window.setTimeout(() => { sink.value = ""; });
   const copy = (event: KeyboardEvent) => {
@@ -226,11 +233,13 @@ export function attachLetterKeyboard(field: MathfieldElement, host: HTMLElement)
   sink.addEventListener("input", clear);
   sink.addEventListener("compositionend", composed);
   field.addEventListener("mode-change", follow);
+  field.addEventListener("selection-change", restoreCaret);
   host.addEventListener("keydown", copy, true);
   return () => {
     sink.removeEventListener("input", clear);
     sink.removeEventListener("compositionend", composed);
     field.removeEventListener("mode-change", follow);
+    field.removeEventListener("selection-change", restoreCaret);
     host.removeEventListener("keydown", copy, true);
   };
 }

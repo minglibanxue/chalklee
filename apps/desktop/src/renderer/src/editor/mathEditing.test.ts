@@ -5,7 +5,7 @@ import { EditorState, NodeSelection, TextSelection, type Transaction } from "@ti
 import type { EditorView } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
-import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
+import { chalkLeeStructuralExtensions, insertChalkLeeParagraphAtGap } from "./extensions/questionNodes";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeInlineMathKeyAction, chalkLeeMathCommitTransaction, chalkLeeMathEditorKeyAction, chalkLeeMathTarget, mapChalkLeeMathTarget, readChalkLeeMathFieldValue, setChalkLeeMathFieldValue, writeBesideBlockFormula } from "./mathEditing";
 
@@ -129,6 +129,34 @@ describe("transactional formula editing", () => {
     const line = writeBesideBlockFormula(state.tr, 0, "after", { spaceBeforePt: 6.75, spaceAfterPt: 6.75 }).doc.firstChild;
     expect(line?.type.name).toBe("paragraph");
     expect(line?.attrs.textAlign).toBe("left");
+  });
+
+  it("finishes an unchanged formula between steps or at the end of a solution without adding a line or an undo", () => {
+    const latex = "\\begin{align*}x+1&=2\\\\x&=1\\end{align*}";
+    const stem = schema.nodes.questionStem.create(null, paragraph("求解"));
+    const steps = [latex, " x=1 "].map(value => schema.nodes.blockMath.create({ latex: value }));
+    const analysis = schema.nodes.questionAnalysis.create(null, steps);
+    const doc = schema.nodes.doc.create(null, schema.nodes.question.create(null, [stem, analysis]));
+    for (const [index, step] of steps.entries()) {
+      const position = stem.nodeSize + 2 + index;
+      const state = EditorState.create({ schema, doc, selection: NodeSelection.create(doc, position), plugins: [history()] });
+      const target = chalkLeeMathTarget(state, { kind: "edit", position })!;
+      const done = state.apply(chalkLeeMathCommitTransaction(state, target, step.attrs.latex)!);
+      expect(done.doc.eq(doc)).toBe(true);
+      expect(undo(done)).toBe(false);
+      expect(done.selection.empty).toBe(true);
+      expect(done.selection.from).toBe(position + step.nodeSize);
+      const next = done.tr;
+      expect(insertChalkLeeParagraphAtGap(next)).toBe(true);
+      next.insertText("因此");
+      const written = next.doc.firstChild!.lastChild!;
+      expect(written.child(index + 1).textContent).toBe("因此");
+      expect(written.children.filter(n => n.type.name === "blockMath")).toEqual(steps);
+      let current = done.apply(next);
+      expect(undo(current, tr => { current = current.apply(tr); })).toBe(true);
+      expect(current.doc.eq(doc)).toBe(true);
+      expect(current.selection.eq(done.selection)).toBe(true);
+    }
   });
 
   it("does not add a paragraph or steal the current selection when applying from an outside click", () => {

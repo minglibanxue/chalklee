@@ -167,6 +167,8 @@ function regionNode(name: string, content: string, region: string) {
     name,
     content,
     isolating: true,
+    // A caret between standalone formulas must also survive undo inside the question.
+    allowGapCursor: true,
     addAttributes: () => ({
       ...commonIdAttribute,
       styleRef: { default: null },
@@ -309,6 +311,7 @@ const Option = Node.create({
   name: "option",
   content: FILLED_PART,
   isolating: true,
+  allowGapCursor: true,
   addAttributes: () => ({
     ...commonIdAttribute,
     label: { default: "" },
@@ -461,8 +464,11 @@ export const ChalkLeeQuestionOutsideKeyboardExtension = Extension.create({
 
 export function insertChalkLeeParagraphAtGap(transaction: Transaction) {
   const selection = transaction.selection;
-  if (!(selection instanceof GapCursor) || selection.$from.parent.type.name !== "doc") return false;
-  const paragraph = transaction.doc.type.schema.nodes.paragraph.create({ id: `node_${crypto.randomUUID()}` });
+  if (!(selection instanceof GapCursor)) return false;
+  const { $from } = selection;
+  const type = transaction.doc.type.schema.nodes.paragraph;
+  if (!type || !$from.parent.canReplaceWith($from.index(), $from.index(), type)) return false;
+  const paragraph = type.create({ id: `node_${crypto.randomUUID()}` });
   const position = selection.from;
   transaction.insert(position, paragraph);
   transaction.setSelection(TextSelection.create(transaction.doc, position + 1));

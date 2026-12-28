@@ -100,6 +100,7 @@ export const ChalkLeeTableCellNode = Node.create({
   // Any cell blocks, but a cell created empty (new rows and columns) starts with a paragraph, not a formula.
   content: "paragraph cellBlock* | cellBlock+",
   isolating: true,
+  allowGapCursor: true,
   extendNodeSchema: (extension) => extension.name === "tableCell" ? { tableRole: "cell" } : {},
   addAttributes: () => ({ id: { default: null }, colspan: { default: 1 }, rowspan: { default: 1 } }),
   parseHTML: () => [{ tag: "td" }],

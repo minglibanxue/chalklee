@@ -38,6 +38,7 @@ export const ChalkLeeBoxNode = Node.create({
   // A paragraph first, as in an option: emptied of its only formula or picture, a box keeps a line to write in.
   content: "paragraph (questionBlock | boxQuestion)* | (questionBlock | boxQuestion)+",
   isolating: true,
+  allowGapCursor: true,
   defining: true,
   selectable: true,
   addAttributes: () => ({

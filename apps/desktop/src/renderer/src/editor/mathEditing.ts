@@ -4,6 +4,7 @@ import type { Mark } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection, type EditorState, type SelectionBookmark, type Transaction } from "@tiptap/pm/state";
 import type { InsertOptions } from "mathlive";
 import { editableChemistryLatex, mathFieldSource, mathLiveLatex, spaceOperatorArguments, standingFormulaAlign } from "../../../shared/document/mathLatex";
+import { setChalkLeeCaretAfterInsertedContent } from "./editorWorkflow";
 
 export const CHALKLEE_MATH_EDIT_REQUEST_EVENT = "chalklee-math-edit-request";
 export const CHALKLEE_PENDING_EDITOR_DRAFT_EVENT = "chalklee-pending-editor-draft";
@@ -79,7 +80,7 @@ export function mapChalkLeeMathTarget(target: ChalkLeeMathTarget, transaction: T
   return { ...target, bookmark, position: mapped.pos };
 }
 
-function continueAfterMath(transaction: Transaction, position: number) {
+function continueAfterMath(transaction: Transaction, position: number, newBlock: boolean) {
   const node = transaction.doc.nodeAt(position);
   if (!node) return;
   const after = position + node.nodeSize;
@@ -87,8 +88,9 @@ function continueAfterMath(transaction: Transaction, position: number) {
   if ($after.parent.inlineContent) {
     transaction.setSelection(TextSelection.create(transaction.doc, after));
     transaction.ensureMarks(node.marks);
-  } else if ($after.nodeAfter?.isTextblock) {
-    transaction.setSelection(TextSelection.create(transaction.doc, after + 1));
+  } else if (!newBlock || $after.nodeAfter?.isTextblock) {
+    // Between existing steps leave the caret in the gap until the teacher writes there.
+    setChalkLeeCaretAfterInsertedContent(transaction, after);
   } else {
     const paragraph = transaction.doc.type.schema.nodes.paragraph;
     if (paragraph && $after.parent.canReplaceWith($after.index(), $after.index(), paragraph)) {
@@ -152,7 +154,7 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
     position = target.position;
     const node = state.doc.nodeAt(position);
     if (!node || node.type.name !== target.nodeType || String(node.attrs.latex ?? "") !== target.originalLatex) return null;
-    if (latex !== target.originalLatex) transaction.setNodeMarkup(position, undefined, { ...node.attrs, latex });
+    if (chalkLeeMathDraftIsPending(latex, target.originalLatex)) transaction.setNodeMarkup(position, undefined, { ...node.attrs, latex });
   } else if (target.kind === "insert-block") {
     position = target.position;
     const $position = state.doc.resolve(position);
@@ -172,7 +174,7 @@ export function chalkLeeMathCommitTransaction(state: EditorState, target: ChalkL
   }
   if (continueWriting && onItsLine && target.kind === "edit" && target.nodeType === "blockMath") writeBesideBlockFormula(transaction, position, side, onItsLine);
   else if (continueWriting && side === "before") transaction.setSelection(besideMath(transaction, position, side));
-  else if (continueWriting) continueAfterMath(transaction, position);
+  else if (continueWriting) continueAfterMath(transaction, position, target.kind === "insert-block");
   else if (target.kind === "edit" && state.selection instanceof NodeSelection && state.selection.from === position) {
     transaction.setSelection(besideMath(transaction, position + (transaction.doc.nodeAt(position)?.nodeSize ?? 1), "after"));
   }
@@ -205,7 +207,7 @@ export function chalkLeeMathEditorKeyAction(event: MathKey, surface: "visual" | 
 }
 
 export function chalkLeeMathDraftIsPending(draft: string, persistedLatex: string) {
-  return draft.trim() !== persistedLatex;
+  return draft.trim() !== persistedLatex.trim();
 }
 
 type MathFieldBridge = HTMLElement & {
