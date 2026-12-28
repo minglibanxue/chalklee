@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { nativeImage, type NativeImage } from "electron";
 vi.mock("electron", () => ({ nativeImage: { createFromBuffer: vi.fn() } }));
 import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
-import { compactConvertedPictures, type PictureReader } from "./compactPictures";
+import { compactConvertedPictures, keptPngHashes, type PictureReader } from "./compactPictures";
 
 /** Opaque pixels of `colours` different colours, or with one see-through pixel. */
 const pixels = (colours: number, seeThrough = false) => {
@@ -24,11 +24,15 @@ it("reuses a drawing decision by content and retries failed or changed pictures"
   const asset = { id: "ink", path: "assets/ink.png", mediaType: "image/png", data: bytes(...PNG, 11) };
   expect((await compactConvertedPictures([asset]))[0]).toBe(asset);
   expect((await compactConvertedPictures([asset]))[0]).toBe(asset);
+  const hashes = keptPngHashes();
+  vi.resetModules();
+  const nextWorker = await import("./compactPictures");
+  nextWorker.restoreKeptPngs(hashes);
   const copy = { ...asset, id: "copy", path: "assets/copy.png", data: asset.data.slice() };
-  expect((await compactConvertedPictures([copy]))[0]).toBe(copy);
+  expect((await nextWorker.compactConvertedPictures([copy]))[0]).toBe(copy);
   expect(decode).toHaveBeenCalledTimes(2);
   asset.data[8]++;
-  const [changed] = await compactConvertedPictures([asset]);
+  const [changed] = await nextWorker.compactConvertedPictures([asset]);
   expect(changed).toMatchObject({ path: "assets/ink.jpg", mediaType: "image/jpeg" });
   expect(changed.data.byteLength).toBe(200);
   expect(decode).toHaveBeenCalledTimes(3);

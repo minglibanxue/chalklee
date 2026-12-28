@@ -2,8 +2,8 @@ import type { ConversionWorkName } from "./conversionWork";
 import type { CropPlace } from "./sharpFigures";
 
 export const WORK_READY = "conversion-work:ready", WORK_RUN = "conversion-work:run", WORK_REPLY = "conversion-work:reply";
-export interface WorkRequest { id: number; name: ConversionWorkName; args: unknown[] }
-export interface WorkReply { id: number; value?: unknown; error?: { name: string; message: string }; crops?: CropPlace[] }
+export interface WorkRequest { id: number; name: ConversionWorkName; args: unknown[]; keptPngs?: string[] }
+export interface WorkReply { id: number; value?: unknown; error?: { name: string; message: string }; crops?: CropPlace[]; keptPngs?: string[] }
 
 /** A picture as text: worth not sending back. */
 const LONG = 4096;

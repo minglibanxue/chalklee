@@ -46,11 +46,14 @@ describe("work done outside the main process", () => {
     const host = new ConversionWorkWindow();
     try {
       const paper = { bytes: new Uint8Array(20 * 1024 * 1024) };
+      const hashes = ["a".repeat(64)];
       let finish: () => void;
       state.work = ({ request, window }: { request: WorkRequest; window: any }) => {
-        if (request.name === "submittedPaper") reply(window, { id: request.id, value: paper });
+        if (request.name === "compactPictures") reply(window, { id: request.id, value: request.keptPngs, keptPngs: hashes });
+        else if (request.name === "submittedPaper") reply(window, { id: request.id, value: paper });
         else finish = () => reply(window, { id: request.id, value: ["done"] });
       };
+      await host.run("compactPictures", [[]]);
       await host.run("submittedPaper", []);
       const pending = host.run("visionImages", [[]]);
       await vi.advanceTimersByTimeAsync(2000);
@@ -60,7 +63,7 @@ describe("work done outside the main process", () => {
       await host.run("submittedPaper", []);
       await vi.advanceTimersByTimeAsync(2000);
       expect(state.windows[0].isDestroyed()).toBe(true);
-      await host.run("submittedPaper", []);
+      await expect(host.run("compactPictures", [[]])).resolves.toEqual(hashes);
       expect(state.windows).toHaveLength(2);
     } finally {
       host.close();

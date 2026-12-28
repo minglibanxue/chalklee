@@ -20,6 +20,8 @@ export class ConversionWorkWindow {
   private ready: (() => void) | null = null;
   private jobs = new Map<number, Job>();
   private next = 0;
+  private keptPngs?: string[];
+  private restorePictures = false;
   private idle: NodeJS.Timeout | undefined;
   private closed = false;
   /** Times in a row it did not open: after `MOST_STARTS`, no work waits for it again. */
@@ -29,6 +31,7 @@ export class ConversionWorkWindow {
     ipcMain.on(WORK_REPLY, (event, reply: WorkReply) => {
       if (event.sender !== this.window?.webContents) return;
       if (reply.crops) rememberCropPlaces(reply.crops);
+      if (reply.keptPngs) this.keptPngs = reply.keptPngs;
       const job = this.jobs.get(reply.id);
       if (!job) return;
       if (reply.error) job.reject(Object.assign(new Error(reply.error.message), { name: reply.error.name }));
@@ -39,6 +42,7 @@ export class ConversionWorkWindow {
     return this.opening ??= new Promise<BrowserWindow>((resolve, reject) => {
       const window = new BrowserWindow({ show: false, width: 100, height: 100, webPreferences: { preload: path.join(__dirname, "conversion-worker.mjs"), contextIsolation: true, sandbox: false, nodeIntegration: false, backgroundThrottling: false } });
       this.window = window;
+      this.restorePictures = true;
       let started = false;
       const gone = () => {
         if (this.window !== window) return;
@@ -85,7 +89,10 @@ export class ConversionWorkWindow {
           if (!this.jobs.size && !window.isDestroyed()) window.destroy();
         };
         signal?.addEventListener("abort", stop, { once: true });
-        window.webContents.send(WORK_RUN, { id, name, args });
+        // Restore once per window, even when delivery starts in a new worker.
+        const restore = name === "compactPictures" && this.restorePictures;
+        window.webContents.send(WORK_RUN, { id, name, args, keptPngs: restore ? this.keptPngs : undefined });
+        if (restore) this.restorePictures = false;
       });
       // A separate renderer lays out the book next. Give back the worker's
       // copies of a large submission before the preview reaches its peak.

@@ -28,14 +28,27 @@ const GREY_COLOURS = 256, AT_MOST_GREY = 1 / 3;
 const keptPngs = new Set<string>();
 const MAX_KEPT_PNGS = 4096;
 
+/** A submission's preview can outlive the worker that inspected its pictures.
+ * Carry only the bounded set of successful decisions into a new worker. */
+export function keptPngHashes(): string[] {
+  return [...keptPngs];
+}
+
+export function restoreKeptPngs(hashes: readonly string[]) {
+  for (const hash of hashes) rememberPng(hash);
+}
+
+function rememberPng(key: string) {
+  if (keptPngs.has(key)) return;
+  if (keptPngs.size >= MAX_KEPT_PNGS) keptPngs.delete(keptPngs.values().next().value!);
+  keptPngs.add(key);
+}
+
 function compactPng(png: Uint8Array) {
   const key = createHash("sha256").update(png).digest("hex");
   if (keptPngs.has(key)) return null;
   const jpeg = smallerJpeg(png, readWithElectron);
-  if (jpeg === null) {
-    if (keptPngs.size >= MAX_KEPT_PNGS) keptPngs.delete(keptPngs.values().next().value!);
-    keptPngs.add(key);
-  }
+  if (jpeg === null) rememberPng(key);
   return jpeg;
 }
 
