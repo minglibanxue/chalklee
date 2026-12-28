@@ -309,3 +309,34 @@ it("keeps the outermost selected folders and files in order across Windows path 
   const selectedFolder = folder("C:\\资料\\试卷\\", []);
   expect(outermostEntries([inside, sibling, nested, selectedFolder])).toEqual([sibling, selectedFolder]);
 });
+
+it("pins the nearest three open folders, anchors a collapse and clears the headers in search", () => {
+  const paths = ["/workspace/A", "/workspace/A/B", "/workspace/A/B/C", "/workspace/A/B/C/D"];
+  const branch = paths.reduceRight<WorkspaceNode>((child, path) => folder(path, [child]), file(paths[3], "notes.pdf"));
+  const { render, onToggle } = mount({ rootNode: folder("/workspace", [branch]), expanded: paths });
+  const tree = container.querySelector<HTMLElement>(".workspace-tree")!;
+  const rect = (top: number, bottom: number) => ({ top, bottom, height: bottom - top } as DOMRect);
+  tree.getBoundingClientRect = () => rect(0, 300);
+  paths.forEach((path, i) => {
+    const button = row(path);
+    button.getBoundingClientRect = () => rect(0, 26);
+    button.parentElement!.getBoundingClientRect = () => rect(100 + i * 26 - tree.scrollTop, 1400 - tree.scrollTop);
+  });
+  const pinned = () => Array.from(tree.querySelectorAll<HTMLElement>("[data-pinned]"), el => el.dataset.workspacePath);
+  tree.scrollTop = 600;
+  dispatch(tree, "scroll");
+  expect(pinned()).toEqual(paths.slice(1));
+  expect(tree.style.scrollPaddingTop).toBe("78px");
+  click(paths[3], { metaKey: true });
+  expect(tree.scrollTop).toBe(600);
+  click(paths[3]);
+  expect(onToggle).toHaveBeenCalledWith(paths[3]);
+  expect(tree.scrollTop).toBe(100);
+  render(paths.slice(0, 3));
+  expect(pinned()).toEqual([]);
+  tree.scrollTop = 500;
+  dispatch(tree, "scroll");
+  expect(pinned()).toEqual(paths.slice(0, 3));
+  render(paths, "notes");
+  expect(pinned()).toEqual([]);
+});
