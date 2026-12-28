@@ -5,8 +5,8 @@ import { documentNote } from "../document/note";
 import { estimateBlocksPaperSize } from "./paperSize";
 import { questionTypeFromHeading } from "./questionTypes";
 import {
-  compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionFolder, normalizeQuestionQuery, normalizeQuestionText,
-  QUESTION_BANK_SORTS, questionFolderPaths, questionPaperContext, questionPaperTypeCourse, questionTagContext, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankSort, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
+  compareFolderPaths, createTagTreeCounter, cyrb53, isQuestionContextTag, nodeText, normalizeQuestionPaths, normalizeQuestionQuery, normalizeQuestionText,
+  QUESTION_BANK_SORTS, questionFolderPaths, questionLocationMatcher, type QuestionBankLocations, questionPaperContext, questionPaperTypeCourse, questionTagContext, type QuestionBankCount, type QuestionBankIndexStatus, type QuestionBankSort, type QuestionBankTagTreeCounts, type QuestionSnapshotAsset
 } from "./search";
 import type { QuestionTagTree } from "./tagTree";
 
@@ -72,7 +72,7 @@ export const isKnowledgeSort = (value: unknown): value is KnowledgeSort => value
 export const KNOWLEDGE_SORTS: ReadonlyArray<{ value: KnowledgeSort; label: string; buttonLabel: string }> = QUESTION_BANK_SORTS
   .filter((option): option is { value: KnowledgeSort; label: string; buttonLabel: string } => isKnowledgeSort(option.value));
 
-export interface KnowledgeSearchRequest {
+export interface KnowledgeSearchRequest extends QuestionBankLocations {
   query: string;
   /** As for questions: an entry meets a unit when it carries any of its tags. */
   tagUnits?: string[][] | null;
@@ -80,7 +80,6 @@ export interface KnowledgeSearchRequest {
   untagged?: boolean;
   /** Only knowledge in this ChalkLee, by its workspace-relative path. */
   document?: string | null;
-  folders?: string[] | null;
   /** Only knowledge for this grade, 1–12. */
   grade?: number | null;
   /** Only knowledge of this kind, as 方法. */
@@ -99,7 +98,7 @@ export interface KnowledgeSearchResponse {
   tokens: string[];
   total: number;
   items: KnowledgeResult[];
-  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[]; grades: QuestionBankCount<number>[]; kinds: QuestionBankCount[] };
+  facets: { tagTree?: QuestionBankTagTreeCounts; folders: QuestionBankCount[]; documents?: QuestionBankCount[]; grades: QuestionBankCount<number>[]; kinds: QuestionBankCount[] };
   status: QuestionBankIndexStatus;
   /** Every piece of knowledge in the workspace, one per explanation. */
   knowledgeCount: number;
@@ -564,8 +563,7 @@ export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchReques
   const text = (candidate: unknown, length: number) => typeof candidate === "string" && candidate.length <= length ? candidate : null;
   const tagUnits = Array.isArray(value.tagUnits) ? value.tagUnits.slice(0, 200).map(unit => Array.isArray(unit)
     ? [...new Set(unit.map(tag => text(tag, 200)).filter((tag): tag is string => Boolean(tag)))].slice(0, 5000) : []) : [];
-  const folders = Array.isArray(value.folders)
-    ? [...new Set(value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)))].slice(0, 50) : [];
+  const folders = normalizeQuestionPaths(value.folders), documents = normalizeQuestionPaths(value.documents);
   return {
     query: (text(value.query, 2000) ?? "").slice(0, 300),
     tagUnits: tagUnits.length ? tagUnits : null,
@@ -573,6 +571,7 @@ export function normalizeKnowledgeRequest(input: unknown): KnowledgeSearchReques
     untagged: value.untagged === true,
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     ...(folders.length ? { folders } : {}),
+    ...(documents.length ? { documents } : {}),
     ...(Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? { grade: value.grade as number } : {}),
     ...(text(value.kind, 40)?.trim() ? { kind: (value.kind as string).trim() } : {}),
     sort: isKnowledgeSort(value.sort) ? value.sort : "default",
@@ -591,7 +590,6 @@ function score(entry: IndexedKnowledge, tokens: readonly string[]) {
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
-const inFolder = (relativePath: string, folder: string) => relativePath.startsWith(`${folder}/`);
 
 /**
  * The knowledge a search lists, one card per explanation however many documents repeat it. Tag-tree counts are over
@@ -611,15 +609,17 @@ export function searchKnowledge(
     if (group) group.push(entry); else groups.set(entry.core, [entry]);
   }
   const counter = context.tagTree ? createTagTreeCounter(context.tagTree) : null;
-  const folderCounts = new Map<string, number>(), allFolders = new Set<string>(), usedTags = new Set<string>();
+  const locationCounts = new Map<string, number>(), usedTags = new Set<string>();
+  const allFolders = new Set(request.folders), allDocuments = new Set(request.documents);
   const gradeCounts = new Map<number, number>(), kindCounts = new Map<string, number>();
   const kind = request.kind ?? null;
-  const folders = request.folders?.length ? request.folders : null;
+  const inScope = questionLocationMatcher(request);
   const grade = request.grade ?? null;
   const units = request.tagUnits?.length ? request.tagUnits.map(unit => new Set(unit)) : null;
   const shown: Array<{ entry: IndexedKnowledge; score: number; copies: number; latestModifiedAt: number }> = [];
   for (const copies of groups.values()) {
     for (const copy of copies) {
+      allDocuments.add(copy.relativePath);
       for (const folder of questionFolderPaths(copy.relativePath)) allFolders.add(folder);
       copy.topics.forEach(tag => usedTags.add(tag));
     }
@@ -630,23 +630,26 @@ export function searchKnowledge(
     const ofGrade = grade == null ? inDocument : inDocument.filter(match => knowledgeGrades(match.copy).includes(grade));
     const ofKind = (list: typeof inDocument) => kind === null ? list : list.filter(match => match.copy.kind === kind);
     const inGrade = ofKind(ofGrade);
-    const byFolder = (list: typeof inDocument) => folders ? list.filter(match => folders.some(folder => inFolder(match.copy.relativePath, folder))) : list;
-    const inFolders = byFolder(inGrade);
-    // Folder counts ignore the folders chosen, and grade counts the grade, as each list shows what choosing another would list.
+    const byLocation = (list: typeof inDocument) => inScope ? list.filter(match => inScope(match.copy.relativePath)) : list;
+    const inLocations = byLocation(inGrade);
+    // Location counts ignore the folders and documents chosen, and grade counts the grade, as each list shows what choosing another would list.
     const topics = [...new Set(copies.flatMap(copy => copy.topics))];
     const tagsMet = (!request.untagged || !topics.length) && (!units || (request.tagMatch === "all"
       ? units.every(unit => topics.some(tag => unit.has(tag))) : units.some(unit => topics.some(tag => unit.has(tag)))));
     if (tagsMet) {
       const seen = new Set<string>();
-      for (const match of inGrade) for (const folder of questionFolderPaths(match.copy.relativePath)) seen.add(folder);
-      for (const folder of seen) folderCounts.set(folder, (folderCounts.get(folder) ?? 0) + 1);
-      for (const value of new Set(byFolder(ofGrade).flatMap(match => match.copy.kind ?? []))) kindCounts.set(value, (kindCounts.get(value) ?? 0) + 1);
-      for (const value of new Set(byFolder(ofKind(inDocument)).flatMap(match => knowledgeGrades(match.copy)))) gradeCounts.set(value, (gradeCounts.get(value) ?? 0) + 1);
+      for (const { copy } of inGrade) {
+        seen.add(copy.relativePath);
+        for (const folder of questionFolderPaths(copy.relativePath)) seen.add(folder);
+      }
+      for (const path of seen) locationCounts.set(path, (locationCounts.get(path) ?? 0) + 1);
+      for (const value of new Set(byLocation(ofGrade).flatMap(match => match.copy.kind ?? []))) kindCounts.set(value, (kindCounts.get(value) ?? 0) + 1);
+      for (const value of new Set(byLocation(ofKind(inDocument)).flatMap(match => knowledgeGrades(match.copy)))) gradeCounts.set(value, (gradeCounts.get(value) ?? 0) + 1);
     }
-    if (!inFolders.length) continue;
+    if (!inLocations.length) continue;
     counter?.add(topics);
     if (!tagsMet) continue;
-    const best = inFolders.reduce((left, right) => right.score > left.score ? right : left);
+    const best = inLocations.reduce((left, right) => right.score > left.score ? right : left);
     let latestModifiedAt = 0;
     if (sort === "recent") {
       latestModifiedAt = documentModifiedAt(copies[0].path);
@@ -670,7 +673,8 @@ export function searchKnowledge(
     items: shown.slice(0, limit).map(({ entry, copies }) => ({ ...publicKnowledgeEntry(entry), copies })),
     facets: {
       ...(counter ? { tagTree: counter.counts([...usedTags]) } : {}),
-      folders: [...new Set([...allFolders, ...(folders ?? [])])].sort(compareFolderPaths).map(value => ({ value, count: folderCounts.get(value) ?? 0 })),
+      folders: [...allFolders].sort(compareFolderPaths).map(value => ({ value, count: locationCounts.get(value) ?? 0 })),
+      documents: [...allDocuments].map(value => ({ value, count: locationCounts.get(value) ?? 0 })),
       grades: [...new Set([...gradeCounts.keys(), ...(grade == null ? [] : [grade])])].sort((left, right) => left - right).map(value => ({ value, count: gradeCounts.get(value) ?? 0 })),
       kinds: [...new Set([...kindCounts.keys(), ...(kind === null ? [] : [kind])])].map(value => ({ value, count: kindCounts.get(value) ?? 0 }))
         .sort((left, right) => right.count - left.count || collator.compare(left.value, right.value))

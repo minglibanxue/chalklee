@@ -92,13 +92,44 @@
 .question-tag-picker-header {
   flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px;
 }
-.question-tag-picker-header > .workspace-tree-filter { height: 28px; padding-left: 8px; }
+.question-tag-picker-header > .workspace-tree-filter { height: 28px; padding-left: 8px; border-radius: 6px; box-shadow: none; }
+.question-tag-picker-header > .workspace-tree-filter:focus-within { border-color: var(--cm-theme-selection-border); box-shadow: none; }
 .question-tag-picker-header > .workspace-tree-filter input { font-size: var(--cm-font-size-small); }
 .question-tag-picker-fold {
   flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; cursor: pointer;
 }
 .question-tag-tree.is-picker .question-tag-tree-scroll { padding: 2px 6px 8px; }
+/* Directory picker: mirror the workspace file tree on the left, align counts and checkboxes cleanly on the right. */
+.question-folder-tree .question-folder-row {
+  height: 28px; gap: 4px; padding: 0 7px 0 calc(4px + var(--tag-depth, 0) * 14px);
+}
+.question-folder-tree .question-folder-row::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 12px;
+  width: calc(var(--tag-depth, 0) * 14px); pointer-events: none;
+  background-image: repeating-linear-gradient(to right, var(--cm-ui-divider) 0, var(--cm-ui-divider) .5px, transparent .5px, transparent 14px);
+}
+.question-folder-tree .question-folder-row > .question-tag-name { gap: 6px; padding: 0 4px 0 0; }
+.question-folder-tree .question-folder-row > .question-tag-name > .document-file-icon { width: 15px; height: 15px; }
+.question-folder-tree .question-folder-row > em { margin-right: 4px; }
+.question-folder-tree .question-folder-row > .question-tag-check {
+  border-width: 0.5px; border-color: var(--cm-ui-border-strong); opacity: .5;
+  transition: opacity .12s ease, border-color .12s ease;
+}
+.question-folder-tree.has-selection .question-folder-row > .question-tag-check { opacity: .75; }
+.question-folder-tree .question-folder-row:is(:hover, :focus-within) > .question-tag-check,
+.question-folder-tree .question-folder-row > .question-tag-check:is(.checked, .mixed) { opacity: 1; }
+.question-folder-tree .question-folder-row > .question-tag-check:is(.checked, .mixed) { border-color: transparent; }
+.question-folder-divider { margin: 5px 6px; }
+.question-folder-footer {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px 7px 12px; border-top: 0.5px solid var(--cm-ui-divider);
+  color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-variant-numeric: tabular-nums;
+}
+.question-folder-footer > button {
+  height: 22px; padding: 0 6px; border: 0; border-radius: 5px;
+  color: var(--cm-theme-accent-ink); background: transparent; font: inherit; font-weight: 500; cursor: pointer;
+}
 .question-tag-no-match { padding: 22px 16px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); text-align: center; }
 .question-tag-tree-scroll { padding: 4px 8px 14px; }
 .question-tag-row > em { min-width: 16px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-style: normal; font-variant-numeric: tabular-nums; text-align: right; }
@@ -327,8 +358,10 @@
 .question-library-option:disabled > em { color: inherit; }
 .question-library-filter-hint { display: inline-flex; align-items: center; min-height: 26px; margin-left: 6px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.4; }
 .question-library-conditions {
+  max-height: 90px; overflow-y: auto; overscroll-behavior: contain;
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 0;
 }
+.question-library-conditions .question-filter-chip { max-width: min(280px, 100%); }
 .question-library-condition-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .question-library-joint { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 /* Any/strict is a two-way mode, so it is a segmented control: a recessed track with the picked side raised. */

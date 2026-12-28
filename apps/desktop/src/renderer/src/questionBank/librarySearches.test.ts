@@ -21,9 +21,10 @@ describe("a search's tab", () => {
   });
 
   it("tells documents, folders and the questions taken out of the library apart", () => {
-    const document = { path: "初三/期中.chalklee", title: "期中" };
-    const searches = [searchOf("", { document, sort: "document" }), searchOf("", { selection: { scope: "removed", nodes: [] } }), searchOf("", { folders: ["初三/数学", "高一"] })];
-    expect(tabForSearch(searches, null, conditions("", { document, sort: "document" }))).toBe(searches[0]);
+    const documents = ["初三/期中.chalklee", "初二/期中.chalklee"];
+    const searches = [searchOf("", { documents, sort: "document" }), searchOf("", { selection: { scope: "removed", nodes: [] } }), searchOf("", { folders: ["初三/数学", "高一"] })];
+    expect(tabForSearch(searches, null, conditions("", { documents: [...documents].reverse(), sort: "document" }))).toBe(searches[0]);
+    expect(tabForSearch(searches, null, conditions("", { documents: [documents[0]], sort: "document" }))).toBeNull();
     expect(tabForSearch(searches, null, conditions("", { selection: { scope: "removed", nodes: [] } }))).toBe(searches[1]);
     // Same folders in another order reuse the tab; another folder does not.
     expect(tabForSearch(searches, null, conditions("", { folders: ["高一", "初三/数学"] }))).toBe(searches[2]);
@@ -72,11 +73,17 @@ describe("saved search tabs", () => {
     expect(loadLibrarySearches("/w")).toEqual([]);
   });
 
-  it("keeps a search's document, folders and the questions taken out of the library", () => {
+  it("restores a legacy single-document tab without widening it to the whole folder", () => {
     const document = { path: "初三/期中.chalklee", title: "期中" };
-    save(searchOf("", { document, sort: "document" }), searchOf("", { selection: { scope: "removed", nodes: [] } }), searchOf("函数", { folders: ["初三/物理"] }));
-    expect(loadLibrarySearches("/w").map(({ search }) => [search.document, search.selection.scope, search.sort, search.folders])).toEqual([
-      [document, "all", "document", []], [null, "removed", "default", []], [null, "all", "default", ["初三/物理"]]
+    storage.set("chalklee.question-library.searches:/w", JSON.stringify({ searches: [{ document, folders: ["初三"] }] }));
+    expect(loadLibrarySearches("/w")[0].search).toMatchObject({ documents: [document.path], folders: [] });
+  });
+
+  it("keeps a search's document, folders and the questions taken out of the library", () => {
+    const documents = ["初三/期中.chalklee", "初二/期中.chalklee"];
+    save(searchOf("", { documents, folders: ["高一"], sort: "document" }), searchOf("", { selection: { scope: "removed", nodes: [] } }), searchOf("函数", { folders: ["初三/物理"] }));
+    expect(loadLibrarySearches("/w").map(({ search }) => [search.documents, search.selection.scope, search.sort, search.folders])).toEqual([
+      [documents, "all", "document", ["高一"]], [[], "removed", "default", []], [[], "all", "default", ["初三/物理"]]
     ]);
   });
 });

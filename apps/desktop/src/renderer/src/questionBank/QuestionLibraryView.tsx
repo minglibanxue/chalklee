@@ -25,6 +25,7 @@ import { insertAfterQuestionLabel, knowledgeBasketItems, questionBankHighlight, 
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
+import { libraryDocumentName } from "./librarySearches";
 import { LibraryFilterRow } from "./LibraryFilterRow";
 import { QuestionFolderPicker } from "./QuestionFolderPicker";
 import { KnowledgeList } from "./KnowledgeList";
@@ -163,7 +164,7 @@ const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, draggedQuestions, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, document: documentCondition, setDocument, folders, setFolders, kind, setKind, knowledge } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, documents, folders, setLocations, waitingForLocation, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -416,14 +417,23 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const showFilters = !knowledgeMode || Boolean(knowledge?.facets.grades?.length) || Boolean(knowledge?.facets.kinds?.length) || filters.grade != null || filters.kind != null;
   const queryText = query.trim();
   const scopeCondition = selection.scope === "untagged" || selection.scope === "removed" && !knowledgeMode;
-  const locationCount = (documentCondition ? 1 : 0) + folders.length;
+  const locationCount = documents.length + folders.length;
+  const documentLabels = useMemo(() => {
+    const names = documents.map(libraryDocumentName);
+    const seen = new Set<string>(), repeated = new Set<string>();
+    for (const name of names) {
+      if (seen.has(name)) repeated.add(name);
+      seen.add(name);
+    }
+    return names.map((name, index) => repeated.has(name) ? documents[index].replace(/\.chalklee$/i, "") : name);
+  }, [documents]);
   const conditionCount = tagConditions.length + filterConditions.length + (scopeCondition ? 1 : 0) + locationCount;
   const barConditionCount = conditionCount + (queryText ? 1 : 0);
   const strict = matchAll && units.length > 1;
 
   // One count at a time: indexing progress sits by the search box; "找到 N 题" closes the condition bar.
   const indexingText = !library.workspaceRoot || status?.state !== "indexing" ? "" : `正在建立索引 ${status.indexedDocuments}/${status.totalDocuments}`;
-  const foundText = !library.workspaceRoot || status?.state === "indexing" || !barConditionCount ? ""
+  const foundText = waitingForLocation || !library.workspaceRoot || status?.state === "indexing" || !barConditionCount ? ""
     : knowledgeMode ? knowledge ? `找到 ${knowledge.total} 条知识` : ""
     : response ? `找到 ${response.total} 题` : "";
 
@@ -578,7 +588,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                 onCompositionStart={() => { composingRef.current = true; }}
                 onCompositionEnd={event => { composingRef.current = false; setQuery(event.currentTarget.value); }}
                 onKeyDown={event => {
-                  if (event.nativeEvent.isComposing) return;
+                  if (event.nativeEvent.isComposing || waitingForLocation) return;
                   if (knowledgeMode) {
                     const first = knowledge?.items[0];
                     if ((event.key === "ArrowDown" || event.key === "Enter") && first) {
@@ -664,14 +674,18 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
           {filtersOpen && showFilters ? <div className="question-library-filters">{filterRows.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
-              {documentCondition ? <ConditionChip icon={<FileText size={11} aria-hidden="true" />} label={`《${documentCondition.title}》`} title={`只看这份文档的题：${documentCondition.path}`} onRemove={() => setDocument(null)} /> : null}
+              {documents.map((path, index) => (
+                <ConditionChip key={path} icon={<FileText size={11} aria-hidden="true" />}
+                  label={`《${documentLabels[index]}》`} title={path}
+                  onRemove={() => setLocations({ documents: documents.filter(item => item !== path) })} />
+              ))}
               {folders.map(folderPath => (
                 <ConditionChip
                   key={folderPath}
                   icon={<Folder size={11} aria-hidden="true" />}
                   label={folderPath}
-                  title={`只看此文件夹中的题：${folderPath}`}
-                  onRemove={() => setFolders(current => current.filter(item => item !== folderPath))}
+                  title={folderPath}
+                  onRemove={() => setLocations({ folders: folders.filter(item => item !== folderPath) })}
                 />
               ))}
               {locationCount && (queryText || conditionCount > locationCount) ? <span className="question-library-divider" aria-hidden="true" /> : null}
@@ -722,7 +736,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
           <div className="question-library-list-content sidebar-overlay-scroll-content" ref={listContentRef}>
             {!library.workspaceRoot ? <div className="question-bank-empty"><SquareLibrary size={26} /><span>打开工作区后，即可在这里浏览其中所有 ChalkLee 的题目</span></div>
               : error ? <div className="question-bank-empty"><span>{error}</span></div>
-              : knowledgeMode ? !knowledge ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取知识…</span></div>
+              : knowledgeMode ? !knowledge || waitingForLocation ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取知识…</span></div>
                 : !knowledge.items.length ? <EmptyKnowledge response={knowledge} searching={Boolean(query.trim())} filtered={conditionCount > 0} onClear={library.clearConditions} />
                 : <>
                   {beside?.knowledge ? (
@@ -738,7 +752,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                   )}
                   {library.canLoadMore ? <button type="button" className="question-library-more" onClick={library.loadMore}>显示更多（还有 {Math.max(0, knowledge.total - knowledge.items.length)} 条）</button> : null}
                 </>
-              : !response ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>
+              : !response || waitingForLocation ? <div className="question-bank-empty"><span className="loading-spinner" /><span>正在读取题目…</span></div>
               : !items.length ? <EmptyLibrary response={response} searching={Boolean(query.trim())} filtered={conditionCount > 0} removedList={showingRemoved} onClear={library.clearConditions} />
               : <>
                 {items.map((item, index) => {

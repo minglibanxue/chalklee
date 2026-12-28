@@ -1,12 +1,13 @@
 import type { QuestionBankCount } from "../../../shared/questionBank/search";
+import { libraryDocumentName } from "./librarySearches";
 
-/** One workspace folder in the library's folder filter tree. */
+/** A folder or a document in the library's directory filter. */
 export interface QuestionFolderNode {
   /** Workspace-relative POSIX path, e.g. "初三/数学". */
   path: string;
-  /** Folder display name (the last path segment). */
+  kind: "folder" | "document";
   name: string;
-  /** Deduplicated matching questions inside this folder and its subfolders. */
+  /** Deduplicated matching questions in this document or folder, including subfolders. */
   count: number;
   children: QuestionFolderNode[];
 }
@@ -24,18 +25,19 @@ export function folderAncestors(path: string): string[] {
   return result;
 }
 
-/** Builds a sorted tree from the workspace's folder facet entries; fills missing ancestors for stale picks. */
-export function buildQuestionFolderTree(entries: readonly QuestionBankCount[]): QuestionFolderNode[] {
+/** Builds a sorted tree from the folder and document counts; fills missing ancestors for stale picks. */
+export function buildQuestionFolderTree(entries: readonly QuestionBankCount[], documents: readonly QuestionBankCount[] = []): QuestionFolderNode[] {
   const nodes = new Map<string, QuestionFolderNode>();
-  const ensure = (folderPath: string, count: number): QuestionFolderNode => {
-    const existing = nodes.get(folderPath);
+  const ensure = (path: string, count: number, kind: QuestionFolderNode["kind"] = "folder"): QuestionFolderNode => {
+    const existing = nodes.get(path);
     if (existing) {
       if (count > existing.count) existing.count = count;
       return existing;
     }
-    const parts = folderPath.split("/");
-    const node: QuestionFolderNode = { path: folderPath, name: parts[parts.length - 1]!, count, children: [] };
-    nodes.set(folderPath, node);
+    const parts = path.split("/");
+    const name = kind === "document" ? libraryDocumentName(path) : parts[parts.length - 1]!;
+    const node: QuestionFolderNode = { path, kind, name, count, children: [] };
+    nodes.set(path, node);
     if (parts.length > 1) {
       const parent = ensure(parts.slice(0, -1).join("/"), 0);
       parent.children.push(node);
@@ -46,8 +48,11 @@ export function buildQuestionFolderTree(entries: readonly QuestionBankCount[]): 
     if (!entry.value) continue;
     ensure(entry.value, entry.count);
   }
+  for (const entry of documents) {
+    if (entry.value) ensure(entry.value, entry.count, "document");
+  }
   const sort = (list: QuestionFolderNode[]): QuestionFolderNode[] => {
-    list.sort((left, right) => folderCollator.compare(left.name, right.name));
+    list.sort((left, right) => left.kind === right.kind ? folderCollator.compare(left.name, right.name) : left.kind === "folder" ? -1 : 1);
     for (const node of list) if (node.children.length) sort(node.children);
     return list;
   };
@@ -82,15 +87,15 @@ export function folderSelectionStates(roots: readonly QuestionFolderNode[], sele
   return states;
 }
 
-/** Clicking a folder name shows only that folder; clicking it again when it is the sole pick clears it. */
+/** Clicking a name shows only that folder or document; clicking it again when it is the sole pick clears it. */
 export function soloFolderPath(selected: readonly string[], path: string): string[] {
   return selected.length === 1 && selected[0] === path ? [] : [path];
 }
 
 /**
  * Checkbox toggle in the folder tree. Picking a folder replaces picks below it; unpicking a folder inside a picked
- * ancestor splits that ancestor into its other sibling branches. Unlike tag groups, picking every child folder does
- * not fold into the parent because the parent may hold direct documents of its own.
+ * ancestor splits that ancestor into its other sibling branches. Unlike tag groups, picking every child does not
+ * fold into the parent, so documents added to the parent later stay outside the selection.
  */
 export function toggleFolderPath(roots: readonly QuestionFolderNode[], selected: readonly string[], path: string): string[] {
   const map = indexFolderNodes(roots);
@@ -120,7 +125,7 @@ export function toggleFolderPath(roots: readonly QuestionFolderNode[], selected:
   return [...picked];
 }
 
-/** Every folder path in the tree that has subfolders (so it can be collapsed or expanded). */
+/** Every folder path in the tree that has children (so it can be collapsed or expanded). */
 export function branchFolderPaths(roots: readonly QuestionFolderNode[]): string[] {
   const result: string[] = [];
   const visit = (node: QuestionFolderNode) => {

@@ -43,7 +43,7 @@ import {
   type QuestionSnapshot,
   type QuestionThumbnail,
   type QuestionWhereabouts,
-  normalizeQuestionFolder
+  questionLocationMatcher
 } from "../../shared/questionBank/search";
 import { paperIndexData, type PaperData, type PaperReader } from "./paperIndexData";
 import {
@@ -403,7 +403,7 @@ export class QuestionBankIndex {
   /** Knowledge in the workspace: explanations under headings and in boxes, one card per explanation. */
   searchKnowledge(input: unknown): KnowledgeSearchResponse {
     const request = normalizeKnowledgeRequest(input);
-    const pending = this.knowledgeToOrganize({ folders: request.folders, document: request.document }).documents.length;
+    const pending = this.knowledgeToOrganize(request).documents.length;
     return {
       revision: this.revision,
       ...searchKnowledge(this.knowledge, request, {
@@ -420,10 +420,9 @@ export class QuestionBankIndex {
    * folders (with their subfolders) or anywhere, or only the one `document` names. Test papers are left out, so going through a folder costs nothing for them.
    */
   knowledgeToOrganize(input: unknown): { documents: Array<{ path: string; relativePath: string }>; marked: number } {
-    const value = (input && typeof input === "object" ? input : {}) as { folders?: unknown; document?: unknown };
-    const folders = Array.isArray(value.folders) ? value.folders.map(normalizeQuestionFolder).filter((folder): folder is string => Boolean(folder)) : [];
-    const only = typeof value.document === "string" && value.document ? value.document : null;
-    const inScope = (relativePath: string) => (!only || relativePath === only) && (!folders.length || folders.some(folder => relativePath.startsWith(`${folder}/`)));
+    const request = normalizeKnowledgeRequest(input);
+    const selected = questionLocationMatcher(request);
+    const inScope = (relativePath: string) => (!request.document || relativePath === request.document) && (!selected || selected(relativePath));
     const documents: Array<{ path: string; relativePath: string }> = [];
     let marked = 0;
     for (const [filePath, document] of this.documents) {

@@ -201,6 +201,9 @@ describe("workspace question bank index", () => {
     const found = index.searchKnowledge({ query: "双曲线" });
     expect(found.items).toMatchObject([{ knowledgeId: "h1", title: "考点一 反比例函数的图象", tags: ["反比例函数"], imageCount: 1 }]);
     expect(found.pending).toBe(1);
+    expect(index.searchKnowledge({ query: "", documents: ["初三/已整理.chalklee"] })).toMatchObject({
+      pending: 0, items: [{ knowledgeId: "m1" }]
+    });
     expect(index.searchKnowledge({ query: "", sort: "document" }).items.map(item => item.knowledgeId)).toEqual(["h1", "m1"]);
     expect(index.searchKnowledge({ query: "", sort: "recent" }).items.map(item => item.knowledgeId)).toEqual(["m1", "h1"]);
     expect(index.knowledgeToOrganize({ folders: ["初三"] })).toEqual({ documents: [{ path: lecture, relativePath: "初三/函数讲义.chalklee" }], marked: 1 });

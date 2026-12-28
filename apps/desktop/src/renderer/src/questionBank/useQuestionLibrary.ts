@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
-  QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, questionTypeFilterLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
+  QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, questionLocationMatcher, questionTypeFilterLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
 import {
-  EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, createLibrarySearch, sameConditions, tabForSearch, type LibraryDocumentCondition, type LibraryKind, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
+  EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, createLibrarySearch, libraryDocumentName, sameConditions, tabForSearch, type LibraryKind, type LibrarySearch, type LibrarySearchConditions, type LibrarySearchState, type QuestionLibraryFilters
 } from "./librarySearches";
 import type { QuestionListPosition } from "./questionCardViewport";
 import { ALL_QUESTIONS, cleanTagSelection, displayTagTree, tagNodeName, tagSelectionUnits, type DisplayTagTree, type TagSelection } from "./tagSelection";
@@ -230,10 +230,8 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
   if (searchId !== null) shownIdRef.current = searchId;
   const [none] = useState(() => createLibrarySearch());
   const current = store.searches.find(search => search.id === shownIdRef.current) ?? none;
-  const { id: currentId, query, filters, matchAll, sort, limit, folders, kind } = current;
-  const document = current.document ?? null;
-  const documentPath = document?.path ?? null;
-  const foldersKey = JSON.stringify(folders);
+  const { id: currentId, query, filters, matchAll, sort, limit, folders, documents, kind } = current;
+  const locationsKey = JSON.stringify([folders, documents]);
 
   // Picks of groups or tags that were removed or renamed fall away once the groups are known.
   const currentSelection = treeReady ? cleanTagSelection(tree, current.selection) : current.selection;
@@ -254,7 +252,8 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
       return;
     }
     const effectiveSort = kind === "knowledge" ? (isKnowledgeSort(sort) ? sort : "default") : sort;
-    const controls = JSON.stringify([workspaceRoot, currentId, kind, filtersKey, unitsKey, tagMatch, currentSelection.scope, effectiveSort, documentPath, foldersKey, treeSaves]);
+    const controls = JSON.stringify([workspaceRoot, currentId, kind, filtersKey, unitsKey, tagMatch, currentSelection.scope, effectiveSort, locationsKey, treeSaves]);
+    const locations = { ...(documents.length ? { documents } : {}), ...(folders.length ? { folders } : {}) };
     const responseKey = JSON.stringify([controls, query, limit]);
     const previous = lastSearch.current;
     lastSearch.current = { controls, query, limit };
@@ -270,7 +269,7 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
         const request: KnowledgeSearchRequest = {
           query, limit, sort: isKnowledgeSort(sort) ? sort : "default",
           tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
-          ...(documentPath ? { document: documentPath } : {}), ...(folders.length ? { folders } : {}),
+          ...locations,
           ...(filters.grade != null ? { grade: filters.grade } : {}), ...(filters.kind ? { kind: filters.kind } : {})
         };
         const search = window.chalkLee.searchKnowledge?.(request) ?? Promise.reject(new Error("这个版本还不能搜索知识。"));
@@ -309,8 +308,7 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
       const request: QuestionBankSearchRequest = {
         query, ...questionFilters, sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
-        ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...(documentPath ? { document: documentPath } : {}),
-        ...(folders.length ? { folders } : {})
+        ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...locations
       };
       const search = knownVersion && revalidate ? revalidate(request, knownVersion) : api.searchQuestionBank(request);
       inFlight.current = search;
@@ -337,7 +335,7 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
     const timer = immediate ? undefined : window.setTimeout(runSearch, delay);
     if (immediate) runSearch();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [active, workspaceRoot, store.root, currentId, kind, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, documentPath, foldersKey, limit, revision, treeSaves, waitingForGroups]);
+  }, [active, workspaceRoot, store.root, currentId, kind, query, filtersKey, unitsKey, tagMatch, currentSelection.scope, sort, locationsKey, limit, revision, treeSaves, waitingForGroups]);
 
   const setInput = useCallback((input: string) => updateCurrent(search => search.input === input ? search : { ...search, input }), [updateCurrent]);
   const setQuery = useCallback((action: SetStateAction<string>) => narrow(search => ({ query: resolve(action, search.query) })), [narrow]);
@@ -350,14 +348,20 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
     try { localStorage.setItem(MATCH_KEY, String(value)); } catch { /* Preference only. */ }
   }, [narrow]);
   const setSort = useCallback((value: QuestionBankSort) => narrow(() => ({ sort: value })), [narrow]);
-  /** Lists questions or knowledge under the same words, tags and folders. */
+  /** Lists questions or knowledge under the same words, tags and locations. */
   const setKind = useCallback((value: LibraryKind) => narrow(search => search.kind === value ? {}
     // Knowledge taken out is put back on its paper, so its list has no “已移出题库”.
     : { kind: value, error: null, ...(value === "knowledge" && search.selection.scope === "removed" ? { selection: ALL_QUESTIONS } : {}) }), [narrow]);
   const selectKnowledge = useCallback((item: KnowledgeResult | null) => updateCurrent(search => search.selectedKnowledge === item ? search : { ...search, selectedKnowledge: item }), [updateCurrent]);
-  const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, document: null, folders: [] })), [narrow]);
-  const setDocument = useCallback((value: LibraryDocumentCondition | null) => narrow(() => ({ document: value })), [narrow]);
-  const setFolders = useCallback((action: SetStateAction<string[]>) => narrow(search => ({ folders: resolve(action, search.folders) })), [narrow]);
+  const clearConditions = useCallback(() => narrow(() => ({ selection: ALL_QUESTIONS, filters: EMPTY_LIBRARY_FILTERS, documents: [], folders: [] })), [narrow]);
+  const setLocations = useCallback((locations: Pick<LibrarySearchConditions, "folders" | "documents">) => narrow(search => {
+    const matches = questionLocationMatcher({ folders: locations.folders ?? search.folders, documents: locations.documents ?? search.documents });
+    return {
+      ...locations,
+      ...(matches && search.selected && !matches(search.selected.relativePath) ? { selected: null } : {}),
+      ...(matches && search.selectedKnowledge && !matches(search.selectedKnowledge.relativePath) ? { selectedKnowledge: null } : {})
+    };
+  }), [narrow]);
   const select = useCallback((action: SetStateAction<QuestionBankResult | null>) => updateCurrent(search => {
     const selected = resolve(action, search.selected);
     return selected === search.selected ? search : { ...search, selected };
@@ -365,19 +369,25 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
 
   const response = current.response;
   const knowledge = kind === "knowledge" ? current.knowledge : null;
+  // Keep counts available for further picks, but never offer a previous paper's cards for replacement.
+  const waitingForLocation = useMemo(() => {
+    const matches = questionLocationMatcher({ folders, documents });
+    const list = kind === "knowledge" ? knowledge : response;
+    return Boolean(matches && list?.items.some(item => !matches(item.relativePath)));
+  }, [folders, documents, kind, knowledge, response]);
   return {
     workspaceRoot, currentSearchId: currentId, scrollPositions: store.scrollPositions,
     tagTree: store.tagTree, tree, editTagTree: store.editTagTree, collapsed: store.collapsed, setCollapsed: store.setCollapsed, toggleCollapsed: store.toggleCollapsed,
     selection: currentSelection, setSelection, units, matchAll, setMatchAll,
     input: current.input, setInput, query, setQuery,
-    document, setDocument, folders, setFolders,
+    documents, folders, setLocations, waitingForLocation,
     filters, setFilter, setFilters, sort, setSort, clearConditions,
     filtersOpen: beside ? store.besideFiltersOpen : store.filtersOpen, setFiltersOpen: beside ? store.setBesideFiltersOpen : store.setFiltersOpen,
     expandLong: store.expandLong, setExpandLong: store.setExpandLong, showSolutions: store.showSolutions, setShowSolutions: store.setShowSolutions,
     showCitations: store.showCitations, setShowCitations: store.setShowCitations, cardStripes: store.cardStripes, setCardStripes: store.setCardStripes,
     response, error: current.error, pending,
     kind, setKind, knowledge, selectedKnowledge: current.selectedKnowledge, selectKnowledge,
-    /** Counts for the tag tree and the folder list, of what the tab lists. */
+    /** Counts for the tag and directory trees, of what the tab lists. */
     facets: kind === "knowledge" ? knowledge?.facets : response?.facets,
     canLoadMore: kind === "knowledge" ? Boolean(knowledge && knowledge.total > knowledge.items.length && limit < LIBRARY_MAX)
       : Boolean(response && response.total > response.items.length && limit < LIBRARY_MAX),
@@ -401,10 +411,10 @@ export function assistantSearchConditions(search: AssistantQuestionSearch): Libr
 }
 
 /** The listed conditions in words, as the condition bar shows them; empty while every question is listed. */
-export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, document, folders, kind }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "document" | "folders"> & { kind?: LibraryKind }): string[] {
+export function libraryConditionLabels({ query, filters, selection, tree, units, matchAll, documents, folders, kind }: Pick<QuestionLibrary, "query" | "filters" | "selection" | "tree" | "units" | "matchAll" | "documents" | "folders"> & { kind?: LibraryKind }): string[] {
   const labels: string[] = [];
   if (query.trim()) labels.push(`关键词“${query.trim()}”`);
-  if (document) labels.push(`文档《${document.title}》（${document.path}）`);
+  for (const path of documents) labels.push(`文档《${libraryDocumentName(path)}》（${path}）`);
   if (folders.length) labels.push(`文件夹：${folders.join("、")}`);
   if (selection.scope === "untagged") labels.push("未打标签");
   if (selection.scope === "removed") labels.push("已移出题库的题");
@@ -420,18 +430,16 @@ export function libraryConditionLabels({ query, filters, selection, tree, units,
 }
 
 /** A search tab's name: its words, tags and filters in a row; a tab without any lists every question. */
-export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "document" | "folders"> & { kind?: LibraryKind }, tree: DisplayTagTree): string {
+export function librarySearchTitle(search: Pick<LibrarySearch, "query" | "filters" | "selection" | "documents" | "folders"> & { kind?: LibraryKind }, tree: DisplayTagTree): string {
+  const selection = search.selection;
+  const parts = [...search.documents.map(path => `《${libraryDocumentName(path)}》`), ...search.folders, search.query.trim()];
   if (search.kind === "knowledge") {
-    const selection = search.selection;
-    const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
     if (selection.scope === "untagged") parts.push("未打标签");
     if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));
     for (const row of KNOWLEDGE_FILTER_ROWS) if (search.filters[row.key] != null) parts.push(libraryFilterLabel(row.key, search.filters[row.key]!));
     const named = parts.filter(Boolean).join(" ");
     return named ? `知识 ${named}` : "全部知识";
   }
-  const selection = search.selection;
-  const parts = [search.document ? `《${search.document.title}》` : "", ...(search.folders ?? []), search.query.trim()];
   if (selection.scope === "untagged") parts.push("未打标签");
   if (selection.scope === "removed") parts.push("已移出题库");
   if (selection.scope === "tags") parts.push(...selection.nodes.map(ref => tagNodeName(tree, ref)));

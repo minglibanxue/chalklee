@@ -20,6 +20,22 @@ describe("folderSelection", () => {
     expect(stale[0].children[0]).toMatchObject({ path: "旧文件夹/子目录", count: 0 });
   });
 
+  it("keeps root papers and direct siblings when a document inside a checked folder is unticked", () => {
+    const entries = buildQuestionFolderTree([{ value: "数学", count: 3 }], [
+      { value: "周测.chalklee", count: 4 }, { value: "数学/周测.chalklee", count: 2 },
+      { value: "数学/练习.chalklee", count: 0 }, { value: "数学/复习/一模.chalklee", count: 1 }
+    ]);
+    expect(entries.map(node => [node.kind, node.name])).toEqual([["folder", "数学"], ["document", "周测"]]);
+    expect(entries[0].children.map(node => node.name)).toEqual(["复习", "练习", "周测"]);
+    const picks = toggleFolderPath(entries, ["周测.chalklee", "数学"], "数学/周测.chalklee");
+    expect(picks).toEqual(["周测.chalklee", "数学/复习", "数学/练习.chalklee"]);
+    const states = folderSelectionStates(entries, picks);
+    expect(states.get("数学")).toBe("mixed");
+    expect(states.get("数学/复习/一模.chalklee")).toBe("checked");
+    expect(states.get("数学/周测.chalklee")).toBeUndefined();
+    expect(toggleFolderPath(entries, picks, "数学")).toEqual(["周测.chalklee", "数学"]);
+  });
+
   it("supports solo toggle by name click", () => {
     expect(soloFolderPath([], "初三/数学")).toEqual(["初三/数学"]);
     expect(soloFolderPath(["初三/数学"], "初三/数学")).toEqual([]);

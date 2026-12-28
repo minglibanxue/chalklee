@@ -6,6 +6,8 @@ import { chalkLeeContentHasMath, chalkLeeShownFontFamilies, useChalkLeeChineseFo
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Star } from "lucide-react";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeSpanFontFamily, chalkLeeGraphicPicture, chalkLeeGroupContinuesNumbers, chalkLeeQuestionNumberName, type ChalkLeeDifficulty } from "@chalklee/format";
+import { fitChalkLeeEquals } from "../editor/equalsLayout";
+import { chalkLeeEqualsGroups } from "../../../shared/document/equalsAlign";
 import { chalkLeeTabStopsAttribute, fitChalkLeeTabStops } from "../editor/tabStops";
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { normalizeQuestionText, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem, type QuestionSnapshot } from "../../../shared/questionBank/search";
@@ -163,7 +165,11 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
 
   // As on the paper, the text after a tab lines up with the paragraph's stops, where the card is wide enough for them.
   const richRef = useRef<HTMLDivElement>(null);
-  useCardLayoutEffect(() => { if (richRef.current) fitChalkLeeTabStops(richRef.current, 1); });
+  useCardLayoutEffect(() => {
+    if (!richRef.current) return;
+    fitChalkLeeEquals(richRef.current, 1);
+    fitChalkLeeTabStops(richRef.current, 1);
+  });
 
   const inline = (nodes: Node[] | undefined, tabStops = false): ReactNode => (nodes ?? []).map((node, index) => {
     switch (node.type) {
@@ -218,17 +224,19 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
   }
 
   const blocks = (nodes: Node[] | undefined): ReactNode => {
+    const aligned = new Map(chalkLeeEqualsGroups(nodes ?? []).flatMap(group => group.map(({ index, role, place }) =>
+      [index, { "data-equals-head": role === "head" ? "" : undefined, "data-equals-sign": place.nth }] as const)));
     let listNumber = 0;
     return (nodes ?? []).map((node, index) => {
     const listType = node.type === "paragraph" ? node.attrs?.listType : undefined;
     const tabStops = chalkLeeTabStopsAttribute(node.attrs?.tabStops) ?? undefined;
     if (listType === "ordered") listNumber = nodes![index - 1]?.attrs?.listType === "ordered" ? listNumber + 1 : Number(node.attrs?.listStart ?? 1);
     switch (node.type) {
-      case "paragraph": return <p key={index} style={blockStyle(node.attrs)} data-tab-stops={tabStops} className={listType ? "question-bank-list-item" : undefined}>
+      case "paragraph": return <p key={index} {...aligned.get(index)} style={blockStyle(node.attrs)} data-tab-stops={tabStops} className={listType ? "question-bank-list-item" : undefined}>
         {listType ? <span className="question-bank-list-mark">{listType === "ordered" ? `${listNumber}.` : "•"}</span> : null}{inline(node.content, Boolean(tabStops))}
       </p>;
       case "heading": return <p key={index} className="question-bank-heading" style={blockStyle(node.attrs)} data-tab-stops={tabStops}>{inline(node.content, Boolean(tabStops))}</p>;
-      case "blockMath": return <div key={index} className="question-bank-math-row" style={{ textAlign: standingFormulaAlign(node.attrs ?? {}) }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
+      case "blockMath": return <div key={index} {...aligned.get(index)} className="question-bank-math-row" style={{ textAlign: standingFormulaAlign(node.attrs ?? {}) }}><Formula latex={String(node.attrs?.latex ?? "")} highlight={highlight} block /></div>;
       case "image": return <div key={index} className="question-bank-figure" style={node.attrs?.textAlign ? { justifyContent: figureAlign(node.attrs.textAlign) } : undefined}>{image(node, index)}</div>;
       case "graphic": {
         const percent = Number(node.attrs?.widthPercent);

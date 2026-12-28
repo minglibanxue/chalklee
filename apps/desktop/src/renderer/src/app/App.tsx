@@ -2460,7 +2460,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const bankAutoRef = useRef<{ searchId: string; request: QuestionReplaceRequest; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string> } | null>(null);
   const bankConditionsKey = librarySearchConditionsKey({
     query: bankLibrary.query, selection: bankLibrary.selection, filters: bankLibrary.filters,
-    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, document: bankLibrary.document, folders: bankLibrary.folders, kind: bankLibrary.kind
+    matchAll: bankLibrary.matchAll, sort: bankLibrary.sort, documents: bankLibrary.documents, folders: bankLibrary.folders, kind: bankLibrary.kind
   });
   /** The list beside the paper as it lists knowledge like the piece the caret is in, as {@link bankAutoRef} does for a question. */
   const bankAutoKnowledgeRef = useRef<{ searchId: string; id: string; path: string; seen: unknown; widening: boolean; conditions: Set<string>; placed: Set<string>; grade?: number | null } | null>(null);
@@ -2485,6 +2485,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const auto = bankAutoKnowledgeRef.current, response = bankLibrary.knowledge;
     if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.some(search => search.id === auto.searchId)) bankAutoKnowledgeRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
+    if (bankLibrary.folders.length || bankLibrary.documents.length) { auto.widening = false; return; }
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
     const self = response.items.find(item => item.path === auto.path && item.knowledgeId === auto.id);
@@ -2518,6 +2519,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const auto = bankAutoRef.current, response = bankLibrary.response;
     if (!auto || !bankShown || bankLibrary.currentSearchId !== auto.searchId) { if (auto && !area.searches.some(search => search.id === auto.searchId)) bankAutoRef.current = null; return; }
     if (!auto.widening || !response || response === auto.seen || bankLibrary.pending || response.status.state !== "ready") return;
+    if (bankLibrary.folders.length || bankLibrary.documents.length) { auto.widening = false; return; }
     auto.seen = response;
     auto.conditions.add(bankConditionsKey);
     const itself = response.items.some(item => [questionLocationOf(item), ...item.duplicates].some(copy => copy.path === auto.path && copy.questionId === auto.request.id)) ? 1 : 0;
@@ -5559,7 +5561,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
 
 /** Stable key for comparing whether a library's search conditions changed. */
 function librarySearchConditionsKey(conditions: LibrarySearchConditions): string {
-  return JSON.stringify([conditions.kind ?? "questions", conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", conditions.document?.path ?? null, [...(conditions.folders ?? [])].sort()]);
+  return JSON.stringify([conditions.kind ?? "questions", conditions.query.trim(), conditions.selection, conditions.filters, conditions.matchAll, conditions.sort ?? "default", [...(conditions.documents ?? [])].sort(), [...(conditions.folders ?? [])].sort()]);
 }
 
 /** Sidebars hidden automatically for what opened beside the document, to come back when it closes. */

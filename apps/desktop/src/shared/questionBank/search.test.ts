@@ -244,6 +244,7 @@ describe("question bank search", () => {
     expect(page.items.map(question => question.order)).toEqual(Array.from({ length: 500 }, (_, i) => i));
     expect(page.total).toBe(730);
     expect(page.facets.folders).toContainEqual({ value: "初三", count: 730 });
+    expect(page.facets.documents).toContainEqual({ value: source.relativePath, count: 730 });
     expect(result.page(3).items.map(question => question.order)).toEqual([0, 1, 2]);
   });
 
@@ -1073,6 +1074,32 @@ describe("solution completeness and AI review filter", () => {
     const aiOnly = search(mixed, { query: "", solution: "ai" });
     expect(aiOnly.items.map(item => item.relativePath)).toEqual(["周测.chalklee"]);
     expect(aiOnly.facets.solutions.find(entry => entry.value === "ai")?.count).toBe(1);
+  });
+
+  it("selects exact documents alongside folders and counts each copy under its own filters", () => {
+    const original = "甲/周测.chalklee", other = "乙/周测.chalklee", root = "周测.chalklee";
+    const stem = "求经过原点和点 A 的一次函数的解析式";
+    const entries = [
+      ...index(documentWith([plainQuestion("a", stem, [answerRegion("a", text("y=x"), "ai")])]), original),
+      ...index(documentWith([plainQuestion("b", stem)]), other),
+      ...index(documentWith([plainQuestion("c", "求四边形的面积")]), root)
+    ];
+    assignDuplicateGroups(entries);
+    const exact = search(entries, { query: "", documents: [other] });
+    expect(exact.items).toMatchObject([{ path: "/w/乙/周测.chalklee", questionId: "b", answer: "" }]);
+    expect(exact.facets.documents).toEqual(expect.arrayContaining([original, other, root].map(value => ({ value, count: 1 }))));
+    expect(search(entries, { query: "甲", documents: [other] }).total).toBe(0);
+    expect(search(entries, { query: "", folders: ["乙"], documents: [root] }).items.map(item => item.questionId).sort()).toEqual(["b", "c"]);
+    expect(search(entries, { query: "", documents: [original, other] }).total).toBe(1);
+    const ai = search(entries, { query: "", solution: "ai", documents: [other] });
+    expect(ai.total).toBe(0);
+    expect(ai.facets.documents).toContainEqual({ value: original, count: 1 });
+    expect(ai.facets.documents).toContainEqual({ value: other, count: 0 });
+    const missing = search(entries, { query: "一次函数", solution: "missing-answer", documents: [original] });
+    expect(missing.total).toBe(0);
+    expect(missing.facets.documents).toContainEqual({ value: other, count: 1 });
+    expect(missing.facets.folders).toContainEqual({ value: "乙", count: 1 });
+    expect(normalizeQuestionBankRequest({ documents: ["乙\\周测.chalklee", "../越界", other] }).documents).toEqual([other]);
   });
 
   it("sorts search results by recent updates, year, difficulty and document order", () => {

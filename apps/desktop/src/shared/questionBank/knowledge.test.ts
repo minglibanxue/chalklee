@@ -165,6 +165,16 @@ describe("knowledge search", () => {
     expect(inFolder.facets.folders).toEqual(expect.arrayContaining([{ value: "物理", count: 2 }, { value: "物理/复习", count: 1 }]));
   });
 
+  it("shares document and folder selection and counts repeated knowledge once per location", () => {
+    const copy = "物理/复习/第03讲 副本.chalklee", second = "物理/欧姆定律.chalklee";
+    const exact = searchKnowledge(entries, normalizeKnowledgeRequest({ documents: [copy] }), {});
+    expect(exact.items.map(item => item.relativePath)).toEqual([copy]);
+    expect(exact.facets.documents).toContainEqual({ value: second, count: 1 });
+    const mixed = searchKnowledge(entries, { query: "", documents: [second], folders: ["物理/复习"] }, {});
+    expect(mixed.items.map(item => item.relativePath).sort()).toEqual([copy, second].sort());
+    expect(mixed.facets.folders).toContainEqual({ value: "物理", count: 2 });
+  });
+
   it("sorts knowledge by relevance, recent updates and document order, ignoring question-only sorts", () => {
     expect(normalizeKnowledgeRequest({ query: "", sort: "recent" }).sort).toBe("recent");
     expect(normalizeKnowledgeRequest({ query: "", sort: "document" }).sort).toBe("document");
