@@ -94,7 +94,7 @@ function cut(block: Block, from: { child: number; offset: number }, to: { child:
 }
 
 /** What stands before the first part, whether on its line, and each part without its mark; null where fewer than two are written. */
-function readParts(source: readonly Block[], createId: () => string): { lead: Block[]; parts: Part[]; onLine: boolean } | null {
+function readParts(source: readonly Block[], createId: () => string, allowEmptyLines = false): { lead: Block[]; parts: Part[]; onLine: boolean } | null {
   const blocks = withoutPartTables(source), places = partPlaces(blocks);
   if (!places.length) return null;
   const lead: Block[] = [], parts: Part[] = places.map(() => []);
@@ -113,6 +113,13 @@ function readParts(source: readonly Block[], createId: () => string): { lead: Bl
     here.forEach((place, at) => piece(cut(block, { child: place.child, offset: place.offset + place.length }, here[at + 1] ?? null), parts[place.part]));
   });
   for (const list of [lead, ...parts]) while (list.length && empty(list.at(-1)!)) list.pop();
+  // A teacher can lay out the numbers on separate lines before writing any of the questions.
+  if (allowEmptyLines) places.forEach(({ block, child, length }, index) => {
+    const line = blocks[block], words = line.content?.[child]?.text;
+    if (!parts[index].length && line.content?.length === 1 && words?.trim().length === length) {
+      parts[index].push({ ...line, content: [] });
+    }
+  });
   while (lead.length && empty(lead[0])) lead.shift();
   const first = places[0], before = blocks[first.block].content!.slice(0, first.child);
   return { lead, parts, onLine: lead.length === 1 && blocks.slice(0, first.block).every(empty) && !before.some(node => node.type === "hardBreak") };
@@ -157,11 +164,11 @@ function splitParts(question: Block, createId: () => string) {
   if (!stem?.content?.length) return null;
   // Room the paper gives on screen is not the question's: the paper gives each part its own.
   const blocks = stem.content.filter(block => !(isRows(block) && block.attrs?.runtimeAuto != null));
-  const rows: Block[] = [], pictures: Block[] = [];
+  const rows = (question.content ?? []).filter(block => isRows(block) && block.attrs?.runtimeAuto == null), pictures: Block[] = [];
   while (blocks.length && (isRows(blocks.at(-1)!) || empty(blocks.at(-1)!))) { const last = blocks.pop()!; if (isRows(last)) rows.unshift(last); }
   // A picture under the last part is the whole question's.
   while (blocks.length && isPicture(blocks.at(-1)!)) pictures.unshift(blocks.pop()!);
-  const read = readParts(blocks, createId);
+  const read = readParts(blocks, createId, true);
   return read && read.parts.every(part => part.length) ? { ...read, lead: [...read.lead, ...pictures], rows } : null;
 }
 

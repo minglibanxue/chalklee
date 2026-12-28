@@ -7,6 +7,10 @@ import { patchAgentQuestions } from "../../../shared/agent/editing";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { findChalkLeeQuestionContext } from "./editorContext";
+import { addSubquestionTransaction, subquestionAction } from "./subquestionEditing";
+import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
+import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import { chalkLeeArrangedRoomsTransaction, chalkLeeRoomAt, chalkLeeRoomPreviewTransaction, chalkLeeRoomRemoveTransaction, chalkLeeRoomRestoreTransaction, chalkLeeRoomRuledTransaction, chalkLeeRoomsAlike, chalkLeeRoomsTransaction, chalkLeeSameRooms, chalkLeeSetRoomHeight } from "./questionRoom";
 import { chalkLeeArrangedWith, chalkLeeStemLineKeyTransaction, chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction, chalkLeeSubquestionsBesideStem, chalkLeeSubquestionStemTransaction } from "./subquestionColumns";
 
@@ -24,6 +28,78 @@ const arrange = (state: EditorState, columns: 1 | 2 | 3 | 4) => applied(state, c
 const partIds = (state: EditorState) => { const ids: string[] = []; at(state).node.descendants(node => { if (node.type.name === "question") ids.push(String(node.attrs.id)); }); return ids; };
 const room = (state: EditorState, id: string) => chalkLeeRoomAt(state.doc, { kind: "question", id }, "room")!;
 const saved = (state: EditorState): any => ({ schemaVersion: "chalklee/0.3", id: "doc", metadata: { title: "测试", createdAt: date, updatedAt: date }, appearance: structuredClone(CHALKLEE_STANDARD_APPEARANCE), content: sanitizeChalkLeeEditorJson(state.doc.toJSON()) });
+
+describe("手动添加小题", () => {
+  const plain = { ...written, attrs: { ...written.attrs, note: "提示", number: { mode: "fixed", label: "17" } },
+    content: [{ ...written.content[0], content: [text("p", "已知函数。")] }, written.content[1]] };
+  const add = (state: EditorState, id = "q") => applied(state, addSubquestionTransaction(state, id));
+  const remove = (state: EditorState, id: string) => {
+    const tr = state.tr;
+    expect(chalkLeeDeleteQuestionInTransaction(state, tr, at(state, id).position)).toBe(true);
+    return applied(state, tr);
+  };
+
+  it("keeps the stem, metadata and common answer, inserting after the selected part without nesting", () => {
+    const before = stateOf(plain), first = add(before), firstId = partIds(first)[0];
+    expect(first.selection.$from.parent.type.name).toBe("paragraph");
+    expect(first.selection.$from.node(-2).attrs.id).toBe(firstId);
+    expect(undone(first).doc.eq(before.doc)).toBe(true);
+    const second = add(first.apply(first.tr.insertText("求单调区间。"))), secondId = partIds(second)[1];
+    const third = add(second, firstId), ids = partIds(third);
+    expect(ids).toEqual([firstId, third.selection.$from.node(-2).attrs.id, secondId]);
+    const file = saved(third), group = file.content.content[0];
+    expect(chalkLeeSchemaErrors(file)).toEqual([]);
+    expect(group.attrs).toMatchObject(plain.attrs);
+    expect(group.content[0].content[0].content[0].text).toBe("已知函数。");
+    expect(group.content[1].content[0].content[0].content[0].content[0].text).toBe("求单调区间。");
+    expect(group.content[2].attrs.id).toBe("answer");
+    expect(group.content[1].content.map((part: any) => part.attrs.number.mode)).toEqual(["auto", "auto", "auto"]);
+    const numbered = chalkLeeQuestionNumbers(file.content.content);
+    expect(ids.map(id => numbered.places.get(id))).toEqual([1, 2, 3]);
+    expect(undone(third).doc.eq(second.doc)).toBe(true);
+    const removed = remove(third, ids[1]);
+    expect(partIds(removed)).toEqual([firstId, secondId]);
+    expect(chalkLeeQuestionNumbers(saved(removed).content.content).places.get(secondId)).toBe(2);
+  });
+
+  it("leaves the parent and its own answer when deleting the last part, including summary answers", () => {
+    const before = stateOf(plain), one = add(before);
+    const shown = stateOf(projectChalkLeeGroupSolutions(one.doc.firstChild!.toJSON()));
+    const after = remove(shown, partIds(shown)[0]);
+    expect(after.doc.eq(before.doc)).toBe(true);
+    expect(undone(after).doc.eq(shown.doc)).toBe(true);
+  });
+
+  it("keeps the teacher's writing on the answer lines through adding and removing the first part", () => {
+    const lines = { type: "answerLines", attrs: { id: "r", spacingPt: 24 }, content: [
+      { type: "answerLine", attrs: { id: "r1" }, content: [{ type: "text", text: "解：" }] }] };
+    const before = stateOf({ ...plain, content: [{ ...plain.content[0], content: [...plain.content[0].content, lines] }, plain.content[1]] });
+    const one = add(before);
+    expect(chalkLeeSchemaErrors(saved(one))).toEqual([]);
+    expect(at(one, partIds(one)[0]).node.textContent).toBe("解：");
+    expect(remove(one, partIds(one)[0]).doc.eq(before.doc)).toBe(true);
+  });
+
+  it("turns written parts and empty numbered lines into editable parts only on request", () => {
+    for (const source of [written, { ...plain, content: [{ ...plain.content[0], content: [text("p", "题干"), text("p1", "(1)"), text("p2", "（2）")] }] }]) {
+      const before = stateOf(source), after = add(before);
+      expect(subquestionAction(before.doc, 0)).toBe("split");
+      expect(partIds(after)).toHaveLength(source === written ? 4 : 2);
+      expect(chalkLeeSchemaErrors(saved(after))).toEqual([]);
+      expect(after.selection.$from.node(-2).attrs.id).toBe(partIds(after)[0]);
+      expect(undone(after).doc.eq(before.doc)).toBe(true);
+    }
+  });
+
+  it("does not change choices, questions linked to blanks or groups numbered across the paper", () => {
+    const choices = { ...plain, content: [plain.content[0], { type: "optionGroup", attrs: { id: "options" } }] };
+    const linked = { ...plain, attrs: { ...plain.attrs, sourceBlankId: "blank" } };
+    const passage = add(stateOf(plain));
+    const continued = passage.apply(passage.tr.setNodeAttribute(0, "number", { mode: "continue" }));
+    for (const state of [stateOf(choices), stateOf(linked), continued]) expect(addSubquestionTransaction(state, "q")).toBeNull();
+    expect(addSubquestionTransaction(continued, partIds(continued)[0])).toBeNull();
+  });
+});
 
 describe("小题排列", () => {
   it("makes subquestions of what is written on in a stem, in one step to undo, and saves them", () => {

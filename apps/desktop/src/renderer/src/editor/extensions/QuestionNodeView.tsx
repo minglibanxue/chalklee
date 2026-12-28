@@ -24,6 +24,7 @@ import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { isFinger } from "../press";
 import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
+import { addSubquestionTransaction, deletesOnlySubquestion, subquestionAction } from "../subquestionEditing";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -283,6 +284,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
   const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen !== null || replaceTarget;
+  const deletesPart = barShown && !wholeQuestion && position !== false && deletesOnlySubquestion(editor.state.doc.resolve(position));
+  const removeQuestion = () => withPosition(value => {
+    deleteQuestion(editor, value);
+    if (deletesPart) dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "小题");
+    else dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
+  });
   const moveAvailability = !barShown || position === false
     ? null
     : questionMoveAvailability(editor, position);
@@ -506,9 +513,11 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const offering = editing && !linkedPlaceholder;
   const solutions = offering ? chalkLeeQuestionWithSolutions(editor.state.doc, node) : node;
   const optionCount = solutions.content.content.find(child => child.type.name === "optionGroup")?.childCount ?? 0;
+  const subquestion = offering && position !== false ? subquestionAction(editor.state.doc, position) : null;
+  const partLabel = subquestion === "split" ? "分成小题" : subquestion === "after" ? "下一小题" : subquestion === "append" ? "在末尾添加小题" : "小题";
   const missingParts = offering ? ([
-    ["optionGroup", "选项"], ["questionAnswer", "答案"], ["questionAnalysis", "解析"]
-  ] as const).filter(([part]) => part === "optionGroup"
+    ["subQuestionList", partLabel], ["optionGroup", "选项"], ["questionAnswer", "答案"], ["questionAnalysis", "解析"]
+  ] as const).filter(([part]) => part === "subQuestionList" ? subquestion !== null : part === "optionGroup"
     ? !isGroup && optionCount < 8
     : !solutions.content.content.some(child => child.type.name === part) && !(part === "questionAnswer" && answeredByParts(solutions))) : [];
   // An answer ChalkLee AI wrote says “答案（AI）” until the teacher, working on this question, says it is right.
@@ -526,6 +535,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // The label says what is added ("选项 A–D", "选项 E"), so the buttons need no tooltip.
   const addLabel = (part: (typeof missingParts)[number][0], label: string) => part !== "optionGroup" ? label
     : optionCount ? `${label} ${nextOption}` : `${label} A–D`;
+  const addButton = (part: (typeof missingParts)[number][0], label: string) => {
+    if (part !== "subQuestionList") return { "aria-label": `添加${addLabel(part, label)}` };
+    if (subquestion === "split") return { "aria-label": label, title: "将题干中已编号的各问分成自动编号的小题" };
+    if (subquestion === "append") return { "aria-label": label };
+    return { "aria-label": `添加${label}`, title: subquestion === "after" ? "在当前小题后插入，后面的小题自动顺延" : "保留题干，添加第一小题" };
+  };
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
   // A question in a class drawn with a frame can have a title on it (整体代入求值).
@@ -533,7 +548,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const hasAddMenuItems = editor.isEditable && offering && (missingParts.length > 0 || spaceOffered || noteOffered || captionOffered);
   // The add button names what this question can take, as its menu lists it.
   const addTitle = (() => {
-    const names = [...missingParts.map(([, label]) => label), ...spaceOffered ? ["留白"] : [], ...noteOffered ? ["备注"] : [], ...captionOffered ? ["小标题"] : []];
+    const names = [...missingParts.map(([part, label]) => part === "subQuestionList" ? "小题" : label), ...spaceOffered ? ["留白"] : [], ...noteOffered ? ["备注"] : [], ...captionOffered ? ["小标题"] : []];
     return `添加${names.length > 1 ? `${names.slice(0, -1).join("、")}或${names.at(-1)}` : names[0] ?? ""}`;
   })();
   const hasBarContentTools = hasAddMenuItems || (editor.isEditable && aiToCheck);
@@ -577,6 +592,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const addPart = (part: (typeof missingParts)[number][0]) => {
     setAddPreview(null);
     const id = String(node.attrs.id);
+    if (part === "subQuestionList") {
+      const transaction = addSubquestionTransaction(editor.state, id);
+      if (!transaction) return;
+      editor.view.dispatch(transaction);
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      editor.view.focus();
+      return;
+    }
     const transaction = part === "optionGroup"
       ? chalkLeeAddOptionTransaction(editor.state, id)
       : chalkLeeQuestionRegionTransaction(editor.state, id, part)?.setMeta(CHALKLEE_REVEAL_QUESTION_REGION_META, part);
@@ -688,11 +711,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           event.preventDefault();
           event.stopPropagation();
           setActionsOpen(false);
-          withPosition(value => {
-            deleteQuestion(editor, value);
-            dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
-            window.requestAnimationFrame(returnFocus);
-          });
+          removeQuestion();
+          window.requestAnimationFrame(returnFocus);
           return;
         }
         if (menuOpen && (event.key === "Enter" || event.key === " ") && event.target instanceof HTMLButtonElement) {
@@ -831,8 +851,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
           {editor.isEditable ? <button
             type="button"
             className="chalklee-question-bar-delete"
-            title="删除整道题（可撤销）"
-            aria-label={`删除${questionLabel}`}
+            title={deletesPart ? "删除当前小题（可撤销）" : "删除整道题（可撤销）"}
+            aria-label={deletesPart ? "删除当前小题" : `删除${questionLabel}`}
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => setDeletePreview(true)}
             onMouseLeave={() => setDeletePreview(false)}
@@ -840,10 +860,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onBlur={() => setDeletePreview(false)}
             onClick={run(() => {
               setDeletePreview(false);
-              withPosition(value => {
-                deleteQuestion(editor, value);
-                dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
-              });
+              removeQuestion();
             }, true)}
           ><Trash2 size={15} strokeWidth={1.9} /></button> : null}
           <button
@@ -869,7 +886,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         {inCard && hasAddItems ? <div className="chalklee-question-add" role="group" aria-label="添加题目内容"
           onMouseLeave={() => setAddPreview(null)}>
           {missingParts.map(([part, label]) => (
-            <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
+            <button key={part} type="button" {...addButton(part, label)}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => previewAdd(part)} onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
               onClick={run(() => addPart(part))}><Plus size={15} strokeWidth={1.9} /><span>{addLabel(part, label)}</span></button>
@@ -891,7 +908,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
         </div> : null}
         {addOpen && hasAddMenuItems ? <ChalkLeeObjectActions label="添加题目内容" anchorSelector=".chalklee-question-bar-add" onClose={() => { setAddOpen(false); setAddPreview(null); }}>
           {missingParts.map(([part, label]) => (
-            <button key={part} type="button" aria-label={`添加${addLabel(part, label)}`}
+            <button key={part} type="button" {...addButton(part, label)}
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => previewAdd(part)} onMouseLeave={() => setAddPreview(null)}
               onFocus={() => previewAdd(part)} onBlur={() => setAddPreview(null)}
@@ -1404,7 +1421,7 @@ function questionNumberMode(number: unknown, isGroup: boolean): "auto" | "fixed"
  * after the stem or the last option, an answer before the analysis, a note or room under everything, otherwise the end of the question. Answers kept elsewhere (at the end of the paper, or in
  * a group's summary) have no preview.
  */
-function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup" | "questionAnswer" | "questionAnalysis" | "note" | "room", solutionElsewhere: boolean) {
+function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "subQuestionList" | "optionGroup" | "questionAnswer" | "questionAnalysis" | "note" | "room", solutionElsewhere: boolean) {
   const content = question?.querySelector<HTMLElement>(":scope > .chalklee-question-object-content > [data-node-view-content-react]");
   if (!question || !content || solutionElsewhere || question.parentElement?.closest(".chalklee-question-object")) return null;
   const box = question.getBoundingClientRect();
@@ -1415,6 +1432,7 @@ function chalkLeeAddPreviewTop(question: HTMLElement | null, part: "optionGroup"
   const own = visible.filter(child => !child.classList.contains("chalklee-group-solution"));
   const below = (element: HTMLElement | undefined) => element ? offset(element.getBoundingClientRect().bottom) + 4 : null;
   const options = own.find(child => child.matches("[data-chalklee-options]"));
+  if (part === "subQuestionList") return below(own.find(child => child.matches("[data-chalklee-subquestions]")) ?? own[0]);
   if (part === "optionGroup") return below(options ?? own[0]);
   // A note and room go under everything the question shows, its answers included.
   if (part === "note" || part === "room") return below(visible.at(-1));

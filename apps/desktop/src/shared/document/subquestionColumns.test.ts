@@ -77,6 +77,9 @@ describe("splitQuestionParts", () => {
     const lines = (group: any) => list(group).content.map((part: any) => part.content[0].content.filter((block: any) => block.type === "answerLines").flatMap((block: any) => block.content).length);
     expect(lines(splitQuestionParts(question([...calculation, rows(8)]), 2, id))).toEqual([4, 4, 4, 4]);
     expect(lines(splitQuestionParts(question([...calculation, rows(8, "解：")]), 2, id))).toEqual([0, 0, 0, 8]);
+    const after = splitQuestionParts(question(calculation, {}, rows(5, "解：")), 1, id);
+    expect(lines(after)).toEqual([0, 0, 0, 5]);
+    expect(words(list(after).content[3])).toContain("解：");
     expect(lines(splitQuestionParts(question([...calculation, rows(8, undefined, 8)]), 2, id))).toEqual([0, 0, 0, 0]);
     const blank: any = splitQuestionParts(question(calculation, { roomPt: 200 }), 2, id);
     expect(blank.attrs.roomPt).toBeUndefined();

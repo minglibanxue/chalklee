@@ -12,6 +12,7 @@ import { chalkLeeQuestionReplacementTransaction, findChalkLeeQuestionContext, pr
 import { chalkLeeSolutionForQuestion, chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { chalkLeeFixedNumbersFollowSequence, chalkLeeNumberKeepingStart, chalkLeeNumberShowsPosition, chalkLeeNumberWithStart } from "../../../../shared/document/numbering";
 import { isChalkLeeColumnStart } from "../columnStart";
+import { questionWithoutLastPart } from "../subquestionEditing";
 import { chalkLeeQuestionTypeMark } from "../questionTypeMarks";
 import { chalkLeeBoxNamedQuestionIds } from "../boxNumbering";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
@@ -294,8 +295,8 @@ export function duplicateQuestion(editor: Editor, position: number) {
 
 /**
  * Deletes the question or question group at `position` inside `transaction`: cleans up any linked
- * external blank, keeps a box valid with an empty line when its only item is removed, removes the
- * enclosing group if its only subquestion is removed, and updates fixed numbering.
+ * external blank, keeps a box valid with an empty line when its only item is removed, preserves the
+ * question's material when its last numbered part is removed, and updates fixed numbering.
  */
 export function chalkLeeDeleteQuestionInTransaction(
   state: EditorState,
@@ -314,6 +315,14 @@ export function chalkLeeDeleteQuestionInTransaction(
     && $initial.node($initial.depth - 1).type.name === "questionGroup") {
     targetPosition = $initial.before($initial.depth - 1);
     targetNode = $initial.node($initial.depth - 1);
+    const at = transaction.mapping.map(targetPosition);
+    const group = transaction.doc.nodeAt(at);
+    const plain = group && questionWithoutLastPart(group);
+    if (plain) {
+      transaction.replaceWith(at, at + group.nodeSize, plain);
+      transaction.setSelection(TextSelection.near(transaction.doc.resolve(at + plain.firstChild!.nodeSize), -1));
+      return true;
+    }
   }
   const sourceBlankId = externalSourceBlankId(targetNode);
   const sourceBlank = sourceBlankId ? findBlankById(state.doc, sourceBlankId) : null;

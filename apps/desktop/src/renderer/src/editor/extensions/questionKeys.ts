@@ -8,6 +8,7 @@ import { chalkLeeListKeyTransaction, chalkLeeLiteralNumberSource, undoChalkLeeNu
 import { chalkLeeAfterQuestionBackspaceTransaction, chalkLeeRegionIndentBackspaceTransaction, chalkLeeRegionStartBackspaceTransaction, chalkLeeStemInsetPt } from "../regionExit";
 import { matchChalkLeeQuestionNumberMarkerInput, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodeIdOccursOnce, dispatchChalkLeeFreeAuthoringStatus, chalkLeeQuestionVisibleInteger, chalkLeeNodeById, chalkLeeQuestionIsFinalTopLevelBlock, chalkLeeStableNodeId } from "./authoringShared";
 import { chalkLeeStemLineKeyTransaction, chalkLeeSubquestionsShownBesideStem } from "../subquestionColumns";
+import { deletesOnlySubquestion } from "../subquestionEditing";
 import { chalkLeeDeleteQuestionInTransaction } from "./questionCommands";
 import type { ChalkLeeQuestionRegionNavigationSeparatorEvidence } from "./regionMarkers";
 import { chalkLeeIsPlainQuestion } from "../questionTypeMarks";
@@ -179,12 +180,14 @@ export function handleChalkLeeQuestionFlowKeyDown(
     && !view.composing) {
     const deleteEligibility = chalkLeeSelectedQuestionDeleteEligibility(view.state);
     if (deleteEligibility) {
+      const part = deletesOnlySubquestion(view.state.selection.$from);
       const transaction = view.state.tr;
       if (!applyChalkLeeSelectedQuestionDelete(view.state, transaction, deleteEligibility)) return false;
       event.preventDefault?.();
       view.dispatch(transaction);
       view.dispatch(closeHistory(view.state.tr));
-      dispatchChalkLeeFreeAuthoringStatus(view, "question-deleted");
+      if (part) dispatchChalkLeeFreeAuthoringStatus(view, "part-deleted", "小题");
+      else dispatchChalkLeeFreeAuthoringStatus(view, "question-deleted");
       return true;
     }
   }
