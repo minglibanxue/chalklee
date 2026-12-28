@@ -853,7 +853,7 @@ export class ExternalImportService {
       const { paper } = mine;
       const { renderedHtml, htmlTruncated, ...value } = await renderChalkLeePreview(paper.bytes, pages, this.controller.signal);
       // What finish will ask about, shown while the document is still being made.
-      const problems = this.problems(session, paper).map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}), ...(session.keepReasons?.[id] ? { kept: true } : {}) }));
+      const problems = (await this.problems(session, paper)).map(({ id, issue, nodeId, page }) => ({ id, issue, ...(nodeId ? { nodeId } : {}), ...(page ? { page } : {}), ...(session.keepReasons?.[id] ? { kept: true } : {}) }));
       const unsure = this.unchangedDoubts(session, mine.document);
       return { ...value, pages: value.images.map(image => image.page), ...(html ? { renderedHtml, htmlTruncated } : {}),
         ...(paper.changed ? { settledNote: SETTLED_NOTE } : {}),
@@ -891,7 +891,7 @@ export class ExternalImportService {
       let kept: { issue: string; reason: string }[] = [], keptPlaces: ImportFollowUpItem[] = [], doubtPlaces: ImportFollowUpItem[] = [];
       if (!draft) {
         if (keep.length) { session.keepReasons = { ...session.keepReasons, ...Object.fromEntries(keep.map(item => [item.id, item.reason])) }; await storeExternalSession(session); }
-        const problems = mine.plan ? mine.plan.problems.map(problem => ({ ...problem, place: problem.issue, nodeId: undefined, page: undefined })) : this.problems(session, paper);
+        const problems = mine.plan ? mine.plan.problems.map(problem => ({ ...problem, place: problem.issue, nodeId: undefined, page: undefined })) : await this.problems(session, paper);
         const reason = (id: string) => session.keepReasons?.[id];
         const unsure = proofreading || mine.plan ? [] : this.unchangedDoubts(session, mine.document), open = problems.filter(problem => !reason(problem.id));
         if ((open.length || unsure.length) && !session.sentBack) {
@@ -999,7 +999,7 @@ export class ExternalImportService {
     return { document, assets, bytes, revision, cuts: [], plan: result };
   }
   /** What the delivery checks ask about in a document, each with the ID a reason to keep it is given by. */
-  private problems(session: ExternalSession, paper: { document: ChalkLeeDocument; copies: { id: string; number: string }[] }) {
+  private async problems(session: ExternalSession, paper: { document: ChalkLeeDocument; copies: { id: string; number: string }[] }) {
     const before = this.findings.get(paper.document);
     if (before) return before;
     // A page the starting document kept as its picture is still to be written out.
@@ -1008,7 +1008,7 @@ export class ExternalImportService {
     const kept: OwnDocumentGap[] = pages.length ? [{
       issue: `第${pages.join("、")}页还是底稿里整页保留的图片：对照原稿转成文字和题目，换掉“第 N 页原稿（待核对）”标题、说明和这张图片；确实转不了的，在 keep 中说明。`,
       place: `第${pages.join("、")}页还是整页图片，没有转成文字`, page: pages[0], lines: [] }] : [];
-    const problems = [...kept, ...ownDocumentGaps(session.input.units, paper.document, paper.copies)].map(gap => ({ ...gap, id: autonomousIssueId(gap.issue) }));
+    const problems = [...kept, ...await ownDocumentGaps(session.input.units, paper.document, paper.copies)].map(gap => ({ ...gap, id: autonomousIssueId(gap.issue) }));
     this.findings.set(paper.document, problems);
     return problems;
   }

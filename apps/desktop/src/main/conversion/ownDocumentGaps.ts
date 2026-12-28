@@ -1,3 +1,4 @@
+import { setImmediate as yieldToEvents } from "node:timers/promises";
 import { chalkLeeQuestionLabelValue, type ChalkLeeDocument } from "@chalklee/format";
 import type { ImportUnit } from "../../shared/conversion/types";
 import { importText, questionsWithoutFigures } from "../../shared/conversion/importDocument";
@@ -92,18 +93,25 @@ function sourceLines(units: readonly ImportUnit[]): { unit: ImportUnit; lines: s
  * page with most of its lines missing is reported as a page, since that is either a page left out or a text layer that
  * is not what the page shows; whichever it is, the agent says.
  */
-export function ownDocumentGaps(units: readonly ImportUnit[], document: ChalkLeeDocument, copies: readonly { id: string; number: string }[] = []): OwnDocumentGap[] {
+export async function ownDocumentGaps(units: readonly ImportUnit[], document: ChalkLeeDocument, copies: readonly { id: string; number: string }[] = []): Promise<OwnDocumentGap[]> {
+  let nextYield = performance.now() + 12;
   const texts = paragraphs(document).map(text => new Set(tokens(text)));
   const index = new Map<string, number[]>();
   texts.forEach((set, at) => { for (const token of set) { let list = index.get(token); if (!list) index.set(token, list = []); list.push(at); } });
+  // A common word or number can occur in thousands of paragraphs. Reuse the
+  // counts and rank candidates only when no single paragraph covers the line.
+  const counts = new Uint32Array(texts.length), candidates: number[] = [];
   const found = (line: string) => {
     const wanted = [...new Set(tokens(line))];
     if (wanted.length < 3) return true;
-    const counts = new Map<number, number>();
-    for (const token of wanted) for (const at of index.get(token) ?? []) counts.set(at, (counts.get(at) ?? 0) + 1);
-    const best = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6);
-    if (best.some(([, count]) => count >= wanted.length / 2)) return true;
-    return best.some(([at]) => [at - 1, at + 1].some(other => other >= 0 && other < texts.length
+    for (const at of candidates) counts[at] = 0;
+    candidates.length = 0;
+    for (const token of wanted) for (const at of index.get(token) ?? []) {
+      if (!counts[at]) candidates.push(at);
+      if (++counts[at] >= wanted.length / 2) return true;
+    }
+    const best = candidates.sort((a, b) => counts[b] - counts[a]).slice(0, 6);
+    return best.some(at => [at - 1, at + 1].some(other => other >= 0 && other < texts.length
       && wanted.filter(token => texts[at].has(token) || texts[other].has(token)).length >= wanted.length / 2));
   };
   // A solved copy the program could not join to the paper is asked about on its own: the order checked is the paper's, before it.
@@ -115,19 +123,32 @@ export function ownDocumentGaps(units: readonly ImportUnit[], document: ChalkLee
   const repeated: OwnDocumentGap[] = copies.length ? [{
     issue: `${questionsNamed(copies.map(copy => copy.number))}和前面的同号题目像是同一道题，是解析版又印了一遍：ChalkLee 只合并文字和题图都相同的，这${copies.length > 1 ? "几" : ""}道没能合并。把${copies.length > 1 ? "它们" : "它"}的答案和解析放进前面对应的原题（原题文字不变），删去重复的题；确实是不同的题，在 keep 中说明。`,
     place: `${questionsNamed(copies.map(copy => copy.number))}和前面的同号题目像是同一道题（解析版又印了一遍），两处都保留了`, nodeId: copies[0].id, lines: [] }] : [];
-  return [...misordered, ...repeated, ...structureGaps(units, document), ...sourceLines(units).flatMap(({ unit, lines }) => {
-    const missing = lines.filter(line => !found(line));
-    if (!missing.length) return [];
+  const gaps: OwnDocumentGap[] = [...misordered, ...repeated, ...structureGaps(units, document)];
+  if (performance.now() >= nextYield) {
+    await yieldToEvents();
+    nextYield = performance.now() + 12;
+  }
+  for (const { unit, lines } of sourceLines(units)) {
+    const missing: string[] = [];
+    for (const line of lines) {
+      if (performance.now() >= nextYield) {
+        await yieldToEvents();
+        nextYield = performance.now() + 12;
+      }
+      if (!found(line)) missing.push(line);
+    }
+    if (!missing.length) continue;
     const where = unit.page ? `原稿第 ${unit.page} 页` : `原稿${unit.label}`;
     const quoted = missing.slice(0, LINES_NAMED).map(line => `“${line.slice(0, 80)}”`).join("；");
     const most = lines.length >= 4 && missing.length * 2 > lines.length;
-    return [{
+    gaps.push({
       issue: most ? `${where}的文字大多在文档中找不到（${lines.length} 行中有 ${missing.length} 行），像是这一部分没有转换，例如：${quoted}`
         : `${where}有 ${missing.length} 行文字在文档中找不到：${quoted}`,
       place: most ? `${where}的文字大多没有收进文档` : `${where}有 ${missing.length} 行文字没有收进文档：${quoted}`,
       ...(unit.page ? { page: unit.page } : {}), lines: missing
-    }];
-  })];
+    });
+  }
+  return gaps;
 }
 
 /**

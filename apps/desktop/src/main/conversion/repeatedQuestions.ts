@@ -176,14 +176,20 @@ export function dropTrailingRepeatedTitles(document: ChalkLeeDocument) {
  * the paper again leaves out its copies that bring no answer.
  * `more`: pages of the original are still to be converted. */
 export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], sources: ImportQuestionSource[] = [], scope?: RepeatScope, more = false) {
-  const hashes = new Map(assets.map(asset => [asset.id, pictureHash(asset.data)]));
+  // Most figures never need a pixel comparison. Hash only after the question
+  // number, wording and tables have matched another occurrence.
+  const pictures = new Map(assets.map(asset => [asset.id, asset.data]));
+  const figureKey = (id: string) => {
+    const data = pictures.get(id);
+    return data ? pictureHash(data) : id;
+  };
   // Solutions are excluded, so merging answers into a question keeps its print valid.
   const prints = new WeakMap<Node, QuestionPrint>();
   const print = (node: Node) => { if (!prints.has(node)) prints.set(node, questionPrint(node)); return prints.get(node)!; };
   const matches = (left: Node, right: Node, figures: "pixels" | "count" | "ignore") => {
     const a = print(left), b = print(right);
     if (number(left) !== number(right) || a.text !== b.text || a.tables !== b.tables) return false;
-    const key = (value: QuestionPrint) => figures === "pixels" ? value.figures.map(id => hashes.get(id) ?? id).sort().join() : String(value.figures.length);
+    const key = (value: QuestionPrint) => figures === "pixels" ? value.figures.map(figureKey).sort().join() : String(value.figures.length);
     return figures === "ignore" || key(a) === key(b);
   };
   const before = new Set<string>(), beforeFormulas = new Map<string, number>();
