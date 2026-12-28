@@ -59,6 +59,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   ai("ai-conversion-model", "转换模型", "转换 PDF、Word、LaTeX 原稿和 Markdown 使用的模型，需支持图片输入", ["转换", "原稿", "模型", "转换模型", "大模型", "转换原稿", "pdf", "word", "docx", "latex", "tex", "markdown", "md", "识图", "图像", "视觉", "内置"]),
   ai("ai-conversion-ocr", "文字识别（OCR）", "转换扫描件、图片版 PDF 时，由 AI 大模型或添加的 OCR 模型识别", ["ocr", "文字识别", "图片识别", "扫描", "扫描件", "图片版", "识别", "deepseek", "自定义", "百度", "paddleocr", "pp-structure", "pp-ocr", "飞桨", "星河社区", "aistudio", "ai studio", "mineru", "somark", "doc2x", "本地部署", "转换"]),
   ai("ai-search", "联网搜索", "让 ChalkLee AI 上网找原题、找资料和阅读网页", ["联网", "搜题", "试卷", "资料", "搜索", "网页", "DeepSeek", "OpenAI", "自带", "search", "开关", "开启", "关闭", "停用"]),
+  ai("ai-usage-limit", "自动限制 AI 用量", "对话中单次请求达到时间、调用次数或用量上限时自动停止", ["30分钟", "30 分钟", "50次", "50 次", "300万", "300 万", "tokens", "超时", "不限时", "自动停止", "额度"]),
   ai("ai-conversion-knowledge", "自动补充内置知识点标签", "关闭后，只使用当前工作区已有的标签", ["自动打标签", "知识点", "只用已有标签", "标签", "分类", "教材", "转换", "tag"]),
   ai("ai-conversion-fallback", "余额不足时自动切换", "转换模型或文字识别余额用完时，改用已添加的其他配置继续转换", ["余额", "额度", "充值", "欠费", "切换", "备用", "自动", "改用", "换模型", "转换", "文字识别", "ocr"]),
   ai("ai-conversion-requirements", "转换要求", "选填，用自然语言写下额外要求，每次转换后自动按此整理", ["要求", "提示词", "自然语言", "指令", "额外", "标点", "全角", "格式", "版式", "补答案", "转换", "prompt"]),

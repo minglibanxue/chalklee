@@ -214,7 +214,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
       if (server && offered && !offered.includes(item.target.page)) return false;
       if (item.id === "remote-workspaces") return !window.chalkLee.browser;
       if (item.id === "general-close-to-tray") return closeToTrayOffered();
-      if (item.id === "ai-conversion-knowledge") return !!services?.services.length;
+      if (item.id === "ai-conversion-knowledge" || item.id === "ai-usage-limit") return !!services?.services.length;
       return true;
     }).map(item => server && item.id === "ai-key" ? { ...item, description: "在服务商控制台创建，加密保存在远程电脑上" } : item),
     ...serviceSearchItems(externalAi && !server ? [] : services?.services ?? [])

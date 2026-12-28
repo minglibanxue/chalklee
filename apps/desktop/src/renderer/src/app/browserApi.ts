@@ -256,6 +256,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     // ChalkLee AI's model and thinking can be chosen here: the list names services and models, never keys.
     listAiServices: purpose => invoke("ai:services", purpose), selectAiModel: (serviceId, model) => invoke("ai:select-model", serviceId, model), setAiReasoning: level => invoke("ai:set-reasoning", level),
     saveAiService: serverSetting("ai:save-service"), deleteAiService: serverSetting("ai:delete-service"), revealAiKey: desktopOnly,
+    setAssistantUsageLimit: serverSetting("ai:set-assistant-usage-limit"),
     selectConversionModel: serverSetting("ai:select-conversion-model"), setConversionFallback: serverSetting("ai:set-conversion-fallback"),
     setConversionRequirements: serverSetting("ai:set-conversion-requirements"),
     selectRedrawModel: serverSetting("ai:select-redraw-model"), setRedrawRequirements: serverSetting("ai:set-redraw-requirements"),

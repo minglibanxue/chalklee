@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, CircleOff, Equal, ExternalLink, Eye, EyeOff, Globe, LoaderCircle, Plus, Sparkles, X } from "lucide-react";
 import {
   AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, conversionCaution, defaultAiServiceName,
-  isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
+  ASSISTANT_RUN_BUDGET, isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
   type AiApiStyle, type AiCliInstallation, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
 import { isDeepSeekService, isZhipuCnService, uniqueName } from "../../../shared/settings/addedServices";
@@ -223,7 +223,7 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
   onExternalApps?(): void; conversionHandOff?(): Promise<void>;
   onRoute(route: AiRoute): void; onServices(view: AiServicesView): void; onOcr(view: OcrSettingsView): void; onSearch(view: SearchSettingsView): void; onDismissNotice(): void;
 }) {
-  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; fallback?: string }>({});
+  const [chooseError, setChooseError] = useState<{ ocr?: string; search?: string; fallback?: string; usage?: string }>({});
   const add = (provider?: string) => onRoute({ view: "new", ...(provider ? { provider } : {}) });
   const description = conversionGuide ? services.conversion ? CONVERSION_READY : conversionGuideNode(onExternalApps, conversionHandOff)
     : window.chalkLee.browser?.server ? "这里设置的是远程电脑上的模型和服务，所有连接的设备共用。" : "ChalkLee 自带的 AI，使用这里添加的模型和服务。";
@@ -253,10 +253,14 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
     </SettingsGroup>
     {added.length ? <SettingsGroup id="ai-services" title="模型和服务">{added}</SettingsGroup> : null}
   </>;
-  const set = (kind: "ocr" | "search" | "fallback", message = "") => setChooseError(value => ({ ...value, [kind]: message }));
+  const set = (kind: keyof typeof chooseError, message = "") => setChooseError(value => ({ ...value, [kind]: message }));
   const chooseOcr = (choice: string) => { set("ocr"); window.chalkLee.chooseOcr(choice).then(onOcr, error => set("ocr", settingsErrorMessage(error))); };
   const chooseSearch = (choice: string) => { set("search"); window.chalkLee.chooseSearch(choice).then(onSearch, error => set("search", settingsErrorMessage(error))); };
   const chatModel = services.services.find(item => item.id === services.current?.serviceId);
+  const { minutes, requests, tokens } = ASSISTANT_RUN_BUDGET;
+  const usageDescription = chatModel && isAiCliProvider(chatModel.provider)
+    ? `开启后，单次请求运行满 ${minutes} 分钟或调用工具 ${requests} 次时自动停止。命令行工具不统计 tokens。`
+    : `开启后，单次请求运行满 ${minutes} 分钟、调用模型 ${requests} 次或累计使用 ${tokens / 10_000} 万 tokens 时自动停止。`;
   const chatSupportsSearch = supportsBuiltInWebSearch(chatModel);
   const chatSearchSelected = search?.choice === SEARCH_CHAT_MODEL;
   const chatSearchExtra = chatSupportsSearch && chatModel
@@ -274,6 +278,10 @@ function Overview({ workspaceRoot, services, ocr, search, errors, conversionGuid
         none={{ value: SEARCH_NONE, label: SEARCH_BUILT_IN_LABELS[SEARCH_NONE], icon: <CircleOff size={14} /> }}
         extra={chatSearchExtra}
         onChoose={chooseSearch} onAdd={() => add(`${SEARCH_PREFIX}${DEFAULT_SEARCH_PROVIDER}`)} />
+      <SettingsRow id="ai-usage-limit" label="自动限制 AI 用量" description={usageDescription} error={chooseError.usage || undefined}>
+        <SettingsSwitch checked={services.limitAssistantUsage} label="自动限制 AI 用量"
+          onChange={enabled => { set("usage"); window.chalkLee.setAssistantUsageLimit(enabled).then(onServices, error => set("usage", settingsErrorMessage(error))); }} />
+      </SettingsRow>
     </SettingsGroup>
     <SettingsGroup id="ai-conversion" title="转换原稿">
       <ModelRow id="ai-conversion-model" name="转换模型" purpose="conversion" services={services} onServices={onServices} onAdd={() => onRoute({ view: "new", forDocuments: true })} />

@@ -38,9 +38,10 @@ describe("AssistantService on the Pi coding-agent session", () => {
   let readPaper: ReturnType<typeof vi.fn>;
   let edited: string[] = [];
   let undone: string[] = [];
+  let limitAssistantUsage: boolean;
   // Conversations keep the first line as their title unless a test names them.
   const make = (idleMs?: number, budget?: { requests?: number; tokens?: number; minutes?: number }, titleStreamFn: any = null) => new AssistantService({ budget,
-    root: () => root, credentials: async () => ({ baseUrl: "https://example.test/v1", model: "test-model", apiKey: "sk-secret" }),
+    root: () => root, runSettings: async () => ({ limitAssistantUsage, credentials: { baseUrl: "https://example.test/v1", model: "test-model", apiKey: "sk-secret" } }),
     toolContext, idleMs, memory, stateDirectory: state, emit: event => events.push(event), streamFn: faux.streamSimple as any, titleStreamFn
   });
   beforeEach(async () => {
@@ -53,6 +54,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     insert = vi.fn(async () => ({ path: path.join(root, "试卷.chalklee"), revision: `sha256:${"a".repeat(64)}`, insertedIds: ["image"] }));
     ui = vi.fn(async () => ({ workspaceRoot: root, activeDocument: null, selectedQuestion: null, openDocuments: [], basketCount: 0 }));
     memory = new AssistantMemory(path.join(state, "memory.json"));
+    limitAssistantUsage = false;
     service = make();
   });
   afterEach(async () => { await service.shutdown(); await rm(root, { recursive: true, force: true }); await rm(state, { recursive: true, force: true }); });
@@ -138,7 +140,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     };
     service = new AssistantService({
       root: () => root, stateDirectory: state, memory, emit: event => events.push(event), fillCredentials,
-      credentials: async () => ({ provider: "kimi-code", model: "k3.2-flash", baseUrl: "https://api.kimi.com/coding/v1", apiKey: "test-only", serviceThinking: true, fetch }),
+      runSettings: async () => ({ limitAssistantUsage, credentials: { provider: "kimi-code", model: "k3.2-flash", baseUrl: "https://api.kimi.com/coding/v1", apiKey: "test-only", serviceThinking: true, fetch } }),
       toolContext: () => {
         const tools = toolContext(root);
         tools.documents.readCurrent = async (path: string) => ({ path, document });
@@ -585,7 +587,62 @@ describe("AssistantService on the Pi coding-agent session", () => {
     reloaded.close();
   });
 
+  it("ignores all three limits when off and uses the new setting on the next request", async () => {
+    service = make(undefined, { minutes: 0, tokens: 1, requests: 1 });
+    const basket = (id: string) => fauxAssistantMessage(fauxToolCall("question_basket", { action: "list" }, { id }), { stopReason: "toolUse" });
+    faux.setResponses([async () => {
+      limitAssistantUsage = true;
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return basket("first");
+    }, basket("second"), fauxAssistantMessage("已检查。")]);
+    const { conversationId } = await service.send({ text: "检查选题篮", context });
+    expect((await settled(conversationId)).error).toBeNull();
+    expect(ui).toHaveBeenCalledTimes(2);
+    const after = events.length;
+    faux.setResponses([async () => {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return fauxAssistantMessage("已检查。");
+    }]);
+    await service.send({ conversationId, text: "再检查一次", context });
+    expect((await settled(conversationId, after)).error).toContain("自动停止");
+  });
+
+  it("stops tools at the token limit even with model calls left", async () => {
+    limitAssistantUsage = true;
+    service = make(undefined, { tokens: 1 });
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("question_basket", { action: "list" }, { id: "basket" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("还没检查选题篮。")
+    ]);
+    const { conversationId } = await service.send({ text: "检查选题篮", context });
+    expect((await settled(conversationId)).messages.find(message => message.role === "toolResult")).toMatchObject({
+      isError: true, text: expect.stringContaining("累计用量")
+    });
+    expect(ui).not.toHaveBeenCalled();
+  });
+
+  it("pauses the running time limit while the teacher considers an action", async () => {
+    limitAssistantUsage = true;
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("file_trash", { path: "旧试卷.chalklee" }, { id: "trash" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("好的，不删除。")
+    ]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const { conversationId } = await service.send({ text: "删除旧试卷", context });
+      const request = await approval();
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      expect((await service.open(conversationId)).approval?.id).toBe(request.id);
+      service.approve(conversationId, request.id, false);
+      const result = await settled(conversationId);
+      expect(result.error).toBeNull();
+      expect(result.messages.at(-1)).toMatchObject({ role: "assistant", content: [{ type: "text", text: "好的，不删除。" }] });
+      expect(ui).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("stops running tools once a request uses up its model calls, and lets the model report what is left", async () => {
+    limitAssistantUsage = true;
     const limited = make(undefined, { requests: 2 });
     const basket = (id: string) => fauxAssistantMessage(fauxToolCall("question_basket", { action: "list" }, { id }), { stopReason: "toolUse" });
     faux.setResponses([basket("one"), basket("two"), fauxAssistantMessage("已看过选题篮，还差组卷没做。")]);
@@ -598,6 +655,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
   });
 
   it("ends a request whose model keeps calling tools after being told to stop", async () => {
+    limitAssistantUsage = true;
     const limited = make(undefined, { requests: 2 });
     let calls = 0;
     faux.setResponses(Array.from({ length: 10 }, (_, index) => () => {

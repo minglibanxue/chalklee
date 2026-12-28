@@ -55,6 +55,7 @@ process.stdin.on("end", async () => {
     out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t" + id, content: result.content, is_error: Boolean(result.isError) }] } });
   };
   if (process.env.FAKE_CLI_SCENARIO === "trash") await ask("file_trash", 1);
+  if (process.env.FAKE_CLI_SCENARIO === "questions") await ask("document_questions", 1);
   if (process.env.FAKE_CLI_SCENARIO === "silent-editor") {
     for (let id = 1; id <= 4; id++) await ask("document_questions", id);
   }
@@ -251,6 +252,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
   let command: string | undefined;
   let documents: AgentWorkspaceService | undefined;
   let provider: "claude-code" | "doubao-cli";
+  let limitAssistantUsage: boolean;
   const context = (): AssistantUiContext => ({ workspaceRoot: root, activeDocument: { path: path.join(root, "期中试卷.chalklee"), name: "期中试卷.chalklee", kind: "chalklee", dirty: false }, selectedQuestion: null, openDocuments: [], basketCount: 0 });
   const settled = (conversationId: string, after = 0) => vi.waitFor(() => {
     const done = events.slice(after).find(event => event.type === "conversation" && event.conversation.id === conversationId && !event.conversation.running);
@@ -271,12 +273,14 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     command = undefined;
     documents = undefined;
     provider = "claude-code";
+    limitAssistantUsage = false;
     ui = vi.fn(async () => ({}));
     server = new LocalAgentServer({ port: 0, rendererDirectory: state, createMcp: () => { throw new Error("unused"); }, invoke: async () => undefined });
     await server.start();
     service = new AssistantService({
       root: () => root, memory: new AssistantMemory(path.join(state, "memory.json")), stateDirectory: state, emit: event => events.push(event),
-      credentials: async () => ({ baseUrl: "", model: "default", apiKey: "", cli: { provider, ...(command ? { command } : {}) } }),
+      runSettings: async () => ({ limitAssistantUsage, credentials: { baseUrl: "", model: "default", apiKey: "", cli: { provider, ...(command ? { command } : {}) } } }),
+      budget: { requests: 1 },
       toolContext: () => ({
         documents: documents ?? {
           info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }),
@@ -447,6 +451,19 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     const { conversationId } = await service.send({ text: "看看旧试卷", context: context() });
     expect((await settled(conversationId)).error).toContain(reason);
     expect(ui).not.toHaveBeenCalled();
+  });
+
+  it("counts CLI tool calls only while the global limit is enabled", async () => {
+    process.env.FAKE_CLI_SCENARIO = "questions";
+    limitAssistantUsage = true;
+    const { conversationId } = await service.send({ text: "看看旧试卷", context: context() });
+    const limited = await settled(conversationId);
+    expect(limited.messages.find(message => message.role === "toolResult")).toMatchObject({ isError: true, text: expect.stringContaining("调用工具") });
+    const after = events.length;
+    limitAssistantUsage = false;
+    await service.send({ conversationId, text: "继续", context: context() });
+    const next = await settled(conversationId, after);
+    expect(next.messages.findLast(message => message.role === "toolResult")).toMatchObject({ isError: false, text: expect.stringContaining("q1") });
   });
 
   it("ends a command-line run when it keeps trying to read a silent editor", async () => {

@@ -115,6 +115,7 @@ const api: ChalkLeeDesktopApi = {
   deleteAiService: id => ipcRenderer.invoke("ai:delete-service", id),
   revealAiKey: id => ipcRenderer.invoke("ai:reveal-key", id),
   selectAiModel: (serviceId, model) => ipcRenderer.invoke("ai:select-model", serviceId, model),
+  setAssistantUsageLimit: enabled => ipcRenderer.invoke("ai:set-assistant-usage-limit", enabled),
   selectConversionModel: (serviceId, model) => ipcRenderer.invoke("ai:select-conversion-model", serviceId, model),
   setConversionFallback: enabled => ipcRenderer.invoke("ai:set-conversion-fallback", enabled),
   setConversionRequirements: text => ipcRenderer.invoke("ai:set-conversion-requirements", text),

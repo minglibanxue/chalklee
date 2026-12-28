@@ -28,7 +28,7 @@ import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces
 import { setAnswerLinks } from "./workspace/answerLinks";
 import { relocateNoteMarks, setOriginalConversionNeeded } from "./workspace/conversionMarks";
 import { dropFavorites, listFavorites, relocateFavorites, setFavorites } from "./workspace/favorites";
-import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices, redrawRequirements, redrawWithConversionModel, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setConversionRequirements, setConversionFallback, setRedrawRequirements, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
+import { CLI_CONVERSION, conversionModelInUse, deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, getAssistantRunSettings, listAiModels, listAiServices, redrawRequirements, redrawWithConversionModel, revealAiKey, saveAiService, selectAiModel, setAiReasoning, setAssistantUsageLimit, setConversionRequirements, setConversionFallback, setRedrawRequirements, switchConversionForBalance, withLegacyTagPreference } from "./settings/ai";
 import { detectCliInstallations } from "./agent/cli/detect";
 import { defaultBridgeDataDirectory, mcpLaunchConfig, readAppPreferences, updateAppPreferences } from "./settings/preferences";
 import { AppUpdateService, UPDATE_REPOSITORY } from "./settings/updates";
@@ -518,7 +518,7 @@ setCliRunHost(createMcp => {
 const assistantMemory = new AssistantMemory(path.join(app.getPath("userData"), "assistant-memory.json"));
 const createAssistant = (root: string | null): AssistantService => new AssistantService({
   root: () => root && remoteWorkspaces.includes(root) ? root : null,
-  credentials: getAiCredentials,
+  runSettings: getAssistantRunSettings,
   fillCredentials: () => getAiCredentials("conversion").catch(() => null),
   memory: assistantMemory,
   stateDirectory: path.join(app.getPath("userData"), "assistant-pi"),
@@ -1186,6 +1186,10 @@ function registerSettingsIpc(): void {
   shared("ai:delete-service", (id: unknown) => deleteAiService(String(id)));
   ipcMain.handle("ai:reveal-key", (event, id: unknown) => { fromWindow(event); return revealAiKey(String(id)); });
   ipcMain.handle("ai:select-model", (event, serviceId: unknown, model: unknown) => { fromWindow(event); return selectAiModel(String(serviceId), String(model)); });
+  shared("ai:set-assistant-usage-limit", (enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("AI 用量设置无效。");
+    return setAssistantUsageLimit(enabled);
+  });
   shared("ai:select-conversion-model", (serviceId: unknown, model: unknown) => selectAiModel(String(serviceId), String(model), "conversion"));
   shared("ai:set-conversion-fallback", (enabled: unknown) => setConversionFallback(enabled === true));
   shared("ai:set-conversion-requirements", (text: unknown) => setConversionRequirements(typeof text === "string" ? text : ""));

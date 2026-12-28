@@ -33,7 +33,7 @@ type StoredService = AiServiceConfig & { encryptedApiKey?: string };
 interface StoredSettings {
   version: 2; activeId: string | null; activeModel?: string; conversionId?: string | null; conversionModel?: string;
   conversionTags?: false; conversionFallback?: true; conversionRequirements?: string; redrawId?: string; redrawModel?: string; redrawRequirements?: string;
-  reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
+  limitAssistantUsage?: true; reasoning?: Exclude<AiReasoning, "default">; services: StoredService[];
 }
 
 /** What the teacher wrote, without surrounding blank lines and within the length the setting allows. */
@@ -123,6 +123,7 @@ export function parseAiSettings(value: unknown): StoredSettings {
   return withCurrent({ version: 2, activeId: typeof record.activeId === "string" ? record.activeId : null, activeModel: record.activeModel,
     ...(typeof record.conversionId === "string" || record.conversionId === null ? { conversionId: record.conversionId, conversionModel: record.conversionModel } : {}),
     ...(record.conversionTags === false ? { conversionTags: false as const } : {}),
+    ...(record.limitAssistantUsage === true ? { limitAssistantUsage: true as const } : {}),
     ...(record.conversionFallback === true ? { conversionFallback: true as const } : {}),
     ...(requirementText(record.conversionRequirements) ? { conversionRequirements: requirementText(record.conversionRequirements) } : {}),
     ...(typeof record.redrawId === "string" ? { redrawId: record.redrawId, redrawModel: record.redrawModel } : {}),
@@ -177,6 +178,7 @@ async function view(settings: StoredSettings, purpose: "settings" | "assistant" 
   const { thinking, reasoning } = await panelThinking(settings, purpose === "assistant" ? "load" : "cached");
   return {
     ...chosen(settings),
+    limitAssistantUsage: settings.limitAssistantUsage === true,
     conversionFallback: settings.conversionFallback === true,
     conversionRequirements: settings.conversionRequirements ?? "",
     redrawRequirements: settings.redrawRequirements ?? "",
@@ -379,6 +381,16 @@ export async function conversionFallbackAllowed(): Promise<boolean> {
   return (await readSettings()).conversionFallback === true;
 }
 
+/** Applies to the next chat request across all workspaces and models on this host. */
+export function setAssistantUsageLimit(enabled: boolean): Promise<AiServicesView> {
+  return serialized(async () => {
+    const { limitAssistantUsage: _previous, ...settings } = await readSettings();
+    const next: StoredSettings = enabled ? { ...settings, limitAssistantUsage: true } : settings;
+    await writeSettings(next);
+    return view(next);
+  });
+}
+
 /** Chosen in settings: whether a conversion goes on with another model when the balance of its own runs out. */
 export function setConversionFallback(enabled: boolean): Promise<AiServicesView> {
   return serialized(async () => {
@@ -460,7 +472,16 @@ async function credentialsOf(config: Omit<AiServiceConfig, "id">, model: string,
 }
 
 export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promise<ImportCredentials> {
+  return credentialsFor(await readSettings(), purpose);
+}
+
+/** Read the model and its run policy from the same settings snapshot. */
+export async function getAssistantRunSettings() {
   const settings = await readSettings();
+  return { credentials: await credentialsFor(settings, "assistant"), limitAssistantUsage: settings.limitAssistantUsage === true };
+}
+
+async function credentialsFor(settings: StoredSettings, purpose: AiPurpose): Promise<ImportCredentials> {
   const { service: active, model } = chosenFor(settings, purpose);
   if (!active || !model) {
     if (purpose !== "assistant" && settings.services.some(ready)) {

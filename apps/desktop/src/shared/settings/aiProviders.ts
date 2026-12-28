@@ -344,10 +344,14 @@ export interface AiServiceView extends AiServiceConfig {
   hasApiKey: boolean;
 }
 
+/** Optional limits for a single chat request. For a CLI, requests count calls to ChalkLee tools. */
+export const ASSISTANT_RUN_BUDGET = { requests: 50, tokens: 3_000_000, minutes: 30 };
+
 export interface AiServicesView {
   services: AiServiceView[];
   /** The model chosen in the AI panel for conversations. */
   current: { serviceId: string; model: string } | null;
+  limitAssistantUsage: boolean;
   /** The model chosen in settings for converting originals. */
   conversion: { serviceId: string; model: string } | null;
   /** The model chosen in settings for redrawing pictures; null, the conversion model redraws them. */

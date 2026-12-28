@@ -21,7 +21,7 @@ import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
 import type { AppToolHost, ChalkLeeTool, ToolConfirmation, ToolHost } from "../tools/toolKit";
 import { assistantRunTools, createAssistantTools } from "./tools";
 import { CHALKLEE_TOOLS, toolArguments } from "../tools/catalog";
-import { aiProviderPreset } from "../../../shared/settings/aiProviders";
+import { ASSISTANT_RUN_BUDGET, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliToolAnswer } from "../cli/runMcp";
 import { readAssistantPicture, removeAssistantPictures, saveAssistantPicture, type AssistantPictureFile } from "./pictures";
 import { appLog } from "../../diagnostics/log";
@@ -29,7 +29,7 @@ import { appLog } from "../../diagnostics/log";
 export interface AssistantServiceOptions {
   /** The window's current workspace; conversations live with their workspace. */
   root(): string | null;
-  credentials(): Promise<ImportCredentials>;
+  runSettings(): Promise<{ credentials: ImportCredentials; limitAssistantUsage: boolean }>;
   /** Conversion model credentials when the conversation cannot run batch requests. */
   fillCredentials?(): Promise<ImportCredentials | null>;
   /**
@@ -48,7 +48,7 @@ export interface AssistantServiceOptions {
   /** Test seam: replaces the transport that names conversations; null keeps the first line of the first message. */
   titleStreamFn?: PiProviderStream | null;
   /** Test seam: a smaller allowance per request. */
-  budget?: Partial<AssistantRunBudget>;
+  budget?: Partial<typeof ASSISTANT_RUN_BUDGET>;
   /** Opens an MCP address for one run, for a command-line tool to call the assistant's tools. */
   openCliRun?(createMcp: () => McpServer): { url: string; token: string; dispose(): void };
   /** Test seam: where command-line tools are looked up. */
@@ -58,16 +58,37 @@ export interface AssistantServiceOptions {
 /** What starts a run: the teacher's message, or ChalkLee's own note (retry, follow-up). */
 type RunTrigger = { kind: "prompt"; item: PendingUser } | { kind: "note"; content: string };
 
-/**
- * What one request may spend before ChalkLee stops it, whatever the model does: model calls, tokens summed over
- * those calls, and running time (waiting for the teacher's confirmation does not count). Past the calls or tokens no
- * tool runs and the model is told to report; three calls later the run is stopped.
- */
-export interface AssistantRunBudget { requests: number; tokens: number; minutes: number }
-export const ASSISTANT_RUN_BUDGET: AssistantRunBudget = { requests: 50, tokens: 3_000_000, minutes: 30 };
 /** Calls a model may still make after being told to stop, to write its report. */
 const WIND_DOWN_REQUESTS = 3;
-interface RunSpend { requests: number; tokens: number; windingFrom: number | null; stopped: string | null }
+
+/** Created only for limited requests. A CLI exposes calls to ChalkLee tools, not its model usage. */
+function trackRunUsage(budget: typeof ASSISTANT_RUN_BUDGET, cli: boolean, stop: (reason: string) => void) {
+  let requests = 0, tokens = 0, windingFrom = 0;
+  let limit: string | undefined;
+  let remaining = budget.minutes * 60_000, started = Date.now();
+  const end = (reason: string) => stop(`这次请求${reason}，ChalkLee 自动停止，以免继续消耗用量。已做的修改保留，可以撤销。需要接着做请说“继续”。`);
+  const timeout = () => end(`已经运行 ${budget.minutes} 分钟`);
+  let clock = setTimeout(timeout, remaining);
+  return {
+    pause() { clearTimeout(clock); remaining -= Date.now() - started; },
+    resume() { started = Date.now(); clock = setTimeout(timeout, Math.max(0, remaining)); },
+    dispose() { clearTimeout(clock); },
+    count(used: number) {
+      requests++;
+      tokens += used;
+      if (limit) {
+        if (requests >= windingFrom + WIND_DOWN_REQUESTS) end(limit);
+        return;
+      }
+      if (requests >= budget.requests) limit = `已调用${cli ? "工具" : "模型"} ${requests} 次，达到上限`;
+      else if (tokens >= budget.tokens) limit = "的累计用量已达到上限";
+      if (limit) windingFrom = requests;
+    },
+    get refusal() {
+      return limit && `这次请求${limit}，ChalkLee 不再执行工具。请直接用几句话告诉老师已经完成了什么、还差什么，以及说“继续”后会接着做。`;
+    }
+  };
+}
 
 /** The model sees a transparent picture on white; put into a document, it is still the picture that was sent. */
 const shownToModel = (image: ImageContent): ImageContent => {
@@ -102,7 +123,7 @@ interface Conversation {
   /** The latest run's documents: what it changed can be put back from its reply. */
   runDocuments?: AgentWorkspaceService;
   /** What the live run has spent against its budget. */
-  spend?: RunSpend;
+  spend?: ReturnType<typeof trackRunUsage>;
   /** When the live run asked again without a new message (a retry, or notes the last run left). */
   requestedAt?: number;
   /** Where the latest message came from: the desktop window when absent, else a browser page's id. */
@@ -152,7 +173,6 @@ export function omitFinishedPreviews(manager: SessionManager): void {
 }
 const CONVERSATION_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-const windDown = (requests: number) => `这次请求已经调用模型 ${requests} 次，达到上限，ChalkLee 不再执行工具。请不要再调用工具，直接用几句话告诉老师：已经完成了什么、还差什么没做；老师说“继续”后会接着做。`;
 const REPEATED_STEP = "这一步和本次已经做过两次的修改完全相同，重复不会带来变化，已拦下。不要再发同样的修改：先核对原因（样式没生效时看 document_preview 的 unmatchedCss 或用 html:true 看实际结构）再换一种做法；解决不了就停下来，告诉老师已经做了什么、哪里还没处理好。";
 /** The same step whatever revision it was aimed at. */
 /** Which service a failed request went to, for the log; never the key. */
@@ -603,9 +623,12 @@ export class AssistantService {
 
   private requestApproval(conversation: Conversation, approval: AssistantApproval): Promise<boolean> {
     return new Promise(resolve => {
+      // Time waiting for the teacher does not count towards the request's running time.
+      conversation.spend?.pause();
       const finish = (allow: boolean) => {
         if (conversation.approval?.id !== approval.id) return;
         conversation.approval = null;
+        conversation.spend?.resume();
         this.options.emit({ type: "approval", conversationId: conversation.id, approval: null });
         resolve(allow);
       };
@@ -645,7 +668,8 @@ export class AssistantService {
   private async checkStep(conversation: Conversation, recentWrites: string[], name: string, input: unknown, toolCallId: string,
     confirm?: () => Promise<ToolConfirmation | null> | ToolConfirmation | null): Promise<string | undefined> {
     if (this.options.root() !== conversation.root) return "工作区已切换，操作已取消。";
-    if (conversation.spend?.windingFrom != null) return windDown(conversation.spend.requests);
+    const refusal = conversation.spend?.refusal;
+    if (refusal) return refusal;
     if (CHALKLEE_TOOLS.find(candidate => candidate.name === name)?.kind !== "read") {
       const key = repeatedStepKey(name, input);
       const earlier = recentWrites.filter(item => item === key).length;
@@ -736,35 +760,17 @@ export class AssistantService {
 
   private async runConversation(conversation: Conversation, trigger: RunTrigger) {
     const controller = new AbortController();
-    const budget = { ...ASSISTANT_RUN_BUDGET, ...this.options.budget };
-    const spend: RunSpend = { requests: 0, tokens: 0, windingFrom: null, stopped: null };
-    Object.assign(conversation, { running: true, cacheReady: false, error: null, activity: null, controller, spend, requestedAt: trigger.kind === "note" ? Date.now() : undefined });
+    Object.assign(conversation, { running: true, cacheReady: false, error: null, activity: null, controller, requestedAt: trigger.kind === "note" ? Date.now() : undefined });
     this.emitStatus(conversation);
     // The last resort: end the run however the model behaves. Its edits stay and can be undone from the reply.
+    let stopped: string | undefined;
     const stop = (reason: string) => {
-      if (spend.stopped || controller.signal.aborted) return;
-      spend.stopped = reason;
+      if (controller.signal.aborted) return;
+      stopped = reason;
       conversation.approval?.resolve(false);
       controller.abort();
       conversation.session?.clearQueue();
       void conversation.session?.abort();
-    };
-    let clock: ReturnType<typeof setTimeout> | undefined;
-    const deadline = Date.now() + budget.minutes * 60_000;
-    const watchClock = () => {
-      // Time spent waiting for the teacher to confirm a step is not the model's.
-      if (conversation.approval || Date.now() < deadline) { clock = setTimeout(watchClock, conversation.approval ? 60_000 : Math.max(1_000, deadline - Date.now())); return; }
-      stop(`这次请求已经运行 ${budget.minutes} 分钟，ChalkLee 自动停止，以免继续消耗用量。已做的修改保留，可以撤销；需要接着做请说“继续”。`);
-    };
-    clock = setTimeout(watchClock, budget.minutes * 60_000);
-    /** One model call, or for a command-line tool (whose model calls are not seen) one tool call. */
-    const count = (tokens: number) => {
-      spend.requests += 1;
-      spend.tokens += tokens;
-      if (spend.windingFrom == null && (spend.requests >= budget.requests || spend.tokens >= budget.tokens)) spend.windingFrom = spend.requests;
-      else if (spend.windingFrom != null && spend.requests >= spend.windingFrom + WIND_DOWN_REQUESTS) {
-        stop(`这次请求已经调用模型 ${spend.requests} 次，超出上限，ChalkLee 自动停止，以免继续消耗用量。已做的修改保留，可以撤销；需要接着做请说“继续”。`);
-      }
     };
     let credentials: ImportCredentials | undefined;
     let unsubscribe: (() => void) | undefined;
@@ -798,7 +804,7 @@ export class AssistantService {
         else if (conversation.streaming) conversation.streaming.message = message;
         if (!conversation.streaming) return;
         if (event.type === "message_end") {
-          count(message.usage?.totalTokens ?? 0);
+          conversation.spend?.count(message.usage?.totalTokens ?? 0);
           conversation.messageIds.set(message, conversation.streaming.id);
           if (flushTimer) clearTimeout(flushTimer);
           flush();
@@ -818,10 +824,15 @@ export class AssistantService {
       else if (event.type === "auto_retry_end") setActivity(null);
     };
     try {
-      credentials = await this.options.credentials();
+      const settings = await this.options.runSettings();
+      credentials = settings.credentials;
+      controller.signal.throwIfAborted();
       if (this.options.root() !== conversation.root) throw new Error("工作区已切换，请回到原工作区或新建对话。");
+      if (settings.limitAssistantUsage) {
+        conversation.spend = trackRunUsage({ ...ASSISTANT_RUN_BUDGET, ...this.options.budget }, !!credentials.cli, stop);
+      }
       const runTools = assistantRunTools(stop);
-      if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, count, flush, () => {
+      if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, flush, () => {
         if (flushTimer) return;
         flushTimer = setTimeout(flush, STREAM_INTERVAL_MS);
       }, setActivity, runTools);
@@ -850,8 +861,8 @@ export class AssistantService {
       }
     } finally {
       if (flushTimer) clearTimeout(flushTimer);
-      clearTimeout(clock);
-      if (spend.stopped) conversation.error = spend.stopped;
+      conversation.spend?.dispose();
+      if (stopped) conversation.error = stopped;
       conversation.spend = undefined;
       conversation.streaming = null;
       conversation.approval?.resolve(false);
@@ -892,7 +903,7 @@ export class AssistantService {
    * meanwhile wait for the run to end and are answered by the next one.
    */
   private async runCli(conversation: Conversation, credentials: ImportCredentials, trigger: RunTrigger, signal: AbortSignal,
-    count: (tokens: number) => void, flush: () => void, scheduleFlush: () => void, setActivity: (activity: string | null) => void, tools: ChalkLeeTool[]) {
+    flush: () => void, scheduleFlush: () => void, setActivity: (activity: string | null) => void, tools: ChalkLeeTool[]) {
     const cli = credentials.cli!;
     if (!this.options.openCliRun) throw new Error("ChalkLee 本地服务尚未就绪，请稍后再试。");
     const manager = conversation.manager;
@@ -924,7 +935,7 @@ export class AssistantService {
         if (!tool) return { error: `没有名为 ${name} 的工具。` };
         let input: Record<string, unknown>;
         try { input = toolArguments(tool, args); } catch (error) { return { error: error instanceof Error ? error.message : "参数无效。" }; }
-        count(0);
+        conversation.spend?.count(0);
         const reason = await this.checkStep(conversation, recentWrites, name, input, toolCallId ?? randomUUID(), tool.confirm ? () => tool.confirm!(input, host) : undefined);
         if (reason) return { error: reason };
         try { return { output: await tool.execute(input, host, AbortSignal.any([signal, callSignal])) }; }

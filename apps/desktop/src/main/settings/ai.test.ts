@@ -17,7 +17,7 @@ vi.mock("electron", () => ({
 }));
 
 const {
-  deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, listAiModels, listAiServices,
+  deleteAiService, draftAiCredentials, getAiCredentials, getAiSettings, getAssistantRunSettings, setAssistantUsageLimit, listAiModels, listAiServices,
   parseAiSettings, normalizeAiBaseUrl, normalizeProxyUrl, revealAiKey, saveAiService, selectAiModel, setAiReasoning,
   conversionModelInUse, redrawRequirements, redrawWithConversionModel, setConversionFallback, setConversionRequirements, setRedrawRequirements, switchConversionForBalance, withLegacyTagPreference
 } = await import("./ai");
@@ -34,6 +34,19 @@ beforeEach(async () => { electron.userData = await mkdtemp(path.join(tmpdir(), "
 afterEach(async () => { await rm(electron.userData, { recursive: true, force: true }); vi.unstubAllGlobals(); });
 
 describe("AI service settings", () => {
+  it("opts into chat limits across models without changing conversion settings", async () => {
+    expect((await listAiServices()).limitAssistantUsage).toBe(false);
+    const chat = await saveAiService(draft({ apiKey: "sk-one", models: ["deepseek-v4-flash", "deepseek-v4-pro"] }));
+    expect((await getAssistantRunSettings()).limitAssistantUsage).toBe(false);
+    await setConversionFallback(true);
+    expect((await setAssistantUsageLimit(true)).limitAssistantUsage).toBe(true);
+    await selectAiModel(chat.savedId, "deepseek-v4-pro");
+    expect(await getAssistantRunSettings()).toMatchObject({ limitAssistantUsage: true, credentials: { model: "deepseek-v4-pro" } });
+    expect(await setAssistantUsageLimit(false)).toMatchObject({ limitAssistantUsage: false, conversionFallback: true });
+    expect((await getAssistantRunSettings()).limitAssistantUsage).toBe(false);
+    expect(await getAiCredentials("conversion")).toMatchObject({ model: "deepseek-v4-flash", apiKey: "sk-one" });
+  });
+
   it("uses the former opt-out only as a fallback for the workspace's knowledge choice", async () => {
     const preferences = { onlyExisting: false, presets: [] };
     await saveAiService(draft({ apiKey: "sk-one" }));

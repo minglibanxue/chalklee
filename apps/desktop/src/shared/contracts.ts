@@ -402,6 +402,7 @@ export interface ChalkLeeDesktopApi {
   revealAiKey(id: string): Promise<string>;
   /** The model the AI panel converses with. */
   selectAiModel(serviceId: string, model: string): Promise<AiServicesView>;
+  setAssistantUsageLimit(enabled: boolean): Promise<AiServicesView>;
   /** The model chosen in settings for converting originals. */
   selectConversionModel(serviceId: string, model: string): Promise<AiServicesView>;
   setConversionFallback(enabled: boolean): Promise<AiServicesView>;

@@ -229,12 +229,14 @@ it("keeps ChalkLee AI settings, chat and conversions on the server when connecti
   await api.setMcpEnabled(true);
   expect(await api.getAiSettings()).toMatchObject({ ready: true, model: "paper" });
   await api.selectAiModel("service", "chat");
+  await api.setAssistantUsageLimit(true);
   await api.selectConversionModel("service", "paper");
   await api.selectRedrawModel(null);
   await api.assistant!.retry("id");
   await api.startConversion({ sourcePath: "/A/paper.pdf" });
   expect(calls).toEqual(expect.arrayContaining([
     ["%2FA", "ai:select-model", ["service", "chat"]],
+    ["%2FA", "ai:set-assistant-usage-limit", [true]],
     ["%2FA", "ai:select-conversion-model", ["service", "paper"]],
     ["%2FA", "ai:select-redraw-model", [null]],
     ["%2FA", "assistant:retry", ["id"]],
