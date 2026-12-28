@@ -3,7 +3,7 @@ import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { chalkLeeColumnStartPlugin, chalkLeeJoinColumnTransaction, chalkLeeStartColumnTransaction, setChalkLeeColumnStart } from "./columnStart";
+import { chalkLeeColumnSnapshot, chalkLeeColumnStartPlugin, chalkLeeJoinColumnTransaction, chalkLeeOnlyMovedColumnCaret, chalkLeeStartColumnTransaction, setChalkLeeColumnStart } from "./columnStart";
 import { chalkLeeExtensions } from "./editorSchema";
 import { moveQuestion, questionMoveAvailability } from "./extensions/questionCommands";
 
@@ -14,7 +14,12 @@ const right = { type: "pageBreak", attrs: { id: "right", column: 2 } };
 
 function paper(...content: unknown[]) {
   let state = EditorState.create({ doc: schema.nodeFromJSON({ type: "doc", content }), plugins: [history(), chalkLeeColumnStartPlugin()] });
-  const dispatch = (transaction: Transaction) => { state = state.applyTransaction(transaction).state; };
+  let edits = 0;
+  const dispatch = (transaction: Transaction) => {
+    const applied = state.applyTransaction(transaction);
+    if (!state.doc.eq(applied.state.doc) && !chalkLeeOnlyMovedColumnCaret(transaction, applied.transactions.slice(1))) edits++;
+    state = applied.state;
+  };
   const editor = { get state() { return state; }, schema, view: { get state() { return state; }, dispatch } } as unknown as Editor;
   const at = (id: string) => {
     let found = -1;
@@ -25,6 +30,8 @@ function paper(...content: unknown[]) {
   return {
     editor, dispatch, at,
     get state() { return state; },
+    get edits() { return edits; },
+    snapshot: () => chalkLeeColumnSnapshot(state),
     shown: () => state.doc.content.content.map(block).join(" "),
     caret: (id: string, offset = 0) => dispatch(state.tr.setSelection(TextSelection.create(state.doc, at(id) + 1 + offset))),
     undo: () => undo(state, dispatch), redo: () => redo(state, dispatch)
@@ -38,9 +45,52 @@ describe("a later column started by hand", () => {
     doc.dispatch(chalkLeeStartColumnTransaction(doc.state, before.content.size, 2));
     expect(doc.shown()).toBe("题干甲 空行 |2 空行");
     expect(doc.state.selection.$from.parentOffset).toBe(0);
+    expect(doc.edits).toBe(0);
+    expect(doc.snapshot().eq(before)).toBe(true);
     doc.caret("甲_p");
     expect(doc.state.doc.eq(before)).toBe(true);
+    expect(doc.edits).toBe(0);
     // Looking at a column is no step to undo.
+    expect(doc.undo()).toBe(false);
+  });
+
+  it("saves a pending edit without moving the caret or saving an unused column", () => {
+    const doc = paper(question("甲"), line("end"));
+    doc.caret("甲_p");
+    doc.dispatch(doc.state.tr.insertText("改"));
+    const edited = doc.state.doc;
+    doc.dispatch(chalkLeeStartColumnTransaction(doc.state, edited.content.size, 2));
+    expect(doc.snapshot().eq(edited)).toBe(true);
+    expect(doc.edits).toBe(1);
+    doc.dispatch(closeHistory(doc.state.tr.insertText("右栏")));
+    expect(doc.edits).toBe(2);
+    expect(doc.shown()).toBe("改题干甲 空行 |2 右栏");
+    expect(doc.snapshot()).toBe(doc.state.doc);
+    doc.undo();
+    expect(doc.snapshot().eq(edited)).toBe(true);
+    doc.redo();
+    expect(doc.snapshot()).toBe(doc.state.doc);
+  });
+
+  it("counts an edit that also takes the caret out of the empty column", () => {
+    const doc = paper(line("a", "正文"));
+    doc.dispatch(chalkLeeStartColumnTransaction(doc.state, doc.state.doc.content.size, 2));
+    const edit = doc.state.tr.insertText("新", 1);
+    doc.dispatch(edit.setSelection(TextSelection.create(edit.doc, 2)));
+    expect(doc.edits).toBe(1);
+    expect(doc.shown()).toBe("新正文");
+  });
+
+  it("moves between empty columns without leaving a marker behind", () => {
+    const doc = paper(line("a", "正文"));
+    const before = doc.state.doc;
+    doc.dispatch(chalkLeeStartColumnTransaction(doc.state, before.content.size, 2));
+    doc.dispatch(chalkLeeStartColumnTransaction(doc.state, doc.state.doc.content.size, 3));
+    expect(doc.shown()).toBe("正文 |3 空行");
+    expect(doc.snapshot().eq(before)).toBe(true);
+    doc.caret("a");
+    expect(doc.state.doc.eq(before)).toBe(true);
+    expect(doc.edits).toBe(0);
     expect(doc.undo()).toBe(false);
   });
 
@@ -50,11 +100,13 @@ describe("a later column started by hand", () => {
     const before = doc.state.doc;
     doc.dispatch(chalkLeeStartColumnTransaction(doc.state, 0, 1));
     expect(doc.shown()).toBe("空行 |3 题干甲");
+    expect(doc.snapshot().eq(before)).toBe(true);
     expect(doc.state.selection.$from.pos).toBe(1);
     doc.caret("甲_p");
     expect(doc.state.doc.eq(before)).toBe(true);
     doc.dispatch(chalkLeeStartColumnTransaction(doc.state, 0, 2));
     expect(doc.shown()).toBe("|2 空行 |3 题干甲");
+    expect(doc.snapshot().eq(before)).toBe(true);
     doc.caret("甲_p");
     expect(doc.state.doc.eq(before)).toBe(true);
   });
@@ -79,17 +131,24 @@ describe("a later column started by hand", () => {
     const insert = doc.state.tr.insert(doc.state.doc.content.size, schema.nodeFromJSON(question("乙")));
     doc.dispatch(insert.setSelection(TextSelection.near(insert.doc.resolve(insert.doc.content.size), -1)));
     expect(doc.shown()).toBe("题干甲 空行 |2 题干乙");
+    expect(doc.snapshot()).toBe(doc.state.doc);
+    expect(doc.edits).toBe(1);
     doc.undo();
     expect(doc.shown()).toBe("题干甲 空行 |2 空行");
     // A line left blank on purpose, with words under it, stays.
     doc.dispatch(doc.state.tr.split(doc.state.selection.from).insertText("下一行"));
     expect(doc.shown()).toBe("题干甲 空行 |2 空行 下一行");
+    expect(doc.snapshot()).toBe(doc.state.doc);
   });
 
   it("uses the start left behind when what followed it was deleted", () => {
     const doc = paper(question("甲"), right, { type: "pageBreak", attrs: { id: "page" } }, question("乙"));
+    const before = doc.state.doc;
     doc.dispatch(chalkLeeStartColumnTransaction(doc.state, doc.at("right"), 2));
     expect(doc.shown()).toBe("题干甲 |2 空行 | 题干乙");
+    expect(doc.snapshot().eq(before)).toBe(true);
+    doc.caret("甲_p");
+    expect(doc.state.doc.eq(before)).toBe(true);
   });
 
   it("goes on after the text before it with Backspace at its start or Delete at the end of that text", () => {

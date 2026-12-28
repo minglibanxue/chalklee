@@ -52,7 +52,7 @@ import { chalkLeeCategoryCounts,
 } from "./questionCategories";
 import { chalkLeeImageExtension, chalkLeeTitleFromContent, createQuestionGroupTemplate, createQuestionTemplate, parseQuestionTextBatchDetailed, questionBatchReplacementContent, chalkLeeContentForLayout, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent, yieldToEditorInput, type ParsedQuestionBatchSegment, type ParsedQuestionBatchResult, type ChalkLeeQuestionTemplate } from "./editing";
 import { CHALKLEE_INSERT_COMMANDS, chalkLeeInsertCommandsWithColumn, type ChalkLeeInsertCommandId } from "./insertCommands";
-import { chalkLeeCaretNextColumn, insertChalkLeeColumnStart } from "./columnStart";
+import { chalkLeeCaretNextColumn, chalkLeeColumnSnapshot, chalkLeeOnlyMovedColumnCaret, insertChalkLeeColumnStart } from "./columnStart";
 import { CHALKLEE_QUESTION_ROOM_SHOW_EVENT } from "./questionRoom";
 import { ChalkLeeQuestionRoomLayer } from "./ChalkLeeQuestionRoomLayer";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "./ChalkLeeInsertGrid";
@@ -451,7 +451,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [sampleChanged, setSampleChanged] = useState(false);
   const sampleLook = (currentEditor?: Editor | null) => {
     const document = currentEditor && !currentEditor.isDestroyed
-      ? { ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(currentEditor.getJSON()) as ChalkLeeRootNode }
+      ? { ...archiveRef.current.document, content: chalkLeeCurrentContent(currentEditor) }
       : archiveRef.current.document;
     const activeLayout = (currentEditor && !currentEditor.isDestroyed
       ? currentEditor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null
@@ -813,7 +813,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       trackSampleLook(nextEditor);
       reportOutline(nextEditor);
     },
-    onUpdate: ({ editor: nextEditor, transaction }) => {
+    onUpdate: ({ editor: nextEditor, transaction, appendedTransactions }) => {
       const nextDesign = nextEditor.state.doc.attrs.runtimeDesign ?? undefined;
       if (nextDesign !== designRef.current) {
         designRef.current = nextDesign;
@@ -855,8 +855,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       trackSampleLook(nextEditor);
       const nextRevision = revisionRef.current + 1;
       revisionRef.current = nextRevision;
-      // Room the paper gave or took away moves the pages, but is no edit to save.
-      if (transaction.getMeta(CHALKLEE_TRANSIENT_ROOMS_META) === true) {
+      // Temporary answer space and the caret in an empty column affect layout only.
+      if (transaction.getMeta(CHALKLEE_TRANSIENT_ROOMS_META) === true || chalkLeeOnlyMovedColumnCaret(transaction, appendedTransactions)) {
         setContentRevision(nextRevision);
         reportOutline(nextEditor);
         return;
@@ -2265,7 +2265,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const savingArchive = archiveRef.current;
     try {
       const now = new Date().toISOString();
-      const snapshot = paperSnapshot(editor);
+      const snapshot = chalkLeeColumnSnapshot(editor.state, paperSnapshot(editor));
       const sample = sampleTargetRef.current;
       const nextContent = await snapshotChalkLeeEditorContent(snapshot) as ChalkLeeRootNode;
       // Deleted or undone nodes take their source anchors with them.
@@ -2499,7 +2499,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const stylesPortal = (node: ReactNode) => inspectorPortal(node, inspector.stylesHost!);
   const openDocumentQuestionInWhiteboard = useCallback((questionId: string | null, source: "document" | "presentation", onAfterClose?: () => void) => {
     if (!openWhiteboard || !editor) return;
-    const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
+    const content = chalkLeeCurrentContent(editor);
     const documentTitle = chalkLeeTitleFromContent(content, archiveRef.current.document.metadata.title);
     const liveDocument = {
       ...archiveRef.current.document,
@@ -2752,7 +2752,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     let lock: { id: string; release(): void; timer: ReturnType<typeof setTimeout> } | null = null;
     const release = () => { if (lock) { clearTimeout(lock.timer); lock.release(); lock = null; } };
     const snapshot = (includeResources = false): AgentEditorSnapshot => {
-      const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
+      const content = chalkLeeCurrentContent(editor);
       return { document: { ...archiveRef.current.document, metadata: { ...archiveRef.current.document.metadata, title: chalkLeeTitleFromContent(content, archiveRef.current.document.metadata.title) }, content },
         modifiedAt: modifiedAtRef.current, dirty: dirtyRef.current,
         ...(includeResources ? { assets: archiveRef.current.manifest.assets.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, dataBase64: base64(archiveRef.current.assets[asset.id]) })) } : {}) };
@@ -3265,7 +3265,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (!paper.isConnected || !paper.getBoundingClientRect().height || revision !== editRevisionRef.current) {
         throw new Error("文档已变化，请重新确认卷面。");
       }
-      const current = { ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode };
+      const current = { ...archiveRef.current.document, content: chalkLeeCurrentContent(editor) };
       const title = chalkLeeTitleFromContent(current.content, current.metadata.title || fileNameWithoutExtension(filePath));
       const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
       const pages = normalizeOutputPages(options.studentCopy ? undefined : options.pages, sheetCount);
@@ -6141,8 +6141,12 @@ function recognitionTextSegmentDetail(segment: Extract<ParsedQuestionBatchSegmen
   };
 }
 
+function chalkLeeCurrentContent(editor: Editor): ChalkLeeRootNode {
+  return sanitizeChalkLeeEditorJson(chalkLeeColumnSnapshot(editor.state).toJSON()) as ChalkLeeRootNode;
+}
+
 async function chalkLeeOutputArchive(editor: Editor, archive: ChalkLeeArchive, filePath: string) {
-  const content = sanitizeChalkLeeEditorJson(editor.getJSON()) as ChalkLeeRootNode;
+  const content = chalkLeeCurrentContent(editor);
   const title = chalkLeeTitleFromContent(content, archive.document.metadata.title || fileNameWithoutExtension(filePath));
   const document = { ...archive.document, content, metadata: { ...archive.document.metadata, title } };
   const bytes = await createChalkLeeArchive(document, chalkLeeUsedAssets(document, archive.manifest.assets)

@@ -1,7 +1,7 @@
 import type { ChalkLeePageAppearance } from "@chalklee/format";
 import { Extension } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import type { Node as ProseMirrorNode, ResolvedPos } from "@tiptap/pm/model";
+import { Slice, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
@@ -83,12 +83,17 @@ export function chalkLeeColumnPlaceAt(view: EditorView, x: number, y: number): {
 /** Puts a line to type on at the top of an empty column, the caret in it. The first needs nothing to start it. */
 export function chalkLeeStartColumnTransaction(state: EditorState, position: number, column: number): Transaction {
   const { pageBreak, paragraph } = state.schema.nodes, id = newId(), line = paragraph.create({ id });
-  // One left there when what followed it was deleted is used again.
-  const left = state.doc.nodeAt(position), end = isChalkLeeColumnStart(left) && left.attrs.column === column ? position + left.nodeSize : position;
-  const transaction = state.tr.replaceWith(position, end, column > 1 ? [pageBreak.create({ id: newId(), column }), line] : line);
-  return transaction.setSelection(Selection.near(transaction.doc.resolve(position), 1))
-    // The line is only there to be typed on: it is no step to undo, and goes when the caret leaves it empty.
-    .setMeta(columnStartKey, { line: id, next: state.doc.nodeAt(end)?.attrs.id ?? null }).setMeta("addToHistory", false);
+  // A direct click from one empty column to another moves the placeholder.
+  const transaction = state.tr, previous = emptyColumnLine(state.doc, columnStartKey.getState(state));
+  if (previous?.unused) transaction.delete(previous.from, previous.to);
+  const at = transaction.mapping.map(position), left = transaction.doc.nodeAt(at);
+  const reuse = isChalkLeeColumnStart(left) && left.attrs.column === column;
+  const start = reuse ? at + left.nodeSize : at;
+  const marker = column > 1 && !reuse ? pageBreak.create({ id: newId(), column }) : null;
+  const next = transaction.doc.nodeAt(start)?.attrs.id ?? null;
+  transaction.insert(start, marker ? [marker, line] : line);
+  return transaction.setSelection(TextSelection.create(transaction.doc, start + (marker?.nodeSize ?? 0) + 1))
+    .setMeta(columnStartKey, { line: id, marker: marker?.attrs.id ?? null, next }).setMeta("addToHistory", false);
 }
 
 /** Starts a column on a press at (x, y), if nothing is written in it yet, ready to be typed in. */
@@ -168,29 +173,49 @@ export function chalkLeeJoinColumnTransaction(state: EditorState, side: -1 | 1):
   return closeHistory(state.tr).delete(side < 0 ? edge - node.nodeSize : edge, side < 0 ? edge : edge + node.nodeSize).scrollIntoView();
 }
 
-/** The line a press put in an empty column, and what followed that column then. */
-type ColumnStartState = { line: string; next: string | null } | null;
+/** Only the line and marker made for this caret can be discarded. */
+type ColumnStartState = { line: string; marker: string | null; next: string | null } | null;
 const columnStartKey = new PluginKey<ColumnStartState>("chalkLeeColumnStart");
 
-/**
- * Takes that line out once the caret has left it empty: with the start of the column where nothing was written there,
- * and alone where a question, a picture or the like was put under it, which then is at the top.
- */
-export function chalkLeeLeftColumnLineTransaction(state: EditorState): Transaction | null {
-  const { line, next } = columnStartKey.getState(state) ?? {}, { $head } = state.selection;
-  if (!line || $head.depth && $head.node(1).attrs.id === line) return null;
-  for (let index = 0, offset = 0; index < state.doc.childCount; index += 1) {
-    const node = state.doc.child(index), before = index ? state.doc.child(index - 1) : null, after = state.doc.maybeChild(index + 1);
-    if (node.attrs.id === line) {
+function emptyColumnLine(doc: ProseMirrorNode, start: ColumnStartState | undefined) {
+  if (!start) return null;
+  for (let index = 0, offset = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index);
+    if (node.attrs.id === start.line) {
       if (node.type.name !== "paragraph" || node.content.size) return null;
-      if (!after || after.type.name === "outputAppendix" || after.attrs.runtimeAuto != null || after.attrs.id === next)
-        return state.tr.delete(isChalkLeeColumnStart(before) ? offset - before.nodeSize : offset, offset + node.nodeSize).setMeta(columnStartKey, null).setMeta("addToHistory", false);
-      // Undone with what was put there.
-      return after.isTextblock ? null : state.tr.delete(offset, offset + node.nodeSize);
+      const before = index ? doc.child(index - 1) : null, after = doc.maybeChild(index + 1);
+      const unused = !after || after.type.name === "outputAppendix" || after.attrs.runtimeAuto != null || after.attrs.id === start.next;
+      // Enter leaves the first line blank on purpose. A question inserted below it takes its place.
+      if (!unused && after.isTextblock) return null;
+      const removeMarker = unused && start.marker && isChalkLeeColumnStart(before) && before.attrs.id === start.marker;
+      return { from: removeMarker ? offset - before.nodeSize : offset, to: offset + node.nodeSize, unused };
     }
     offset += node.nodeSize;
   }
   return null;
+}
+
+/** An earlier edit can be saved while the caret is still waiting in this column. Leave the live selection alone. */
+export function chalkLeeColumnSnapshot(state: EditorState, doc = state.doc): ProseMirrorNode {
+  const line = emptyColumnLine(doc, columnStartKey.getState(state));
+  return line?.unused ? doc.replace(line.from, line.to, Slice.empty) : doc;
+}
+
+/** Leaving an unused line can be appended to a selection change or to an actual edit. */
+export function chalkLeeOnlyMovedColumnCaret(transaction: Transaction, appended: readonly Transaction[]): boolean {
+  const movesCaret = (tr: Transaction) => tr.getMeta(columnStartKey) !== undefined;
+  return (movesCaret(transaction) || appended.some(movesCaret))
+    && (!transaction.docChanged || movesCaret(transaction)) && appended.every(tr => !tr.docChanged || movesCaret(tr));
+}
+
+export function chalkLeeLeftColumnLineTransaction(state: EditorState): Transaction | null {
+  const start = columnStartKey.getState(state), { $head } = state.selection;
+  if (!start || $head.depth && $head.node(1).attrs.id === start.line) return null;
+  const line = emptyColumnLine(state.doc, start);
+  if (!line) return null;
+  const transaction = state.tr.delete(line.from, line.to);
+  // Removing the line above an inserted block is undone with the insertion.
+  return line.unused ? transaction.setMeta(columnStartKey, null).setMeta("addToHistory", false) : transaction;
 }
 
 export const chalkLeeColumnStartPlugin = () => new Plugin<ColumnStartState>({
