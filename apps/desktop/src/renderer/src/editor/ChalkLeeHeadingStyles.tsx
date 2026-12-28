@@ -13,6 +13,7 @@ import { chalkLeeHeadingsHaveTypedNumbers } from "../../../shared/document/headi
 import { chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { ChalkLeeThumbNumber, useLookHover } from "./ChalkLeeLayoutGallery";
 import { chalkLeeHeadingLevelsNumberedApart } from "./headingNumberSplit";
+import { headingPart, headingPartCss, headingPartTransaction } from "./partStyles";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeHeadingLevelColourTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingLevelStyles, chalkLeeHeadingLookCss, chalkLeeHeadingPresetStyles, chalkLeeHeadingPresetTransaction } from "./documentLooks";
 import { chalkLeeLookSwatch } from "../../../shared/document/palettes";
@@ -170,7 +171,11 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
     if (changed) stripNotice(stripped, "，编号放进标题的色块");
   };
   const looks = useMemo(() => CHALKLEE_HEADING_PRESETS.map(preset => ({ preset, css: chalkLeeHeadingLookCss(design, preset) })), [design]);
-  return <div className="chalklee-box-style-thumbs chalklee-heading-thumbs" role="group" aria-label="标题样式">
+  return <ChalkLeeLookChoices title="整套样式" label="标题样式" shelf={{
+    name: current?.name ?? "标题", style: { for: "headings", css: "", levels: [1, 2, 3, 4, 5, 6].map(level => headingPart(editor.state, level)) },
+    draw: style => <HeadingSheet css={style.levels!.map(item => headingPartCss(item.css, item)).join("\n")} body={body} numbering={layout.headingNumbering?.style ?? null} />,
+    pick: style => { hover.cancel(); apply(headingPartTransaction(editor.state, style)); }
+  }}>
       {looks.map(({ preset, css }) => (
         <button key={preset.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === preset.id} title={preset.name}
           onMouseEnter={() => hover.enter(previewed(css))} onMouseLeave={hover.leave}
@@ -180,7 +185,7 @@ export function ChalkLeeHeadingStyles({ editor, design, layout, body, onPreview,
           <small>{preset.name}</small>
         </button>
       ))}
-    </div>;
+    </ChalkLeeLookChoices>;
 }
 
 /**
@@ -226,8 +231,7 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
   const coloured = own !== null || /var\(--design-(primary|secondary|soft)\b/.test(chalkLeeDesignHeadingLevelRules(css, level));
   const colour = coloured ? { value: own, shown: chalkLeeLookSwatch({ design: { css: css ?? "" } })?.primary ?? null, reset: "跟随配色",
     onChange: (color: string | null) => apply(chalkLeeHeadingLevelColourTransaction(editor.state, level, color)) } : null;
-  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} current={current?.id} colour={colour}>
-      {looks.map(({ look, css: lookCss }) => (
+  const thumbs = looks.map(({ look, css: lookCss }) => (
         <button key={look.id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === look.id} title={look.name}
           onMouseEnter={() => hover.enter(previewed(look, lookCss))} onMouseLeave={hover.leave}
           onFocus={() => hover.enter(previewed(look, lookCss))} onBlur={hover.leave}
@@ -235,6 +239,13 @@ export function ChalkLeeHeadingLevelStyles({ editor, level, body, onPreview, onN
           <HeadingSheet css={lookCss} body={body} level={level} look={look.designed?.look} numbering={layout?.headingNumbering?.style ?? (look.numbered ? "decimal" : null)} />
           <small>{look.name}</small>
         </button>
-      ))}
-    </ChalkLeeLookChoices>;
+  ));
+  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${chalkLeeHeadingLevelName(level)}的样式`} colour={colour}
+    shelf={{
+      name: current && !current.id.startsWith("document-") ? current.name : chalkLeeHeadingLevelName(level), style: headingPart(editor.state, level),
+      draw: style => <HeadingSheet css={headingPartCss(style.css, style)} body={body} level={level} look={style.look} numbering={layout?.headingNumbering?.style ?? null} />,
+      pick: style => { hover.cancel(); apply(headingPartTransaction(editor.state, style)); }
+    }} documentLooks={thumbs.slice(0, designed.length)}>
+    {thumbs.slice(designed.length)}
+  </ChalkLeeLookChoices>;
 }

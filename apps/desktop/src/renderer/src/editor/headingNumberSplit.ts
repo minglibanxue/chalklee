@@ -20,12 +20,13 @@ export function chalkLeeHeadingNumberPart(heading: ProseMirrorNode, set: unknown
   return chalkLeeHeadingTypedNumber(text);
 }
 
-/** Whether the document's headings of a level print a number: one typed among their words, or one the document counts. */
-export function chalkLeeHeadingsShowNumbers(state: EditorState, level: number): boolean {
+/** A counted number is drawn on the heading's ::before. A typed one is a span in its text. */
+export function chalkLeeHeadingNumberSource(state: EditorState, level: number): "automatic" | "typed" | null {
   const numbering = (state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.headingNumbering, from = numbering?.fromLevel ?? 2;
+  const automatic = Boolean(numbering && level >= from && level < from + 3);
   let found = false;
-  state.doc.forEach(node => { if (!found && node.type.name === "heading" && node.attrs.level === level) found = Boolean(numbering && level >= from && level < from + 3 || chalkLeeHeadingNumberPart(node)); });
-  return found;
+  state.doc.forEach(node => { if (!found && node.type.name === "heading" && node.attrs.level === level) found = automatic || Boolean(chalkLeeHeadingNumberPart(node)); });
+  return found ? automatic ? "automatic" : "typed" : null;
 }
 
 /**

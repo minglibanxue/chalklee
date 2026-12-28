@@ -37,10 +37,18 @@ export function ChalkLeeFontSizeSelect({ label, value, unset, onChange }: Measur
     }} />;
 }
 
-/** A length in points: `unset` first, which nothing written means, then `sizes`, and any between `min` and `max` typed. */
-export function ChalkLeePointsSelect({ label, value, unset, sizes, min, max, onChange }: Omit<Measure, "onChange"> & { sizes: readonly number[]; min: number; max: number; onChange(value: number | null): void }) {
+/** A length in points with a reset option, preset sizes and a field for other values in range. */
+export function ChalkLeePointsSelect({ label, value, unset, placeholder, sizes, min, max, onChange }: Omit<Measure, "onChange"> & {
+  /** Shown for a missing value when choosing the first row would restore a specific size. */
+  placeholder?: string;
+  sizes: readonly number[];
+  min: number;
+  max: number;
+  onChange(value: number | null): void;
+}) {
   const points = (pt: number) => `${pt} 磅`;
-  return <AppSelect className="chalklee-property-select" label={label} menuWidth={MENU_WIDTH} menuAlign="end" value={value == null ? CUSTOM : String(value)}
+  const current = value == null ? (placeholder ? "" : CUSTOM) : String(value);
+  return <AppSelect className="chalklee-property-select" label={label} menuWidth={MENU_WIDTH} menuAlign="end" value={current} placeholder={placeholder}
     options={[{ value: CUSTOM, label: unset }, ...withCurrent(sizes.map(size => ({ value: String(size), label: points(size) })), String(value ?? sizes[0]), points(value ?? 0)), typedRow(`${min} 至 ${max}`)]}
     onChange={chosen => {
       if (chosen === CUSTOM) { onChange(null); return; }

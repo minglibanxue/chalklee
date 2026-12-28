@@ -79,10 +79,14 @@ export interface ChalkLeeInspectorTarget {
   /** The look each part of the paper is in, by its preset's name (null for one of its own), in 排版 and template editing. */
   paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
+  /** Toggle a paper element directly from its row switch on 版面 / 题目通用. */
+  togglePaperElement?(element: ChalkLeePaperElement, on: boolean): void;
   /** The page of 排版 whose settings are open over it, as after picking a heading or the header on the paper; null with none open. */
   layPage?: ChalkLeeLayPage | null;
-  /** Closes whatever settings are open over 排版's pages, as a page is chosen. */
-  closeLayPages?(): void;
+  /** Bumped whenever an explicit pick on the paper or panel requests switching to `layPage`. */
+  layPageSeq?: number;
+  /** Closes settings open over 排版's pages (all pages when omitted, or only the given tab). */
+  closeLayPages?(onlyPage?: ChalkLeeLayPage): void;
   paper: ChalkLeePaperSettings;
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
@@ -123,7 +127,7 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && (Object.keys(CHALKLEE_PAPER_ELEMENT_NAMES) as ChalkLeePaperElement[]).every(element => current.paperLabels?.[element] === next.paperLabels?.[element])
-    && current.openPaperElement === next.openPaperElement && current.layPage === next.layPage && current.closeLayPages === next.closeLayPages
+    && current.openPaperElement === next.openPaperElement && current.togglePaperElement === next.togglePaperElement && current.layPage === next.layPage && current.layPageSeq === next.layPageSeq && current.closeLayPages === next.closeLayPages
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
     && current.paperCourse?.subject === next.paperCourse?.subject && current.paperCourse?.stage === next.paperCourse?.stage
     && current.changePaper === next.changePaper && current.questionStats === next.questionStats && current.revealQuestionWithout === next.revealQuestionWithout

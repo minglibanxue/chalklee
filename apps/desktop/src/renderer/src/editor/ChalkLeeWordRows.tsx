@@ -1,5 +1,6 @@
 import type { ChalkLeeBlockText, ChalkLeeTextAppearance } from "@chalklee/format";
 import { chalkLeeFamiliesWithLatin } from "@chalklee/format";
+import { Bold, Italic, Underline } from "lucide-react";
 import { chalkLeeChineseFaces, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { chineseFontOptions, latinFontOptions } from "../settings/fontOptions";
 import { SettingsSwitch } from "../settings/settingsControls";
@@ -95,17 +96,34 @@ export function ChalkLeeWordRows({ name, look, shown, body, css, kind, onPatch }
   /** The template's own CSS, whose page-wide faces words without faces of their own show. */
   css?: string;
 }) {
+  const bold = look.fontWeight ? look.fontWeight === "bold" : Boolean(shown?.bold);
+  const italic = look.italic ?? Boolean(shown?.italic);
+  const underline = look.underline ?? Boolean(shown?.underline);
   return <>
         <ChalkLeeFaceRows name={name} look={look} shown={shown} body={body} css={css} onPatch={onPatch} />
         <div className="chalklee-property-row">
           <span>字号</span>
           <ChalkLeeFontSizeSelect label={`${name}字号`} value={look.fontSizePt ?? null} unset={shown ? chalkLeeBodyFontSizeLabel(shown.sizePt) : "默认"} onChange={fontSizePt => onPatch({ fontSizePt })} />
         </div>
-        {/* Off is written as off, so a kind bold by the template or the application can be made plain. */}
-        <ToggleRow label="加粗" checked={look.fontWeight ? look.fontWeight === "bold" : Boolean(shown?.bold)} onChange={on => onPatch({ fontWeight: on ? "bold" : "normal" })} />
-        {kind?.italic ? null : <ToggleRow label="斜体" checked={look.italic ?? Boolean(shown?.italic)} onChange={on => onPatch({ italic: on })} />}
-        {kind?.underline ? null : <ToggleRow label="下划线" checked={look.underline ?? Boolean(shown?.underline)} onChange={on => onPatch({ underline: on })} />}
-        <ColorRow label="字色" value={look.color ?? null} shown={shown?.color} auto="自动" onChange={color => onPatch({ color })} />
+        <div className="chalklee-property-row">
+          <span>格式</span>
+          <div className="chalklee-word-format">
+            {/* Write an explicit off value when overriding a format inherited from the template. */}
+            <button type="button" title="加粗" aria-label={name + "加粗"} aria-pressed={bold}
+              onClick={() => onPatch({ fontWeight: bold ? "normal" : "bold" })}>
+              <Bold size={15} strokeWidth={3} aria-hidden="true" />
+            </button>
+            {kind?.italic ? null : <button type="button" title="斜体" aria-label={name + "斜体"} aria-pressed={italic}
+              onClick={() => onPatch({ italic: !italic })}>
+              <Italic size={15} aria-hidden="true" />
+            </button>}
+            {kind?.underline ? null : <button type="button" title="下划线" aria-label={name + "下划线"} aria-pressed={underline}
+              onClick={() => onPatch({ underline: !underline })}>
+              <Underline size={15} aria-hidden="true" />
+            </button>}
+            <ChalkLeeStyleColor label="字色" value={look.color ?? null} shown={shown?.color} auto="自动" onChange={color => onPatch({ color })} />
+          </div>
+        </div>
   </>;
 }
 

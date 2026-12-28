@@ -12,7 +12,11 @@
 /* A group's label sits close over its card and well apart from the group before, so each label reads as its card's. */
 .chalklee-inspector-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .chalklee-inspector-section > header { display: flex; align-items: center; justify-content: space-between; min-height: 18px; gap: 10px; padding-inline: 10px; }
-.chalklee-inspector-section > header > strong { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; line-height: 18px; }
+.chalklee-property-group > header,
+.chalklee-inspector-section > header > strong,
+.chalklee-inspector-section > header > .chalklee-heading-number-toggle > strong {
+  color: var(--cm-ui-heading); font-size: var(--cm-font-size-small); font-weight: 600; line-height: 18px;
+}
 .chalklee-inspector-section > header > span { color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); }
 .workspace-inspector .document-properties-tab { padding: 8px 12px 12px; }
 /* Below the panel's title everything is small text, unless a rule sets otherwise: buttons and any text a rule has no
@@ -27,10 +31,10 @@
 .inspector-versions { margin-top: 16px; }
 .inspector-versions:has(> .chalklee-property-card:empty) { display: none; }
 .chalklee-property-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.chalklee-property-group > header { padding-inline: 10px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 500; line-height: 18px; }
+.chalklee-property-group > header { padding-inline: 10px; }
 .chalklee-property-card { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0 10px; border: 0; border-radius: 10px; background: var(--cm-ui-group-surface); color: var(--cm-ui-text); }
 /* Not `* + *`: with a universal sibling selector, adding an element anywhere restyles all of an open document, over 0.1 s for a book. */
-.chalklee-property-card > :where(:not(:first-child)) { border-top: .5px solid var(--cm-ui-divider); }
+:is(.chalklee-property-card, .chalklee-question-settings-items) > :where(:not(:first-child)) { border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-property-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 36px; box-sizing: border-box; font-size: var(--cm-font-size-small); }
 .chalklee-property-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chalklee-property-none { color: var(--cm-ui-muted); }
@@ -92,6 +96,20 @@
 @container (max-width: 175px) { .chalklee-margin-inputs { grid-template-columns: minmax(0, 1fr); } }
 /* Cover, contents, header and footer: all property row icons share --cm-ui-subtle; only the switch carries the theme color. */
 .chalklee-paper-element-row:not([data-on="true"]), .chalklee-property-row[data-none="true"] { color: var(--cm-ui-muted); }
+/* Split row on 版面 / 题目通用: left trigger opens settings subpage, right switch toggles on/off directly. */
+.chalklee-paper-element-row.is-split { gap: 8px; }
+.chalklee-paper-element-trigger {
+  display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; min-height: 36px;
+  margin-left: -10px; padding: 0 6px 0 10px; border: 0; border-radius: 0; background: transparent;
+  color: inherit; font: inherit; font-size: var(--cm-font-size-small); text-align: left; cursor: pointer;
+}
+.chalklee-paper-element-row.is-split:first-child > .chalklee-paper-element-trigger { border-top-left-radius: 10px; }
+.chalklee-paper-element-row.is-split:last-child > .chalklee-paper-element-trigger { border-bottom-left-radius: 10px; }
+.chalklee-paper-element-trigger > svg:first-child { flex: none; color: var(--cm-ui-subtle); }
+.chalklee-paper-element-trigger > svg:last-child { flex: none; color: var(--cm-ui-subtle); opacity: .7; }
+.chalklee-paper-element-trigger > span { flex: 1 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-paper-element-trigger > small { flex: 0 1 auto; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; }
+.chalklee-paper-element-trigger:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
 /* Switches in property rows are sized to the row's small text. */
 .chalklee-property-row > .settings-switch { width: 28px; height: 16px; background: var(--cm-neutral-step-8); box-shadow: inset 0 .5px 1.5px rgb(var(--cm-theme-shadow-rgb) / .14); }
 .chalklee-property-row > .settings-switch > span { width: 12px; height: 12px; box-shadow: 0 .5px 2px rgb(var(--cm-theme-shadow-rgb) / .28); }
@@ -105,8 +123,8 @@
 .chalklee-property-link:last-child { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
 .chalklee-property-link > span { flex: 1 0 auto; }
 /* The row's own fill reaches the card edges; its divider stays inset like the others. */
-.chalklee-property-card > .chalklee-property-link:where(:not(:first-child)) { position: relative; }
-.chalklee-property-card > .chalklee-property-link:where(:not(:first-child))::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); }
+:is(.chalklee-property-card, .chalklee-question-settings-items) > .chalklee-property-link:where(:not(:first-child)) { position: relative; }
+:is(.chalklee-property-card, .chalklee-question-settings-items) > .chalklee-property-link:where(:not(:first-child))::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-property-link > small { flex: 0 1 auto; overflow: hidden; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .chalklee-property-link:disabled { cursor: default; }
 .chalklee-property-link:disabled > :is(span, small, svg:last-child) { color: var(--cm-ui-subtle); }
@@ -132,6 +150,7 @@
 .inspector-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .inspector-page[hidden] { display: none; }
 .chalklee-document-styles-host { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.is-typeset-pane .chalklee-document-styles-host { gap: 16px; }
 .chalklee-document-styles-host:empty { display: none; }
 /* Template editing: enabled header/footer rows open their style page on the left while keeping the toggle on the right. */
 .chalklee-template-running-row { gap: 8px; }
@@ -223,19 +242,87 @@
 .chalklee-template-box-creator-actions > button.is-quiet { background: transparent; color: var(--cm-ui-muted); }
 .chalklee-template-box-creator-actions > button.primary { background: var(--cm-theme-accent-strong); color: var(--cm-theme-on-accent); }
 .chalklee-template-box-creator-actions > button:disabled { opacity: .45; cursor: default; }
-/* A row's choices on a page of their own, laid over the row's page. The page underneath keeps its place and leaves
-   sight once this one has slid in over it. */
+/* A row's choices on a page of their own, laid over the row's page. Subpages belonging to another 排版 tab stay
+   mounted with [hidden] so switching 样式 ↔ 版面 preserves each tab's state without covering the newly chosen tab. */
 .inspector-subpage-host { position: absolute; inset: 0; z-index: 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--cm-ui-surface-bright); }
-/* A page opened from a page, such as 标题 2 from 标题, lies over it; the one underneath keeps its place out of sight. */
 .inspector-subpage-host > .inspector-subpage { grid-area: 1 / 1; }
-.inspector-subpage-host > .inspector-subpage:has(~ .inspector-subpage) { visibility: hidden; }
-.inspector-subpage-host:empty { display: none; }
-.inspector-page:has(> .inspector-subpage-host:not(:empty)) > .sidebar-overlay-scroll-shell { visibility: hidden; transition: visibility 0s 250ms; }
+.inspector-subpage-host > .inspector-subpage[hidden] { display: none; }
+.inspector-subpage-host > .inspector-subpage:not([hidden]):has(~ .inspector-subpage:not([hidden])) { visibility: hidden; }
+.inspector-subpage-host:not(:has(> .inspector-subpage:not([hidden]))) { display: none; }
+.inspector-page:has(> .inspector-subpage-host > .inspector-subpage:not([hidden])) > .sidebar-overlay-scroll-shell { visibility: hidden; transition: visibility 0s 250ms; }
 .inspector-subpage { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: inherit; }
 .inspector-subpage .chalklee-question-settings { background: transparent; }
 /* A framed kind's page stands on the page's own edges, as every other kind's does. */
 .inspector-subpage .chalklee-box-style-panel { padding: 0; }
 .inspector-subpage-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; padding: 4px 8px 8px; }
+.inspector-subpage-trail { display: flex; align-items: center; flex-wrap: nowrap; gap: 2px; flex: none; overflow: hidden; padding: 6px 12px 0; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); }
+.inspector-subpage-crumb { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.inspector-subpage-crumb > svg { flex: none; opacity: .7; }
+.inspector-subpage-crumb > button {
+  max-width: 110px; height: 20px; padding: 0 4px; overflow: hidden; border: 0; border-radius: 4px; background: transparent;
+  color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.inspector-subpage-crumb > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 0; }
+.inspector-subpage-trail + .inspector-subpage-bar { padding-top: 2px; }
+/* Single pinned contextual ChalkLee AI bar at the foot of the 排版 / 模板 right pane. */
+.inspector-typeset-ask-footer {
+  flex: none; padding: 8px 12px 10px; border-top: .5px solid var(--cm-ui-divider);
+  background: var(--cm-ui-surface-bright);
+}
+.chalklee-ask-scope {
+  flex: none; max-width: 84px; padding: 1px 6px; overflow: hidden; border-radius: 5px;
+  background: var(--cm-ui-selected-bg); color: var(--cm-ui-selected-fg);
+  font-size: var(--cm-font-size-small); font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Quiet toggle row folding unused (暂无) kinds inside a styles group. */
+.chalklee-fold-none-toggle { color: var(--cm-ui-muted); }
+.chalklee-fold-none-toggle > svg { flex: none; color: var(--cm-ui-subtle); transition: transform 180ms ease-out; }
+.chalklee-fold-none-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+/* Less frequent question settings stay with their summaries on the same page. */
+.chalklee-question-settings-toggle[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.chalklee-question-settings-toggle[aria-expanded="true"] > span { font-weight: 600; }
+.chalklee-question-settings-items { padding-left: 16px; }
+/* Underline the current part beneath the pane's main page switch. */
+.chalklee-style-parts { gap: 11px; }
+.chalklee-part-tabs { display: flex; justify-content: space-between; }
+.chalklee-part-tabs > button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  min-width: 0; height: 28px; padding: 0 clamp(4px, 3cqw, 10px); border: 0; border-radius: 6px;
+  background: transparent; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small);
+  font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.chalklee-part-tabs > button[aria-selected="true"] { color: var(--cm-theme-accent-ink); font-weight: 600; }
+.chalklee-part-tabs > button[aria-selected="true"]::after {
+  content: ""; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%);
+  width: 24px; height: 2px; border-radius: 1px; background: var(--cm-theme-accent);
+}
+.chalklee-part-tab-dot { flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--cm-theme-accent-strong); }
+.chalklee-style-part-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* Keep heading numbering at the same level as the title text. */
+.chalklee-inspector-section > header > .chalklee-heading-number-toggle {
+  display: flex; flex: 1; align-items: center; gap: 5px; width: auto; height: 26px; margin: -4px -5px; padding: 0 5px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted);
+  font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-heading-number-toggle > span { margin-left: auto; }
+.chalklee-heading-number-toggle > svg { color: var(--cm-ui-subtle); }
+.chalklee-heading-number-toggle[aria-expanded="false"] > svg { transform: rotate(-90deg); }
+.chalklee-word-format { display: flex; align-items: center; gap: 4px; }
+.chalklee-word-format > button[aria-pressed] {
+  display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--cm-ui-heading); cursor: pointer;
+}
+.chalklee-word-format > button[aria-pressed="true"] {
+  background: var(--cm-ui-selected-bg); color: var(--cm-ui-selected-fg); box-shadow: var(--cm-ui-selected-shadow);
+}
+.chalklee-word-format > .chalklee-style-swatch { margin-left: 4px; }
+.chalklee-heading-number-toggle:focus-visible, .chalklee-word-format > button:focus-visible,
+.chalklee-part-tabs > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
+.is-typeset-pane .chalklee-ask-scope { max-width: 40%; }
+.is-typeset-pane .inspector-subpage-bar:has(+ .sidebar-overlay-scroll-shell .chalklee-part-tabs) { padding-block: 3px 0; }
+.is-typeset-pane .chalklee-question-settings-panel:has(> .chalklee-style-parts:first-child) { padding-top: 3px; }
+.is-typeset-pane .inspector-subpage-bar > .inspector-subpage-back { gap: 3px; padding-left: 2px; color: var(--cm-ui-heading); }
+.is-typeset-pane .inspector-subpage-bar > .inspector-subpage-back > svg { color: var(--cm-ui-muted); }
 .inspector-subpage-back { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--cm-theme-accent-ink); font: inherit; cursor: pointer; }
 .inspector-subpage-back > svg { flex: none; color: inherit; }
 .inspector-subpage-back > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -639,7 +726,10 @@
 .chalklee-tidy-step-head > button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); cursor: pointer; }
 .chalklee-tidy-step-head > .chalklee-tidy-locate { display: inline-flex; flex: none; align-items: center; gap: 4px; width: auto; padding: 0 6px; color: var(--cm-theme-accent-ink); font: inherit; font-size: var(--cm-font-size-small); font-weight: 400; }
 .chalklee-tidy-step-head > button:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: -2px; }
-.chalklee-tidy-said { margin: 0; overflow: hidden; color: var(--cm-ui-muted); text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-tidy-said {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  margin: 0; overflow: hidden; color: var(--cm-ui-muted); line-height: 1.45; overflow-wrap: anywhere;
+}
 .chalklee-tidy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .chalklee-tidy-actions > button, .chalklee-tidy-all {
   height: 28px; padding: 0 10px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface-raised);
@@ -660,50 +750,20 @@
 .chalklee-typeset-hint > .chalklee-property-action { width: auto; margin-right: -4px; white-space: nowrap; }
 /* No taller than the heading, so the card under it is as near as under any other. */
 .chalklee-inspector-section > header > .chalklee-property-action { width: auto; height: 24px; margin-block: -3px; padding: 0 6px; white-space: nowrap; }
-/* 模板与配色, first in 排版: templates in a strip that scrolls sideways, the colours under it. */
-.chalklee-typeset-looks > header { display: flex; align-items: center; justify-content: space-between; }
-.chalklee-typeset-looks > header > .chalklee-property-action { display: inline-flex; align-items: center; gap: 2px; width: auto; margin-right: -6px; font-weight: 400; white-space: nowrap; }
+.chalklee-property-row.chalklee-template-entry { min-height: 52px; }
+.chalklee-template-entry > .chalklee-look-sheet-frame { flex: none; width: 33px; }
+.chalklee-template-entry .chalklee-look-sheet { --look-scale: .068; }
 /* Keeping a changed look: its actions side by side at the row's end. */
 .chalklee-typeset-look-keep { gap: 6px; }
 .chalklee-typeset-look-keep > .chalklee-property-action + .chalklee-property-action { margin-left: 0; }
-.chalklee-look-strip { --chalklee-page-background: #ffffff; position: relative; display: flex; gap: 4px; margin-inline: -10px; padding: 8px 8px 6px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
-.chalklee-look-strip::-webkit-scrollbar { display: none; }
-/* A kind's looks in a row, under the line to ChalkLee AI (ChalkLeeLookChoices): its thumbnails sit on the card as the
-   templates' do, and 全部 lays them out in their groups in its place. */
-.chalklee-look-choices-section > header > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chalklee-look-choices-section > header > span { flex: none; margin-left: auto; }
-.chalklee-look-choices-section > header > .chalklee-look-choices-toggle { display: inline-flex; align-items: center; gap: 2px; width: auto; height: 24px; margin: -3px -6px -3px 0; color: var(--cm-theme-accent-ink); font-weight: 400; white-space: nowrap; }
+.chalklee-look-choices-section > header > strong { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-look-choices-section > header > span { flex: none; }
+.chalklee-look-choices-section > .chalklee-property-card { margin-top: 6px; }
+.chalklee-look-choices-section > header > :is(.chalklee-look-save, .chalklee-look-choices-toggle) { display: inline-flex; align-items: center; gap: 3px; width: auto; height: 24px; margin: -3px -6px -3px 0; color: var(--cm-theme-accent-ink); font-weight: 400; white-space: nowrap; }
+.chalklee-look-choices-section > header > .chalklee-look-save:not(:last-child) { margin-right: 0; }
 .chalklee-box-style-gallery.chalklee-look-choices-host { display: contents; }
-/* On a page of their own (例题的外框) the looks and their colour stand as far apart as two sections. */
-.chalklee-question-settings-panel .chalklee-look-choices-section.chalklee-look-page { gap: 16px; }
-.chalklee-look-choices-all { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
-.chalklee-look-page > .chalklee-look-choices-all { margin-top: 0; }
-.chalklee-look-strip > :is(.chalklee-box-style-thumb, .chalklee-box-style-thumb-cell, .chalklee-box-style-save) { flex: none; width: 94px; }
-.chalklee-look-strip .chalklee-box-style-thumb:not([aria-pressed="true"]) { border-color: transparent; background: transparent; }
-.chalklee-look-strip .chalklee-box-style-thumb-paper { box-shadow: inset 0 0 0 .5px rgb(0 0 0 / .08); }
-/* Arrows at the strip's ends while it has more that way; the tiles fade under them. */
-.chalklee-look-strip-frame { position: relative; }
-.chalklee-look-strip-frame[data-more-left] > .chalklee-look-strip { mask-image: linear-gradient(90deg, transparent 0, #000 36px); }
-.chalklee-look-strip-frame[data-more-right] > .chalklee-look-strip { mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent 100%); }
-.chalklee-look-strip-frame[data-more-left][data-more-right] > .chalklee-look-strip { mask-image: linear-gradient(90deg, transparent 0, #000 36px, #000 calc(100% - 36px), transparent 100%); }
-.chalklee-look-strip-arrow {
-  position: absolute; top: 50%; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
-  margin-top: -18px; padding: 0; border: 0; border-radius: 50%; background: var(--cm-ui-surface-raised); color: var(--cm-ui-muted);
-  box-shadow: 0 0 0 .5px var(--cm-ui-border-strong), 0 1px 3px rgb(0 0 0 / .12); cursor: pointer;
-}
-.chalklee-look-strip-arrow[data-side="left"] { left: -6px; }
-.chalklee-look-strip-arrow[data-side="right"] { right: -6px; }
-.chalklee-look-strip-arrow:focus-visible { outline: 2px solid var(--cm-theme-accent-deep); outline-offset: 1px; }
-.chalklee-look-tile {
-  flex: none; display: flex; flex-direction: column; gap: 4px; width: 94px; padding: 5px 5px 4px; border: 0; border-radius: 8px;
-  background: transparent; color: var(--cm-ui-muted); font-family: var(--cm-ui-font); cursor: pointer;
-}
-.chalklee-look-tile:is([aria-pressed="true"], [data-current]) { background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); color: var(--cm-ui-selected-fg); }
-.chalklee-look-tile:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -1px; }
-.chalklee-look-tile .chalklee-look-sheet { --look-scale: .165; }
-.chalklee-look-tile > small { overflow: hidden; font-size: var(--cm-font-size-small); line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
-/* Named where its name was, the row as tall as before. */
-.chalklee-look-tile > .chalklee-box-style-rename { position: static; width: 100%; margin-block: -2.2px; box-sizing: border-box; font-size: var(--cm-font-size-small); text-align: center; }
+.chalklee-look-choices-all { display: flex; flex-direction: column; gap: 16px; }
+.chalklee-look-choices-section > [role="alert"] { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .chalklee-palettes { padding: 6px 0 10px; border-top: .5px solid var(--cm-ui-divider); }
 .chalklee-layout-gallery-palettes > .chalklee-palettes { border-top: 0; }
 .chalklee-palettes-head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--cm-ui-heading); }
@@ -719,19 +779,24 @@
 .chalklee-palette-swatch:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: 1px; }
 /* How a kind looks on the paper now, on a scrap of it: white whatever the window's appearance. */
 .chalklee-property-link > .chalklee-kind-sample { flex: none; padding: 1px 7px; border-radius: 4px; background: #ffffff; box-shadow: 0 0 0 .5px var(--cm-ui-border-strong); font-size: var(--cm-font-size-small); line-height: 18px; }
-/* A kind of question or knowledge in 排版's list: its name opens its page, and before the chevron is the template's style
-   it is in, drawn on a scrap of paper and named, to take another by. */
-.chalklee-property-card > .chalklee-kind-row { position: relative; display: grid; grid-template-columns: minmax(48px, 1fr) minmax(0, auto) 28px; align-items: center; margin: 0 -10px; border-top: 0; }
-.chalklee-kind-row > .chalklee-property-link { display: grid; grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; gap: 0; width: 100%; margin: 0; padding: 0; border-radius: 0; }
-.chalklee-kind-row:first-child > .chalklee-property-link { border-top-left-radius: 10px; border-top-right-radius: 10px; }
-.chalklee-kind-row:last-child > .chalklee-property-link { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+/* A kind of question or knowledge in 排版's list: two clearly separated hit zones — left opens its detail page,
+   right is a distinct bordered pill for switching the template's style without overlapping arrows. */
+.chalklee-property-card > .chalklee-kind-row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 -10px; padding-right: 10px; border-top: 0; }
+.chalklee-kind-row > .chalklee-kind-main {
+  display: inline-flex; flex: 1 1 auto; align-items: center; gap: 4px; min-width: 56px; width: auto; margin: 0; padding: 0 6px 0 10px; border-radius: 0;
+}
+.chalklee-kind-row:first-child > .chalklee-kind-main { border-top-left-radius: 10px; }
+.chalklee-kind-row:last-child > .chalklee-kind-main { border-bottom-left-radius: 10px; }
 .chalklee-kind-row:not(:first-child)::before { content: ""; position: absolute; top: 0; right: 10px; left: 10px; border-top: .5px solid var(--cm-ui-divider); pointer-events: none; }
-.chalklee-kind-row > .chalklee-property-link > span { grid-column: 1; min-width: 0; padding-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chalklee-kind-row > .chalklee-property-link > span > small { margin-left: 8px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-kind-row > .chalklee-property-link > svg { grid-column: 3; justify-self: start; margin-left: 4px; }
-.chalklee-kind-row > .chalklee-kind-style { grid-area: 1 / 2; width: auto; min-width: 0; }
-.workspace-inspector .chalklee-kind-style > .app-select-trigger { gap: 8px; }
-.chalklee-kind-style > .app-select-trigger > svg { margin-left: -4px; }
+.chalklee-kind-row > .chalklee-kind-main > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-kind-row > .chalklee-kind-main > span > small { margin-left: 6px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-kind-row > .chalklee-kind-main > svg { flex: none; color: var(--cm-ui-subtle); opacity: .75; }
+.chalklee-kind-row > .chalklee-kind-style { flex: none; width: auto; min-width: 0; max-width: 60%; margin-right: 0; }
+.workspace-inspector .chalklee-kind-style > .app-select-trigger {
+  height: 26px; gap: 6px; padding: 0 6px 0 4px;
+  border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface);
+}
+.chalklee-kind-style > .app-select-trigger > svg { margin-left: -2px; }
 .chalklee-kind-style .app-select-option-icon { width: auto; height: auto; }
 /* A style's number and frame, read at a glance: framed ones nearer the size of the unframed, and a number written in
    words (跟踪训练1) takes the room it needs, as on the paper. */
@@ -786,5 +851,5 @@
 .chalklee-decoration-add .chalklee-decoration-thumb-paper { display: grid; place-items: center; color: var(--cm-ui-muted); background: var(--cm-ui-surface); }
 .chalklee-decoration-actions { justify-content: flex-end; gap: 6px; }
 /* In the row of built-in ones a page stands at the row's height, its width from the paper's shape. */
-:is(.chalklee-look-strip, .chalklee-look-choices-grid) .chalklee-decoration-thumb-paper { align-self: center; width: auto; height: 72px; }
+.chalklee-look-choices-grid .chalklee-decoration-thumb-paper { align-self: center; width: auto; height: 72px; }
 .chalklee-box-style-thumb:disabled { opacity: .45; cursor: default; }

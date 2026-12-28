@@ -17,6 +17,9 @@ import { chalkLeeClassFrameTransaction } from "./boxStyles";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeQuestionKindChangedParts, chalkLeeQuestionKindLookTransaction, chalkLeeQuestionKindStyleOf } from "./questionCategories";
 import { ChalkLeeCategoryDetail } from "./ChalkLeeParagraphStyles";
+import { ChalkLeeBoxProperties } from "./ChalkLeeBoxProperties";
+import { ChalkLeeInspectorContext } from "./inspectorContext";
+import { ChalkLeeTypesetHostProvider, useChalkLeeTypesetHost } from "./InspectorSubpage";
 import { chalkLeeCategoryNumberTransaction, chalkLeeStyleTransaction } from "./paragraphStyleEdits";
 
 const schema = getSchema([
@@ -159,23 +162,58 @@ describe("a kind's row", () => {
   afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
   const said = () => container.querySelector(".chalklee-kind-style")?.getAttribute("title") ?? container.querySelector("[role=combobox]")?.getAttribute("title");
 
+  it("asks for the whole knowledge kind by default and again after editing a part", () => {
+    const editor = fakeEditor("知识要点"), askAssistant = vi.fn();
+    function Ask() {
+      const action = useChalkLeeTypesetHost()?.activeAsk;
+      return <button aria-label="提交" onClick={() => action?.onAsk("简洁")}>{action?.scope}</button>;
+    }
+    act(() => root.render(<ChalkLeeTypesetHostProvider pinnedAsk activeLayPage="styles" rootLabel="样式">
+      <ChalkLeeInspectorContext.Provider value={{ askAssistant } as never}>
+        <ChalkLeeBoxProperties editor={editor as never} boxId="k" kind body={CHALKLEE_STANDARD_APPEARANCE.body} onPreview={vi.fn()} onNotice={vi.fn()} />
+        <Ask />
+      </ChalkLeeInspectorContext.Provider>
+    </ChalkLeeTypesetHostProvider>));
+    const ask = container.querySelector<HTMLButtonElement>('[aria-label="提交"]')!;
+    const check = (scope: string, request: string) => {
+      expect(ask.textContent).toBe(scope);
+      act(() => ask.click());
+      expect(askAssistant).toHaveBeenLastCalledWith(request);
+    };
+    const choose = (label: string) => act(() => {
+      [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === label)!.click();
+    });
+    check("全部知识要点", "给文档里所有“知识要点”设计一个新样式：简洁");
+    choose("外框");
+    check("知识要点的外框", "给知识要点的外框设计样式：简洁");
+    choose("文字");
+    check("知识要点的文字和段落", "给知识要点的文字和段落设计样式：简洁");
+    choose("整体");
+    check("全部知识要点", "给文档里所有“知识要点”设计一个新样式：简洁");
+  });
+
   it("has the style's parts together on the kind's page, saying which were changed, and takes them back whole", () => {
     const editor = fakeEditor();
     dispatch(editor, chalkLeeCategoryNumberTransaction(editor.state, EXAMPLE, { numberLook: "filled" }));
     const show = (look?: ChalkLeeLayout) => act(() => root.render(<ChalkLeeCategoryDetail key={look ? "template" : "none"} editor={editor as never} body={CHALKLEE_STANDARD_APPEARANCE.body}
       category={EXAMPLE} look={look} onOpenPart={vi.fn()} onRemoved={vi.fn()} />));
     const section = (name: string) => container.querySelector(`.chalklee-inspector-section[aria-label="${name}"]`);
-    const header = (name: string) => section(name)?.querySelector("header")?.textContent;
+    const header = (name: string) => section(name)?.querySelector(":scope > header")?.textContent;
     show(template);
     expect(header("线框模板的样式")).toContain("已改");
-    const rows = (name: string) => [...section(name)!.querySelectorAll(".chalklee-property-link")].map(item => item.textContent);
-    expect(rows("分项调整")).toEqual(["外框二类", "题号色块，已改", "文字", "答案解析同普通题"]);
+    const partTabs = (name: string) => [...section(name)!.querySelectorAll<HTMLButtonElement>(".chalklee-part-tabs > button")].map(item => item.title);
+    expect(partTabs("分项调整")).toEqual(["整体设置", "外框：二类", "题号：色块（已改）", "文字", "答案解析：同普通题"]);
     act(() => { section("分项调整")!.querySelector<HTMLButtonElement>("header > button")!.click(); });
     expect(styleOf(editor, EXAMPLE)).toEqual({ from: 2, changed: false });
-    expect(header("分项调整")).toBe("分项调整");
+    // The overview keeps the template choices after the restore action disappears.
+    expect(header("分项调整")).toBeUndefined();
+    expect(header("线框模板的样式")).toBe("线框模板的样式");
+    const frameTab = [...section("分项调整")!.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(item => item.textContent === "外框")!;
+    act(() => frameTab.click());
+    expect(section("线框模板的样式")).toBeNull();
     // Without a template its settings are no parts of anything.
     show();
-    expect([section("分项调整"), rows("样式").length]).toEqual([null, 4]);
+    expect([section("分项调整"), partTabs("样式").length]).toEqual([null, 5]);
   });
 
   it("says the style, and that it was changed", () => {

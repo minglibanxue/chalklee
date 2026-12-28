@@ -129,12 +129,20 @@ export function ChalkLeeTableStyles({ editor, layout, body, css, tableId, place 
   // Every table alike, offered where some table is drawn otherwise than this.
   const unlike = tables.some(item => settled(chalkLeeTableStyleShown(item.node.attrs.style, layout.tableStyle)) !== settled(style));
   return <>
-    <ChalkLeeLookChoices title="样式" label="表格的样式" current={chosen?.id ?? inUse!.id} colour={colour}>
-      {designed.map(({ id, name, look: kept, current }) => <button key={id} type="button" className="chalklee-box-style-thumb" aria-pressed={current} title={name}
+    <ChalkLeeLookChoices title="样式" label="表格的样式" colour={colour} shelf={{
+      name: chosen?.name ?? "表格", style: !table && inUse ? inUse.look : { for: "tables", css: "", tableStyle: chalkLeeTableStyleSettled(style) },
+      accepts: saved => !table || !saved.css,
+      draw: saved => <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={designedTableThumb(saved)} main={main} /></span>,
+      pick: saved => {
+        preview(null);
+        if (table) apply(saved.tableStyle ?? {});
+        else dispatch(chalkLeeTableStyleTransaction(editor.state, saved.tableStyle, saved.css ? saved : undefined));
+      }
+    }} documentLooks={designed.map(({ id, name, look: kept, current }) => <button key={id} type="button" className="chalklee-box-style-thumb" aria-pressed={current} title={name}
         onClick={() => { preview(null); dispatch(table ? chalkLeeOneTableTransaction(editor.state, table.pos, undefined) : chalkLeeTableStyleTransaction(editor.state, undefined, kept)); }}>
         <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true"><TableThumb style={designedTableThumb(kept)} main={main} /></span>
         <small>{name}</small>
-      </button>)}
+      </button>)}>
       {CHALKLEE_TABLE_STYLES.map(item => {
         const taken = chalkLeeTableStyleWith(style, item), next = chalkLeeTableStyleSettled(taken) ?? {};
         return <button key={item.id} type="button" className="chalklee-box-style-thumb" aria-pressed={chosen === item} title={item.name}

@@ -320,7 +320,7 @@ export function ChalkLeeLayoutGallery({ looks }: { looks: ChalkLeeDocumentLooks 
   const current = useMemo(() => chalkLeeLookSwatch(looks.own), [looks.own]);
   return (
     <div className="chalklee-layout-gallery">
-      {looks.askAssistant ? <ChalkLeeStyleAsk onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
+      {looks.askAssistant ? <ChalkLeeStyleAsk scope="新模板" onAsk={wish => looks.askAssistant?.(`给这份文档设计一套模板：${wish}`)} /> : null}
       {/* Tailored palette swatches for the active template, plus custom primary/secondary pickers. */}
       {looks.coloured ? <div className="chalklee-property-card chalklee-layout-gallery-palettes">
         <ChalkLeePalettes palette={palette} palettes={chalkLeePalettesForTemplate(template?.name)} native={native} current={current}

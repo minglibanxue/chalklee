@@ -40,7 +40,7 @@ describe("排版时在卷面上点一道题", () => {
         <span class="chalklee-question-number" id="n1">1.</span>
         <div data-chalklee-region="stem" id="r1"><p data-pstyle="body" id="s1">已知 x+y=3</p></div>
         <div data-chalklee-option id="o1">A. 3</div>
-        <div class="chalklee-question-object" id="q1a"><div data-chalklee-region="stem"><p data-pstyle="body" id="s1a">第一问</p></div></div>
+        <section data-chalklee-subquestions><div class="chalklee-question-object" id="q1a"><span class="chalklee-question-number" id="n1a">(1)</span><div data-chalklee-region="stem"><p data-pstyle="body" id="s1a">第一问</p></div></div></section>
       </div>
       <div class="chalklee-question-object" data-chalklee-category="2" id="q2">
         <span class="chalklee-question-number" id="n2">例1</span>
@@ -80,6 +80,14 @@ describe("排版时在卷面上点一道题", () => {
     expect(click("s2")).toEqual({ kind: chalkLeeClassKind(2), element: "q2" });
     // What is not in a question is picked at once.
     expect(click("h")).toEqual({ kind: "h2", element: "h" });
+  });
+
+  it("opens the parts' settings from their number or frame, except for numbers of the whole paper", () => {
+    const { click, at } = paper();
+    expect(click("n1a")).toEqual({ kind: "subNumbers", element: "q1a" });
+    expect(click("q1a")).toEqual({ kind: "subNumbers", element: "q1a" });
+    at("q1")!.setAttribute("data-question-number-mode", "continue");
+    expect(click("n1a")?.kind).toBe(chalkLeeClassKind(1));
   });
 
   it("goes into the part under the pointer once the class is picked, and from one part to another", () => {

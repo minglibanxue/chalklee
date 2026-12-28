@@ -6,6 +6,7 @@ import { CHALKLEE_ORDINARY_QUESTION, chalkLeeCssDeclarations, isChalkLeeNumbered
 import {
   CHALKLEE_SOLUTION_PRESETS, chalkLeeClassSolutionPreset, chalkLeeCurrentSolutionPreset, type ChalkLeeSolutionPreset
 } from "../../../shared/document/solutionPresets";
+import { classPartTransaction, solutionPart } from "./partStyles";
 import { ChalkLeeLookChoices } from "./ChalkLeeLookStrip";
 import { chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeSolutionPresetTransaction } from "./documentLooks";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -108,6 +109,14 @@ export function ChalkLeeSolutionStyles({ editor, category, row = false }: {
           <small>{nameOf(preset)}</small>
         </button>
       ));
-  return row ? <ChalkLeeLookChoices title="答案解析" label="答案解析标签" current={current ?? ""}>{ownThumbs}{thumbs}</ChalkLeeLookChoices>
-    : <div className="chalklee-box-style-thumbs chalklee-solution-styles" role="group" aria-label="答案解析标签">{ownThumbs}{thumbs}</div>;
+  const part = solutionPart(editor.state, category);
+  return <ChalkLeeLookChoices title={row ? "答案解析" : "样式"} label="答案解析标签" documentLooks={ownThumbs} shelf={part && {
+    name: CHALKLEE_SOLUTION_PRESETS.find(item => item.id === part.preset)?.name ?? "答案解析", style: part,
+    accepts: saved => !saved.css || category === undefined,
+    draw: saved => <SolutionThumb variables={{
+      ...(CHALKLEE_SOLUTION_PRESETS.find(item => item.id === saved.preset)?.variables ?? Object.fromEntries(chalkLeeCssDeclarations(saved.css, [":root"]))),
+      ...saved.category?.solutionFill ? { "--design-solution-background": saved.category.solutionFill } : {}
+    }} />,
+    pick: saved => { preview(null); chalkLeeApplyStyle(editor, classPartTransaction(editor.state, saved, category)); }
+  }}>{thumbs}</ChalkLeeLookChoices>;
 }

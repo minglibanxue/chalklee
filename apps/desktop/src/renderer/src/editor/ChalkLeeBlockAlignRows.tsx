@@ -1,5 +1,4 @@
 import type { Editor } from "@tiptap/core";
-import { AlignCenterVertical } from "lucide-react";
 import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeAlignTableTransaction, chalkLeeAlignTablesTransaction, chalkLeeTableAlign } from "./blockAlign";
 import { chalkLeeAlignPicturesTransaction } from "./imageLayout";
@@ -16,7 +15,7 @@ const PLACES = [{ value: "left", label: "居左", again: true }, { value: "cente
  */
 export function ChalkLeePictureAlignRow({ editor, align }: { editor: Editor; align: ChalkLeeBlockAlign | undefined }) {
   return <div className="chalklee-property-row" title="单独成行的图片放在哪，以后插入的图片也这样。文字环绕、并排和拖动过位置的图片不变">
-    <span>图片</span>
+    <span>图片对齐</span>
     <AppSelect className="chalklee-property-select" label="图片" menuWidth="fit" menuAlign="end" value={align ?? ""} placeholder="自动" options={PLACES}
       onChange={value => { if (isChalkLeeBlockAlign(value)) chalkLeeApplyStyle(editor, chalkLeeAlignPicturesTransaction(editor.state, value)?.transaction ?? null); }} />
   </div>;
@@ -33,7 +32,7 @@ export function ChalkLeeTableAlignRow({ editor, align, table }: { editor: Editor
     chalkLeeApplyStyle(editor, table ? chalkLeeAlignTableTransaction(editor.state, table.pos, value) : chalkLeeAlignTablesTransaction(editor.state, value)?.transaction ?? null);
   };
   return <div className="chalklee-property-row" title={table ? "比正文窄时这张表格放在哪；拖表格右边缘可改宽度" : "比正文窄的表格放在哪，以后插入的表格也这样；拖表格右边缘可改宽度"}>
-    <AlignCenterVertical size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span>
+    <span>位置</span>
     <AppSelect className="chalklee-property-select" label="表格位置" menuWidth="fit" menuAlign="end" value={node ? chalkLeeTableAlign(node) : align ?? ""} placeholder="自动"
       options={PLACES} onChange={choose} />
   </div>;

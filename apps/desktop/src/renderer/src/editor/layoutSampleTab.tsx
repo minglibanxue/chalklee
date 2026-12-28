@@ -1,5 +1,6 @@
 import { PencilRuler, Redo2, Undo2 } from "lucide-react";
 import { createContext } from "react";
+import { subquestionStyleTarget } from "./questionDrag";
 import { chalkLeeChineseNumber, type ChalkLeeDocument } from "@chalklee/format";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument, DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, LAYOUT_SAMPLE_PREFIX } from "../../../shared/document/layoutSample";
@@ -69,11 +70,13 @@ export const layoutSampleTabName = (sample: string | Pick<ChalkLeeLayoutSample, 
 /** What clicking a part of the template sample paper opens in the right pane. */
 export type LayoutSampleTarget =
   | { kind: "box"; id: string; label: string; element: HTMLElement }
-  | { kind: "part"; part: "headings" | "body" | "numbers" | "solutions"; label: string; element: HTMLElement; category?: number; region?: "answer" | "analysis" };
+  | { kind: "part"; part: "headings" | "body" | "numbers" | "solutions" | "subNumbers"; label: string; element: HTMLElement; category?: number; region?: "answer" | "analysis" };
 
 /** Resolves a pointer event inside the sample paper into the template part it represents. */
-export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: HTMLElement | null): LayoutSampleTarget | null {
+export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: HTMLElement | null, point?: { clientX: number; clientY: number }): LayoutSampleTarget | null {
   if (!(target instanceof Element) || !contentRoot || !contentRoot.contains(target)) return null;
+  const subquestion = subquestionStyleTarget(target, point);
+  if (subquestion) return { kind: "part", part: "subNumbers", label: "小题", element: subquestion };
   const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
   if (box && contentRoot.contains(box) && box.dataset.nodeId) {
     const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();

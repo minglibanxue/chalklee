@@ -7,6 +7,7 @@ import { chalkLeeBoxTitleWord } from "./boxNumbering";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
+import { subquestionStyleTarget } from "./questionDrag";
 
 /**
  * 排版: what a click on the paper picks is never the one paragraph under the pointer but every paragraph of its kind —
@@ -46,8 +47,10 @@ function classOfPick(kind: ChalkLeeTypesetKind | null | undefined) {
  * stem, options, answer, number. Elsewhere the innermost kind that has a look of its own. `styles` names the
  * document's 题类; `picked` is the kind picked now.
  */
-export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElement | null, styles?: ChalkLeeStyleTable, picked?: ChalkLeeTypesetKind | null): ChalkLeeTypesetTarget | null {
+export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElement | null, styles?: ChalkLeeStyleTable, picked?: ChalkLeeTypesetKind | null, point?: { clientX: number; clientY: number }): ChalkLeeTypesetTarget | null {
   if (!(target instanceof Element) || !root || !root.contains(target)) return null;
+  const subquestion = subquestionStyleTarget(target, point);
+  if (subquestion) return { kind: "subNumbers", label: "小题", element: subquestion };
   const box = within(root, target.closest<HTMLElement>(".chalklee-box[data-node-id]"));
   const pickBox = () => ({ kind: CHALKLEE_TYPESET_BOX, label: chalkLeeBoxTitleWord(box!.querySelector(".chalklee-question-frame-label-text")?.textContent ?? "") || "知识", element: box! });
   if (box && !target.closest(".chalklee-box-content > *")) return pickBox();
@@ -100,6 +103,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
  * kind of box is its boxes, read from the document.
  */
 export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMirrorNode): string | null {
+  if (kind === "subNumbers") return '.chalklee-question-object.group:not([data-question-number-mode="continue"], [data-question-role="matching"]) [data-chalklee-subquestions] .chalklee-question-object:not([data-source-blank="true"])';
   // 普通题's numbers: the numbers of questions no class numbers apart.
   if (kind === CHALKLEE_TYPESET_NUMBERS) return ".chalklee-question-number:not([data-chalklee-category]:not([data-chalklee-category=\"1\"]) *)";
   const tableId = chalkLeeTypesetTableId(kind);
@@ -124,6 +128,6 @@ export function chalkLeeTypesetSelector(kind: ChalkLeeTypesetKind, doc?: ProseMi
  * a frame round each would double every line between them. A heading, a box, a number stands alone and is framed.
  */
 export function chalkLeeTypesetSelectionCss(kind: ChalkLeeTypesetKind): string {
-  const alone = /^h[1-6]$/.test(kind) || kind === CHALKLEE_TYPESET_NUMBERS || chalkLeeTypesetTableId(kind) !== null || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
+  const alone = /^h[1-6]$/.test(kind) || kind === "subNumbers" || kind === CHALKLEE_TYPESET_NUMBERS || chalkLeeTypesetTableId(kind) !== null || chalkLeeIsBoxKind(kind) || chalkLeeClassOfKind(kind)?.part === "";
   return alone ? "outline: .5px solid rgb(var(--cm-theme-accent-rgb) / .7); outline-offset: 2px;" : "box-shadow: inset 0 0 0 100vmax rgb(var(--cm-theme-accent-rgb) / .08) !important;";
 }

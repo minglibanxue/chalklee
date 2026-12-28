@@ -15,7 +15,7 @@ import type { ChalkLeePaperElement, ChalkLeePaperElements } from "./paperElement
 
 const AUTO = "auto";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, paperLabels, openPaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset, layPage = "styles" }: {
+export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, paperLabels, openPaperElement, togglePaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset, layPage = "styles" }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header, footer and what is drawn
    * on the page. A cover, contents and the questions' citations and difficulty belong to each document, and the
@@ -33,6 +33,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   /** The look each part of the paper is in and the way to its settings, in 排版 and when editing a template. */
   paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
+  togglePaperElement?(element: ChalkLeePaperElement, on: boolean): void;
   /** Where the editor puts “样式”: the document's layout, and the looks of every heading, question number and answer. */
   stylesHost?(host: HTMLDivElement | null): void;
   /** Where 排版 puts its 整理, a page of its own: what in the document can be put in order in one go. */
@@ -59,7 +60,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   // the document holds put in order, a document's own. All stay mounted, the editor putting its own in the first and last.
   if (template || typeset?.on) return <div className="chalklee-document-settings" aria-label={template ? "模板" : "排版"}>
     {(template ? CHALKLEE_TEMPLATE_LAY_PAGES : CHALKLEE_LAY_PAGES).map(({ id }) => <div key={id} className="chalklee-lay-page" hidden={layPage !== id}>
-      {id === "page" ? <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} template={template} paperLabels={paperLabels} openPaperElement={openPaperElement} />
+      {id === "page" ? <ChalkLeePageLayout page={page} onPageChange={onPageChange} elements={elements} template={template} paperLabels={paperLabels} openPaperElement={openPaperElement} togglePaperElement={togglePaperElement} />
         : id === "tidy" ? tidyHost ? <div ref={tidyHost} className="chalklee-property-rows-host" /> : null
         : stylesHost ? <div ref={stylesHost} className="chalklee-document-styles-host" /> : null}
     </div>)}
@@ -135,7 +136,7 @@ function ChalkLeeQuestionCounts({ stats, onReveal }: { stats: ChalkLeeQuestionSt
  * first; then the pages put before the text, and what is drawn on the page. Each part is a row saying whether it is on
  * and in which look; its settings open from it.
  */
-function ChalkLeePageLayout({ page, onPageChange, elements, template, paperLabels, openPaperElement }: {
+function ChalkLeePageLayout({ page, onPageChange, elements, template, paperLabels, openPaperElement, togglePaperElement }: {
   page: ChalkLeePageAppearance;
   onPageChange?(patch: ChalkLeePagePatch): void;
   elements?: ChalkLeePaperElements;
@@ -143,15 +144,18 @@ function ChalkLeePageLayout({ page, onPageChange, elements, template, paperLabel
   template?: boolean;
   paperLabels?: Partial<Record<ChalkLeePaperElement, string | null>>;
   openPaperElement?(element: ChalkLeePaperElement): void;
+  togglePaperElement?(element: ChalkLeePaperElement, on: boolean): void;
 }) {
   const row = (element: ChalkLeePaperElement, Icon: LucideIcon) => elements && openPaperElement
-    ? <ChalkLeePaperElementRow key={element} element={element} Icon={Icon} elements={elements} labels={paperLabels} onOpen={openPaperElement} /> : null;
+    ? <ChalkLeePaperElementRow key={element} element={element} Icon={Icon} elements={elements} labels={paperLabels} onOpen={openPaperElement}
+      onToggle={togglePaperElement ? on => togglePaperElement(element, on) : undefined} /> : null;
   return <>
     <section className="chalklee-property-group" aria-label="纸张">
       <header>纸张</header>
       <ChalkLeePaperProperties page={page} onChange={onPageChange} />
     </section>
     <section className="chalklee-property-group" aria-label="版面">
+      <header>页面元素</header>
       <div className="chalklee-property-card">
         {row("header", PanelTop)}
         {row("footer", PanelBottom)}

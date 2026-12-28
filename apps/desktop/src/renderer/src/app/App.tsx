@@ -92,6 +92,7 @@ import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/d
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
+import { ChalkLeeTypesetHostProvider } from "../editor/InspectorSubpage";
 import { QuestionRail } from "../outline/QuestionRail";
 import type { WorkspaceTreeRevealRequest } from "../workspace/WorkspaceTree";
 import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTHS, fitSidebarWidths, FIXED_LAYOUT_WIDTH, inspectorCrowdsDocument, MIN_DOCUMENT_WIDTH, SIDEBAR_COLLAPSE_THRESHOLDS, SIDEBAR_LIMITS } from "./sidebarSizing";
@@ -5118,6 +5119,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     <QuestionAssistantContext.Provider value={documentOnly ? null : askQuestionAssistant}>
     <LayoutSampleContext.Provider value={documentOnly ? null : layoutSamples}>
     <ChalkLeeInspectorContext.Provider value={questionInspector}>
+    <ChalkLeeTypesetHostProvider>
     <ChalkLeePropertiesToggleContext.Provider value={propertiesToggle}>
     <main
       ref={appShellRef}
@@ -5548,6 +5550,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       <BrowserConnectionNotice />
     </main>
     </ChalkLeePropertiesToggleContext.Provider>
+    </ChalkLeeTypesetHostProvider>
     </ChalkLeeInspectorContext.Provider>
     </LayoutSampleContext.Provider>
     </QuestionAssistantContext.Provider>

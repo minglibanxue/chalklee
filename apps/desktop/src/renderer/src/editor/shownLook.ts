@@ -39,7 +39,8 @@ export function chalkLeeShownLookOf(element: Element | null, pseudo?: "::before"
   if (!(element instanceof HTMLElement)) return null;
   const style = getComputedStyle(element, pseudo);
   // A heading drawn on a tag of its own shows the tag's words and fill.
-  const words = element.querySelector(":scope > .chalklee-heading-text"), tag = words instanceof HTMLElement ? getComputedStyle(words) : null;
+  const words = pseudo ? null : element.querySelector(":scope > .chalklee-heading-text");
+  const tag = words instanceof HTMLElement ? getComputedStyle(words) : null;
   const px = parseFloat(style.fontSize), line = parseFloat(style.lineHeight);
   return {
     sizePt: Math.round(px * .75 * 2) / 2,

@@ -307,6 +307,7 @@
 .chalklee-look-choices { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* The line to ChalkLee AI that opens a kind's page, above its groups. */
 .chalklee-style-detail-ask { margin: 0 0 14px; }
+.chalklee-style-detail-ask:empty { display: none; }
 .chalklee-lay-page > .chalklee-property-rows-host > .chalklee-style-detail-ask { margin: 0; }
 .chalklee-layout-gallery > .chalklee-box-style-gallery { margin-top: 0; }
 

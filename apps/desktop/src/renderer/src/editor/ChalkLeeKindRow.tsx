@@ -44,9 +44,9 @@ function KindRow({ name, none = false, styles, current, changed = false, own, sc
   const said = shown ? changed ? `${shown.name}，已改` : shown.name : "自定义";
   return <div className="chalklee-kind-row">
     {css ? <style>{css}</style> : null}
-    <button type="button" className="chalklee-property-row chalklee-property-link" onClick={onOpen}>
+    <button type="button" className="chalklee-property-row chalklee-property-link chalklee-kind-main" title={`详细设置${name}`} onClick={onOpen}>
       <span>{name}{none ? <small>暂无</small> : null}</span>
-      <ChevronRight size={14} aria-hidden="true" />
+      <ChevronRight size={13} aria-hidden="true" />
     </button>
     <AppSelect className="chalklee-property-select chalklee-kind-style" label={`${name}的样式`} title={`${name}的样式：${said}`}
       menuWidth="fit" menuAlign="end" value={shown?.value ?? ""}

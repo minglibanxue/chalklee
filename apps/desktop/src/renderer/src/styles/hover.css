@@ -24,6 +24,8 @@
     .chalklee-toc-text,
     .chalklee-color-swatch,
     .chalklee-box-style-save,
+    .chalklee-part-tabs > button[aria-selected="true"],
+    .chalklee-word-format > button[aria-pressed="true"],
     .chalklee-box-style-ask > button,
     .chalklee-color-swatches button,
     .chalklee-save-control > button,

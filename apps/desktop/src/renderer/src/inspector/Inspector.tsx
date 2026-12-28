@@ -8,6 +8,8 @@ import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { activeChalkLeeInspectorTarget, CHALKLEE_LAY_PAGES, CHALKLEE_TEMPLATE_LAY_PAGES, chalkLeeInspectorPane, useChalkLeeInspector, type ChalkLeeLayPage, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
 import { ChalkLeeDocumentProperties } from "../editor/ChalkLeeDocumentProperties";
+import { ChalkLeeStyleAskBar } from "../editor/ChalkLeeBoxProperties";
+import { ChalkLeeTypesetHostProvider, useChalkLeeTypesetHost } from "../editor/InspectorSubpage";
 import { isLayoutSamplePath } from "../editor/layoutSampleTab";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 
@@ -79,11 +81,19 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     ...(knowledgePieces.length || heldKnowledge ? ["knowledge" as const] : [])] : ["document"];
   const shownTab: ChalkLeeInspectorTab = tabs.includes(page) ? page : "document";
   const laid = paged && (template || laying), opened = laid ? target?.layPage ?? null : null;
-  const [chosenLayPage, setChosenLayPage] = useState<ChalkLeeLayPage>("styles");
-  // Settings opened from the paper show over their own page, which is the one found under them on the way back.
-  const layPage = opened ?? chosenLayPage;
-  useLayoutEffect(() => setChosenLayPage("styles"), [file?.path, laid]);
-  useLayoutEffect(() => { if (opened) setChosenLayPage(opened); }, [opened]);
+  const openedSeq = laid ? target?.layPageSeq ?? 0 : 0;
+  const [chosenLayPage, setChosenLayPage] = useState<ChalkLeeLayPage>(() => opened ?? "styles");
+  // Keep manual tab switches intact so switching 样式 ↔ 版面 preserves open subpages; only auto-jump when the paper
+  // or a panel link explicitly opens a subpage on a tab (`openedSeq` advances or `opened` changes from null).
+  const layPage = chosenLayPage;
+  const prevLayReset = useRef<string>(`${file?.path ?? ""}|${laid}`);
+  useLayoutEffect(() => {
+    const key = `${file?.path ?? ""}|${laid}`;
+    if (prevLayReset.current === key) return;
+    prevLayReset.current = key;
+    setChosenLayPage(opened ?? "styles");
+  }, [file?.path, laid, opened]);
+  useLayoutEffect(() => { if (opened) setChosenLayPage(opened); }, [opened, openedSeq]);
   const tidyShown = laid && layPage === "tidy", setTidyShown = questionInspector.setTidyShown;
   useLayoutEffect(() => {
     if (!tidyShown || !setTidyShown) return;
@@ -138,8 +148,11 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     if (next !== "document") onSelect?.(next);
     choosePage(next);
   };
-  // Chosen, a page of 排版 shows itself: settings open over either of them close.
-  const openLayPage = (next: ChalkLeeLayPage) => { target?.closeLayPages?.(); setChosenLayPage(next); };
+  // Switching to another tab preserves each tab's open subpage; tapping the already-active tab pops back to its root.
+  const openLayPage = (next: ChalkLeeLayPage) => {
+    if (next === layPage) target?.closeLayPages?.(next);
+    else setChosenLayPage(next);
+  };
   const paneName = laid ? template ? "模板" : "排版" : "属性";
   const step = (target: OutlineItem | { id: string } | null) => {
     if (!target) return;
@@ -163,7 +176,19 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
     return () => window.clearTimeout(timer);
   }, [unheld, file?.path]);
 
-  return (
+  const layRootLabel = (template ? CHALKLEE_TEMPLATE_LAY_PAGES : CHALKLEE_LAY_PAGES).find(item => item.id === layPage)?.name ?? "样式";
+  const showPinnedAsk = Boolean(laid && layPage !== "tidy" && questionInspector.askAssistant);
+  const sharedTypesetHost = useChalkLeeTypesetHost();
+  useLayoutEffect(() => {
+    if (!sharedTypesetHost || hidden) return;
+    sharedTypesetHost.setHostState({ pinnedAsk: Boolean(laid), activeLayPage: layPage, rootLabel: layRootLabel });
+  }, [sharedTypesetHost, hidden, laid, layPage, layRootLabel]);
+  useEffect(() => {
+    if (!sharedTypesetHost || !laid) return;
+    return () => sharedTypesetHost.setHostState({ pinnedAsk: false, activeLayPage: "styles", rootLabel: "样式" });
+  }, [sharedTypesetHost, laid]);
+
+  const aside = (
     <aside className={`workspace-inspector document-outline-panel${pane ? " is-typeset-pane" : ""}`} style={{ width, flexBasis: width, display: hidden ? "none" : undefined }}>
       <section className="inspector-section">
         <h2 className="inspector-section-heading">
@@ -196,9 +221,9 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
           <div ref={documentPage} className="inspector-page" id={`${id}-document`} role={laid || tabs.length > 1 ? "tabpanel" : undefined} aria-labelledby={laid ? `${id}-${layPage}-tab` : tabs.length > 1 ? `${id}-document-tab` : undefined} hidden={shownPage !== "document"}>
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template layPage={layPage} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} stylesHost={questionInspector.setStylesHost} />
+                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} togglePaperElement={target.togglePaperElement} stylesHost={questionInspector.setStylesHost} />
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} layPage={layPage} page={target.page} onPageChange={target.changePage}
-                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement}
+                elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} togglePaperElement={target.togglePaperElement}
                 stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
@@ -210,13 +235,45 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
             </SidebarOverlayScrollArea>
             {paged ? <div ref={questionInspector.setSubpageHosts?.document} className="inspector-subpage-host" /> : null}
           </div>
+          {showPinnedAsk ? <TypesetPinnedAskFooter template={template} layPage={layPage} onFallbackAsk={questionInspector.askAssistant!} /> : null}
         </div>
       </section>
     </aside>
   );
+  return sharedTypesetHost ? aside : <ChalkLeeTypesetHostProvider pinnedAsk={Boolean(laid)} activeLayPage={layPage} rootLabel={layRootLabel}>{aside}</ChalkLeeTypesetHostProvider>;
 }
 
 const NO_BOXES: readonly { id: string; label: string }[] = [];
+
+const ROOT_ASK_PLACEHOLDERS = {
+  documentStyles: ["描述想要的排版效果，让 ChalkLee AI 调整", "让 ChalkLee AI 调整整份排版", "描述想要的排版效果", "描述排版"],
+  documentPage: ["描述想要的纸张、页眉页脚或装饰", "让 ChalkLee AI 调整版面", "描述版面修改"],
+  template: ["描述想要的修改，让 ChalkLee AI 调整模板", "让 ChalkLee AI 调整模板", "描述想要的模板修改", "描述修改"]
+} as const;
+
+/** One contextual ChalkLee AI bar pinned at the foot of the 排版 / 模板 pane, automatically scoped to the active page. */
+function TypesetPinnedAskFooter({ template, layPage, onFallbackAsk }: {
+  template: boolean;
+  layPage: ChalkLeeLayPage;
+  onFallbackAsk(text: string): void;
+}) {
+  const host = useChalkLeeTypesetHost();
+  const active = host?.activeAsk ?? null;
+  const fallbackScope = template ? "当前模板" : layPage === "page" ? "整份版面" : "整份文档";
+  const fallbackPlaceholders = template ? ROOT_ASK_PLACEHOLDERS.template
+    : layPage === "page" ? ROOT_ASK_PLACEHOLDERS.documentPage : ROOT_ASK_PLACEHOLDERS.documentStyles;
+  const fallbackAsk = (wish: string) => onFallbackAsk(
+    template ? `调整当前模板样式：${wish}` : layPage === "page" ? `调整这份文档的版面和纸张：${wish}` : `调整这份文档的排版样式：${wish}`
+  );
+  return <div className="inspector-typeset-ask-footer">
+    <ChalkLeeStyleAskBar
+      scope={active?.scope ?? fallbackScope}
+      label={active?.label ?? `描述想要的样式，由 ChalkLee AI 调整${fallbackScope}`}
+      placeholders={active?.placeholders ?? fallbackPlaceholders}
+      onAsk={active?.onAsk ?? fallbackAsk}
+    />
+  </div>;
+}
 
 /** The pages of the pane, switched in its title. */
 function PageTabs<Page extends string>({ label, pages, shown, tabId, controls, onOpen }: {

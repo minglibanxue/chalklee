@@ -33,7 +33,11 @@ export function ChalkLeeParagraphLooks({ editor, styleKey, name, body, css }: { 
   const styles = (editor.state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.styles;
   const presets = useMemo(() => chalkLeeParagraphPresets(styleKey, css, body.fontFamilies), [styleKey, css, body.fontFamilies]);
   const current = chalkLeeCurrentParagraphPreset(styles, styleKey, presets);
-  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${name}的样式`} current={current?.id}>
+  return <ChalkLeeLookChoices title="样式" detail={current ? null : "自定义"} label={`${name}的样式`} shelf={{
+    name: current?.name ?? name, style: { for: styleKey, css: "", look: styles?.paragraphs[styleKey]?.look ?? {} },
+    draw: saved => <ParagraphSheet styleKey={styleKey} look={saved.look ?? {}} name={name} body={body} />,
+    pick: saved => chalkLeeApplyStyle(editor, chalkLeeParagraphPresetTransaction(editor.state, styleKey, saved.look ?? {}))
+  }}>
     {presets.map(({ id, name: called, look }) => <button key={id} type="button" className="chalklee-box-style-thumb chalklee-layout-thumb" aria-pressed={current?.id === id} title={called}
       onClick={() => chalkLeeApplyStyle(editor, chalkLeeParagraphPresetTransaction(editor.state, styleKey, look))}>
       <ParagraphSheet styleKey={styleKey} look={look} name={name} body={body} />

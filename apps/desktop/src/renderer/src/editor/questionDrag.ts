@@ -82,3 +82,15 @@ export function chalkLeePressOnQuestionNumber(question: HTMLElement, target: Eve
   if (!number || target !== number.paragraph) return false;
   return x >= number.left && x <= number.right && y >= number.top && y <= number.bottom;
 }
+
+/** The number can be a generated part of the first paragraph or a separate element on a blank stem. */
+export function subquestionStyleTarget(target: Element, point?: { clientX: number; clientY: number }) {
+  const question = target.closest<HTMLElement>(".chalklee-question-object");
+  const list = question?.closest("[data-chalklee-subquestions]");
+  const parent = list?.closest(".chalklee-question-object");
+  if (!question || !parent || parent.getAttribute("data-question-number-mode") === "continue"
+    || parent.getAttribute("data-question-role") === "matching" || question.dataset.sourceBlank === "true") return null;
+  if (target === question || target.closest(".chalklee-question-number")) return question;
+  return point && target.matches('[data-chalklee-region="stem"] > p:first-child')
+    && chalkLeePressOnQuestionNumber(question, target, point.clientX, point.clientY) ? question : null;
+}

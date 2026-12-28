@@ -115,6 +115,25 @@ describe("contextual properties presentation", () => {
     expect([chalkLeeLayPageOf("header"), chalkLeeLayPageOf("citations")]).toEqual(["page", "styles"]);
   });
 
+  it("offers inline toggles for paper elements on 版面 and pins one contextual ChalkLee AI bar at the pane foot", () => {
+    const html = renderToStaticMarkup(createElement(Inspector, {
+      inspectorTarget: {
+        owner: {} as HTMLElement, filePath: file.path, questionId: null, questionLabel: null, subject: null, page, changePage: () => undefined,
+        question: null, box: null, boxes: [],
+        paperElements: chalkLeePaperElements(null), paperLabels: {}, openPaperElement: () => undefined, togglePaperElement: () => undefined,
+        layPage: "page", typeset: { on: true, set: () => undefined },
+        paper: { year: null, grade: null, note: null }, paperLead: "期中考试", changePaper: () => undefined
+      },
+      file, relativePath: "lesson.chalklee", onOutline: () => undefined, outline: []
+    }));
+    const { document } = parseHTML(html);
+    expect(document.querySelector('[aria-label="版面"] > header')?.textContent).toBe("页面元素");
+    expect(Array.from(document.querySelectorAll(".chalklee-paper-element-row.is-split [role='switch']")).map(item => item.getAttribute("aria-label")))
+      .toEqual(["显示页眉", "显示页脚", "显示封面", "显示目录", "显示密封线", "显示水印"]);
+    // 装饰 stays a link row with no single boolean switch.
+    expect(document.querySelector('[aria-label="显示装饰"]')).toBeNull();
+  });
+
   it("shows the paper's year and grade as read from its folders until the teacher picks one", () => {
     expect(render(null)).toContain("<span>未识别</span>");
     const detected = render(null, file, page, { year: null, grade: null, note: null }, "2024 初三/期中.chalklee");

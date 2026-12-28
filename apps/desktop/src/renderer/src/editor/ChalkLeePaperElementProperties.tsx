@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, Check, EyeOff, Files, Grid3x3, Hash, ImageIcon, ImagePlus, MoveHorizontal, Square, Type } from "lucide-react";
 import {
   chalkLeeCoverLook, chalkLeeCoverPicture, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeTocLook,
@@ -13,6 +13,7 @@ import {
 import { AppSelect } from "../ui/AppSelect";
 import { SettingsSwitch } from "../settings/settingsControls";
 import { ChalkLeeStyleAsk } from "./ChalkLeeBoxProperties";
+import { useLookHover } from "./ChalkLeeLayoutGallery";
 import { ChalkLeeLookChoices, type ChalkLeeLookColour } from "./ChalkLeeLookStrip";
 import { chalkLeeInColour, chalkLeeLookPalette, chalkLeeMainColour } from "../../../shared/document/palettes";
 import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSample, chalkLeeDecorationPresetSampleOf, chalkLeeDecorationPresetSettings, chalkLeeDecorationPresetsReplaced } from "../../../shared/document/decorationPresets";
@@ -67,10 +68,11 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
   differentOddEven?: boolean;
   onDifferentOddEven?(on: boolean): void;
 }) {
-  // Nothing stays previewed once this panel is gone.
+  // Nothing stays previewed once this panel is gone; debounce hover so sweeping thumbnails does not thrash the paper.
   const previewRef = useRef(onPreview);
   previewRef.current = onPreview;
   useEffect(() => () => previewRef.current(null), []);
+  const thumbHover = useLookHover(useCallback((preview: ChalkLeePaperStylePreview | null) => previewRef.current(preview), []));
   const inspector = useChalkLeeInspector();
   const apply = (transaction: Transaction | null) => {
     if (!transaction) return;
@@ -186,17 +188,17 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
       </section> : null}
       {on ? <>
         {inspector.askAssistant ? element === "decoration"
-          ? <ChalkLeeStyleAsk label="描述想要的装饰，由 ChalkLee AI 画" placeholders={DECORATION_ASKS} onAsk={wish => inspector.askAssistant?.(`给页面画装饰：${wish}`)} />
-          : <ChalkLeeStyleAsk onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
+          ? <ChalkLeeStyleAsk scope="页面装饰" label="描述想要的装饰，由 ChalkLee AI 画" placeholders={DECORATION_ASKS} onAsk={wish => inspector.askAssistant?.(`给页面画装饰：${wish}`)} />
+          : <ChalkLeeStyleAsk scope={NAMES[element]} onAsk={wish => inspector.askAssistant?.(`给${NAMES[element]}设计一个新样式：${wish}`)} /> : null}
         <div className="chalklee-box-style-gallery">
           {/* The looks first, in a row under the line to ChalkLee AI as every kind's are, then what it shows. */}
           {thumbs.length ? <ChalkLeeLookChoices title="样式" detail={thumbs.some(thumb => thumb.current) ? null : "自定义"} label={`${NAMES[element]}的样式`}
-            current={thumbs.find(thumb => thumb.current)?.id ?? ""} colour={colour}>
+            colour={colour}>
             {thumbs.map(thumb => (
               <button key={thumb.id} type="button" className="chalklee-box-style-thumb" aria-pressed={thumb.current} title={thumb.name}
-                onMouseEnter={() => onPreview(thumb.preview)} onMouseLeave={() => onPreview(null)}
-                onFocus={() => onPreview(thumb.preview)} onBlur={() => onPreview(null)}
-                onClick={() => { onPreview(null); thumb.pick(); }}>
+                onMouseEnter={() => { if (thumb.preview) thumbHover.enter(thumb.preview); else thumbHover.leave(); }} onMouseLeave={thumbHover.leave}
+                onFocus={event => { if (event.currentTarget.matches(":focus-visible") && thumb.preview) thumbHover.enter(thumb.preview); }} onBlur={thumbHover.leave}
+                onClick={() => { thumbHover.cancel(); thumb.pick(); }}>
                 <span className="chalklee-box-style-thumb-paper chalklee-paper-style-thumb-paper" aria-hidden="true">{thumb.picture}</span>
                 <small>{thumb.name}</small>
               </button>
@@ -209,7 +211,7 @@ export function ChalkLeePaperElementProperties({ editor, layout, element, onPrev
           {element === "toc" && layout.tableOfContents ? <ChalkLeeContentsSettings toc={layout.tableOfContents} body={body} mainColour={mainShown} marginPt={page.marginsPt.left}
             onLevels={levels => apply(chalkLeeTocTransaction(editor.state, { levels }))} onChange={style => apply(chalkLeeTocStyleTransaction(editor.state, style))} /> : null}
           {element === "toc" && omitted.length ? <section className="chalklee-inspector-section" aria-label="不列入目录的标题">
-            <header><span>不列入目录的标题</span></header>
+            <header><strong>不列入目录的标题</strong></header>
             <div className="chalklee-property-card">
               {omitted.map(heading => <div key={heading.id} className="chalklee-property-row">
                 <span title={heading.text}>{heading.parts.map((part, index) => <ChalkLeeContentsWords key={index} part={part} />)}</span>
@@ -469,7 +471,7 @@ function DecorationSettings({ editor, layout, chosen, onChoose, onPreview, onPre
   const depth = look ? choices(PICTURE_DEPTHS, look.opacity) : null;
   const previewOf = (id: string): ChalkLeePaperStylePreview | null => { const next = chalkLeeDecorationPresetDecorations(editor.state, id); return next ? { element: "decoration", decorations: next } : null; };
   return <>
-    <ChalkLeeLookChoices title="内置" label="内置装饰" current={presets.find(preset => shown.has(preset.id))?.id ?? ""}>
+    <ChalkLeeLookChoices title="内置" label="内置装饰">
       {presets.map(preset => {
         // One drawn where others are takes their place, so it goes on even when the page has as many as it can.
         const on = shown.has(preset.id), replaced = on ? [] : chalkLeeDecorationPresetsReplaced(decorations, preset.id), blocked = !on && full && !replaced.length;
