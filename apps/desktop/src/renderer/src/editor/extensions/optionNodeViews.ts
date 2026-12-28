@@ -108,6 +108,12 @@ export function chooseChalkLeeOptionColumns(groups: HTMLElement[], wraps: (optio
   }
 }
 
+/** A measured column already tried the available option widths for this block. */
+export function restoreChalkLeeOptionColumns(group: HTMLElement, columns: string) {
+  pendingOptionColumns.delete(group);
+  if (group.dataset.autoColumns !== columns) group.dataset.autoColumns = columns;
+}
+
 function queueChalkLeeOptionColumns(group: HTMLElement) {
   pendingOptionColumns.add(group);
   if (optionColumnsQueued) return;

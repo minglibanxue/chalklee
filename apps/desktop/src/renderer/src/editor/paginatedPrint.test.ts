@@ -140,6 +140,53 @@ describe("printing the editor's sheets", () => {
     expect(pages[3].innerHTML).toBe(original.innerHTML);
   });
 
+  it("starts a column print at a verified sheet boundary and keeps the prefix if the row moved", () => {
+    const sheets = [0, 1, 2, 3].map(i => `<div class="chalklee-paper-sheet" style="top:${i * 100}px"></div>`).join("");
+    const { document } = parseHTML(`<html><body><article class="chalklee-paper" data-zoom="2" data-column-count="2">
+      <div class="chalklee-paper-sheets">${sheets}</div>
+      <div class="chalklee-editor-content"><p>卷首</p><p>前页</p><p>跨栏题组</p><p>卷末</p></div></article></body></html>`);
+    const paper = document.querySelector("article")! as unknown as HTMLElement;
+    const rect = (top: number) => ({ left: 40, top, bottom: top + 180, height: 180 }) as DOMRect;
+    paper.querySelectorAll(".chalklee-paper-sheet").forEach((sheet, i) => { sheet.getBoundingClientRect = () => rect(i * 200); });
+    const arrange = (host: Element, zoom: number, shift: number) => {
+      const body = host.querySelector(".chalklee-editor-content")!;
+      body.getBoundingClientRect = () => rect(16);
+      Array.from(body.children).forEach((block, i) => {
+        block.getBoundingClientRect = () => {
+          // The borderless cell changes size only inside the printed sheet.
+          const printed = !!block.closest("#chalklee-paginated-print-root .chalklee-print-sheet");
+          return rect(16 + i * 100 * zoom + (i === 2 && (host === paper || printed) ? shift : 0));
+        };
+        block.getClientRects = () => [block.getBoundingClientRect()] as unknown as DOMRectList;
+      });
+    };
+    arrange(paper, 2, 0);
+    const clone = paper.cloneNode.bind(paper);
+    let printShift = 0;
+    vi.spyOn(paper, "cloneNode").mockImplementation(deep => {
+      const copy = clone(deep) as HTMLElement;
+      arrange(copy, 1, printShift);
+      return copy;
+    });
+    const print = (earlier = false) => createChalkLeePaginatedPrintRoot(paper, createEmptyChalkLeeDocument("试卷").appearance.page,
+      { pages: [4] }, { trimColumnFlow: true, columnRows: {
+        through: 4, pitch: 100, flowHeight: 160,
+        starts: (earlier ? [0, 1, 2] : [0, 2]).map(index => ({ index, page: index }))
+      } })!
+      .querySelector<HTMLElement>(".chalklee-editor-content")!;
+    const last = print();
+    expect(last.textContent).toBe("跨栏题组卷末");
+    expect(parseFloat((last.firstElementChild as HTMLElement).style.height)).toBe(320);
+    printShift = 10;
+    expect(print().textContent).toBe("卷首前页跨栏题组卷末");
+    expect(print(true).textContent).toBe("前页跨栏题组卷末");
+    printShift = 0;
+    arrange(paper, 2, 10);
+    expect(print().textContent).toBe("卷首前页跨栏题组卷末");
+    expect(document.querySelectorAll(".chalklee-paper")).toHaveLength(1);
+    expect(paper.querySelector(".chalklee-editor-content")!.textContent).toBe("卷首前页跨栏题组卷末");
+  });
+
   describe("a long single-column document", () => {
     // Each page is a heading, a numbered item and the spacer to the next page; the heading also links to another page.
     const pageCount = 8, sheetHeight = 100;

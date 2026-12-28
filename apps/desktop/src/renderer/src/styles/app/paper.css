@@ -13,6 +13,10 @@
   margin: 0 auto;
 }
 
+/* Keep the paper on its own layer while fitting it to a moving divider.
+   Restoring the reading position can otherwise repaint the paper on every move. */
+.app-shell.is-resizing-pane .chalklee-paper-viewport { will-change: transform; }
+
 /* Empty lines left at the end run on below the last sheet: there is nothing to scroll to there. */
 .chalklee-paper-viewport[data-blank-lines-run-over] { contain: layout; }
 
@@ -195,6 +199,12 @@ img.ProseMirror-separator {
   column-height: auto;
   column-wrap: nowrap;
   width: var(--chalklee-column-width);
+}
+
+[data-paper-measurement] .chalklee-editor-content[data-column-offset]:not(.chalklee-column-measuring)::before {
+  content: "";
+  display: block;
+  height: attr(data-column-offset px);
 }
 
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object {

@@ -32,7 +32,7 @@ import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { chalkLeeHasTitleAcross, chalkLeeTitlePreviewTransaction } from "./titleAcross";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
-import { paginateViewport, suspendPaperPagination } from "./paperPagination";
+import { openColumnPrintLayout, paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingBlankPages";
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
 import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
@@ -779,7 +779,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       installNodeViewPortals(nextEditor);
       const layout = editorContent.attrs?.runtimeLayout;
       if (!isSample && !initialSolutionVisibility && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents
-        && chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 && needsPaperViewport(editorContent)) {
+        && (chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 || !designSource && !designStyles)
+        && needsPaperViewport(editorContent)) {
         const output = paperViewOptions(paperView, initialTeacherContent);
         const giveRoom = !layoutSample && output.answerSpace !== false && outputAnswerSpaceByDefault(initialTeacherContent, output);
         virtualizePaper(nextEditor, editorContent, giveRoom ? (doc, plugins) => initialPaperWithRooms(doc, plugins, transientRooms,
@@ -3193,8 +3194,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [editor, exportingMd, exportingEditable, exportingPdf, printing, filePath]);
 
   const waitForPrintLayout = useCallback(async () => {
-    if (editor && paperViewport(editor)) {
-      paperViewport(editor)?.expand();
+    const viewport = editor && paperViewport(editor);
+    if (viewport) {
+      if (viewport.pages) viewport.expand();
       paginationReadyRef.current = false;
       paginationSchedulerRef.current?.schedule();
     }
@@ -3259,9 +3261,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       }, setPdfStatus);
       setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
     };
+    let columnPrint: ReturnType<typeof openColumnPrintLayout>;
     try {
       flushChalkLeePendingEditorDrafts(editor);
-      if (pdf && (window.chalkLee.browser || paperViewport(editor))) {
+      // Completed column layouts can use the current paper for either
+      // output without opening a second editor or losing the reading range.
+      if (!pdf || !window.chalkLee.browser) columnPrint = openColumnPrintLayout(editor);
+      if (pdf && (window.chalkLee.browser || paperViewport(editor)?.pages)) {
         await savePdf();
         return;
       }
@@ -3276,7 +3282,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const pages = normalizeOutputPages(options.studentCopy ? undefined : options.pages, sheetCount);
       const effectiveOptions = { ...options, pages };
       // A PDF's pages are shrunk by the printer; the print dialog takes the paper as it is drawn.
-      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, { trimColumnFlow: true, printerScales: pdf });
+      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, {
+        trimColumnFlow: true, printerScales: pdf,
+        columnRows: columnPrint?.pages.doc === editor.state.doc ? columnPrint.pages : undefined
+      });
       if (pdf && !paginated) {
         await savePdf();
         return;
@@ -3295,6 +3304,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     } finally {
       if (pdf) setPdfStatus(null);
       else setPrinting(false);
+      columnPrint?.finish();
     }
   }, [editor, filePath, printing, exportingPdf, exportingEditable, waitForPrintLayout]);
 
@@ -3551,11 +3561,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
-    if (paperViewport(editor)) {
+    if (paperViewport(editor)?.pages) {
       const layout = editor.state.doc.attrs.runtimeLayout;
       // The measuring surface inherits the sheet currently on screen, including
       // a preview. Only layouts that need the entire flow require expansion.
-      if (!columns && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
+      if ((!columns || !designSource && !designStyles) && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
         if (paginateViewport(editor, layoutDocument, (pageCount, complete, pageAt) => {
           if (editor.isDestroyed) return;
           if (complete && chalkLeeLayoutNamesHeadings(lookLayout)) {
@@ -5916,8 +5926,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             if (event.button === 0 && !(event.target instanceof Element && event.target.closest(".chalklee-running-line, .chalklee-cover, .chalklee-toc-page, .chalklee-seal-target, .chalklee-watermark-frame"))) setPaperElement(null);
           }}>
           <div ref={paperViewportRef} className="chalklee-paper-viewport" style={{
-            // Isolate movement of the page margins from the wrapped column fragments.
-            willChange: columnCount > 1 ? "transform" : undefined,
+            // Only a full column flow needs a permanent layer for its margins.
+            // A windowed paper can release the layer after the divider stops.
+            willChange: columnCount > 1 && !windowed ? "transform" : undefined,
             // A book's left-hand sheets stand aside from the right-hand ones: the two together are centred.
             width: (pageWidth + Math.abs(sheetsAsidePx)) * zoom / 100,
             ...sheetsAsidePx < 0 ? { "--chalklee-paper-left": `${-sheetsAsidePx * zoom / 100}px` } as React.CSSProperties : {},
@@ -5957,7 +5968,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-long-columns={columnCount > 1 && pageMetrics.pageCount >= LONG_COLUMN_PAGES ? "" : undefined}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
               data-column-blocks={columnCount > 1 && !designSource && !designStyles ? "" : undefined}
-              data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
+              data-column-layout-pending={columnCount > 1 && !windowed && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-heading-apart={headingsApart}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place === "left" || decoration.place === "right") ? "true" : undefined}

@@ -3,6 +3,7 @@ import type { Editor, EditorEvents } from "@tiptap/core";
 import type { ZoomPoint } from "../viewers/types";
 import { DOCUMENT_PAGE_GAP_PX, DOCUMENT_PAGE_STYLE } from "../viewers/pageAppearance";
 import { chalkLeeElementScale } from "./viewport";
+import { paperViewport } from "./paperViewport";
 import { viewportCenter } from "../viewers/zoomAnchor";
 import { chalkLeePageBackgroundSize } from "./editing";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "./pagination";
@@ -91,7 +92,9 @@ export function keepChalkLeeColumnPosition(editor: Editor, scroller: HTMLElement
     if (!old || !page || old === page || (old.columnCount ?? 1) === (page.columnCount ?? 1) && old.columnGapPt === page.columnGapPt) return;
     if (pending || !scroller.clientHeight) return;
     const view = scroller.getBoundingClientRect();
+    const viewport = paperViewport(editor);
     const remember = (pos: number) => {
+      if (viewport && (pos < viewport.start || pos > viewport.end)) return false;
       const line = editor.view.coordsAtPos(pos);
       if (line.bottom <= view.top || line.top >= view.bottom) return false;
       pending = { pos, offset: line.top - view.top };
@@ -107,6 +110,10 @@ export function keepChalkLeeColumnPosition(editor: Editor, scroller: HTMLElement
     const { pos, offset } = pending;
     cancel();
     if (!scroller.clientHeight || pos > editor.state.doc.content.size) return;
+    // The same paragraph can move well outside the old page range.
+    // Mount it before asking ProseMirror for the new line coordinates.
+    const viewport = paperViewport(editor);
+    if (viewport && (pos < viewport.start || pos > viewport.end) && !viewport.reveal?.(pos)) return;
     const line = editor.view.coordsAtPos(pos), view = scroller.getBoundingClientRect();
     if (!scroller.scrollTop && line.top >= view.top && line.bottom <= view.bottom) return;
     scroller.scrollTop += line.top - view.top - offset;

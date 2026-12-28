@@ -3,17 +3,17 @@ import type { Node } from "@tiptap/pm/model";
 import { renderChalkLeeMathMarkup } from "./mathMarkup";
 import { yieldToEditorInput } from "./editing";
 
-type Draw = () => void;
-const batches = new WeakMap<Editor, Map<HTMLElement, Draw>>();
+export type PaperFormulaDraws = Map<HTMLElement, () => void>;
+const batches = new WeakMap<Editor, PaperFormulaDraws>();
 const prepared = new WeakMap<Editor, Map<Node, HTMLElement>>();
 
 /** Defer only formulas constructed in this synchronous mount. Input and any
  * other views must keep drawing normally while a background batch yields. */
-export function collectPaperFormulas(editor: Editor, mount: () => void) {
-  const tasks = new Map<HTMLElement, Draw>();
+export function collectPaperFormulas(editor: Editor, mount: (tasks: PaperFormulaDraws) => void) {
+  const tasks: PaperFormulaDraws = new Map();
   const previous = batches.get(editor);
   batches.set(editor, tasks);
-  try { mount(); }
+  try { mount(tasks); }
   finally {
     if (previous) batches.set(editor, previous);
     else batches.delete(editor);

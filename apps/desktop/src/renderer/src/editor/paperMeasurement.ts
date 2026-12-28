@@ -9,7 +9,7 @@ import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
 import { ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { collectPaperFormulas } from "./paperFormulas";
 import { chalkLeeLayoutAssetsLoading, syncChalkLeeMatchingPaginationLayout } from "./pagination";
-import { fitChalkLeeWideFormulas, syncQuestionPaginationLayout } from "./paginationMeasure";
+import { fitChalkLeeWideFormulas, measureChalkLeeColumnHints, syncQuestionPaginationLayout } from "./paginationMeasure";
 import { chooseChalkLeeOptionColumns } from "./extensions/optionNodeViews";
 import { settleMeasuredPictures } from "./imageAnchors";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
@@ -33,9 +33,10 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   host.inert = true;
   surface.appendChild(host);
   let measure: PaperEditor;
+  let initialFormulas: ReturnType<typeof collectPaperFormulas> | undefined;
   try {
     measure = new Editor({
-      element: host, injectCSS: false,
+      element: null, injectCSS: false,
       // Measure the exact range supplied by the live paper. A new editor has no output
       // settings, so syncing these plugins would strip rooms and collected solutions,
       // invalidating both the block positions and the page heights.
@@ -50,6 +51,9 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
         trackMeasurementImages(next, "pagination");
       }
     });
+    // An edit can restart measurement with a multi-page question. Its first
+    // mount must yield between groups of formulas just like later ranges.
+    initialFormulas = collectPaperFormulas(measure, () => measure.mount(host));
   } catch (error) {
     host.remove();
     throw error;
@@ -68,16 +72,23 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   editor.on("destroy", destroy);
   return {
     measure, content, destroy,
-    async readRange(doc: Node, height: number, current: () => boolean) {
+    async readRange(doc: Node, height: number, current: () => boolean, columns = false, prefix = 0) {
       const stale = () => !host.isConnected || measure.isDestroyed || !current();
       if (stale()) return false;
+      if (columns) content.classList.add("chalklee-column-measuring");
       const origin = paperRangeOrigin(doc);
       if (origin) seedPaperHeadings(host, origin.paper, origin.from, Number(paper?.dataset.headingFrom));
+      let slice = performance.now();
+      let tasks = initialFormulas;
+      initialFormulas = undefined;
       if (measure.state.doc !== doc) {
-        let slice = performance.now();
-        const tasks = collectPaperFormulas(measure, () => {
+        // A caller may request a different first range with overlapping nodes.
+        if (tasks) for (const draw of tasks) draw();
+        tasks = collectPaperFormulas(measure, () => {
           measure.view.updateState(EditorState.create({ doc, plugins: measure.state.plugins }));
         });
+      }
+      if (tasks) {
         for (const draw of tasks) {
           draw();
           if (performance.now() - slice < 4) continue;
@@ -97,10 +108,17 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       // Keep local line coordinates precise even a thousand pages down.
       if (scroller) host.style.top = Math.round(scroller.scrollTop / scale - surface.offsetTop) + "px";
       chooseChalkLeeOptionColumns(Array.from(content.querySelectorAll('[data-chalklee-options][data-layout="auto"]')));
-      fitChalkLeeWideFormulas(content, scale);
+      fitChalkLeeWideFormulas(content, scale, columns);
       settleMeasuredPictures(measure.view);
-      syncChalkLeeMatchingPaginationLayout(content, scale, height);
-      syncQuestionPaginationLayout(content, scale, height);
+      if (columns) {
+        measureChalkLeeColumnHints(content, height, scale, false, false);
+        if (prefix) content.dataset.columnOffset = String(prefix);
+        else delete content.dataset.columnOffset;
+        content.classList.remove("chalklee-column-measuring");
+      } else {
+        syncChalkLeeMatchingPaginationLayout(content, scale, height);
+        syncQuestionPaginationLayout(content, scale, height);
+      }
       return scale;
     }
   };

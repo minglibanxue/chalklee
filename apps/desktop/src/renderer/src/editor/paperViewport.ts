@@ -62,6 +62,7 @@ export type PaperViewport = {
   readonly pages: { first: number; last: number } | undefined;
   subscribePages(listener: () => void): () => void;
   showPages(first: number, last: number): void;
+  showAllPages(): () => void;
   readonly from: number;
   readonly to: number;
   readonly start: number;
@@ -230,6 +231,16 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
       // Update running lines in batches so a small scroll keeps the same DOM.
       pages = { first: Math.max(0, first - 8), last: last + 8 };
       pageListeners.forEach(listener => listener());
+    },
+    showAllPages() {
+      const previous = pages;
+      pages = undefined;
+      pageListeners.forEach(listener => listener());
+      return () => {
+        if (paperViewport(editor) !== viewport) return;
+        pages = previous;
+        pageListeners.forEach(listener => listener());
+      };
     },
     get from() { return from; }, get to() { return to; },
     get start() { return start; }, get end() { return end; },

@@ -2,8 +2,11 @@ import type { ChalkLeePageAppearance } from "@chalklee/format";
 import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
 import { chalkLeeHeadingAnchorOf } from "./headingAnchors";
+import type { ColumnPages } from "./paperColumns";
 import { preparePrintFragments, preparePrintShell } from "./printPageFragments";
 import { chalkLeeElementScale } from "./viewport";
+
+type ColumnRows = Pick<ColumnPages, "pitch" | "flowHeight" | "through" | "starts">;
 
 const PRINT_ITEM = "data-chalklee-print-item";
 const DESIGN_STYLES = "style[data-chalklee-design-layout], style[data-chalklee-design-sheet], style[data-chalklee-box-styles]";
@@ -18,7 +21,9 @@ export function createChalkLeePaginatedPrintRoot(
   paper: HTMLElement,
   page: ChalkLeePageAppearance,
   options: DocumentOutputOptions = {},
-  { trimColumnFlow = false, printerScales = false }: { trimColumnFlow?: boolean; printerScales?: boolean } = {}
+  { trimColumnFlow = false, printerScales = false, columnRows }: {
+    trimColumnFlow?: boolean; printerScales?: boolean; columnRows?: ColumnRows
+  } = {}
 ): HTMLElement | null {
   // The paper lays out the solutions collected at its end as they print (see solutionsAppendix.ts).
   if ((options.solutionPlacement === "end") !== paper.classList.contains("solutions-at-end")
@@ -33,7 +38,7 @@ export function createChalkLeePaginatedPrintRoot(
     ? new Set(options.pages.filter(number => Number.isInteger(number) && number >= 1 && number <= sheets.length))
     : null;
   if (selected && !selected.size) return null;
-  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow, printerScales);
+  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow, printerScales, columnRows);
   const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
   if (!content || Number(paper.dataset.columnCount || page.columnCount || 1) !== 1) return copy();
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
@@ -92,7 +97,7 @@ function clearPlainPageGaps(paper: HTMLElement, copy: HTMLElement, sheets: HTMLE
 export const printScaleOf = (root: HTMLElement) => Number(root.dataset.printScale) || 1;
 
 function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheets: HTMLElement[],
-  selected: Set<number> | null, trimColumnFlow: boolean, printerScales: boolean) {
+  selected: Set<number> | null, trimColumnFlow: boolean, printerScales: boolean, columnRows?: ColumnRows) {
   const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
   const root = paper.ownerDocument.createElement("main");
   root.id = "chalklee-paginated-print-root";
@@ -177,6 +182,8 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     ? preparePrintFragments(paper, copy, sheetRange, selected, decorations, hiddenRegionSelector) : undefined;
   const shell = fragments?.size ? preparePrintShell(paper, copy, sheetRange) : undefined;
   const needsFlow = measured && fragments?.size !== (selected?.size ?? sheets.length);
+  const columnOffsets = needsFlow && !singleColumn && canTrim && trimColumnFlow && columnRows
+    ? verifiedColumnOffsets(paper, copy, root, columnRows) : undefined;
   const startParagraphs = needsFlow && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
   const finishBlocks = needsFlow ? prepareCompletedPrintBlocks(paper, copy, sheetRange, density, singleColumn) : undefined;
   const prepareFormulas = needsFlow && canTrim && trimColumnFlow ? prepareOffSheetFormulas(paper, copy, sheetRange) : undefined;
@@ -186,7 +193,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     for (const region of copy.querySelectorAll(hiddenRegionSelector)) region.replaceChildren();
   }
   const includeFlowThrough = needsFlow && (singleColumn || canTrim && trimColumnFlow)
-    ? preparePrintFlow(paper, copy, sheetRange, !canTrim) : undefined;
+    ? preparePrintFlow(paper, copy, sheetRange, !canTrim, columnOffsets) : undefined;
   for (let index = 0; index <= lastSheetIndex; index += 1) {
     const sheet = sheets[index];
     finishBlocks?.(index);
@@ -419,17 +426,61 @@ function moveBeforeSheet(block: HTMLElement) {
   block.style.setProperty("visibility", "hidden", "important");
 }
 
+/** A row can restart only where the screen and the untrimmed print agree.
+ * Print styles can move a paragraph across a column even if the final page
+ * count is unchanged. Check the cleaned copy before touching its formulas. */
+function verifiedColumnOffsets(paper: HTMLElement, copy: HTMLElement, root: HTMLElement, rows: ColumnRows) {
+  const original = paper.querySelector<HTMLElement>(".chalklee-editor-content");
+  const flow = copy.querySelector<HTMLElement>(".chalklee-editor-content");
+  if (!original || !flow || rows.starts.length < 2 || rows.through !== original.childElementCount
+    || rows.through !== flow.childElementCount || paper.hasAttribute("data-heading-numbering")
+    || original.querySelector('[data-chalklee-list="ordered"]')) return;
+  // In particular, the print root sizes borderless table cells differently.
+  // Share the print styles and scale without installing @page on the editor.
+  const host = root.cloneNode(false) as HTMLElement;
+  host.inert = true;
+  Object.assign(host.style, { display: "block", position: "fixed", inset: "0", contain: "strict", opacity: "0", pointerEvents: "none" });
+  const density = printScaleOf(root);
+  if (density !== 1) host.style.transform = `scale(${density})`;
+  const sheet = paper.ownerDocument.createElement("section");
+  sheet.className = "chalklee-print-sheet";
+  sheet.append(copy);
+  host.append(sheet);
+  paper.ownerDocument.body.append(host);
+  try {
+    const live = original.getBoundingClientRect(), output = flow.getBoundingClientRect();
+    const scale = chalkLeeElementScale(paper);
+    const offsets = new Map<number, number>();
+    for (const { index, page } of rows.starts) {
+      if (!index) continue;
+      const atStart = (block: Element, box: DOMRect, zoom: number) => {
+        const first = block.getClientRects()[0];
+        return first && Math.abs((first.left - box.left) / zoom) < .02
+          && Math.abs((first.top - box.top) / zoom - page * rows.pitch) < .02;
+      };
+      if (!atStart(original.children[index], live, scale) || !atStart(flow.children[index], output, 1)) continue;
+      // Fill the actual columns so the browser rounds each row and gap as
+      // it does in a full print. A single top padding shifts later baselines.
+      offsets.set(index, page * rows.flowHeight);
+    }
+    return offsets;
+  } finally {
+    copy.remove();
+    host.remove();
+  }
+}
+
 /**
  * Restart from the closest measured top-level gap. Authored styles can depend on
  * children, sibling indices and the end of the flow. Keep that tree intact and
  * move the prefix out of flow. Plain documents can discard distant content too.
  */
-function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], preserveTree: boolean) {
+function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[], preserveTree: boolean, offsets?: Map<number, number>) {
   const original = paper.querySelector<HTMLElement>(".chalklee-editor-content");
   const flow = copy.querySelector<HTMLElement>(".chalklee-editor-content");
   if (!original || !flow || original.childElementCount !== flow.childNodes.length) return;
   const tops = Array.from(original.children, block => block.getBoundingClientRect().top);
-  const starts = printFlowStarts(paper, original, tops);
+  const starts = offsets ? [...offsets.keys()] : printFlowStarts(paper, original, tops);
   if (preserveTree && !starts.length) return;
   const blocks = Array.from(flow.childNodes) as HTMLElement[];
   if (!preserveTree) flow.replaceChildren();
@@ -449,7 +500,7 @@ function preparePrintFlow(paper: HTMLElement, copy: HTMLElement, sheets: readonl
       if (preserveTree) moveBeforeSheet(block);
       else block.replaceWith(printFlowOutline(block));
     }
-    const height = layoutUnits((tops[start] - original.getBoundingClientRect().top) / chalkLeeElementScale(paper));
+    const height = offsets?.get(start) ?? layoutUnits((tops[start] - original.getBoundingClientRect().top) / chalkLeeElementScale(paper));
     if (preserveTree) {
       flow.style.setProperty("padding-top", `${height}px`, "important");
       return;

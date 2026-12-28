@@ -54,7 +54,7 @@ const PAGINATION_ATOMS = [
  * its equals and inequality signs, as printed mathematics breaks, and only a part still wider than a line, or a formula
  * with nothing to break at, is made smaller.
  */
-export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
+export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number, columnRange = false) {
   const changes: { render: HTMLElement; zoom: string }[] = [];
   // Broken once all are measured: a book with a hundred wide formulas was laid out again after each.
   const breaks: { render: HTMLElement; parts: string[] }[] = [];
@@ -69,6 +69,10 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
     const paragraph = formula.matches("[data-chalklee-block-math]") ? formula
       : formula.closest<HTMLElement>("p, h1, h2, h3, h4, h5, h6, .chalklee-answer-line");
     if (!paragraph || paragraph.closest("[data-chalklee-option]")) continue;
+    // Overlapping ranges can revisit the same formula several times during
+    // one column layout. A second fit of its freshly split pieces would make
+    // this paragraph shorter than in a single pass over the whole paper.
+    if (columnRange && render.hasAttribute("data-broken")) continue;
     const parts = render.hasAttribute("data-broken") ? [...render.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")] : [render];
     const widths = parts.map(part => {
       const shown = part.getBoundingClientRect().width / scale;
@@ -559,7 +563,7 @@ function measureChalkLeeColumnQuestionHeight(
   }
 }
 
-function measureChalkLeeColumnHints(content: HTMLElement, contentHeight: number, scale: number, customLayout: boolean, useMeasuringClass: boolean) {
+export function measureChalkLeeColumnHints(content: HTMLElement, contentHeight: number, scale: number, customLayout: boolean, useMeasuringClass: boolean) {
   // Measure at the real column width without fragmentation so large questions
   // can use the space left in a column.
   if (useMeasuringClass) content.classList.add("chalklee-column-measuring");

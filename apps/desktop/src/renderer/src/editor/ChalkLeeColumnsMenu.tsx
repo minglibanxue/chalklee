@@ -142,6 +142,14 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
   }, [open, editor, scope?.kind, ticked]);
   useEffect(() => { if (open && !scope) close(); }, [open, scope]);
 
+  // Only the menu changes this state. Looking for the overlay with :has()
+  // would invalidate styles across the paper as each page is mounted.
+  useLayoutEffect(() => {
+    if (!paper) return;
+    paper.dataset.columnScopeOpen = "";
+    return () => { delete paper.dataset.columnScopeOpen; };
+  }, [paper]);
+
   // Under its button like the toolbar's other menus and inside the window, whether the button is on the toolbar or
   // folded into 更多编辑工具.
   useLayoutEffect(() => {
