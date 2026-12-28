@@ -15,6 +15,7 @@ import type { ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument } f
 import { MAX_CONVERSION_BYTES, MAX_IMPORT_UNITS } from "../../shared/conversion/parts";
 import type { ImportExecutionOptions, ImportHistory, ImportModelCall, ImportNotice, ImportProgress, ImportRecord, ImportResult, ImportUnit, ImportUnitResult, PreparedImport } from "../../shared/conversion/types";
 import { modelPdfText } from "../../shared/conversion/types";
+import { validatePreparedImages } from "./preparedImages";
 import type { WorkspaceFileNode } from "../../shared/contracts";
 import { getAiCredentials } from "../settings/ai";
 import { IMPORT_PROMPT_VERSION, PDF_IMPORT_SYSTEM_PROMPT, runImportAgent } from "./model";
@@ -199,10 +200,7 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
     return { ...entry, sourceSnapshotPath: found.path, relativePath: path.relative(root, found.path).split(path.sep).join("/") };
   })) };
   if (!input.units?.length || input.units.length > MAX_IMPORT_UNITS || source.size > MAX_CONVERSION_BYTES) throw new Error("文档超过单篇转换的大小或分段限制。");
-  if (JSON.stringify(input).length > 180 * 1024 * 1024) throw new Error("页面图像总量过大，请拆分文档后转换。");
-  for (const unit of input.units) {
-    if (!/^[a-z0-9_]+$/i.test(unit.id) || unit.images.some(image => !/^[a-z0-9_]+$/i.test(image.id) || !/^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(image.dataUrl))) throw new Error("原稿图像或分段格式无效。");
-  }
+  validatePreparedImages(input);
   const credentials = { ...await getAiCredentials("conversion"), ...execution };
   const executionValues: (string | number | null)[] = [execution.reasoningEffort ?? null, execution.requestTimeoutMs ?? null, execution.reviewTimeoutMs ?? null];
   if (execution.reviewApi) executionValues.push(execution.reviewApi);
