@@ -2,13 +2,12 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import type { DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeePageAppearance, type ChalkLeeRootNode } from "@chalklee/format";
 import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { ChalkLeeTitleAcrossExtension } from "./titleAcross";
+import { chalkLeeHasTitleAcross, chalkLeeTitleAcrossDecorations, ChalkLeeTitleAcrossExtension, chalkLeeTitlePreviewTransaction } from "./titleAcross";
 import { CHALKLEE_PAPERS, chalkLeeMarginPreset, chalkLeePageSettingsTransaction, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, chalkLeeShownBody, chalkLeeTypedFontSize, chalkLeeTypedLineHeight } from "./bodySettings";
 import { chalkLeeDocumentFontFamilies } from "./latinFont";
@@ -31,7 +30,7 @@ describe("editable paper properties", () => {
     const doc = schema.nodeFromJSON({ type: "doc", attrs: { runtimePage: document.appearance.page }, content: [
       heading("title", 1, "期中测试"), line("name", "班级：____ 姓名：____"), heading("part", 2, "一、选择题"), line("body", "正文")] });
     let state = EditorState.create({ schema, doc, plugins: [history(), ...ChalkLeeTitleAcrossExtension.config.addProseMirrorPlugins!.call({} as never)] });
-    const marked = () => (state.plugins.at(-1)!.getState(state) as DecorationSet).find().map(mark => state.doc.nodeAt(mark.from)!.textContent);
+    const marked = () => chalkLeeTitleAcrossDecorations(state).find().map(mark => state.doc.nodeAt(mark.from)!.textContent);
     const set = (patch: Parameters<typeof chalkLeePageSettingsTransaction>[1]) => { state = state.apply(closeHistory(chalkLeePageSettingsTransaction(state, patch)!)); };
     expect(marked()).toEqual([]);
     set({ columnCount: 2 });
@@ -44,6 +43,32 @@ describe("editable paper properties", () => {
     expect(marked()).toEqual([]);
     for (let step = 0; step < 4; step += 1) undo(state, transaction => { state = state.apply(transaction); });
     expect(state.doc.attrs.runtimePage).toEqual(document.appearance.page);
+  });
+
+  it("previews the title and its name line in either direction without editing the paper or taking an undo step", () => {
+    const document = createEmptyChalkLeeDocument("期中测试");
+    const page = document.appearance.page;
+    const doc = schema.nodeFromJSON({ ...document.content, attrs: { runtimePage: page } });
+    let state = EditorState.create({ doc, plugins: [history(), ...ChalkLeeTitleAcrossExtension.config.addProseMirrorPlugins!.call({} as never)] });
+    state = state.apply(state.tr.insertText("姓名：____", doc.content.size - 1));
+    const preview = (shown?: ChalkLeePageAppearance) => {
+      const original = state.doc;
+      state = state.apply(chalkLeeTitlePreviewTransaction(state, shown)!);
+      expect(state.doc).toBe(original);
+      return chalkLeeTitleAcrossDecorations(state).find().map(mark => state.doc.nodeAt(mark.from)!.textContent);
+    };
+    expect(preview({ ...page, columnCount: 2, titleAcrossColumns: true })).toEqual(["期中测试", "姓名：____"]);
+    expect(chalkLeeHasTitleAcross(state)).toBe(true);
+    expect(preview()).toEqual([]);
+    state = state.apply(closeHistory(chalkLeePageSettingsTransaction(state, { columnCount: 2 })!));
+    expect(preview({ ...page, columnCount: 2 })).toEqual([]);
+    expect(chalkLeeHasTitleAcross(state)).toBe(false);
+    expect(preview()).toEqual(["期中测试", "姓名：____"]);
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.attrs.runtimePage).toEqual(page);
+    expect(chalkLeeHasTitleAcross(state)).toBe(false);
+    undo(state, transaction => { state = state.apply(transaction); });
+    expect(state.doc.eq(doc)).toBe(true);
   });
 
   it("defaults older documents to one column and calculates A3 column widths", () => {

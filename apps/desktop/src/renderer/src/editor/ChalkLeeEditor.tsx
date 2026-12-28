@@ -30,7 +30,7 @@ import type { ChalkLeeCopyFile } from "./clipboardAttributes";
 import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
-import { chalkLeeHasTitleAcross } from "./titleAcross";
+import { chalkLeeHasTitleAcross, chalkLeeTitlePreviewTransaction } from "./titleAcross";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { paginateViewport, suspendPaperPagination } from "./paperPagination";
 import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingBlankPages";
@@ -1555,6 +1555,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     return () => { editor.off("update", restyle); };
   }, [editor, isSample]);
   // The document's whole look: its layout, chosen in document properties.
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const transaction = chalkLeeTitlePreviewTransaction(editor.state, lookPreview?.page);
+    if (transaction) editor.view.dispatch(transaction);
+  }, [editor, lookPreview?.page]);
   const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: chalkLeeContentForLayout(editor!.state.doc) as ChalkLeeRootNode }), [editor]);
   const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
     if (!chosen || !editor) { setLookPreview(null); return; }
@@ -3542,7 +3547,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!editor || !paper || !content || content.querySelector(".chalklee-image-node:is(.is-resizing, .is-drag-source)")) return;
     if (!content.getClientRects().length) return;
     // Only the whole flow tells where the columns under each title start.
-    if (paperViewport(editor) && chalkLeeHasTitleAcross(editor.state.doc)) return paperViewport(editor)?.expand();
+    if (paperViewport(editor) && chalkLeeHasTitleAcross(editor.state)) return paperViewport(editor)?.expand();
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
