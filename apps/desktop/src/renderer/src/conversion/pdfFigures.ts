@@ -38,6 +38,9 @@ export async function renderPdfFigures(data: ArrayBuffer, regions: PdfFigureRegi
     const pdf = await task.promise;
     const pages = new Map<number, PDFPageProxy>();
     const results: (string | null)[] = [];
+    // Multiple occurrences can point to the same crop. Only share the pixels
+    // of an identical page projection within this render, before any masking.
+    const rendered = new Map<string, string>();
     for (const region of regions) {
       signal.throwIfAborted();
       if (!Number.isInteger(region.page) || region.page < 1 || region.page > pdf.numPages) { results.push(null); continue; }
@@ -46,12 +49,17 @@ export async function renderPdfFigures(data: ArrayBuffer, regions: PdfFigureRegi
       const original = page.getViewport({ scale: 1 });
       const rendering = pdfFigureRendering({ widthPt: original.width, heightPt: original.height }, region.rect, region.sourceRegion);
       if (!rendering) { results.push(null); continue; }
+      const key = [region.page, rendering.scale, rendering.offsetX, rendering.offsetY, rendering.width, rendering.height].join(":");
+      const previous = rendered.get(key);
+      if (previous !== undefined) { results.push(previous); continue; }
       const canvas = document.createElement("canvas");
       canvas.width = rendering.width;
       canvas.height = rendering.height;
       const viewport = page.getViewport({ scale: rendering.scale, offsetX: rendering.offsetX, offsetY: rendering.offsetY });
       await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport }).promise;
-      results.push(canvas.toDataURL("image/png"));
+      const image = canvas.toDataURL("image/png");
+      rendered.set(key, image);
+      results.push(image);
       canvas.width = canvas.height = 1;
     }
     for (const page of pages.values()) page.cleanup();

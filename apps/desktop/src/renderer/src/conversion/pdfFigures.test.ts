@@ -1,6 +1,26 @@
 import { expect, it, vi } from "vitest";
 vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }));
-import { pdfFigureRendering } from "./pdfFigures";
+import { getDocument } from "pdfjs-dist";
+import { pdfFigureRendering, renderPdfFigures } from "./pdfFigures";
+
+it("reuses identical page crops while keeping different pages, offsets and output order", async () => {
+  const render = vi.fn(() => ({ promise: Promise.resolve() }));
+  const page = { getViewport: () => ({ width: 595, height: 842 }), render, cleanup: vi.fn() };
+  vi.mocked(getDocument).mockReturnValueOnce({
+    promise: Promise.resolve({ numPages: 2, getPage: async () => page }), destroy: vi.fn()
+  } as unknown as ReturnType<typeof getDocument>);
+  vi.stubGlobal("document", { createElement: () => ({
+    getContext: () => ({}), toDataURL: () => "crop-" + render.mock.calls.length
+  }) });
+  try {
+    const rect = { x: 40, y: 100, width: 60, height: 80 };
+    const images = await renderPdfFigures(new ArrayBuffer(1), [
+      { page: 1, rect }, { page: 2, rect }, { page: 1, rect: { ...rect, x: 41 } },
+      { page: 3, rect }, { page: 1, rect: { ...rect } }, { page: 1, rect, sourceRegion: [.5, 0, .5, 1] }
+    ], new AbortController().signal);
+    expect(images).toEqual(["crop-1", "crop-2", "crop-3", null, "crop-1", "crop-4"]);
+  } finally { vi.unstubAllGlobals(); }
+});
 
 it("draws a figure at about 300 DPI from exactly where it was cropped on the page image", () => {
   // A4 page images are 2 pixels per point; print needs 300 / 72.

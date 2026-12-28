@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-vi.mock("electron", () => ({ nativeImage: {} }));
+import { nativeImage, type NativeImage } from "electron";
+vi.mock("electron", () => ({ nativeImage: { createFromBuffer: vi.fn() } }));
 import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { compactConvertedPictures, type PictureReader } from "./compactPictures";
 
@@ -12,6 +13,26 @@ const pixels = (colours: number, seeThrough = false) => {
 };
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const bytes = (...start: number[]) => { const data = new Uint8Array(1000); data.set(start); return data; };
+
+it("reuses a drawing decision by content and retries failed or changed pictures", async () => {
+  const decode = vi.mocked(nativeImage.createFromBuffer);
+  const art = (colours: number) => ({
+    isEmpty: () => false, toBitmap: () => pixels(colours), toJPEG: () => new Uint8Array(200)
+  } as unknown as NativeImage);
+  decode.mockReturnValueOnce({ isEmpty: () => true } as NativeImage)
+    .mockReturnValueOnce(art(10)).mockReturnValueOnce(art(1000));
+  const asset = { id: "ink", path: "assets/ink.png", mediaType: "image/png", data: bytes(...PNG, 11) };
+  expect((await compactConvertedPictures([asset]))[0]).toBe(asset);
+  expect((await compactConvertedPictures([asset]))[0]).toBe(asset);
+  const copy = { ...asset, id: "copy", path: "assets/copy.png", data: asset.data.slice() };
+  expect((await compactConvertedPictures([copy]))[0]).toBe(copy);
+  expect(decode).toHaveBeenCalledTimes(2);
+  asset.data[8]++;
+  const [changed] = await compactConvertedPictures([asset]);
+  expect(changed).toMatchObject({ path: "assets/ink.jpg", mediaType: "image/jpeg" });
+  expect(changed.data.byteLength).toBe(200);
+  expect(decode).toHaveBeenCalledTimes(3);
+});
 
 it("keeps scans and photographs as JPEG and leaves drawings, see-through and other pictures as they were", async () => {
   const pictures = new Map<ChalkLeeArchiveAssetInput, { pixels: Uint8Array; jpeg: number } | "unreadable">();

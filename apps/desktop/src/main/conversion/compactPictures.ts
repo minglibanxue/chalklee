@@ -1,4 +1,5 @@
 import { nativeImage } from "electron";
+import { createHash } from "node:crypto";
 import type { ChalkLeeArchiveAssetInput } from "@chalklee/format";
 import { imageMediaType } from "../../shared/markdown/localImages";
 
@@ -22,6 +23,22 @@ const DRAWING_COLOURS = 128;
  */
 const GREY_COLOURS = 256, AT_MOST_GREY = 1 / 3;
 
+// A draft and its delivery often contain the same drawings. Keep only the
+// fingerprints of successfully inspected PNGs, never their decoded pixels.
+const keptPngs = new Set<string>();
+const MAX_KEPT_PNGS = 4096;
+
+function compactPng(png: Uint8Array) {
+  const key = createHash("sha256").update(png).digest("hex");
+  if (keptPngs.has(key)) return null;
+  const jpeg = smallerJpeg(png, readWithElectron);
+  if (jpeg === null) {
+    if (keptPngs.size >= MAX_KEPT_PNGS) keptPngs.delete(keptPngs.values().next().value!);
+    keptPngs.add(key);
+  }
+  return jpeg;
+}
+
 /**
  * A conversion keeps its figures and pages as PNG, as they are cut from page images. A scan or a photograph as PNG
  * takes several times the bytes of a JPEG that looks the same, so those are kept as JPEG: pictures with more colours
@@ -29,12 +46,13 @@ const GREY_COLOURS = 256, AT_MOST_GREY = 1 / 3;
  * be named as a JPEG. The rest stay as they are. A picture keeps its ID, so whatever refers to it is unchanged. One that
  * cannot be read stays PNG: a smaller file never holds back a delivery.
  */
-export async function compactConvertedPictures(assets: readonly ChalkLeeArchiveAssetInput[], signal?: AbortSignal, read = readWithElectron): Promise<ChalkLeeArchiveAssetInput[]> {
+export async function compactConvertedPictures(assets: readonly ChalkLeeArchiveAssetInput[], signal?: AbortSignal, read?: PictureReader): Promise<ChalkLeeArchiveAssetInput[]> {
   const paths = new Set(assets.map(asset => asset.path)), compacted: ChalkLeeArchiveAssetInput[] = [];
+  const compact = read ? (png: Uint8Array) => smallerJpeg(png, read) : compactPng;
   for (const asset of assets) {
     signal?.throwIfAborted();
     const path = asset.path.replace(/\.png$/i, ".jpg"), free = path === asset.path ? /\.jpe?g$/i.test(path) : !paths.has(path);
-    const data = free && imageMediaType(asset.data) === "image/png" ? smallerJpeg(asset.data, read) : null;
+    const data = free && imageMediaType(asset.data) === "image/png" ? compact(asset.data) : null;
     if (data) paths.add(path);
     compacted.push(data ? { ...asset, path, mediaType: "image/jpeg", data } : asset);
     // Each picture takes a moment; the window answers in between.
@@ -43,10 +61,11 @@ export async function compactConvertedPictures(assets: readonly ChalkLeeArchiveA
   return compacted;
 }
 
-function smallerJpeg(png: Uint8Array, read: PictureReader): Uint8Array | null {
+// A failed decode or encode can succeed on a later pass.
+function smallerJpeg(png: Uint8Array, read: PictureReader): Uint8Array | null | undefined {
   let picture: ReturnType<PictureReader>;
-  try { picture = read(png); } catch { return null; }
-  if (!picture) return null;
+  try { picture = read(png); } catch { return; }
+  if (!picture) return;
   const { pixels } = picture, colours = new Set<number>();
   for (let index = 0; index < pixels.length; index += 4) {
     if (pixels[index + 3] !== 255) return null;
@@ -54,6 +73,7 @@ function smallerJpeg(png: Uint8Array, read: PictureReader): Uint8Array | null {
   }
   if (colours.size <= DRAWING_COLOURS) return null;
   let jpeg: Uint8Array;
-  try { jpeg = picture.jpeg(QUALITY); } catch { return null; }
-  return jpeg.byteLength && jpeg.byteLength <= png.byteLength * (colours.size <= GREY_COLOURS ? AT_MOST_GREY : AT_MOST) ? new Uint8Array(jpeg) : null;
+  try { jpeg = picture.jpeg(QUALITY); } catch { return; }
+  if (!jpeg.byteLength) return;
+  return jpeg.byteLength <= png.byteLength * (colours.size <= GREY_COLOURS ? AT_MOST_GREY : AT_MOST) ? new Uint8Array(jpeg) : null;
 }
