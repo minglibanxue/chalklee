@@ -3,6 +3,7 @@ import { assertImportBox, type ImportBox } from "./transcript";
 
 export interface PixelRect { x: number; y: number; width: number; height: number }
 export type PixelBox = [number, number, number, number];
+type Ink = (x: number, y: number) => boolean;
 
 /** Prepared pages and figures are PNGs. Reading IHDR avoids allocating a full
  * decoded bitmap just to describe an image to an agent. */
@@ -176,11 +177,11 @@ export function importCropRect(dataUrl: string, box: ImportBox): { image: Electr
 
 /** Detect strokes that cross the exact requested crop boundary. Ignore isolated
  * scan dust; never silently enlarge a reviewed crop into adjacent content. */
-export function cutCropEdges(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect): string[] {
-  return crossedInkEdges(sourceInk(pixels, size), rect);
+export function cutCropEdges(source: Uint8Array | Ink, size: { width: number; height: number }, rect: PixelRect): string[] {
+  return crossedInkEdges(typeof source === "function" ? source : sourceInk(source, size), rect);
 }
 
-function crossedInkEdges(ink: (x: number, y: number) => boolean, rect: PixelRect): string[] {
+function crossedInkEdges(ink: Ink, rect: PixelRect): string[] {
   const { x, y, width: w, height: h } = rect;
   const continues = (x: number, y: number, dx: number, dy: number) => {
     let points = [[x, y]];
@@ -220,12 +221,12 @@ function crossedInkEdges(ink: (x: number, y: number) => boolean, rect: PixelRect
 /** Before visual review, complete a stroke clipped by coordinate rounding.
  * Only add nearby original pixels, within a small bound; never trim content.
  * Larger corrections still require choosing a new crop against the source. */
-export function completeCropStrokes(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect, limit = 16): PixelRect | undefined {
-  const ink = sourceInk(pixels, size);
+export function completeCropStrokes(source: Uint8Array | Ink, size: { width: number; height: number }, rect: PixelRect, limit = 16): PixelRect | undefined {
+  const ink = typeof source === "function" ? source : sourceInk(source, size);
   let current = { ...rect };
   // Curved letters may cross an edge through only a couple of pixels. Use
   // the same connected strokes as the final check, within the same bound.
-  const extending = cropInkComponents(pixels, size, rect).filter(part => part.extendsRegion);
+  const extending = connectedInk(ink, size, rect).filter(part => part.extendsRegion);
   const left = Math.min(rect.x, ...extending.map(part => part.rect.x));
   const top = Math.min(rect.y, ...extending.map(part => part.rect.y));
   const right = Math.max(rect.x + rect.width, ...extending.map(part => part.rect.x + part.rect.width));
@@ -443,7 +444,11 @@ export function cropGridCells(pixels: Uint8Array, size: { width: number; height:
 /** A curved character can cross a boundary by only one or two pixels, without
  * enough straight continuation for cutCropEdges. Follow its full source ink. */
 export function cutCropComponentEdges(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect): string[] {
-  const parts = cropInkComponents(pixels, size, rect).filter(component => component.extendsRegion).map(component => component.rect);
+  return componentEdges(cropInkComponents(pixels, size, rect), rect);
+}
+
+export function componentEdges(components: InkComponent[], rect: PixelRect): string[] {
+  const parts = components.filter(component => component.extendsRegion).map(component => component.rect);
   return [parts.some(part => part.x < rect.x) && "left", parts.some(part => part.x + part.width > rect.x + rect.width) && "right",
     parts.some(part => part.y < rect.y) && "top", parts.some(part => part.y + part.height > rect.y + rect.height) && "bottom"].filter((side): side is string => !!side);
 }
@@ -469,30 +474,29 @@ export function overlappingComponentGroups(components: InkComponent[]): number[]
 /** Source-pixel connected components help the agent locate exact strokes,
  * separate an option prefix from its drawing, and keep detached point labels. */
 export function cropInkComponents(pixels: Uint8Array, size: { width: number; height: number }, rect: PixelRect, solidThreshold?: number): InkComponent[] {
-  // Inspect a region to select components, but follow each selected stroke on
-  // the complete source page. Clipping the flood fill to the viewport silently
-  // cut off a rectangle whose edge lay just outside that viewport.
-  const { width: w, height: h } = size;
   const ink = solidThreshold === undefined ? sourceInk(pixels, size) : (x: number, y: number) => {
-    const at = (y * w + x) * 4;
+    const at = (y * size.width + x) * 4;
     return pixels[at + 3] > 32 && Math.max(pixels[at], pixels[at + 1], pixels[at + 2]) < solidThreshold;
   };
-  const mask = new Uint8Array(w * h), queue = new Int32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (ink(x, y)) mask[y * w + x] = 1;
-  }
+  return connectedInk(ink, size, rect);
+}
+
+export function connectedInk(ink: Ink, size: { width: number; height: number }, rect: PixelRect): InkComponent[] {
+  // Only seed strokes inside the crop. Follow them across the whole page, including parts outside the crop.
+  const { width: w, height: h } = size;
+  const seen = new Uint8Array(w * h), queue = new Int32Array(w * h);
   const found: Omit<InkComponent, "id">[] = [];
   for (let row = rect.y; row < rect.y + rect.height; row++) for (let col = rect.x; col < rect.x + rect.width; col++) {
     const start = row * w + col;
-    if (!mask[start]) continue;
+    if (seen[start] || !ink(col, row)) continue;
     let head = 0, tail = 1, left = w, right = 0, top = h, bottom = 0;
-    queue[0] = start; mask[start] = 0;
+    queue[0] = start; seen[start] = 1;
     while (head < tail) {
       const at = queue[head++], x = at % w, y = Math.floor(at / w);
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         const a = x + dx, b = y + dy, i = b * w + a;
-        if (a >= 0 && b >= 0 && a < w && b < h && mask[i]) { mask[i] = 0; queue[tail++] = i; }
+        if (a >= 0 && b >= 0 && a < w && b < h && !seen[i] && ink(a, b)) { seen[i] = 1; queue[tail++] = i; }
       }
     }
     if (tail >= 8) found.push({ rect: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, inkPixels: tail, ...(left < rect.x || top < rect.y || right >= rect.x + rect.width || bottom >= rect.y + rect.height ? { extendsRegion: true as const } : {}), seed: [col, row] });

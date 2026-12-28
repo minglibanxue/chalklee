@@ -8,7 +8,7 @@ vi.mock("./crop", async importOriginal => ({ ...await importOriginal<typeof impo
 import { cutCropEdges, importCropRect, trimCropTextSides } from "./crop";
 import { runImportAgent } from "./model";
 import { auditImportContent } from "./audit";
-import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, FigureFindingsError, ownPictureKey, passedFigureKey, readCropKey, settledFigureKey, withoutCombinedChoices, withoutRepeatedPictures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
+import { applyPdfFigureCheck, applyPdfFigureRepair, assertPdfTranscriptFigures, FigureFindingsError, ownPictureKey, passedFigureKey, readCropKey, settledFigureKey, withoutCombinedChoices, withoutRepeatedPictures, bodyTextSides, checkPdfTranscriptFigures, embeddedPdfImage, groupAdjacentPdfFigures, inspectPdfTranscriptFigures, missingPdfFigureReferences, repairPdfTranscriptFigures, uncoveredPdfFigureCandidates, strayMarkFigureIssue, printedAwayFromCrop } from "./pdfFigureFidelity";
 
 const unit: ImportUnit = { id: "page_2", label: "第2页", page: 2, blocks: [], images: [] };
 const original: ImportTranscript = { markdown: "18. 如图，求三角形的面积。\n条件为 $a=3$。\n19. 如图1，求抛物线的顶点。", figures: [], uncertainties: [], warnings: [] };
@@ -505,6 +505,22 @@ describe("PDF figure completeness", () => {
       vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify({ updates: [{ id: "figure_1", eraseComponentIds: [1] }] }));
       await expect(repairPdfTranscriptFigures(credentials, source, page, reason, new AbortController().signal)).rejects.toThrow("大部分");
     } finally { vi.mocked(importCropRect).mockImplementation(fallback); }
+  });
+  it("checks each crop against its own erasures, including a stroke crossing adjacent figures", () => {
+    const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };
+    const size = { width: 120, height: 60 }, pixels = new Uint8Array(size.width * size.height * 4).fill(255);
+    for (let x = 15; x < 105; x++) pixels.fill(0, (30 * size.width + x) * 4, (30 * size.width + x) * 4 + 3);
+    const source: ImportTranscript = { ...original, figures: [
+      { id: "left", alt: "左图", crop: [10, 10, 30, 40] },
+      { id: "middle", alt: "中图", crop: [45, 10, 30, 40], eraseInk: [[55, 30]] },
+      { id: "right", alt: "右图", crop: [80, 10, 30, 40] }
+    ] };
+    const previous = vi.mocked(importCropRect).getMockImplementation()!;
+    vi.mocked(importCropRect).mockImplementation((_url, [x, y, width, height]) => ({ image: { toBitmap: () => pixels }, rect: { x, y, width, height }, size }) as never);
+    try {
+      expect(inspectPdfTranscriptFigures(source, page).map(issue => issue.id)).toEqual(["left", "right"]);
+      expect(inspectPdfTranscriptFigures({ ...source, figures: [...source.figures].reverse() }, page).map(issue => issue.id)).toEqual(["right", "left"]);
+    } finally { vi.mocked(importCropRect).mockImplementation(previous); }
   });
   it("tells the check which crops had a neighbor's strokes erased, without the page pixels", async () => {
     const page = { ...unit, images: [{ id: unit.id, dataUrl: "data:image/png;base64,cGFnZQ==", widthPt: 600, heightPt: 800 }] };

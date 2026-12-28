@@ -9,7 +9,7 @@ import { cropImportImage } from "./cropImage";
 import { auditImportContent, FIGURE_CAPTION_RULE, isFigureNumberCaption, type ImportAuditIssue } from "./audit";
 import { unreadBesideCrop } from "./cropBeside";
 import { centredIn, pageInkShapes, pixelBox, type InkShape } from "./pageInk";
-import { completeCropStrokes, cropComponentBox, cropContextBitmap, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, erasedInkShare, importCropRect, inkComponentsAt, pixelCropBox, trimCropOptionLetter, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk, type CropSide, type PixelPoint, type PixelRect } from "./crop";
+import { completeCropStrokes, componentEdges, connectedInk, cropComponentBox, cropContextBitmap, cropInkComponents, cropWhitespaceAlternatives, cutCropComponentEdges, cutCropEdges, erasedInkShare, importCropRect, inkComponentsAt, pixelCropBox, sourceInk, trimCropOptionLetter, trimCropTextSides, trimCropWhiteMargins, withoutErasedInk, type CropSide, type PixelPoint, type PixelRect } from "./crop";
 import { type ImportBox, normalizeTranscriptBox, parseTranscript, prefixMaskFits, type ImportTranscript, type TranscriptFigure } from "./transcript";
 
 function alreadyCovered(figure: TranscriptFigure, existing: TranscriptFigure[], unit: ImportUnit) {
@@ -33,6 +33,17 @@ const REPAIR_TIME_MS = 60000;
 /** The page as a figure's crop shows it: strokes erased from the crop are paper to the checks of its edges. */
 function figurePixels(pixels: Uint8Array, size: { width: number; height: number }, figure: TranscriptFigure) {
   return figure.eraseInk?.length ? withoutErasedInk(pixels, inkComponentsAt(pixels, size, figure.eraseInk)) : pixels;
+}
+
+/** A pass reads a single page. Only a figure with its own erasures needs a different ink map. */
+function pageFigureStrokes() {
+  let bitmap: Uint8Array | undefined, shared: ReturnType<typeof sourceInk> | undefined;
+  return (image: Electron.NativeImage, size: { width: number; height: number }, figure: TranscriptFigure) => {
+    bitmap ??= image.toBitmap();
+    const pixels = figurePixels(bitmap, size, figure);
+    const ink = pixels === bitmap ? (shared ??= sourceInk(pixels, size)) : sourceInk(pixels, size);
+    return { pixels, ink };
+  };
 }
 
 function neighboringFigureRects(figure: TranscriptFigure, transcript: ImportTranscript, unit: ImportUnit) {
@@ -62,11 +73,12 @@ export function completePdfFigureStrokes(original: ImportTranscript, unit: Impor
   const page = unit.images.find(image => image.id === unit.id);
   if (!page) return original;
   const transcript = structuredClone(original);
+  const strokes = pageFigureStrokes();
   for (const figure of transcript.figures) {
     const bounds = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
     if (!bounds || drawnByPdf(figure)) continue;
     const { image, size, rect } = importCropRect(page.dataUrl, bounds);
-    const pixels = figurePixels(image.toBitmap(), size, figure), complete = completeCropStrokes(pixels, size, rect);
+    const { pixels, ink } = strokes(image, size, figure), complete = completeCropStrokes(ink, size, rect);
     if (!complete) continue;
     const trimmed = trimCropWhiteMargins(pixels, size, complete);
     if (JSON.stringify(trimmed) === JSON.stringify(rect)) continue;
@@ -627,17 +639,18 @@ export function inspectPdfTranscriptFigures(transcript: ImportTranscript, unit: 
   if (duplicates.length)
     throw new Error(`实际题图核对：${duplicates.join("、")} 重复引用了原稿同一位置。请对照原页保留正确题目位置的一个标记，用 duplicateOf 合并重复引用；局部小图已包含在完整大图中时，保留大图，移除重复小图。`);
   const crossedFrames = new Map<string, Set<string>>();
+  const strokes = pageFigureStrokes();
   const cutEdges = transcript.figures.flatMap(figure => {
     const bounds = figure.crop ?? unit.images.find(image => image.id === figure.assetId)?.pageBounds;
     if (!bounds || drawnByPdf(figure)) return [];
     const { image, size, rect } = importCropRect(page.dataUrl, bounds);
-    const pixels = figurePixels(image.toBitmap(), size, figure);
-    if (figure.optionLabel) for (const component of cropInkComponents(pixels, size, rect)) {
+    const { ink } = strokes(image, size, figure), components = connectedInk(ink, size, rect);
+    if (figure.optionLabel) for (const component of components) {
       if (!component.extendsRegion || component.rect.width < rect.width * 1.8 || component.rect.height < rect.height * .7) continue;
       const key = JSON.stringify(component.rect), labels = crossedFrames.get(key) ?? new Set<string>();
       labels.add(figure.optionLabel); crossedFrames.set(key, labels);
     }
-    const sides = [...new Set([...cutCropEdges(pixels, size, rect), ...cutCropComponentEdges(pixels, size, rect)])];
+    const sides = [...new Set([...cutCropEdges(ink, size, rect), ...componentEdges(components, rect)])];
     return sides.length ? [{ id: figure.id, reason: `裁框 ${sides.join("、")} 边穿过原稿的深色笔画，可能切断数字/标签或带入相邻文字残笔；请对照原图将边界移到空白处，保留完整图形和刻度。` }] : [];
   });
   if ([...crossedFrames.values()].some(labels => labels.size > 1)) throw new Error("图形选项未拆分：多个选项的裁框横穿同一个共用表格框线。必须重新转录，把每个单元格内部的图分别裁取，不要把同一列上下两格合成一个矩形。例如两行四列应有八个独立单元格裁片，每个选项包含按上下顺序排列的两张图，分别加原稿行标题文字；裁框不包含共用边框或横向分隔线。");
