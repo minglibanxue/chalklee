@@ -146,6 +146,21 @@ function unansweredExercises(book: BookOutline, compiled: ReturnType<typeof comp
 
 
 const isQuestionBlock = (block: any) => block?.type === "question" || block?.type === "questionGroup";
+
+/** A complete numbered choice written separately can already be inside the preceding solution.
+ * Only reclaim consecutive, individually cited lines, leaving the original solution in place. */
+function choiceInAnalysis(previous: AutonomousFragment, next: AutonomousFragment, refs: string[], text: (ref: string) => string | undefined) {
+  if (previous.blocks.length !== 1 || next.blocks.length !== 1) return false;
+  const before = previous.blocks[0] as any, question = next.blocks[0] as any;
+  if (before?.type !== "question" || !Array.isArray(before.analysis) || question?.type !== "question"
+      || !Array.isArray(question.options) || question.options.length < 2 || !question.analysis?.length) return false;
+  const first = question.stem?.[0]?.ref, number = String(question.number ?? "").trim();
+  if (!first || !/^\d{1,3}$/.test(number) || String(before.number ?? "").trim() === number) return false;
+  const opening = text(first)?.trim() ?? "";
+  if ((importPunctuatedQuestionStart(opening) ?? opening.match(/^(\d{1,3})\s+\S/)?.[1]) !== number) return false;
+  const start = before.analysis.findIndex((line: any) => line?.ref === first);
+  return start > 0 && refs.every((ref, i) => before.analysis[start + i]?.ref === ref);
+}
 /** The paragraphs a question is printed with, its parts' included, without its answers and analyses. */
 const wordsOf = (block: any): string[] => isQuestionBlock(block)
   ? [...collectRefs([block.stem ?? [], block.material ?? [], block.options ?? []]), ...(Array.isArray(block.questions) ? block.questions.flatMap(wordsOf) : [])] : collectRefs([block]);
@@ -447,7 +462,7 @@ export async function draftWithReferences(options: {
     ...fragment, key: `${fragment.key}_${index + 1}`, blocks: [block], ...(index && fragment.continuesPrevious ? { continuesPrevious: false } : {}) })));
   const planOutputs: PlanReply[] = [];
   const message = (error: unknown) => String(error instanceof Error ? error.message : error).slice(0, 300);
-  /** What an accepted fragment takes from a saved one: a line set out on its own there, or the entry of an answer key. */
+  /** Only accepted fragments take lines from their previous location. */
   type Taken = { owner: string; ref: string };
   const gives = (owner: AutonomousFragment, ref: string) => (owner.blocks as any[]).some(block => typeof block?.ref === "string" && !block.type && block.ref === ref
     || block?.type === "answerEntry" && collectRefs([block]).includes(ref));
@@ -462,6 +477,8 @@ export async function draftWithReferences(options: {
       const strip = (list: unknown) => Array.isArray(list) ? list.filter((item: any) => !collectRefs([item]).some(ref => refs.has(ref))) : list;
       const blocks = (fragment.blocks as any[]).flatMap(block => {
         if (typeof block?.ref === "string" && !block.type && refs.has(block.ref)) return [];
+        if (block?.type === "question" && Array.isArray(block.analysis))
+          return [{ ...block, analysis: block.analysis.filter((line: any) => !refs.has(line?.ref)) }];
         if (block?.type !== "answerEntry") return [block];
         const left = { ...block, answer: strip(block.answer), analysis: strip(block.analysis) };
         return collectRefs([left]).length ? [left] : [];
@@ -532,7 +549,14 @@ export async function draftWithReferences(options: {
         }
         // A fragment of paragraphs that are all placed already (answers written both in their questions and
         // again as a key) adds nothing: it is left out, not sent back.
-        if (refs.every(ref => owners.has(ref))) continue;
+        let fromAnalysis: AutonomousFragment | undefined;
+        if (refs.every(ref => owners.has(ref))) {
+          // Only another fragment in this reply may give up part of a solution. Keep saved work intact.
+          const owner = owners.get(refs[0]);
+          const previous = candidates.find(item => item.value.key === owner)?.value;
+          if (!previous || !refs.every(ref => owners.get(ref) === owner) || !choiceInAnalysis(previous, value, refs, text)) continue;
+          fromAnalysis = previous;
+        }
         const taken: Taken[] = [];
         // Asked once about structure the rules found by the printed labels that it takes away; what it writes then is
         // its judgment, and the teacher is told of it.
@@ -547,7 +571,7 @@ export async function draftWithReferences(options: {
         const inQuestion = new Set(value.blocks.filter(isQuestionBlock).flatMap(block => collectRefs([block])));
         for (const ref of refs.filter(ref => owners.has(ref) && inQuestion.has(ref))) {
           const owner = saved.get(owners.get(ref)!) ?? candidates.find(item => item.value.key === owners.get(ref))?.value;
-          if (!owner || !gives(owner, ref)) continue;
+          if (!owner || (owner !== fromAnalysis && !gives(owner, ref))) continue;
           taken.push({ owner: owner.key, ref }); owners.delete(ref);
         }
         // The answer key written after the questions that already hold its answers: its entries give those up.

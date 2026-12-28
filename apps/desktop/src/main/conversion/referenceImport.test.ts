@@ -712,6 +712,28 @@ describe("shared reference conversion", () => {
       expect(JSON.stringify(group.content[0])).not.toContain("1. 计算");
     });
 
+    it("separates a complete printed choice from the preceding analysis only when its number agrees", async () => {
+      const lines = { q1: "1. 写出一个偶数。", s1: "解：例如四。", q2: "2 哪个是质数？", a: "A. 三", b: "B. 六", s2: "解：三是质数。" };
+      const words = { ...input, sourcePath: "paper.docx", units: [{ id: "part_1", label: "正文", nativeReferences: true, images: [],
+        blocks: Object.entries(lines).map(([id, text]) => paragraph(id, text)),
+        sourceRoles: Object.fromEntries(Object.keys(lines).map(id => [id, "body" as const])) }] };
+      const read = async (number: string) => {
+        const fragments = [
+          { key: "first", blocks: [{ type: "question", number: "1", kind: "free-response", stem: [{ ref: "q1" }],
+            analysis: ["s1", "q2", "a", "b", "s2"].map(ref => ({ ref })) }] },
+          { key: "second", blocks: [{ type: "question", number, kind: "choice", stem: [{ ref: "q2" }],
+            options: [{ label: "A", content: [{ ref: "a" }] }, { label: "B", content: [{ ref: "b" }] }], analysis: [{ ref: "s2" }] }] }
+        ];
+        const result = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"),
+          draft: newAutonomousDraft(), actions: [], resumed: false, writer: { fragments, asked: true },
+          credentials: { model: "test", baseUrl: "https://example.invalid", apiKey: "test-only" }, sourceName: "试卷",
+          signal: new AbortController().signal, progress: () => {}, persist: async () => {} });
+        return result.draft.fragments.map(fragment => collectRefs(fragment.blocks));
+      };
+      expect(await read("2")).toEqual([["q1", "s1"], ["q2", "a", "b", "s2"]]);
+      expect(await read("3")).toEqual([["q1", "s1", "q2", "a", "b", "s2"]]);
+    });
+
     it("keeps a saved fragment when writing it again would leave out one of its paragraphs", async () => {
       const repairs: string[] = [];
       reply(() => ({ fragments: whole.fragments.filter(fragment => fragment.key !== "passage") }), prompt => {
