@@ -208,8 +208,9 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   const kept: { id: string; number: string }[] = [];
   const unanswered: Node[] = [];
   const removed = new Map<string, string>();
-  const originals: { node: Node; paper: string }[] = [];
+  const originals: { node: Node; paper: string; label: string }[] = [];
   let paper = "", masthead = false, printedAgain = false, continuing = !!scope?.continued;
+  const remember = (node: Node) => originals.push({ node, paper, label: number(node) });
   // Each masthead's first line, and all its lines read together, to the paper it heads.
   const mastheads = new Map<string, string>();
   // The masthead being read: its first line and all its lines so far. Title lines that read as the start of an earlier
@@ -230,7 +231,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     issues.push(issue + (from || copy ? `（${[from && `原题题干从 ${from} 起`, copy && `解析版这道题从 ${copy} 起`].filter(Boolean).join("，")}）` : ""));
     notices.push({ message: `第${number(node)}题与前面的同号题目可能是同一道题，未能合并，两处均已保留。`, questionIds: [node.attrs.id] });
     kept.push({ id: node.attrs.id, number: number(node) });
-    originals.push({ node, paper });
+    remember(node);
   };
   // Figures printed side by side may be one picture in one copy and cut apart in the other: two copies agree in
   // figures when both have some, or neither.
@@ -277,7 +278,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
   // where its solved copy is read whole: together they say what the copy says, and each of them is said in it. The
   // paper's question then takes the copy's parts, and the lines it was broken into go.
   const brokenApart = (copy: Node) => {
-    const own = originals.filter(entry => entry.paper === paper && number(entry.node) === number(copy));
+    const label = number(copy), own = originals.filter(entry => entry.paper === paper && entry.label === label);
     if (own.length !== 1 || hasSolution(own[0].node)) return;
     const original = own[0].node, solved = says(copy);
     let text = print(original).text, tables = print(original).tables, figures = print(original).figures.length;
@@ -342,11 +343,13 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     if (masthead) { mastheads.set(first, paper); mastheads.set(title, paper); }
     masthead = false; pending = undefined;
     if (!hasBody(node)) continue;
-    if (scope && !scope.added.has(node.attrs.id)) { originals.push({ node, paper }); continue; }
+    if (scope && !scope.added.has(node.attrs.id)) { remember(node); continue; }
     const claim = claims.get(node.attrs.id);
     const owners = claim ? refOwners.get(claim) ?? [] : [];
     const likeness = (entry: { node: Node }) => matches(entry.node, node, "count") ? 1 : resemblance(print(entry.node).text + print(entry.node).tables, print(node).text + print(node).tables);
-    const twins = (printedAgain || continuing) && number(node) ? originals.filter(entry => entry.paper === paper && number(entry.node) === number(node) && likeness(entry) >= 0.8) : [];
+    // Restrict expensive checks of wording, solutions and figures to earlier questions with this number.
+    const label = number(node), sameNumber = label ? originals.filter(entry => entry.label === label) : [];
+    const twins = printedAgain || continuing ? sameNumber.filter(entry => entry.paper === paper && likeness(entry) >= 0.8) : [];
     if (printedAgain || continuing) {
       const count = printings.get(printing) ?? { questions: 0, alike: 0, copies: [] };
       count.questions++; if (twins.length === 1) count.alike++;
@@ -358,13 +361,13 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
     if (!hasSolution(node)) {
       // Asked about at the end, if it is still a question of its own: it may yet be found to be part of one.
       if (claim) unanswered.push(node);
-      originals.push({ node, paper }); continue;
+      remember(node); continue;
     }
-    const candidates = originals.filter(entry => claim ? owners.length === 1 && entry.node.attrs.id === owners[0]
-      : number(node) && entry.paper === paper && matches(entry.node, node, "count"));
+    const candidates = claim ? originals.filter(entry => owners.length === 1 && entry.node.attrs.id === owners[0])
+      : sameNumber.filter(entry => entry.paper === paper && matches(entry.node, node, "count"));
     if (!claim && !candidates.length) {
-      const alike = number(node) ? originals.filter(entry => !hasSolution(entry.node) && number(entry.node) === number(node)
-        && resemblance(print(entry.node).text + print(entry.node).tables, print(node).text + print(node).tables) >= 0.8) : [];
+      const alike = sameNumber.filter(entry => !hasSolution(entry.node)
+        && resemblance(print(entry.node).text + print(entry.node).tables, print(node).text + print(node).tables) >= 0.8);
       // Under the paper's own masthead printed again, the solved copy is that paper once more: its question of the
       // same number, read nearly the same, is the paper's, when only one could be and the two agree in figures, parts
       // and answers. The paper keeps its wording and the teacher is told where the two were read differently.
@@ -383,7 +386,7 @@ export function reconcileRepeatedQuestions(document: ChalkLeeDocument, assets: C
         continue;
       }
       if (alike.length) unresolved(node, `第${number(node)}题前面已有内容相近的同号题目，像是解析版重复印出的题。是同一道题时，在解析版 question/questionGroup 上用 answerFor 指向原题题干 ref；确属不同题目时可直接完成。`, alike[0].node);
-      else originals.push({ node, paper });
+      else remember(node);
       continue;
     }
     const target = candidates.length === 1 ? candidates[0].node : undefined;
