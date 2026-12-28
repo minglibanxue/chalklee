@@ -165,20 +165,30 @@ createInterface({ input: process.stdin }).on("line", async line => {
       return permission(4, server.name + " / view_attachments");
     }
     assert.ok(params.prompt[0].text.includes("旧试卷"));
-    if (scenario === "tags" || scenario === "late-file") {
+    if (scenario === "tags") {
       update({sessionUpdate:"tool_call",toolCallId:"starting",kind:"read",status:"in_progress",title:"继续处理任务中"});
-      if (scenario === "late-file") {
-        update({sessionUpdate:"tool_call_update",toolCallId:"starting",locations:[{path:"notes.txt"}]});
-        return;
-      }
       update({sessionUpdate:"tool_call_update",toolCallId:"starting",status:"completed"});
     }
-    if (scenario === "questions" || scenario === "tags") {
-      update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",locations:[],title:"正在使用mcp__acp_ab12__document_questions读取题目"});
+    if (scenario === "questions" || scenario === "tags" || scenario === "late-execute") {
+      const title = scenario === "questions" ? "正在使用mcp__acp_ab12__document_questions读取题目" : "正在使用" + server.name + "读取文档题目及相关信息";
+      update({sessionUpdate:"tool_call",toolCallId:"description",kind:"read",status:"in_progress",locations:[],title});
+      if (scenario === "late-execute") {
+        update({sessionUpdate:"tool_call_update",toolCallId:"description",kind:"execute",status:"in_progress"});
+        return;
+      }
       return permission(5, server.name + " / document_questions");
     }
-    if (process.env.FAKE_CLI_SCENARIO === "read") {
+    if (scenario === "read") {
       update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"读取文件内容"});
+      update({sessionUpdate:"tool_call",toolCallId:"image",kind:"read",status:"in_progress",title:"读取图片文件",rawInput:{path:"figure.png"}});
+      update({sessionUpdate:"tool_call_update",toolCallId:"image",locations:[{path:"figure.png"}]});
+      update({sessionUpdate:"tool_call_update",toolCallId:"image",status:"completed",rawOutput:{text:"图片内容"}});
+      relay.stdin.end();
+      update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"已核对题图。"}});
+      return send({id:3,result:{stopReason:"end_turn"}});
+    }
+    if (scenario === "write") {
+      update({sessionUpdate:"tool_call",kind:"edit",status:"in_progress",title:"写入文件"});
       return;
     }
     update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"正在使用mcp__acp_abc123__file_trash"});
@@ -187,6 +197,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
     assert.equal(result.outcome.optionId, "ok");
     const response = await call(2,"tools/call",{name:"document_questions",arguments:args});
     update({sessionUpdate:"tool_call_update",toolCallId:"step5",status:"completed",rawOutput:response.result});
+    update({sessionUpdate:"tool_call_update",toolCallId:"description",kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__document_questions"}]});
     if (scenario === "tags") {
       const {questions,revision} = JSON.parse(response.result.content[0].text);
       const edits = questions.filter(q => !q.attrs.tags?.length).map(q => ({questionId:q.id,patch:{attrs:{tags:["三角形内角和"]}}}));
@@ -195,7 +206,6 @@ createInterface({ input: process.stdin }).on("line", async line => {
     }
     relay.stdin.end();
     assert.ok(response.result.content[0].text.includes("q1"));
-    update({sessionUpdate:"tool_call_update",toolCallId:"description",kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__document_questions"}]});
     update({sessionUpdate:"tool_call",toolCallId:"lookup",kind:"read",status:"in_progress",locations:[],title:'正在查找文件 "**/tool-results/*document_questions*" …'});
     update({sessionUpdate:"tool_call",toolCallId:"progress",kind:"read",status:"in_progress",locations:[],title:"继续处理任务中"});
     update({sessionUpdate:"agent_message_chunk",content:{type:"text",text:"共一道题。"}});
@@ -417,7 +427,19 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     expect(await readFile(`${log}.doubao`, "utf8")).not.toContain("delete 123");
   });
 
-  it.each([["login", "doubao login"], ["read", "已停止本次回答"], ["late-file", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {
+  it("keeps Doubao's answer after reading a file and a picture without putting their contents in the chat", async () => {
+    provider = "doubao-cli";
+    command = path.join(bin, "doubao");
+    await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
+    process.env.FAKE_CLI_SCENARIO = "read";
+    const { conversationId } = await service.send({ text: "核对旧试卷的题图", context: context() });
+    const conversation = await settled(conversationId);
+    expect(conversation.error).toBeNull();
+    expect(conversation.messages).toMatchObject([{ role: "user" }, { role: "assistant", content: [{ type: "text", text: "已核对题图。" }] }]);
+    expect(JSON.stringify(events)).not.toMatch(/figure\.png|图片内容/);
+  });
+
+  it.each([["login", "doubao login"], ["write", "已停止本次回答"], ["late-execute", "已停止本次回答"]])("handles Doubao %s without authorizing other operations", async (scenario, reason) => {
     provider = "doubao-cli";
     command = path.join(bin, "doubao");
     await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });

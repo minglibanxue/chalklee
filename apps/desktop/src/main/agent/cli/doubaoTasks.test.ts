@@ -40,13 +40,15 @@ const mcp = async (method, params) => {
 // Asks to use the tool, as Doubao does before each call, then calls it.
 const use = async (name, args) => {
   const id = ++step;
-  update({sessionUpdate:"tool_call",kind:"read",status:"in_progress",title:"正在使用mcp__acp_ab12__" + name});
+  const title = name === "next_task" ? "正在领取任务" : "正在使用mcp__acp_ab12__" + name;
+  update({sessionUpdate:"tool_call",toolCallId:"notice" + id,kind:"read",status:"in_progress",title});
   const answer = new Promise(resolve => waiting.set(id, resolve));
   send({id,method:"session/request_permission",params:{sessionId,toolCall:{kind:"other",toolCallId:"c" + id,title:server.name + " / " + name,rawInput:args},
     options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
   assert.equal((await answer).outcome.optionId, "ok");
   const result = (await mcp("tools/call", {name, arguments: args})).result;
   update({sessionUpdate:"tool_call_update",toolCallId:"c" + id,status:result.isError ? "failed" : "completed",rawOutput:result});
+  update({sessionUpdate:"tool_call_update",toolCallId:"notice" + id,kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__" + name}]});
   if (!result.isError) update({sessionUpdate:"tool_call",toolCallId:"progress" + id,kind:"read",status:"in_progress",title:"继续处理任务中"});
   return result;
 };
@@ -62,6 +64,10 @@ async function work(prompt) {
     if (task.includes("暂时没有新任务")) { result = await use("next_task", {}); continue; }
     fs.appendFileSync(log, "task " + JSON.stringify(task) + "\n");
     const pictures = result.content.filter(part => part.type === "image").map(part => part.data);
+    if (pictures.length) {
+      update({sessionUpdate:"tool_call",toolCallId:"picture",kind:"read",status:"in_progress",title:"读取图片文件"});
+      update({sessionUpdate:"tool_call_update",toolCallId:"picture",status:"completed",locations:[{path:"page.png"}]});
+    }
     if (task.includes("【这项任务可用的工具】")) {
       assert.ok(task.includes("read_page") && task.includes('"page"'));
       result = await use("submit_answer", {calls:[{name:"read_page",arguments:{page:2}}]});

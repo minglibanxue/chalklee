@@ -82,27 +82,19 @@ export const doubaoServeArgs = (model?: string, reasoning?: string) => ["acp", "
 
 export const DOUBAO_INITIALIZE = { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "ChalkLee", version: "1" } };
 
-export const DOUBAO_NATIVE_STOPPED = "豆包尝试直接操作本机文件或访问网络，已停止本次回答。";
+export const DOUBAO_NATIVE_STOPPED = "豆包尝试直接改动本机文件、执行命令或访问网络，已停止本次回答。";
 
 interface DoubaoStep {
   sessionUpdate?: unknown; status?: unknown; kind?: unknown; title?: unknown; toolCallId?: unknown;
   locations?: unknown; rawInput?: unknown; rawOutput?: { isError?: unknown };
 }
 
-function resultLookup(title: string, tool: string) {
-  const lookup = /^正在查找文件\s*"\*\*\/tool-results\/\*([a-z0-9_]+)\*"\s*(?:…|\.{3})?$/i.exec(title);
-  return lookup?.[1] === tool;
-}
+const BLOCKED_OPERATIONS = new Set(["edit", "delete", "move", "execute", "fetch"]);
 
-function hasTarget(step: DoubaoStep) {
-  return step.rawInput != null || (step.locations != null && (!Array.isArray(step.locations) || step.locations.length > 0));
-}
-
-/** Doubao reports task progress, result lookups and MCP descriptions as reads. None grants permission. */
+/** Read notices include progress, tool lookups and file previews. A notice never grants permission. */
 export class DoubaoToolCalls {
   private readonly approved = new Map<string, string | undefined>();
-  private readonly progress = new Set<string>();
-  private lastResultTool?: string;
+  private readonly reads = new Set<string>();
 
   constructor(private readonly server: string, private readonly tools: readonly string[]) {}
 
@@ -111,53 +103,36 @@ export class DoubaoToolCalls {
     const id = toolCall?.toolCallId;
     const name = this.tools.find(tool => toolCall?.title === this.server + " / " + tool);
     const allowed = session && sessionId === session && toolCall?.kind === "other" && name && (!required || name === required)
-      && typeof id === "string" && id && !this.approved.has(id) && !this.progress.has(id);
+      && typeof id === "string" && id && !this.approved.has(id) && !this.reads.has(id);
     const kind = allowed ? "allow_once" : "reject_once";
     const option = Array.isArray(options) && options.find(item => item?.kind === kind && typeof item.optionId === "string");
     const outcome = option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
     if (!allowed || !option) return { outcome };
-    this.lastResultTool = undefined;
     this.approved.set(id, name);
     return { outcome, start: { id, name } };
   }
 
   update(step: DoubaoStep | undefined) {
     if (!step) return;
-    const { sessionUpdate, status, toolCallId: id } = step;
-    if (sessionUpdate === "agent_message_chunk") this.lastResultTool = undefined;
-    if (sessionUpdate === "tool_call_update" && typeof id === "string") {
-      const done = status === "completed" || status === "failed";
-      // A later update can supply a target that was missing from the initial progress notification.
-      if (this.progress.has(id)) {
-        if (done) this.progress.delete(id);
-        if (hasTarget(step) || (step.kind != null && step.kind !== "read")) return "native";
-        return;
-      }
-      if (!done) return;
-      const name = this.approved.get(id);
-      if (!name) return;
-      this.approved.set(id, undefined); // Keep the ID spent for the rest of the session.
-      const isError = status === "failed" || step.rawOutput?.isError === true;
-      this.lastResultTool = isError ? undefined : name;
-      return { id, name, isError };
+    const { sessionUpdate, status, kind, toolCallId: id } = step;
+    if (sessionUpdate !== "tool_call" && sessionUpdate !== "tool_call_update") return;
+    // An update can reveal a different operation after an initial read. Never log titles, inputs or paths.
+    if (typeof kind === "string" && BLOCKED_OPERATIONS.has(kind)) {
+      appLog.warn("[doubao-cli] 已停止本次操作：" + kind);
+      return "native" as const;
     }
-    // Native reads can start without requesting permission. Stop as soon as the operation is reported.
-    if (sessionUpdate !== "tool_call" || status !== "in_progress") return;
-    if (step.kind === "read" && typeof step.title === "string" && step.rawInput == null) {
-      // Task mode can start before the first permission request. Result lookups still need a matching success.
-      const progress = step.title === "继续处理任务中"
-        ? (this.tools.length > 0 && this.approved.size === 0) || this.lastResultTool !== undefined
-        : this.lastResultTool !== undefined && resultLookup(step.title, this.lastResultTool);
-      if (progress && typeof id === "string" && id && !this.approved.has(id) && !hasTarget(step)) {
-        this.progress.add(id);
-        return;
-      }
-      const mcp = /(?<![a-z0-9_.\\/-])mcp__acp_[a-z0-9]+__([a-z0-9_]+)(?![a-z0-9_.\\/-])/i.exec(step.title);
-      const locations = step.locations ?? [];
-      if (mcp && this.tools.includes(mcp[1]) && Array.isArray(locations) && locations.every(item => item?.path === mcp[0])) return;
+    if (typeof id !== "string" || !id) return;
+    const done = status === "completed" || status === "failed";
+    if (kind === "read" || this.reads.has(id)) {
+      if (done) this.reads.delete(id);
+      else this.reads.add(id);
+      return;
     }
-    this.lastResultTool = undefined;
-    if (["read", "edit", "delete", "move", "execute", "fetch"].includes(String(step.kind))) return "native";
+    if (sessionUpdate !== "tool_call_update" || !done) return;
+    const name = this.approved.get(id);
+    if (!name) return;
+    this.approved.set(id, undefined); // Keep the ID spent for the rest of the session.
+    return { id, name, isError: status === "failed" || step.rawOutput?.isError === true };
   }
 }
 

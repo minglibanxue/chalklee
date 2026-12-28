@@ -23,74 +23,67 @@ describe("Doubao task and result notifications", () => {
   };
   const completed = { sessionUpdate: "tool_call_update", toolCallId: "q", status: "completed" };
   const progress = { sessionUpdate: "tool_call", toolCallId: "p", status: "in_progress", kind: "read", title: "继续处理任务中" };
+  const reading = { ...progress, title: "正在使用chalklee读取文档题目及相关信息", locations: [] };
   const lookup = { ...progress, title: '正在查找文件 "**/tool-results/*document_questions*" …' };
   const session = () => new DoubaoToolCalls("server", ["document_questions", "document_outline"]);
 
-  it("tracks startup progress separately from tool permissions and results", () => {
-    const calls = session();
-    expect(calls.update({ ...progress, locations: [] })).toBeUndefined();
-    expect(calls.permission("s", { ...request, toolCall: { ...request.toolCall, toolCallId: "p" } }).outcome.optionId).toBe("no");
-    expect(calls.update({ ...completed, toolCallId: "p" })).toBeUndefined();
-    expect(calls.update(lookup)).toBe("native");
-    expect(new DoubaoToolCalls("server", []).update(progress)).toBe("native");
-  });
-
   it.each([
-    { toolCallId: "" }, { title: "继续处理任务中 notes.txt" }, { rawInput: { path: "notes.txt" } },
-    { locations: [{ path: "notes.txt" }] }, { kind: "execute" }, { kind: "fetch" }
-  ])("rejects operations disguised as task startup (%j)", change => {
-    expect(session().update({ ...progress, ...change })).toBe("native");
+    progress, reading, lookup,
+    { ...reading, title: "读取图片文件", rawInput: { path: "figure.png" }, locations: [{ path: "figure.png" }] },
+    { ...progress, title: "读取文件内容", toolCallId: undefined },
+    { ...reading, title: "读取 C:\\Documents\\notes.txt" },
+    { ...reading, title: "正在读取/tmp/notes" },
+    { ...reading, title: "正在使用mcp__acp_ab12__document_questions读取题目" },
+    { ...reading, title: "Looking up question details", locations: [{ path: "mcp__acp_ab12__document_questions" }] },
+    { ...reading, title: undefined, rawInput: { file_path: "notes.txt" } }
+  ])("continues after a read regardless of title or file details ($title)", step => {
+    const calls = session();
+    expect(calls.update(step)).toBeUndefined();
+    expect(calls.update({ ...completed, toolCallId: step.toolCallId, locations: [{ path: "figure.png" }] })).toBeUndefined();
   });
 
-  it.each([{ rawInput: { path: "notes.txt" } }, { kind: "edit" }])("stops if startup progress turns into an operation (%j)", change => {
+  it("accepts late file details without granting a tool permission or reporting a result", () => {
     const calls = session();
     expect(calls.update(progress)).toBeUndefined();
-    expect(calls.update({ ...completed, toolCallId: "p", ...change })).toBe("native");
+    expect(calls.update({ sessionUpdate: "tool_call_update", toolCallId: "p", rawInput: { path: "notes.txt" } })).toBeUndefined();
+    expect(calls.permission("s", { ...request, toolCall: { ...request.toolCall, toolCallId: "p" } }).outcome.optionId).toBe("no");
+    expect(calls.permission("s", { ...request, toolCall: { ...request.toolCall, kind: "read" } }).outcome.optionId).toBe("no");
+    expect(calls.permission("s", request).outcome.optionId).toBe("yes");
+    expect(calls.update({ ...completed, toolCallId: "p", locations: [{ path: "notes.txt" }] })).toBeUndefined();
+    expect(calls.update(completed)).toEqual({ id: "q", name: "document_questions", isError: false });
+    expect(calls.update(lookup)).toBeUndefined();
+    expect(calls.update(completed)).toBeUndefined();
   });
 
-  it("requires a successful approved call in the same session and spends each approval once", () => {
+  it("requires a matching session, tool, attachment order and unused approval ID", () => {
     const calls = session();
     expect(calls.permission("other", request).outcome.optionId).toBe("no");
-    calls.update(completed);
-    expect(calls.update(lookup)).toBe("native");
+    expect(calls.permission("s", request, "view_attachments").outcome.optionId).toBe("no");
+    expect(new DoubaoToolCalls("server", []).permission("s", request).outcome.optionId).toBe("no");
     expect(calls.permission("s", request).outcome.optionId).toBe("yes");
-    expect(calls.update(progress)).toBe("native");
-    calls.update({ ...completed, rawOutput: { isError: true } });
+    expect(calls.update({ ...completed, rawOutput: { isError: true } })).toMatchObject({ name: "document_questions", isError: true });
     expect(calls.permission("s", request).outcome.optionId).toBe("no");
-    calls.update(completed);
-    expect(calls.update(progress)).toBe("native");
   });
 
-  it("does not grant permissions for result handling or carry it into the next reply", () => {
+  it.each(["edit", "delete", "move", "execute", "fetch"])("stops %s both at startup and on a later update", kind => {
     const calls = session();
-    calls.permission("s", request);
-    calls.update(completed);
-    expect(calls.permission("s", { ...request, toolCall: lookup }).outcome.optionId).toBe("no");
-    calls.update({ sessionUpdate: "agent_message_chunk" });
-    expect(calls.update(lookup)).toBe("native");
+    expect(calls.update({ ...progress, kind, title: "正在使用mcp__acp_ab12__document_questions" })).toBe("native");
+    expect(calls.update(reading)).toBeUndefined();
+    expect(calls.update({ ...completed, toolCallId: "p", kind })).toBe("native");
+    expect(calls.update({ sessionUpdate: "tool_call_update", kind, status: "in_progress" })).toBe("native");
+    expect(calls.permission("s", { ...request, toolCall: { ...request.toolCall, kind } }).outcome.optionId).toBe("no");
   });
 
-  it("stops when a progress notification later identifies a file", () => {
-    const calls = session();
-    calls.permission("s", request);
-    calls.update(completed);
-    expect(calls.update(progress)).toBeUndefined();
-    expect(calls.update({ sessionUpdate: "tool_call_update", toolCallId: "p", locations: [{ path: "notes.txt" }] })).toBe("native");
-  });
-
-  it.each([
-    { ...progress, title: "读取文件内容" },
-    { ...progress, rawInput: { file_path: "notes.txt" } },
-    { ...lookup, locations: [{ path: "notes.txt" }] },
-    { ...lookup, title: '正在查找文件 "**/tool-results/*document_outline*" …' },
-    { ...lookup, title: '正在查找文件 "../tool-results/*document_questions*" …' },
-    { ...lookup, title: '正在查找文件 "**/tool-results/*document_questions*" ../../notes.txt' },
-    ...["edit", "delete", "move", "execute", "fetch"].map(kind => ({ ...progress, kind, title: "正在使用mcp__acp_ab12__document_questions" }))
-  ])("still stops native operations after a tool result ($kind, $title)", step => {
-    const calls = session();
-    calls.permission("s", request);
-    calls.update(completed);
-    expect(calls.update(step)).toBe("native");
+  it("keeps titles, inputs and paths out of logs", () => {
+    const log = vi.spyOn(appLog, "warn").mockImplementation(() => {});
+    try {
+      const details = { ...reading, title: "私密文档", rawInput: { path: "private.txt" }, locations: [{ path: "private.png" }] };
+      expect(session().update(details)).toBeUndefined();
+      expect(log).not.toHaveBeenCalled();
+      expect(session().update({ ...details, kind: "edit" })).toBe("native");
+      expect(log).toHaveBeenCalledOnce();
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/私密文档|private\.txt|private\.png/);
+    } finally { log.mockRestore(); }
   });
 });
 
