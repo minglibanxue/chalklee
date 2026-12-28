@@ -451,8 +451,9 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
   const earlier = new Set(kept.slice(0, lastQuestion + 1).filter(node => ["heading", "paragraph"].includes(node.type)).map(node => titleKey(importText(node))));
   // A masthead is reprinted with its lines split or joined differently ("…（江苏卷） 地理" over one line or two).
   const masthead = (node: ChalkLeeBlockNode) => {
+    if (node.type !== "heading" && node.type !== "paragraph") return false;
     const key = titleKey(importText(node));
-    return ["heading", "paragraph"].includes(node.type) && key.length >= 2 && [...frontMatter].some(front => front === key || front.includes(key) || key.includes(front) && front.length >= 2);
+    return key.length >= 2 && [...frontMatter].some(front => front === key || front.includes(key) || key.includes(front) && front.length >= 2);
   };
   const reprintedSection = (node: ChalkLeeBlockNode) => ["heading", "paragraph"].includes(node.type) && earlier.has(titleKey(importText(node)))
     && (!!importSectionLabel(importText(node)) || isImportSubsectionHeading(importText(node)));
@@ -467,32 +468,47 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
   // The two copies are often read differently ("A. £19. 15." and "A £19.15."): only letters and digits are compared.
   const questionKey = (node: any): string => printedKey(importText(withoutAnswers(node)));
   const fullKey = (node: any): string => printedKey(importText(node));
+  // Running titles can recur on every page. Index each preceding block just once, up to the title being checked.
+  const questions = new Map<string, Set<string>>(), texts = new Set<string>();
+  let indexed = 0;
   for (let start = current.findIndex(node => node.type === "question" || node.type === "questionGroup") + 1; start > 0 && start < current.length; start++) {
     if (!masthead(current[start])) continue;
-    const before = current.slice(0, start), questions = new Map<string, string[]>(), texts = new Set<string>();
-    for (const node of before) {
+    while (indexed < start) {
+      const node = current[indexed++], printed = fullKey(node);
       if (node.type === "question" || node.type === "questionGroup") {
-        const key = questionKey(node);
-        questions.set(key, [...questions.get(key) ?? [], fullKey(node)]);
+        const key = questionKey(node), copies = questions.get(key) ?? new Set<string>();
+        copies.add(printed);
+        questions.set(key, copies);
       }
-      texts.add(fullKey(node));
+      texts.add(printed);
     }
     // A reprinted line may be split or joined differently from the paper (a section title with its directions), or left
     // unstructured where the paper has it inside a question (a stem, an option, with its number in front): its text
     // only has to appear somewhere in the earlier copy.
-    const earlierText = [...texts].join("|");
-    const printedBefore = (key: string) => texts.has(key) || key.length >= 4 && (earlierText.includes(key) || earlierText.includes(key.replace(/^\d{1,3}/, "")));
-    const copy = current.slice(start).filter(meaningful);
+    let earlierText: string | undefined;
+    const printedBefore = (key: string) => {
+      if (texts.has(key)) return true;
+      if (key.length < 4) return false;
+      earlierText ??= [...texts].join("|");
+      return earlierText.includes(key) || earlierText.includes(key.replace(/^\d{1,3}/, ""));
+    };
     const repeats = (node: ChalkLeeBlockNode) => {
       if (node.type === "question" || node.type === "questionGroup") {
         const earlier = questions.get(questionKey(node));
-        return !!earlier && (!answered(node) || earlier.includes(fullKey(node)));
+        return !!earlier && (!answered(node) || earlier.has(fullKey(node)));
       }
       return masthead(node) || ["heading", "paragraph"].includes(node.type) && printedBefore(fullKey(node));
     };
-    if (!copy.some(node => node.type === "question" || node.type === "questionGroup") || !copy.every(repeats)) continue;
+    let count = 0, repeated = true;
+    for (let i = start; i < current.length; i++) {
+      const node = current[i];
+      if (!meaningful(node)) continue;
+      if (!repeats(node)) { repeated = false; break; }
+      if (node.type === "question" || node.type === "questionGroup") count++;
+    }
+    if (!repeated || !count) continue;
     current.slice(start).forEach(drop);
-    notices.push({ message: `卷末重印了前面的 ${copy.filter(node => node.type === "question" || node.type === "questionGroup").length} 道题且没有新的答案，已略去重印部分。` });
+    notices.push({ message: `卷末重印了前面的 ${count} 道题且没有新的答案，已略去重印部分。` });
     break;
   }
   // A solved copy that reprints each question before its answer, with only the answer and analysis placed in the
