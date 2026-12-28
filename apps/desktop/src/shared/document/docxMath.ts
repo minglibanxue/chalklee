@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { renderToString } from "katex";
 import "katex/contrib/mhchem";
+import { displayEnvironmentMath } from "../latex/math";
 import { editableChemistryLatex } from "./mathLatex";
 
 export const docxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
@@ -40,8 +41,12 @@ function joinFunctionNames(children: Element[]): Element[] {
 
 /** A formula as KaTeX's MathML, each element's children in the places MathML gives them. */
 export function mathElements(latex: string, displayMode = false): MathElement[] {
+  // The same steps can stand alone or have words beside them. Use the unnumbered rows
+  // from LaTeX import in both cases so Word and EE get the same editable matrix.
+  const rows = /^\\begin\s*\{(align\*?|gather\*?|eqnarray\*?)\}([\s\S]*)\\end\s*\{\1\}$/.exec(latex.trim());
+  const source = rows ? displayEnvironmentMath(rows[1], rows[2]) : latex;
   // Chemistry written the plain way, as the formula editor shows it: Word has no \ce, and KaTeX's draws it with phantoms.
-  return elements(parser.parse(renderToString(editableChemistryLatex(latex), { output: "mathml", strict: "ignore", displayMode })));
+  return elements(parser.parse(renderToString(editableChemistryLatex(source), { output: "mathml", strict: "ignore", displayMode })));
 }
 
 const property = (name: string, value: string) => `<m:${name} m:val="${docxXml(value)}"/>`;
