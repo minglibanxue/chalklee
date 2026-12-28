@@ -686,7 +686,7 @@ export interface ChalkLeeDifficultyStyle {
 
 /** A look the document's CSS designed for one thing, kept whole: what drew it, and the number settings that went with it. */
 export interface ChalkLeeDesignedLook {
-  /** `h1`…`h6`; `solutions`, how answers and analyses are marked; `tables`; `number.3`, how questions of class 3 are numbered (1: the paper's). */
+  /** `h1`…`h6`; `solutions`, how answers and analyses are marked; `tables`; `subNumbers`, the numbers of parts; `number.3`, how questions of class 3 are numbered (1: the paper's). */
   for: string;
   css: string;
   /** With a class's numbers: its settings the CSS was drawn for. */
@@ -989,6 +989,8 @@ export type ChalkLeeHeadingNumbering = {
 export type ChalkLeeQuestionNumbering = {
   style?: "dot" | "comma" | "paren" | "circle" | "plain";
   subStyle?: "dot" | "paren" | "circle";
+  /** Decoration on the number alone. A badge shows the digit and keeps subStyle for the return to text. */
+  subLook?: "text" | "disc" | "rounded" | "outline";
   fontWeight?: "normal" | "bold";
   color?: string;
   /** A thin box around the number. */
@@ -1004,6 +1006,10 @@ export type ChalkLeeQuestionNumbering = {
   subFontWeight?: "normal" | "bold";
   /** Their colour; absent, that of the number of the question they are in. */
   subColor?: string;
+  /** The surface around each part. Omit to use the document's design, none removes its frame and fill. */
+  subFrame?: "none" | "line" | "tint";
+  /** Vertical space between rows of parts, excluding any room left for answers. */
+  subGapPt?: number;
 };
 
 export type ChalkLeeDesign = { name?: string; css: string };

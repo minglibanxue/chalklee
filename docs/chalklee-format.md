@@ -558,15 +558,22 @@ SVG 填满所在区域，区域的磅值尺寸由纸张和页边距决定：把�
 所有字段都可选：
 
 - `style` 是题号的写法：`dot`（1.）、`comma`（1、）、`paren`（(1)）、`circle`（① 到 ㊿，之后为 51.）或 `plain`（只有数字，通常与 `frame` 一起用）。
-- `subStyle` 是题组中小题的写法：`paren`、`dot` 或 `circle`。
+- `subStyle` 是题组中小题的写法，可选 `paren`、`dot` 或 `circle`。
+- `subLook` 只设置小题号的外观。`text` 按 `subStyle` 显示文字，`disc`（圆形）、`rounded`（圆角方框）、`outline`（描边）用数字绘制，保留 `subStyle` 供切回文字时使用。省略时沿用文档的设计。接着全卷编号的小题沿用大题号。
+- `subFrame` 指定各小题的外观。`none` 去掉小题外框和底色，`line` 画细线框，`tint` 铺浅底。线框和底色采用调浅的小题号颜色。
+- `subGapPt` 是相邻两行小题之间的距离，单位为磅，取值 0 到 72。并排的小题保持原有水平间距。省略 `subFrame` 或 `subGapPt` 时相应外观沿用文档的设计。接着全卷编号、共用选项和关联填空的题组不使用这两项。
 - `fontWeight` 为 `normal` 或 `bold`，`color` 为十六进制颜色，`frame: true` 给题号加细框。
-- `slotPt` 是题号一共占的宽度，也就是题干文字的起点，12 至 90 磅，画成一块的题号占满它；省略时按题号的写法取。`subIndent: true` 时小题从大题题干的起点开始排，省略时从题号的位置开始。`subFontWeight` 是小题号的粗细，`normal` 或 `bold`，省略时与题号相同；`subColor` 是小题号的颜色，省略时与所在大题的题号相同。接着全卷编号的小题不受这两项影响。
+- `slotPt` 是题号一共占的宽度，也就是题干文字的起点，12 至 90 磅，画成一块的题号占满它；省略时按题号的写法取。`subIndent: true` 时小题从大题题干的起点开始排，省略时从题号的位置开始。`subFontWeight` 是小题号的粗细，`normal` 或 `bold`，`subColor` 是小题号的颜色。省略时沿用小题号设计或所在大题的题号设置。接着全卷编号的小题不受这两项影响。
 
 没有这项设置的文档使用 `dot`、`paren`、加粗、深蓝 `#113264`，不加框。
 
 题号只在显示和输出时生成，不属于题目文字。固定题号（`number: { mode: "fixed", label }`）只含数字时，无论写成 `3`、`3.`、`3、`、`(3)`、`（3）` 还是 `③`，都按样式显示；带字母或文字的标号（如 `例1`）按原样印出。
 
-文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。`--design-number-slot` 只在 `:root` 上设置，用 pt 写出题号一共占的宽度，也就是题干文字的起点。导出 Word 时保留写法、粗细、边框和题号占的宽度，题号用黑色。
+文档 CSS 可以用以下变量重新设计题号，设在 `:root`、`[data-question-style]` 或 `[data-chalklee-subquestions]` 上：`--design-number-color`、`--design-number-weight`、`--design-number-background`、`--design-number-border`、`--design-number-radius`、`--design-number-box`（题号框的宽度）和 `--design-number-align`。`--design-number-slot` 只在 `:root` 上设置，用 pt 写出题号一共占的宽度，也就是题干文字的起点。
+
+小题号的自定义设计把变量写在 `[data-chalklee-subquestions]` 上。切换样式时，`appearance.designedLooks` 中 `for` 为 `"subNumbers"` 的条目保存这部分 CSS 和当时的 `subStyle`、`subFontWeight`、`subColor`。恢复时保留大题号、小题外框、对齐位置和间距。
+
+导出 Word 时题号保留为可编辑文字。圆形小题号使用带圈数字，圆角方框使用字符底纹，描边使用字符边框。复杂图形以卷面和 PDF 为准。
 
 文档 CSS 可以在 `:root` 上用以下变量重新设计答案和解析，题后的答案、解析和题组汇总的答案一起变：`--design-solution-color`（答案标签）、`--design-solution-analysis-color`（解析标签，默认同答案）、`--design-solution-text`（答案和解析的文字，默认同正文或区域样式的颜色）、`--design-solution-label-background`、`--design-solution-label-text`、`--design-solution-label-radius`、`--design-solution-label-padding`（填色标签）、`--design-solution-divider`（标签右侧的竖线）、`--design-solution-background` 和 `--design-solution-border`（答案块的底色和边线）。应用自带的答案解析样式写在 `/* chalklee-solutions: 名称 */` 与 `/* end chalklee-solutions */` 之间，换一种时整段替换。
 

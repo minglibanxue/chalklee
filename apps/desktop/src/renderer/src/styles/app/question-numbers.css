@@ -1,5 +1,5 @@
 /* 题号：写法与样子是整份文档的一项设置（appearance.questionNumbering），由纸张上的 data-question-number-*、
-   data-sub-number-style 属性给出。每道题的编号来自 --chalklee-number-value（自动编号与只有数字的手动编号），
+   data-sub-number-style 和 data-sub-number-look 属性给出。每道题的编号来自 --chalklee-number-value（自动编号与只有数字的手动编号），
    照原样显示的手动编号（如“(1)”“例1”）用 --chalklee-number-text。屏幕与打印共用。
    文档的设计 CSS 用 --design-number-color、-weight、-background、-border、-radius、-box（题号框宽度）、-align
    和 -slot（题号占的宽度，只写在 :root 上，小题不变）
@@ -24,10 +24,13 @@
     --chalklee-number-color: var(--chalklee-number-color-setting, #113264);
   }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-weight="normal"] { --chalklee-number-weight: 400; }
-  /* 小题号另设的颜色和粗细；接着全卷编号的小题照题号的。 */
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-color] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-color: var(--chalklee-sub-number-color); --design-number-color: var(--chalklee-sub-number-color); }
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="normal"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 400; }
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="bold"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-weight: 700; }
+  /* 单独指定的小题号颜色和粗细优先于模板。接着全卷编号的小题照题号的。 */
+  .chalklee-sub-number-thumb[data-sub-number-color] [data-chalklee-subquestions],
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-color] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution:not([data-solution-continues])) { --chalklee-part-number-color: var(--chalklee-sub-number-color); }
+  .chalklee-sub-number-thumb[data-sub-number-weight="normal"] [data-chalklee-subquestions],
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="normal"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution:not([data-solution-continues])) { --chalklee-part-number-weight: 400; }
+  .chalklee-sub-number-thumb[data-sub-number-weight="bold"] [data-chalklee-subquestions],
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-weight="bold"] :is(.chalklee-question-object:not([data-question-number-mode="continue"]) > .chalklee-question-object-content [data-chalklee-subquestions], .chalklee-group-solution:not([data-solution-continues])) { --chalklee-part-number-weight: 700; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="comma"] { --chalklee-number-after: "、"; --chalklee-number-slot: 21pt; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="paren"] { --chalklee-number-before: "("; --chalklee-number-after: ")"; --chalklee-number-slot: 22pt; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="circle"] { --chalklee-number-after: ""; --chalklee-number-counter: chalklee-circled; }
@@ -60,6 +63,34 @@
   :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="dot"] :is([data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-before: ""; --chalklee-number-after: "."; --chalklee-number-slot: 18pt; }
   :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="circle"] :is([data-chalklee-subquestions], .chalklee-group-solution) { --chalklee-number-before: ""; --chalklee-number-after: ""; --chalklee-number-counter: chalklee-circled; --chalklee-number-slot: 18pt; }
 
+  /* A chosen look replaces inherited decoration only on the parts. The paper's number
+     column and the text form used for answers and for returning to 文字 stay put. */
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-look] [data-chalklee-subquestions]:not([data-question-number-mode="continue"] *) {
+    --design-number-background: initial;
+    --design-number-radius: initial;
+    --design-number-border: initial;
+    --design-number-box: initial;
+    --design-number-align: initial;
+    --design-number-color: initial;
+    --design-number-weight: initial;
+  }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-look]:where(:not([data-sub-number-look="text"])) [data-chalklee-subquestions]:not([data-question-number-mode="continue"] *) {
+    --chalklee-number-before: "";
+    --chalklee-number-after: "";
+    --chalklee-number-counter: decimal;
+    --design-number-align: center;
+    --design-number-box: 1.3em;
+    --design-number-radius: .3em;
+    --design-number-background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-look="disc"] [data-chalklee-subquestions]:not([data-question-number-mode="continue"] *) {
+    --design-number-radius: 50%;
+  }
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-look="outline"] [data-chalklee-subquestions]:not([data-question-number-mode="continue"] *) {
+    --design-number-background: transparent;
+    --design-number-border: .5pt solid currentColor;
+  }
+
   /* 小题接着全卷编号的题组：小题用大题的写法，比如“33.”，题组本身不显示题号。 */
   :is(.chalklee-paper, .chalklee-number-thumb) [data-question-number-mode="continue"] [data-chalklee-subquestions],
   :is(.chalklee-paper, .chalklee-number-thumb) .chalklee-group-solution[data-solution-continues] {
@@ -75,10 +106,21 @@
   /* ㊿ 以后的圆圈题号写成“51.”。 */
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="circle"] [data-number-large]:not([data-chalklee-subquestions] *),
   :is(.chalklee-paper, .chalklee-number-thumb)[data-question-number-style="circle"] [data-question-number-mode="continue"] [data-chalklee-subquestions] [data-number-large],
-  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="circle"] [data-chalklee-subquestions] [data-number-large] {
+  :is(.chalklee-paper, .chalklee-number-thumb)[data-sub-number-style="circle"]:is(:not([data-sub-number-look]), [data-sub-number-look="text"]) [data-chalklee-subquestions]:not([data-question-number-mode="continue"] *) [data-number-large] {
     --chalklee-number-counter: decimal;
     --chalklee-number-after: ".";
   }
+}
+
+/* 接着全卷编号的每一题也沿用大题号的设计，跳过文档给小题列表单独指定的装饰。 */
+.chalklee-paper .chalklee-question-object[data-question-number-mode="continue"] [data-chalklee-subquestions] {
+  --design-number-background: inherit;
+  --design-number-radius: inherit;
+  --design-number-border: inherit;
+  --design-number-box: inherit;
+  --design-number-align: inherit;
+  --design-number-color: inherit;
+  --design-number-weight: inherit;
 }
 
 /* 文档定的题号宽度（questionNumbering.slotPt），或模板另定的，如宽的双段题号：题干、选项和答案都从它右边起。没定时照上面的写法。 */
@@ -161,8 +203,8 @@
   border: var(--design-number-border, var(--chalklee-number-border, 0));
   border-radius: var(--design-number-radius, 0);
   background: var(--design-number-background, none);
-  color: var(--design-number-color, var(--chalklee-number-color, currentColor));
-  font-weight: var(--design-number-weight, var(--chalklee-number-weight, 700));
+  color: var(--chalklee-part-number-color, var(--design-number-color, var(--chalklee-number-color, currentColor)));
+  font-weight: var(--chalklee-part-number-weight, var(--design-number-weight, var(--chalklee-number-weight, 700)));
   font-style: normal;
   line-height: 1.3;
   text-align: var(--design-number-align, var(--chalklee-number-align, left));
@@ -220,6 +262,8 @@
 }
 /* Two numbered lines and a stem line between them fill the 44px the thumbnail leaves inside its margins. */
 .chalklee-number-thumb > i { flex: none; width: 62%; margin: 3.5px 0 3.5px var(--chalklee-number-slot); }
+.chalklee-sub-number-thumb { justify-content: center; }
+.chalklee-sub-number-thumb .chalklee-number-thumb-line + .chalklee-number-thumb-line { margin-top: 6px; }
 
 /* 作答括号：选择题、判断题的（　　）印在哪里是整份文档的一项设置（appearance.answerBracket），题干里的括号不改，由 editor/answerBrackets.ts
    在卷面上换位置；括号里留几个字宽（answerBracketWidth）也全文统一，由它按已有的空格算出字距。不设时就是题干里的样子。 */

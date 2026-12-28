@@ -270,12 +270,17 @@ export function chalkLeeQuestionNumberPaperAttributes(numbering: ChalkLeeQuestio
     attributes: {
       "data-question-number-style": look.style,
       "data-sub-number-style": look.subStyle,
+      "data-sub-number-look": numbering?.subLook,
       "data-question-number-weight": look.fontWeight,
       "data-question-number-frame": look.frame ? "true" : undefined,
       "data-sub-indent": numbering?.subIndent ? "true" : undefined,
       "data-sub-number-weight": numbering?.subFontWeight,
-      "data-sub-number-color": numbering?.subColor ? "own" : undefined
+      "data-sub-number-color": numbering?.subColor ? "own" : undefined,
+      "data-sub-frame": numbering?.subFrame,
+      "data-sub-gap": numbering?.subGapPt != null ? "true" : undefined
     },
-    style: { "--chalklee-number-color-setting": look.color, ...numbering?.subColor ? { "--chalklee-sub-number-color": numbering.subColor } : {}, ...column !== null ? { "--chalklee-number-slot-setting": `${column}pt` } : {} }
+    style: { "--chalklee-number-color-setting": look.color, ...numbering?.subColor ? { "--chalklee-sub-number-color": numbering.subColor } : {},
+      ...numbering?.subGapPt != null ? { "--chalklee-sub-gap": `${numbering.subGapPt}pt` } : {},
+      ...column !== null ? { "--chalklee-number-slot-setting": `${column}pt` } : {} }
   };
 }

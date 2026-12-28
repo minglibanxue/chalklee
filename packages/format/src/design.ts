@@ -370,28 +370,28 @@ export function chalkLeeDesignWithoutVariables(css: string | undefined, prefix: 
 
 /**
  * What the document CSS draws the numbers of one class of question with — the `--design-number-` variables on the class
- * and what is written on the number itself — and the CSS without it. Class 1 is every number no class is named for.
+ * and what is written on the number itself — and the CSS without it. Numbers scoped to the subquestion list belong to the parts alone.
  * Both are as given where nothing draws them.
  */
-export function chalkLeeDesignNumberRules(css: string | undefined, category: number): { own: string; rest: string } {
+export function chalkLeeDesignNumberRules(css: string | undefined, category: number | "subNumbers"): { own: string; rest: string } {
   const text = css ?? "";
   if (!text.includes("--design-number-") && !/::?(before|marker)/.test(text)) return { own: "", rest: text };
   let sheet: Root;
   try { sheet = postcss.parse(text); } catch { return { own: "", rest: text }; }
   const own: string[] = [];
-  sheet.each(rule => {
-    if (rule.type !== "rule") return;
+  sheet.walkRules(rule => {
     const mine: { selector: string; number: boolean }[] = [], others: string[] = [];
     try {
       selectorParser(root => {
         root.each(selector => {
-          let named: number | null = null, stem = false;
+          let named: number | null = null, stem = false, subquestions = false;
           selector.walkAttributes(node => {
+            if (node.attribute === "data-chalklee-subquestions" && node.parent?.parent?.value !== ":not") subquestions = true;
             if (node.attribute === "data-chalklee-category") named = Number(node.value);
             if (node.attribute === "data-chalklee-region" && node.value === "stem") stem = true;
           });
           const number = stem && selector.nodes.some(node => node.type === "pseudo" && node.value === "::before");
-          if ((named ?? 1) === category) mine.push({ selector: selector.toString().trim(), number }); else others.push(selector.toString().trim());
+          if ((subquestions ? "subNumbers" : named ?? 1) === category) mine.push({ selector: selector.toString().trim(), number }); else others.push(selector.toString().trim());
         });
       }).processSync(rule.selector);
     } catch { return; }
@@ -402,12 +402,20 @@ export function chalkLeeDesignNumberRules(css: string | undefined, category: num
     if (!drawing.length) return;
     for (const number of [false, true]) {
       const selectors = drawing.filter(item => item.number === number).map(item => item.selector);
-      if (selectors.length) own.push(`${selectors.join(", ")} { ${taken(number).map(node => node.toString()).join("; ")}; }`);
+      if (!selectors.length) continue;
+      const css = `${selectors.join(", ")} { ${taken(number).map(node => node.toString()).join("; ")}; }`;
+      const parent = rule.parent;
+      own.push(parent?.type === "atrule" ? `@${parent.name} ${parent.params} { ${css} }` : css);
     }
     // What is left of the rule: all of it for the other questions, the rest of its declarations for these.
     const left = mine.filter(({ number }) => !number).map(item => item.selector), kept = declarations.filter(node => !taken(false).includes(node));
     if (left.length && kept.length) rule.before(rule.clone({ selector: left.join(", "), nodes: kept.map(node => node.clone()) }));
-    if (others.length) rule.selector = others.join(", "); else rule.remove();
+    if (others.length) rule.selector = others.join(", ");
+    else {
+      const parent = rule.parent;
+      rule.remove();
+      if (parent?.type === "atrule" && !parent.nodes.length) parent.remove();
+    }
   });
   return own.length ? { own: own.join("\n"), rest: sheet.toString().trim() } : { own: "", rest: text };
 }

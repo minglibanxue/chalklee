@@ -2,6 +2,7 @@ import {
   chalkLeeBorderSides, chalkLeeCssDeclarations, chalkLeeDeclarationWithLatin, chalkLeeDrawnNumbering, chalkLeeParagraphLooks, chalkLeeQuestionNumberLook, chalkLeeQuestionStyleKeys, isChineseFontFamily, isLatinFontFamily,
   type ChalkLeeBoxStyle, type ChalkLeeDocument, type ChalkLeeParagraphLook, type ChalkLeeStyleTable
 } from "@chalklee/format";
+import { chalkLeeTint } from "./colorTint";
 
 /** One side's rule, in Word's terms. */
 export interface DocxBorder { style: "single" | "dashed" | "dotted" | "double"; widthPt: number; color: string; spacePt: number }
@@ -261,6 +262,22 @@ export function docxNumberBadge(document: ChalkLeeDocument, category: unknown): 
     case "slash": return { label: { color: "FFFFFF", fill: words }, number: { color: "FFFFFF", fill: number } };
     case "outline": return { label: { color: words, border: number }, number: { color: number, border: number } };
   }
+}
+
+/** A part's number remains editable in Word. Use character shading and a border for designs on the paper. */
+export function docxSubNumberWords(document: ChalkLeeDocument): DocxWords | null {
+  const { questionNumbering: settings, design } = document.appearance;
+  const look = settings?.subLook;
+  const ink = settings?.subColor ?? chalkLeeQuestionNumberLook(settings).color;
+  if (look === "outline") return { color: docxColor(ink)!, border: docxColor(ink)! };
+  if (look === "rounded") return { color: docxColor(ink)!, fill: docxColor(chalkLeeTint(ink, .13))! };
+  if (look === "disc") return { color: docxColor(ink)! };
+  if (look === "text" || !design?.css.includes("data-chalklee-subquestions")) return null;
+  const css = chalkLeeCssDeclarations(design.css, ["[data-chalklee-subquestions]"]);
+  const words = wordsOf(new Map([...css].filter(([key]) => key.startsWith("--design-number-"))
+    .map(([key, value]) => [key === "--design-number-border" ? "border-top" : key.slice("--design-number-".length), value.replace(/currentColor/gi, ink)])));
+  if (!Object.keys(words).length) return null;
+  return { ...words, color: docxColor(settings?.subColor) ?? words.color ?? docxColor(ink)! };
 }
 
 /** The colours a question's number is printed in, where the document or its class chose them; the paper's alone for null. */

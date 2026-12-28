@@ -186,7 +186,7 @@ export function chalkLeeCurrentTocPreset(toc: ChalkLeeTableOfContents | null | u
   return CHALKLEE_TOC_PRESETS.find(preset => tocLook(preset.style) === look) ?? null;
 }
 
-/** Question numbers shipped with the app, for the whole document; each pairs a question number with a subquestion one. */
+/** Question number styles for the whole paper. Parts have their own choices. */
 export interface ChalkLeeQuestionNumberingPreset {
   id: string;
   name: string;
@@ -198,7 +198,7 @@ export const CHALKLEE_QUESTION_NUMBERING_PRESETS: readonly ChalkLeeQuestionNumbe
   { id: "standard", name: "标准", tags: ["黑白清楚"], numbering: {} },
   { id: "regular", name: "常规", tags: ["黑白清楚"], numbering: { fontWeight: "normal" } },
   { id: "comma", name: "顿号", tags: ["黑白清楚"], numbering: { style: "comma" } },
-  { id: "paren", name: "括号", tags: ["黑白清楚"], numbering: { style: "paren", subStyle: "circle" } },
+  { id: "paren", name: "括号", tags: ["黑白清楚"], numbering: { style: "paren" } },
   { id: "circle", name: "圆圈", tags: ["黑白清楚"], numbering: { style: "circle", fontWeight: "normal" } },
   { id: "frame", name: "方框", tags: ["黑白清楚"], numbering: { style: "plain", frame: true } },
   { id: "blue", name: "蓝色", tags: ["需彩印"], numbering: { color: "#0d74ce" } },
@@ -213,15 +213,10 @@ export function chalkLeeQuestionNumberingPresetByName(name: string) {
 /** How the questions' own numbers are drawn; 小题号 is a choice of its own, whichever preset these are in. */
 const numberingLook = (numbering: ChalkLeeQuestionNumbering | undefined) => JSON.stringify({ ...chalkLeeQuestionNumberLook(numbering), subStyle: undefined });
 
-/**
- * A preset's numbering for a document numbered as `current`: the subquestions stay as the teacher set them, those the
- * preset in use brought going with it.
- */
-export function chalkLeeQuestionNumberingWithPreset(preset: ChalkLeeQuestionNumberingPreset, current: ChalkLeeQuestionNumbering | undefined, css?: string): ChalkLeeQuestionNumbering {
-  const { subStyle } = chalkLeeQuestionNumberLook(current), brought = chalkLeeQuestionNumberLook(chalkLeeCurrentQuestionNumberingPreset(current, css)?.numbering).subStyle;
-  // The numbers' column and where subquestions start are the paper's, not a look's.
-  const { slotPt, subIndent, subFontWeight, subColor } = current ?? {};
-  return { ...preset.numbering, ...subStyle === brought ? {} : { subStyle }, ...slotPt !== undefined ? { slotPt } : {}, ...subIndent ? { subIndent } : {}, ...subFontWeight ? { subFontWeight } : {}, ...subColor ? { subColor } : {} };
+/** Switching the paper's numbers keeps the column width and all choices made for its parts. */
+export function chalkLeeQuestionNumberingWithPreset(preset: ChalkLeeQuestionNumberingPreset, current: ChalkLeeQuestionNumbering | undefined): ChalkLeeQuestionNumbering {
+  const { style: _style, color: _color, fontWeight: _weight, frame: _frame, ...kept } = current ?? {};
+  return { ...preset.numbering, ...kept };
 }
 
 /** The preset the numbers look like, judged by how they are drawn rather than how the setting is written. */

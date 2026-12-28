@@ -1,4 +1,4 @@
-import { chalkLeeParagraphLook, CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
+import { chalkLeeDesignNumberRules, chalkLeeParagraphLook, CHALKLEE_PAGE_DECORATION_LIMIT, CHALKLEE_RUNNING_SLOTS, chalkLeePageSize, isChineseFontFamily, chalkLeeRunningTextFromEditing, validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "@chalklee/format";
 import type { ChalkLeeBoxStyle, ChalkLeeCitationStyle, ChalkLeeTableStyle, ChalkLeeCover, ChalkLeeCoverStyle, ChalkLeeDifficultyStyle, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageAppearance, ChalkLeeQuestionNumbering, ChalkLeePageDecoration, ChalkLeeQuestionStyle, ChalkLeeRunningLine, ChalkLeeRunningLineStyle, ChalkLeeTableOfContents, ChalkLeeTableOfContentsStyle } from "@chalklee/format";
 import { CHALKLEE_BOX_PRESETS } from "../document/boxPresets";
 import { documentNote } from "../document/note";
@@ -21,7 +21,7 @@ import { chalkLeeUsedClasses } from "../document/classLooks";
 import type { AgentOptionLayout } from "./editing";
 import {
   freeAgentHeadings, setAgentBlockKindStyles, setAgentClassLook, setAgentDecorations, setAgentHeadingLook, setAgentHeadingNumbering, setAgentOptionLayout, setAgentSolutionLook, withoutAgentQuestionKind,
-  type AgentDecorationPatch, type AgentHeadingLook, freeAgentNumberColour, setAgentNumberLook, setAgentTableStyle, type AgentTableStyle
+  type AgentDecorationPatch, type AgentHeadingLook, freeAgentNumberColour, setAgentNumberLook, setAgentSubNumberLook, type AgentSubNumberLook, setAgentTableStyle, type AgentTableStyle
 } from "./looks";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeLookHasColours, chalkLeePaletteNamed, chalkLeeShippedInPalette, type ChalkLeePalette } from "../document/palettes";
 import {
@@ -124,7 +124,10 @@ export type AgentDesignPatch = {
   headerFooter?: AgentHeaderFooter | null;
   headingNumbering?: ChalkLeeHeadingNumbering | null;
   /** Every question number of the document; text names a preset, null returns to the standard bold "1.". */
-  questionNumbering?: (Omit<ChalkLeeQuestionNumbering, "slotPt"> & { slotPt?: number | null }) | string | null;
+  questionNumbering?: (Omit<ChalkLeeQuestionNumbering, "slotPt" | "subLook" | "subColor" | "subFrame" | "subGapPt"> & {
+    subLook?: AgentSubNumberLook; subColor?: string | null;
+    slotPt?: number | null; subFrame?: ChalkLeeQuestionNumbering["subFrame"] | null; subGapPt?: number | null;
+  }) | string | null;
   /** The whole cover; {} is the standard one, null removes it. Its style may name a preset. */
   cover?: (Omit<ChalkLeeCover, "style"> & { style?: ChalkLeeCoverStyle | string }) | null;
   /** The whole contents; {} is the standard one, null removes it. Its style may name a preset. */
@@ -186,7 +189,7 @@ export type AgentClassPatch = {
 };
 
 export const AGENT_DESIGN_GUIDE = {
-  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt），只铺题干和选项时 classes 的 groundScope 写 asked；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；题号的字体字号写 classes 的 numberWords，题号栏多宽、小题是否与题干对齐写 questionNumbering 的 slotPt、subIndent；加粗的重点词用什么字体、颜色和底色写 strongStyle；“解析”改成“解：”、标签放到题号下方、文字紧跟标签写 solutionLabels，某种题答案解析的底色、与题目隔多远写 classes 的 solutionFill、solutionSpacePt；小题号的粗细和颜色写 questionNumbering 的 subFontWeight、subColor；框的内边距、与上下文的距离、框里的字是否与正文对齐写 boxStyles 的 paddingPt、spaceBeforePt、spaceAfterPt、textFlush；公式的字母数字跟正文同字体写 mathFont；表格的格内留白、不画外框、表头文字的字体和颜色、格内文字居中写 tableStyle；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
+  settingsFirst: "先用设置，再写 CSS。老师要能在排版面板上看到、改动、去掉你做的每一处，所以面板上有的一律写成设置：字体、字号、加粗、颜色、行距、段前段后、对齐、缩进、底色、边框、圆角写 paragraphStyles；“第一讲”“一、”这块编号的字写 paragraphStyles 里标题的 number；某种题整道的底色写 paragraphStyles 的 q.N（如 q.2 的 background，配 paddingPt），只铺题干和选项时 classes 的 groundScope 写 asked；题号样子和外框写 classes；表格的线、颜色、表头底色和线粗写 tableStyle；题号的字体字号写 classes 的 numberWords，题号栏多宽、小题是否与题干对齐写 questionNumbering 的 slotPt、subIndent；加粗的重点词用什么字体、颜色和底色写 strongStyle；“解析”改成“解：”、标签放到题号下方、文字紧跟标签写 solutionLabels，某种题答案解析的底色、与题目隔多远写 classes 的 solutionFill、solutionSpacePt；小题号的粗细和颜色写 questionNumbering 的 subFontWeight、subColor，小题外框和间距写 subFrame、subGapPt；框的内边距、与上下文的距离、框里的字是否与正文对齐写 boxStyles 的 paddingPt、spaceBeforePt、spaceAfterPt、textFlush；公式的字母数字跟正文同字体写 mathFont；表格的格内留白、不画外框、表头文字的字体和颜色、格内文字居中写 tableStyle；页码章（圆、双圈、椭圆）写页眉页脚的 pageNumber，不要自己画圆；小题分几栏写 subquestionColumns。CSS 只画设置里没有的图形和装饰：圆环、箭头、角标、色带、特别的标签形状。CSS 里不要再写同一处已有设置的属性，也不要靠 !important 压过设置。你画的标题、答案解析、题号和表格样子会以“本文档”列在面板的样式里，老师换走后还能换回来；要换回时按 document_style_read 的 designedLooks 写名称（headingLook、solutionLook 写“本文档”，numberLook、tableStyle.look 写 document）。",
   workflow: "读取样式和 revision → 修改 CSS：小改动用 cssEdits 替换原 CSS 中的片段或用 appendCss 在末尾追加规则（后写的覆盖前面的），整体重新设计才用 design.css 完整替换（未提供 page 保留纸张参数）→ document_preview 查看真实页面截图（需要选择 CSS 目标时传 html:true 读取实际卷面 HTML）→ 按新 revision 迭代。直接使用这些工具即可，无需本地命令、另建网页、启动浏览器调试或转换会话，不需要刷新已打开的编辑器。",
   selectors: {
     ":root": "映射到当前文档的 article.chalklee-paper（不是页面 html）。设置颜色和 --design-* 自定义变量；字体、字号、行距用 body。",
@@ -223,7 +226,7 @@ export const AGENT_DESIGN_GUIDE = {
   paragraphStyles: "每种段落的样子用 paragraphStyles 写，与排版面板相同，老师在面板上看得到、改得了，优先于 CSS：键是 body 正文、h1 大标题（文档名）、role.subtitle 副标题、h2–h6 标题 1～标题 5（老师说“标题 1”“一级标题”就是 h2，“标题 2”“二级标题”是 h3）、role.byline 作者与日期、role.lead 导语、role.key 重点句、role.note 说明、role.quote 引文、q.stem 题干、q.option 选项、q.answer 答案、q.analysis 解析（普通题，也是各种题的默认）、q.2 例题整道题的文字、q.2.stem、q.2.option、q.2.answer、q.2.analysis 例题的各部分（练习 q.3…，数字是这种题在 classes 里的键）。值写要改的字段：fontFamilies、fontSizePt、fontWeight（normal/bold）、italic、underline、color、textAlign、lineHeight、spaceBeforePt、spaceAfterPt、firstLineIndentChars、indentLeftChars、indentRightChars（缩进几个字符，随字号变；老师指定磅值时才写 firstLineIndentPt、indentLeftPt、indentRightPt）、background、border{style,widthPt,color}、borderRadiusPt、paddingPt{top,right,bottom,left}、fitWords（底色和边框只有文字那么宽）、pageBreakBefore、keepWithNext，标题还有 number{fontFamilies,fontSizePt,fontWeight,italic,underline,color}（编号与标题文字不同时）；q.1、q.2 这样的整道题写 background 就是整道题的底色；字段说不了的装饰写在 css（CSS 声明，不带选择器）。role.* 还可以写 name 改名。没写的字段保留，字段给 null 去掉，整项 null 恢复默认。只改一个标题或一段时用 content_update 的 {id, look}，不写在这里。消息说“给例题的答案设计样式：……”时就写 q.2.answer。",
   classes: "每种题目（普通题、例题、练习、变式……）的样子用 classes 写，键是数字，对应哪种题看 document_style_read 的 classes 中各键的 name（1 总是普通题，2、3 通常是例题、练习）：label 题号前缀（例题默认“例”，\"\" 不印；只在老师要求时改，换模板、换样子都不动它），numberStyle 数字写法，brackets 用【】括起，numberLook 题号画成一块的样子（filled 色块、duo 双色、slash 斜标、pill 胶囊、outline 描边，null 是文字；画成一块时不加【】），color、labelColor 数字和前缀的颜色，frame 是这种题每道题的外框（boxStyles 里的样式名、预设框样式名或一个完整的框样式）。look 整套换成模板的某类样式（一类、二类、三类，见 template.classes），老师说“例题用三类的样子”“练习换个样式”时先用它；各键里的 look 是它现在像哪一类，changed 表示改过。solutionLook、optionLayout 是这种题自己的答案解析样式和选项排列，name 改这一种的名字。只改一道题时用 question_update 的 look，不写在这里。题号总在题干前，框的标题处只印题目自己的小标题（question_update 的 title）。spaceBeforePt 题间距，每道题前留出的空（磅，应用默认 6）：classes.1 的是全卷的，别的种类不写时跟它。老师要给每道普通题加外框时写 classes.1.frame。消息说“给例题设计样式：……”时按 name 找到例题的键，写它的题号、外框和 paragraphStyles。",
   headings: "标题的样子先用 headingLook 按名称挑内置样式：各级一起换写名称，只换一级写 {h2:名称}（老师说“标题 1 换成胶囊”就是 h2），一级单独的颜色写 {h2:{color}}，老师在面板上看得到选中的是哪一种。内置的都不合适，或老师具体描述了想要的样子，才自己写 CSS 画图形，字体、字号、加粗、行距、间距和对齐仍写 paragraphStyles 的 h1–h6（老师说“标题换个样子”“标题做成色块”，或在样式的“标题”页写一句想要的样子，消息是“给标题设计一个新样式：……”）是整份文档的一项设置，各级标题一起变。只改标题，不动正文、题号、答案解析和框：把 /* chalklee-headings: id */ 到 /* end chalklee-headings */ 的一段（没有时连同块外的标题规则）整段换成以 /* chalklee-headings: custom */ 开头、/* end chalklee-headings */ 结尾的一段，所有标题规则都写在里面，用 h1、h2、h3 等选择器（自动编号在 h2::before、h3::before，开关用 headingNumbering），不要在块外另写标题规则。颜色沿用文档已有的 --design-primary 等变量，没有时自己定；色块、底色要 page.printBackground 为 true 才能印出，黑白打印也要看得出层级。界面显示为“自定义”，老师之后在“标题”页点任一预设，会整段换掉。完成后用 document_preview 看效果，告诉老师改了什么。",
-  questionNumbering: `题号（老师说“题号加粗”“题号改成圆圈”“题号换个颜色”，或在样式的“题号”页写一句想要的样子，消息是“给题号设计一个新样式：……”）是整份文档的一项设置，全卷题号一起变，不按单题设置，也不要把题号写进题干。用 document_style_update 的 questionNumbering：style 为大题号写法（dot 1.、comma 1、、paren (1)、circle ①、plain 只写数字），subStyle 为题组中的小题号（paren (1)、dot 1.、circle ①），fontWeight（normal、bold，默认 bold）、color（#RRGGBB）、frame（true 时数字放在细框里，配 style:plain）；也可以直接写预设名：${CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => preset.name).join("、")}；null 恢复标准（深蓝加粗的“1.”，小题“(1)”）。手动编号只是一个数字（如 3、(3)、③）时按写法显示，带字母或文字的（如“例1”）按原样显示。底色块、圆角等更多装饰在设计 CSS 中用变量：:root、[data-question-style] 或 [data-chalklee-subquestions] 上设 --design-number-color、--design-number-weight、--design-number-background、--design-number-border、--design-number-radius、--design-number-box（题号框宽度，如 1.7em）、--design-number-align；题号没有可以直接选中的元素。老师之后在“题号”页点任一预设，会换掉写法并去掉这些变量。Word 保留写法、字重、颜色和细框。`,
+  questionNumbering: `题号（老师说“题号加粗”“题号改成圆圈”“题号换个颜色”，或在样式的“题号”页写一句想要的样子，消息是“给题号设计一个新样式：……”）是整份文档的一项设置，全卷题号一起变，不按单题设置，也不要把题号写进题干。用 document_style_update 的 questionNumbering：style 为大题号写法（dot 1.、comma 1、、paren (1)、circle ①、plain 只写数字），subStyle 为小题号写法（paren (1)、dot 1.、circle ①），subLook 只管小题号外观（text 文字，disc 圆形、rounded 圆角方框、outline 描边只显示数字，document 或 designedLooks.subNumbers 中的名称恢复之前的设计）。老师说“给小题号设计一个新样式”时只改小题号，默认呼应大题号的配色，图形更小、颜色更轻，保留大题号、题干、小题外框和间距。优先用 subLook、subColor、subFontWeight，另画图案时只在 [data-chalklee-subquestions] 上写 --design-number-* 变量，不改 :root，不同时指定 subLook。subFrame 为小题外观（none 无框、line 线框、tint 浅底），subGapPt 为小题间距（0～72 磅），fontWeight（normal、bold，默认 bold）、color（#RRGGBB）、frame（true 时数字放在细框里，配 style:plain）；也可以直接写预设名：${CHALKLEE_QUESTION_NUMBERING_PRESETS.map(preset => preset.name).join("、")}；null 恢复标准（深蓝加粗的“1.”，小题“(1)”）。手动编号只是一个数字（如 3、(3)、③）时按写法显示，带字母或文字的（如“例1”）按原样显示。底色块、圆角等更多装饰在设计 CSS 中用变量：:root、[data-question-style] 或 [data-chalklee-subquestions] 上设 --design-number-color、--design-number-weight、--design-number-background、--design-number-border、--design-number-radius、--design-number-box（题号框宽度，如 1.7em）、--design-number-align；题号没有可以直接选中的元素。点题号或小题号预设时只替换对应的设计，互不影响。Word 保留写法、字重、颜色和细框。`,
   solutions: `答案和解析的样子先用 solutionLook 按名称挑内置样式（某一种题单独换写 classes 的 solutionLook），老师在面板上看得到选中的是哪一种。内置的都不合适时才自己写 CSS（老师说“答案换成标签样式”“解析加个底色”“答案解析印成黑白”，或在样式的“答案解析”页写一句想要的样子，消息是“给答案和解析设计一个新样式：……”）是整份文档的一项设置，全卷一起变。在设计 CSS 的 :root 上设变量：--design-solution-color（答案标签的颜色，默认用 --design-primary，没有时为蓝色）、--design-solution-analysis-color（解析标签颜色，默认同答案）、--design-solution-text（答案和解析文字的颜色，默认同正文，红字解析时设成红色）、--design-solution-label-background、--design-solution-label-text、--design-solution-label-radius、--design-solution-label-padding（标签填色时用，如 0 .45em）、--design-solution-divider（标签细线框的颜色，默认取标签颜色调淡，transparent 去掉）、--design-solution-background、--design-solution-border（题后答案块的底色和圆角细线框）。题目属性“答案解析样式”里的预设写成 /* chalklee-solutions: 名称 */ 到 /* end chalklee-solutions */ 之间的一段，老师再选预设时整段替换。要预设之外的样子或改预设里的值时，把这一段整段换成以 /* chalklee-solutions: custom */ 开头、/* end chalklee-solutions */ 结尾的一段，变量和针对 [data-chalklee-region="answer"]、[data-chalklee-region="analysis"] 的规则都写在里面，不要另写一段（界面显示为“自定义”，老师之后点预设会整段换掉）。填色的样子需要 page.printBackground 为 true 才能印出。`,
   paperElements: `页眉、页脚的外观（老师在它们的样式面板写一句想要的样子，消息是“给页眉／页脚设计一个新样式：……”，或在对话里说“页眉换成双线”）：只改这一个元素的外观，不改文字和左中右位置，除非老师同时要求。先 document_style_read 看现有 headerFooter，再用 document_style_update 写回完整的 headerFooter，保留原有文字。页眉页脚的样式写在 header.style 或 footer.style：fontSizePt、color、fontWeight（normal、bold）、letterSpacingEm 和 rule（style 为 solid、dashed、dotted、double，widthPt、color，bothSides:true 时文字上下各一条线）；style.pageNumber 把 {page} 印成页码章（look：circle 实心圆、ring 圆圈、square 方块、pill 胶囊、halo 双圈、oval 椭圆，color，textColor 数字颜色，textWeight）；fontFamilies 是这一行自己的字体，gapPt 是与正文的距离（0–60）。除了 left、center、right，还可以把文字写在 outer：外侧页边里居中（右页边，奇偶页不同时双数页在左），书的页码、页眉文字压在侧栏上时用它。文字里 {chapter}、{section} 是这一页所在的大标题和标题 1，讲义页眉常写章名。书的左右页不同（页码在外侧）用 document_style_update 的 page.differentOddEven:true（奇偶页不同，页边距、页眉页脚一起在双数页左右对调），双数页另有文字时写 headerFooter 的 evenHeader、evenFooter，不写就是单数页左右对调。页眉页脚本身只有文字、线条和页码章；色带、底色、图标画成 pageDecorations（place:"page"，左右页不对称时 odd、even 各画一张），页眉文字压在上面时调好颜色对比：页眉、页脚这一行在纸上的位置是 document_style_read 的 runningLines（从纸张左上角算起的 pt，单数页；page.differentOddEven 奇偶页不同时双数页的在 evenHeader、evenFooter，色带 odd、even 各画一张），色带画在 place:"page" 的装饰里，上下包住 topPt 到 bottomPt。可以直接用预设名作为 style 的值。页眉页脚预设：${CHALKLEE_RUNNING_PRESETS.map(preset => preset.name).join("、")}。黑白打印要清楚。完成后用 document_preview 看效果，告诉老师改了什么。`,
   cover: `封面用 cover（老师说“加个封面”“做个封面”，或在封面样式面板写一句想要的样子，消息是“给封面设计一个新样式：……”）：{} 是标准样子，null 去掉。封面单独占第一页，不显示页眉页脚，正文页码从 1 起算；不要在正文开头另画封面图形，也不要为它插分页符。文字字段 title（省略时用文档标题，"" 不显示）、subtitle、subject（学科年级）、author（学校或教师）、date，没写的不显示；每次给出完整的 cover，保留原有文字。style：align（center、left）、titleTop（标题在页面高度的位置，0.08–0.8，默认 0.34）、titleSizePt（12–72，默认 30）、titleWeight、titleColor、color（其他文字）、fontFamilies（标题字体）、svg（铺满整张纸、在文字下方的底图，规则同 pageDecorations，用百分比布局以适应各种纸张；document_style_read 的 coverArea 给出整页大小 pt）；也可以写预设名：${CHALKLEE_COVER_PRESETS.map(item => item.name).join("、")}。底图避开标题和底部信息所在的位置，深色底图配浅色文字；完成后用 document_preview 看第一页。`,
@@ -262,6 +265,7 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     if (!chalkLeeLookHasColours(next.appearance)) throw new Error("这份文档的外观没有颜色可换，请先用 layout 套用一个模板。");
     next.appearance = chalkLeeDocumentInPalette(next, palette, patch.layout ?? patch.previousLayout).appearance;
   }
+  const previousCss = next.appearance.design?.css;
   patchAgentLayout(next, patch);
   if (patch.body) {
     const body = { ...next.appearance.body };
@@ -320,6 +324,15 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     }
     validateChalkLeeDesign(css);
     next.appearance.design = { ...next.appearance.design, css };
+  }
+  // A new drawing replaces the preset on parts alone. Editing other CSS leaves their look in place.
+  const numbering = next.appearance.questionNumbering;
+  if (numbering?.subLook && (partial || patch.design)) {
+    const drawn = chalkLeeDesignNumberRules(next.appearance.design?.css, "subNumbers").own;
+    if (drawn && drawn !== chalkLeeDesignNumberRules(previousCss, "subNumbers").own) {
+      delete numbering.subLook;
+      if (!Object.keys(numbering).length) delete next.appearance.questionNumbering;
+    }
   }
   // Over the CSS as it now is, which some of them are written in.
   if (patch.headingLook !== undefined) setAgentHeadingLook(next, patch.headingLook);
@@ -660,9 +673,15 @@ function patchAgentLayout(next: ChalkLeeDocument, patch: AgentDesignPatch) {
   if (patch.questionNumbering === null) delete appearance.questionNumbering;
   else if (patch.questionNumbering !== undefined) {
     // The numbers' column and where subquestions start are the paper's: they stay unless written.
-    const { slotPt, subIndent, subFontWeight, subColor } = appearance.questionNumbering ?? {};
-    const { slotPt: column = slotPt, subIndent: indent = subIndent, subFontWeight: subWeight = subFontWeight, subColor: subInk = subColor, ...written } = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
-    const numbering: ChalkLeeQuestionNumbering = { ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {}, ...subWeight ? { subFontWeight: subWeight } : {}, ...subInk ? { subColor: subInk } : {} };
+    const given = typeof patch.questionNumbering === "string" ? agentQuestionNumberingPreset(patch.questionNumbering) : patch.questionNumbering;
+    if (given.subLook !== undefined) setAgentSubNumberLook(next, given.subLook);
+    const { slotPt, subIndent, subFontWeight, subColor, subFrame, subGapPt, subLook, subStyle, ...paper } = appearance.questionNumbering ?? {};
+    const { slotPt: column = slotPt, subIndent: indent = subIndent, subFontWeight: subWeight = subFontWeight, subColor: subInk = subColor,
+      subFrame: surface = subFrame, subGapPt: gap = subGapPt, subLook: _choice, subStyle: writing = subStyle, ...written } = given;
+    const partsOnly = typeof patch.questionNumbering !== "string" && Object.keys(patch.questionNumbering).every(key => key.startsWith("sub"));
+    const numbering: ChalkLeeQuestionNumbering = { ...partsOnly ? paper : {}, ...written, ...column ? { slotPt: column } : {}, ...indent ? { subIndent: true } : {},
+      ...subLook ? { subLook } : {}, ...writing ? { subStyle: writing } : {},
+      ...subWeight ? { subFontWeight: subWeight } : {}, ...subInk ? { subColor: subInk } : {}, ...surface ? { subFrame: surface } : {}, ...gap != null ? { subGapPt: gap } : {} };
     if (Object.keys(numbering).length) appearance.questionNumbering = numbering;
     else delete appearance.questionNumbering;
   }

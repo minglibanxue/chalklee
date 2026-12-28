@@ -60,6 +60,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("paint", "fit"), every<Extract<Format.ChalkLeePaint, { type: "image" }>["fit"]>()(["cover", "contain", "stretch", "tile"])],
     [allowed("headingNumbering", "style"), every<Format.ChalkLeeHeadingNumbering["style"]>()(["decimal", "chinese"])],
     [allowed("questionNumbering", "style"), every<Defined<Format.ChalkLeeQuestionNumbering["style"]>>()(["dot", "comma", "paren", "circle", "plain"])],
+    [allowed("questionNumbering", "subLook"), every<Defined<Format.ChalkLeeQuestionNumbering["subLook"]>>()(["text", "disc", "rounded", "outline"])],
     [allowed("questionNumbering", "subStyle"), every<Defined<Format.ChalkLeeQuestionNumbering["subStyle"]>>()(["dot", "paren", "circle"])],
     [allowed("questionNumbering", "fontWeight"), every<Defined<Format.ChalkLeeQuestionNumbering["fontWeight"]>>()(["normal", "bold"])],
     [allowed("runningLine", "style", "fontWeight"), every<Defined<Format.ChalkLeeRunningLineStyle["fontWeight"]>>()(["normal", "bold"])],

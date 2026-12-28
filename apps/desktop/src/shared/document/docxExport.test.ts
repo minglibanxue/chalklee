@@ -137,6 +137,58 @@ describe("editable Word export", () => {
     expect(props("deep")).toMatch(/w:left="720"[^>]*w:hanging="360"/);
   });
 
+  it("keeps the chosen subquestion surface and gaps through save, reopen and editable export", async () => {
+    const document = createEmptyChalkLeeDocument("练习");
+    const items = ["甲", "乙", "丙"].map((words, i): ChalkLeeQuestionNode => ({
+      type: "question", attrs: { id: `q${i}`, number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: `s${i}` }, content: [paragraph(`p${i}`, words)] }
+      ]
+    }));
+    for (const [subFrame, beside] of [["line", true], ["tint", true], ["none", true], ["line", false], ["none", false]] as const) {
+      document.content.content = [{ type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+        { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("mp", "计算")] },
+        { type: "subQuestionList", attrs: beside ? { id: "list", columns: 2, besideStem: true } : { id: "list" }, content: items }
+      ] }];
+      document.appearance.questionNumbering = { subFrame, subColor: "#113264", subGapPt: 9 };
+      const saved = await archive(document);
+      expect(saved.document.appearance.questionNumbering).toEqual(document.appearance.questionNumbering);
+      const file = await createChalkLeeDocx(saved, {}, reader);
+      const body = await (await JSZip.loadAsync(file)).file("word/document.xml")!.async("string");
+      expect(XMLValidator.validate(body)).toBe(true);
+      expect(text(await parseDocx(file))).toMatch(/计算.*\(1\).*甲.*\(2\).*乙.*\(3\).*丙/s);
+      expect(body.match(/<w:tcBorders>/g) ?? []).toHaveLength(subFrame === "line" ? 3 : 0);
+      if (subFrame === "tint") expect(body.match(/<w:shd /g)).toHaveLength(3);
+      if (subFrame === "none") expect(body).toContain('w:before="180"');
+      else expect(body).toContain('w:trHeight w:val="180"');
+    }
+  });
+
+  it("keeps subquestion numbers as editable text with their own ink, shading or border", async () => {
+    const document = createEmptyChalkLeeDocument("练习");
+    document.content.content = [{ type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("mp", "计算")] },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [question("part")] }
+    ] }];
+    for (const subLook of ["disc", "rounded", "outline", undefined] as const) {
+      if (subLook) document.appearance.questionNumbering = { subLook, subColor: "#113264" };
+      else {
+        delete document.appearance.questionNumbering;
+        document.appearance.design = { css: "[data-chalklee-subquestions] { --design-number-color: #731234; --design-number-background: #f6d5e2; }" };
+      }
+      const file = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+      const styles = await file.file("word/styles.xml")!.async("string");
+      const part = styles.split("<w:style ").find(style => style.includes('w:val="小题号"'))!;
+      expect(part).toContain(subLook ? 'w:val="113264"' : 'w:val="731234"');
+      if (subLook === "rounded") expect(part).toContain("<w:shd ");
+      if (subLook === "outline") expect(part).toContain("<w:bdr ");
+      if (!subLook) expect(part).toContain('w:fill="F6D5E2"');
+      const body = await file.file("word/document.xml")!.async("string");
+      const id = part.match(/w:styleId="([^"]+)"/)![1];
+      const number = body.split("</w:r>").find(run => run.includes(`<w:rStyle w:val="${id}"`));
+      expect(number).toContain(`>${subLook === "disc" ? "①" : subLook ? "1" : "(1)"}</w:t>`);
+    }
+  });
+
   it("sets subquestions side by side in columns of one width, each with its room, and reads them back", async () => {
     const document = createEmptyChalkLeeDocument("计算");
     const part = (id: string, words: string): ChalkLeeQuestionNode => ({ type: "question", attrs: { id, number: { mode: "auto" }, roomPt: 60 }, content: [{ type: "questionStem", attrs: { id: `${id}-stem` }, content: [paragraph(`${id}-p`, words)] }] });

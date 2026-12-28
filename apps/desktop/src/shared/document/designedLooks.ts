@@ -20,6 +20,32 @@ export const CHALKLEE_DESIGNED_LOOK_NAME = "本文档";
 
 const numberClass = (target: string) => Number(/^number\.([0-9]{1,2})$/.exec(target)?.[1] ?? 0);
 
+/** Paper number designs saved in older files can include the parts' settings. Only take the paper's. */
+const paperFields = (numbers: ChalkLeeQuestionNumbering = {}) =>
+  Object.fromEntries(Object.entries(numbers).filter(([key]) => !key.startsWith("sub")));
+
+export function withPaperNumberDesign(current: ChalkLeeQuestionNumbering | undefined, restored: ChalkLeeQuestionNumbering | undefined): ChalkLeeQuestionNumbering {
+  return { ...paperFields(restored), ...Object.fromEntries(Object.entries(current ?? {}).filter(([key]) => key.startsWith("sub"))) };
+}
+
+/** The list's frame, spacing and alignment belong to the parts, not to the design of their numbers. */
+function subNumberFields({ subStyle, subFontWeight, subColor }: ChalkLeeQuestionNumbering = {}) {
+  return { ...subStyle ? { subStyle } : {}, ...subFontWeight ? { subFontWeight } : {}, ...subColor ? { subColor } : {} };
+}
+
+export type SubNumberChoice = NonNullable<ChalkLeeQuestionNumbering["subLook"]> | ChalkLeeDesignedLook;
+
+export function chalkLeeSubNumbering(numbers: ChalkLeeQuestionNumbering | undefined, choice: SubNumberChoice): ChalkLeeQuestionNumbering {
+  if (typeof choice === "string") return { ...numbers, subLook: choice };
+  const { subStyle, subFontWeight, subColor, subLook, ...rest } = numbers ?? {};
+  return { ...rest, ...subNumberFields(choice.questionNumbering), ...choice.questionNumbering?.subLook ? { subLook: choice.questionNumbering.subLook } : {} };
+}
+
+export function chalkLeeSubNumberChoice(source: ChalkLeeDesignedSource, choice: SubNumberChoice) {
+  const css = chalkLeeDesignWithNumberRules(source.css, "subNumbers", typeof choice === "string" ? "" : choice.css);
+  return { css, questionNumbering: chalkLeeSubNumbering(source.questionNumbering, choice) };
+}
+
 /** The settings a class's number is drawn with, beside the CSS. */
 const numberFields = (numbering: ChalkLeeCategoryNumbering | undefined) => {
   const { numberLook, color, labelColor } = numbering ?? {};
@@ -40,10 +66,14 @@ export function chalkLeeDesignedNow(source: ChalkLeeDesignedSource, target: stri
   }
   if (target === "solutions") { const css = chalkLeeDesignedSolutionCss(source.css); return css ? { for: target, css } : null; }
   if (target === "tables") { const css = chalkLeeDesignTableRules(source.css).own; return css ? { for: target, css, ...source.tableStyle ? { tableStyle: source.tableStyle } : {} } : null; }
+  if (target === "subNumbers") {
+    const { own } = chalkLeeDesignNumberRules(source.css, target);
+    return own ? { for: target, css: own, questionNumbering: subNumberFields(source.questionNumbering) } : null;
+  }
   if (!category) return null;
   const { own } = chalkLeeDesignNumberRules(source.css, category);
   if (!own) return null;
-  return { for: target, css: own, ...numberFields(source.styles?.categories?.[String(category)]), ...category === 1 && source.questionNumbering ? { questionNumbering: source.questionNumbering } : {} };
+  return { for: target, css: own, ...numberFields(source.styles?.categories?.[String(category)]), ...category === 1 && source.questionNumbering ? { questionNumbering: paperFields(source.questionNumbering) } : {} };
 }
 
 /** Rules put into the document again may stand in another order; the look is the same. */
@@ -82,7 +112,7 @@ export function chalkLeeKeepingDesigned(kept: ChalkLeeDesignedLook[] | undefined
   return looks;
 }
 
-const WHOLE_DOCUMENT = ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "tables", "number.1"];
+const WHOLE_DOCUMENT = ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "tables", "number.1", "subNumbers"];
 
 /**
  * The looks a template takes from a document: a kind's numbers stay behind, a kind being another number in another
@@ -119,7 +149,9 @@ export function chalkLeeStylesForHeadingLook(source: ChalkLeeDesignedSource, lev
 export const chalkLeeDesignWithTableRules = (css: string | undefined, own: string): string => [chalkLeeDesignTableRules(css).rest.trim(), own.trim()].filter(Boolean).join("\n");
 
 /** The document CSS with a class's numbers drawn by `own` alone. */
-export function chalkLeeDesignWithNumberRules(css: string | undefined, category: number, own: string): string {
+export function chalkLeeDesignWithNumberRules(css: string | undefined, category: number | "subNumbers", own: string): string {
   const { rest } = chalkLeeDesignNumberRules(css, category);
-  return [rest.trim(), own.trim()].filter(Boolean).join("\n");
+  if (!own && rest === (css ?? "")) return rest;
+  const restored = chalkLeeDesignNumberRules(own, category).own;
+  return [rest.trim(), restored].filter(Boolean).join("\n");
 }

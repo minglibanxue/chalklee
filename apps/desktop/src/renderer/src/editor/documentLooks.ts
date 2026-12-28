@@ -5,7 +5,7 @@ import {
   CHALKLEE_ORDINARY_CATEGORY, chalkLeeCssDeclarations, chalkLeeDesignNumberRules, chalkLeeDesignWithoutVariables, type ChalkLeeCategoryNumberBadge, type ChalkLeeDesign, type ChalkLeeDesignedLook, type ChalkLeeDocument,
   type ChalkLeePageAppearance, type ChalkLeeQuestionCategory, type ChalkLeeStyleTable, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned, chalkLeeStylesForHeadingLook, type ChalkLeeDesignedSource } from "../../../shared/document/designedLooks";
+import { chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeKeepingDesigned, chalkLeeStylesForHeadingLook, chalkLeeSubNumberChoice, withPaperNumberDesign, type SubNumberChoice, type ChalkLeeDesignedSource } from "../../../shared/document/designedLooks";
 import { CHALKLEE_NO_LAYOUT, CHALKLEE_RESERVED_LAYOUT_NAMES, chalkLeeDocumentBoxStyle, chalkLeeEditorDocumentInLayout, chalkLeeLayoutNameNow, chalkLeePlainTitle, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeDesignWithHeadingLevelColour, chalkLeeDesignWithHeadingLevelLook, chalkLeeDesignWithHeadingLevelPreset, chalkLeeDesignWithHeadingPreset, type ChalkLeeHeadingLevelLook, type ChalkLeeHeadingLevelPreset, type ChalkLeeHeadingPreset } from "../../../shared/document/headingPresets";
 import { chalkLeeColourVariables, chalkLeeDocumentInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
@@ -14,7 +14,7 @@ import { chalkLeeDecorationsWithoutMarks } from "../../../shared/document/paperM
 import { chalkLeeAgentAppearanceTransaction, chalkLeeAgentDocumentTransaction, replaceChalkLeeContent } from "./agentTransaction";
 import { CHALKLEE_BOX_STYLE_PREVIEW_NAME, type ChalkLeeBoxStylePreview } from "./boxStyles";
 import { chalkLeeBoxStyleName, chalkLeeEditorLayout, chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
-import { chalkLeeCategoryNumberTransaction } from "./paragraphStyleEdits";
+import { chalkLeeCategoryNumberTransaction, chalkLeeLayoutTransaction as layoutChange } from "./paragraphStyleEdits";
 
 /** A whole look shown on the paper while its thumbnail is pointed at: the CSS, the page geometry, the paper parts, every box and the body text. */
 export interface ChalkLeeLookPreview {
@@ -188,6 +188,20 @@ export function putAwayDesigned(transaction: Transaction, state: EditorState, ta
 export const chalkLeeDesignedLooksIn = (state: EditorState, target: string) =>
   chalkLeeDesignedLooks((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.designedLooks, chalkLeeDesignedSourceOf(state), target);
 
+/** Switch the number on a part and keep its drawing in the same undo step. */
+export function chalkLeeSubNumberTransaction(state: EditorState, choice: SubNumberChoice) {
+  const source = chalkLeeDesignedSourceOf(state);
+  const { css, questionNumbering } = chalkLeeSubNumberChoice(source, choice);
+  const transaction = layoutChange(state, { questionNumbering: Object.keys(questionNumbering).length ? questionNumbering : undefined }) ?? state.tr;
+  if (css !== (source.css ?? "")) {
+    const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
+    transaction.setDocAttribute("runtimeDesign", css || design?.name ? { ...design, css } : null);
+  }
+  if (!transaction.docChanged) return null;
+  putAwayDesigned(transaction, state, ["subNumbers"]);
+  return transaction;
+}
+
 /** One undoable step that marks answers and analyses with a look of the document's own again. */
 export function chalkLeeDesignedSolutionTransaction(state: EditorState, look: ChalkLeeDesignedLook) {
   const design = state.doc.attrs.runtimeDesign as ChalkLeeDesign | null;
@@ -214,7 +228,7 @@ export function chalkLeeNumberLookTransaction(state: EditorState, category: Chal
   if (css !== (design?.css ?? "")) transaction.setDocAttribute("runtimeDesign", css || design?.name ? { ...(design?.name ? { name: design.name } : {}), css } : null);
   if (category === CHALKLEE_ORDINARY_CATEGORY) {
     const { questionNumbering: was, ...rest } = transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout, { color: _color, ...plain } = was ?? {};
-    const numbering = designed ? designed.questionNumbering : plain;
+    const numbering = designed ? withPaperNumberDesign(was, designed.questionNumbering) : plain;
     transaction.setDocAttribute("runtimeLayout", numbering && Object.keys(numbering).length ? { ...rest, questionNumbering: numbering } : rest);
   }
   putAwayDesigned(transaction, state, [target]);

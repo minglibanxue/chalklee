@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CHALKLEE_HEADING_PRESETS, chalkLeeCurrentHeadingLevelPreset, chalkLeeHeadingLevelPresets } from "../../../shared/document/headingPresets";
 import { CHALKLEE_SOLUTION_PRESETS, chalkLeeCurrentSolutionPreset } from "../../../shared/document/solutionPresets";
 import {
-  chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingPresetTransaction, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction, chalkLeeSolutionPresetTransaction
+  chalkLeeDesignedLooksIn, chalkLeeDesignedSolutionTransaction, chalkLeeHeadingLevelPresetTransaction, chalkLeeHeadingPresetTransaction, chalkLeeNumberColourTransaction, chalkLeeNumberLookTransaction, chalkLeeSolutionPresetTransaction, chalkLeeSubNumberTransaction
 } from "./documentLooks";
 import { chalkLeeExtensions } from "./editorSchema";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
@@ -30,6 +30,26 @@ const looks = (state: EditorState, target: string) => chalkLeeDesignedLooksIn(st
 const WHITE: ChalkLeeStyleTable = { version: 1, paragraphs: {}, categories: { "3": { label: "练", color: "#ffffff" } } };
 
 describe("the document's own looks on the panel", () => {
+  it("switches part and paper numbers independently without rolling back spacing or frames", () => {
+    const css = `:root { --design-number-color: #145432; }
+[data-chalklee-subquestions] { --design-number-background: #f1f5fa; row-gap: 3pt; }
+@media print { [data-chalklee-subquestions] { --design-number-border: .5pt solid currentColor; } }`;
+    const numbering = { style: "comma", subStyle: "dot", subColor: "#274565", subGapPt: 6, subFrame: "line" } as const;
+    const start = paper(css, undefined, numbering);
+    const disc = after(start, chalkLeeSubNumberTransaction(start, "disc"));
+    expect(looks(disc, "number.1")).toEqual(["本文档*"]);
+    expect(looks(disc, "subNumbers")).toEqual(["本文档"]);
+    expect(cssOf(disc)).toContain("row-gap: 3pt");
+    expect(chalkLeeDesignNumberRules(cssOf(disc), "subNumbers").own).toBe("");
+    const change = after(disc, chalkLeeQuestionNumberingTransaction(disc, { style: "circle", subLook: "disc", subFrame: "tint", subGapPt: 9 }));
+    const main = after(change, chalkLeeNumberLookTransaction(change, 1, chalkLeeDesignedLooksIn(change, "number.1")[0].look));
+    expect(layoutOf(main).questionNumbering).toEqual({ style: "comma", subLook: "disc", subFrame: "tint", subGapPt: 9 });
+    const back = after(main, chalkLeeSubNumberTransaction(main, chalkLeeDesignedLooksIn(main, "subNumbers")[0].look));
+    expect(layoutOf(back).questionNumbering).toEqual({ ...numbering, subFrame: "tint", subGapPt: 9 });
+    expect(chalkLeeDesignNumberRules(cssOf(back), "subNumbers").own).toEqual(chalkLeeDesignNumberRules(css, "subNumbers").own);
+    expect(looks(back, "subNumbers")).toEqual(["本文档*"]);
+  });
+
   it("are there to go back to once a heading takes another", () => {
     const start = paper();
     expect(looks(start, "h2")).toEqual(["本文档*"]);

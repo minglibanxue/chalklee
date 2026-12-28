@@ -22,7 +22,7 @@ import { chalkLeeTint } from "./colorTint";
 import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { chalkLeeHeadingTypedNumber } from "./headingNumberParts";
 import { chalkLeeDocumentBoxStyle, chalkLeeHeadingNumberer } from "./layouts";
-import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxParagraphLook, docxTableLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
+import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxColor, docxHeadingLook, docxIndentsInPoints, docxNumberBadge, docxNumberColors, docxSubNumberWords, docxParagraphLook, docxTableLook, docxQuestionLook, docxSolutionLook, type DocxBorder, type DocxLook, type DocxWords } from "./docxLooks";
 import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
@@ -51,6 +51,37 @@ const relType = (type: string) => `${R}/${type}`;
 const header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const twips = (pt: number) => Math.round(pt * 20);
 const color = (value: string | undefined, fallback = "000000") => /^#[a-f\d]{6}$/i.test(value ?? "") ? value!.slice(1) : fallback;
+
+/** A separate cell per part keeps the frame around all its paragraphs, including its room to write in.
+ * Spaces between columns and rows stay outside the ink. The stem, if beside the parts, has a plain cell. */
+async function framedSubquestions(items: ChalkLeeQuestionNode[], widths: readonly number[], look: {
+  stemCell: number; beside: string; indent: number; surface: "line" | "tint"; ink: string; gap: number;
+}, render: (item: ChalkLeeQuestionNode, width: number) => Promise<string>) {
+  const { stemCell, beside, indent, surface, ink, gap } = look;
+  const grid = [...stemCell ? [stemCell] : [], ...widths.flatMap((width, i) => i ? [SUBQUESTION_GAP_PT, width] : [width])];
+  const size = (width: number) => `w:w="${twips(width)}" w:type="dxa"`;
+  const edges = ["top", "left", "bottom", "right"];
+  const shade = color(chalkLeeTint(ink, surface === "line" ? .45 : .07));
+  const paint = surface === "line"
+    ? `<w:tcBorders>${edges.map(edge => `<w:${edge} w:val="single" w:sz="4" w:color="${shade}"/>`).join("")}</w:tcBorders>`
+    : `<w:shd w:val="clear" w:fill="${shade}"/>`;
+  const cell = (width: number, words = "", frame = false) => `<w:tc><w:tcPr><w:tcW ${size(width)}/>${frame ? paint : ""}</w:tcPr>${words || "<w:p/>"}</w:tc>`;
+  const rows: string[] = [];
+  for (const row of subquestionRows(items, widths.length)) {
+    const first = rows.length === 0;
+    if (!first && gap) rows.push(`<w:tr><w:trPr><w:trHeight w:val="${twips(gap)}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="${grid.length}"/></w:tcPr><w:p/></w:tc></w:tr>`);
+    const cells = stemCell ? [cell(stemCell, first ? beside : "")] : [];
+    for (const [column, width] of widths.entries()) {
+      if (column) cells.push(cell(SUBQUESTION_GAP_PT));
+      const item = row[column];
+      cells.push(item ? cell(width, await render(item, Math.max(1, width - 10)), true) : cell(width));
+    }
+    rows.push(`<w:tr>${widths.length > 1 ? "<w:trPr><w:cantSplit/></w:trPr>" : ""}${cells.join("")}</w:tr>`);
+  }
+  const tableWidth = grid.reduce((sum, width) => sum + width, 0);
+  const margins = edges.map(edge => `<w:${edge} ${size(5)}/>`).join("");
+  return `<w:tbl><w:tblPr><w:tblW ${size(tableWidth)}/>${indent ? `<w:tblInd ${size(indent)}/>` : ""}<w:tblLayout w:type="fixed"/><w:tblCellMar>${margins}</w:tblCellMar></w:tblPr><w:tblGrid>${grid.map(w => `<w:gridCol w:w="${twips(w)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`;
+}
 
 /**
  * The paragraph styles that say what a paragraph is: an editor restyles every choice at once, a typesetting program
@@ -1097,6 +1128,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       : `<w:bdr w:val="single" w:sz="4" w:space="0" w:color="${color(chalkLeeTint(main, .45))}"/>`;
     return run(`\u00a0${text}\u00a0`, [], [`<w:sz w:val="${Math.round(fontPt * 1.56)}"/>`, `<w:color w:val="${color(main)}"/>`, frame]) + run(" ");
   };
+  const subWords = docxSubNumberWords(document);
+  const subNumberRun = (text: string, words: DocxWords) => {
+    const settings = document.appearance.questionNumbering, value = chalkLeeQuestionLabelValue(text);
+    const label = value == null ? text : settings?.subLook === "disc" ? chalkLeeQuestionNumberText("circle", value)
+      : settings?.subLook === "rounded" || settings?.subLook === "outline" ? String(value) : text;
+    return run(label, (settings?.subFontWeight ?? numbering.fontWeight) === "bold" ? [{ type: "bold" }] : [], labelStyle("小题号", words));
+  };
   /** A question's opening: its number, or the title of the box that names it (例1), then its difficulty and citation. */
   const questionLead = (node: Question, inGroup: boolean, continued: boolean, slot: number, numbered: Numbered | null = node.attrs): Lead | undefined => {
     const citation = inGroup || document.appearance.hideCitations ? null : questionCitation(node.attrs.citation);
@@ -1106,7 +1144,9 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const titled = !inGroup && frames.has(node.attrs.id) ? titledQuestions.get(node.attrs.id) ?? null : undefined;
     const text = titled === undefined ? numberText(node, inGroup, continued) : titled?.text ?? "";
     if (!text) return words ? { words, slot: 0 } : undefined;
-    const runs = titled ? titled.runs : numberRuns(text, numbering.frame && (!inGroup || continued), numbered, inGroup && !continued ? document.appearance.questionNumbering?.subFontWeight : undefined, inGroup && !continued ? docxColor(document.appearance.questionNumbering?.subColor) ?? undefined : undefined);
+    const part = inGroup && !continued;
+    const runs = titled ? titled.runs : part && subWords ? subNumberRun(text, subWords)
+      : numberRuns(text, numbering.frame && !part, numbered, part ? document.appearance.questionNumbering?.subFontWeight : undefined, part ? docxColor(document.appearance.questionNumbering?.subColor) ?? undefined : undefined);
     // A long label, as 【例1】, widens its question's number column, as on the paper.
     return { number: runs, words, slot: Math.max(slot, docxTextWidthEm(text, true) * fontPt + fontPt * (titled?.tagged ? 1 : .4)) };
   };
@@ -1306,7 +1346,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
    * “2. 计算：（1）…（2）…”, a row to a line with its subquestions at tab stops, as choices are set: `startPt` from the margin
    * the first begins, after the stem. Null where one is more than a line of words, which cells hold better.
    */
-  const stemRows = async (group: Question, lead: Lead | undefined, startPt: number, widthsPt: readonly number[], style: string, numberOf: (child: Question) => Lead | undefined): Promise<string | null> => {
+  const stemRows = async (group: Question, lead: Lead | undefined, startPt: number, widthsPt: readonly number[], style: string, gapPt: number | undefined, numberOf: (child: Question) => Lead | undefined): Promise<string | null> => {
     const list = group.content.find(part => part.type === "subQuestionList"), stem = group.content.find(part => part.type === "questionMaterial")?.content[0];
     if (types || !list || stem?.type !== "paragraph") return null;
     // With its answer under it a subquestion is no single line.
@@ -1327,7 +1367,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       for (const [column, item] of row.entries()) runs += (column ? TAB : "") + (item.lead?.number ? item.lead.number + TAB : "") + await inline(item.content, facesIn(style));
       const tabs = [...(first && lead?.number ? [stop(lead.slot)] : []), ...row.flatMap((item, column) => [...(first || column ? [stop(starts[column])] : []), ...(item.lead?.number ? [stop(starts[column] + item.lead.slot)] : [])])];
       const roomPt = Math.max(...row.map(item => item.roomPt));
-      rows.push(p(runs, { style, leftPt: startPt, hangingPt: first ? startPt : undefined, tabs, keepLines: true, keepNext: roomPt > 0 || undefined }) + (roomPt ? p("", { lineExactPt: 1, beforePt: 0, afterPt: roomPt }) : ""));
+      rows.push(p(runs, { style, leftPt: startPt, beforePt: first ? undefined : gapPt, hangingPt: first ? startPt : undefined, tabs, keepLines: true, keepNext: roomPt > 0 || undefined }) + (roomPt ? p("", { lineExactPt: 1, beforePt: 0, afterPt: roomPt }) : ""));
     }
     return rows.join("");
   };
@@ -1382,14 +1422,23 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       floats.push(floatingDrawing(image, side, side === "left" ? leftPt + inset : inset ? width - image.width - inset : undefined, top));
     }
     // 小题排列: the columns of a row, and how wide the stem is that the first row goes on after (“计算：（1）…”).
-    const layoutOf = (group: Question) => subquestionLayoutWithin(group, width, chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt, lead ? Math.max(slot, lead.slot) : 0,
+    const continuedParts = chalkLeeGroupContinuesNumbers(node);
+    const partsLook = node.type === "questionGroup" && !continuedParts && !choiceGroups.length
+      && !node.content.some(part => part.type === "subQuestionList" && part.content.some(child => child.attrs.sourceBlankId))
+      ? document.appearance.questionNumbering : undefined;
+    const surface = partsLook?.subFrame, gapPt = partsLook?.subGapPt;
+    const framed = surface === "line" || surface === "tint";
+    const indent = partsLook?.subIndent ? groupLeftPt : 0;
+    const layoutOf = (group: Question) => subquestionLayoutWithin(group, width - (framed ? indent : 0), (continuedParts ? slotPt : subSlotPt) + (framed ? 10 : 0), lead ? Math.max(slot, lead.slot) : 0,
       { text: words => docxTextWidthEm(words) * fontPt, math: latex => docxMathWidthEm(latex) * fontPt });
     const onStem = layoutOf(node), stemPt = onStem.stemPt;
-    const rowsOnStem = stemPt && !floats.length && !anchoredAt.has(node.attrs.id)
-      ? await stemRows(node, lead, stemPt + SUBQUESTION_STEM_GAP_PT, onStem.widthsPt, partStyle(category, "stem", ownLook), child => questionLead(child, true, chalkLeeGroupContinuesNumbers(node), chalkLeeGroupContinuesNumbers(node) ? slotPt : subSlotPt, subNumbers(chalkLeeGroupContinuesNumbers(node), { category, ownLook }))) : null;
-    // In cells the stem stays above them, and they have the whole width.
-    const { widthsPt } = stemPt && !rowsOnStem ? layoutOf({ ...node, content: node.content.map(part => part.type === "subQuestionList" ? { ...part, attrs: { ...part.attrs, besideStem: undefined } } : part) } as Question) : onStem;
+    const inlineParts = stemPt && !floats.length && !anchoredAt.has(node.attrs.id);
+    const rowsOnStem = inlineParts && !framed
+      ? await stemRows(node, lead, stemPt + SUBQUESTION_STEM_GAP_PT, onStem.widthsPt, partStyle(category, "stem", ownLook), gapPt, child => questionLead(child, true, continuedParts, continuedParts ? slotPt : subSlotPt, subNumbers(continuedParts, { category, ownLook }))) : null;
+    const stemCell = inlineParts && framed ? stemPt + SUBQUESTION_STEM_GAP_PT : 0;
+    const { widthsPt } = stemPt && !rowsOnStem && !stemCell ? layoutOf({ ...node, content: node.content.map(part => part.type === "subQuestionList" ? { ...part, attrs: { ...part.attrs, besideStem: undefined } } : part) } as Question) : onStem;
     if (rowsOnStem) { parts.push(rowsOnStem); lead = undefined; }
+    let beside = "";
     for (const [index, part] of node.content.entries()) {
       if (rowsOnStem && (part.type === "questionMaterial" || part.type === "subQuestionList")) continue;
       if (part.type === "questionStem" || part.type === "questionMaterial") {
@@ -1400,9 +1449,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const keep: [number, number] | undefined = keepTogether ? [0, part.content.length] : !material && choiceGroups.length ? [Math.max(0, part.content.length - 3), part.content.length] : undefined;
         const next = node.content[index + 1];
         const wrapChoices = !material && next?.type === "optionGroup" && next.content.every(option => oneLine(option.content));
-        parts.push(await blocks(content, { leftPt: material ? 0 : leftPt, zeroPt: material ? 0 : fromPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
+        const printed = await blocks(content, { leftPt: material ? 0 : leftPt, zeroPt: material ? 0 : fromPt, width: stemCell || width, style: partStyle(category, "stem", ownLook), inQuestion: true, lead, keep, keepLines: keepTogether, region: part.type,
           bracket: bracketPlace === "right" ? bracket?.moved ?? undefined : undefined },
-          wrapChoices ? picture => { choicePicture = picture; } : undefined));
+          wrapChoices ? picture => { choicePicture = picture; } : undefined);
+        if (material && stemCell) beside = printed; else parts.push(printed);
         lead = undefined;
       } else if (part.type === "optionGroup") {
         if (anchoredAt.has(part.attrs.id)) await anchorPictures(part.attrs.id, width);
@@ -1417,7 +1467,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
         const own = (child: Question, room: number, fromPt = 0) => question(child, room, { group, fromPt, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook });
         const columns = widthsPt.length;
-        if (columns === 1) for (const child of part.content) parts.push(await own(child, width, document.appearance.questionNumbering?.subIndent && !chalkLeeGroupContinuesNumbers(node) ? groupLeftPt : 0));
+        if (framed) {
+          const ink = partsLook?.subColor ?? numbering.color;
+          parts.push(await framedSubquestions(part.content, widthsPt, { stemCell, beside, indent: stemCell ? 0 : indent, surface, ink, gap: gapPt ?? 0 },
+            (child, room) => cellContent(() => own(child, room))));
+        } else if (columns === 1) for (const [index, child] of part.content.entries()) {
+          if (index && gapPt != null) upcoming = { ...upcoming, beforePt: gapPt };
+          parts.push(await own(child, width, document.appearance.questionNumbering?.subIndent && !continuedParts ? groupLeftPt : 0));
+        }
         else {
           // Side by side in cells without lines, so each keeps its lines, pictures and room to write in under it.
           const last = columns - 1;
@@ -1426,6 +1483,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           for (const row of subquestionRows(part.content, columns)) {
             const cells: string[] = [];
             for (let column = 0; column < columns; column++) {
+              if (rows.length && gapPt != null && row[column]) upcoming = { ...upcoming, beforePt: gapPt };
               const words = row[column] ? await own(row[column], widthsPt[column]) : "";
               cells.push(`<w:tc><w:tcPr><w:tcW w:w="${cellWidth(column)}" w:type="dxa"/>${column < last ? `<w:tcMar><w:right w:w="${twips(SUBQUESTION_GAP_PT)}" w:type="dxa"/></w:tcMar>` : ""}</w:tcPr>${words}${!words || words.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`);
             }

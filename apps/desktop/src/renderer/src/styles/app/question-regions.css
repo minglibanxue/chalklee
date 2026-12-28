@@ -1034,6 +1034,42 @@
   border: 0;
 }
 
+/* Only a choice made for the parts overrides a design's ink. The parent, its answers and
+   questions that continue the paper's numbering keep their own frames. */
+.chalklee-paper[data-sub-frame="line"] {
+  --chalklee-part-border: .5pt solid color-mix(in srgb, var(--chalklee-sub-number-color, var(--chalklee-number-color-setting)) 45%, white);
+}
+.chalklee-paper[data-sub-frame="tint"] {
+  --chalklee-part-fill: color-mix(in srgb, var(--chalklee-sub-number-color, var(--chalklee-number-color-setting)) 7%, white);
+}
+.chalklee-paper:is([data-sub-frame="line"], [data-sub-frame="tint"]) { --chalklee-part-inset: 5pt; }
+.chalklee-paper[data-sub-frame] .chalklee-question-object.group:not([data-question-number-mode="continue"], [data-question-role="matching"])
+  [data-chalklee-subquestions] .chalklee-question-object:not([data-source-blank="true"]) {
+  --chalklee-question-padding-top: var(--chalklee-part-inset, 0pt);
+  --chalklee-question-padding-bottom: var(--chalklee-part-inset, 0pt);
+  --chalklee-question-padding-left: var(--chalklee-part-inset, 0pt);
+  --chalklee-question-padding-right: var(--chalklee-part-inset, 0pt);
+  border: var(--chalklee-part-border, 0) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: var(--chalklee-part-fill, transparent) !important;
+  padding: var(--chalklee-part-inset, 0pt) !important;
+  box-decoration-break: clone;
+}
+
+/* The gap is between rows. Keep any answer room on the wrapper and count only questions,
+   even when a page spacer separates two rows. */
+.chalklee-paper[data-sub-gap] .chalklee-question-object.group:not([data-question-number-mode="continue"], [data-question-role="matching"])
+  [data-chalklee-subquestions]:not(:has([data-source-blank="true"])) {
+  row-gap: 0 !important;
+  & .chalklee-question-object { margin-block: 0 !important; }
+  &:not([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]) > .node-question ~ .node-question,
+  &[data-sub-rows-overflow="true"] > .node-question ~ .node-question,
+  &[data-sub-fit="2"] > :nth-child(n + 3 of .node-question),
+  &[data-sub-fit="3"] > :nth-child(n + 4 of .node-question),
+  &[data-sub-fit="4"] > :nth-child(n + 5 of .node-question) { margin-top: var(--chalklee-sub-gap); }
+}
+
 /* 小题排列: subquestions side by side in columns of one width. How many fit is chosen in subquestionColumns.ts. */
 [data-chalklee-subquestions]:is([data-sub-fit="2"], [data-sub-fit="3"], [data-sub-fit="4"]):not([data-sub-rows-overflow="true"]) {
   display: grid;

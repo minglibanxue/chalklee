@@ -297,6 +297,10 @@ const StyleUpdate = Type.Object({
   mathLine: Type.Optional(Type.Union([Type.Literal("text"), Type.Literal("own")], { description: "带公式的行有多高（老师说“有公式的行比别的行宽”“行距不一样”）：text 与没有公式的行一样高，分式除外；own 公式上下稍留空（默认）" })),
   questionNumbering: Type.Optional(Type.Union([Type.Object({
     style: Type.Optional(Type.Union(["dot", "comma", "paren", "circle", "plain"].map(value => Type.Literal(value)), { description: "大题号写法：dot 1.（默认）、comma 1、、paren (1)、circle ①、plain 只写数字（配 frame）" })),
+    subLook: Type.Optional(Type.Union([
+      ...["text", "disc", "rounded", "outline", "document"].map(value => Type.Literal(value)),
+      Type.String({ pattern: "^本文档( [1-9][0-9]?)?$" })
+    ], { description: "小题号样式，text 文字、disc 圆形、rounded 圆角方框、outline 描边。document 或 designedLooks.subNumbers 中的名称恢复文档设计。只改变题号，不改小题外框" })),
     subStyle: Type.Optional(Type.Union(["paren", "dot", "circle"].map(value => Type.Literal(value)), { description: "题组中的小题号：paren (1)（默认）、dot 1.、circle ①" })),
     fontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "默认 bold" })),
     color: Type.Optional(Color),
@@ -304,7 +308,9 @@ const StyleUpdate = Type.Object({
     slotPt: Type.Optional(Type.Union([Type.Number({ minimum: 12, maximum: 90 }), Type.Null()], { description: "题号栏的宽度，磅：题干、选项、答案都从它右边起排，画成一块的题号占满它；不写不变，null 按题号写法自动" })),
     subIndent: Type.Optional(Type.Boolean({ description: "true：小题从大题题干的左边起排；false 从题号栏起（默认）" })),
     subFontWeight: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("bold")], { description: "小题号 (1) 的粗细，没写时与题号相同" })),
-    subColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "小题号的颜色，没写时与所在大题的题号相同；null 恢复" }))
+    subColor: Type.Optional(Type.Union([Color, Type.Null()], { description: "小题号的颜色，没写时与所在大题的题号相同；null 恢复" })),
+    subFrame: Type.Optional(Type.Union([Type.Literal("none"), Type.Literal("line"), Type.Literal("tint"), Type.Null()], { description: "小题外观，none 无框、line 线框、tint 浅底，null 跟随模板" })),
+    subGapPt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 72 }), Type.Null()], { description: "小题各行之间的间距，单位磅，null 跟随模板" }))
   }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
   cover: Type.Optional(Type.Union([Type.Object({
     title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),

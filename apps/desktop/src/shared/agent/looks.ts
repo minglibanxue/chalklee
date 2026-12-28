@@ -6,7 +6,7 @@ import { quoteCssFontFamily } from "../document/bodyFonts";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxStyleShows, chalkLeeBoxTitleWord, chalkLeeClassStyles, chalkLeeClassStyleForKind, chalkLeeKindAttrsIn } from "../document/blockKinds";
 import { CHALKLEE_BOX_PRESETS, chalkLeeBoxPresetStyleName } from "../document/boxPresets";
 import { chalkLeeBlockTextWith } from "../document/blockText";
-import { CHALKLEE_DESIGNED_LOOK_NAME, chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeDesignWithTableRules, chalkLeeKeepingDesigned, chalkLeeStylesForHeadingLook } from "../document/designedLooks";
+import { CHALKLEE_DESIGNED_LOOK_NAME, chalkLeeDesignedLooks, chalkLeeDesignWithNumberRules, chalkLeeDesignWithTableRules, chalkLeeKeepingDesigned, chalkLeeStylesForHeadingLook, chalkLeeSubNumberChoice, withPaperNumberDesign, type SubNumberChoice } from "../document/designedLooks";
 import { chalkLeeClassStyleName, chalkLeeWithFramedClassLook } from "../document/classLooks";
 import { CHALKLEE_DECORATION_PRESETS, chalkLeeDecorationPresetOf, chalkLeeDecorationPresetSettings } from "../document/decorationPresets";
 import { chalkLeeMostHeadingsTyped } from "../document/headingNumberParts";
@@ -95,9 +95,23 @@ export function setAgentNumberLook(next: ChalkLeeDocument, table: ChalkLeeStyleT
   const looks = chalkLeeKeepingDesigned(next.appearance.designedLooks, { css, styles: table, questionNumbering: next.appearance.questionNumbering }, [target]);
   if (looks?.length) next.appearance.designedLooks = looks;
   setCss(next, chalkLeeDesignWithNumberRules(css, category, designed?.css ?? ""));
-  if (designed?.questionNumbering) next.appearance.questionNumbering = designed.questionNumbering;
+  if (designed && category === 1) next.appearance.questionNumbering = withPaperNumberDesign(next.appearance.questionNumbering, designed.questionNumbering);
   const { numberLook = null, color = null, labelColor = null } = designed?.numbering ?? { numberLook: look === "document" ? null : look };
   return chalkLeeCategoryNumberingWith(table, category, { numberLook, color, labelColor });
+}
+
+export type AgentSubNumberLook = Extract<SubNumberChoice, string> | "document" | "本文档" | `本文档 ${number}`;
+/** Use the same drawing and saved choices as the number strip in the editor. */
+export function setAgentSubNumberLook(next: ChalkLeeDocument, look: AgentSubNumberLook) {
+  const choice = look === "text" || look === "disc" || look === "rounded" || look === "outline" ? look
+    : designedAgentLook(next, "subNumbers", look === "document" ? CHALKLEE_DESIGNED_LOOK_NAME : look);
+  if (!choice) throw new Error("没有这个小题号样式。");
+  const { appearance } = next;
+  const result = chalkLeeSubNumberChoice({ css: appearance.design?.css, questionNumbering: appearance.questionNumbering }, choice);
+  putAwayAgentLooks(next, ["subNumbers"]);
+  setCss(next, result.css);
+  if (Object.keys(result.questionNumbering).length) appearance.questionNumbering = result.questionNumbering;
+  else delete appearance.questionNumbering;
 }
 
 export type AgentTableStyle = { [K in Exclude<keyof ChalkLeeTableStyle, "look">]?: ChalkLeeTableStyle[K] | null } & { look?: ChalkLeeTableStyle["look"] | "document" };

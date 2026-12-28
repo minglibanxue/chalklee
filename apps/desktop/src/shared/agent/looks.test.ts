@@ -13,6 +13,30 @@ import { patchAgentQuestions } from "./editing";
 import { agentBlockKinds, agentDecorationsOn, agentDesignedLooks } from "./looks";
 
 const template = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜标")!;
+
+it("changes the design of part numbers separately and brings saved designs to another paper with a template", () => {
+  const main = { style: "comma", color: "#164854", subFrame: "line", subGapPt: 12, subIndent: true } as const;
+  const initial = patchAgentDesign(handout(), { questionNumbering: { ...main, subStyle: "dot", subLook: "rounded" } });
+  const draw = (background: string) => `[data-chalklee-subquestions] { --design-number-background: ${background}; --design-number-radius: 3pt; }`;
+  const drawn = patchAgentDesign(initial, { appendCss: draw("#e6f7ff") });
+  expect(drawn.appearance.questionNumbering).toEqual({ ...main, subStyle: "dot" });
+  const badge = patchAgentDesign(drawn, { questionNumbering: { subLook: "disc", subFontWeight: "normal" } });
+  expect(badge.appearance.questionNumbering).toEqual({ ...main, subStyle: "dot", subLook: "disc", subFontWeight: "normal" });
+  expect(badge.appearance.design).toBeUndefined();
+  const second = patchAgentDesign(badge, { appendCss: draw("#eeeaff") });
+  const text = patchAgentDesign(second, { questionNumbering: { subLook: "text" } });
+  expect(chalkLeeSchemaErrors(text)).toEqual([]);
+  const applied = applyChalkLeeLayout(handout(), chalkLeeLayoutFromDocument(text, "小题"));
+  const names = agentDesignedLooks(applied, ["subNumbers"]).subNumbers.map(look => look.name);
+  expect(names).toEqual(["本文档 1", "本文档 2"]);
+  const back = patchAgentDesign(applied, { questionNumbering: { subLook: "本文档 1", subGapPt: 6 } });
+  expect(back.appearance.questionNumbering).toEqual({ ...main, subStyle: "dot", subGapPt: 6 });
+  expect(back.appearance.design?.css).toContain("#e6f7ff");
+  expect(back.appearance.design?.css).not.toContain("#eeeaff");
+  expect(chalkLeeSchemaErrors(back)).toEqual([]);
+  expect(patchAgentDesign(badge, { questionNumbering: "圆圈" }).appearance.questionNumbering)
+    .toMatchObject({ subLook: "disc", subStyle: "dot", subFrame: "line", subGapPt: 12 });
+});
 const question = (id: string, category?: number) => { const node = createQuestionTemplate("free-response"); Object.assign(node.attrs!, { id }, category ? { category } : {}); return node; };
 function handout(): ChalkLeeDocument {
   const document = createEmptyChalkLeeDocument("讲义");
@@ -136,7 +160,7 @@ describe("what the panel sets for the whole paper", () => {
   const patch = {
     strongStyle: { color: "#ff0080", fontFamilies: ["KaiTi"] }, mathFont: "text", mathLine: "text", answersInStem: { color: "#000000", fontWeight: "normal" },
     solutionLabels: { analysis: "解：", place: "number", words: { color: "#ff0000", fontSizePt: 10.5, fontWeight: "normal" } },
-    questionNumbering: { slotPt: 40, subIndent: true, subFontWeight: "normal" }, tableStyle: { outline: false, cellPaddingPt: 1.5 },
+    questionNumbering: { slotPt: 40, subIndent: true, subFontWeight: "normal", subFrame: "none", subGapPt: 0 }, tableStyle: { outline: false, cellPaddingPt: 1.5 },
     classes: { 2: { numberWords: { fontSizePt: 12, italic: true }, solutionFill: "#fde9d9", solutionSpacePt: 0 } }
   } as const;
   it("is written by ChalkLee AI as the panel writes it, and kept by a template made from the paper", () => {
@@ -154,7 +178,11 @@ describe("what the panel sets for the whole paper", () => {
   it("changes one thing with the rest left as it was, and goes back", () => {
     const next = patchAgentDesign(patchAgentDesign(handout(), patch as never), { strongStyle: { color: null }, questionNumbering: "圆圈", answersInStem: { fontWeight: "bold" }, solutionLabels: { analysis: null, words: { fontSizePt: null } }, classes: { 2: { numberWords: { italic: null } } } });
     expect(next.appearance.styles?.strong).toEqual({ fontFamilies: ["KaiTi"] });
-    expect(next.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true, subFontWeight: "normal" });
+    expect(next.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true, subFontWeight: "normal", subFrame: "none", subGapPt: 0 });
+    const reset = patchAgentDesign(next, { questionNumbering: { subFrame: null, subGapPt: null } });
+    expect(reset.appearance.questionNumbering).toMatchObject({ style: "circle", slotPt: 40, subIndent: true });
+    expect(reset.appearance.questionNumbering).not.toHaveProperty("subGapPt");
+    expect(reset.appearance.questionNumbering).not.toHaveProperty("subFrame");
     expect(next.appearance.answersInStem).toEqual({ color: "#000000" });
     expect(next.appearance.solutionLabels).toEqual({ place: "number", words: { color: "#ff0000", fontWeight: "normal" } });
     expect(next.appearance.styles?.categories?.["2"]?.words).toEqual({ fontSizePt: 12 });

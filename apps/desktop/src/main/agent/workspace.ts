@@ -1113,7 +1113,7 @@ export class AgentWorkspaceService {
       const { appearance } = current.document;
       const layouts = await this.options.layouts?.list().catch(() => []) ?? [], css = appearance.design?.css;
       const { parent: template } = await this.templateOf(current.document).catch(() => ({ parent: undefined }));
-      const designed = agentDesignedLooks(current.document, ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "tables", ...chalkLeeKindsOfQuestion(appearance.styles, chalkLeeUsedClasses(current.document)).map(category => `number.${category}`)]);
+      const designed = agentDesignedLooks(current.document, ["h1", "h2", "h3", "h4", "h5", "h6", "solutions", "tables", "subNumbers", ...chalkLeeKindsOfQuestion(appearance.styles, chalkLeeUsedClasses(current.document)).map(category => `number.${category}`)]);
       const inUse = (target: string) => designed[target]?.find(look => look.current)?.name ?? null;
       return { path: current.info.path, revision: current.revision, source: current.source, design: appearance.design ?? null,
         page: appearance.page, body: appearance.body,
