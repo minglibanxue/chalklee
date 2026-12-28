@@ -118,7 +118,7 @@ export function writeBesideBlockFormula(transaction: Transaction, position: numb
   const node = transaction.doc.nodeAt(position);
   const { paragraph, mathInline } = transaction.doc.type.schema.nodes;
   if (node?.type.name !== "blockMath" || !paragraph || !mathInline) return transaction;
-  const line = paragraph.create({ id: node.attrs.id, textAlign: standingFormulaAlign(node.attrs), ...space }, mathInline.create({ latex: node.attrs.latex }));
+  const line = paragraph.create({ id: node.attrs.id, alignEquals: node.attrs.alignEquals, textAlign: standingFormulaAlign(node.attrs), ...space }, mathInline.create({ latex: node.attrs.latex }));
   transaction.replaceWith(position, position + node.nodeSize, line);
   return transaction.setSelection(TextSelection.create(transaction.doc, position + (side === "before" ? 1 : 2)));
 }

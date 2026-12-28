@@ -200,7 +200,6 @@
 }
 .chalklee-formula-panel-status > p { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--cm-ui-muted); }
 .chalklee-formula-panel-status > p > span:first-child { color: var(--cm-ui-text); }
-.chalklee-formula-panel-status > p > span + span { color: var(--cm-ui-muted); }
 .chalklee-formula-panel-status kbd { margin-left: 2px; color: var(--cm-ui-text); font: 500 var(--cm-font-size-small)/1 ui-monospace, "SFMono-Regular", Menlo, monospace; }
 .chalklee-formula-panel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 2px; }
 .chalklee-formula-panel-grid.is-structure { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; }
@@ -345,3 +344,10 @@ section + section > .chalklee-formula-panel-heading { margin-top: 14px; }
 
 /* 还没填的公式只在编辑时提示，排版时和打印出来不写这几个字；位置留着，换行与编辑时一致。 */
 :is(.chalklee-paper:is([data-layout-sample="true"], [data-typesetting="true"]), #chalklee-print-root) .chalklee-math-empty { visibility: hidden; }
+
+/* Measured independently of any paragraph indent. Removing the group restores the authored layout. */
+[data-equals-sign] {
+  margin-inline-start: var(--chalklee-equals-shift, 0px) !important;
+  text-align: left !important;
+}
+[data-equals-sign] > [data-chalklee-block-math] { text-align: left !important; }

@@ -28,6 +28,7 @@ import { chalkLeeIsInSelection } from "../selectedObjects";
 import { imageTextFind } from "../imageText";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { chalkLeeAutoAnswerSpaceStyleTransaction, isChalkLeeTransientRoom } from "../transientAnswerSpace";
+import { chalkLeeAlignEquals } from "../../../../shared/document/equalsAlign";
 import { tabStopsAttribute } from "../tabStops";
 import { chalkLeeStartColumn } from "../../../../shared/document/columnStart";
 
@@ -57,6 +58,12 @@ export const ChalkLeeDocumentNode = Node.create({
 /** Where a piece of knowledge starts (`ChalkLeeKnowledgeMark`): a line split off or pasted is not one. */
 export const knowledgeAttribute = { default: null, rendered: false, keepOnSplit: false };
 
+const alignEqualsAttribute = {
+  default: null, keepOnSplit: false,
+  parseHTML: (element: HTMLElement) => chalkLeeAlignEquals(element.dataset.alignEquals),
+  renderHTML: (attrs: Record<string, unknown>) => attrs.alignEquals ? { "data-align-equals": attrs.alignEquals } : {}
+};
+
 export const ChalkLeeParagraphNode = Node.create({
   name: "paragraph",
   group: "block questionBlock cellBlock",
@@ -69,6 +76,7 @@ export const ChalkLeeParagraphNode = Node.create({
     firstLineIndentPt: { default: null },
     firstLineIndentChars: { default: null },
     tabStops: tabStopsAttribute,
+    alignEquals: alignEqualsAttribute,
     listType: { default: null, rendered: false },
     listStart: { default: null, rendered: false, keepOnSplit: false },
     separateFromQuestion: {
@@ -293,11 +301,12 @@ export const ChalkLeeBlockMathNode = Node.create({
   priority: 1_100,
   group: "block questionBlock cellBlock",
   atom: true,
-  addAttributes: () => ({ ...commonIdAttribute, latex: formulaLatex,
+  addAttributes: () => ({ ...commonIdAttribute, latex: formulaLatex, alignEquals: alignEqualsAttribute,
     textAlign: { default: "center", parseHTML: element => element.style.textAlign || "center" } }),
   parseHTML: () => [{ tag: "div[data-chalklee-block-math]" }],
   renderHTML: ({ node }) => ["div", {
     "data-chalklee-block-math": "",
+    "data-align-equals": node.attrs.alignEquals,
     "data-node-id": node.attrs.id,
     role: "math",
     "aria-label": `公式：${String(node.attrs.latex ?? "") || "空公式"}`,

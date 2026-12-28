@@ -97,6 +97,18 @@ const paper = () => fakeEditor([
 ]);
 
 describe("排版里的整理", () => {
+  it("aligns just the selected calculations, leaving skipped steps and spaces alone", async () => {
+    const editor = fakeEditor([text("a", "原式=1+2"), text("b", "=3"), text("c", "原式=2+2"), text("d", "  =4")]);
+    await show(editor);
+    await press(button("等号2"));
+    expect(button("全部按等号对齐（2 处）")).toBeTruthy();
+    await press(button("不改"));
+    await press(button("按等号对齐"));
+    expect(editor.doc().child(0).attrs.alignEquals).toBeNull();
+    expect(editor.doc().child(2).attrs.alignEquals).toBe("start");
+    expect(editor.doc().child(3).textContent).toBe("  =4");
+  });
+
   it("counts each kind of place to tidy", async () => {
     await show(paper());
     expect(chips()).toEqual(["全部4", "空格1", "标题1", "分类2"]);

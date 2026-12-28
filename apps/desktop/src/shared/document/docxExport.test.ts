@@ -28,6 +28,28 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("keeps a calculation in separate editable paragraphs sharing an equals tab stop", async () => {
+    const document = createEmptyChalkLeeDocument("步骤");
+    document.content.content = [
+      { type: "paragraph", attrs: { id: "a", alignEquals: "start" }, content: [
+        { type: "text", text: "原式" }, { type: "mathInline", attrs: { latex: "=2+3" } }
+      ] },
+      { type: "blockMath", attrs: { id: "b", latex: "=5" } },
+      paragraph("other", "无关文字")
+    ];
+    const saved = await archive(document);
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(saved, {}, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const rows = body.match(/<w:p>.*?<\/w:p>/gs)!;
+    const stops = rows.map(row => row.match(/<w:tab w:val="left" w:pos="(\d+)"/)?.[1]);
+    expect(Number(stops[0])).toBeGreaterThan(0);
+    expect(stops[1]).toBe(stops[0]);
+    expect(stops[2]).toBeUndefined();
+    expect(rows[0]).toMatch(/原式.*<w:tab\/>.*<m:oMath>.*=/);
+    expect(rows[1]).toMatch(/<w:tab\/>.*<m:oMath>.*=.*5/);
+    expect(saved.document.content).toEqual(document.content);
+  });
+
   it("writes a paragraph's tab stops, leaving out one the lines start past", async () => {
     const document = createEmptyChalkLeeDocument("制表位");
     const line = (id: string, attrs: Partial<ChalkLeeParagraphAttrs>) => ({ type: "paragraph" as const, attrs: { id, ...attrs }, content: [{ type: "text" as const, text: `${id}\t后` }] });

@@ -158,8 +158,10 @@ export function ChalkLeeMathEditingHost({ editor, active, toolbar = null, onSave
   if (!session) return null;
   const target = session.target;
   const node = target.kind === "edit" ? editor.state.doc.nodeAt(target.position) : null;
+  const row = target.kind === "edit" && target.nodeType === "blockMath" ? editor.view.nodeDOM(target.position) : null;
+  const aligned = row instanceof HTMLElement && row.hasAttribute("data-equals-sign");
   const block = target.kind === "insert-block" || (target.kind === "edit" && target.nodeType === "blockMath")
-    ? { align: standingFormulaAlign(node?.attrs ?? {}) } : null;
+    ? { align: aligned ? "left" : standingFormulaAlign(node?.attrs ?? {}), margin: aligned ? getComputedStyle(row).marginLeft : undefined } : null;
   return <MathSession key={session.key} editor={editor} toolbar={toolbar} sessionKey={session.key} initialLatex={session.initialLatex}
     editing={target.kind === "edit"} block={block} replaced={session.replaced} caret={target.kind === "edit" ? target.caret ?? "end" : "end"}
     openingKey={target.kind === "edit" ? target.key : undefined}
@@ -263,7 +265,7 @@ function fitToLine(field: MathfieldElement, line: Element | null | undefined, in
 function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block, replaced, caret, openingKey, takeTypedAhead, onTypedAhead, position, readDraftRef, onChange, onCommit, onCancel, onSave }: {
   editor: Editor; toolbar: HTMLElement | null; sessionKey: string; initialLatex: string; editing: boolean;
   /** A formula on a line of its own, with its alignment. */
-  block: { align: string } | null;
+  block: { align: string; margin?: string } | null;
   replaced: { from: number; to: number } | null; caret: ChalkLeeMathCaret;
   openingKey?: ChalkLeeMathOpeningKey;
   /** What was typed after the formula to go on with it, taken once to be written at its end. */
@@ -280,7 +282,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     const element: HTMLElement = document.createElement(block ? "div" : "span");
     // Drawn out of sight first: the formula shows as it is until the field has drawn it (see `shown`).
     element.className = `${block ? "chalklee-block-math-editing" : "chalklee-inline-math-editing"} is-drawing`;
-    if (block) element.style.textAlign = block.align;
+    if (block) { element.style.textAlign = block.align; element.style.marginLeft = block.margin ?? ""; }
     element.contentEditable = "false";
     element.dataset.latex = initialLatex;
     element.append(document.createElement("math-field"));

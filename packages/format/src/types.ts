@@ -154,7 +154,11 @@ export type ChalkLeeParagraphNode = {
  */
 export type ChalkLeeTabStop = { positionPt: number; align?: "center" | "right" };
 
+/** Start a calculation, join the preceding one, or end a manual selection before further steps. */
+export type ChalkLeeAlignEquals = "start" | "with" | "last";
+
 export type ChalkLeeParagraphAttrs = {
+  alignEquals?: ChalkLeeAlignEquals;
   id: ChalkLeeId;
   /** Ordinary body text, excluded from automatic grouping with a following question. */
   separateFromQuestion?: boolean;
@@ -303,6 +307,7 @@ export type ChalkLeeGraphicNode = {
 export type ChalkLeeBlockMathNode = {
   type: "blockMath";
   attrs: {
+    alignEquals?: ChalkLeeAlignEquals;
     id: ChalkLeeId;
     latex: string;
     textAlign?: Exclude<ChalkLeeTextAlign, "justify">;

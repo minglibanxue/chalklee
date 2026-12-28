@@ -146,6 +146,7 @@
             "indentRightPt": { "$ref": "#/$defs/nonNegative" },
             "firstLineIndentPt": { "type": "number" },
             "firstLineIndentChars": { "type": "number", "minimum": -20, "maximum": 20 },
+            "alignEquals": { "enum": ["start", "with", "last"] },
             "tabStops": { "$ref": "#/$defs/tabStops" },
             "listType": { "enum": ["bullet", "ordered"] },
             "listStart": { "type": "integer", "minimum": 1 },
@@ -304,6 +305,7 @@
           "required": ["id", "latex"],
           "properties": {
             "id": { "$ref": "#/$defs/id" },
+            "alignEquals": { "enum": ["start", "with", "last"] },
             "latex": { "type": "string" },
             "textAlign": { "$ref": "#/$defs/shortAlign" }
           }

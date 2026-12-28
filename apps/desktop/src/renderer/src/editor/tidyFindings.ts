@@ -11,6 +11,7 @@ import { chalkLeeQuestionKindEnsured } from "../../../shared/document/classLooks
 import { chalkLeeNumberKeepingStart, chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeDocumentCategories } from "./questionCategories";
+import { unalignedCalculations, type EqualsFinding } from "./equalsAlignment";
 import { chalkLeeCleanupScan, type ChalkLeeCleanupKind } from "./cleanup";
 import { chalkLeeBasisCandidates, chalkLeeBasisReader } from "./formatBases";
 import { chalkLeeCategoryFromHeading, chalkLeePrintedCategories } from "./questionCategoryCursor";
@@ -22,11 +23,11 @@ import { chalkLeeMakeMissedQuestions, chalkLeeMissedQuestions, type ChalkLeeMiss
  * 整理：手打、粘贴或转换来的文档留下的几类毛病，各自落在纸上的一处——印着题号却还是正文的题、没放进题目的答案、像标题却还是正文的
  * 段落、题前印着“例1．”却还没定题类的题、多余的空格、多余的空行。整理模式把它们标在卷面上，可以一处一处改，也可以一次全改。
  */
-export type ChalkLeeTidyGroup = "question" | "answer" | "space" | "blank" | "heading" | "kind";
+export type ChalkLeeTidyGroup = "question" | "answer" | "equals" | "space" | "blank" | "heading" | "kind";
 
-export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["question", "answer", "space", "blank", "heading", "kind"];
+export const CHALKLEE_TIDY_GROUPS: readonly ChalkLeeTidyGroup[] = ["question", "answer", "equals", "space", "blank", "heading", "kind"];
 
-const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { question: "题目", answer: "答案", space: "空格", blank: "空行", heading: "标题", kind: "分类" };
+const GROUP_NAMES: Readonly<Record<ChalkLeeTidyGroup, string>> = { question: "题目", answer: "答案", equals: "等号", space: "空格", blank: "空行", heading: "标题", kind: "分类" };
 export const chalkLeeTidyGroupName = (group: ChalkLeeTidyGroup) => GROUP_NAMES[group];
 
 /** A question printed on the paper that is still words: `from`/`to` are its blocks'. */
@@ -68,7 +69,7 @@ export type ChalkLeeTidyKind = {
    */
   printed?: ImportPrintedLabel;
 };
-export type ChalkLeeTidyItem = ChalkLeeTidyQuestion | ChalkLeeTidyAnswer | ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
+export type ChalkLeeTidyItem = ChalkLeeTidyQuestion | ChalkLeeTidyAnswer | EqualsFinding | ChalkLeeTidySpace | ChalkLeeTidyBlank | ChalkLeeTidyHeading | ChalkLeeTidyKind;
 
 /** What the paper is tidied by: each writing's kind, as the teacher or the workspace says it, before any guess. */
 export type ChalkLeeTidyChoices = { categories?: ReadonlyMap<string, string | null> };
@@ -98,6 +99,7 @@ export function chalkLeeTidyFindings(doc: ProseMirrorNode, choices: ChalkLeeTidy
     const name = manual ? doc.nodeAt(answer.from)!.textContent : place.name;
     items.push({ group: "answer", from: answer.from, to: answer.to, id: answer.id, name, words: chalkLeeWaitingWords(answer), manual });
   }
+  items.push(...unalignedCalculations(doc));
   for (const item of chalkLeeCleanupScan(doc).items) {
     if (item.kind === "blank") items.push({ group: "blank", from: item.from, to: item.to });
     else items.push({ group: "space", kind: item.kind, from: item.from, to: item.to, keep: item.keep, before: item.before, after: item.after });
@@ -331,6 +333,12 @@ export function chalkLeeTidyTransaction(state: EditorState, items: readonly Chal
   };
   for (const item of ordered) {
     const map = transaction.mapping;
+    if (item.group === "equals") {
+      const { pos, deleted } = map.mapResult(item.from);
+      const node = transaction.doc.nodeAt(pos);
+      if (!deleted && (node?.type.name === "paragraph" || node?.type.name === "blockMath")) transaction.setNodeAttribute(pos, "alignEquals", "start");
+      continue;
+    }
     if (item.group === "space" || item.group === "blank") {
       const from = map.mapResult(item.from, 1), to = map.mapResult(item.to, -1);
       if (from.deleted && to.deleted || to.pos <= from.pos) continue;

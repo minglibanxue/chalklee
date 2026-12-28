@@ -83,6 +83,7 @@ import { ChalkLeeRuler } from "./ChalkLeeRuler";
 import { useRulerPreference } from "./ruler";
 import { ChalkLeeColumnsMenu } from "./ChalkLeeColumnsMenu";
 import { chalkLeeBlocksColumnsTransaction, chalkLeeColumnsOfScope, chalkLeePaperInColumns, chalkLeeTickedRanges } from "./columnRegions";
+import { ChalkLeeEqualsButton } from "./ChalkLeeEqualsButton";
 import { ChalkLeeFirstLineIndentButton } from "./ChalkLeeFirstLineIndent";
 import { toggleChalkLeeFirstLineIndent } from "./firstLineIndent";
 import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
@@ -5711,6 +5712,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               if (editor) setTextAlignment(editor, alignment);
             }}>{alignmentIcon(alignment)}</ToolbarButton>
           ))}
+          {flatSlot("alignEquals", "alignment", 0, <ChalkLeeEqualsButton editor={editor} />)}
           {toolbarSlot("alignment", (
           <ToolbarSplitMenu
             menuRef={alignmentMenuRef}
@@ -5739,6 +5741,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 <span>{alignmentLabel(alignment)}</span>
               </button>
             ))}
+            <ChalkLeeEqualsButton editor={editor} onClose={() => setAlignmentMenuOpen(false)} />
           </ToolbarSplitMenu>
           ), false)}
           {toolbarSlot("columns", <ChalkLeeColumnsMenu editor={editor} scale={zoom / 100} onOpen={() => setOverflowMenuOpen(false)} onPageChange={changePage} ticked={pickBinding?.picking ? pickBinding.has : undefined} />)}

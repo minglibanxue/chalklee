@@ -26,6 +26,7 @@ import { docxBoxLines, docxBoxTitleLook, docxBodyLineHeight, docxCellLook, docxC
 import { chalkLeeStyleTableInBlock } from "./blockText";
 import { CHALKLEE_ROLE_NAMES } from "./specialParagraphs";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
+import { chalkLeeEqualsGroups, chalkLeeEqualsSplit } from "./equalsAlign";
 import { lineTabStops } from "./tabStops";
 import { chalkLeeQuestionNumbers } from "./numbering";
 import { questionTypeRole } from "../questionBank/questionTypes";
@@ -608,9 +609,43 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const category = chalkLeeQuestionCategoryOf(node.attrs.category);
     return style?.breakBefore === "page" || chalkLeeParagraphLook(styleTable, `q.${category}`).pageBreakBefore === true;
   };
+  /** In Word each step is still an editable paragraph. A shared tab stop puts its sign at the same position
+   * even when the widths of the words or equations on the left differ from the estimates here. */
+  type AlignedLine = { before: ChalkLeeInlineNode[]; after: ChalkLeeInlineNode[]; stop: number };
+  const alignedLines = async (nodes: readonly ChalkLeeBlockNode[], at: Place) => {
+    const result = new Map<number, AlignedLine>();
+    for (const group of chalkLeeEqualsGroups(nodes)) {
+      const lines: [number, Omit<AlignedLine, "stop">][] = [];
+      let stop = 0, room = at.width;
+      for (const { index, place, role } of group) {
+        const node = nodes[index];
+        if (node.type !== "paragraph" && node.type !== "blockMath") continue;
+        const attrs: Partial<ChalkLeeParagraphAttrs> = node.type === "paragraph" ? node.attrs : {};
+        const content: ChalkLeeInlineNode[] = node.type === "paragraph" ? node.content ?? [] : [{ type: "mathInline", attrs: { latex: node.attrs.latex } }];
+        // A tab the teacher wrote has a stop of its own.
+        if (content.some(part => part.type === "text" && part.text.includes("\t"))) break;
+        const [before, after] = chalkLeeEqualsSplit(role === "step" ? trimmedStart(content) : content, place);
+        const lead = !index && node.type === "paragraph" ? at.lead : undefined;
+        const label = (lead?.words ?? "").replace(/<[^>]+>/g, "");
+        const left = Math.max(at.leftPt + (attrs.indentLeftPt ?? 0), (lead?.fromPt ?? 0) + (lead?.slot ?? 0));
+        const width = left + Math.max(0, attrs.firstLineIndentPt ?? 0) + docxTextWidthEm(label) * fontPt + await inlineWidthPt(before);
+        stop = Math.max(stop, width + fontPt * .6);
+        room = Math.min(room, at.width - (attrs.indentRightPt ?? 0));
+        lines.push([index, { before, after }]);
+      }
+      // For an unusually long left side keep the original formula whole and let Word wrap it.
+      if (lines.length === group.length && stop < room - fontPt * 2) {
+        for (const [index, line] of lines) result.set(index, { ...line, stop });
+      }
+    }
+    return result;
+  };
+  const alignedRuns = async (line: AlignedLine, style?: string) =>
+    await inline(line.before, facesIn(style)) + TAB + await inline(line.after, facesIn(style));
   const blocks = async (nodes: readonly ChalkLeeBlockNode[], at: Place, wrapChoices?: (picture: WrappedPicture) => void): Promise<string> => {
     const parts: string[] = [];
     let lead = at.lead;
+    const aligned = await alignedLines(nodes, at);
     // A picture the words flow around, and about how much of its height the words beside it have not yet filled.
     let beside: WrappedPicture | undefined;
     const across = nodes === document.content.content ? titleRuns : [];
@@ -633,6 +668,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       }
       const keepNext = at.keep !== undefined && index >= at.keep[0] && index < at.keep[1] || undefined;
       const open = opening(lead, at);
+      const calculation = aligned.get(index);
       lead = undefined;
       // The paragraph that holds a numbered lead hangs the number in its column.
       const leading = (props: Paragraph): Paragraph => ({ ...props, ...open.props, keepNext: keepNext || props.keepNext });
@@ -661,7 +697,14 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             const used = (JSON.stringify(content ?? []).match(/\\t/g) ?? []).length;
             props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []), ...stops.slice(0, used).filter(tab => tab.pos < right), { val: "right", pos: right }];
           }
-          parts.push(p(open.runs + listMarker(node.attrs) + await inline(content, facesIn(style)) + ending, leading(props)));
+          if (calculation) {
+            props.align = "left";
+            props.alignLeft = true;
+            props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []),
+              { val: "left", pos: calculation.stop }, ...(props.tabs ?? []).filter(tab => tab.pos > calculation.stop)];
+          }
+          const words = calculation ? await alignedRuns(calculation, style) : await inline(content, facesIn(style));
+          parts.push(p(open.runs + listMarker(node.attrs) + words + ending, leading(props)));
           break;
         }
         case "heading": {
@@ -750,7 +793,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         }
         case "blockMath":
           if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
-          parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
+          if (calculation) parts.push(p(await alignedRuns(calculation, at.style), {
+            style: at.style, leftPt: at.leftPt, align: "left", alignLeft: true, tabs: [{ val: "left", pos: calculation.stop }], keepNext
+          }));
+          else parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
           break;
         case "pageBreak":
           if (!startsChalkLeeColumn(node)) parts.push(PAGE_BREAK);

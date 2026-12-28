@@ -4,6 +4,7 @@ import type { Transaction } from "@tiptap/pm/state";
 import { ChevronDown, ChevronUp, LocateFixed } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markerExample } from "../../../shared/conversion/markerRules";
+import { ChalkLeeContentPreview } from "./ChalkLeeContentPreview";
 import { AppSelect } from "../ui/AppSelect";
 import { chalkLeeCleanupKindName } from "./cleanup";
 import { paperViewport } from "./paperViewport";
@@ -250,6 +251,7 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
   const item = shown ? snapshot.items[snapshot.current] : undefined;
   const sameWriting = item?.group === "kind" ? snapshot.items.filter(other => other.group === "kind" && other.writing === item.writing).length : 0;
 
+  const words = item && itemWords(item, sameWriting);
   return <section className="chalklee-inspector-section chalklee-tidy-card" aria-label="待整理">
     <header><strong>待整理</strong></header>
     <div className="chalklee-property-card chalklee-tidy-body">
@@ -267,7 +269,7 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
           <button type="button" aria-label="定位到上一处" title="定位到上一处" onClick={() => goTo(snapshot.current - 1)}><ChevronUp size={14} aria-hidden="true" /></button>
           <button type="button" aria-label="定位到下一处" title="定位到下一处" onClick={() => goTo(snapshot.current + 1)}><ChevronDown size={14} aria-hidden="true" /></button>
         </div>
-        {itemWords(item, sameWriting) ? <p className="chalklee-tidy-said" title={item.group === "heading" ? item.reason : undefined}>{itemWords(item, sameWriting)}</p> : null}
+        {words ? <p className="chalklee-tidy-said" title={item.group === "heading" ? item.reason : undefined}>{words}</p> : null}
         <div className="chalklee-tidy-actions">
           {item.group === "heading" ? <>
             <button type="button" className="is-primary" onClick={() => settle(item)}>设为标题 {item.level}</button>
@@ -283,7 +285,7 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
             </button>
           </> : item.group === "answer" && item.manual ? (
             <button type="button" className="is-primary" onClick={event => openChalkLeePut(editor.view, event.currentTarget, item.id)}>选择题目</button>
-          ) : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "answer" ? `放进${item.name}` : item.group === "blank" ? "删掉" : "清掉"}</button>}
+          ) : <button type="button" className="is-primary" onClick={() => settle(item)}>{item.group === "question" ? "设为题目" : item.group === "answer" ? `放进${item.name}` : item.group === "equals" ? "按等号对齐" : item.group === "blank" ? "删掉" : "清掉"}</button>}
           <button type="button" onClick={() => keep(item)}>不改</button>
           {item.group === "heading" ? <button type="button" className="chalklee-tidy-ai" disabled={asking} onClick={() => void askAi()}>
             {asking ? "正在核对…" : "ChalkLee AI 核对"}
@@ -297,6 +299,7 @@ export function ChalkLeeTidyCard({ editor, shown, onNotice }: {
       </div>)}
       {ready.length && looked.length > 1 ? <button type="button" className="chalklee-tidy-all" onClick={tidyAll}>
         {looked.some(item => item.group === "answer" && item.manual) ? `整理可直接处理的 ${ready.length} 处`
+          : looked.every(item => item.group === "equals") ? `全部按等号对齐（${ready.length} 处）`
           : `${group ? `整理${chalkLeeTidyGroupName(group)}` : "全部整理"}（${ready.length} 处）`}
       </button> : null}
     </div>
@@ -335,6 +338,7 @@ export function ChalkLeeTypesetHint({ editor, kind }: { editor: Editor; kind: st
 function itemName(item: ChalkLeeTidyItem) {
   if (item.group === "question") return "像题目的段落";
   if (item.group === "answer") return item.manual ? item.name : `${item.name}的答案`;
+  if (item.group === "equals") return "计算步骤";
   if (item.group === "space") return chalkLeeCleanupKindName(item.kind);
   if (item.group === "blank") return "多余空行";
   if (item.group === "heading") return "像标题的段落";
@@ -345,6 +349,7 @@ function itemWords(item: ChalkLeeTidyItem, sameWriting: number) {
   if (item.group === "space") return `${showSpaces(item.before)} → ${showSpaces(item.after)}`;
   if (item.group === "blank") return "";
   if (item.group === "question") return [item.label, item.words].filter(Boolean).join("　");
+  if (item.group === "equals") return <ChalkLeeContentPreview parts={item.parts} empty="" />;
   if (item.group === "heading" || item.group === "answer") return item.words;
   return sameWriting > 1 ? `题前写着“${item.writing}”，共 ${sameWriting} 道` : `题前写着“${item.writing}”`;
 }

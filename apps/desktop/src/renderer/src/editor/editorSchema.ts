@@ -25,6 +25,7 @@ import { ChalkLeeBlankTypingExtension } from "./blankTyping";
 import { ChalkLeeBlankOwnAnswersExtension } from "./blankOwnAnswers";
 import { ChalkLeeAnswerLineKeysExtension } from "./answerLineKeys";
 import { ChalkLeeBlankRoomCaretExtension } from "./blankRoomCaret";
+import { ChalkLeeEqualsExtension } from "./equalsLayout";
 import { ChalkLeeTabStopsExtension } from "./tabStops";
 import { ChalkLeeQuestionFieldKeyboardExtension, ChalkLeeQuestionFieldSelectAllExtension } from "./questionFieldKeyboard";
 import { ChalkLeeFindReplaceExtension } from "./findReplace";
@@ -182,6 +183,7 @@ export const chalkLeeExtensions = [
   ChalkLeeTableKeyboardExtension,
   ChalkLeePastePlacement,
   ChalkLeeTabStopsExtension,
+  ChalkLeeEqualsExtension,
   ChalkLeeQuestionFieldKeyboardExtension,
   ChalkLeeQuestionFieldSelectAllExtension,
   ChalkLeeFindReplaceExtension,

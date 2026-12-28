@@ -15,6 +15,7 @@ import { pageSizePx, pageContentHeightPx } from "./pageView";
 import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./questionRoomStyle";
 import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, chalkLeeSubquestionsShownBesideStem, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
+import { fitChalkLeeEquals } from "./equalsLayout";
 import { fitChalkLeeTabStops } from "./tabStops";
 import { chalkLeeColumnPieces, chalkLeeColumnSteps, chalkLeeEvenColumnHeight, type ChalkLeeColumnPiece } from "./columnSteps";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
@@ -59,6 +60,7 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number) {
   const breaks: { render: HTMLElement; parts: string[] }[] = [];
   // Subquestions side by side take their columns first: a formula is fitted to the one it is in.
   let broken = fitChalkLeeSubquestionColumns(content, scale);
+  if (fitChalkLeeEquals(content, scale)) broken = true;
   const paragraphWidths = new Map<HTMLElement, { width: number; padding: number; indent: number }>();
   const horizontalPadding = (style: CSSStyleDeclaration) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
   for (const render of content.querySelectorAll<HTMLElement>(".chalklee-math-render")) {
