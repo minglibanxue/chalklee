@@ -113,6 +113,7 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.headerFooter ? { headerFooter: layout.headerFooter } : {}),
       ...(layout.headingNumbering ? { headingNumbering: layout.headingNumbering } : {}),
       ...(layout.questionNumbering ? { questionNumbering: layout.questionNumbering } : {}),
+      ...(layout.hidePageDecorations !== undefined ? { hidePageDecorations: layout.hidePageDecorations } : {}),
       ...(layout.pageDecorations ? { pageDecorations: layout.pageDecorations } : {}),
       ...(layout.tableStyle ? { tableStyle: layout.tableStyle } : {}),
       ...(layout.difficultyStyle ? { difficultyStyle: layout.difficultyStyle } : {}),

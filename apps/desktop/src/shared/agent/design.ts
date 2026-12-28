@@ -25,7 +25,7 @@ import {
 } from "./looks";
 import { CHALKLEE_PALETTES, chalkLeeDocumentInPalette, chalkLeeDocumentPalette, chalkLeeLookHasColours, chalkLeePaletteNamed, chalkLeeShippedInPalette, type ChalkLeePalette } from "../document/palettes";
 import {
-  chalkLeePageWithSealRoom, isChalkLeeSeal, isChalkLeeWatermark, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
+  chalkLeeHasPageDecoration, chalkLeePageWithSealRoom, isChalkLeeSeal, isChalkLeeWatermark, chalkLeePaperMarksRedrawn, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../document/paperMarks";
 /** What ChalkLee AI may change of a watermark: a picture is chosen by the teacher. */
@@ -134,6 +134,8 @@ export type AgentDesignPatch = {
   tableOfContents?: (Omit<ChalkLeeTableOfContents, "style"> & { style?: ChalkLeeTableOfContentsStyle | string }) | null;
   /** Every drawing on the page itself, replacing the current ones; null or [] removes them. */
   pageDecorations?: AgentPageDrawing[] | null;
+  /** Temporarily hide decorative drawings, preserving the seal and watermark. */
+  hidePageDecorations?: boolean;
   /** 密封线 in the left margin: on or off, or on as described; what is not described stays. */
   sealLine?: boolean | Partial<ChalkLeeSeal>;
   /** Words drawn faintly over the body; "" for none. An object changes the watermark's words, place, size, angle, depth, colour or pages. */
@@ -256,7 +258,7 @@ const NOT_LAYOUT = new Set(["design", "cssEdits", "appendCss", "page", "body", "
 export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignPatch): ChalkLeeDocument {
   const partial = Boolean(patch.cssEdits?.length || patch.appendCss?.trim());
   const layoutChange = Object.entries(patch).some(([field, value]) => value !== undefined && !NOT_LAYOUT.has(field));
-  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、kinds、headingLook、solutionLook、optionLayout、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、decorations、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
+  if (patch.design === undefined && !partial && !patch.page && !patch.body && !patch.metadata && !layoutChange) throw new Error("请提供 design、cssEdits、appendCss、page、body、metadata、paragraphStyles、classes、kinds、headingLook、solutionLook、optionLayout、boxStyles、headerFooter、headingNumbering、questionNumbering、cover、tableOfContents、decorations、hidePageDecorations、pageDecorations、sealLine、watermark、palette 或 layout 修改。");
   if (patch.design !== undefined && partial) throw new Error("design 会完整替换 CSS，不能与 cssEdits 或 appendCss 同时使用。");
   const next = patch.layout ? applyChalkLeeLayout(document, patch.layout, patch.previousLayout) : structuredClone(document);
   if (patch.palette !== undefined) {
@@ -381,6 +383,10 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     else delete next.appearance.pageDecorations;
   }
   if (patch.decorations) setAgentDecorations(next, patch.decorations);
+  if (patch.hidePageDecorations !== undefined || patch.decorations || patch.pageDecorations !== undefined) {
+    if (!chalkLeeHasPageDecoration(next.appearance.pageDecorations) || patch.hidePageDecorations === false) delete next.appearance.hidePageDecorations;
+    else if (patch.hidePageDecorations) next.appearance.hidePageDecorations = true;
+  }
   if (patch.optionLayout !== undefined) setAgentOptionLayout(next, patch.optionLayout);
   if (patch.metadata) {
     const { year, grade } = patch.metadata;

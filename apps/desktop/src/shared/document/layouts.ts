@@ -63,6 +63,8 @@ export type ChalkLeeLayout = {
   questionNumbering?: ChalkLeeQuestionNumbering;
   /** Drawings on the page itself, such as name fields in the left margin. */
   pageDecorations?: ChalkLeePageDecoration[];
+  /** Keep the drawings but show only the seal and watermark. */
+  hidePageDecorations?: boolean;
   /** How the template's tables are drawn; absent leaves a document's own. */
   tableStyle?: ChalkLeeTableStyle;
   /** How difficulties and citations are drawn where a document prints them; absent leaves a document's own. */
@@ -194,6 +196,7 @@ export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: str
     ...(appearance.headingNumbering ? { headingNumbering: appearance.headingNumbering } : {}),
     ...(appearance.questionNumbering ? { questionNumbering: appearance.questionNumbering } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: appearance.pageDecorations } : {}),
+    ...(appearance.hidePageDecorations ? { hidePageDecorations: true } : {}),
     ...(appearance.tableStyle ? { tableStyle: appearance.tableStyle } : {}),
     ...(appearance.difficultyStyle ? { difficultyStyle: appearance.difficultyStyle } : {}),
     ...(appearance.citationStyle ? { citationStyle: appearance.citationStyle } : {}),
@@ -502,6 +505,8 @@ function documentInLayout(document: ChalkLeeDocument, given: ChalkLeeLayout, was
   const decorations = chalkLeePaperMarksRedrawn(keptDecorations, appearance.page);
   if (decorations.length) appearance.pageDecorations = structuredClone(decorations);
   else delete appearance.pageDecorations;
+  if (layout.hidePageDecorations) appearance.hidePageDecorations = true;
+  else delete appearance.hidePageDecorations;
   // A contents page takes the template's look, as a table does; whether there is one is the document's.
   if (appearance.tableOfContents) {
     const contents = appearance.tableOfContents;

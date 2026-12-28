@@ -1,8 +1,8 @@
 import { chalkLeeColumnLayout } from "./columnLayout";
 import { chalkLeePagePicturesRedrawn } from "./pagePictures";
-import { chalkLeeDecorationPresetsRedrawn, chalkLeePageWithDecorationPreset } from "./decorationPresets";
+import { chalkLeeDecorationPresetOf, chalkLeeDecorationPresetsRedrawn, chalkLeePageWithDecorationPreset } from "./decorationPresets";
 import type { ChalkLeePalette } from "./palettes";
-import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
+import { chalkLeePageDecorationArea, chalkLeePageDecorationShows, type ChalkLeeAppearance, type ChalkLeePageAppearance, type ChalkLeePageDecoration } from "@chalklee/format";
 
 /**
  * 密封线 and 水印: drawings on the page a teacher turns on for a paper, kept among its page decorations under an id of
@@ -255,6 +255,28 @@ export function chalkLeePaperWithDecorationPreset(decorations: readonly ChalkLee
 
 /** What is drawn on the page besides the marks: the look's own. */
 export const chalkLeeDecorationsWithoutMarks = (decorations: readonly ChalkLeePageDecoration[] | undefined): ChalkLeePageDecoration[] => (decorations ?? []).filter(item => !markOf(item));
+
+export const chalkLeeHasPageDecoration = (decorations: readonly ChalkLeePageDecoration[] | undefined) =>
+  Boolean(decorations?.some(item => !markOf(item)));
+
+export const chalkLeeHasHeaderGround = (decorations: readonly ChalkLeePageDecoration[] | undefined) =>
+  Boolean(decorations?.some(item => {
+    const preset = chalkLeeDecorationPresetOf(item);
+    return preset === "header-band" || preset === "header-tab";
+  }));
+
+/** Screen, template thumbnails and printing share this view. Saved drawings and header ink stay intact. */
+export function chalkLeeVisiblePaperLayout<T extends Pick<ChalkLeeAppearance, "pageDecorations" | "hidePageDecorations" | "headerFooter">>(layout: T): T {
+  if (!layout.hidePageDecorations) return layout;
+  const visible = { ...layout, pageDecorations: layout.pageDecorations?.filter(markOf) };
+  // The header over a coloured band uses white text. Fall back to the paper's usual ink while the band is hidden.
+  const header = layout.headerFooter?.header;
+  if (header?.style?.color?.toLowerCase() === "#ffffff" && chalkLeeHasHeaderGround(layout.pageDecorations)) {
+    const { color: _color, ...style } = header.style;
+    visible.headerFooter = { ...layout.headerFooter, header: { ...header, style } };
+  }
+  return visible;
+}
 
 /** A template's decorations on a document: the marks the document has stay, and those only the template has come with it. */
 export function chalkLeeDecorationsKeepingMarks(own: readonly ChalkLeePageDecoration[] | undefined, taken: readonly ChalkLeePageDecoration[] | undefined): ChalkLeePageDecoration[] {

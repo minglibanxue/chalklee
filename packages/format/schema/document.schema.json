@@ -1554,6 +1554,7 @@
             }
           }
         },
+        "hidePageDecorations": { "type": "boolean" },
         "pageDecorations": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/pageDecoration" } }
       }
     },

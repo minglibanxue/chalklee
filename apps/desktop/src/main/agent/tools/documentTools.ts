@@ -349,6 +349,7 @@ const StyleUpdate = Type.Object({
       svg: Type.Optional(Type.String({ minLength: 4, maxLength: 60_000, description: "铺满整张目录页的底图，要求与封面的 svg 相同" }))
     }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“细线”“蓝色”，见 guide.tableOfContents" })], { description: "目录的外观" }))
   }, strict), Type.Null()], { description: "目录，完整替换；{} 为标准样子，null 去掉。排在封面之后、正文之前，按标题自动生成并带页码" })),
+  hidePageDecorations: Type.Optional(Type.Boolean({ description: "true 隐藏全部页面装饰并保留设置，false 恢复显示。水印和密封线不受影响" })),
   pageDecorations: Type.Optional(Type.Union([Type.Array(Type.Object({
     place: Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Literal("content"), Type.Literal("page")], { description: "left/right 为左右页边（卷头、装订线、侧栏），content 为正文区域下方（水印、正文外框），page 为整张纸（连页眉页脚处一起，画在它们下方）" }),
     pages: Type.Optional(Type.Union(["all", "first", "rest", "odd", "even"].map(value => Type.Literal(value)), { description: "默认 all；rest 为首页以外；odd 只在单数页（书的右手页），even 只在双数页（左手页）" })),

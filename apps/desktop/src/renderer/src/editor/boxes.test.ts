@@ -2,7 +2,11 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { history, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { parseHTML } from "linkedom";
+import { applyChalkLeeLayout, chalkLeeLayoutFromDocument, CHALKLEE_BUILTIN_LAYOUTS } from "../../../shared/document/layouts";
+import { chalkLeeVisiblePaperLayout, chalkLeeWithPaperMarks } from "../../../shared/document/paperMarks";
+import { chalkLeeWithPageDecoration } from "../../../shared/document/pagePictures";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeDocumentNode, ChalkLeeHeadingNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
@@ -12,9 +16,9 @@ import { chalkLeeRunningSlotTransaction } from "./ChalkLeeRunningLines";
 import { chalkLeeCoverFieldTransaction, chalkLeeCoverStyleTransaction, chalkLeePaperElements, chalkLeePaperElementsTransaction, chalkLeeRunningFirstPageTransaction, chalkLeeRunningStyleTransaction, chalkLeeTocStyleTransaction, chalkLeeTocTransaction } from "./paperElements";
 import { chalkLeeEditorFrontPages, chalkLeeEditorOmittedHeadings, chalkLeeEditorTocEntries, chalkLeeTocListingTransaction } from "./tableOfContents";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
-import { chalkLeeFrontPageCss, chalkLeePageDecorationCss, chalkLeeRunningFirstPageCss, chalkLeeRunningPageCss } from "./printRoot";
-import { chalkLeePageDecorationIssues, chalkLeePageDecorationPicture, validateChalkLeeSemantics } from "@chalklee/format";
-import type { ChalkLeeEditorLayout } from "./layoutAppearance";
+import { chalkLeeFrontPageCss, chalkLeePageDecorationCss, chalkLeePrintBodyDecorations, chalkLeeRunningFirstPageCss, chalkLeeRunningPageCss } from "./printRoot";
+import { createChalkLeeArchive, readChalkLeeArchive, chalkLeePageDecorationIssues, chalkLeePageDecorationPicture, validateChalkLeeSemantics } from "@chalklee/format";
+import { chalkLeeEditorLayout, withChalkLeeEditorLayout, type ChalkLeeEditorLayout } from "./layoutAppearance";
 
 const schema = getSchema([
   StarterKit.configure({ document: false, paragraph: false, heading: false }),
@@ -151,7 +155,7 @@ describe("header and footer", () => {
     const page = createEmptyChalkLeeDocument("期中").appearance.page;
     let current = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: { boxStyles: {} }, runtimePage: page });
     const apply = (patch: Parameters<typeof chalkLeePaperElementsTransaction>[1]) => { current = current.apply(chalkLeePaperElementsTransaction(current, patch)!); };
-    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true, citations: true, difficulty: false, seal: false, watermark: "", watermarkImage: false });
+    expect(chalkLeePaperElements(current.doc.attrs.runtimeLayout)).toEqual({ cover: null, tableOfContents: null, header: false, footer: true, citations: true, difficulty: false, seal: false, watermark: "", watermarkImage: false, decoration: null });
     apply({ header: true });
     expect(current.doc.attrs.runtimeLayout.headerFooter).toEqual({ header: { left: "{title}" }, footer: { center: "第 {page} 页／共 {pages} 页" } });
     apply({ footer: false });
@@ -355,6 +359,65 @@ describe("header and footer styles", () => {
 });
 
 describe("page decorations", () => {
+  it("keeps the seal and watermark independent and has nothing to switch before a decoration is chosen", () => {
+    const { page } = createEmptyChalkLeeDocument("试卷").appearance;
+    const marks = chalkLeeWithPaperMarks([], page, { seal: true, watermark: "校内" });
+    const before = state([paragraph("a", "正文")], 1, 1, { runtimePage: page, runtimeLayout: { boxStyles: {}, pageDecorations: marks } });
+    expect(chalkLeePaperElements(before.doc.attrs.runtimeLayout)).toMatchObject({ decoration: null, seal: true, watermark: "校内" });
+    expect(chalkLeePaperElementsTransaction(before, { decoration: true })).toBeNull();
+    expect(chalkLeePaperElementsTransaction(before, { decoration: false })).toBeNull();
+  });
+
+  it("retains hidden drawings across saving, printing, undo and restoring their visibility", async ({ onTestFinished }) => {
+    vi.stubGlobal("window", parseHTML("<html></html>").window);
+    onTestFinished(() => { vi.unstubAllGlobals(); });
+    const paper = createEmptyChalkLeeDocument("期中");
+    const { page } = paper.appearance;
+    const marks = chalkLeeWithPaperMarks([], page, { seal: true, watermark: "校内" });
+    const image = "data:image/png;base64," + "iVBORw0KGgo".repeat(4);
+    paper.appearance.pageDecorations = chalkLeeWithPageDecoration([
+      ...marks, { place: "right", svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>' }
+    ], page, null, { image, ratio: .5 });
+    const original = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: chalkLeeEditorLayout(paper), runtimePage: page });
+    expect(chalkLeePaperElements(original.doc.attrs.runtimeLayout).decoration).toBe(true);
+    const off = original.apply(chalkLeePaperElementsTransaction(original, { decoration: false })!);
+    const hidden = off.doc.attrs.runtimeLayout as ChalkLeeEditorLayout;
+    expect(chalkLeePaperElements(hidden)).toMatchObject({ decoration: false, seal: true, watermark: "校内" });
+    expect(chalkLeeVisiblePaperLayout(hidden).pageDecorations).toEqual(marks);
+    expect(chalkLeePaperElementsTransaction(off, { decoration: false })).toBeNull();
+    expect(undo(off, tr => expect(off.apply(tr).doc.eq(original.doc)).toBe(true))).toBe(true);
+    const saved = withChalkLeeEditorLayout(paper, hidden);
+    const { document: opened, manifest } = await readChalkLeeArchive(await createChalkLeeArchive(saved));
+    expect(manifest.requires).toContain("hidden-page-decorations");
+    expect(opened.appearance.pageDecorations).toEqual(paper.appearance.pageDecorations);
+    expect(chalkLeePageDecorationCss(opened)).toContain("@left-middle");
+    expect(chalkLeePageDecorationCss(opened)).not.toContain("@right-middle");
+    expect(chalkLeePrintBodyDecorations(opened)).toHaveLength(1);
+    expect(decodeURIComponent(chalkLeePrintBodyDecorations(opened)[0].getAttribute("src")!)).toContain("校内");
+    const restored = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: chalkLeeEditorLayout(opened), runtimePage: page });
+    const on = restored.apply(chalkLeePaperElementsTransaction(restored, { decoration: true })!);
+    const visible = withChalkLeeEditorLayout(opened, on.doc.attrs.runtimeLayout);
+    expect(visible.appearance).toEqual(paper.appearance);
+    expect(chalkLeePageDecorationCss(visible)).toContain("@right-middle");
+    expect(chalkLeePrintBodyDecorations(visible)).toHaveLength(2);
+    expect((await readChalkLeeArchive(await createChalkLeeArchive(visible))).manifest.requires ?? []).not.toContain("hidden-page-decorations");
+  });
+
+  it("keeps white header words legible while their band is hidden, including in saved templates", () => {
+    const base = createEmptyChalkLeeDocument("单元");
+    const tab = CHALKLEE_BUILTIN_LAYOUTS.find(layout => layout.name === "斜条")!;
+    const paper = applyChalkLeeLayout(base, tab);
+    paper.appearance.hidePageDecorations = true;
+    const copy = applyChalkLeeLayout(base, chalkLeeLayoutFromDocument(paper, "讲义"));
+    expect(copy.appearance.hidePageDecorations).toBe(true);
+    expect(chalkLeeVisiblePaperLayout(copy.appearance).pageDecorations).toEqual([]);
+    expect(chalkLeeRunningPageCss(copy)).not.toContain("color: #ffffff;");
+    expect(copy.appearance.headerFooter?.header?.style?.color).toBe("#ffffff");
+    const applied = applyChalkLeeLayout(copy, tab);
+    expect(applied.appearance.hidePageDecorations).toBeUndefined();
+    expect(chalkLeeRunningPageCss(applied)).toContain("color: #ffffff;");
+  });
+
   it("prints side drawings on the pages they are for", () => {
     const document = createEmptyChalkLeeDocument("期中考试");
     document.appearance.pageDecorations = [

@@ -6,6 +6,7 @@ import { CopyPlus, Ellipsis, FilePlus2, PencilLine, PencilRuler, Plus, RefreshCw
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { chalkLeePaperFontStyle, quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { CHALKLEE_BUILTIN_LAYOUT_GROUPS, CHALKLEE_BUILTIN_LAYOUTS, CHALKLEE_NO_LAYOUT, chalkLeeBuiltinLayoutGroup, chalkLeeLayoutBoxStyle, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { chalkLeeVisiblePaperLayout } from "../../../shared/document/paperMarks";
 import { chalkLeePaletteOver, chalkLeeTemplateNamed, useChalkLeeSavedLayouts } from "./savedLayouts";
 import { chalkLeeLookSwatch, chalkLeePalettesForTemplate, chalkLeeTemplateInPalette, type ChalkLeePalette } from "../../../shared/document/palettes";
 import { AppContextMenu } from "../ui/AppContextMenu";
@@ -98,7 +99,8 @@ export function ChalkLeeThumbNumber({ text }: { text?: string }) {
   return <span className="chalklee-heading-number" data-chalklee-heading-number="">{mark ? <>{text.slice(0, mark.from)}<span className="chalklee-heading-number-mark">{text.slice(mark.from)}</span></> : text}</span>;
 }
 
-export function ChalkLeeLookSheet({ layout, body, title = "二次根式的加减" }: { layout: ChalkLeeLayout; body: ChalkLeeTextAppearance; title?: string }) {
+export function ChalkLeeLookSheet({ layout: source, body, title = "二次根式的加减" }: { layout: ChalkLeeLayout; body: ChalkLeeTextAppearance; title?: string }) {
+  const layout = useMemo(() => chalkLeeVisiblePaperLayout(source), [source]);
   const scope = `look-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const css = useMemo(() => {
     const root = `[data-chalklee-design="${scope}"] .chalklee-editor-content`;

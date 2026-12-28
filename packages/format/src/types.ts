@@ -790,6 +790,8 @@ export type ChalkLeeAppearance = {
   tableOfContents?: ChalkLeeTableOfContents;
   /** Drawings on the page itself, such as a header block in a margin or a watermark over the body. */
   pageDecorations?: ChalkLeePageDecoration[];
+  /** Keep the drawings but show only the seal and watermark. */
+  hidePageDecorations?: boolean;
 };
 
 /**

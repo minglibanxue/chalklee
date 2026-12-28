@@ -169,7 +169,7 @@ import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTe
 import { ChalkLeeTableStyles } from "./ChalkLeeTableStyles";
 import { chalkLeeCurrentCoverPreset, chalkLeeCurrentRunningPreset, chalkLeeCurrentTocPreset } from "../../../shared/document/paperPresets";
 import { chalkLeeDecorationItems } from "../../../shared/document/pageDrawings";
-import { CHALKLEE_SEAL_LOOKS, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
+import { CHALKLEE_SEAL_LOOKS, chalkLeeVisiblePaperLayout, chalkLeeSealOf, chalkLeeWatermarkOf } from "../../../shared/document/paperMarks";
 import { CHALKLEE_DIFFICULTY_LOOKS } from "../../../shared/document/printedDifficulty";
 import { CHALKLEE_CITATION_LOOKS } from "../../../shared/document/citation";
 import { chalkLeeSolutionLabelVariables, chalkLeeSolutionLabelWordsSet } from "../../../shared/document/solutionLabels";
@@ -518,7 +518,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [lookPreview, setLookPreview] = useState<ChalkLeeLookPreview | null>(null);
   const lookLayout = lookPreview?.layout ?? layout;
   const previewHeading = (preview: ChalkLeeHeadingPreview | null) => setLookPreview(preview && { css: preview.css, layout: { ...layout, styles: preview.styles } });
-  const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview), [lookLayout, paperStylePreview]);
+  const shownLayout = useMemo(() => chalkLeeVisiblePaperLayout(chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview)), [lookLayout, paperStylePreview]);
   // A drawing being dragged, the watermark or a 装饰 picture, is drawn where the pointer takes it, not also where it was.
   const [movingDecoration, setMovingDecoration] = useState<number | null>(null);
   const inkLayout = useMemo(() => movingDecoration !== null ? { ...shownLayout, pageDecorations: shownLayout.pageDecorations?.filter((_, index) => index !== movingDecoration) } : shownLayout,
@@ -1260,7 +1260,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [changePaperElements]);
   // Gone from the paper (turned off, undone, emptied), it is no longer selected.
   const paperElementOn = (element: ChalkLeePaperElement) => Boolean(element === "toc" ? paperElements.tableOfContents
-    : element === "watermark" ? paperElements.watermark || paperElements.watermarkImage : element === "decoration" || paperElements[element]);
+    : element === "watermark" ? paperElements.watermark || paperElements.watermarkImage : paperElements[element]);
   // 排版 and a template open a part's page from its row whether it is on or not: its switch is there.
   const selectedPaperElement = paperElement && (paperElementOn(paperElement) || typesetting || isSample) ? paperElement : null;
   const selectCover = useCallback(() => setPaperElement("cover"), []);
@@ -6176,7 +6176,7 @@ function nextPaint(): Promise<void> {
 
 /** A design sheet or page decorations show in the PDF only; Word gets the content and basic styles. */
 function chalkLeeWordLeavesOutLook(attrs: Record<string, any>) {
-  return Boolean(attrs.runtimeDesign?.css?.trim() || attrs.runtimeLayout?.pageDecorations?.length);
+  return Boolean(attrs.runtimeDesign?.css?.trim() || chalkLeeVisiblePaperLayout(attrs.runtimeLayout ?? {}).pageDecorations?.length);
 }
 
 function fileNameFromPath(filePath: string): string {

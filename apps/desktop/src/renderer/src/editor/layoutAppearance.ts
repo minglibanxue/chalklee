@@ -20,6 +20,8 @@ export type ChalkLeeEditorLayout = {
   cover?: ChalkLeeCover;
   tableOfContents?: ChalkLeeTableOfContents;
   pageDecorations?: ChalkLeePageDecoration[];
+  /** Keep the drawings but show only the seal and watermark. */
+  hidePageDecorations?: boolean;
   /** The questions' citations are kept but not printed. */
   hideCitations?: boolean;
   /** How the tables are drawn; absent, as a thin grid headed by its first row. */
@@ -70,6 +72,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
     ...(appearance.cover ? { cover: structuredClone(appearance.cover) } : {}),
     ...(appearance.tableOfContents ? { tableOfContents: structuredClone(appearance.tableOfContents) } : {}),
     ...(appearance.pageDecorations?.length ? { pageDecorations: structuredClone(appearance.pageDecorations) } : {}),
+    ...(appearance.hidePageDecorations ? { hidePageDecorations: true } : {}),
     ...(appearance.hideCitations ? { hideCitations: true } : {}),
     ...(appearance.citationStyle ? { citationStyle: { ...appearance.citationStyle } } : {}),
     ...(isChalkLeeAnswerBracketPlace(appearance.answerBracket) ? { answerBracket: appearance.answerBracket } : {}),
@@ -93,7 +96,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, mathFont: _mathFont, mathLine: _mathLine, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, subquestionSolutions: _subquestionSolutions, answersInStem: _answersInStem, solutionLabels: _solutionLabels, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, answerSpaceAmount: _answerSpaceAmount, pictureAlign: _pictureAlign, tableAlign: _tableAlign, designedLooks: _designedLooks, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hidePageDecorations: _hidePageDecorations, hideCitations: _hideCitations, mathFont: _mathFont, mathLine: _mathLine, citationStyle: _citationStyle, answerBracket: _answerBracket, answerBracketWidth: _answerBracketWidth, subquestionSolutions: _subquestionSolutions, answersInStem: _answersInStem, solutionLabels: _solutionLabels, tableStyle: _tableStyle, showDifficulty: _showDifficulty, difficultyStyle: _difficultyStyle, answerSpaceStyle: _answerSpaceStyle, answerSpaceAmount: _answerSpaceAmount, pictureAlign: _pictureAlign, tableAlign: _tableAlign, designedLooks: _designedLooks, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -108,6 +111,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...(layout.cover ? { cover: layout.cover } : {}),
       ...(layout.tableOfContents ? { tableOfContents: layout.tableOfContents } : {}),
       ...(layout.pageDecorations?.length ? { pageDecorations: layout.pageDecorations } : {}),
+      ...(layout.hidePageDecorations ? { hidePageDecorations: true } : {}),
       ...(layout.hideCitations ? { hideCitations: true } : {}),
       ...(layout.citationStyle && Object.keys(layout.citationStyle).length ? { citationStyle: layout.citationStyle } : {}),
       ...(layout.answerBracket ? { answerBracket: layout.answerBracket } : {}),

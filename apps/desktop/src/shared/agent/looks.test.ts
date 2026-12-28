@@ -93,6 +93,10 @@ describe("built-in looks by name", () => {
     base.appearance.pageDecorations = [{ place: "content", pages: "all", svg: "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"100%\" height=\"100%\" fill=\"none\" stroke=\"#ccc\"/></svg>" }];
     const on = patchAgentDesign(base, { decorations: { 角线: true, 点阵: { opacity: .5, pages: "first" } } });
     expect(agentDecorationsOn(on)).toEqual(expect.arrayContaining([expect.objectContaining({ name: "角线" }), expect.objectContaining({ name: "点阵", pages: "first", opacity: .5 })]));
+    const hidden = patchAgentDesign(on, { hidePageDecorations: true });
+    expect(hidden.appearance.hidePageDecorations).toBe(true);
+    expect(hidden.appearance.pageDecorations).toEqual(on.appearance.pageDecorations);
+    expect(patchAgentDesign(hidden, { hidePageDecorations: false }).appearance).toEqual(on.appearance);
     const redrawn = patchAgentDesign(on, { pageDecorations: null });
     expect(agentDecorationsOn(redrawn)).toHaveLength(2);
     expect(redrawn.appearance.pageDecorations).toHaveLength(2);

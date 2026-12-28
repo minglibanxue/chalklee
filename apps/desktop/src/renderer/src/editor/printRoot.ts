@@ -1,4 +1,4 @@
-import { isChalkLeeSeal } from "../../../shared/document/paperMarks";
+import { chalkLeeVisiblePaperLayout, isChalkLeeSeal } from "../../../shared/document/paperMarks";
 import { previousChalkLeeFigureParagraph } from "./figureFlow";
 import { chalkLeeClosingKeepWithNext, chalkLeeMaterialTitles, chalkLeeSharedChoiceLeadIns, chalkLeeQuestionLeadIns } from "./closingFlow";
 import type { ChalkLeeDocument, ChalkLeePageAppearance, ChalkLeePageDecoration } from "@chalklee/format";
@@ -184,7 +184,7 @@ ${content ? chalkLeePageDecorationCss(content, front) : ""}
     const body = chalkLeePageDecorationArea(page, "content");
     for (const place of ["left", "content", "page"] as const) {
       const area = chalkLeePageDecorationArea(page, place);
-      const picture = chalkLeePageDecorationPicture(content.appearance.pageDecorations?.filter(item => (place === "left" ? isChalkLeeSeal(item) : item.place === place)
+      const picture = chalkLeePageDecorationPicture(chalkLeeVisiblePaperLayout(content.appearance).pageDecorations?.filter(item => (place === "left" ? isChalkLeeSeal(item) : item.place === place)
         && (item.pages ?? "all") === "first") ?? [], area, content.metadata.title);
       if (!picture) continue;
       const drawing = document.createElement("img");
@@ -355,7 +355,7 @@ const cssString = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"
  * draw a badge round its number: those read empty and plain here, the paper's own sheets printing them as shown.
  */
 export function chalkLeeRunningPageCss(document: ChalkLeeDocument, pages?: number, page = 1): string {
-  const headerFooter = chalkLeeHeaderFooter(document.appearance);
+  const headerFooter = chalkLeeHeaderFooter(chalkLeeVisiblePaperLayout(document.appearance));
   // As on the paper: faces chosen for the header and footer apply to their own script, the other keeping the body's
   // face as shown, the defaults of this computer's included.
   const body = document.appearance.body;
@@ -435,7 +435,7 @@ export function chalkLeeFrontPageCss(): string {
 export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0): string {
   // After a cover or contents, a seal on the first page of questions is placed with the body. One on its odd pages
   // or every page counts from that page; the front pages have no margins to draw it in.
-  const decorations = (document.appearance.pageDecorations ?? []).filter(item => !front || !isChalkLeeSeal(item) || (item.pages ?? "all") !== "first");
+  const decorations = (chalkLeeVisiblePaperLayout(document.appearance).pageDecorations ?? []).filter(item => !front || !isChalkLeeSeal(item) || (item.pages ?? "all") !== "first");
   const shows = (decoration: ChalkLeePageDecoration, sample: number) => front && isChalkLeeSeal(decoration)
     ? sample > front && chalkLeePageDecorationShows(decoration, sample - front) : chalkLeePageDecorationShows(decoration, sample);
   const rules: string[] = [];
@@ -458,9 +458,10 @@ export function chalkLeePageDecorationCss(document: ChalkLeeDocument, front = 0)
  */
 export function chalkLeePrintBodyDecorations(document: ChalkLeeDocument, front = 0): HTMLElement[] {
   const body = chalkLeePageDecorationArea(document.appearance.page, "content");
+  const visible = chalkLeeVisiblePaperLayout(document.appearance).pageDecorations ?? [];
   // Placed from the body's top left, where the printed content starts; a whole-page one reaches back over the margins.
   return (["content", "page"] as const).flatMap(place => {
-    const decorations = (document.appearance.pageDecorations ?? []).filter(decoration => decoration.place === place);
+    const decorations = visible.filter(decoration => decoration.place === place);
     const area = chalkLeePageDecorationArea(document.appearance.page, place);
     return (front ? ["all"] as const : ["all", "first"] as const).flatMap(pages => {
       const picture = chalkLeePageDecorationPicture(decorations.filter(decoration => (decoration.pages ?? "all") === pages), area, document.metadata.title);

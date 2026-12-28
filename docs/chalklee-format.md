@@ -533,6 +533,8 @@ ChalkLee 0.4 之前，题目样式还可以带边框、背景、圆角、内边�
 
 ## 页面装饰
 
+`appearance.hidePageDecorations` 为 `true` 时，保留 `pageDecorations` 里的图形和原有顺序，屏幕、打印和 PDF 只显示其中独立控制的密封线与水印。重新显示装饰时省略该字段。隐藏装饰的文件在清单中声明 `hidden-page-decorations`，避免旧版误印。
+
 `appearance.pageDecorations` 最多保存十二个画在页面上的图形，如左页边的卷头或正文下方的水印：
 
 ```json
@@ -647,7 +649,7 @@ ChalkLee 0.6 及之前按标题编号的框（例1）读入时，框连同题号
 - 新内容以可选字段加入，省略时显示和行为与加入前相同。已有字段不改名、不改含义，取值范围只放宽、不收窄。
 - 读取方保留不认识的内容：节点和标记上不认识的属性，以及文档、样式、元数据和来源记录中不认识的字段，保存时原样写回；其中 `assetId` 引用的资源也一起保留。
 - 遇到不认识的节点或标记类型时，读取方仍可以读出文字用于搜索和预览，但不打开编辑，并提示更新 ChalkLee，以免编辑器漏掉这部分内容后保存。题库中这样的题只显示文字。
-- 旧版本忽略后会显示错误、或保存时会改坏内容的新能力，在清单的 `requires` 中写明，如 `"requires": ["roman-numbering"]`。读取方遇到不认识的名称时拒绝打开文件。目前定义的名称有 `answer-space-after-options`（选项下供学生书写的行，见[题目结构](#题目结构)）、`question-number-start`（从某道题起重新编号的 `number.start`）、`image-text`（[图中文字和公式](#图中文字和公式)）、`nested-tables`（[单元格中的表格](#表格)）和 `column-start`（从某一栏开始的 `pageBreak`，见[分栏](#分栏)），文档都没有用到时省略 `requires`。
+- 旧版本忽略后会显示错误、或保存时会改坏内容的新能力，在清单的 `requires` 中写明，如 `"requires": ["roman-numbering"]`。读取方遇到不认识的名称时拒绝打开文件。目前定义的名称有 `answer-space-after-options`（选项下供学生书写的行，见[题目结构](#题目结构)）、`question-number-start`（从某道题起重新编号的 `number.start`）、`image-text`（[图中文字和公式](#图中文字和公式)）、`nested-tables`（[单元格中的表格](#表格)）、`column-start`（从某一栏开始的 `pageBreak`，见[分栏](#分栏)）和 `hidden-page-decorations`（隐藏[页面装饰](#页面装饰)），文档都没有用到时省略 `requires`。
 - ChalkLee 0.3.1 及以前的版本还不按这些规则读取：保存时会去掉不认识的属性，遇到不认识的节点类型会把文档显示为空白，也不检查 `requires`。在多数老师更新之前，新能力尽量以属性加入，不新增节点类型。
 
 ## 新字段的写法

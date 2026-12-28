@@ -39,10 +39,13 @@ export const CHALKLEE_NESTED_TABLES = "nested-tables";
 /** What follows starts in a later column of its sheet: readers without it would start a new page there. */
 export const CHALKLEE_COLUMN_START = "column-start";
 
+/** Older readers would print decorations that were switched off. */
+export const CHALKLEE_HIDDEN_PAGE_DECORATIONS = "hidden-page-decorations";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
 const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([
   CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES,
-  CHALKLEE_COLUMN_START
+  CHALKLEE_COLUMN_START, CHALKLEE_HIDDEN_PAGE_DECORATIONS
 ]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
@@ -52,6 +55,7 @@ export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string
 
 function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, ChalkLeeSvgLabel[]>): string[] {
   const used = new Set<string>();
+  if (document.appearance?.hidePageDecorations && document.appearance.pageDecorations?.length) used.add(CHALKLEE_HIDDEN_PAGE_DECORATIONS);
   type Part = { type?: unknown; attrs?: unknown; content?: unknown } | null | undefined;
   const visit = (node: Part) => {
     if (node?.type === "image" || node?.type === "imageInline") {

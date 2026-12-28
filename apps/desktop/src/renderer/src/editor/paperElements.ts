@@ -7,12 +7,11 @@ import {
   chalkLeeDesignNumberRules, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
 } from "@chalklee/format";
 import {
-  chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeePaperWithDecorationPreset, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
+  chalkLeeHasHeaderGround, chalkLeeHasPageDecoration, chalkLeePageWithSealRoom, chalkLeePaperMarks, chalkLeePaperMarksRedrawn, chalkLeePaperWithDecorationPreset, chalkLeeSealOf, chalkLeeWatermarkOf, chalkLeeWithPaperMarks, chalkLeeWithSeal, chalkLeeWithWatermark,
   type ChalkLeeSeal, type ChalkLeeWatermark
 } from "../../../shared/document/paperMarks";
 import { chalkLeeWithPageDecoration, type ChalkLeeDecorationChange } from "../../../shared/document/pagePictures";
 import { chalkLeeLookPalette } from "../../../shared/document/palettes";
-import { chalkLeeDecorationPresetOf } from "../../../shared/document/decorationPresets";
 import { chalkLeeDifficultyStyleSettled } from "../../../shared/document/printedDifficulty";
 import { chalkLeeCitationStyleSettled } from "../../../shared/document/citation";
 import { chalkLeeDesignWithTableRules } from "../../../shared/document/designedLooks";
@@ -31,9 +30,11 @@ export type ChalkLeePaperElements = {
   seal: boolean;
   watermark: string;
   watermarkImage: boolean;
+  /** Null until a drawing is chosen. False keeps the drawings for later. */
+  decoration: boolean | null;
 };
 /** Empty words take off a watermark of either kind. */
-export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "none" | "watermarkImage">>;
+export type ChalkLeePaperElementsPatch = Partial<Omit<ChalkLeePaperElements, "none" | "watermarkImage" | "decoration">> & { decoration?: boolean };
 
 /** A header turned on names the document at its left; a footer counts the pages as documents do by default. */
 const STANDARD_HEADER = { left: "{title}" };
@@ -47,6 +48,7 @@ export function chalkLeePaperElements(layout: ChalkLeeEditorLayout | null | unde
     footer: chalkLeeRunningLineVisible(headerFooter.footer),
     citations: !layout?.hideCitations,
     difficulty: Boolean(layout?.showDifficulty),
+    decoration: chalkLeeHasPageDecoration(layout?.pageDecorations) ? !layout?.hidePageDecorations : null,
     ...chalkLeePaperMarks(layout?.pageDecorations)
   };
 }
@@ -91,6 +93,11 @@ export function chalkLeePaperElementsTransaction(state: EditorState, patch: Chal
   if (patch.difficulty !== undefined && patch.difficulty !== current.difficulty) {
     if (patch.difficulty) next.showDifficulty = true;
     else delete next.showDifficulty;
+    changed = true;
+  }
+  if (patch.decoration !== undefined && current.decoration !== null && patch.decoration !== current.decoration) {
+    if (patch.decoration) delete next.hidePageDecorations;
+    else next.hidePageDecorations = true;
     changed = true;
   }
   const marks = { ...(patch.seal !== undefined && patch.seal !== current.seal ? { seal: patch.seal } : {}), ...(patch.watermark !== undefined && (patch.watermark.trim() !== current.watermark || !patch.watermark.trim() && current.watermarkImage) ? { watermark: patch.watermark } : {}) };
@@ -242,14 +249,13 @@ export function chalkLeeDecorationPresetTransaction(state: EditorState, id: stri
   // The header's words go white and bold on a band drawn under them, and back to the usual colour when it goes.
   const layout = done && transaction.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   const line = layout?.headerFooter?.header;
-  const grounded = (decorations: readonly ChalkLeePageDecoration[] | undefined) => (decorations ?? []).some(item => HEADER_GROUNDS.has(chalkLeeDecorationPresetOf(item) ?? ""));
-  const was = grounded((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations), now = grounded(layout?.pageDecorations);
+  const was = chalkLeeHasHeaderGround((state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null)?.pageDecorations);
+  const now = chalkLeeHasHeaderGround(layout?.pageDecorations);
   if (!layout || !line || !chalkLeeRunningLineVisible(line) || was === now) return done;
   const style: ChalkLeeRunningLineStyle = now ? { ...line.style, color: "#ffffff", fontWeight: "bold" } : { ...line.style };
   if (!now && style.color?.toLowerCase() === "#ffffff") delete style.color;
   return transaction.setDocAttribute("runtimeLayout", { ...layout, headerFooter: { ...layout.headerFooter, header: { ...line, style } } });
 }
-const HEADER_GROUNDS: ReadonlySet<string> = new Set(["header-band", "header-tab"]);
 
 function withPageDecorations(state: EditorState, change: (decorations: readonly ChalkLeePageDecoration[] | undefined) => ChalkLeePageDecoration[], transaction = state.tr) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
