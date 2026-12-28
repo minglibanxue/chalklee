@@ -1,11 +1,36 @@
 import { describe, expect, it } from "vitest";
 import type { WhiteboardAxesItem, WhiteboardAxesRow } from "../../../../shared/whiteboard/types";
-import { axesScene, axisNear, countsInPi, extended, fitted, newAxes, onAxes, onBoard, showsAll, slidAxes, ticksOf, withLetters, zoomedAxes } from "./axes";
+import { axesScene, axisNear, countsInPi, extended, fitted, newAxes, onAxes, onBoard, rowError, showsAll, slidAxes, ticksOf, withLetters, zoomedAxes } from "./axes";
 
 const row = (latex: string, more: Partial<WhiteboardAxesRow> = {}): WhiteboardAxesRow => ({ id: latex, latex, hue: "blue", ...more });
 const plane = (...rows: WhiteboardAxesRow[]): WhiteboardAxesItem => withLetters({ ...newAxes("a", false, { x: 100, y: 50, width: 400, height: 400 }, { color: "#111", grid: true, numbers: true }), rows });
 const line = (...rows: WhiteboardAxesRow[]): WhiteboardAxesItem => withLetters({ ...newAxes("l", true, { x: 100, y: 50, width: 480, height: 96 }, { color: "#111", grid: false, numbers: true }), rows });
 const parts = (latex: string, params: Record<string, number> = {}) => axesScene({ ...line(row(latex)), ...(Object.keys(params).length ? { params } : {}) }).rows[0].stretches.map(({ from, to, closedFrom, closedTo }) => `${closedFrom ? "[" : "("}${Number(from.toFixed(4))},${Number(to.toFixed(4))}${closedTo ? "]" : ")"}`);
+
+describe("formula feedback", () => {
+  it.each([
+    "y=", "y=x+", "y=\\frac{1}{}", "y=\\sqrt{}", "y=x^{}", "y=\\sin", "y=(x+1", "y=x(\\le x\\le)",
+    "y=\\begin{cases}, & \\\\ , & \\end{cases}", "y=\\begin{cases}x, & x\\end{cases}"
+  ])("waits until the teacher leaves %s to report missing parts", latex => {
+    const scene = axesScene(plane(row(latex))).rows[0];
+    expect(rowError(scene, true)).toBeNull();
+    expect(rowError(scene, false)).toBeTruthy();
+  });
+
+  it("reports definite errors while editing and clears them when corrected", () => {
+    const rows = axesScene(plane(row("y=x=2"), row("y=x)"), row("y=\\frac{1}{2}x"))).rows;
+    expect(rowError(rows[0], true)).toMatch("一个等号");
+    expect(rowError(rows[1], true)).toMatch("多了一个右括号");
+    expect(rowError(rows[2], true)).toBeNull();
+    expect(rows[2].curve?.as?.at(2)).toBe(1);
+  });
+
+  it("also waits for a missing bound on a number line", () => {
+    const scene = axesScene(line(row("x<"))).rows[0];
+    expect(rowError(scene, true)).toBeNull();
+    expect(rowError(scene, false)).toBe("还没有写完");
+  });
+});
 
 describe("number lines", () => {
   it.each([

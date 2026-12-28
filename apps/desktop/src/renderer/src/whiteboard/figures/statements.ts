@@ -1,4 +1,4 @@
-import { ExpressionReader, FigureError, isRelation, namesIn, RELATIONS, tokensOf, type Expr, type Token } from "./expression";
+import { ExpressionReader, FigureError, IncompleteFormula, isRelation, namesIn, RELATIONS, tokensOf, type Expr, type Token } from "./expression";
 
 export type Relation = "<" | "<=" | ">" | ">=" | "!=";
 /** A chain such as 0 ≤ x < 2. */
@@ -51,7 +51,7 @@ class RowReader {
 
   condition(tokens: readonly Token[]): Condition {
     const { parts, signs } = parted(tokens, isRelation), relations = signs.map(({ text }) => RELATIONS[text]);
-    if (!relations.length) throw new FigureError("范围要写成 0≤x≤2 这样");
+    if (!relations.length) throw new IncompleteFormula("范围要写成 0≤x≤2 这样");
     if (relations.some(relation => relation === "=")) throw new FigureError("范围里不能写等号");
     const expressions = parts.map(part => this.expression(part));
     return { parts: expressions, relations: relations as Relation[] };
@@ -126,12 +126,12 @@ export function readRow(latex: string, functions: ReadonlySet<string> = new Set(
     const name = definedName(left);
     if (before.length && !(sides.length === 2 && !sides[1].length && (name || left.length === 1 && isLetter(left[0], "y")))) throw new FigureError("分段函数要写成 y={… 或 f(x)={…");
     const pieces = cases.rows.map((row): Piece => { const { formula, conditions } = reader.withConditions(tokensOf(row)); return { body: reader.expression(formula), conditions }; });
-    if (!pieces.length) throw new FigureError("还没有写完");
+    if (!pieces.length) throw new IncompleteFormula();
     return { kind: "function", ...(name ? { name } : {}), of: "x", pieces };
   }
 
   const tokens = tokensOf(latex);
-  if (!tokens.length) throw new FigureError("还没有写完");
+  if (!tokens.length) throw new IncompleteFormula();
   // Points: (1,2), A(1,2) and several after each other.
   const listed = parted(tokens, isComma).parts, points = listed.map(part => part.length ? readPoint(reader, part) : null);
   if (points.length && points.every(point => point)) return { kind: "points", points: points as PlacedPoint[] };
@@ -141,11 +141,11 @@ export function readRow(latex: string, functions: ReadonlySet<string> = new Set(
   if (sides.length > 2) throw new FigureError("一行只能写一个等号");
   if (sides.length === 1) {
     const body = reader.expression(formula), names = dependsOn(body, functions);
-    if (names.has("y")) throw new FigureError("还少一个等号");
+    if (names.has("y")) throw new IncompleteFormula("还少一个等号");
     return { kind: "function", of: "x", pieces: [{ body, conditions }] };
   }
   const [left, right] = sides, name = definedName(left);
-  if (!left.length || !right.length) throw new FigureError("还没有写完");
+  if (!left.length || !right.length) throw new IncompleteFormula();
   if (name) {
     const body = reader.expression(right);
     if (dependsOn(body, functions).has("y")) throw new FigureError(`${name}(x) 里只能有 x`);
@@ -166,7 +166,7 @@ export function readRow(latex: string, functions: ReadonlySet<string> = new Set(
 /** What a row of a number line says: 2, A=3, x>2, -1≤x<3, x²-2x>0; with commas between several, or 或. */
 export function readLineRow(latex: string): Statement {
   const reader = new RowReader(new Set()), tokens = tokensOf(latex);
-  if (!tokens.length) throw new FigureError("还没有写完");
+  if (!tokens.length) throw new IncompleteFormula();
   const listed = parted(tokens, token => isComma(token) && token.text !== "且" || token.text === "或").parts.filter(part => part.length);
   const readCondition = (part: Token[]): Condition[] => parted(part, ({ text }) => text === "且").parts.map(one => {
     const condition = reader.condition(one);

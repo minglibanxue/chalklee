@@ -1,7 +1,7 @@
 import { WHITEBOARD_HUES, type WhiteboardAxesItem, type WhiteboardAxesRow, type WhiteboardCurveMark, type WhiteboardHue } from "../../../../shared/whiteboard/types";
 import { curveOf, heldOn, holding, marksFor, rootsOf, specialOf, turnsOf, type Curve, type Spot, type Straight, type View } from "./curves";
 import { numberLatex, placeLatex } from "./exactNumber";
-import { eachPart, FigureError, namesIn, worked, type Expr, type Meanings } from "./expression";
+import { eachPart, FigureError, IncompleteFormula, namesIn, worked, type Expr, type Meanings } from "./expression";
 import { functionNamed, readLineRow, readRow, type Condition, type Statement } from "./statements";
 
 export interface Dot { at: Spot; hollow?: boolean; latex?: string; /** Which of the row's `spots` it is, to move or remove it. */ spot?: number }
@@ -12,6 +12,8 @@ export interface RowScene {
   statement: Statement | null;
   /** What to tell the teacher when it cannot be drawn. */
   error: string | null;
+  /** Show the message only after the teacher leaves the formula. */
+  incomplete?: boolean;
   curve: Curve | null;
   offered: WhiteboardCurveMark[];
   lines: Spot[][];
@@ -20,6 +22,11 @@ export interface RowScene {
   stretches: Stretch[];
 }
 export interface AxesScene { rows: RowScene[]; /** The letters to set with sliders, in the order they come up. */ letters: string[] }
+
+/** A pause can last a whole explanation. Only leaving the row ends an unfinished formula. */
+export function rowError(scene: RowScene | undefined, editing: boolean): string | null {
+  return !scene || (editing && scene.incomplete) ? null : scene.error;
+}
 
 export const axesView = ({ width, height, xMin, xMax, yMin, yMax }: WhiteboardAxesItem): View => ({ xMin, xMax, yMin, yMax, ux: width / (xMax - xMin), uy: height / (yMax - yMin) });
 
@@ -37,13 +44,17 @@ export function onAxes(item: WhiteboardAxesItem, [x, y]: Spot): Spot {
   return [item.xMin + (x - item.x) / ux, item.line ? 0 : item.yMax - (y - item.y) / uy];
 }
 
-const statementsKept = new Map<string, Statement | string>();
-function statementOf(row: WhiteboardAxesRow, line: boolean, functions: ReadonlySet<string>): Statement | string {
+type RowResult = Statement | { kind: "error"; message: string; incomplete: boolean };
+const statementsKept = new Map<string, RowResult>();
+function statementOf(row: WhiteboardAxesRow, line: boolean, functions: ReadonlySet<string>): RowResult {
   const key = `${line ? "line" : [...functions].sort().join(",")}\n${row.latex}`;
   let found = statementsKept.get(key);
   if (found === undefined) {
     try { found = line ? readLineRow(row.latex) : readRow(row.latex, functions); }
-    catch (error) { if (!(error instanceof FigureError)) throw error; found = error.message; }
+    catch (error) {
+      if (!(error instanceof FigureError)) throw error;
+      found = { kind: "error", message: error.message, incomplete: error instanceof IncompleteFormula };
+    }
     if (statementsKept.size > 400) statementsKept.clear();
     statementsKept.set(key, found);
   }
@@ -61,9 +72,9 @@ const partsOf = (statement: Statement): Expr[] => {
   }
 };
 
-function lettersIn(statements: readonly (Statement | string)[]): string[] {
+function lettersIn(statements: readonly RowResult[]): string[] {
   const found = new Set<string>();
-  for (const statement of statements) if (typeof statement !== "string") for (const part of partsOf(statement)) for (const name of namesIn(part)) if (name !== "x" && name !== "y") found.add(name);
+  for (const statement of statements) if (statement.kind !== "error") for (const part of partsOf(statement)) for (const name of namesIn(part)) if (name !== "x" && name !== "y") found.add(name);
   return [...found];
 }
 
@@ -71,7 +82,7 @@ function lettersIn(statements: readonly (Statement | string)[]): string[] {
 export function startingValue(name: string, item: Pick<WhiteboardAxesItem, "rows" | "line">): number {
   const statements = item.rows.filter(({ latex }) => latex.trim()).map(row => statementOf(row, Boolean(item.line), functionsNamed(item.rows))), letters = lettersIn(statements);
   let base = false, whole = false;
-  for (const statement of statements) if (typeof statement !== "string") {
+  for (const statement of statements) if (statement.kind !== "error") {
     if (statement.kind === "equation") whole = true;
     for (const part of partsOf(statement)) eachPart(part, one => {
       const mentions = (expr: Expr) => expr.op === "name" && expr.name === name;
@@ -89,7 +100,7 @@ const functionsNamed = (rows: readonly WhiteboardAxesRow[]) => new Set(rows.flat
 /** `rows` read again after a change, with values for new letters and without those no row uses. */
 export function withLetters(item: WhiteboardAxesItem): WhiteboardAxesItem {
   const functions = functionsNamed(item.rows), statements = item.rows.filter(({ latex }) => latex.trim()).map(row => statementOf(row, Boolean(item.line), functions));
-  const letters = lettersIn(statements), broken = statements.some(statement => typeof statement === "string"), params: Record<string, number> = {};
+  const letters = lettersIn(statements), broken = statements.some(statement => statement.kind === "error"), params: Record<string, number> = {};
   for (const name of letters) params[name] = item.params[name] ?? startingValue(name, item);
   // While a row is being typed its letters may be gone for a moment; their values are kept until it can be read.
   if (broken) for (const [name, value] of Object.entries(item.params)) params[name] ??= value;
@@ -113,12 +124,12 @@ export function axesScene(item: WhiteboardAxesItem): AxesScene {
 function drawnScene(item: WhiteboardAxesItem): AxesScene {
   const view = axesView(item), names = functionsNamed(item.rows), pi = Boolean(item.pi), read = item.rows.map(row => row.latex.trim() ? statementOf(row, Boolean(item.line), names) : null);
   const functions = new Map<string, Expr>();
-  for (const statement of read) if (statement && typeof statement !== "string" && statement.kind === "function" && statement.name && statement.pieces.length === 1) functions.set(statement.name, statement.pieces[0].body);
+  for (const statement of read) if (statement && statement.kind === "function" && statement.name && statement.pieces.length === 1) functions.set(statement.name, statement.pieces[0].body);
   const letters = lettersIn(read.filter(statement => statement !== null)), params = Object.fromEntries(letters.map(name => [name, item.params[name] ?? startingValue(name, item)])), meanings: Meanings = { params, functions };
   const rows = item.rows.map((row, i): RowScene => {
     const statement = read[i], scene: RowScene = { row, statement: null, error: null, curve: null, offered: [], lines: [], dashes: [], dots: [], stretches: [] };
     if (statement === null) return scene;
-    if (typeof statement === "string") return { ...scene, error: statement };
+    if (statement.kind === "error") return { ...scene, error: statement.message, incomplete: statement.incomplete };
     try {
       scene.statement = statement;
       if (statement.kind === "function" || statement.kind === "equation") {

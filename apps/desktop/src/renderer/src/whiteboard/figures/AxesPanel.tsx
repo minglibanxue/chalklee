@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { WHITEBOARD_HUES, type WhiteboardAxesItem, type WhiteboardAxesRow, type WhiteboardCurveMark } from "../../../../shared/whiteboard/types";
 import { renderMath } from "../../markdown/render";
 import { WHITEBOARD_HUE_NAMES } from "../palette";
-import { axesScene, axesView, countsInPi, fitted, nextHue, showsAll, sliderRange, withLetters, zoomedAxes, type RowScene, type SliderRange } from "./axes";
+import { axesScene, axesView, countsInPi, fitted, nextHue, rowError, showsAll, sliderRange, withLetters, zoomedAxes, type RowScene, type SliderRange } from "./axes";
 import { letterLatex } from "./axesLabels";
 import { markLabel, specialOf } from "./curves";
 import type { FigureColors } from "./drawFigures";
@@ -13,7 +13,7 @@ import { ExpressionReader, tokensOf, worked } from "./expression";
 import { RowField, takeCaret } from "./RowField";
 
 const WIDTH = 304, GAP = 16, EDGE = 12, BOTTOM = 74;
-/** How long typing pauses before a formula that cannot be read is said to be so. */
+/** Briefly delay definite errors during typing. Unfinished formulas wait for the field to lose focus. */
 const PAUSE = 900;
 
 const PLANE_EXAMPLES = ["y=x^2-2x-3", "y=ax^2+bx+c", "y=2\\sin(2x+\\frac{\\pi}{3})", "\\frac{x^2}{9}+\\frac{y^2}{4}=1", "y=2x+1(0\\le x\\le2)", "A(1,2)"];
@@ -70,8 +70,8 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, s
   const [touch, setTouch] = useState(byTouch);
   latest.current = item;
   // What is typed of a formula that cannot be read yet. What it drew before stays until it can be, or is left like that.
-  const [drafts, setDrafts] = useState<Record<string, { latex: string; error: string }>>({}), pending = useRef(drafts);
-  const setDraft = (id: string, draft: { latex: string; error: string } | null) => { const { [id]: _, ...rest } = pending.current; pending.current = draft ? { ...rest, [id]: draft } : rest; setDrafts(pending.current); };
+  const [drafts, setDrafts] = useState<Record<string, RowScene>>({}), pending = useRef(drafts);
+  const setDraft = (id: string, draft: RowScene | null) => { const { [id]: _, ...rest } = pending.current; pending.current = draft ? { ...rest, [id]: draft } : rest; setDrafts(pending.current); };
   // Letters whose value is meant: those set by hand or in a formula that was done with. The others start anew as the formula grows, from y = a to y = a^x.
   const meant = useRef(new Set(Object.keys(item.params)));
   /** The range was typed, and is meant to stay. */
@@ -104,7 +104,7 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, s
   /** A formula done with: lines left empty go, and what is worth seeing comes into view. */
   const settle = (id: string) => {
     const draft = pending.current[id];
-    if (draft) { setDraft(id, null); change(withLetters(withRow(latest.current, id, draft.latex)), `row:${id}`); }
+    if (draft) { setDraft(id, null); change(withLetters(withRow(latest.current, id, draft.row.latex)), `row:${id}`); }
     const now = latest.current, row = now.rows.find(one => one.id === id);
     for (const name of Object.keys(now.params)) meant.current.add(name);
     if (!row) return;
@@ -121,7 +121,7 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, s
     if (!known && !latex.trim()) return;
     if (!known) setBlank(newRowId());
     const next = withLetters({ ...withRow(now, id, latex), params: Object.fromEntries(Object.entries(now.params).filter(([name]) => meant.current.has(name))) }), of = (item: WhiteboardAxesItem) => axesScene(item).rows.find(({ row }) => row.id === id), read = of(next);
-    if (known && latex.trim() && !read?.statement && of(now)?.statement) setDraft(id, { latex, error: read?.error ?? "" });
+    if (known && latex.trim() && read && !read.statement && of(now)?.statement) setDraft(id, read);
     else { setDraft(id, null); change(next, `row:${id}`); }
     setTyping(id);
     if (pause.current !== null) window.clearTimeout(pause.current);
@@ -170,11 +170,12 @@ export function AxesPanel({ item, colors, around, right, isNew, byTouch, away, s
 
       <div className="wb-axes-rows">
         {rows.map((row, i) => {
-          const read = scene.rows[i] as RowScene | undefined, isBlank = row.id === blank, draft = drafts[row.id], written = draft?.error || read?.error, error = written && typing !== row.id ? written : null;
+          const read = scene.rows[i] as RowScene | undefined, isBlank = row.id === blank, current = drafts[row.id] ?? read;
+          const error = typing === row.id ? null : rowError(current, focused === row.id);
           return (
             <div key={row.id} data-row={row.id} className={`wb-axes-row${focused === row.id ? " is-focused" : ""}`}>
               <button type="button" className="wb-row-color" title="换颜色" aria-label={`颜色：${WHITEBOARD_HUE_NAMES[row.hue]}`} disabled={isBlank} onClick={() => setHueOf(hueOf === row.id ? null : row.id)}><span style={{ backgroundColor: colors.hues[row.hue].line, opacity: isBlank ? 0.35 : 1 }} /></button>
-              <RowField latex={draft?.latex ?? row.latex} label={`第 ${i + 1} 行算式`} placeholder={item.rows.length ? "再加一个" : item.line ? "输入不等式或数" : "输入算式"} touch={touch} focused={focusOn.row === row.id ? focusOn.turn : 0}
+              <RowField latex={current?.row.latex ?? row.latex} label={`第 ${i + 1} 行算式`} placeholder={item.rows.length ? "再加一个" : item.line ? "输入不等式或数" : "输入算式"} touch={touch} focused={focusOn.row === row.id ? focusOn.turn : 0}
                 onChange={latex => write(row.id, latex)}
                 onFocus={element => { field.current = element; setFocused(row.id); if (!isBlank) setActive(row.id); }}
                 onBlur={() => { setFocused(current => current === row.id ? null : current); setTyping(null); settle(row.id); }}

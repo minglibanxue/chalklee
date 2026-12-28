@@ -16,6 +16,11 @@ export type Expr =
 /** What is wrong with a row, in words for the teacher. */
 export class FigureError extends Error {}
 
+/** The teacher can finish this formula by filling a box or writing the next part. */
+export class IncompleteFormula extends FigureError {
+  constructor(message = "还没有写完") { super(message); }
+}
+
 const CALLS = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan, cot: (a: number) => 1 / Math.tan(a), arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan,
   ln: Math.log, lg: Math.log10, exp: Math.exp, abs: Math.abs
@@ -83,7 +88,7 @@ export class ExpressionReader {
 
   /** All of it as one expression. */
   read(): Expr {
-    if (!this.tokens.length) throw new FigureError("还没有写完");
+    if (!this.tokens.length) throw new IncompleteFormula();
     const found = this.sum();
     if (this.at < this.tokens.length) throw new FigureError(this.peek()?.text === ")" ? "多了一个右括号" : `看不懂“${shown(this.peek()!)}”`);
     return found;
@@ -94,7 +99,9 @@ export class ExpressionReader {
   private take(text: string) { if (!this.is(text)) return false; this.at++; return true; }
   private expect(text: string) {
     if (this.take(text)) return;
-    throw new FigureError(this.peek() ? `“${shown(this.peek()!)}”前面少了“${text}”` : text === ")" ? "少了一个右括号" : "还没有写完");
+    const next = this.peek();
+    if (!next) throw new IncompleteFormula(text === ")" ? "少了一个右括号" : undefined);
+    throw new FigureError(`“${shown(next)}”前面少了“${text}”`);
   }
 
   private sum(): Expr {
@@ -142,7 +149,7 @@ export class ExpressionReader {
   /** What stands in a raised, lowered or other box: a group, or only one sign without braces. */
   private box(): Expr {
     if (this.take("{")) {
-      if (this.is("}")) throw new FigureError("还没有写完");
+      if (this.is("}")) throw new IncompleteFormula();
       const outer = this.bars;
       this.bars = 0;
       const found = this.sum();
@@ -171,7 +178,7 @@ export class ExpressionReader {
 
   private primary(): Expr {
     const token = this.peek();
-    if (!token || token.text === "empty") throw new FigureError("还没有写完");
+    if (!token || token.text === "empty") throw new IncompleteFormula();
     this.at++;
     if (token.type === "number") return number(Number(token.text));
     if (token.type === "letter" || GREEK.has(token.text)) return this.letter(token.text);
@@ -207,7 +214,7 @@ export class ExpressionReader {
       const run = token.text as keyof typeof CALLS, power = this.take("^") ? this.box() : null, found: Expr = { op: "call", run, a: this.argument() };
       return power ? { op: "power", a: found, b: power } : found;
     }
-    if (["+", "-", "=", ")", "}", "]", "^", "_", ",", "|", "absclose", "times", "cdot", "div", "/"].includes(token.text) || isRelation(token)) throw new FigureError("还没有写完");
+    if (["+", "-", "=", ")", "}", "]", "^", "_", ",", "|", "absclose", "times", "cdot", "div", "/"].includes(token.text) || isRelation(token)) throw new IncompleteFormula();
     throw new FigureError(`看不懂“${shown(token)}”`);
   }
 
@@ -223,7 +230,7 @@ export class ExpressionReader {
   }
 
   private index(): string {
-    if (!this.take("{")) { const token = this.peek(); if (!token) throw new FigureError("还没有写完"); this.at++; return token.text; }
+    if (!this.take("{")) { const token = this.peek(); if (!token) throw new IncompleteFormula(); this.at++; return token.text; }
     let index = "";
     while (this.peek() && !this.is("}")) index += this.tokens[this.at++].text;
     this.expect("}");
@@ -234,7 +241,7 @@ export class ExpressionReader {
   private argument(): Expr {
     if (this.take("(")) return this.group(")");
     if (this.is("absopen", "|") && !(this.is("|") && this.bars)) return this.factor();
-    if (!this.startsFactor()) throw new FigureError("还没有写完");
+    if (!this.startsFactor()) throw new IncompleteFormula();
     if (this.startsFunction()) return this.factor();
     let found = this.factor();
     while (this.startsFactor() && !this.startsFunction()) found = { op: "multiply", a: found, b: this.factor() };
