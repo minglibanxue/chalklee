@@ -175,9 +175,19 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
   });
   const used = new Set<number>(), marks: PdfRule[] = [], unsettled: PdfRule[] = [], read = new Set<PdfRule>();
   const pending = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule[2] >= 2 && rule[2] < pageWidth * .4 && rule[3] <= 1.5).sort((a, b) => a.rule[2] - b.rule[2]);
+  // Comparing nested bars revisits the same signs many times. A merge
+  // replaces the runs, and can consume a sign that was available before it.
+  let indexed: PdfRun[] | undefined, radicals: PdfRun[] = [];
+  const radicalAt = ([left, y]: PdfRule) => {
+    if (indexed !== runs) {
+      indexed = runs;
+      radicals = runs.filter(run => /^[√∛∜]$/.test(run.item.str.trim()));
+    }
+    return radicals.find(run => Math.abs(right(run) - left) <= run.height * .4 && y <= run.y - run.height * .5 && y >= run.y - run.height * 2.4);
+  };
   // Where a bar's root sign comes down to: its glyph's line, or the foot of a drawn tick.
   const footOf = (rule: PdfRule) => {
-    const glyph = runs.find(run => /^[√∛∜]$/.test(run.item.str.trim()) && Math.abs(right(run) - rule[0]) <= run.height * .4 && rule[1] <= run.y - run.height * .5 && rule[1] >= run.y - run.height * 2.4);
+    const glyph = radicalAt(rule);
     if (glyph) return glyph.y;
     const tick = drawn.find(path => path[3] >= body * .5 && path[3] <= body * 3.6 && Math.abs(path[1] - rule[1]) <= 1.2 && rule[0] - path[0] >= 1.5 && rule[0] - path[0] <= body * 1.2 && Math.abs(path[0] + path[2] - rule[0]) <= 1);
     return tick ? tick[1] + tick[3] : undefined;
@@ -186,8 +196,9 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
   const encloses = (outer: PdfRule, inner: PdfRule) => {
     const middle = inner[0] + inner[2] / 2;
     if (outer === inner || middle <= outer[0] || middle >= outer[0] + outer[2] || inner[2] > outer[2] + 2) return false;
-    const foot = footOf(outer), innerFoot = footOf(inner);
+    const foot = footOf(outer);
     if (foot !== undefined) return inner[1] > outer[1] + .5 && inner[1] < foot;
+    const innerFoot = footOf(inner);
     if (innerFoot !== undefined && inner[1] < outer[1] && innerFoot > outer[1]) return false;
     return Math.abs(inner[1] - outer[1]) > .5 && Math.abs(inner[1] - outer[1]) < body * 1.6;
   };
@@ -198,7 +209,7 @@ export function rebuildPdfFormulas(input: readonly PdfRun[], rules: readonly Pdf
     const within = (run: PdfRun, slack = 1.5) => run.x >= left - slack && right(run) <= end + slack;
     const overlap = (run: PdfRun) => Math.min(right(run), end) - Math.max(run.x, left);
     // A root: the bar runs from the top of "√" over what it covers.
-    const radical = runs.find(run => /^[√∛∜]$/.test(run.item.str.trim()) && Math.abs(right(run) - left) <= run.height * .4 && y <= run.y - run.height * .5 && y >= run.y - run.height * 2.4);
+    const radical = radicalAt(rule);
     // Or one drawn: its tick rises from the left to where the bar starts, or is drawn with the bar as one shape.
     // It stands alone, with the strokes it is drawn with: a line of a figure meets others. Gives the whole sign.
     const alone = (tick: PdfRule): PdfRule | undefined => {

@@ -222,24 +222,26 @@ function formulaText(text: string, upright: boolean): string {
 function attachPdfScripts(runs: PdfRun[], geometry: PdfNativeGeometry): PdfRun[] {
   const upright = (run: PdfRun) => !(run.italic || geometry.fonts?.[run.item.fontName]?.italic || Math.abs(run.item.transform[2]) > .01);
   const owners = new Map<PdfRun, { base: PdfRun; kind: "sub" | "sup" }>();
+  const maxGap = runs.reduce((largest, run) => Math.max(largest, run.height / 2), 0);
   // A full stop, comma or bracket by itself is no script, though set after a larger bracket: (4,0).
   for (const script of runs.filter(run => (SCRIPT_TEXT.test(run.item.str.trim()) || SCRIPT_WORDS.test(run.item.str.trim())) && !/^[.,()|]+$/.test(run.item.str.trim())).sort((a, b) => a.x - b.x)) {
     const words = SCRIPT_WORDS.test(script.item.str.trim());
     let best: { base: PdfRun; kind: "sub" | "sup"; gap: number } | undefined;
     for (const anchor of runs) {
+      const gap = Math.abs(script.x - anchor.x - anchor.width);
+      if (gap >= maxGap || (best && gap >= best.gap)) continue;
       // Follows a formula run, or a script already attached to one (SO₄²⁻).
       const base = owners.get(anchor)?.base ?? anchor;
-      if (anchor === script || base === script || owners.has(base) || !(script.height < base.height * .82)) continue;
-      if (anchor === base && !formulaToken(base.item.str)) continue;
-      if (words && (anchor !== base || !/(?:^|[^A-Za-z])[A-Zρηva]$/.test(base.item.str.trimEnd()))) continue;
-      const gap = Math.abs(script.x - anchor.x - anchor.width), dy = script.y - base.y;
+      if (anchor === script || base === script || owners.has(base) || !(script.height < base.height * .82 && gap < base.height * .5)) continue;
+      const dy = script.y - base.y;
       // Smaller type set right against it on its line, or just under, is a subscript however little it drops (T₂).
       const kind = dy > base.height * .08 && dy < base.height * .6 || dy >= -base.height * .03 && dy <= base.height * .08 && gap < base.height * .25 ? "sub"
         // After a bracket stretched round a fraction it stands at the bracket's top.
         : dy < -base.height * .15 && dy > -Math.max(base.height * .75, base.math || !base.box ? 0 : base.y - base.box.top) ? "sup" : undefined;
       // Set right against it and below its line: the words of the line after a small letter are none.
-      if (words && (kind !== "sub" || dy <= base.height * .08 || gap >= base.height * .25)) continue;
-      if (kind && gap < base.height * .5 && (!best || gap < best.gap)) best = { base, kind, gap };
+      if (!kind || (words && (kind !== "sub" || dy <= base.height * .08 || gap >= base.height * .25))) continue;
+      if (words && (anchor !== base || !/(?:^|[^A-Za-z])[A-Zρηva]$/.test(base.item.str.trimEnd()))) continue;
+      if (anchor !== base || formulaToken(base.item.str)) best = { base, kind, gap };
     }
     if (best) owners.set(script, best);
   }
@@ -298,15 +300,32 @@ function attachPdfArrowConditions(runs: PdfRun[], geometry: PdfNativeGeometry, b
 function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: number, settled: ReadonlySet<number>, local?: { spans: readonly [number, number][] }, more: readonly [number, number][] = []): PdfFormulaBand[] | undefined {
   const top = (run: PdfRun) => run.box?.top ?? run.y - run.height;
   const spans: [number, number][] = [...local?.spans ?? [], ...more];
+  // Test only the runs whose centres can reach a line. Keep the original
+  // order for forming the strips, since a printed label may consist of pieces.
+  const centres = runs.map(run => ({ run, y: run.y - run.height / 2 })).sort((a, b) => a.y - b.y);
+  const stacked = new Set<PdfRun>();
+  for (const line of runs) {
+    if (line.height < body * .9) continue;
+    const start = top(line) - line.height * .75, end = line.y + line.height * .75;
+    let lo = 0, hi = centres.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (centres[mid].y <= start) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < centres.length && centres[i].y < end; i++) {
+      const { run, y } = centres[i];
+      if (run === line || run.x >= line.x + line.width + line.height * .5 || run.x + run.width <= line.x - line.height * .5) continue;
+      const scaled = run.height < body * .82;
+      if (!scaled && (y <= top(line) - line.height * .5 || y >= line.y + line.height * .5)) continue;
+      // Smaller type on the line's own baseline is ordinary text in the same row.
+      if (Math.abs(run.y - line.y) > (scaled ? Math.min(run.height, line.height) * .2 : line.height * .3)) stacked.add(run);
+    }
+  }
   for (const run of runs) {
     // Small type over, under or beside a line, or full-size type stacked against it (a fraction whose bar is
     // drawn as a path): normal line spacing keeps the next line's centre well outside these windows.
-    const scaled = run.height < body * .82, reach = scaled ? .75 : .5;
-    const small = !/^[.,;:!?，。；：！？\s]+$/.test(run.item.str) && runs.some(line => line !== run && line.height >= body * .9
-      && run.y - run.height / 2 > top(line) - line.height * reach && run.y - run.height / 2 < line.y + line.height * reach
-      // Smaller type on the line's own baseline is ordinary text in the same row.
-      && Math.abs(run.y - line.y) > (scaled ? Math.min(run.height, line.height) * .2 : line.height * .3)
-      && run.x < line.x + line.width + line.height * .5 && run.x + run.width > line.x - line.height * .5);
+    const small = stacked.has(run) && !/^[.,;:!?，。；：！？\s]+$/.test(run.item.str);
     // Stacked parts often sit in the gap between lines without touching either line's box.
     if (small) spans.push([top(run) - body * .35, run.y + body * .35]);
     else if (!run.math && FORMULA_SYMBOL.test(run.item.str)) spans.push([top(run), run.y]);
@@ -320,8 +339,12 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
       && runs.some(run => inside(run) && top(run) >= rule[1] - .5 && top(run) <= rule[1] + body * .7)) spans.push([rule[1] - body * .7, rule[1] + body * .7]);
   });
   const bands: PdfFormulaBand[] = [];
+  let coveredTo = -Infinity;
   for (const span of spans.sort((a, b) => a[0] - b[0])) {
     let [from, to] = span;
+    // A previous strip was already expanded to include every overlapping
+    // line. A seed wholly within that strip cannot grow beyond it.
+    if (from < coveredTo && to <= coveredTo) continue;
     // A strip holds whole lines: a formula's own line and its stacked parts stay together.
     for (let changed = true; changed;) {
       changed = false;
@@ -331,6 +354,7 @@ function pdfFormulaBands(runs: PdfRun[], geometry: PdfNativeGeometry, body: numb
         }
       }
     }
+    coveredTo = to;
     const last = bands.at(-1);
     if (last && from < last.bottom) { last.top = Math.min(last.top, from); last.bottom = Math.max(last.bottom, to); }
     else bands.push({ top: from, bottom: to, runs: [], rules: new Set() });
@@ -522,7 +546,11 @@ export interface PdfNativeReadingOptions { local?: boolean; spans?: [number, num
 /** Conservative, source-only eligibility. The model checks missing graphics,
  * tables and reading order separately before these references are accepted. */
 export function extractPdfNativeText(content: Pick<TextContent, "items">, geometry: PdfNativeGeometry, pageNumber: number, images: ImportImage[] = [], options: PdfNativeReadingOptions = {}): NonNullable<ImportUnit["pdfText"]> {
-  const local = !!options.local, givenImages = images;
+  const page = positionPdfPage(content, geometry, pageNumber, images, !!options.local);
+  return "candidate" in page ? page : readPdfLines(page, options);
+}
+
+function positionPdfPage(content: Pick<TextContent, "items">, geometry: PdfNativeGeometry, pageNumber: number, images: ImportImage[], local: boolean) {
   const result: NonNullable<ImportUnit["pdfText"]> = { candidate: false, reason: "文字层不足，使用视觉识别", blocks: [], lines: [], omittedMargins: [] };
   const tilted = (item: TextItem) => item.dir !== "ltr" || Math.abs(item.transform[1]) > .01 || Math.abs(item.transform[2]) > Math.abs(item.transform[3]) * .5;
   const items = content.items.filter((item): item is TextItem => "str" in item && !!item.str.trim()).filter(item => {
@@ -659,6 +687,20 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const runs = joinPdfEquations(attachPdfArrowConditions(settleRaisedEquations(attachPdfScripts(readable, geometry), body), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
   // A root sign drawn whose formula was not rebuilt is recognized with its row, as an unrebuilt "√" is.
   const roots = rebuilt.unsettled.map(root => [root[1], root[1] + root[3]] as [number, number]);
+  return { result, local, geometry, pageNumber, images, body, positioned, runs, roots, settled, figures,
+    frameEdge, pageFrames, inlineDrawn, symbolic, bars, inRoot, usedBars };
+}
+
+type PositionedPdfPage = Extract<ReturnType<typeof positionPdfPage>, { runs: PdfRun[] }>;
+
+/** A retry adds strips of the original to keep. The printed words, roots,
+ * fractions and script positions have already been read from this page. */
+function readPdfLines(page: PositionedPdfPage, options: PdfNativeReadingOptions): NonNullable<ImportUnit["pdfText"]> {
+  const { local, geometry, pageNumber, images, body, positioned, roots, settled, figures, frameEdge, pageFrames,
+    inlineDrawn, symbolic, bars, inRoot, usedBars } = page;
+  const result: NonNullable<ImportUnit["pdfText"]> = { ...page.result, blocks: [], lines: [], omittedMargins: [...page.result.omittedMargins] };
+  // Separating a printed label from its formula can splice the run list.
+  const runs = page.runs.slice();
   const bands = pdfFormulaBands(runs, geometry, body, settled, local ? { spans: options.spans ?? [] } : undefined, [...roots, ...local ? [] : options.spans ?? []]);
   if (!bands) return { ...result, reason: "本页公式较多，使用视觉识别" };
   const banded = new Set(bands.flatMap(band => band.runs)), bandRules = new Set(bands.flatMap(band => [...band.rules]));
@@ -919,13 +961,13 @@ export function extractPdfNativeText(content: Pick<TextContent, "items">, geomet
   const drawnLeft = inlineDrawn.filter(([from, to]) => !(options.spans ?? []).some(([start, end]) => start <= from + .5 && end >= to - .5));
   if (unhandledStyle || unhandled.length || drawnLeft.length) {
     // Converting by rules cuts those rows from the page, as it does a formula, and reads the rest again.
-    if (local && (options.pass ?? 0) < 3) return extractPdfNativeText(content, geometry, pageNumber, givenImages,
+    if (local && (options.pass ?? 0) < 3) return readPdfLines(page,
       { local, pass: (options.pass ?? 0) + 1, spans: [...options.spans ?? [], ...troubled, ...drawnLeft, ...unhandled.map(box => [box[1] - body * .7, box[1] + body * .7] as [number, number])] });
     // A row with a Symbol font's characters was recognized from the page while they could not be read. Where its words
     // or a bar printed with them cannot be put together, it still is, and the rest of the page keeps its text.
     const withSymbols = (rule: Box) => runs.some(run => printedParts(run).some(part => symbolic.has(part.item.fontName))
       && run.x < rule[0] + rule[2] + body && run.x + run.width > rule[0] - body && Math.abs(run.y - run.height / 2 - rule[1]) < body);
-    if (!local && (options.pass ?? 0) < 3 && !plainTrouble && !drawnLeft.length && unhandled.every(withSymbols)) return extractPdfNativeText(content, geometry, pageNumber, givenImages,
+    if (!local && (options.pass ?? 0) < 3 && !plainTrouble && !drawnLeft.length && unhandled.every(withSymbols)) return readPdfLines(page,
       { pass: (options.pass ?? 0) + 1, spans: [...options.spans ?? [], ...troubled, ...unhandled.map(box => [box[1] - body * .7, box[1] + body * .7] as [number, number])] });
     return { ...result, reason: "存在未能可靠保留的线条、下划线或重叠文字，使用视觉识别" };
   }
