@@ -667,7 +667,13 @@ export function interleavedFragmentIssues(fragments: { key: string; blocks: unkn
     return found.length ? { key: fragment.key, from: Math.min(...found), to: Math.max(...found) } : undefined;
   }).filter((span): span is { key: string; from: number; to: number } => !!span);
   const issues: string[] = [];
-  for (const a of spans) for (const b of spans) if (a !== b && a.from < b.from && b.from < a.to && b.to < a.to + 1 && a.key !== b.key)
-    issues.push(`片段 ${a.key} 的原稿范围包住了片段 ${b.key}：成品按片段第一段的位置排列，${b.key} 会排到 ${a.key} 开头之后、整段之外。把不属于 ${a.key} 的段落（如前一节的小节标题）移回按原稿顺序相邻的片段。`);
+  // Most spans end before the next one starts. Only compare possible enclosures, in the original reporting order.
+  const sorted = [...spans].sort((a, b) => a.from - b.from);
+  const overlapping = new Set(sorted.filter((span, i) => i + 1 < sorted.length && sorted[i + 1].from < span.to));
+  for (const a of spans) {
+    if (!overlapping.has(a)) continue;
+    for (const b of spans) if (a.from < b.from && b.from < a.to && b.to <= a.to && a.key !== b.key)
+      issues.push(`片段 ${a.key} 的原稿范围包住了片段 ${b.key}：成品按片段第一段的位置排列，${b.key} 会排到 ${a.key} 开头之后、整段之外。把不属于 ${a.key} 的段落（如前一节的小节标题）移回按原稿顺序相邻的片段。`);
+  }
   return issues;
 }
