@@ -91,8 +91,9 @@ const unshared = (block: any): block is { questions: unknown[] } => block?.type 
  * every paragraph from one to the other, `{"blanks":"41~50"}` questions with no stem for a passage's numbered blanks.
  * A fragment whose shorthand names nothing that exists comes back with the reason, as a fragment the checks refuse.
  */
-export function expandReview<F extends PlannedFragment>(fragments: readonly F[], items: readonly AutonomousFragment[], order: readonly string[], roles: ReadonlyMap<string, string> = new Map(), texts?: ReadonlyMap<string, string>) {
-  const position = new Map(order.map((ref, index) => [ref, index]));
+export function expandReview<F extends PlannedFragment>(fragments: readonly F[], items: readonly AutonomousFragment[], order: readonly string[],
+  roles: ReadonlyMap<string, string> = new Map(), texts?: ReadonlyMap<string, string>,
+  position: ReadonlyMap<string, number> = new Map(order.map((ref, index) => [ref, index]))) {
   // "s61" written after the way examples are written can only be source_61.
   const known = (ref: string) => position.has(ref) || !/^s\d+$/.test(ref) || !position.has(`source_${ref.slice(1)}`) ? ref : `source_${ref.slice(1)}`;
   const item = (name: string) => {

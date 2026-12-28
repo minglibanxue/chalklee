@@ -210,9 +210,9 @@ export async function readRuleReading(options: { input: PreparedImport; working:
   }));
   return {
     source: referenceAgentSource(options.working, ruleLabels(items, ruleDoubts), options.brief), items, floor,
-    expand: fragments => expandReview(fragments, items, order, roles, textOf),
+    expand: fragments => expandReview(fragments, items, order, roles, textOf, position),
     // A fragment's paragraphs with the shorthand written out: "R2~R11" uses many it does not name one by one.
-    refsOf: fragment => { try { return collectRefs(expandReview([fragment], items, order, roles).fragments.flatMap(item => item.blocks)); } catch { return collectRefs(fragment.blocks); } },
+    refsOf: fragment => { try { return collectRefs(expandReview([fragment], items, order, roles, undefined, position).fragments.flatMap(item => item.blocks)); } catch { return collectRefs(fragment.blocks); } },
     within: index => spans.some(span => span.from < index && index <= span.to)
   };
 }
@@ -303,13 +303,20 @@ export async function draftWithReferences(options: {
   // A continued run and every later check read the numbers the book prints as well.
   const keepPrinted = (outline: BookOutline) => keepPrintedNumbers(input, outline);
   if (book) keepPrinted(book);
-  let entries = sourceEntries(workingReferenceInput(input, options.draft.sourceRevisions));
+  // Placement consults the same source for every fragment. Rebuild all the lookups together if that reading changes.
+  const indexSource = (reading: PreparedImport) => {
+    const entries = sourceEntries(reading);
+    return {
+      entries, position: new Map(entries.map((entry, index) => [entry.ref, index])),
+      unitOf: new Map(entries.map(entry => [entry.ref, entry.unitId])),
+      byRef: new Map(entries.map(entry => [entry.ref, entry])),
+      textOf: new Map(entries.map(entry => [entry.ref, entry.text]))
+    };
+  };
+  let { entries, position, unitOf, byRef, textOf } = indexSource(workingReferenceInput(input, options.draft.sourceRevisions));
   const source = referenceAgentSource(workingReferenceInput(input, options.draft.sourceRevisions));
-  let position = new Map(entries.map((entry, index) => [entry.ref, index]));
-  let unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
   /** Where a fragment goes: at its first line, a figure or a row of captions aside, as those go by their captions. */
   const orderOf = (refs: string[], blocks: readonly unknown[]) => {
-    const textOf = new Map(entries.map(entry => [entry.ref, entry.text]));
     const words = refs.filter(ref => !placedByCaption(textOf.get(ref)));
     // A question goes where its number is printed, though some of its lines were read before that.
     const opening = blocks.length === 1 && isQuestionBlock(blocks[0]) ? questionOpening(blocks[0]) : undefined;
@@ -323,7 +330,6 @@ export async function draftWithReferences(options: {
   // Order and sources follow the refs themselves, so the paper keeps its printed order.
   const place = (written: AutonomousFragment): AutonomousFragment => {
     // Answer-key lines written as plain paragraphs become the answer entries they have to be.
-    const byRef = new Map(entries.map(entry => [entry.ref, entry]));
     const fragment = { ...written, blocks: attachGroupSolutions(answerKeyEntries(written.blocks, byRef), byRef, position) };
     const refs = collectRefs(fragment.blocks);
     if (!refs.length) throw new Error(`片段 ${fragment.key} 没有引用原稿段落，内容必须用 ref 引用。`);
@@ -342,7 +348,6 @@ export async function draftWithReferences(options: {
     return entries.filter(entry => !used.has(entry.ref));
   };
   const assessed = (tried: AutonomousDraft, compiled: ReturnType<typeof compileAutonomousDraft>) => {
-    const textOf = new Map(entries.map(entry => [entry.ref, entry.text]));
     return withoutApartLines(assessAutonomousDraft(input, tried, compiled), tried.fragments.flatMap(fragment => fragment.blocks), entries.map(entry => entry.ref), ref => textOf.get(ref));
   };
   const status = () => {
@@ -405,7 +410,7 @@ export async function draftWithReferences(options: {
   /** The rules' questions as the model is shown them ("R5"), and the differences from them it was asked about once. */
   let ruleFloor: RuleQuestion[] = [];
   const floorAsked = new Set<string>(), floorRefusals = new Set<string>();
-  const texts = () => new Map(entries.map(entry => [entry.ref, entry.text]));
+  const text = (ref: string) => textOf.get(ref);
   /** Whether a scan's paragraph is printed right after another and may go on with it: not a heading, a table, nor indented. */
   const goesOn = (ref: string, next: string) => {
     const at = position.get(ref), first = entries[at ?? -1], second = entries[(at ?? -2) + 1];
@@ -508,7 +513,7 @@ export async function draftWithReferences(options: {
   const accept = async (fragments: (PlannedFragment & { part?: number })[], range?: (part: number) => { from: number; to: number }, asPrinted = false): Promise<number> => {
     await breathe();
     const keysBefore = new Set(refused.map(item => item.fragment.key));
-    const textOf = texts(), text = (ref: string) => textOf.get(ref), lines = new Map(entries.map(entry => [entry.ref, entry]));
+    const tables = originalTables();
     const owners = new Map(draft.fragments.flatMap(fragment => collectRefs(fragment.blocks).map(ref => [ref, fragment.key] as const)));
     const keys = new Set(draft.fragments.map(fragment => fragment.key));
     const saved = new Map(draft.fragments.map(fragment => [fragment.key, fragment]));
@@ -518,7 +523,7 @@ export async function draftWithReferences(options: {
         let key = fragment.key;
         for (let suffix = 2; keys.has(key); suffix++) key = `${fragment.key}-${suffix}`;
         const blocks = autonomousFragmentBlocks(fragment);
-        const value = place({ key, order: 0, unitIds: [], blocks: optionsOnce(dropBareRepeats(asCited(blocks, ref => lines.get(ref), originalTables()))), continuesPrevious: fragment.continuesPrevious === true, warnings: [] });
+        const value = place({ key, order: 0, unitIds: [], blocks: optionsOnce(dropBareRepeats(asCited(blocks, ref => byRef.get(ref), tables))), continuesPrevious: fragment.continuesPrevious === true, warnings: [] });
         const refs = collectRefs(value.blocks);
         // A question begun in another part is that part's; one part's continuation written twice is not an error.
         if (range && fragment.part !== undefined) {
@@ -684,7 +689,7 @@ export async function draftWithReferences(options: {
    */
   const putRight = () => {
     if (!draft.fragments.length) return;
-    const textOf = texts(), text = (ref: string) => textOf.get(ref), before = draft;
+    const before = draft;
     // Lines left out that only what was sent back has are still the model's to place.
     const missing = new Set(missingRefs().map(entry => entry.ref)), roles = new Map(entries.map(entry => [entry.ref, entry.role]));
     const centred = new Set(input.units.flatMap(unit => (unit.blocks ?? []).filter(block => (block.attrs as { textAlign?: string } | undefined)?.textAlign === "center").map(block => String(block.attrs!.id))));
@@ -781,7 +786,6 @@ export async function draftWithReferences(options: {
   /** The rules' structure the delivered paper still takes away, as the teacher is told of it. */
   const floorReminders = () => {
     if (!ruleFloor.length) return [];
-    const textOf = texts();
     return floorDifferences(draft.fragments.flatMap(fragment => fragment.blocks), ruleFloor, ref => textOf.get(ref)).map(difference => `${STRUCTURE_DOUBT}${floorReminder(difference)}`);
   };
   /**
@@ -848,9 +852,7 @@ export async function draftWithReferences(options: {
     keepPrinted(again ?? book);
     if (!again) return;
     book = again;
-    entries = sourceEntries(working());
-    position = new Map(entries.map((entry, index) => [entry.ref, index]));
-    unitOf = new Map(entries.map(entry => [entry.ref, entry.unitId]));
+    ({ entries, position, unitOf, byRef, textOf } = indexSource(working()));
   };
   /** What the reading leaves the teacher to look at: formulas put as words and, in a book, numbers it did not find and answers it did not place. */
   const readingConcerns = (): string[] => {
@@ -918,7 +920,7 @@ export async function draftWithReferences(options: {
     // The rules give a question's printed answer to it whole: its parts each get theirs, as they do in what the model writes.
     // Among the lines set out as printed are figures, options and parts of the questions beside them.
     {
-      const textOf = texts(), text = (ref: string) => textOf.get(ref), asPrinted = joinBroken(draft.fragments, text, goesOn);
+      const asPrinted = joinBroken(draft.fragments, text, goesOn);
       const gathered = looseLinesBack(gatherLooseOptions(asPrinted, text), text, fragment => fragment.order).map(refit);
       const sound = (fragments: AutonomousFragment[]) => { try { compileAutonomousDraft(input, template, { ...draft, fragments }); return true; } catch { return false; } };
       draft = { ...draft, fragments: splitPartAnswers(sound(gathered) ? gathered : asPrinted, text) };
