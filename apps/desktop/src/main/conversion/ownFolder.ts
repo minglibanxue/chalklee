@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE, chalkLeeRequiredCapabilities, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, CHALKLEE_SCHEMA_VERSION, CHALKLEE_STANDARD_APPEARANCE, chalkLeeRequiredCapabilities, readChalkLeeArchiveFiles, type ChalkLeeDocument } from "@chalklee/format";
 import { figureTextScale } from "../../shared/conversion/printedText";
 import { imageMediaType } from "../../shared/markdown/localImages";
 
@@ -185,24 +185,18 @@ export async function readOwnFolder(folder: string, maxBytes: number, title: str
   // Only generated cuts follow from the text. An agent can also put ordinary pictures under assets/cut/.
   const filesOnDisk = manifest.assets.slice(cuts.assets.length).map(asset => [asset.path, asset.sha256]);
   const revision = createHash("sha256").update(text).update(JSON.stringify(filesOnDisk)).digest("hex");
-  // Hash the actual referenced files on every call, but only build the archive for a new revision.
-  const pack = () => {
+  // Check the revision against the files on disk on every call. Only read a
+  // new revision as a document, with the same checks as an uploaded archive.
+  const read = () => {
     const requires = chalkLeeRequiredCapabilities(document as ChalkLeeDocument);
-    if (requires.length) Object.assign(manifest, { requires });
-    const zip = new JSZip();
-    zip.file("mimetype", CHALKLEE_MEDIA_TYPE, { compression: "STORE" });
-    zip.file("manifest.json", JSON.stringify(manifest));
-    zip.file(OWN_FOLDER_DOCUMENT, JSON.stringify(document));
-    // This intermediate archive is read back immediately. Raster images are already compressed.
-    for (const asset of assets) zip.file(asset.path, asset.data, { compression: asset.mediaType === "image/svg+xml" ? "DEFLATE" : "STORE" });
-    return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    const files = new Map<string, string | Uint8Array>();
+    files.set("mimetype", CHALKLEE_MEDIA_TYPE);
+    files.set("manifest.json", JSON.stringify(requires.length ? { ...manifest, requires } : manifest));
+    files.set(OWN_FOLDER_DOCUMENT, JSON.stringify(document));
+    for (const asset of assets) files.set(asset.path, asset.data);
+    return readChalkLeeArchiveFiles(files);
   };
-  return { pack, revision, cuts: cuts.places };
-}
-
-export async function packOwnFolder(folder: string, maxBytes: number, title: string, cut?: Cutter) {
-  const { pack, revision, cuts } = await readOwnFolder(folder, maxBytes, title, cut);
-  return { bytes: await pack(), revision, cuts };
+  return { read, revision, cuts: cuts.places };
 }
 
 /** JSON with each block on lines of its own and each paragraph on one line. */

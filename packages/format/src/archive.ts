@@ -354,6 +354,14 @@ export async function readChalkLeeArchive(input: ArrayBuffer | Uint8Array): Prom
   return unpackChalkLeeArchive(await openChalkLeeArchiveForReading(input));
 }
 
+/** Read an unpacked document through the same upgrades, manifest and asset
+ * checks as a saved file, without first building a temporary ZIP. */
+export async function readChalkLeeArchiveFiles(files: ReadonlyMap<string, string | Uint8Array>): Promise<ChalkLeeArchive> {
+  const zip = new JSZip();
+  for (const [path, data] of files) zip.file(path, data, { createFolders: false });
+  return unpackChalkLeeArchive(await archiveReader(zip));
+}
+
 async function unpackChalkLeeArchive({ manifest, document, readAsset }: ChalkLeeArchiveReader,
   pause?: () => Promise<void>): Promise<ChalkLeeArchive> {
   const assets: Record<string, Uint8Array> = {};

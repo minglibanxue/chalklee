@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
-import { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive } from "./archive";
+import { createChalkLeeArchive, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveFiles } from "./archive";
 import { chalkLeeSchemaErrors } from "./schema";
 import { validateChalkLeeSemantics } from "./validate";
 import type { ChalkLeeDocument } from "./types";
@@ -25,6 +25,22 @@ async function rewritten(bytes: Uint8Array, change: { manifest?: (value: any) =>
   }
   return zip.generateAsync({ type: "uint8array" });
 }
+
+it("reads loose files like the packed document and rejects a missing or changed image", async () => {
+  const image = { id: "a", path: "assets/a.png", mediaType: "image/png", data: Uint8Array.of(137, 80, 78, 71) };
+  const bytes = await createChalkLeeArchive(paper([paragraph("p")]), [image]);
+  const zip = await JSZip.loadAsync(bytes);
+  const files = new Map<string, string | Uint8Array>();
+  for (const key of ["mimetype", "manifest.json", "document.json"]) files.set(key, await zip.file(key)!.async("text"));
+  files.set(image.path, image.data);
+  const opened = await readChalkLeeArchiveFiles(files);
+  expect(opened).toEqual(await readChalkLeeArchive(bytes));
+  image.data[0] = 0;
+  expect(opened.assets.a[0]).toBe(137);
+  await expect(readChalkLeeArchiveFiles(files)).rejects.toThrow("素材校验失败");
+  files.delete(image.path);
+  await expect(readChalkLeeArchiveFiles(files)).rejects.toThrow(image.path);
+});
 
 it("returns isolated copies of stored images and checks the bytes on every read", async () => {
   const data = Uint8Array.of(137, 80, 78, 71, 2, 3, 4);

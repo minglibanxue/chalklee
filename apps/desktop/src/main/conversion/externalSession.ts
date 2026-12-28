@@ -38,7 +38,7 @@ import { fragmentsOf, PLAN_FILE, PLAN_SOURCE_FILE, planFileText, planPaper, plan
 import { writerRuleReading } from "./referenceAgent";
 import { sharpenPdfFigures } from "./sharpFigures";
 import { runConversionWork } from "./conversionWork";
-import { isOwnFolder, OWN_FOLDER_DOCUMENT, packOwnFolder, readOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
+import { isOwnFolder, OWN_FOLDER_DOCUMENT, readOwnFolder, writeOwnFolder, type Cutter, type CutPlace } from "./ownFolder";
 import { nativeImage } from "electron";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import { readConversionSource } from "./originals";
@@ -677,8 +677,8 @@ export class ExternalImportService {
     const asked = places.filter(place => place.nodeId);
     if (!asked.length) return;
     // Read back as a delivery of the folder is read, so a question left as it was compares the same.
-    const { bytes } = await packOwnFolder(folder, OWN_DOCUMENT_BYTES, session.template.metadata.title);
-    const digests = nodeDigests((await readChalkLeeArchive(bytes)).document);
+    const submitted = await readOwnFolder(folder, OWN_DOCUMENT_BYTES, session.template.metadata.title);
+    const digests = nodeDigests((await submitted.read()).document);
     const byNode = new Map<string, RuleStartPlace[]>();
     for (const place of asked) if (digests.has(place.nodeId!)) byNode.set(place.nodeId!, [...byNode.get(place.nodeId!) ?? [], place]);
     session.unsure = [...byNode].map(([nodeId, group]) => {
@@ -1068,27 +1068,27 @@ export class ExternalImportService {
   private async ownDocument(session: ExternalSession, file: string, draft = false): Promise<Submission> {
     if (!path.isAbsolute(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
     if (!await stat(file).catch(() => null)) throw new Error(`找不到 ${file}。document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。`);
-    // A folder is packed into the .chalklee it stands for, and from there read as one.
     // The fingerprint includes the submitted JSON and the actual bytes of each referenced picture.
     // A draft uses the unmodified submission, even when the same folder has already been previewed.
     const before = draft ? undefined : this.settledPapers.get(session);
-    let bytes: Uint8Array, revision: string, cuts: CutPlace[] = [];
+    let reading: ReturnType<typeof readChalkLeeArchive>, revision: string, cuts: CutPlace[] = [];
     if (await isOwnFolder(file)) {
       const folder = await readOwnFolder(file, OWN_DOCUMENT_BYTES, session.template.metadata.title, this.cutter(session));
       revision = `own:${folder.revision}`;
       if (before?.revision === revision) return before;
       cuts = folder.cuts;
-      bytes = await folder.pack();
+      reading = folder.read();
     } else {
       if (!/\.chalklee$/i.test(file)) throw new Error("document 请传自己生成的文件夹（含 document.json 和 assets/）或 .chalklee 文件的本机绝对路径。");
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) throw new Error(`找不到文档：${file}`);
       if (info.size > OWN_DOCUMENT_BYTES) throw new Error("文档超过 200 MB，请压缩其中的图片后再交付。");
-      bytes = await readFile(file);
+      const bytes = await readFile(file);
       revision = `own:${createHash("sha256").update(bytes).digest("hex")}`;
       if (before?.revision === revision) return before;
+      reading = readChalkLeeArchive(bytes);
     }
-    const archive = await readChalkLeeArchive(bytes).catch((error: unknown) => { throw new Error(`读取文档失败：${error instanceof Error ? error.message : String(error)}。格式见 conversion_guide({part:"document"})。`); });
+    const archive = await reading.catch((error: unknown) => { throw new Error(`读取文档失败：${error instanceof Error ? error.message : String(error)}。格式见 conversion_guide({part:"document"})。`); });
     const own = archive.document, original = session.template.provenance!.sources[0], now = new Date().toISOString();
     // Anchors may place the document's content in the original ("original" is its source ID); others have nothing to point at here.
     // One whose node was taken out, as editing the starting document does, points nowhere and goes with it.
