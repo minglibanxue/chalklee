@@ -3,6 +3,7 @@ import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, us
 import { flushSync } from "react-dom";
 import type { DocumentKind, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { documentFileIconReference, DocumentFileIconSprite } from "../ui/DocumentFileIcon";
+import { anchorPinnedFolder, attachStickyFolders } from "./stickyFolders";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { WorkspaceFolderIcon } from "../ui/WorkspaceFolderIcon";
 import { SKILLS_FOLDER } from "../../../shared/skills";
@@ -150,6 +151,9 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     : expanded, [root, expanded, creationPath]);
   const { rows, byPath: rowsByPath } = useMemo(() => visibleTreeEntries(visibleChildren, root.path, visibleExpanded, forceExpanded, listChildren),
     [visibleChildren, root.path, visibleExpanded, forceExpanded, listChildren]);
+  useLayoutEffect(() => {
+    if (!forceExpanded && treeRef.current) return attachStickyFolders(treeRef.current);
+  }, [forceExpanded, rows, renameControls?.id]);
   const largeTree = rows.length > 128;
   const windowFiles = rows.length > 1024 && typeof IntersectionObserver !== "undefined";
   const largeFilter = forceExpanded && largeTree && !windowFiles;
@@ -261,7 +265,10 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     anchorRef.current = node.path;
     onSelectPath?.(node.path);
     if (node.kind === "file") onOpen(node);
-    else onToggle(node.path);
+    else {
+      if (treeRef.current) anchorPinnedFolder(treeRef.current, event.target as Element);
+      onToggle(node.path);
+    }
   };
 
   const importing = Boolean((onImport || onUpload) && !fileActions?.busy && !creationControls && !renameControls);
@@ -346,7 +353,7 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
         // A row in sight stays put; one brought from elsewhere shows with its neighbours, at once: a smooth scroll past
         // thousands of files would still be under way when the teacher looks.
         const view = treeRef.current!.getBoundingClientRect(), rect = target.getBoundingClientRect();
-        if (rect.top < view.top || rect.bottom > view.bottom) target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        if (rect.top < view.top + (parseFloat(treeRef.current!.style.scrollPaddingTop) || 0) || rect.bottom > view.bottom) target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
         return;
       }
       target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
