@@ -115,6 +115,7 @@ import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
 import type { ChalkLeeLayout } from "../shared/document/layouts";
 import { BoxStyleLibrary } from "./settings/boxStyles";
+import { FindPresetLibrary } from "./settings/findPresets";
 import { createSettingsBackup, readSettingsBackupFile, restoreSettingsBackup, settingsBackupSummary, writeSettingsBackupFile } from "./settings/backup";
 import type { ChalkLeeNamedBoxStyle } from "../shared/document/boxStyleCheck";
 import { AssistantService } from "./agent/assistant/service";
@@ -366,6 +367,8 @@ function assistantUiFor(client?: string, root = currentWorkspace().root) {
 const layoutLibrary = new LayoutLibrary(path.join(app.getPath("userData"), "layouts.json"));
 /** 我的样式: box styles teachers saved, shared by every workspace. */
 const boxStyleLibrary = new BoxStyleLibrary(path.join(app.getPath("userData"), "box-styles.json"));
+/** 常用搜索: find-bar conditions teachers saved, shared by every document and both editors. */
+const findPresetLibrary = new FindPresetLibrary(path.join(app.getPath("userData"), "find-presets.json"));
 const assistantPreviews = new AbortController();
 function sendToWorkspace(root: string, channel: string, value: unknown, desktop = true) {
   if (desktop && root === workspaceRoot && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, value);
@@ -1366,6 +1369,9 @@ function registerIpc(): void {
   handleDesktop("layouts:save", (_event, layout: ChalkLeeLayout) => layoutLibrary.save(layout));
   handleDesktop("layouts:rename", (_event, name: string, next: string) => layoutLibrary.rename(name, next));
   handleDesktop("layouts:delete", (_event, name: string) => layoutLibrary.delete(name));
+  handleDesktop("find-presets:list", () => findPresetLibrary.list());
+  handleDesktop("find-presets:save", (_event, input: { query: string; regexp: boolean }) => findPresetLibrary.save(input));
+  handleDesktop("find-presets:delete", (_event, id: string) => findPresetLibrary.remove(id));
   handleDesktop("document:activate-workspace", async (event, requestId: string) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("请在 ChalkLee 桌面应用中打开文件。");
     return openWorkspace(desktopDocumentLinks.workspaceToOpen(requestId));
