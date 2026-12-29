@@ -607,6 +607,14 @@
 .settings-leave-dialog > p { margin: 8px 0 20px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); line-height: 1.6; }
 .settings-leave-dialog > div { display: flex; align-items: center; gap: 8px; }
 .settings-leave-dialog > div > span { flex: 1; }
+/* 备份与恢复: the confirm step covers the whole window, above the settings dialog. */
+.settings-backup-layer { position: fixed; z-index: 60; border-radius: 0; }
+.settings-backup-dialog { width: min(460px, calc(100% - 48px)); }
+.settings-backup-dialog > p { margin-bottom: 14px; }
+.settings-backup-summary { display: grid; gap: 6px; margin: 0 0 18px; padding: 10px 12px; border: .5px solid var(--settings-line); border-radius: 8px; background: var(--cm-ui-surface); font-size: var(--cm-font-size-small); }
+.settings-backup-summary > div { display: flex; gap: 10px; }
+.settings-backup-summary dt { flex: none; width: 60px; color: var(--cm-ui-muted); }
+.settings-backup-summary dd { margin: 0; min-width: 0; color: var(--cm-ui-text); overflow-wrap: anywhere; }
 @keyframes settings-fade-in { from { opacity: 0; } }
 @keyframes settings-pop-in { from { opacity: 0; transform: translateY(5px) scale(.98); } }
 

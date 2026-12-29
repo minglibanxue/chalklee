@@ -35,6 +35,7 @@ import type { SavedBoxStyle } from "./document/savedBoxStyle";
 import type { ChalkLeeNamedPartStyle, SavedPartStyle } from "./document/savedPartStyle";
 import type { ChalkLeeLayout } from "./document/layouts";
 import type { FindPreset, FindPresetInput } from "./settings/findPresets";
+import type { SettingsBackupApplyResult, SettingsBackupExportResult, SettingsBackupPreview } from "./settings/backup";
 export type { DocumentKind } from "./document/kinds";
 
 export interface WorkspaceDirectoryNode {
@@ -474,6 +475,14 @@ export interface ChalkLeeDesktopApi {
   listFindPresets(): Promise<FindPreset[]>;
   saveFindPreset(input: FindPresetInput): Promise<FindPreset[]>;
   deleteFindPreset(id: string): Promise<FindPreset[]>;
+  /** 设置备份: writes a backup file the teacher chose; `localStorage` carries this window's entries to include. */
+  exportSettingsBackup(localStorage: Record<string, string>): Promise<SettingsBackupExportResult>;
+  /** Lets the teacher choose a backup file and checks it; null when cancelled. Nothing is changed yet. */
+  chooseSettingsBackup(): Promise<SettingsBackupPreview | null>;
+  /** Restores a checked backup; the settings before the import are saved under backups/ first. */
+  applySettingsBackup(filePath: string, localStorage: Record<string, string>): Promise<SettingsBackupApplyResult>;
+  /** Restarts ChalkLee so restored settings take effect. */
+  restartApp(): Promise<void>;
   /** The layout new documents start in; null for the standard look. */
   importDocument(input: PreparedImport): Promise<ImportResult>;
   cancelImport(sourcePath: string): Promise<void>;
