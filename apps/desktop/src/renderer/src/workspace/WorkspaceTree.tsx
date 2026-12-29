@@ -3,7 +3,7 @@ import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, us
 import { flushSync } from "react-dom";
 import type { DocumentKind, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { documentFileIconReference, DocumentFileIconSprite } from "../ui/DocumentFileIcon";
-import { anchorPinnedFolder, attachStickyFolders } from "./stickyFolders";
+import { anchorPinnedFolder, attachStickyFolders, revealTreeRow } from "./stickyFolders";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { WorkspaceFolderIcon } from "../ui/WorkspaceFolderIcon";
 import { SKILLS_FOLDER } from "../../../shared/skills";
@@ -352,11 +352,10 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
       if (revealRequest.follow) {
         // A row in sight stays put; one brought from elsewhere shows with its neighbours, at once: a smooth scroll past
         // thousands of files would still be under way when the teacher looks.
-        const view = treeRef.current!.getBoundingClientRect(), rect = target.getBoundingClientRect();
-        if (rect.top < view.top + (parseFloat(treeRef.current!.style.scrollPaddingTop) || 0) || rect.bottom > view.bottom) target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        revealTreeRow(target, { block: "center", inline: "nearest", behavior: "instant" });
         return;
       }
-      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      revealTreeRow(target, { block: "nearest", inline: "nearest", behavior: "smooth" });
       if (revealRequest.focus !== false) target.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);

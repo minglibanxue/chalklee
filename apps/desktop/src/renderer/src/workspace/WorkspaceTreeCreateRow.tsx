@@ -5,6 +5,7 @@ import type { DocumentKind, WorkspaceNode } from "../../../shared/contracts";
 import type { ChalkLeeLayout } from "../../../shared/document/layouts";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { WorkspaceFolderIcon } from "../ui/WorkspaceFolderIcon";
+import { revealTreeRow } from "./stickyFolders";
 
 export interface WorkspaceTreeCreation {
   id: number;
@@ -61,7 +62,7 @@ function WorkspaceTreeNameRow({ initialName, kind, depth, focusKey, label, open 
     const input = inputRef.current;
     input?.focus({ preventScroll: true });
     input?.setSelectionRange(0, kind !== "directory" ? input.value.replace(/\.[^.]+$/, "").length : input.value.length);
-    input?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (input) revealTreeRow(input, { block: "nearest", inline: "nearest" });
   }, [focusKey, kind]);
 
   async function submit() {

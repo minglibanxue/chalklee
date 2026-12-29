@@ -108,18 +108,19 @@ it.each([1200, 5150])("locates a distant file and selects across %i rows includi
 it("goes along with a picked tab only when its file is out of sight, without taking the focus", () => {
   const path = "/workspace/试卷.chalklee";
   const { render } = mount({ activePath: path });
-  const scroll = vi.mocked(win.HTMLElement.prototype.scrollIntoView), focus = vi.mocked(win.HTMLElement.prototype.focus);
+  const scroll = vi.fn(), focus = vi.mocked(win.HTMLElement.prototype.focus);
+  container.querySelector<HTMLElement>(".workspace-tree")!.scrollBy = scroll;
   vi.mocked(win.requestAnimationFrame).mockImplementation(frame => { frame(0); return 1; });
   let top = 100;
   const geometry = vi.spyOn(win.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return (this.dataset.workspacePath === path ? { top, bottom: top + 26 } : { top: 0, bottom: 260 }) as DOMRect;
+    return (this.dataset.workspacePath === path ? { top, bottom: top + 26, height: 26 } : { top: 0, bottom: 260, height: 260 }) as DOMRect;
   });
   try {
     render([], "", { id: 1, path, follow: true });
     expect(scroll).not.toHaveBeenCalled();
     top = 400;
     render([], "", { id: 2, path, follow: true });
-    expect(scroll).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ block: "center" }));
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: top + 13 - 130, behavior: "instant" });
     // Another file is the current one by now.
     render([], "", { id: 3, path: "/workspace/二模.pdf", follow: true });
     expect(scroll).toHaveBeenCalledOnce();
@@ -339,4 +340,53 @@ it("pins the nearest three open folders, anchors a collapse and clears the heade
   expect(pinned()).toEqual(paths.slice(0, 3));
   render(paths, "notes");
   expect(pinned()).toEqual([]);
+});
+
+it.each([
+  { action: "create", height: 300, headers: 3 },
+  { action: "reveal", height: 300, headers: 3 },
+  { action: "follow", height: 130, headers: 2 }
+])("keeps the destination below pinned folders on $action from the root file list", ({ action, height, headers }) => {
+  const paths = ["/workspace/A", "/workspace/A/B", "/workspace/A/B/C", "/workspace/A/B/C/D"];
+  const target = file(paths[3], "notes.pdf");
+  const branch = paths.reduceRight<WorkspaceNode>((child, path) => folder(path, [child]), target);
+  const rootNode = folder("/workspace", [branch, file("/workspace", "other.pdf")]);
+  const { render } = mount({ rootNode, expanded: paths, activePath: target.path });
+  const view = container.querySelector<HTMLElement>(".workspace-tree")!;
+  const rect = (top: number, size: number) => ({ top, bottom: top + size, height: size } as DOMRect);
+  view.getBoundingClientRect = () => rect(0, height);
+  view.scrollTop = 1200;
+  view.scrollBy = (options?: ScrollToOptions | number, y?: number) => {
+    view.scrollTop += (typeof options === "number" ? y : options?.top) ?? 0;
+  };
+  paths.forEach((path, i) => {
+    const button = row(path);
+    button.getBoundingClientRect = () => rect(0, 26);
+    button.parentElement!.getBoundingClientRect = () => rect(100 + i * 26 - view.scrollTop, 900 - i * 26);
+  });
+  const geometry = vi.spyOn(win.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("workspace-tree-create-row")) return rect(204 - view.scrollTop, 26);
+    return rect((this.dataset.workspacePath === target.path ? 400 : 1000) - view.scrollTop, 26);
+  });
+  try {
+    vi.mocked(win.requestAnimationFrame).mockImplementation(frame => { frame(0); return 1; });
+    if (action === "create") {
+      win.HTMLInputElement.prototype.setSelectionRange = vi.fn();
+      act(() => root.render(<WorkspaceTree root={rootNode} expanded={new Set(paths)} activePath={target.path} query="" sort={DEFAULT_WORKSPACE_SORT}
+        revealRequest={null} onToggle={vi.fn()} onOpen={vi.fn()} creationControls={{
+          creation: { id: 1, directoryPath: paths[3], kind: "chalklee", initialName: "新建讲义" }, onCreate: vi.fn(), onCancel: vi.fn()
+        }} />));
+    } else {
+      render(paths, "", { id: 1, path: target.path, follow: action === "follow" });
+    }
+    dispatch(view, "scroll");
+    const destination = action === "create" ? container.querySelector(".workspace-tree-create-row")! : row(target.path);
+    const box = destination.getBoundingClientRect();
+    expect(Array.from(view.querySelectorAll<HTMLElement>("[data-pinned]"), el => el.dataset.workspacePath)).toEqual(paths.slice(-headers));
+    expect(box.top).toBeGreaterThanOrEqual(headers * 26);
+    expect(box.bottom).toBeLessThanOrEqual(height);
+    if (action === "follow") expect((box.top + box.bottom) / 2).toBe((height + headers * 26) / 2);
+  } finally {
+    geometry.mockRestore();
+  }
 });
