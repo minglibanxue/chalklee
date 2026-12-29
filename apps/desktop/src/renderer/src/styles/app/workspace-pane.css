@@ -277,7 +277,37 @@
 .app-shell .workspace-tree {
   --cm-sidebar-font-size: var(--cm-font-size-body);
   --cm-tree-row-height: 26px;
-  padding: 4px 8px 14px;
+  padding: 0 8px 14px;
+}
+
+/* The inset scrolls away with the list so files cannot peek above a pinned row. */
+.app-shell .workspace-tree > .sidebar-overlay-scroll-content {
+  padding-top: 4px;
+}
+
+/* Keep the real button interactive above its own descendants. */
+.app-shell .workspace-tree .tree-folder-button[data-pinned] {
+  position: sticky;
+  top: calc(var(--pin-index) * var(--cm-tree-row-height));
+  z-index: 2;
+  border-radius: 0;
+  background-color: var(--cm-ui-surface);
+}
+
+/* The shared hover tint is translucent. Paint it over the opaque sidebar. */
+.app-shell .workspace-tree .tree-folder-button[data-pinned]:is(:hover, .context-target):not(.selected) {
+  background: linear-gradient(var(--cm-theme-hover-bg), var(--cm-theme-hover-bg)) var(--cm-ui-surface);
+  color: var(--cm-theme-hover-fg);
+}
+
+.app-shell .workspace-tree .tree-folder-button[data-pinned="last"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--cm-ui-divider);
+  box-shadow: 0 2px 4px var(--cm-ui-divider);
+  pointer-events: none;
 }
 
 .app-shell .tree-folder-children::before {
