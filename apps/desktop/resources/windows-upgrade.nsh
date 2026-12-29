@@ -53,7 +53,7 @@
     ${EndIf}
 
     ; Extract once, before the rollback-sensitive part of the install.
-    File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}/resources/windows-processes.js"
+    File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}\resources\windows-processes.js"
     checkRunning:
       !insertmacro detectRunningApp
       StrCmp $runningApp "idle" checkDone
