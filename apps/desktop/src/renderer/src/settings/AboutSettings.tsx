@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, Play, RefreshCw, RotateCcw } from "lucide-react";
+import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, Play, RefreshCw, RotateCcw, Upload } from "lucide-react";
 import type { AboutInfo, AppUpdateState } from "../../../shared/settings/app";
+import { SETTINGS_BACKUP_FILE_LABELS, type SettingsBackupPreview, type SettingsBackupSummary } from "../../../shared/settings/backup";
 import { SettingsGroup, SettingsRow, settingsErrorMessage, useCopy } from "./settingsControls";
+import { applySettingsLocalStorage, collectSettingsLocalStorage } from "./settingsBackupStorage";
 
 export function aboutSummary(info: AboutInfo): string {
   return [`${info.name} ${info.version}`, `Electron ${info.electron}`, `Chromium ${info.chrome}`, `Node.js ${info.node}`, `${info.os} (${info.arch})`].join("\n");
@@ -32,6 +34,19 @@ function formatReleaseNotes(notes: string): string {
     .trim();
 }
 
+function formatBackupTime(iso: string): string {
+  if (!iso) return "未知时间";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "未知时间";
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function backupContents(summary: SettingsBackupSummary): string {
+  const labels = summary.files.map(file => SETTINGS_BACKUP_FILE_LABELS[file]);
+  return labels.length ? labels.join("、") : "没有可恢复的设置项";
+}
+
 export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips }: {
   /** The first-run tips: on from where they were skipped, or from the start. */
   tips?: { label: "开始" | "继续" | "重新开始"; onStart(): void };
@@ -45,7 +60,65 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
   const [licenseError, setLicenseError] = useState("");
   const [logsError, setLogsError] = useState("");
   const [updateActionError, setUpdateActionError] = useState("");
+  const [backupError, setBackupError] = useState("");
+  const [backupNotice, setBackupNotice] = useState("");
+  const [backupBusy, setBackupBusy] = useState<"" | "export" | "choose" | "apply">("");
+  const [pendingImport, setPendingImport] = useState<SettingsBackupPreview | null>(null);
   const [copied, copy] = useCopy();
+
+  const exportBackup = () => {
+    if (backupBusy) return;
+    setBackupError("");
+    setBackupNotice("");
+    setBackupBusy("export");
+    window.chalkLee.exportSettingsBackup(collectSettingsLocalStorage())
+      .then(result => {
+        if (result.canceled || !result.filePath || !result.summary) return;
+        setBackupNotice(`已导出到 ${result.filePath}（${backupContents(result.summary)}）`);
+      })
+      .catch(cause => setBackupError(settingsErrorMessage(cause)))
+      .finally(() => setBackupBusy(""));
+  };
+
+  const chooseBackup = () => {
+    if (backupBusy) return;
+    setBackupError("");
+    setBackupNotice("");
+    setBackupBusy("choose");
+    window.chalkLee.chooseSettingsBackup()
+      .then(preview => { if (preview) setPendingImport(preview); })
+      .catch(cause => setBackupError(settingsErrorMessage(cause)))
+      .finally(() => setBackupBusy(""));
+  };
+
+  const applyBackup = () => {
+    if (!pendingImport || backupBusy) return;
+    setBackupError("");
+    setBackupNotice("");
+    setBackupBusy("apply");
+    window.chalkLee.applySettingsBackup(pendingImport.filePath, collectSettingsLocalStorage())
+      .then(result => {
+        try {
+          applySettingsLocalStorage(result.localStorage);
+        } catch (cause) {
+          setPendingImport(null);
+          setBackupBusy("");
+          setBackupError(`设置文件已恢复，但界面偏好没有写入：${settingsErrorMessage(cause)}`);
+          return;
+        }
+        setPendingImport(null);
+        setBackupNotice("已导入设置，ChalkLee 正在重启以生效…");
+        window.chalkLee.restartApp().catch(cause => {
+          setBackupBusy("");
+          setBackupError(`设置已导入，但自动重启失败，请手动退出并重新打开 ChalkLee：${settingsErrorMessage(cause)}`);
+        });
+      })
+      .catch(cause => {
+        setPendingImport(null);
+        setBackupBusy("");
+        setBackupError(settingsErrorMessage(cause));
+      });
+  };
 
   const checking = update?.status === "checking";
   const release = update?.status === "available" ? update.release : undefined;
@@ -138,6 +211,16 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
             <FolderOpen size={13} aria-hidden="true" />打开
           </button>
         </SettingsRow>
+        <SettingsRow id="about-backup" label="备份与恢复"
+          description="把模板、我的样式、常用搜索、远程访问设备、AI 与文字识别配置、界面偏好等导出成一个文件；换电脑或重装后导入即可恢复。"
+          hint={backupNotice || undefined} error={backupError || undefined}>
+          <button type="button" className="settings-secondary" disabled={Boolean(backupBusy)} onClick={exportBackup}>
+            {backupBusy === "export" ? <LoaderCircle size={13} className="settings-spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />}导出备份
+          </button>
+          <button type="button" className="settings-secondary" disabled={Boolean(backupBusy)} onClick={chooseBackup}>
+            {backupBusy === "choose" ? <LoaderCircle size={13} className="settings-spin" aria-hidden="true" /> : <Upload size={13} aria-hidden="true" />}导入备份
+          </button>
+        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup>
         {tips ? <SettingsRow id="about-tips" label="新手引导" description={tips.label === "继续" ? "从上次跳过的地方接着走。" : "跟着提示走一遍转换、改题、导出和选题。"}>
@@ -162,6 +245,23 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, tips
           </button>
         </SettingsRow>
       </SettingsGroup>
+      {pendingImport ? <div className="settings-leave-layer settings-backup-layer" onMouseDown={event => { if (event.target === event.currentTarget && backupBusy !== "apply") setPendingImport(null); }}>
+        <div className="settings-leave-dialog settings-backup-dialog" role="alertdialog" aria-modal="true" aria-labelledby="settings-backup-title" aria-describedby="settings-backup-text">
+          <strong id="settings-backup-title">导入设置备份？</strong>
+          <p id="settings-backup-text">将用备份中的设置覆盖这台电脑上的同名设置，备份里没有的项目保持不变。导入前会自动保存一份当前设置的快照，导入完成后 ChalkLee 将自动重启。</p>
+          <dl className="settings-backup-summary">
+            <div><dt>备份时间</dt><dd>{formatBackupTime(pendingImport.summary.exportedAt)}</dd></div>
+            <div><dt>导出版本</dt><dd>{pendingImport.summary.appVersion || "未知"}</dd></div>
+            <div><dt>包含</dt><dd>{backupContents(pendingImport.summary)}</dd></div>
+            <div><dt>界面偏好</dt><dd>{pendingImport.summary.localStorageCount ? `${pendingImport.summary.localStorageCount} 项` : "无"}</dd></div>
+          </dl>
+          <div>
+            <span />
+            <button type="button" className="settings-secondary" disabled={backupBusy === "apply"} onClick={() => setPendingImport(null)}>取消</button>
+            <button type="button" className="settings-primary" autoFocus disabled={backupBusy === "apply"} onClick={applyBackup}>{backupBusy === "apply" ? "正在导入…" : "导入并重启"}</button>
+          </div>
+        </div>
+      </div> : null}
     </>}
   </>;
 }
