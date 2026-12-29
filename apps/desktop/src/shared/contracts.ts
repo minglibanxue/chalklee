@@ -33,6 +33,7 @@ import type { DocumentKind } from "./document/kinds";
 import type { ChalkLeeNamedBoxStyle } from "./document/boxStyleCheck";
 import type { SavedBoxStyle } from "./document/savedBoxStyle";
 import type { ChalkLeeLayout } from "./document/layouts";
+import type { FindPreset, FindPresetInput } from "./settings/findPresets";
 export type { DocumentKind } from "./document/kinds";
 
 export interface WorkspaceDirectoryNode {
@@ -458,6 +459,10 @@ export interface ChalkLeeDesktopApi {
   saveLayout(layout: ChalkLeeLayout): Promise<ChalkLeeLayout[]>;
   renameLayout(name: string, next: string): Promise<ChalkLeeLayout[]>;
   deleteLayout(name: string): Promise<ChalkLeeLayout[]>;
+  /** 常用搜索: conditions saved from the find bar, shared by every document and both editors. */
+  listFindPresets(): Promise<FindPreset[]>;
+  saveFindPreset(input: FindPresetInput): Promise<FindPreset[]>;
+  deleteFindPreset(id: string): Promise<FindPreset[]>;
   /** The layout new documents start in; null for the standard look. */
   importDocument(input: PreparedImport): Promise<ImportResult>;
   cancelImport(sourcePath: string): Promise<void>;

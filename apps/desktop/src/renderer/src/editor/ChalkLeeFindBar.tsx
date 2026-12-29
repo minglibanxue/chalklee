@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { CheckCheck, ChevronDown, ChevronRight, ChevronUp, Pilcrow, Regex, Replace, ReplaceAll, Search, X } from "lucide-react";
+import { Bookmark, CheckCheck, ChevronDown, ChevronRight, ChevronUp, Pilcrow, Regex, Replace, ReplaceAll, Search, Star, X } from "lucide-react";
+import type { FindPreset } from "../../../shared/settings/findPresets";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { chalkLeePlainTypeOptions } from "./blockTypeMenu";
@@ -60,6 +61,32 @@ export function FindBar({ query, regexp, editable = true, focusRequest, count, t
   const [type, setType] = useState(types.initial);
   const inputRef = useRef<HTMLInputElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  // 常用搜索: the conditions saved from this bar, kept by the app (find-presets.json) and shared by both editors.
+  const presetsApi = typeof window === "undefined" ? undefined : window.chalkLee as typeof window.chalkLee | undefined;
+  const canKeepPresets = typeof presetsApi?.listFindPresets === "function";
+  const [presets, setPresets] = useState<FindPreset[]>([]);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presetError, setPresetError] = useState("");
+
+  useEffect(() => {
+    if (!canKeepPresets) return;
+    let alive = true;
+    presetsApi!.listFindPresets().then(list => { if (alive) setPresets(list); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [canKeepPresets, presetsApi]);
+
+  useEffect(() => { setPresetError(""); }, [query, regexp]);
+
+  // Clicking elsewhere in the document puts the list away; the find bar itself leaves it to its own buttons and Esc.
+  useEffect(() => {
+    if (!presetsOpen) return;
+    const away = (event: Event) => { if (!barRef.current?.contains(event.target as Node)) setPresetsOpen(false); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [presetsOpen]);
+
+  const presetMessage = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试。")
+    .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -73,12 +100,31 @@ export function FindBar({ query, regexp, editable = true, focusRequest, count, t
   });
 
   const keys = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape") { event.preventDefault(); onClose(); }
+    if (event.key === "Escape") { event.preventDefault(); if (presetsOpen) setPresetsOpen(false); else onClose(); }
   };
   // The caret may sit away from every match, as after clicking into the text: then only the total is known.
   const shown = !query ? "" : regexp && findPatternSource(query) === null ? "写法有误" : !count.total ? "无结果" : count.current >= 0 ? `${count.current + 1}/${count.total}` : `${count.total} 处`;
   const typeLabel = types.options.find(option => option.value === type)?.label ?? "";
   const blocked = replacing && count.total ? { one: typesBlocked(types, type, typeLabel, false), all: typesBlocked(types, type, typeLabel, true) } : null;
+  const invalidQuery = regexp && findPatternSource(query) === null;
+  const canSavePreset = Boolean(query.trim()) && !invalidQuery;
+  const presetSaved = canSavePreset && presets.some(preset => preset.query === query && preset.regexp === regexp);
+  const savePreset = () => {
+    if (!presetsApi || !canSavePreset) return;
+    setPresetError("");
+    presetsApi.saveFindPreset({ query, regexp }).then(list => { setPresets(list); inputRef.current?.focus(); })
+      .catch(error => { setPresetError(presetMessage(error)); setPresetsOpen(true); });
+  };
+  const removePreset = (presetId: string) => {
+    if (!presetsApi) return;
+    setPresetError("");
+    presetsApi.deleteFindPreset(presetId).then(setPresets).catch(error => setPresetError(presetMessage(error)));
+  };
+  const applyPreset = (preset: FindPreset) => {
+    setPresetsOpen(false);
+    onQuery(preset.query, preset.regexp);
+    inputRef.current?.focus();
+  };
 
   return (
     <div ref={barRef} className="chalklee-find-bar" role="search" aria-label="查找和替换" onKeyDown={keys}>
@@ -92,11 +138,30 @@ export function FindBar({ query, regexp, editable = true, focusRequest, count, t
             onChange={event => onQuery(event.target.value, regexp)}
             onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); onStep(event.shiftKey ? -1 : 1); } }} />
           <span className="chalklee-find-count" aria-live="polite">{shown}</span>
+          {canKeepPresets ? <button type="button" className="chalklee-find-star" aria-label={presetSaved ? "已存为常用搜索" : "存为常用搜索"} aria-pressed={presetSaved} disabled={!canSavePreset}
+            title={invalidQuery ? "写法有误，不能存为常用" : !query.trim() ? "输入查找内容后可存为常用" : presetSaved ? "已存为常用搜索（点击置顶）" : "存为常用搜索"} onClick={savePreset}>
+            <Star size={13} fill={presetSaved ? "currentColor" : "none"} />
+          </button> : null}
           <button type="button" className="chalklee-find-regexp" title="正则表达式" aria-label="正则表达式" aria-pressed={regexp}
             onClick={() => { onQuery(query, !regexp); inputRef.current?.focus(); }}><Regex size={13} /></button>
         </label>
         <button type="button" title="上一个（Shift+Enter）" aria-label="上一个" disabled={!count.total} onClick={() => onStep(-1)}><ChevronUp size={14} /></button>
         <button type="button" title="下一个（Enter）" aria-label="下一个" disabled={!count.total} onClick={() => onStep(1)}><ChevronDown size={14} /></button>
+        {canKeepPresets ? <span className="chalklee-find-presets-anchor">
+          <button type="button" className="chalklee-find-presets-button" title="常用搜索" aria-label="常用搜索" aria-haspopup="menu" aria-expanded={presetsOpen}
+            onClick={() => setPresetsOpen(open => !open)}><Bookmark size={14} /></button>
+          {presetsOpen ? <div className="chalklee-find-presets" role="menu" aria-label="常用搜索">
+            <header>常用搜索</header>
+            {presetError ? <p className="chalklee-find-presets-error" role="alert">{presetError}</p> : null}
+            {presets.length ? <ul>{presets.map(preset => <li key={preset.id}>
+              <button type="button" role="menuitem" className="chalklee-find-preset" title={preset.query} onClick={() => applyPreset(preset)}>
+                <span className="chalklee-find-preset-query">{preset.query}</span>
+                {preset.regexp ? <span className="chalklee-find-preset-regexp">正则</span> : null}
+              </button>
+              <button type="button" className="chalklee-find-preset-remove" title="删除" aria-label={`删除常用搜索：${preset.query}`} onClick={() => removePreset(preset.id)}><X size={12} /></button>
+            </li>)}</ul> : <p className="chalklee-find-presets-empty">还没有常用搜索。输入查找内容后点 ☆ 保存，下次点这里就能套用。</p>}
+          </div> : null}
+        </span> : null}
         <button type="button" title="关闭（Esc）" aria-label="关闭查找" onClick={onClose}><X size={14} /></button>
       </div>
       {replacing ? <>
