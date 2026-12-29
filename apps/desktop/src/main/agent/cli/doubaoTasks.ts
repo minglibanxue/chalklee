@@ -38,8 +38,8 @@ export interface DoubaoTaskSetup { program: string; env: NodeJS.ProcessEnv; mode
  * next request in shorter turns.
  */
 const timings = { waitMs: 25_000, idleMs: 60_000 };
-/** Sessions at once for one model and level of thought: as many as requests are run at once for a tool. */
-const MOST_SESSIONS = 6;
+/** Standing conversations at once in the whole app. Free Doubao CLI accounts throttle when several run together, so a conversion keeps one conversation working through its requests in turn. */
+const MOST_SESSIONS = 1;
 /** Requests a session takes, and about how many tokens of them, before a fresh one goes on. */
 const MOST_TASKS = 12;
 const MOST_SIZE = 60_000;
@@ -83,6 +83,8 @@ interface Pending {
   task: DoubaoTask;
   signal: AbortSignal;
   size: number;
+  /** Arrival order across every pool, so the next conversation goes to the oldest waiting request. */
+  number: number;
   tries: number;
   returned: number;
   settled: boolean;
@@ -164,6 +166,29 @@ function answerOf(task: DoubaoTask, args: Record<string, unknown>): { reply: Dou
 const turnedAway = (message: string) => isDoubaoPause(message) || /too many requests|710022004|未登录|login|额度/i.test(message);
 
 const pools = new Map<string, Pool>();
+/** Standing sessions running now, across every model and level of thought. */
+const running = new Set<Session>();
+let arrived = 0;
+
+/** Starts conversations for the oldest waiting requests while the app has room for one. */
+function growPools() {
+  for (;;) {
+    let chosen: Pool | undefined, oldest = Infinity;
+    for (const pool of pools.values()) {
+      pool.drop();
+      if (pool.queue.length <= pool.starting) continue;
+      const next = pool.queue[0]?.number ?? Infinity;
+      if (next < oldest) { oldest = next; chosen = pool; }
+    }
+    if (!chosen) return;
+    if (running.size >= MOST_SESSIONS) {
+      // An idle conversation of another kind steps aside at once rather than hold the slot until it times out.
+      for (const session of running) if (session.yieldTurn()) break;
+      return;
+    }
+    if (!chosen.startOne()) return;
+  }
+}
 
 class Pool {
   readonly queue: Pending[] = [];
@@ -179,11 +204,12 @@ class Pool {
     const hand = this.waiting.shift();
     if (hand) return hand(pending);
     this.queue.push(pending);
-    this.grow();
+    growPools();
   }
 
   /** The next request for a session, or none if none comes within the wait. */
   take(signal: AbortSignal): Promise<Pending | undefined> {
+    if (signal.aborted) return Promise.resolve(undefined);
     this.drop();
     const next = this.queue.shift();
     if (next) return Promise.resolve(next);
@@ -200,26 +226,28 @@ class Pool {
       const timer = setTimeout(stop, timings.waitMs);
       signal.addEventListener("abort", stop, { once: true });
       this.waiting.push(hand);
+      // A request of another kind may already be waiting for the slot this session can give up now.
+      growPools();
     });
   }
 
-  private drop() {
+  drop() {
     for (let at = this.queue.length - 1; at >= 0; at--) if (this.queue[at].settled) this.queue.splice(at, 1);
   }
 
-  grow() {
-    this.drop();
-    while (this.queue.length > this.starting && this.sessions.size < MOST_SESSIONS) {
-      const paused = askDoubao();
-      if (paused) {
-        if (!this.sessions.size) this.fail(new Error(paused));
-        return;
-      }
-      const session = new Session(this);
-      this.sessions.add(session);
-      this.starting++;
-      void session.run();
+  /** Starts one conversation for this pool, if Doubao is taking questions now. */
+  startOne(): boolean {
+    const paused = askDoubao();
+    if (paused) {
+      if (!this.sessions.size) this.fail(new Error(paused));
+      return false;
     }
+    const session = new Session(this);
+    this.sessions.add(session);
+    running.add(session);
+    this.starting++;
+    void session.run();
+    return true;
   }
 
   fail(error: Error) {
@@ -228,6 +256,7 @@ class Pool {
 
   ended(session: Session, error: Error | undefined) {
     this.sessions.delete(session);
+    running.delete(session);
     if (session.fresh) this.starting--;
     const current = session.current;
     if (current && !current.settled) {
@@ -236,7 +265,7 @@ class Pool {
     }
     // A session that could not start, or was turned away, says what the next would.
     if (error && (session.served === 0 || turnedAway(error.message))) this.fail(error);
-    else this.grow();
+    growPools();
     if (!this.sessions.size && !this.queue.length && pools.get(this.key) === this) pools.delete(this.key);
   }
 }
@@ -246,6 +275,8 @@ class Session {
   /** Not yet asked for a request. */
   fresh = true;
   served = 0;
+  /** Waiting for a request to come, with none being worked on. */
+  private idle = false;
   private size = 0;
   private handedAt = 0;
   private busyMs = 0;
@@ -305,7 +336,10 @@ class Session {
       this.fresh = false;
       this.pool.starting--;
     }
-    const pending = await this.pool.take(AbortSignal.any([signal, this.stop.signal]));
+    this.idle = true;
+    let pending: Pending | undefined;
+    try { pending = await this.pool.take(AbortSignal.any([signal, this.stop.signal])); }
+    finally { this.idle = false; }
     if (!pending) return Date.now() - this.idleSince >= timings.idleMs ? this.end() : text(WAIT_AGAIN);
     this.current = pending;
     this.handedAt = Date.now();
@@ -318,6 +352,15 @@ class Session {
   private end(): CallToolResult {
     if (++this.ending > 2) this.stop.abort();
     return text(NO_MORE);
+  }
+
+  /** While waiting for a task, ends the conversation so another kind of request can take the slot. */
+  yieldTurn(): boolean {
+    if (!this.idle) return false;
+    this.idle = false;
+    this.ending = Math.max(this.ending, 1);
+    this.stop.abort();
+    return true;
   }
 
   private async converse(cwd: string, relay: Awaited<ReturnType<typeof prepareDoubaoRelay>>): Promise<string | undefined> {
@@ -391,7 +434,7 @@ export function askDoubaoTask(setup: DoubaoTaskSetup, task: DoubaoTask, signal: 
   const own = pool;
   return new Promise((resolve, reject) => {
     const pending: Pending = {
-      task, signal, size: sizeOf(task), tries: 0, returned: 0, settled: false, resolve, reject,
+      task, signal, size: sizeOf(task), number: ++arrived, tries: 0, returned: 0, settled: false, resolve, reject,
       stopped: () => settle(pending, { error: signal.reason instanceof Error ? signal.reason : new Error("已停止。") })
     };
     signal.addEventListener("abort", pending.stopped, { once: true });

@@ -469,10 +469,10 @@ console.log(JSON.stringify({type:"result",is_error:false,result:{type:"model_lis
     expect((await selectAiModel(named.savedId, "seed-lite")).reasoningLevels).toEqual(["default", "off", "low", "high"]);
     await setAiReasoning("high");
     expect(await getAiCredentials()).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", command, reasoning: "high" } });
-    expect(await getAiCredentials("conversion")).toMatchObject({ baseUrl: "cli:doubao-cli", model: "default", cli: { provider: "doubao-cli", command, levels: ["low", "medium", "high"] } });
+    expect(await getAiCredentials("conversion")).toMatchObject({ baseUrl: "cli:doubao-cli", model: "default", reasoningEffort: "max", cli: { provider: "doubao-cli", command, levels: ["low", "medium", "high"] } });
     await selectAiModel(named.savedId, "seed-lite", "conversion");
     const conversion = await getAiCredentials("conversion");
-    expect(conversion).toMatchObject({ model: "seed-lite", cli: { provider: "doubao-cli", levels: ["off", "low", "high"] } });
+    expect(conversion).toMatchObject({ model: "seed-lite", reasoningEffort: "max", cli: { provider: "doubao-cli", levels: ["off", "low", "high"] } });
     expect(conversion.cli?.reasoning).toBeUndefined();
   });
 

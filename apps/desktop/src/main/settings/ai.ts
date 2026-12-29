@@ -471,11 +471,14 @@ export async function getAiCredentials(purpose: AiPurpose = "assistant"): Promis
   }
   const requirements = purpose === "conversion" && settings.conversionRequirements ? { requirements: settings.conversionRequirements } : {};
   if (isAiCliProvider(active.provider) && purpose !== "assistant") {
-    // Each step of a conversion asks for its own level of thought, as with a model service. The key only stands in:
-    // nothing is sent with it, and code that hides the key from messages needs one that is not empty.
+    // Each step of a conversion asks for its own level of thought, as with a model service. Doubao's standing
+    // conversations default to the highest level the model supports: cliReasoning then takes max, or the nearest
+    // level below it when the model has no max. The key only stands in: nothing is sent with it, and code that hides
+    // the key from messages needs one that is not empty.
     const credentials = await credentialsOf(active, model, undefined);
     if (credentials.cli) credentials.cli.levels = (await modelThinking(active, model)).levels;
-    return { ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli", ...requirements };
+    const highest = active.provider === "doubao-cli" && purpose === "conversion" ? { reasoningEffort: "max" as const } : {};
+    return { ...credentials, baseUrl: cliAddress(active.provider), apiKey: "chalklee-cli", ...requirements, ...highest };
   }
   if (isAiCliProvider(active.provider)) {
     const credentials = await credentialsOf(active, model, undefined);
