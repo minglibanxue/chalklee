@@ -38,7 +38,7 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
   const figureEditing = useSyncExternalStore(subscribeFigureEdit, hasFigureEdit);
   const unsaved = tabs.some(tab => tab.dirty);
 
-  const updating = useRef(false);
+  const restart = useRef<"update" | "restore" | null>(null);
   const inputBlocked = useRef(false);
   useLayoutEffect(() => {
     // Inerting the whole document invalidates the style and accessibility
@@ -72,11 +72,11 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
 
   useLayoutEffect(() => window.chalkLee.onCloseRequest(kind => {
     if (promptRef.current || savingRef.current || flushingRef.current) return;
-    updating.current = kind === "update";
+    restart.current = kind === "update" || kind === "restore" ? kind : null;
     const decide = () => {
       const dirty = tabsRef.current.filter(tabDirty);
       if (!dirty.length) answer(true);
-      else if ((updating.current || readChalkLeeAutoSavePreference()) && !dirty.some(tab => tab.layoutSample)) void save(false);
+      else if ((restart.current || readChalkLeeAutoSavePreference()) && !dirty.some(tab => tab.layoutSample)) void save(false);
       else setPrompt({ saving: false, error: null });
     };
     if (!hasFigureEdit() && !hasQuestionCardEdit()) { decide(); return; }
@@ -107,10 +107,10 @@ export function useUnsavedClose(tabs: readonly OpenTab[]) {
   return createPortal(<ImportDialog className="unsaved-close-dialog" initialFocus="button.primary"
     title={names.length === 1 ? `是否保存对${names[0]}的修改？` : tabs.some(tab => tab.layoutSample && tabDirty(tab)) ? `是否保存对这 ${names.length} 项的修改？` : `是否保存对 ${names.length} 份文档的修改？`}
     onClose={() => { if (!prompt.saving) answer(false); }}>
-    <p>{updating.current ? "请先保存修改，再重启更新。" : names.length === 1 ? "不保存的话，这次的修改会丢失。" : `${listed}有未保存的修改，不保存的话会丢失。`}</p>
+    <p>{restart.current === "restore" ? "请先保存修改，再恢复设置并重启。" : restart.current ? "请先保存修改，再重启更新。" : names.length === 1 ? "不保存的话，这次的修改会丢失。" : `${listed}有未保存的修改，不保存的话会丢失。`}</p>
     {prompt.error ? <div className="ai-import-message error" role="alert">{prompt.error}</div> : null}
     <footer>
-      {!updating.current ? <button type="button" disabled={prompt.saving} onClick={() => answer(true)}>不保存</button> : null}
+      {!restart.current ? <button type="button" disabled={prompt.saving} onClick={() => answer(true)}>不保存</button> : null}
       <button type="button" disabled={prompt.saving} onClick={() => answer(false)}>取消</button>
       <button type="button" className="primary" disabled={prompt.saving} onClick={() => void save(true)}>{prompt.saving ? "正在保存…" : "保存"}</button>
     </footer>

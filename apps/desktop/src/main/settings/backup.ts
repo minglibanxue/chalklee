@@ -1,130 +1,157 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import path from "node:path";
-import {
-  cleanSettingsBackupLocalStorage, SETTINGS_BACKUP_FILE_LABELS, SETTINGS_BACKUP_FILES, SETTINGS_BACKUP_FORMAT, SETTINGS_BACKUP_MAX_BYTES,
-  SETTINGS_BACKUP_VERSION, type SettingsBackup, type SettingsBackupFile, type SettingsBackupSummary
-} from "../../shared/settings/backup";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from "node:crypto";
+import { open, rm } from "node:fs/promises";
+import { z } from "zod";
+import { BACKUP_SECTIONS, sensitiveSection, type BackupProtection, type BackupSection, type BackupSummary } from "../../shared/settings/backup";
+import { privateSchema, publicSchema, summarize, validateData, type BackupData } from "./backupData";
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const optionalArray = (value: unknown) => value === undefined || Array.isArray(value);
-
-/** Each included file has just enough shape that restoring it cannot break the screen that reads it. */
-const FILE_SHAPES: Readonly<Record<SettingsBackupFile, (value: unknown) => boolean>> = {
-  "layouts.json": value => isRecord(value) && Array.isArray(value.layouts),
-  "box-styles.json": value => isRecord(value) && Array.isArray(value.styles),
-  "find-presets.json": value => isRecord(value) && Array.isArray(value.presets),
-  "remote-access.json": value => isRecord(value) && typeof value.enabled === "boolean" && optionalArray(value.devices) && optionalArray(value.shared),
-  "ai-settings.json": value => isRecord(value) && value.version === 2 && Array.isArray(value.services),
-  "ocr-settings.json": isRecord,
-  "search-settings.json": isRecord,
-  "app-preferences.json": isRecord,
-  "assistant-memory.json": value => isRecord(value) && optionalArray(value.items),
-  "workspace-state.json": value => isRecord(value) && (value.workspaceRoot == null || typeof value.workspaceRoot === "string") && optionalArray(value.recentWorkspaces)
-};
-
-async function readJsonFile(file: string): Promise<{ state: "missing" } | { state: "invalid" } | { state: "ok"; value: unknown }> {
-  let text: string;
-  try { text = await readFile(file, "utf8"); }
-  catch { return { state: "missing" }; }
-  try { return { state: "ok", value: JSON.parse(text) }; }
-  catch { return { state: "invalid" }; }
+const FORMAT = "chalklee-settings";
+const VERSION = 2;
+const MAX_BYTES = 32 * 1024 * 1024;
+const damaged = "备份文件已损坏或格式不受支持，请重新选择。";
+const badPassword = "密码错误或备份文件已损坏。";
+export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+const sectionSchema = z.array(z.enum(BACKUP_SECTIONS)).min(1).max(BACKUP_SECTIONS.length);
+export function selection(value: unknown) {
+  const result = sectionSchema.safeParse(value);
+  if (!result.success || new Set(result.data).size !== result.data.length) throw new Error("请选择备份内容。");
+  return result.data;
+}
+function requirePassword(password: unknown): asserts password is string {
+  if (typeof password !== "string" || !password.trim() || password.length > 256) throw new Error("请输入备份密码。");
 }
 
-async function writeJsonAtomically(file: string, value: unknown): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.${randomUUID()}.next`;
-  await writeFile(temporary, JSON.stringify(value, null, 2), { encoding: "utf8", mode: 0o600 });
-  await rename(temporary, file);
+// Version 2 fixes the KDF parameters. An untrusted file cannot request a larger work factor.
+function derive(password: string, salt: Buffer) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(password, salt, 32, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key));
+  });
+}
+const encoder = (data: Buffer) => data.toString("base64");
+const cipherSchema = z.object({
+  salt: z.base64().length(24), iv: z.base64().length(16), tag: z.base64().length(24), ciphertext: z.base64().min(4)
+}).strict();
+type Cipher = z.infer<typeof cipherSchema>;
+const associated = (visible: string) => Buffer.from(JSON.stringify([FORMAT, VERSION, visible]));
+async function encrypt(value: unknown, password: string, visible: string): Promise<Cipher> {
+  const salt = randomBytes(16), iv = randomBytes(12);
+  const key = await derive(password, salt);
+  try {
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(associated(visible));
+    const bytes = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+    return { salt: encoder(salt), iv: encoder(iv), tag: encoder(cipher.getAuthTag()), ciphertext: encoder(bytes) };
+  } finally { key.fill(0); }
+}
+async function decrypt(box: Cipher, password: string, visible: string): Promise<unknown> {
+  const salt = Buffer.from(box.salt, "base64"), iv = Buffer.from(box.iv, "base64"), tag = Buffer.from(box.tag, "base64");
+  if (salt.length !== 16 || iv.length !== 12 || tag.length !== 16) throw new Error(damaged);
+  const key = await derive(password, salt);
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+    decipher.setAAD(associated(visible));
+    decipher.setAuthTag(tag);
+    const bytes = Buffer.concat([decipher.update(box.ciphertext, "base64"), decipher.final()]);
+    try { return JSON.parse(bytes.toString("utf8")); } finally { bytes.fill(0); }
+  } catch { throw new Error(badPassword); }
+  finally { key.fill(0); }
 }
 
-/**
- * Everything a backup of this computer holds now: the whitelisted files that exist, plus the window's localStorage
- * entries. A damaged file stops an export so the teacher hears about it; the snapshot before an import skips it, so a
- * damaged file does not block putting a good backup in its place.
- */
-export async function createSettingsBackup(directory: string, options: { appVersion: string; localStorage?: Readonly<Record<string, unknown>>; now?: Date; lenient?: boolean }): Promise<SettingsBackup> {
-  const files: Record<string, unknown> = {};
-  for (const name of SETTINGS_BACKUP_FILES) {
-    const read = await readJsonFile(path.join(directory, name));
-    if (read.state === "missing") continue;
-    if (read.state === "invalid" || !FILE_SHAPES[name](read.value)) {
-      if (options.lenient) continue;
-      throw new Error(`本机的“${SETTINGS_BACKUP_FILE_LABELS[name]}”文件已损坏（${name}），请先处理它再备份。`);
+const container = z.object({
+  format: z.literal(FORMAT), version: z.literal(VERSION), protection: z.enum(["none", "sensitive", "all"]),
+  visible: z.string(), locked: cipherSchema.nullable(), checksum: z.string().length(64)
+}).strict();
+const count = z.number().int().min(0).max(2000);
+const manifest = z.object({
+  exportedAt: z.iso.datetime(), appVersion: z.string().max(64), data: publicSchema,
+  aiKeys: count, serviceKeys: count, memories: count
+}).strict();
+
+export async function encodeBackup(data: BackupData, appVersion: string, protection: BackupProtection, password?: string) {
+  const { keys, memory, ...ordinary } = data;
+  const { aiKeys, serviceKeys, counts, exportedAt } = summarize(data, appVersion, new Date().toISOString());
+  const sensitive = Boolean(keys?.length || memory?.length);
+  if (!Object.values(counts).some(Boolean)) throw new Error("没有可导出的内容。");
+  if (protection !== "all" && protection !== (sensitive ? "sensitive" : "none")) throw new Error("请选择正确的密码保护范围。");
+  const info = manifest.parse({ appVersion, exportedAt, data: ordinary, aiKeys, serviceKeys, memories: memory?.length ?? 0 });
+  const visible = protection === "all" ? "" : JSON.stringify(info);
+  let locked: Cipher | null = null;
+  if (protection !== "none") {
+    requirePassword(password);
+    if (password.length < 8) throw new Error("密码至少需要 8 个字符。");
+    const secret = privateSchema.parse({ keys, memory });
+    locked = await encrypt(protection === "all" ? { info, secret } : secret, password, visible);
+  }
+  const body = { format: FORMAT, version: VERSION, protection, visible, locked };
+  const result = JSON.stringify({ ...body, checksum: digest(JSON.stringify(body)) });
+  if (Buffer.byteLength(result) > MAX_BYTES) throw new Error("备份超过 32 MB，请分开导出。");
+  return result;
+}
+
+export interface DecodedBackup { protection: BackupProtection; summary?: BackupSummary; data?: BackupData }
+/** The visible manifest is authenticated together with the sealed keys, including every service address. */
+export async function decodeBackup(text: string, password?: string, sections?: BackupSection[]): Promise<DecodedBackup> {
+  try {
+    const { checksum, ...body } = container.parse(JSON.parse(text));
+    const { protection, visible, locked } = body;
+    if (digest(JSON.stringify(body)) !== checksum || Boolean(locked) !== (protection !== "none") ||
+      (protection === "all") !== !visible) throw new Error(damaged);
+    if (protection === "all" && password === undefined && !sections) return { protection };
+    let info, secret;
+    if (protection === "all") {
+      requirePassword(password);
+      const payload = z.object({ info: manifest, secret: privateSchema }).parse(await decrypt(locked!, password, visible));
+      info = payload.info;
+      secret = payload.secret;
+    } else {
+      info = manifest.parse(JSON.parse(visible));
+      if (protection === "sensitive" && sections?.some(sensitiveSection)) {
+        requirePassword(password);
+        secret = privateSchema.parse(await decrypt(locked!, password, visible));
+      }
     }
-    files[name] = read.value;
+    const { aiKeys, serviceKeys, memories, appVersion, exportedAt } = info;
+    const data = { ...info.data, ...secret };
+    validateData(data);
+    const summary = summarize(data, appVersion, exportedAt);
+    if (protection !== "sensitive" || secret) {
+      if (summary.aiKeys !== aiKeys || summary.serviceKeys !== serviceKeys || summary.counts.memory !== memories) throw new Error(damaged);
+    }
+    summary.aiKeys = aiKeys;
+    summary.serviceKeys = serviceKeys;
+    summary.counts.keys = aiKeys + serviceKeys;
+    summary.counts.memory = memories;
+    if (!Object.values(summary.counts).some(Boolean) || sections?.some(key => !summary.counts[key])) throw new Error(damaged);
+    return { protection, summary, data };
+  } catch (error) {
+    if (error instanceof Error && error.message === badPassword) throw error;
+    throw new Error(damaged);
   }
-  return {
-    format: SETTINGS_BACKUP_FORMAT, version: SETTINGS_BACKUP_VERSION,
-    appVersion: options.appVersion, exportedAt: (options.now ?? new Date()).toISOString(),
-    files, localStorage: cleanSettingsBackupLocalStorage(options.localStorage ?? {})
-  };
 }
 
-export function settingsBackupSummary(backup: SettingsBackup): SettingsBackupSummary {
-  return {
-    exportedAt: backup.exportedAt, appVersion: backup.appVersion,
-    files: SETTINGS_BACKUP_FILES.filter(name => Object.hasOwn(backup.files, name)),
-    localStorageCount: Object.keys(backup.localStorage).length
-  };
-}
-
-/** Checks a parsed backup file: right kind and version, known files with a workable shape, whitelisted localStorage keys only. */
-export function parseSettingsBackup(value: unknown): SettingsBackup {
-  if (!isRecord(value) || value.format !== SETTINGS_BACKUP_FORMAT) throw new Error("这不是 ChalkLee 的设置备份文件。");
-  if (typeof value.version !== "number" || !Number.isInteger(value.version) || value.version < 1) throw new Error("备份文件的版本无法识别。");
-  if (value.version > SETTINGS_BACKUP_VERSION) throw new Error("这个备份来自更新版本的 ChalkLee，请先升级 ChalkLee 再导入。");
-  if (value.files !== undefined && !isRecord(value.files)) throw new Error("备份文件内容不完整。");
-  const files: Record<string, unknown> = {};
-  for (const [name, content] of Object.entries((value.files as Record<string, unknown> | undefined) ?? {})) {
-    if (!(SETTINGS_BACKUP_FILES as readonly string[]).includes(name)) continue;
-    const file = name as SettingsBackupFile;
-    if (!FILE_SHAPES[file](content)) throw new Error(`备份中的“${SETTINGS_BACKUP_FILE_LABELS[file]}”（${file}）内容不完整或已损坏。`);
-    files[file] = content;
+export async function writeSettingsBackupFile(file: string, content: string) {
+  const handle = await open(file, "wx", 0o600).catch(error => {
+    throw new Error(error.code === "EEXIST" ? "已有同名文件，请换一个文件名。" : "无法创建备份文件，请检查保存位置。");
+  });
+  try {
+    try { await handle.writeFile(content); await handle.sync(); } finally { await handle.close(); }
+  } catch {
+    await rm(file, { force: true });
+    throw new Error("无法写入备份，请检查磁盘空间。");
   }
-  if (value.localStorage !== undefined && !isRecord(value.localStorage)) throw new Error("备份的界面偏好内容不完整。");
-  return {
-    format: SETTINGS_BACKUP_FORMAT, version: SETTINGS_BACKUP_VERSION,
-    appVersion: typeof value.appVersion === "string" ? value.appVersion.slice(0, 40) : "",
-    exportedAt: typeof value.exportedAt === "string" && !Number.isNaN(Date.parse(value.exportedAt)) ? value.exportedAt : "",
-    files, localStorage: cleanSettingsBackupLocalStorage(isRecord(value.localStorage) ? value.localStorage : {})
-  };
 }
 
-export async function writeSettingsBackupFile(filePath: string, backup: SettingsBackup): Promise<void> {
-  const text = JSON.stringify(backup, null, 2);
-  if (Buffer.byteLength(text, "utf8") > SETTINGS_BACKUP_MAX_BYTES) throw new Error("要备份的设置内容过大。");
-  await writeFile(filePath, text, { encoding: "utf8", mode: 0o600 });
-}
-
-export async function readSettingsBackupFile(filePath: string): Promise<SettingsBackup> {
-  let size: number;
-  try { size = (await stat(filePath)).size; }
-  catch { throw new Error("找不到这个备份文件。"); }
-  if (size > SETTINGS_BACKUP_MAX_BYTES) throw new Error("备份文件超过 10 MB，可能不是 ChalkLee 的设置备份。");
-  const text = await readFile(filePath, "utf8");
-  let value: unknown;
-  try { value = JSON.parse(text); }
-  catch { throw new Error("备份文件不是有效的 JSON，可能已损坏。"); }
-  return parseSettingsBackup(value);
-}
-
-/**
- * Puts a backup's data-folder files in place. The settings before the import are saved to `backups/` first, so a
- * mistaken import can be returned from; files the backup does not carry are left as they are.
- */
-export async function restoreSettingsBackup(directory: string, backup: SettingsBackup, options: { appVersion: string; localStorage?: Readonly<Record<string, unknown>>; now?: Date }): Promise<{ restored: SettingsBackupFile[]; snapshotPath: string }> {
-  const now = options.now ?? new Date();
-  const current = await createSettingsBackup(directory, { appVersion: options.appVersion, localStorage: options.localStorage, now, lenient: true });
-  const stamp = now.toISOString().replace(/[:.]/g, "-");
-  const snapshotPath = path.join(directory, "backups", `settings-before-import-${stamp}.json`);
-  await mkdir(path.dirname(snapshotPath), { recursive: true });
-  await writeSettingsBackupFile(snapshotPath, current);
-  const restored: SettingsBackupFile[] = [];
-  for (const name of SETTINGS_BACKUP_FILES) {
-    if (!Object.hasOwn(backup.files, name)) continue;
-    await writeJsonAtomically(path.join(directory, name), backup.files[name]);
-    restored.push(name);
-  }
-  return { restored, snapshotPath };
+export async function readSettingsBackupFile(file: string) {
+  const handle = await open(file, "r").catch(() => { throw new Error("无法打开备份文件。"); });
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || !stat.size || stat.size > MAX_BYTES) throw new Error(damaged);
+    const bytes = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw new Error(damaged);
+      offset += bytesRead;
+    }
+    return bytes.toString("utf8");
+  } finally { await handle.close(); }
 }

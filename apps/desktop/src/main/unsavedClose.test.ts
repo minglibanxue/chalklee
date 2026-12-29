@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createUnsavedCloseGuard } from "./unsavedClose";
 
 function guard(answerable = true) {
-  const host = { cancelUpdate: vi.fn(), ask: vi.fn(() => answerable), reveal: vi.fn(), proceed: vi.fn(), edited: vi.fn() };
+  const host = { cancelRestore: vi.fn(), cancelUpdate: vi.fn(), ask: vi.fn(() => answerable), reveal: vi.fn(), proceed: vi.fn(), edited: vi.fn() };
   return { host, guard: createUnsavedCloseGuard(host) };
 }
 
@@ -19,6 +19,21 @@ describe("closing with unsaved documents", () => {
     closing.hold("quit");
     closing.answer(true);
     expect(host.proceed).toHaveBeenCalledExactlyOnceWith("quit");
+  });
+
+  it("drops a restore when saving is cancelled or the editor reloads", () => {
+    const { guard: closing, host } = guard();
+    closing.report(true);
+    closing.hold("restore");
+    closing.answer(false);
+    closing.hold("restore");
+    closing.reset();
+    expect(host.cancelRestore).toHaveBeenCalledTimes(2);
+    expect(host.proceed).not.toHaveBeenCalled();
+    closing.report(false);
+    closing.hold("restore");
+    closing.answer(true);
+    expect(host.proceed).toHaveBeenCalledExactlyOnceWith("restore");
   });
 
   it("closes at once before the renderer is ready", () => {

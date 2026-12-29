@@ -9,7 +9,7 @@ import type { OpenTab } from "./tabs";
 import { useUnsavedClose } from "./UnsavedClose";
 
 let root: Root;
-let requestClose: (kind?: "close" | "quit" | "update") => void;
+let requestClose: (kind?: "close" | "quit" | "update" | "restore") => void;
 let answer: ReturnType<typeof vi.fn>;
 let unregister: () => void;
 const prepare = vi.fn(async (_save: boolean, _closing?: boolean) => () => {});
@@ -53,10 +53,10 @@ describe("closing the window with unsaved documents", () => {
     expect(answer).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("blocks an update after a failed save and never offers to discard edits", async () => {
+  it.each(["update", "restore"] as const)("blocks %s after a failed save and never offers to discard edits", async kind => {
     prepare.mockRejectedValueOnce(new Error("保存失败"));
     mount([tab("试卷.chalklee", true)]);
-    await act(async () => requestClose("update"));
+    await act(async () => requestClose(kind));
     expect(answer).not.toHaveBeenCalled();
     expect(dialog()?.textContent).toContain("保存失败");
     expect(button("不保存")).toBeUndefined();

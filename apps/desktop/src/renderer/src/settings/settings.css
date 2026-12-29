@@ -607,14 +607,6 @@
 .settings-leave-dialog > p { margin: 8px 0 20px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-body); line-height: 1.6; }
 .settings-leave-dialog > div { display: flex; align-items: center; gap: 8px; }
 .settings-leave-dialog > div > span { flex: 1; }
-/* 备份与恢复: the confirm step covers the whole window, above the settings dialog. */
-.settings-backup-layer { position: fixed; z-index: 60; border-radius: 0; }
-.settings-backup-dialog { width: min(460px, calc(100% - 48px)); }
-.settings-backup-dialog > p { margin-bottom: 14px; }
-.settings-backup-summary { display: grid; gap: 6px; margin: 0 0 18px; padding: 10px 12px; border: .5px solid var(--settings-line); border-radius: 8px; background: var(--cm-ui-surface); font-size: var(--cm-font-size-small); }
-.settings-backup-summary > div { display: flex; gap: 10px; }
-.settings-backup-summary dt { flex: none; width: 60px; color: var(--cm-ui-muted); }
-.settings-backup-summary dd { margin: 0; min-width: 0; color: var(--cm-ui-text); overflow-wrap: anywhere; }
 @keyframes settings-fade-in { from { opacity: 0; } }
 @keyframes settings-pop-in { from { opacity: 0; transform: translateY(5px) scale(.98); } }
 
@@ -1028,3 +1020,31 @@
   .settings-titlebar { position: static; height: 8px; }
   .settings-dialog .settings-close { top: 15px; right: 12px; }
 }
+
+/* Keep the document save decision above settings during a restart. */
+.chalklee-dialog-backdrop:has(.unsaved-close-dialog) { z-index: 320; }
+.settings-backup-layer { z-index: 8; }
+.settings-backup-dialog {
+  width: min(448px, calc(100% - 32px)); max-height: calc(100% - 24px); overflow: auto;
+  display: flex; flex-direction: column; gap: 12px; overscroll-behavior: contain;
+}
+.settings-backup-body { display: grid; gap: 12px; overflow: auto; padding: 4px; margin: -4px; }
+.settings-backup-body > p { margin: 0; line-height: 1.6; color: var(--cm-ui-muted); }
+.settings-backup-dialog > div { flex: none; }
+.settings-backup-dialog > strong { font-size: var(--cm-font-size-title); }
+.settings-backup-dialog small, .settings-backup-dialog header > span { font-size: var(--cm-font-size-small); color: var(--cm-ui-muted); line-height: 1.5; }
+.settings-backup-dialog header, .settings-backup-scope { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.settings-backup-option {
+  display: flex; align-items: center; width: 100%; padding: 6px 4px; gap: 8px; min-height: 32px; text-align: left;
+  border: 0; border-radius: 6px; color: var(--cm-ui-text); background: transparent; cursor: pointer;
+}
+.settings-backup-option > span {
+  display: grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; flex: none;
+  border-radius: 4px; border: .5px solid var(--cm-ui-border); color: var(--cm-theme-on-accent);
+}
+.settings-backup-option[aria-checked="true"] > span { background: var(--cm-theme-accent); border-color: transparent; }
+.settings-backup-option:disabled { opacity: .55; cursor: default; }
+.settings-backup-option > svg { flex: none; color: var(--cm-ui-muted); }
+.settings-backup-option small { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.settings-backup-password { display: grid; gap: 8px; }
+.settings-backup-password .settings-input { width: 100%; }

@@ -1,3 +1,5 @@
+import { applySettingsLocalStorage } from "../shared/settings/backupStorage";
+import type { PreferencePatch } from "../shared/settings/backup";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { ChalkLeeDesktopApi, DesktopDocumentOpenRequest, WindowControlState, WindowControlsApi, WorkspaceChange } from "../shared/contracts";
 import type { ImportProgress } from "../shared/conversion/types";
@@ -27,6 +29,13 @@ ipcRenderer.on("settings:open-mcp", () => {
   mcpSettingsAsked = !mcpSettingsListeners.size;
   for (const listener of [...mcpSettingsListeners]) listener();
 });
+ipcRenderer.on("settings:write-preferences", (_event, reply: string, patch: PreferencePatch, expected: PreferencePatch) => {
+  try {
+    if (!Object.entries(expected).every(([key, value]) => localStorage.getItem(key) === value)) throw new Error();
+    applySettingsLocalStorage(patch);
+    ipcRenderer.send(reply, true);
+  } catch { ipcRenderer.send(reply, false); }
+});
 const api: ChalkLeeDesktopApi = {
   platform: process.platform,
   windowControls: process.platform === "win32" ? windowControls : undefined,
@@ -40,7 +49,7 @@ const api: ChalkLeeDesktopApi = {
   },
   reportUnsavedChanges: (unsaved, inEditor) => ipcRenderer.send("app:unsaved-changes", unsaved, inEditor),
   onCloseRequest: listener => {
-    const handler = (_event: Electron.IpcRendererEvent, kind: "close" | "quit" | "update") => listener(kind);
+    const handler = (_event: Electron.IpcRendererEvent, kind: "close" | "quit" | "update" | "restore") => listener(kind);
     ipcRenderer.on("app:close-request", handler);
     return () => ipcRenderer.removeListener("app:close-request", handler);
   },
@@ -182,10 +191,13 @@ const api: ChalkLeeDesktopApi = {
   listFindPresets: () => ipcRenderer.invoke("find-presets:list"),
   saveFindPreset: input => ipcRenderer.invoke("find-presets:save", input),
   deleteFindPreset: id => ipcRenderer.invoke("find-presets:delete", id),
-  exportSettingsBackup: localStorage => ipcRenderer.invoke("settings:export-backup", localStorage),
+  settingsBackupSummary: prefs => ipcRenderer.invoke("settings:backup-summary", prefs),
+  exportSettingsBackup: input => ipcRenderer.invoke("settings:export-backup", input),
   chooseSettingsBackup: () => ipcRenderer.invoke("settings:choose-backup"),
-  applySettingsBackup: (filePath, localStorage) => ipcRenderer.invoke("settings:apply-backup", filePath, localStorage),
-  restartApp: () => ipcRenderer.invoke("settings:restart-app"),
+  unlockSettingsBackup: (ticket, password) => ipcRenderer.invoke("settings:unlock-backup", ticket, password),
+  applySettingsBackup: input => ipcRenderer.invoke("settings:apply-backup", input),
+  canUndoSettingsBackup: () => ipcRenderer.invoke("settings:can-undo-backup"),
+  undoSettingsBackup: prefs => ipcRenderer.invoke("settings:undo-backup", prefs),
   importDocument: input => ipcRenderer.invoke("ai:import", input),
   cancelImport: sourcePath => ipcRenderer.invoke("ai:cancel-import", sourcePath),
   readImportHistory: documentPath => ipcRenderer.invoke("ai:import-history", documentPath),

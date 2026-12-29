@@ -117,7 +117,7 @@ import type { ChalkLeeLayout } from "../shared/document/layouts";
 import { BoxStyleLibrary } from "./settings/boxStyles";
 import { PartStyleLibrary } from "./settings/partStyles";
 import { FindPresetLibrary } from "./settings/findPresets";
-import { createSettingsBackup, readSettingsBackupFile, restoreSettingsBackup, settingsBackupSummary, writeSettingsBackupFile } from "./settings/backup";
+import { registerBackupIpc, type FinishRestore } from "./settings/backupIpc";
 import type { ChalkLeeNamedBoxStyle } from "../shared/document/boxStyleCheck";
 import type { ChalkLeeNamedPartStyle } from "../shared/document/savedPartStyle";
 import { AssistantService } from "./agent/assistant/service";
@@ -154,7 +154,7 @@ import { allowFileKeyWithoutKeychain } from "./settings/secrets";
 import { parseRemoteConnections, rememberRemoteConnection, remoteConnectionName, remoteConnectionOrigin, type StoredRemoteConnection } from "./remoteConnections";
 import { installWindowControls, workspaceWindowOptions } from "./workspaceWindow";
 import { DesktopAi } from "./agent/desktopAi";
-import { checkRemoteConnection, externalAiChanged, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
+import { checkRemoteConnection, externalAiChanged, isRemoteWindow, openRemoteWindow, registerRemoteAi } from "./remoteWindow";
 import { readSettingsFile, writeSettingsFile } from "./settings/addedServices";
 
 installQuestionKindUpgrade();
@@ -248,6 +248,8 @@ const revealMainWindow = () => {
 };
 let pendingUpdate: { download: UpdateDownload; cancel(): void } | undefined;
 let approvedUpdate: UpdateDownload | undefined;
+let pendingRestore: { finish: FinishRestore; cancel(): void } | undefined;
+let approvedRestore: FinishRestore | undefined;
 const unsavedClose = createUnsavedCloseGuard({
   ask: kind => {
     if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
@@ -256,10 +258,15 @@ const unsavedClose = createUnsavedCloseGuard({
   },
   reveal: revealMainWindow,
   cancelUpdate: () => pendingUpdate?.cancel(),
+  cancelRestore: () => pendingRestore?.cancel(),
   proceed: kind => {
     if (kind === "update") {
       approvedUpdate = pendingUpdate?.download;
       pendingUpdate = undefined;
+    }
+    if (kind === "restore") {
+      approvedRestore = pendingRestore?.finish;
+      pendingRestore = undefined;
     }
     if (kind === "close") mainWindow?.close();
     else app.quit();
@@ -1347,51 +1354,19 @@ function registerSettingsIpc(): void {
     fromWindow(event);
     return clipboard.readText();
   });
-  /** The window's own localStorage entries sent along with a backup; only whitelisted keys are kept (see settings/backup). */
-  const windowStorageEntries = (value: unknown): Record<string, unknown> => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("界面偏好内容无效。");
-    const entries = value as Record<string, unknown>;
-    if (Object.keys(entries).length > 5000) throw new Error("界面偏好内容过多。");
-    return entries;
-  };
-  ipcMain.handle("settings:export-backup", async (event, entries: unknown) => {
-    fromWindow(event);
-    if (!mainWindow) throw new Error("ChalkLee 窗口不可用。");
-    const localStorage = windowStorageEntries(entries);
-    const now = new Date();
-    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const chosen = await dialog.showSaveDialog(mainWindow, {
-      title: "导出设置备份", defaultPath: path.join(app.getPath("documents"), `ChalkLee-设置备份-${stamp}.json`),
-      filters: [{ name: "ChalkLee 设置备份", extensions: ["json"] }]
+  registerBackupIpc(() => mainWindow, async finish => {
+    if (activeImport || conversionQueue?.list().some(conversionIsActive) || [...workspaces.values()].some(service => service.assistant.busy)) {
+      throw new Error("请等转换和 ChalkLee AI 任务完成后再恢复设置。");
+    }
+    if (BrowserWindow.getAllWindows().some(isRemoteWindow)) throw new Error("请先保存并关闭连接到其他电脑的窗口。");
+    if (quitting || unsavedClose.asking || pendingUpdate || pendingRestore) throw new Error("请先完成当前操作。");
+    return new Promise<"cancelled">((resolve, reject) => {
+      pendingRestore = { finish, cancel: () => { pendingRestore = undefined; resolve("cancelled"); } };
+      if (!unsavedClose.hold("restore")) {
+        pendingRestore = undefined;
+        reject(new Error("无法确认文档是否已保存，请稍后重试。"));
+      }
     });
-    if (chosen.canceled || !chosen.filePath) return { canceled: true };
-    const backup = await createSettingsBackup(app.getPath("userData"), { appVersion: app.getVersion(), localStorage, now });
-    await writeSettingsBackupFile(chosen.filePath, backup);
-    return { canceled: false, filePath: chosen.filePath, summary: settingsBackupSummary(backup) };
-  });
-  ipcMain.handle("settings:choose-backup", async event => {
-    fromWindow(event);
-    if (!mainWindow) throw new Error("ChalkLee 窗口不可用。");
-    const chosen = await dialog.showOpenDialog(mainWindow, {
-      title: "选择设置备份", properties: ["openFile"], filters: [{ name: "ChalkLee 设置备份", extensions: ["json"] }]
-    });
-    const filePath = chosen.filePaths[0];
-    if (chosen.canceled || !filePath) return null;
-    const backup = await readSettingsBackupFile(filePath);
-    return { filePath, summary: settingsBackupSummary(backup) };
-  });
-  ipcMain.handle("settings:apply-backup", async (event, filePath: unknown, entries: unknown) => {
-    fromWindow(event);
-    if (typeof filePath !== "string" || !filePath) throw new Error("请选择要导入的备份文件。");
-    const localStorage = windowStorageEntries(entries);
-    const backup = await readSettingsBackupFile(filePath);
-    const { restored, snapshotPath } = await restoreSettingsBackup(app.getPath("userData"), backup, { appVersion: app.getVersion(), localStorage });
-    return { restored, snapshotPath, localStorage: backup.localStorage, summary: settingsBackupSummary(backup) };
-  });
-  ipcMain.handle("settings:restart-app", event => {
-    fromWindow(event);
-    // Give the reply a moment to reach the window before this process restarts.
-    setTimeout(() => { app.relaunch(); app.exit(0); }, 200);
   });
 }
 
@@ -3017,6 +2992,15 @@ app.on("before-quit", event => {
         console.error("[update] 取消安装", error);
         dialog.showErrorBox("更新未完成", "无法安全安装更新，已保留当前版本。请重新打开 ChalkLee。");
       }
+    }
+    if (approvedRestore) {
+      try {
+        if (!safeToInstall) throw new Error("无法确认保存结果，已取消恢复。");
+        await approvedRestore();
+      } catch (error) {
+        dialog.showErrorBox("未能恢复设置", error instanceof Error ? error.message : "请检查文件权限和磁盘空间。");
+      }
+      app.relaunch();
     }
     shutdownComplete = true;
     app.quit();

@@ -8,7 +8,7 @@ function only(value: object | undefined, keys: string[]) {
 }
 
 /** Reuse the file format's checks for every field that can be copied into a document. */
-function validPart(style: PartStyle): boolean {
+export function validPart(style: PartStyle): boolean {
   if (!style || typeof style.for !== "string" || typeof style.css !== "string") return false;
   const { for: target, css, category, colours, preset, ...look } = style;
   if (target === "headings") return only(style, ["for", "css", "levels"]) && css === "" && Array.isArray(style.levels) &&

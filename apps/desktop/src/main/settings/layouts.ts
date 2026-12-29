@@ -89,10 +89,10 @@ export class LayoutLibrary {
 }
 
 /** Built-in names stay the app's, and so does 标准, what documents that took the plain look before still call it. */
-const reserved = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name) || CHALKLEE_RESERVED_LAYOUT_NAMES.includes(name) || CHALKLEE_FORMER_LAYOUT_NAMES.includes(name);
+export const reserved = (name: string) => CHALKLEE_BUILTIN_LAYOUTS.some(item => item.name === name) || CHALKLEE_RESERVED_LAYOUT_NAMES.includes(name) || CHALKLEE_FORMER_LAYOUT_NAMES.includes(name);
 
 /** A saved layout is checked as the appearance of a minimal document would be. */
-function isLayout(value: unknown): value is ChalkLeeLayout {
+export function isLayout(value: unknown): value is ChalkLeeLayout {
   if (!value || typeof value !== "object") return false;
   const layout = value as ChalkLeeLayout;
   if (typeof layout.name !== "string" || !layout.name.trim()) return false;

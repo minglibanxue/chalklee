@@ -35,7 +35,7 @@ import type { SavedBoxStyle } from "./document/savedBoxStyle";
 import type { ChalkLeeNamedPartStyle, SavedPartStyle } from "./document/savedPartStyle";
 import type { ChalkLeeLayout } from "./document/layouts";
 import type { FindPreset, FindPresetInput } from "./settings/findPresets";
-import type { SettingsBackupApplyResult, SettingsBackupExportResult, SettingsBackupPreview } from "./settings/backup";
+import type { BackupApi } from "./settings/backup";
 export type { DocumentKind } from "./document/kinds";
 
 export interface WorkspaceDirectoryNode {
@@ -301,7 +301,7 @@ export interface WorkspaceDownloadNotice {
   state: "sent" | "interrupted" | "completed" | "cancelled";
 }
 
-export interface ChalkLeeDesktopApi {
+export interface ChalkLeeDesktopApi extends BackupApi {
   platform: string;
   /** Present only in a browser; `remote` on another device, which cannot act on this computer's screen or files. */
   browser?: {
@@ -332,7 +332,7 @@ export interface ChalkLeeDesktopApi {
    */
   reportUnsavedChanges(unsaved: boolean, inEditor: boolean): void;
   /** The window is closing or the app quitting; answer whether to go on. */
-  onCloseRequest(listener: (kind: "close" | "quit" | "update") => void): () => void;
+  onCloseRequest(listener: (kind: "close" | "quit" | "update" | "restore") => void): () => void;
   answerCloseRequest(proceed: boolean): void;
   getConversionTasks(): Promise<ConversionTask[]>;
   startConversion(request: StartConversionRequest): Promise<ConversionTask>;
@@ -475,14 +475,6 @@ export interface ChalkLeeDesktopApi {
   listFindPresets(): Promise<FindPreset[]>;
   saveFindPreset(input: FindPresetInput): Promise<FindPreset[]>;
   deleteFindPreset(id: string): Promise<FindPreset[]>;
-  /** 设置备份: writes a backup file the teacher chose; `localStorage` carries this window's entries to include. */
-  exportSettingsBackup(localStorage: Record<string, string>): Promise<SettingsBackupExportResult>;
-  /** Lets the teacher choose a backup file and checks it; null when cancelled. Nothing is changed yet. */
-  chooseSettingsBackup(): Promise<SettingsBackupPreview | null>;
-  /** Restores a checked backup; the settings before the import are saved under backups/ first. */
-  applySettingsBackup(filePath: string, localStorage: Record<string, string>): Promise<SettingsBackupApplyResult>;
-  /** Restarts ChalkLee so restored settings take effect. */
-  restartApp(): Promise<void>;
   /** The layout new documents start in; null for the standard look. */
   importDocument(input: PreparedImport): Promise<ImportResult>;
   cancelImport(sourcePath: string): Promise<void>;
