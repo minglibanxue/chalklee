@@ -5,7 +5,7 @@ import { forceParsing, syntaxTree } from "@codemirror/language";
 import { EditorView, type Panel } from "@codemirror/view";
 import { SearchQuery, closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, replaceAll, replaceNext, search, searchPanelOpen, setSearchQuery } from "@codemirror/search";
 import { FindBar, findTypesNotice, type FindCount, type FindTypes } from "../editor/ChalkLeeFindBar";
-import { findPatternSource } from "../editor/findPattern";
+import { findPatternSource } from "../../../shared/document/findPattern";
 import { isBlockStyle, setLinesBlockStyle, type MarkdownBlockStyle } from "./formatting";
 import { previewBlocks } from "./livePreview";
 import { BLOCK_OPTIONS } from "./MarkdownToolbar";

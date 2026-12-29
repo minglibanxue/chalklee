@@ -50,41 +50,24 @@ span.chalklee-find-toggle { flex: none; }
 .chalklee-find-field > svg { flex: none; }
 .chalklee-find-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; color: var(--cm-ui-text); background: transparent; font: inherit; font-size: var(--cm-font-size-body); }
 .chalklee-find-field input::placeholder { color: var(--cm-ui-subtle); }
-.chalklee-find-regexp { height: 20px; min-width: 22px; margin-right: -5px; padding: 0; border-radius: 4px; }
-.chalklee-find-regexp[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-/* 常用搜索: ☆ keeps the current condition, the bookmark lists the saved ones below the bar. */
-.chalklee-find-star { flex: none; height: 20px; min-width: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 4px; color: var(--cm-ui-subtle); background: transparent; cursor: pointer; }
-.chalklee-find-star[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-find-regexp, .chalklee-find-star, .chalklee-find-presets > .app-select-trigger {
+  flex: none; height: 20px; width: 22px; min-width: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px; background: transparent; color: var(--cm-ui-muted); cursor: pointer;
+}
+.chalklee-find-regexp { margin-right: -5px; }
+.chalklee-find-star { margin-right: -4px; }
 .chalklee-find-star:disabled { opacity: .35; cursor: default; }
-.chalklee-find-presets-anchor { position: relative; flex: none; display: inline-flex; }
-.chalklee-find-presets-button {
-  height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px;
-  border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; cursor: pointer;
+.chalklee-find-field > .chalklee-find-presets { flex: none; width: 22px; margin: 0 -2px 0 -5px; }
+.chalklee-find-presets > .app-select-trigger:focus-visible { outline-offset: 0; }
+.chalklee-find-presets > .app-select-trigger > svg { color: inherit; }
+.chalklee-find-regexp[aria-pressed="true"], .chalklee-find-star[aria-pressed="true"], .chalklee-find-presets > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
 }
-.chalklee-find-presets-button[aria-expanded="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
-.chalklee-find-presets {
-  position: absolute; z-index: 40; top: calc(100% + 6px); right: -34px; width: min(300px, calc(100vw - 48px)); max-height: 320px; overflow: auto;
-  display: grid; gap: 4px; padding: 8px; box-sizing: border-box;
-  border: .5px solid var(--cm-ui-border); border-radius: 10px; background: var(--cm-ui-surface-raised);
-  box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
-}
-.chalklee-find-presets > header { padding: 0 4px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); font-weight: 600; }
-.chalklee-find-presets > ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.chalklee-find-presets > ul > li { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.chalklee-find-preset {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
-  color: var(--cm-ui-text); background: transparent; font: inherit; text-align: left; cursor: pointer;
-}
-.chalklee-find-preset:hover, .chalklee-find-preset:focus-visible { background: var(--cm-ui-hover, var(--cm-theme-state-surface)); outline: 0; }
-.chalklee-find-preset-query { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chalklee-find-preset-regexp { flex: none; padding: 1px 5px; border-radius: 4px; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); font-size: var(--cm-font-size-small); }
-.chalklee-find-preset-remove {
-  flex: none; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  border: 0; border-radius: 6px; color: var(--cm-ui-subtle); background: transparent; cursor: pointer;
-}
-.chalklee-find-preset-remove:hover, .chalklee-find-preset-remove:focus-visible { color: var(--cm-ui-text); background: var(--cm-ui-hover, var(--cm-theme-state-surface)); outline: 0; }
-.chalklee-find-presets-empty, .chalklee-find-presets-error { margin: 0; padding: 4px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
-.chalklee-find-presets-error { color: var(--cm-ui-danger, #c0392b); }
+.chalklee-find-presets .app-select-option > span:first-of-type { white-space: pre; }
+.chalklee-find-presets .app-select-option > .app-select-meta { flex: none; }
+.chalklee-find-presets .app-select-option[data-highlighted="true"] > .app-select-meta { display: inline; }
+.chalklee-find-presets .app-select-meta + .app-select-remove { margin-left: 0; }
+.chalklee-find-presets-error { padding: 2px 6px; color: var(--cm-ui-danger); overflow-wrap: anywhere; }
 .chalklee-find-type > span:not(.app-select) { flex: none; color: var(--cm-ui-muted); }
 .chalklee-find-type > .app-select { flex: 1; }
 .chalklee-find-type > .app-select > .app-select-trigger { height: 20px; margin-right: -5px; padding: 0 4px; border: 0; border-radius: 4px; background: transparent; font-size: var(--cm-font-size-body); }

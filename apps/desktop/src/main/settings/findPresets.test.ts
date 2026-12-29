@@ -28,26 +28,43 @@ describe("常用搜索", () => {
     expect(JSON.parse(await readFile(file, "utf8")).presets).toHaveLength(3);
   });
 
-  it("refuses an empty condition and caps the list, dropping the oldest", async () => {
+  it("rejects empty, oversized and invalid conditions without evicting a saved search at the limit", async () => {
     const { lib } = await library();
     await expect(lib.save({ query: "  ", regexp: false })).rejects.toThrow("请先输入要查找的内容");
     await expect(lib.save({ query: "x".repeat(501), regexp: false })).rejects.toThrow("不超过 500");
-    for (let index = 0; index < MAX_FIND_PRESETS + 3; index++) await lib.save({ query: `词${index}`, regexp: false });
+    await expect(lib.save({ query: "(", regexp: true })).rejects.toThrow("写法有误");
+    for (let index = 0; index < MAX_FIND_PRESETS; index++) await lib.save({ query: `词${index}`, regexp: false });
+    await expect(lib.save({ query: "新词", regexp: false })).rejects.toThrow("请先删除");
     const items = await lib.list();
     expect(items).toHaveLength(MAX_FIND_PRESETS);
-    expect(items[0].query).toBe(`词${MAX_FIND_PRESETS + 2}`);
-    expect(items.some(item => item.query === "词0")).toBe(false);
+    const [first] = await lib.save({ query: "词0", regexp: false });
+    expect(first.id).toBe(items.at(-1)!.id);
   });
 
-  it("removes one by id and reads a damaged file as none", async () => {
+  it("serializes overlapping edits from different windows and keeps them after reopening", async () => {
     const { file, lib } = await library();
-    await lib.save({ query: "【答案】", regexp: false });
-    const [saved] = await lib.list();
-    expect(await lib.remove("missing")).toHaveLength(1);
+    const [first] = await lib.save({ query: "【答案】", regexp: false });
+    await Promise.all([
+      lib.save({ query: "解析", regexp: false }),
+      lib.remove(first.id),
+      lib.save({ query: "题目", regexp: false })
+    ]);
+    expect((await lib.remove("missing")).map(item => item.query)).toEqual(["题目", "解析"]);
+    expect(await new FindPresetLibrary(file).list()).toEqual(await lib.list());
+  });
+
+  it("leaves unreadable or newer files intact and recovers after a failed edit", async () => {
+    const { file, lib } = await library();
+    const [saved] = await lib.save({ query: "【答案】", regexp: false });
+    const original = await readFile(file, "utf8");
+    for (const data of ["{not json", JSON.stringify({ version: 2, presets: [saved] }), JSON.stringify({ version: 1, presets: [null] })]) {
+      await writeFile(file, data);
+      await expect(lib.remove(saved.id)).rejects.toThrow("原文件已保留");
+      await expect(lib.save({ query: "新词", regexp: false })).rejects.toThrow("原文件已保留");
+      expect(await readFile(file, "utf8")).toBe(data);
+    }
+    await writeFile(file, original);
+    expect(await lib.list()).toEqual([saved]);
     expect(await lib.remove(saved.id)).toEqual([]);
-    await writeFile(file, "{not json", "utf8");
-    expect(await new FindPresetLibrary(file).list()).toEqual([]);
-    await writeFile(file, JSON.stringify({ version: 1, presets: [{ id: "a", query: "", regexp: false, savedAt: "x" }, saved] }), "utf8");
-    expect((await new FindPresetLibrary(file).list()).map(item => item.id)).toEqual([saved.id]);
   });
 });

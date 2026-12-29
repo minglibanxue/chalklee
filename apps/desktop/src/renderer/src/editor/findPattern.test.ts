@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findPattern, findPatternSource, findReplacementParts } from "./findPattern";
+import { findPattern, findPatternSource, findReplacementParts } from "../../../shared/document/findPattern";
 
 const found = (pattern: string, text: string) => [...text.matchAll(findPattern(pattern)!)].map(match => match[0]);
 

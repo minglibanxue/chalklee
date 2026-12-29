@@ -160,6 +160,7 @@
     .settings-add-menu > .app-select > .app-select-trigger[aria-expanded="true"],
     .sidebar-pane-workspace-select > .app-select-trigger[aria-expanded="true"],
     .source-beside-file-select > .app-select-trigger[aria-expanded="true"],
+    .chalklee-find-presets > .app-select-trigger[aria-expanded="true"],
     .frame-send-count-trigger[aria-expanded="true"],
     .question-library-filter-toggle[aria-expanded="true"],
     .question-library-filter-toggle.is-active,

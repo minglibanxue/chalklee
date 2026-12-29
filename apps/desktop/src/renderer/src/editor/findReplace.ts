@@ -4,7 +4,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { findPattern, findReplacementParts } from "./findPattern";
+import { findPattern, findReplacementParts } from "../../../shared/document/findPattern";
 import type { ImageTextFind } from "./imageText";
 import { chalkLeeIsBlockStyle, chalkLeeMarkBlockStyle } from "./numberedBlocks";
 
