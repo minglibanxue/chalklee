@@ -261,6 +261,7 @@
 .chalklee-paper,
 .chalklee-box,
 .chalklee-question-object,
+.chalklee-print-solution-entry,
 .chalklee-solution-thumb {
   --chalklee-solution-accent: var(--design-solution-color, var(--design-primary, #0d74ce));
   --chalklee-solution-analysis-label: var(--design-solution-analysis-color, var(--chalklee-solution-accent));
@@ -273,7 +274,8 @@
   /* 框线到标签的距离；没有框线和底色的样子设成 0，标签与题干左对齐。 */
   --chalklee-solution-gutter: var(--design-solution-gutter, 8px);
   /* 标签占的宽度，正文从它右边起；标签只有文字时窄一些。 */
-  --chalklee-solution-label-room: max(var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em));
+  --chalklee-solution-label-min: max(var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em), attr(data-solution-room px, 0px));
+  --chalklee-solution-label-room: var(--chalklee-solution-label-min);
 }
 
 /* 答案与解析的文字默认同正文；设计可以给它们单独的颜色，如红字解析。 */
@@ -371,7 +373,7 @@
 /* ChalkLee AI 补写、老师还没核对的答案和解析，标签写作“答案（AI）”，更宽；这道题的答案和解析一起让出位置，正文仍然对齐。
    卷面关掉“AI 标记”（.hide-ai-marks）时照普通标签排。 */
 .chalklee-question-object:not(.hide-ai-marks *):has(> .chalklee-question-object-content > [data-node-view-content-react] > [data-origin="ai"]) > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):not([data-label=""]) {
-  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + 5.9em);
+  --chalklee-solution-inset-left: calc(var(--chalklee-solution-gutter) + max(5.9em, var(--chalklee-solution-label-room)));
 }
 
 /* 题干从页边起排的题目（行内题号、不编号的书面表达），框也从页边起。 */
@@ -381,14 +383,14 @@
 
 /* 标签在题号下方（solutionLabels.place）：标签占题号那一栏，文字与题干对齐；题号栏放不下标签时文字往右让。
    与题干对齐的小题（data-sub-indent）的标签也放在大题的题号栏里；几道小题并排时挂在各自的左边。 */
-.chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"]) .chalklee-question-object {
-  --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--design-solution-label-room, 3.2em), var(--chalklee-solution-label-least, 0em));
+.chalklee-paper[data-solution-labels="number"] .chalklee-question-object {
+  --chalklee-solution-label-room: max(var(--chalklee-sub-indent, var(--chalklee-number-slot, 18pt)) - var(--chalklee-solution-gutter), var(--chalklee-solution-label-min));
 }
 .chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"]) .chalklee-question-object > .chalklee-question-object-content > [data-node-view-content-react] > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]) {
   margin-left: calc(-1 * var(--chalklee-sub-indent, 0pt));
 }
 /* 文字紧跟标签：从标签右边起排，后面几行与它对齐。 */
-.chalklee-paper[data-solution-labels="close"] .chalklee-question-object { --chalklee-solution-label-room: var(--chalklee-solution-label-close); }
+.chalklee-paper[data-solution-labels="close"] .chalklee-question-object { --chalklee-solution-label-room: max(var(--chalklee-solution-label-close), attr(data-solution-room px, 0px)); }
 .chalklee-paper[data-solution-labels="close"] :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { --design-solution-label-padding: 0; }
 /* 小题并排、答案解析印在各小题下方时，每一栏的标签都挂在自己的题号左边，栏间让出放标签的位置（subquestionColumns.ts 照此算）。 */
 .chalklee-paper:is([data-solution-labels="number"], [data-solution-labels="close"])[data-solutions-under="each"] [data-chalklee-subquestions] { --chalklee-sub-hang: var(--chalklee-sub-indent, 0pt); }
@@ -741,6 +743,8 @@
 
 /* 标签是细线描边的小签：高 1.4em（标签字号）加上下边线，在正文首行行高内垂直居中。字距只留在字与字之间，右侧内距扣掉
    最后一个字后面的字距，文字在框里居中。 */
+/* The measured width includes the label's padding and outline on screen and in print. */
+:is([data-chalklee-region="answer"], [data-chalklee-region="analysis"], .chalklee-group-solution)::before { box-sizing: border-box; }
 [data-chalklee-region="answer"]::before,
 [data-chalklee-region="analysis"]::before {
   --chalklee-solution-label-height: calc(1.4em + 1px);
@@ -1143,7 +1147,7 @@
 }
 /* 题组汇总的标题写作“答案（AI）”时，同一题组的各项一起让出标题的宽度。 */
 .chalklee-question-object.group:not(.hide-ai-marks *):has(> .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution[data-heading-ai]:not([data-heading=""])) > .chalklee-question-object-content > :is([data-node-view-content-react], .chalklee-print-group-solutions) > .chalklee-group-solution {
-  --chalklee-group-solution-indent: 5.9em;
+  --chalklee-group-solution-indent: max(5.9em, var(--chalklee-solution-label-room));
 }
 .chalklee-group-solution:not([data-heading=""]) { padding-top: 6px; }
 .chalklee-group-solution:not(:has(~ .chalklee-group-solution)) { padding-bottom: 6px; }

@@ -4,6 +4,7 @@ import { chalkLeeDesignLayoutCss } from "../editor/designLayout";
 import { chalkLeeShownDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { pageStyle } from "../editor/pageView";
 import { fitChalkLeeSubquestionColumnsIn } from "../editor/subquestionColumns";
+import { fitChalkLeeSolutionLabels } from "../editor/solutionLabelWidths";
 
 interface DesignSheet { scope: string; css: string; element: HTMLStyleElement | null; holders: number }
 
@@ -75,6 +76,7 @@ export function useQuestionCardLook(source: ChalkLeeDocument, page: RefObject<HT
       const room = frame.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       // A hidden list measures nothing; the card keeps the scale it last had.
       if (room <= 0 || content.offsetWidth <= 0) return;
+      fitChalkLeeSolutionLabels(content);
       fitChalkLeeSubquestionColumnsIn(content);
       const scale = Math.min(1, Math.floor(room / content.offsetWidth * 1000) / 1000);
       const trim = scale < 1 ? Math.floor(content.offsetHeight * (1 - scale)) : 0;

@@ -16,6 +16,7 @@ import { chalkLeeFramedRoom, chalkLeeRoomGapFill, chalkLeeRoomView } from "./que
 import { chalkLeeSubquestionRowBottom, chalkLeeSubquestionRowElements, chalkLeeSubquestionsShownBesideStem, fitChalkLeeSubquestionColumns } from "./subquestionColumns";
 import { keepChalkLeeFrameEdges, keepChalkLeeFrameOpeningsTogether, keepChalkLeeNotesWithQuestions, keepChalkLeeQuestionStartsTogether } from "./pagination";
 import { fitChalkLeeEquals } from "./equalsLayout";
+import { fitChalkLeeSolutionLabels } from "./solutionLabelWidths";
 import { fitChalkLeeTabStops } from "./tabStops";
 import { chalkLeeColumnPieces, chalkLeeColumnSteps, chalkLeeEvenColumnHeight, type ChalkLeeColumnPiece } from "./columnSteps";
 import { isChalkLeePlainParagraph, chalkLeeEditedTopLevelText, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, keepChalkLeeQuestionOpeningsTogether, measureWithoutChalkLeePageGaps, replaceChalkLeeFlowRanges } from "./pagination";
@@ -57,9 +58,10 @@ const PAGINATION_ATOMS = [
 export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number, columnRange = false) {
   const changes: { render: HTMLElement; zoom: string }[] = [];
   // Broken once all are measured: a book with a hundred wide formulas was laid out again after each.
-  const breaks: { render: HTMLElement; parts: string[] }[] = [];
-  // Subquestions side by side take their columns first: a formula is fitted to the one it is in.
-  let broken = fitChalkLeeSubquestionColumns(content, scale);
+  const breaks: { render: HTMLElement; parts: string[]; available: number }[] = [];
+  // Label insets affect both the widths of subquestion columns and the space for formulas.
+  let broken = fitChalkLeeSolutionLabels(content);
+  if (fitChalkLeeSubquestionColumns(content, scale)) broken = true;
   if (fitChalkLeeEquals(content, scale)) broken = true;
   const paragraphWidths = new Map<HTMLElement, { width: number; padding: number; indent: number }>();
   const horizontalPadding = (style: CSSStyleDeclaration) => parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
@@ -91,7 +93,7 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number, col
     const available = dimensions.width - padding - dimensions.indent;
     if (paragraph !== formula && parts[0] === render && available > 0 && widths[0].width > available) {
       const pieces = chalkLeeFormulaBreaks(render.getAttribute("aria-label") ?? "");
-      if (pieces.length > 1) { breaks.push({ render, parts: pieces }); continue; }
+      if (pieces.length > 1) { breaks.push({ render, parts: pieces, available }); continue; }
     }
     for (const { part, shown, width } of widths) {
       if (!width) continue;
@@ -106,6 +108,18 @@ export function fitChalkLeeWideFormulas(content: HTMLElement, scale: number, col
   }
   for (const { render, zoom } of changes) render.style.zoom = zoom;
   for (const { render, parts } of breaks) breakPaperFormula(render, parts);
+  // A page may never get a second pass. Fit oversized terms before
+  // recording the height, both in a range and in the full print layout.
+  if (breaks.length) {
+    const oversized: { piece: HTMLElement; zoom: string }[] = [];
+    for (const { render, available } of breaks) {
+      for (const piece of render.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece")) {
+        const width = piece.getBoundingClientRect().width / scale;
+        if (width > available) oversized.push({ piece, zoom: String(Math.floor(available / width * 1000) / 1000) });
+      }
+    }
+    for (const { piece, zoom } of oversized) piece.style.zoom = zoom;
+  }
   if (breaks.length) broken = true;
   // Last: a tab makes room for the formulas after it as they are now drawn.
   return fitChalkLeeTabStops(content, scale) || broken || changes.length > 0;
@@ -122,6 +136,37 @@ function breakPaperFormula(render: HTMLElement, parts: string[]) {
     piece.innerHTML = renderChalkLeeMathMarkup(part);
     return index ? [render.ownerDocument.createElement("wbr"), piece] : [piece];
   }));
+}
+
+type ColumnFit = { index: number; latex: string; zoom: string; pieces?: string[] };
+
+/** Keep only the changes made at column width. A fresh mount can draw the
+ * same equations without a synchronous layout for every question. */
+export function measuredColumnFit(block: HTMLElement): ColumnFit[] | "measure" | undefined {
+  if (!block.querySelector(".chalklee-math-render:is([data-broken], [style*='zoom']), .chalklee-tab")) return;
+  if (block.querySelector(".chalklee-tab, [data-equals-sign]")) return "measure";
+  const changes: ColumnFit[] = [];
+  block.querySelectorAll<HTMLElement>(".chalklee-math-render").forEach((render, index) => {
+    const pieces = render.hasAttribute("data-broken")
+      ? Array.from(render.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece"), part => part.style.zoom) : undefined;
+    if (pieces || render.style.zoom) changes.push({ index, latex: render.getAttribute("aria-label") ?? "", zoom: render.style.zoom, pieces });
+  });
+  return changes;
+}
+
+export function restoreColumnFit(block: HTMLElement, changes: ColumnFit[]) {
+  const renders = block.querySelectorAll<HTMLElement>(".chalklee-math-render");
+  if (changes.some(({ index, latex }) => renders[index]?.getAttribute("aria-label") !== latex)) return false;
+  for (const { index, latex, zoom, pieces } of changes) {
+    const render = renders[index];
+    if (pieces) {
+      breakPaperFormula(render, chalkLeeFormulaBreaks(latex));
+      render.querySelectorAll<HTMLElement>(":scope > .chalklee-math-piece").forEach((part, i) => {
+        if (pieces[i]) part.style.zoom = pieces[i];
+      });
+    } else render.style.zoom = zoom;
+  }
+  return true;
 }
 
 // Page breaks map through edits in an unbroken question or a single line of text when
