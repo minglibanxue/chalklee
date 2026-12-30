@@ -34,6 +34,7 @@ import type { ChalkLeeCopyFile } from "./clipboardAttributes";
 import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
+import { headingTitleSource } from "../../../shared/document/titleMath";
 import { chalkLeeHasTitleAcross, chalkLeeTitlePreviewTransaction } from "./titleAcross";
 import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
 import { openColumnPrintLayout, paginateViewport, suspendPaperPagination } from "./paperPagination";
@@ -94,7 +95,9 @@ import { ChalkLeeQuestionMergeButton } from "./ChalkLeeQuestionMergeButton";
 import { ChalkLeeKnowledgeLayer } from "./ChalkLeeKnowledgeLayer";
 import { ChalkLeePutIntoQuestion } from "./ChalkLeePutIntoQuestion";
 import { ChalkLeeBlockTypeTag, chalkLeeCaretTypesetPick, chalkLeeTypesetPickAt, type ChalkLeeTypesetPick } from "./ChalkLeeBlockTypeTag";
-import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT } from "./ChalkLeeFrameLabel";
+import { CHALKLEE_FRAME_CAPTION_OPEN_EVENT, FrameLabelWidthContext } from "./ChalkLeeFrameLabel";
+import { frameLabelText } from "./frameLabelWidths";
+import { titleWithMath } from "../ui/titleMath";
 import { ChalkLeeKnowledgeProperties } from "./ChalkLeeKnowledgeProperties";
 import { chalkLeeFrameKnowledgeTransaction, chalkLeeInsertKnowledgeTransaction, chalkLeeKnowledgeAt, chalkLeeKnowledgeDocument, chalkLeeKnowledgeInsertPlan, chalkLeeKnowledgeMarksTransaction, chalkLeeKnowledgePairTransaction, chalkLeeKnowledgePieces, chalkLeeKnowledgeSpans, chalkLeeSelectKnowledgeTransaction, chalkLeeKnowledgeAfter, chalkLeeKnowledgeReplacePlan, chalkLeeUnframedKnowledge, type ChalkLeeKnowledgePiece } from "./knowledgePieces";
 import { withKnowledgeDetails, withKnowledgeLevel, withKnowledgeRemoved, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeMarkState } from "../../../shared/questionBank/knowledgeMarks";
@@ -560,6 +563,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const previewed = Object.fromEntries(Object.values(boxPreviews ?? {}).map(entry => [entry.name, entry.style]));
     return chalkLeeBoxStylesCss({ ...lookLayout.boxStyles, ...previewed }, root);
   }, [lookLayout.boxStyles, boxPreviews, boxStylePreview, designScope]);
+  // An unused inherited width would restyle all the text and formulas in
+  // every new frame a second time while scrolling.
+  const needsLabelWidth = useMemo(() => designCss.includes("--chalklee-frame-label-width")
+    || boxStylesCss.includes("--chalklee-frame-label-width"), [designCss, boxStylesCss]);
   const pageMetricsRef = useRef({ currentPage: 1, pageCount: 1 });
   const paperSheetsRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef(initialDormantView?.zoom ?? 100);
@@ -695,6 +702,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const outputPairedRef = useRef(false);
   const openOutputDialog = useCallback((action: DocumentOutputAction) => {
     if (action === "wsd" && !WSD_EXPORT_ENABLED) return;
+    // A keyboard shortcut can open the dialog without moving the caret out of a title.
+    // Finish the source edit before the print layout is measured and copied.
+    paperRef.current?.querySelector<HTMLElement>(":is([data-chalklee-frame-label] [role=textbox], .chalklee-cover-field, .chalklee-toc-title):focus")?.blur();
     outputDialogOpenedRef.current = paperViewRef.current;
     setOutputAction(action);
   }, []);
@@ -1370,16 +1380,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(transaction));
     editor.view.dispatch(closeHistory(editor.state.tr));
   }, [editor]);
-  const paperLead = useMemo(() => editorDoc ? chalkLeePaperLead(editorDoc, archive.document.metadata.title) : "", [editorDoc, archive.document.metadata.title]);
-  // The title the header, footer and cover print: the paper's first title, as saving and exporting name the document.
-  const paperTitle = useMemo(() => {
+  // The cover keeps formulas from the first heading. File metadata and drawing placeholders use its plain name.
+  const { paperTitle, coverTitle } = useMemo(() => {
     const fallback = archiveRef.current.document.metadata.title;
     for (let index = 0; editorDoc && index < editorDoc.childCount; index++) {
       const node = editorDoc.child(index);
-      if (node.type.name === "heading" && Number(node.attrs.level ?? 1) === 1) return chalkLeeTitleFromContent({ type: "doc", content: [node.toJSON()] }, fallback);
+      if (node.type.name !== "heading" || Number(node.attrs.level ?? 1) !== 1) continue;
+      const heading = node.toJSON();
+      const paperTitle = chalkLeeTitleFromContent({ type: "doc", content: [heading] }, fallback);
+      return { paperTitle, coverTitle: headingTitleSource(heading) || paperTitle };
     }
-    return fallback;
+    return { paperTitle: fallback, coverTitle: fallback };
   }, [editorDoc, archive.document.metadata.title]);
+  const paperLead = useMemo(() => editorDoc ? chalkLeePaperLead(editorDoc, paperTitle) : "", [editorDoc, paperTitle]);
   // The chapter and section each page is in, for a header or drawing that names them; kept while they read the same.
   const runningHeadingsRef = useRef<ChalkLeeRunningHeadings | undefined>(undefined);
   const runningHeadings = useMemo(() => {
@@ -1759,7 +1772,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (!id || !paperRef.current) { setSampleHover(null); return; }
     const box = paperRef.current.querySelector<HTMLElement>(`.chalklee-box[data-node-id="${CSS.escape(id)}"]`);
     if (!box) { setSampleHover(null); return; }
-    const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
+    const title = frameLabelText(box);
     showSampleHover(box, title || DEFAULT_SAMPLE_BOX_LABEL);
   }, [showSampleHover]);
   if (paperSubject && !sameChalkLeeInspectorSubject(paperSubject, heldSubject)) setHeldSubject(paperSubject);
@@ -2288,6 +2301,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // and keeps the tab dirty for a follow-up save.
     pendingEditorDraftsRef.current.clear();
     if (source !== "auto") {
+      paperRef.current?.querySelector<HTMLElement>(":is(.chalklee-cover-field, .chalklee-toc-title)[data-editing]:focus")?.blur();
       inspectorHostRef.current?.closest(".workspace-inspector")?.querySelector<HTMLInputElement>("[data-chalklee-page-draft]:focus, [data-chalklee-tags-draft]:focus")?.blur();
     }
     if (source !== "auto") flushChalkLeePendingEditorDrafts(editor);
@@ -6044,7 +6058,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                     event.stopPropagation();
                     // The caret goes where the title was clicked; an empty one, or one clicked beside, opens at its end.
                     const point = document.caretRangeFromPoint(event.clientX, event.clientY);
-                    if (caption.dataset.empty || !point || !caption.contains(point.startContainer)) caption.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
+                    if (caption.dataset.empty || caption.querySelector(".chalklee-title-math") || !point || !caption.contains(point.startContainer)) caption.dispatchEvent(new Event(CHALKLEE_FRAME_CAPTION_OPEN_EVENT));
                     else {
                       caption.focus();
                       document.getSelection()?.removeAllRanges();
@@ -6124,7 +6138,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                       <ChalkLeeImageDisplayContext.Provider value={imageDisplayUrls}>
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
                           <PictureLinksContext.Provider value={pictureLinks}>
-                            <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                            <FrameLabelWidthContext.Provider value={needsLabelWidth}>
+                              <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                            </FrameLabelWidthContext.Provider>
                           </PictureLinksContext.Provider>
                         </ChalkLeeFigureRedrawsContext.Provider>
                         {editor && figureRedraws && visible ? <FigureHandOffContext.Provider value={figureHandOffApi}>
@@ -6149,7 +6165,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               {(isSample || typesetting) && sampleHover ? <div className="chalklee-sample-hover-box" aria-hidden="true" style={{
                 top: sampleHover.rect.top - 4, left: sampleHover.rect.left - 6,
                 width: sampleHover.rect.width + 12, height: sampleHover.rect.height + 8
-              }}><span>{sampleHover.label}</span></div> : null}
+              }}><span>{titleWithMath(sampleHover.label)}</span></div> : null}
               {editor && !isSample && knowledgeSpans.length ? <ChalkLeeKnowledgeLayer editor={editor} spans={knowledgeSpans} scale={zoom / 100} active={visible}
                 paperRef={paperRef} onSelect={span => setHeldKnowledgeId(span.id)} onPair={replaceControls?.pair ? pairKnowledge : undefined} basket={basketBinding} onNotice={setEditorNotice} /> : null}
               {editor && !isSample && !typesetting ? <ChalkLeeQuestionRoomLayer editor={editor} active={visible && editor.isEditable} paperRef={paperRef}
@@ -6165,7 +6181,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 page={layoutDocument.appearance.page} />
               <ChalkLeeCoverLayer editor={editor} cover={shownLayout.cover} page={layoutDocument.appearance.page}
-                title={paperTitle}
+                title={paperTitle} coverTitle={coverTitle}
                 pageWidthPx={pageWidth} pageHeightPx={pageHeight}
                 selected={selectedPaperElement === "cover"} onSelect={selectCover} />
               <ChalkLeeTableOfContentsLayer editor={editor} toc={shownLayout.tableOfContents} pages={contentsPages} page={layoutDocument.appearance.page}

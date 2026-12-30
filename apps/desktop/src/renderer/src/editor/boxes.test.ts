@@ -208,6 +208,9 @@ describe("cover", () => {
     expect(current.doc.attrs.runtimeLayout.cover).toEqual({});
     // Covers do not change the margins.
     expect(current.doc.attrs.runtimePage).toEqual(page);
+    // Leaving an inherited heading untouched must not save a truncated custom title.
+    const longTitle = "比较 " + "$\\frac{a}{b}$ 和 ".repeat(5) + "$x$";
+    expect(chalkLeeCoverFieldTransaction(current, "title", longTitle, longTitle)).toBeNull();
     step(chalkLeeCoverFieldTransaction(current, "subtitle", "  第一章 函数\n", "期中"));
     step(chalkLeeCoverFieldTransaction(current, "title", "高一数学讲义", "期中"));
     expect(current.doc.attrs.runtimeLayout.cover).toEqual({ subtitle: "第一章 函数", title: "高一数学讲义" });
@@ -254,6 +257,22 @@ describe("cover", () => {
 describe("table of contents", () => {
   const page = createEmptyChalkLeeDocument("期中").appearance.page;
   const heading = (id: string, level: number, text: string) => schema.nodes.heading.create({ id, level }, schema.text(text));
+
+  it("keeps the entire formula in the title through editing, saving, reopening and undo", async () => {
+    const document = createEmptyChalkLeeDocument("分式");
+    const title = "分式化简$\\frac{x+1}{x-1}$";
+    const subtitle = "比较 " + "\\(\\frac{x+1}{x-1}\\) 与 ".repeat(3).trim();
+    let current = state([paragraph("a", "正文")], 1, 1, { runtimeLayout: { boxStyles: {}, cover: {}, tableOfContents: {} }, runtimePage: page });
+    current = current.apply(chalkLeeCoverFieldTransaction(current, "subtitle", subtitle, "分式")!);
+    current = current.apply(chalkLeeTocTransaction(current, { title })!);
+    const { tableOfContents, cover } = current.doc.attrs.runtimeLayout;
+    Object.assign(document.appearance, { tableOfContents, cover });
+    const opened = await readChalkLeeArchive(await createChalkLeeArchive(document));
+    expect(opened.document.appearance.tableOfContents?.title).toBe(title);
+    expect(opened.document.appearance.cover?.subtitle).toBe(subtitle);
+    expect(undo(current, transaction => { current = current.apply(transaction); })).toBe(true);
+    expect(current.doc.attrs.runtimeLayout.tableOfContents).toEqual({});
+  });
 
   it("lists the sections under the document title, as many levels down as asked, with their automatic numbers", () => {
     const content = [heading("t", 1, "函数讲义"), heading("a", 2, "函数的概念"), heading("a1", 3, "定义域"), heading("b", 2, "函数的性质"), heading("b1", 3, "单调性"), paragraph("p", "正文")];

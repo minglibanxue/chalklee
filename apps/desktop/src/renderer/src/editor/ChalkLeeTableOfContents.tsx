@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, chalkLeeTocLook, chalkLeeTocMargins, chalkLeeTocPicture, chalkLeeTocTitle, chalkLeeTocTitleHeightPt, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocPart } from "@chalklee/format";
+import { CHALKLEE_TITLE_SOURCE_PATTERN, chalkLeeFontFamilyWithLatin, chalkLeeSpanFontFamily, chalkLeeTocLook, chalkLeeTocMargins, chalkLeeTocPicture, chalkLeeTocTitle, chalkLeeTocTitleHeightPt, type ChalkLeePageAppearance, type ChalkLeeTableOfContents, type ChalkLeeTocPart } from "@chalklee/format";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
 import { ListX } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
@@ -9,8 +9,11 @@ import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { ChalkLeePaperTextEditor } from "./ChalkLeeCover";
 import { chalkLeeHeadingAnchor } from "./headingAnchors";
 import { renderChalkLeeMathMarkup } from "./mathMarkup";
+import { titleWithMath } from "../ui/titleMath";
 import { chalkLeeTocTransaction } from "./paperElements";
 import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
+
+const titleSource = new RegExp(CHALKLEE_TITLE_SOURCE_PATTERN);
 
 /** Faces chosen for the contents, applied to their own script. */
 const chosenFaces = (families: string[] | undefined) => families?.length ? chalkLeeSpanFontFamily(families.map(quoteCssFontFamily).join(", ")) : undefined;
@@ -63,8 +66,9 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, pages, page
     }
     // Without a title its place shows only while selected, as a place to type one.
     if (!title && !(selected && editable)) return null;
-    // In blocks each character stands in a square of its own, CONTENTS after them.
-    const blocks = look.titleLook !== "plain" && title;
+    // Keep formula source together even when it is unfinished and still shown as text.
+    const words = titleWithMath(title);
+    const blocks = look.titleLook !== "plain" && title && !titleSource.test(title);
     return <div className="chalklee-toc-title" data-look={blocks ? look.titleLook : undefined} style={titleHeight} data-empty={title ? undefined : "true"} data-editable={editable ? "true" : undefined}
       title={editable ? "点击修改目录标题" : undefined}
       onMouseDown={event => { if (editable) event.preventDefault(); }}
@@ -73,7 +77,7 @@ export function ChalkLeeTableOfContentsLayer({ editor, toc, primary, pages, page
         event.stopPropagation();
         onSelect();
         setEditingTitle(true);
-      }}>{blocks ? <>{[...title.replace(/\s+/g, "")].map((character, at) => <span key={at} className="chalklee-toc-title-block">{character}</span>)}<span className="chalklee-toc-title-latin">CONTENTS</span></> : title || "目录标题"}</div>;
+      }}>{blocks ? <>{[...title.replace(/\s+/g, "")].map((character, at) => <span key={at} className="chalklee-toc-title-block">{character}</span>)}<span className="chalklee-toc-title-latin">CONTENTS</span></> : words || "目录标题"}</div>;
   };
   return (
     <div className="chalklee-paper-running chalklee-toc-layer">

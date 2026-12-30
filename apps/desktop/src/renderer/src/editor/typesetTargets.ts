@@ -4,6 +4,7 @@ import {
 } from "@chalklee/format";
 import { chalkLeeBoxKindMembers, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeBoxTitleWord } from "./boxNumbering";
+import { frameLabelText } from "./frameLabelWidths";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeStyleKeyLabel } from "./paragraphStyleEdits";
 import { chalkLeeClassKind, chalkLeeClassOfKind } from "./questionCategories";
@@ -52,7 +53,7 @@ export function chalkLeeTypesetTarget(target: EventTarget | null, root: HTMLElem
   const subquestion = subquestionStyleTarget(target, point);
   if (subquestion) return { kind: "subNumbers", label: "小题", element: subquestion };
   const box = within(root, target.closest<HTMLElement>(".chalklee-box[data-node-id]"));
-  const pickBox = () => ({ kind: CHALKLEE_TYPESET_BOX, label: chalkLeeBoxTitleWord(box!.querySelector(".chalklee-question-frame-label-text")?.textContent ?? "") || "知识", element: box! });
+  const pickBox = () => ({ kind: CHALKLEE_TYPESET_BOX, label: chalkLeeBoxTitleWord(frameLabelText(box!)) || "知识", element: box! });
   if (box && !target.closest(".chalklee-box-content > *")) return pickBox();
   // The class of the question under the pointer: the innermost that has one, a group's subquestions going with it.
   const question = within(root, target.closest<HTMLElement>(".chalklee-question-object"));

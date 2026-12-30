@@ -1,6 +1,7 @@
 import { PencilRuler, Redo2, Undo2 } from "lucide-react";
 import { createContext } from "react";
 import { subquestionStyleTarget } from "./questionDrag";
+import { frameLabelText } from "./frameLabelWidths";
 import { chalkLeeChineseNumber, type ChalkLeeDocument } from "@chalklee/format";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutFromSampleDocument, DEFAULT_SAMPLE_BOX_LABEL, isDefaultSampleBoxLabel, isLayoutSamplePath, LAYOUT_SAMPLE_PREFIX } from "../../../shared/document/layoutSample";
@@ -79,7 +80,7 @@ export function findLayoutSampleTarget(target: EventTarget | null, contentRoot: 
   if (subquestion) return { kind: "part", part: "subNumbers", label: "小题", element: subquestion };
   const box = target.closest<HTMLElement>(".chalklee-box[data-node-id]");
   if (box && contentRoot.contains(box) && box.dataset.nodeId) {
-    const title = box.querySelector(".chalklee-question-frame-label-text")?.textContent?.trim();
+    const title = frameLabelText(box);
     const label = !title ? "知识" : isDefaultSampleBoxLabel(title) ? DEFAULT_SAMPLE_BOX_LABEL : title;
     return { kind: "box", id: box.dataset.nodeId, label, element: box };
   }

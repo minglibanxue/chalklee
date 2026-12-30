@@ -7,6 +7,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chalkLeeCoverFieldTransaction } from "./paperElements";
 import { quoteCssFontFamily } from "../../../shared/document/bodyFonts";
+import { titleWithMath } from "../ui/titleMath";
 
 /** What an empty field is called while the cover is selected; empty fields are not printed. */
 const FIELD_NAMES: Record<ChalkLeeCoverField, string> = { title: "标题", subtitle: "副标题", subject: "学科年级", author: "学校或教师", date: "日期" };
@@ -16,11 +17,12 @@ const FIELD_NAMES: Record<ChalkLeeCoverField, string> = { title: "标题", subti
  * fields near the foot. Click selects it; click a field to change it in place. Printing moves this same element
  * onto a page of its own.
  */
-export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pageHeightPx, selected, onSelect }: {
+export function ChalkLeeCoverLayer({ editor, cover, page, title, coverTitle = title, pageWidthPx, pageHeightPx, selected, onSelect }: {
   editor: Editor | null;
   cover: ChalkLeeCover | undefined;
   page: ChalkLeePageAppearance;
   title: string;
+  coverTitle?: string;
   pageWidthPx: number;
   pageHeightPx: number;
   selected: boolean;
@@ -35,11 +37,11 @@ export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pa
   const look = chalkLeeCoverLook(cover.style);
   const margins = page.marginsPt;
   const field = (name: ChalkLeeCoverField) => {
-    const text = chalkLeeCoverText(cover, name, title);
+    const text = chalkLeeCoverText(cover, name, coverTitle);
     if (editing === name && editor) {
       return <ChalkLeePaperTextEditor key={name} className="chalklee-cover-field" field={name} label={`封面${FIELD_NAMES[name]}`} placeholder={FIELD_NAMES[name]} text={text} onDone={value => {
         setEditing(null);
-        const transaction = chalkLeeCoverFieldTransaction(editor.state, name, value, title);
+        const transaction = chalkLeeCoverFieldTransaction(editor.state, name, value, coverTitle);
         if (transaction) editor.view.dispatch(closeHistory(transaction));
         editor.view.dispatch(closeHistory(editor.state.tr));
       }} />;
@@ -54,7 +56,7 @@ export function ChalkLeeCoverLayer({ editor, cover, page, title, pageWidthPx, pa
         event.stopPropagation();
         onSelect();
         setEditing(name);
-      }}>{text || FIELD_NAMES[name]}</div>;
+      }}>{!text ? FIELD_NAMES[name] : name === "title" || name === "subtitle" ? titleWithMath(text) : text}</div>;
   };
   return (
     <div className="chalklee-paper-running chalklee-cover-layer">

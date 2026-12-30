@@ -77,6 +77,12 @@ describe("frames, which only boxes have", () => {
     expect(label({ label: "例" }, "2")).toMatch(/>例<\/span><span class="chalklee-question-frame-number" data-chalklee-frame-number="">2</);
     expect(normalizeChalkLeeFrameLabel("课堂\r\n精讲\t练习")).toBe("课堂 精讲 练习");
     expect(normalizeChalkLeeFrameLabel("题".repeat(119) + "📚复习")).toBe("题".repeat(119) + "📚");
+    const source = "计算 $\\frac{" + "x+".repeat(60) + "1}{2}$";
+    for (let end = 0; end <= source.length; end++) {
+      const draft = source.slice(0, end);
+      expect(normalizeChalkLeeFrameLabel(draft)).toBe(draft);
+      expect(normalizeChalkLeeFrameLabel(draft, 40)).toBe(draft);
+    }
   });
 
   it("keep bright plain titles readable on white, tinted and dark surfaces without changing their border", () => {

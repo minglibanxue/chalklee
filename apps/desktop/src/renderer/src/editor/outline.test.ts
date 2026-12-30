@@ -5,6 +5,7 @@ import { buildChalkLeeOutline, paragraphSectionLevel } from "./outline";
 const attrs = { id: { default: null }, level: { default: 1 }, number: { default: null }, sourceBlankId: { default: null } };
 const schema = new Schema({ nodes: {
   doc: { content: "block*" }, text: { group: "inline" },
+  mathInline: { group: "inline", inline: true, attrs: { latex: {} } },
   paragraph: { group: "block", content: "inline*", attrs },
   heading: { group: "block", content: "inline*", attrs },
   questionGroup: { group: "block", content: "block*", attrs },
@@ -18,6 +19,18 @@ const question = (id: string) => ({ type: "question", attrs: { id, number: { mod
 ] });
 
 describe("ChalkLee section navigation", () => {
+  it("preserves equations and navigation targets even when a heading has no other words", () => {
+    const fraction = { type: "mathInline", attrs: { latex: "\\frac{1}{2}" } };
+    const doc = schema.nodeFromJSON({ type: "doc", content: [
+      { type: "heading", attrs: { id: "mixed" }, content: [{ type: "text", text: "认识 " }, fraction] },
+      { type: "heading", attrs: { id: "only", level: 2 }, content: [fraction] }
+    ] });
+    expect(buildChalkLeeOutline(doc)).toMatchObject([
+      { target: "mixed", label: "认识 $\\frac{1}{2}$" },
+      { target: "only", label: "$\\frac{1}{2}$", parentId: "mixed" }
+    ]);
+  });
+
   it.each([
     ["Ⅰ．完形填空（10分）", 2], ["Ⅱ．阅读理解（40分）", 2],
     ["第一节  阅读下列短文，从每小题所给的A、B、C、D四个选项中选出最佳选项。（共15小题，每小题1.5分）", 3],

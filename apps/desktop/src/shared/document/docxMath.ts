@@ -1,8 +1,9 @@
 import { XMLParser } from "fast-xml-parser";
 import { renderToString } from "katex";
 import "katex/contrib/mhchem";
-import { displayEnvironmentMath } from "../latex/math";
+import { displayEnvironmentMath, hasIncompleteFractionOrRoot } from "../latex/math";
 import { editableChemistryLatex } from "./mathLatex";
+import { sourceMath } from "../markdown/math";
 
 export const docxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
@@ -208,11 +209,28 @@ function render(node: Element): string {
   throw new Error("Unsupported MathML");
 }
 
-/** Write a native Word equation, with the full source intact if a construct cannot be converted. */
-export function docxMath(latex: string, displayMode = false): string {
+function equationXml(latex: string, displayMode: boolean): string | undefined {
   try {
     const equation = mathElements(latex, displayMode).map(render).join("");
     if (equation) return mathElement("oMath", equation);
-  } catch { /* Keep the complete expression below. */ }
-  return mathElement("oMath", run(latex, "<m:nor/>"));
+  } catch { /* Let the caller retain the complete source. */ }
+}
+
+/** Write a native Word equation, with the full source intact if a construct cannot be converted. */
+export function docxMath(latex: string, displayMode = false): string {
+  return equationXml(latex, displayMode) ?? mathElement("oMath", run(latex, "<m:nor/>"));
+}
+
+/** Title fields keep their own text style around each editable equation. */
+export function docxTitle(text: string, words: (value: string) => string): string {
+  let at = 0, result = "";
+  for (const { from, to, latex } of sourceMath(text)) {
+    if (hasIncompleteFractionOrRoot(latex)) continue;
+    const equation = equationXml(latex, false);
+    if (!equation) continue;
+    if (from > at) result += words(text.slice(at, from));
+    result += equation;
+    at = to;
+  }
+  return result + (at < text.length ? words(text.slice(at)) : "");
 }

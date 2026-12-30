@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { chalkLeeDesignTableRules, type ChalkLeeDesignedLook } from "@chalklee/format";
 import {
-  CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_SLOTS, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
+  CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_DEFAULT_HEADER_FOOTER, CHALKLEE_RUNNING_SLOTS, CHALKLEE_TOC_TITLE, CHALKLEE_TOC_TITLE_MAX_LENGTH, chalkLeeTitleText, chalkLeeHeaderFooter, chalkLeeRunningLineVisible,
   type ChalkLeeRunningSlot, type ChalkLeeRunningText,
   type ChalkLeeCover, type ChalkLeeCoverField, type ChalkLeeCoverStyle, type ChalkLeeCitationStyle, type ChalkLeeTableStyle, type ChalkLeeDifficultyStyle, type ChalkLeeHeaderFooter, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLineStyle,
   chalkLeeDesignNumberRules, type ChalkLeeDesign, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeTableOfContents, type ChalkLeeTableOfContentsStyle
@@ -381,10 +381,12 @@ export function chalkLeeCoverStyleTransaction(state: EditorState, style: ChalkLe
 export function chalkLeeCoverFieldTransaction(state: EditorState, field: ChalkLeeCoverField, text: string, documentTitle: string) {
   const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
   if (!layout?.cover) return null;
-  const value = text.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim().slice(0, CHALKLEE_COVER_FIELD_MAX_LENGTH[field]);
+  const words = text.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim();
   const next: ChalkLeeCover = { ...layout.cover };
-  if (field === "title" ? value === documentTitle.trim() : !value) delete next[field];
-  else next[field] = value;
+  // Compare an inherited title before applying any limit to the field.
+  if (field === "title" ? words === documentTitle.trim() : !words) delete next[field];
+  else if (field === "title" || field === "subtitle") next[field] = chalkLeeTitleText(words, CHALKLEE_COVER_FIELD_MAX_LENGTH[field]);
+  else next[field] = words.slice(0, CHALKLEE_COVER_FIELD_MAX_LENGTH[field]);
   if (JSON.stringify(next) === JSON.stringify(layout.cover)) return null;
   return state.tr.setDocAttribute("runtimeLayout", { ...layout, cover: next });
 }
@@ -408,7 +410,7 @@ export function chalkLeeTocTransaction(state: EditorState, change: { levels?: 1 
     else next.levels = change.levels;
   }
   if (change.title !== undefined) {
-    const title = change.title.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim().slice(0, CHALKLEE_TOC_TITLE_MAX_LENGTH);
+    const title = chalkLeeTitleText(change.title.replace(/[\r\n\t\u2028\u2029]+/g, " ").trim(), CHALKLEE_TOC_TITLE_MAX_LENGTH);
     if (title === CHALKLEE_TOC_TITLE) delete next.title;
     else next.title = title;
   }

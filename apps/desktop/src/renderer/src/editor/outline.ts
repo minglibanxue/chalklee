@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeGroupContinuesNumbers, chalkLeeQuestionCounter, chalkLeeQuestionNumberName, type ChalkLeeStyleTable } from "@chalklee/format";
 import type { OutlineItem } from "../viewers/types";
+import { titleFormula } from "../../../shared/document/titleMath";
 import { CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID } from "./solutionsAppendix";
 
 /** Imported Word/PDF section labels may still be ordinary paragraphs. Read
@@ -32,7 +33,9 @@ export function buildChalkLeeOutline(doc: ProseMirrorNode): OutlineItem[] {
       : node.type.name === "paragraph" && parent.type.name === "doc" ? paragraphSectionLevel(node.textContent) : null;
     if (level !== null) {
       while (headings.length && headings.at(-1)!.level >= level) headings.pop();
-      const item: OutlineItem = { id, label: node.textContent || "未命名标题", level, kind: "heading", headingBlock: block, target: id, parentId: headings.at(-1)?.id };
+      const label = node.textBetween(0, node.content.size, "", part =>
+        part.type.name === "mathInline" ? titleFormula(part.attrs.latex) : part.type.name === "hardBreak" ? " " : "");
+      const item: OutlineItem = { id, label: label.trim() || "未命名标题", level, kind: "heading", headingBlock: block, target: id, parentId: headings.at(-1)?.id };
       items.push(item);
       headings.push(item);
     }

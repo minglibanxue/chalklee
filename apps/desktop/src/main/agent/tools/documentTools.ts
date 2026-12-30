@@ -6,7 +6,7 @@ import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type, type TSchema } from "typebox";
 import { schemaText } from "./schemaText";
-import { CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH, CHALKLEE_QUESTION_TITLE_MAX_LENGTH } from "@chalklee/format";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, CHALKLEE_COVER_FIELD_MAX_LENGTH, CHALKLEE_TOC_TITLE_MAX_LENGTH, CHALKLEE_TITLE_SOURCE_PATTERN, CHALKLEE_CITATION_MAX_LENGTH, CHALKLEE_NOTE_MAX_LENGTH, CHALKLEE_QUESTION_TITLE_MAX_LENGTH } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
 import type { AgentContentPosition } from "../../../shared/agent/documentEditing";
 import type { AssistantUiContext } from "../../../shared/agent/assistant";
@@ -39,6 +39,9 @@ import { comparePages, describePage, type PageMeasure } from "../../../shared/do
 /** What an AI is told of an EE document, the one kind in the workspace no one in the app can read. */
 
 
+const TitleText = (maxLength: number, description?: string) => Type.Union([
+  Type.String({ maxLength }), Type.String({ pattern: CHALKLEE_TITLE_SOURCE_PATTERN })
+], { description });
 const NUMBER_START = Type.Optional(Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: "从这道题起重新编号，1 是从 1 开始；null 改回接着前面的题编号；省略时不变" }));
 
 const Revision = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
@@ -313,8 +316,8 @@ const StyleUpdate = Type.Object({
     subGapPt: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 72 }), Type.Null()], { description: "小题各行之间的间距，单位磅，null 跟随模板" }))
   }, strict), Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“常规”“圆圈”，见 guide.questionNumbering" }), Type.Null()], { description: "全卷题号的写法和样子，null 恢复标准（加粗的“1.”，小题“(1)”）" })),
   cover: Type.Optional(Type.Union([Type.Object({
-    title: Type.Optional(Type.String({ maxLength: 60, description: "标题，省略时用文档标题，\"\" 不显示" })),
-    subtitle: Type.Optional(Type.String({ maxLength: 60 })),
+    title: Type.Optional(TitleText(CHALKLEE_COVER_FIELD_MAX_LENGTH.title, "标题，省略时用文档标题，\"\" 不显示")),
+    subtitle: Type.Optional(TitleText(CHALKLEE_COVER_FIELD_MAX_LENGTH.subtitle)),
     subject: Type.Optional(Type.String({ maxLength: 40, description: "学科年级，如“高二数学”" })),
     author: Type.Optional(Type.String({ maxLength: 40, description: "学校或教师" })),
     date: Type.Optional(Type.String({ maxLength: 40 })),
@@ -330,7 +333,7 @@ const StyleUpdate = Type.Object({
   }, strict), Type.Null()], { description: "封面，完整替换；{} 为标准样子，null 去掉。封面单独占第一页，不显示页眉页脚，正文页码从 1 起算" })),
   tableOfContents: Type.Optional(Type.Union([Type.Object({
     levels: Type.Optional(Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(3)], { description: "列出的标题级数，从列出的最高一级算起，默认 2" })),
-    title: Type.Optional(Type.String({ maxLength: 20, description: "默认“目录”，\"\" 不显示" })),
+    title: Type.Optional(TitleText(CHALKLEE_TOC_TITLE_MAX_LENGTH, "默认“目录”，\"\" 不显示")),
     style: Type.Optional(Type.Union([Type.Object({
       leader: Type.Optional(Type.Union([Type.Literal("dots"), Type.Literal("line"), Type.Literal("none")], { description: "条目到页码之间：dots 点线（默认）、line 细线、none 无" })),
       titleAlign: Type.Optional(Type.Union([Type.Literal("center"), Type.Literal("left")])),
@@ -645,7 +648,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           roomCm: Type.Optional(Type.Union([Type.Number({ minimum: 0, maximum: 50 }), Type.Null()], { description: "题目下方的留白，厘米（老师说“选择题后面留点演算的地方”“这题多留几行”“这题不用留”），是总高度，含已有的作答横线，写了字的行不会删；0 不留，null 恢复自动。选择题也可以留。学生版和不印答案时显示，答案印在题后的教师版不留；全卷题目之间统一疏密用 document_style_update 的题间距" })),
           category: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 20 }), Type.Null()], { description: "题目的种类，写名称：例题、练习、变式、典例、跟踪训练等，文档里没有的按这个名称新增（例题、练习改过名的，仍是原来那一种）；null 或“普通题”是普通题，按全卷编号，其他种类各自编号（例1、练习1），手动题号随之取消，要保留就同时写 number。题号前缀和外框由文档里这一种题定，换模板时按名称对应；同一种题用同一个名称；小题跟着所在的大题，不单独设" })),
           citation: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_CITATION_MAX_LENGTH + 2 }), Type.Null()], { description: "整道题（或题组）的出处，如“2018 蛟川二模”，不带括号，印在题号后面；题干开头写着的出处挪到这里时，同时从 stem 中删掉；null 或空字符串删除；小题没有出处" })),
-          title: Type.Optional(Type.Union([Type.String({ maxLength: CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10 }), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这种题的外框上，例题、练习等跟在题号后面（例1　整体代入求值），这种题没有外框时不显示；null 或空字符串删除；小题没有" }))
+          title: Type.Optional(Type.Union([TitleText(CHALKLEE_QUESTION_TITLE_MAX_LENGTH + 10), Type.Null()], { description: "这道题自己的小标题，如“整体代入求值”，印在这种题的外框上，例题、练习等跟在题号后面（例1　整体代入求值），这种题没有外框时不显示；null 或空字符串删除；小题没有" }))
         }, strict))
       }, strict) }, strict), { minItems: 1, maxItems: 30 })
     }, strict),
@@ -688,7 +691,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ id: Type.Optional(Type.String({ minLength: 1 })), find: Type.String({ minLength: 1, maxLength: 2000 }), replace: Type.String({ maxLength: 2000 }) }, strict),
         Type.Object({ wrap: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 100, description: "正文中前后相连的段落、公式、表格、图片或图形的 id，设为同一块，原有内容和格式不变；标题和题目不要放进来" }),
           kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "种类：知识要点、方法、注意、学习目标、说明等" })),
-          label: Type.Optional(Type.String({ maxLength: 120, description: "印出的名称，省略时印种类的名称，\"\" 不印" })), style: Type.Optional(Type.String({ description: "框样式名" })) }, strict),
+          label: Type.Optional(TitleText(CHALKLEE_BOX_LABEL_MAX_LENGTH, "印出的名称，省略时印种类的名称，\"\" 不印")), style: Type.Optional(Type.String({ description: "框样式名" })) }, strict),
         Type.Object({ pictures: Type.Union([Type.Literal("all"), Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 200 })], { description: "\"all\" 为所有单独成行的图片，或图片 id 的数组（figure_redraw 列出的、document_questions 的 includeContent 里的）" }),
           align: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("center"), Type.Literal("right")])),
           background: Type.Optional(Type.Union([Type.Literal("clear"), Type.Literal("white")], { description: "clear 去掉白底变透明，white 垫上白底" })),
@@ -701,7 +704,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ merge: Type.Array(Type.String({ minLength: 1 }), { minItems: 2, maxItems: 100, description: "正文中前后相连的材料和题目的 id（材料在前，以题目结尾），合成一道题；只有一段材料加一道题组时，材料并入该题组的材料" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "正文标题的 id" }), inContents: Type.Boolean({ description: "false 不列入目录，它下面的小标题也不列；true 重新列入" }) }, strict),
         Type.Object({ id: Type.String({ minLength: 1, description: "题组的 id" }), split: Type.Literal(true, { description: "拆开题组：材料留在原处，小题变回单独的题" }) }, strict),
-        Type.Object({ id: Type.String({ minLength: 1, description: "框的 id" }), kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "改成哪一种" })), label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
+        Type.Object({ id: Type.String({ minLength: 1, description: "框、段落、标题、图形或表格的 id" }), kind: Type.Optional(Type.String({ minLength: 1, maxLength: 20, description: "改成哪一种" })), label: Type.Optional(Type.Union([TitleText(CHALKLEE_BOX_LABEL_MAX_LENGTH), Type.Null()])),
           style: Type.Optional(Type.Union([Type.String(), Type.Null()], { description: "只给这一块换样式，同种的其他块不变：boxStyles 的样式名或标题、或预设框样式名；null 恢复成同种的样子。整种一起换用 document_style_update 的 kinds" })), unwrap: Type.Optional(Type.Boolean({ description: "变回正文，内容留在原位" })),
           beside: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right"), Type.Null()], { description: "文字绕排：这一块放在后面文字的左边或右边，后面的段落绕着它排，如列表旁的一张提示卡；null 改回独占一行" })),
           widthPt: Type.Optional(Type.Union([Type.Number({ minimum: 36, maximum: 600 }), Type.Null()], { description: "绕排时这一块的宽度（磅）；不写按内容定宽，最宽半栏" })),

@@ -4,7 +4,8 @@ import JSZip from "jszip";
 import { chalkLeeClassFramesAsBoxes } from "./classFrames";
 import { chalkLeeCssDeclarations, chalkLeeDesignSolutionLabels, chalkLeeParagraphLook, chalkLeeCategoryName, chalkLeeCategoryNumberParts, chalkLeeQuestionCategoryOf, isChineseFontFamily, isLatinFontFamily, isLettersAsChinese } from "@chalklee/format";
 import { chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeeQuestionLabelText, chalkLeeQuestionNumberLook, chalkLeeQuestionNumberSlotPt, chalkLeeQuestionNumberText, chalkLeePageSize, chalkLeeRedrawAtWidth, chalkLeeStaticGraphicSvg, type ChalkLeeArchive, type ChalkLeeGraphicNode, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeMark, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode, type ChalkLeeTableNode, type ChalkLeeOptionGroupNode } from "@chalklee/format";
-import { docxMath, docxXml as xml } from "./docxMath";
+import { docxMath, docxTitle, docxXml as xml } from "./docxMath";
+import { headingTitleSource } from "./titleMath";
 import { docxMathWidthEm, docxTextWidthEm } from "./docxMeasure";
 import { standingFormulaAlign } from "./mathLatex";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
@@ -1026,7 +1027,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const look = docxBoxTitleLook(style), words = look.bare ? unbracketed(text) : text;
     const cut = JSON.stringify(look.label) === JSON.stringify(look.number) ? null : /^(.*?)(\d+(?:-\d+)?|[一二三四五六七八九十]+)$/.exec(words);
     const name = unbracketed(cut?.[1] ?? words).trim().slice(0, 20);
-    const title = (part: string, kind: string, own: DocxWords) => run(part, [{ type: "bold" }], labelStyle(`${kind}（${name}）`, own));
+    const title = (part: string, kind: string, own: DocxWords) =>
+      docxTitle(part, value => run(value, [{ type: "bold" }], labelStyle(`${kind}（${name}）`, own)));
     return cut ? title(cut[1], "框标题", look.label) + title(cut[2], "框标题编号", look.number) : title(words, "框标题", look.label);
   };
   /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
@@ -1563,11 +1565,13 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const framed = (frame: string, contents: string, afterPt: number) =>
       `<w:p><w:pPr><w:framePr w:w="${twips(width)}" w:hAnchor="margin" w:xAlign="${align}" ${frame}/><w:spacing w:before="0" w:after="${twips(afterPt)}"/><w:jc w:val="${align}"/></w:pPr>${contents}</w:p>`;
     const heading = `w:vAnchor="page" w:y="${twips(look.titleTop * pageHeight)}"`, foot = `w:vAnchor="margin" w:yAlign="bottom"`;
-    const title = chalkLeeCoverText(cover, "title", document.metadata.title), subtitle = chalkLeeCoverText(cover, "subtitle", "");
+    const first = document.content.content.find(node => node.type === "heading" && node.attrs.level === 1);
+    const source = first?.type === "heading" && headingTitleSource(first) || document.metadata.title;
+    const title = chalkLeeCoverText(cover, "title", source), subtitle = chalkLeeCoverText(cover, "subtitle", "");
     const details = (["subject", "author", "date"] as const).map(field => chalkLeeCoverText(cover, field, "")).filter(Boolean);
     let paragraphs = "";
-    if (title) paragraphs += framed(heading, text(title, look.titleSizePt, look.titleColor, look.titleWeight === "bold", fonts), 12);
-    if (subtitle) paragraphs += framed(heading, text(subtitle, 16, look.color), 0);
+    if (title) paragraphs += framed(heading, docxTitle(title, value => text(value, look.titleSizePt, look.titleColor, look.titleWeight === "bold", fonts)), 12);
+    if (subtitle) paragraphs += framed(heading, docxTitle(subtitle, value => text(value, 16, look.color)), 0);
     for (const detail of details) paragraphs += framed(foot, text(detail, 12, look.color), 6);
     // The drawing lies behind the text over the whole sheet, margins included.
     const coverPicture = chalkLeeCoverPicture(document.appearance, document.metadata.title);
@@ -1614,7 +1618,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // The page is a field of its own in the entry, as Word writes it.
     const pageOf = (id: string) => laidOut[id] === undefined ? "" : `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF ${bookmarks.get(id)} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(String(laidOut[id]))}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const title = chalkLeeTocTitle(toc);
-    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr><w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(title)}</w:t></w:r></w:p>` : "";
+    const titleRun = (value: string) => `<w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
+    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr>${docxTitle(title, titleRun)}</w:p>` : "";
     const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const rows = entries.length

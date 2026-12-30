@@ -1,4 +1,4 @@
-import { chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeQuestionMaterialNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, chalkLeeTitleText, chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeQuestionMaterialNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle, chalkLeeTableStylePatched } from "../document/tableLooks";
 import { chalkLeeDocumentBoxStyle } from "../document/layouts";
@@ -669,7 +669,7 @@ function wrapAgentBox(document: ChalkLeeDocument, edit: { wrap: string[]; kind?:
     throw new Error(`要放进框的内容需要前后相连，${node.attrs?.id ?? "中间的内容"} 没有列在 wrap 中。`);
   }
   const box: any = { type: "box", attrs: { id: `node_${crypto.randomUUID()}` }, content: nodes.slice(first, last + 1) };
-  const label = typeof edit.label === "string" ? edit.label.slice(0, 120) : undefined;
+  const label = typeof edit.label === "string" ? chalkLeeTitleText(edit.label, CHALKLEE_BOX_LABEL_MAX_LENGTH) : undefined;
   if (box.content.some((node: any) => node.type === "question" || node.type === "questionGroup")) { if (label !== undefined) box.attrs.label = label; }
   else {
     Object.assign(box.attrs, boxKindAttrs(document, edit.kind, label));
@@ -849,6 +849,6 @@ function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: str
     if (word) box.attrs.kind = word;
   }
   if (edit.label === null) delete box.attrs.label;
-  else if (edit.label !== undefined) box.attrs.label = edit.label.slice(0, 120);
+  else if (edit.label !== undefined) box.attrs.label = chalkLeeTitleText(edit.label, CHALKLEE_BOX_LABEL_MAX_LENGTH);
   if (edit.style !== undefined) setAgentBoxLook(document, box, edit.style);
 }

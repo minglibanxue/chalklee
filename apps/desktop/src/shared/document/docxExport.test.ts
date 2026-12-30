@@ -1346,6 +1346,56 @@ describe("editable Word export", () => {
     expect(await body()).toContain(`<w:ind w:left="${Math.round((22 + marker) * 20)}"`);
   });
 
+  it("keeps monetary amounts and unfinished equations intact next to editable titles in Word", async () => {
+    const document = createEmptyChalkLeeDocument("分式");
+    const subtitle = "金额 $5和$10，未写完 $$x^2$、$\\frac{1}$、$\\frac{1}{}$ 和 $\\sqrt{}$";
+    document.appearance.cover = { subtitle };
+    document.appearance.tableOfContents = { title: "分式化简$\\frac{x+1}{x-1}$" };
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("text");
+    const [cover, contents] = body.split("<w:sectPr>");
+    expect(cover).toContain(subtitle);
+    expect(cover).not.toContain("<m:oMath>");
+    expect(contents).toContain("<m:f>");
+    expect(contents).not.toContain("\\frac");
+  });
+
+  it("exports only the complete equations next to prices and stray dollars in titles", async () => {
+    const document = createEmptyChalkLeeDocument("练习");
+    document.appearance.cover = { subtitle: "用$5买$x$支笔" };
+    document.appearance.tableOfContents = { title: "未完 $x^2$$，再算$y^2$" };
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader));
+    const [cover, contents] = (await zip.file("word/document.xml")!.async("text")).split("<w:sectPr>");
+    expect(cover).toMatch(/用\$5买.*<m:oMath>.*>x<.*<\/m:oMath>.*支笔/s);
+    expect(contents).toMatch(/未完 \$x\^2\$\$，再算.*<m:oMath>.*<m:sSup>.*>y<.*>2<.*<\/m:oMath>/s);
+  });
+
+  it("exports editable title equations on the cover, contents page and frames without changing the source", async () => {
+    const document = createEmptyChalkLeeDocument("分数");
+    const fraction = "\\frac{1}{2}";
+    const q = question("q");
+    q.attrs.title = "例 $" + fraction + "$";
+    document.appearance.cover = { subtitle: "复习 \\(x^2\\)" };
+    document.appearance.tableOfContents = { title: "目录 $y^2$" };
+    document.appearance.boxStyles = { frame: { border: { style: "solid", widthPt: 1, color: "#111111" } } };
+    document.appearance.styles = { version: 1, paragraphs: {}, categories: { "1": { boxStyleRef: "frame" } } };
+    document.content.content = [
+      { type: "heading", attrs: { id: "title", level: 1 }, content: [{ type: "mathInline", attrs: { latex: fraction } }] },
+      { type: "box", attrs: { id: "note", styleRef: "frame", label: "认识 $" + fraction + "$" }, content: [paragraph("inside", "知识")] }, q
+    ];
+    const input = await archive(document);
+    const original = structuredClone(input.document);
+    const zip = await JSZip.loadAsync(await createChalkLeeDocx(input, {}, reader));
+    const body = await zip.file("word/document.xml")!.async("text");
+    expect(XMLValidator.validate(body)).toBe(true);
+    const [cover, contents, paper] = body.split("<w:sectPr>");
+    expect(cover).toContain("<m:f>");
+    expect(cover).toContain("<m:sSup>");
+    expect(contents).toContain("<m:sSup>");
+    expect(paper.match(/<m:f>/g)).toHaveLength(3);
+    expect(body).not.toContain("\\frac");
+    expect(input.document).toEqual(original);
+  });
+
   it("puts a cover in a section of its own before the body, whose pages count from 1", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.content.content.push(paragraph("body", "正文第一段"));

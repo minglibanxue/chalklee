@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { createPortal } from "react-dom";
 import type { OutlineItem } from "../viewers/types";
 import { AppSelect } from "../ui/AppSelect";
+import { titleWithMath } from "../ui/titleMath";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { outlineAtDepth, outlineDepthChoice, outlineDepthChoices, useOutlineDepth } from "./outlineDepth";
 
@@ -251,7 +252,7 @@ export function QuestionRail({ scroller, outline, basketQuestionIds, currentQues
       >
         {question ? <span className="outline-index">{question.index}</span> : null}
         {inBasket ? <i className="outline-basket-dot" aria-hidden="true" /> : null}
-        <span className="outline-label">{question ? question.text : item.label}</span>
+        <span className="outline-label">{question ? question.text : markdown ? item.label : titleWithMath(item.label)}</span>
       </button>
     );
   };

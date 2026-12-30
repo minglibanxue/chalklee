@@ -1,12 +1,16 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import type { ChalkLeeBoxFrame } from "@chalklee/format";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { measureFrameLabel } from "./frameLabelWidths";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeTitleText, type ChalkLeeBoxFrame } from "@chalklee/format";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { measureFrameCaption, measureFrameLabel } from "./frameLabelWidths";
+import { titleWithMath } from "../ui/titleMath";
 
-export function normalizeChalkLeeFrameLabel(value: string) {
-  return Array.from(value.replace(/[\r\n\t\u2028\u2029]+/g, " ")).slice(0, 120).join("");
+/** Outside the editor the surrounding template can supply its own rules. */
+export const FrameLabelWidthContext = createContext(true);
+
+export function normalizeChalkLeeFrameLabel(value: string, limit = CHALKLEE_BOX_LABEL_MAX_LENGTH) {
+  return chalkLeeTitleText(value.replace(/[\r\n\t\u2028\u2029]+/g, " "), limit);
 }
 
 /** Keep the browser's caret when a title is normalized or restored by document undo/redo. */
@@ -27,6 +31,17 @@ function syncLabelText(element: HTMLElement, value: string) {
     const text = element.firstChild ?? element;
     selection.setBaseAndExtent(text, Math.min(anchor, value.length), text, Math.min(focus, value.length));
   }
+}
+
+/** Only the raw source is editable. Keep the initial string stable while the browser owns the caret. */
+function useFrameTitle(value: string) {
+  const textRef = useRef<HTMLSpanElement>(null);
+  const composing = useRef(false);
+  const [source, setSource] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (source !== null && textRef.current && !composing.current) syncLabelText(textRef.current, value);
+  }, [source, value]);
+  return { textRef, composing, source, setSource };
 }
 
 /** Select all inside a title takes the title alone: the browser's own would take the whole document with it. */
@@ -66,31 +81,25 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
   /** Hears how wide the title is printed, in pixels, whenever that changes. */
   onWidth?(width: number): void;
 }) {
-  const textRef = useRef<HTMLSpanElement>(null);
+  const { textRef, composing, source, setSource } = useFrameTitle(frame.label);
   const labelRef = useRef<HTMLSpanElement>(null);
-  const initialLabel = useRef(frame.label);
-  const composing = useRef(false);
-  useEffect(() => {
-    if (!readOnly && textRef.current && !composing.current) syncLabelText(textRef.current, frame.label);
-  }, [frame.label, readOnly]);
   // The frame is told how wide its title is, so a style that sets the title beside the text (a badge) starts the text
   // after it, however long the title: 【变式1-1】 as well as 例1.
   const widthListener = useRef(onWidth);
   widthListener.current = onWidth;
+  const needsWidth = useContext(FrameLabelWidthContext);
   useLayoutEffect(() => {
     const label = labelRef.current;
-    if (!label) return;
-    // Only a custom paper or box style can use the title width. In a plain
-    // measurement view, reading it would force layout of every new formula.
-    const measuring = label.closest("[data-paper-measurement]");
-    if (measuring && !measuring.closest(".chalklee-paper")?.querySelector("style[data-chalklee-design-sheet], style[data-chalklee-box-styles]")) return;
+    if (!label || !needsWidth) return;
     const tell = (width: number) => widthListener.current?.(width);
     const forget = measureFrameLabel(label, tell);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => tell(label.offsetWidth));
     observer?.observe(label);
     return () => { forget(); observer?.disconnect(); };
-  }, [readOnly]);
+  }, [readOnly, needsWidth]);
 
+  const label = source ?? titleWithMath(frame.label);
+  const labelSource = typeof label === "string" ? undefined : frame.label;
   if (readOnly) {
     return <span
       ref={labelRef}
@@ -111,7 +120,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
     >
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="open">【</span> : null}
       {/* 普通题 prints nothing before its own title, which then starts the line. */}
-      {frame.label || count || !caption ? <span className="chalklee-question-frame-label-text">{frame.label}</span> : null}
+      {frame.label || count || !caption ? <span className="chalklee-question-frame-label-text" data-title-source={labelSource}>{label}</span> : null}
       {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
       {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
       {caption ? <FrameCaption editor={editor} caption={caption} focusTransaction={focusTransaction} /> : null}
@@ -120,7 +129,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
 
   const persist = (done = false) => {
     const element = textRef.current;
-    if (!element || editor.isDestroyed) return;
+    if (!element || source === null || editor.isDestroyed) return;
     const value = normalizeChalkLeeFrameLabel(element.textContent ?? "");
     // Do not replace a composing text node: that would interrupt a Chinese IME candidate.
     if (!composing.current) syncLabelText(element, value);
@@ -186,6 +195,7 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
     <span
       ref={textRef}
       className="chalklee-question-frame-label-text"
+      data-title-source={labelSource}
       contentEditable={editor.isEditable ? "plaintext-only" : false}
       suppressContentEditableWarning
       role="textbox"
@@ -196,18 +206,20 @@ export function ChalkLeeFrameLabel({ editor, frame, count, brackets = false, rea
       tabIndex={editor.isEditable ? 0 : -1}
       spellCheck={false}
       onFocus={() => {
+        setSource(frame.label);
         const transaction = focusTransaction(editor.state);
         editor.view.dispatch(closeHistory(transaction ?? editor.state.tr));
       }}
       onBlur={() => {
         composing.current = false;
         persist(true);
+        setSource(null);
         if (!editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr));
       }}
       onCompositionStart={() => { composing.current = true; }}
       onCompositionEnd={() => { composing.current = false; persist(); }}
       onInput={event => { event.stopPropagation(); persist(); }}
-    >{initialLabel.current}</span>
+    >{label}</span>
     {count ? <span className="chalklee-question-frame-number" data-chalklee-frame-number="">{count}</span> : null}
     {brackets ? <span className="chalklee-question-frame-bracket" data-chalklee-frame-bracket="close">】</span> : null}
   </span>;
@@ -225,16 +237,11 @@ function FrameCaption({ editor, caption, focusTransaction }: {
   caption: { value: string; transaction(state: EditorState, value: string): Transaction | null };
   focusTransaction(state: EditorState): Transaction | null;
 }) {
-  const textRef = useRef<HTMLSpanElement>(null);
-  const initial = useRef(caption.value);
-  const composing = useRef(false);
+  const { textRef, composing, source, setSource } = useFrameTitle(caption.value);
   const latest = useRef(caption);
   latest.current = caption;
   // Asked for from the question's 添加 menu: an empty title shows only while it is being typed.
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (textRef.current && !composing.current && document.activeElement !== textRef.current) syncLabelText(textRef.current, caption.value);
-  }, [caption.value]);
   useEffect(() => {
     const element = textRef.current;
     if (!element) return;
@@ -262,22 +269,20 @@ function FrameCaption({ editor, caption, focusTransaction }: {
     const label = element?.parentElement;
     const question = label?.closest<HTMLElement>(".chalklee-question-object");
     if (!element || !label || !question) return;
-    const place = () => {
-      const first = question.querySelector(":scope > .chalklee-question-object-content [data-chalklee-region='stem'] p");
-      const hangs = Boolean(first) && label.getBoundingClientRect().right <= first!.getBoundingClientRect().left + 1;
-      element.dataset.hangs = hangs ? "true" : "false";
+    const place = (hangs: boolean) => {
+      if (element.dataset.hangs !== String(hangs)) element.dataset.hangs = String(hangs);
       if (hangs && shown) question.dataset.frameTitleLine = "true";
       else delete question.dataset.frameTitleLine;
     };
-    place();
-    const observer = new ResizeObserver(place);
+    const forget = measureFrameCaption(label, question, place);
+    const observer = new ResizeObserver(() => measureFrameCaption(label, question, place));
     observer.observe(label);
-    return () => { observer.disconnect(); delete question.dataset.frameTitleLine; };
+    return () => { forget(); observer.disconnect(); delete question.dataset.frameTitleLine; };
   });
   const persist = () => {
     const element = textRef.current;
-    if (!element || editor.isDestroyed) return;
-    const value = Array.from(normalizeChalkLeeFrameLabel(element.textContent ?? "")).slice(0, 40).join("");
+    if (!element || source === null || editor.isDestroyed) return;
+    const value = normalizeChalkLeeFrameLabel(element.textContent ?? "", CHALKLEE_QUESTION_TITLE_MAX_LENGTH);
     if (!composing.current) syncLabelText(element, value);
     const transaction = latest.current.transaction(editor.state, value);
     if (transaction) editor.view.dispatch(transaction);
@@ -311,11 +316,12 @@ function FrameCaption({ editor, caption, focusTransaction }: {
     onDropCapture={event => { event.preventDefault(); event.stopPropagation(); }}
     onFocus={() => {
       // Clicked into as it is offered, an empty title stays while it is being typed, the pointer gone or not.
+      setSource(caption.value);
       setOpen(true);
       const transaction = focusTransaction(editor.state);
       editor.view.dispatch(closeHistory(transaction ?? editor.state.tr));
     }}
-    onBlur={() => { composing.current = false; persist(); setOpen(false); if (!editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr)); }}
+    onBlur={() => { composing.current = false; persist(); setSource(null); setOpen(false); if (!editor.isDestroyed) editor.view.dispatch(closeHistory(editor.state.tr)); }}
     onBeforeInput={event => {
       event.stopPropagation();
       if (["insertParagraph", "insertLineBreak"].includes((event.nativeEvent as InputEvent).inputType) && !composing.current) {
@@ -343,5 +349,5 @@ function FrameCaption({ editor, caption, focusTransaction }: {
     onCompositionStart={() => { composing.current = true; }}
     onCompositionEnd={() => { composing.current = false; persist(); }}
     onInput={event => { event.stopPropagation(); persist(); }}
-  >{initial.current}</span>;
+  >{source ?? titleWithMath(caption.value)}</span>;
 }

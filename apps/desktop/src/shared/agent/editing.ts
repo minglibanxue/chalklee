@@ -1,5 +1,5 @@
 import { arrangedSubquestions, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, type SubquestionColumns } from "../document/subquestionColumns";
-import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
+import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeTitleText, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
 import { setSavedQuestionRoom } from "../document/questionRoom";
 import { questionCitation } from "../document/citation";
@@ -259,7 +259,7 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     }
     for (const [key, value] of Object.entries(attrs)) {
       const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)
-        : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? Array.from(value.replace(/\s+/g, " ").trim()).slice(0, CHALKLEE_QUESTION_TITLE_MAX_LENGTH).join("") : null) : value;
+        : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? chalkLeeTitleText(value.replace(/\s+/g, " ").trim(), CHALKLEE_QUESTION_TITLE_MAX_LENGTH) : null) : value;
       if (kept === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(kept);
     }
