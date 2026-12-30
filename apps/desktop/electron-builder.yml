@@ -1,6 +1,6 @@
 appId: com.chalklee.desktop
 productName: ChalkLee
-afterPack: scripts/pack-update-helper.cjs
+afterPack: scripts/pack-mac.cjs
 toolsets:
   nsis: "1.2.1"
 directories:
@@ -10,6 +10,14 @@ files:
   - out/**/*
   - package.json
   - '!**/*.map'
+  - '!node_modules/**/*.{d.mts,d.cts,tsbuildinfo}'
+  # Keep the nested licenses alongside the compiled SDKs and PDF helpers.
+  - '!node_modules/{openai,zod,@anthropic-ai/sdk,@cantoo/pdf-lib}/src/**/*.{ts,cts,js,cjs,mjs,json,afm}'
+  - '!node_modules/katex/src/**'
+  - '!node_modules/@cantoo/pdf-lib/dist/pdf-lib*.js'
+  # The assistant loads Pi through its library entry point.
+  - '!node_modules/@earendil-works/pi-coding-agent/dist/bundle/**'
+  - '!node_modules/@earendil-works/pi-coding-agent/docs/images/**'
   - '!out/THIRD_PARTY_LICENSES.txt'
   - '!out/mcp-bridge.mjs'
 extraResources:
@@ -93,6 +101,8 @@ linux:
   executableName: chalklee
   artifactName: ChalkLee-${version}-linux-${arch}.${ext}
 nsis:
+  # Updates use the complete installer, so the payload can use solid 7z compression.
+  differentialPackage: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

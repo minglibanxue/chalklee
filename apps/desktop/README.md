@@ -65,7 +65,11 @@ Markdown（`.md`、`.markdown`，UTF-8，最大 10 MB）不算原稿，用 CodeM
 
 在仓库根目录运行 `npm run package:mac` 生成 macOS DMG，在 Windows 上运行 `npm run package:win` 生成 x64 NSIS 安装包，运行 `npm run package:linux` 生成供[无界面服务端](../../docs/server.md)使用的 x64 和 arm64 `tar.gz`，产物位于 `dist/`。`npm run package:dir` 生成当前平台的应用目录，供本地验证。这些命令都会先检查类型并构建，默认不发布。正式分发时按目标系统配置代码签名，macOS 还需要公证。
 
-前端库和编译时使用的工作区包放在 `devDependencies`，由 Vite 编译进产物；`dependencies` 只保留主进程运行时仍需从 `node_modules` 加载的库。MathLive 的服务端公式处理也编译进主进程，并保留界面所需的字体和资源。打包时排除依赖的源码映射，Electron 语言资源只保留英文、简体中文和繁体中文。
+前端库和编译时使用的工作区包放在 `devDependencies`，由 Vite 编译进产物。`dependencies` 只保留主进程运行时仍需从 `node_modules` 加载的库。MathLive 的服务端公式处理也编译进主进程，并保留界面所需的字体和资源。Electron 语言资源只保留英文、简体中文和繁体中文。
+
+`electron-builder.yml` 排除源码映射、类型声明、部分依赖的源码、Pi 独立命令行包和 PDF 库的浏览器构建。升级相关依赖时，核对运行时入口、工作线程和嵌套许可证是否仍在包内。部分许可证随源码分发，需按文件类型筛选。
+
+应用内更新下载完整安装包。Windows 的 NSIS 安装包使用 7z 固实压缩，关闭差分打包。macOS 在 `scripts/pack-mac.cjs` 中为 DMG 设置 ULMO（LZMA）压缩，镜像生成后再计算更新清单所需的大小和摘要。
 
 构建时把编译进主进程和界面的第三方包许可证及随应用分发的素材声明汇总为 `out/THIRD_PARTY_LICENSES.txt`，打包时与仓库的 `LICENSE`、`NOTICE` 一起放进应用资源目录。
 
