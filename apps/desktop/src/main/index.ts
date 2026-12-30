@@ -106,7 +106,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsEditResult, type QuestionTarget } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsEditResult, type QuestionTarget, type ReplacementQuestion } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -2054,6 +2054,18 @@ function registerIpc(): void {
     });
     await reindex([saved.path]);
     return saved;
+  }));
+  handleDesktop("question-bank:last-copy", (_event, question: ReplacementQuestion) =>
+    currentWorkspace().questionBank.isLastCopy(question));
+  handleDesktop("question-bank:keep-replaced", (_event, file: string, id: string, modifiedAt: number) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
+    const root = requireRoot();
+    if (typeof file !== "string" || !path.isAbsolute(file) || documentKind(file) !== "chalklee" || !id || typeof id !== "string" || !Number.isFinite(modifiedAt)) {
+      throw new Error("请选择要保留的题目。");
+    }
+    const question = await currentWorkspace().questionBank.questionToKeep(file, id, modifiedAt);
+    const saved = await libraryDocuments(root).keepQuestions([question]);
+    await reindex([saved.path]);
+    return { kept: 1, ...saved };
   }));
   // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
   const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);

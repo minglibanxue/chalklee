@@ -19,7 +19,7 @@ import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
-import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail, QuestionWhereabouts } from "./questionBank/search";
+import type { KeptQuestions, LastQuestionCopy, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail, QuestionWhereabouts, ReplacementQuestion } from "./questionBank/search";
 import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -625,6 +625,9 @@ export interface ChalkLeeDesktopApi extends BackupApi {
   writeQuestionBasket(items: QuestionBasketReference[]): Promise<QuestionBasketItem[]>;
   /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */
   collectQuestion?(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }): Promise<{ path: string; relativePath: string; documentTitle: string; questionId: string }>;
+  /** Check the live question before replacing it. Only an explicit choice saves its latest revision. */
+  isLastQuestionCopy(question: ReplacementQuestion): Promise<LastQuestionCopy>;
+  keepReplacedQuestion(path: string, questionId: string, modifiedAt: number): Promise<KeptQuestions>;
   /** How many questions only these files or folders hold, which leave the library with them; `ready` is false while the library is still being read. */
   countOrphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number; total?: number }>;
   /** Copies those questions to the end of this month's 收录题目 document, made on first use; the documents are saved first. */

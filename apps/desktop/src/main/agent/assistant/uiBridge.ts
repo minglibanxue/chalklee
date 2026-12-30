@@ -34,6 +34,8 @@ export class AssistantUiBridge {
 
   request<T = unknown>(action: AssistantUiAction, timeoutMs = 60_000): Promise<T> {
     const request = { ...action, requestId: randomUUID() } as AssistantUiRequest;
+    // A choice about the original must not replace a question after the caller has timed out.
+    if (request.action === "insert-bank-questions" && request.replaceQuestionId) request.deadline = Date.now() + timeoutMs;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(request.requestId);

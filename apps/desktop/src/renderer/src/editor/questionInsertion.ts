@@ -4,8 +4,10 @@ import { chalkLeeNumberStart, type ChalkLeeArchive, type ChalkLeeDocument, type 
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { chalkLeeNumberKeepingStart } from "../../../shared/document/numbering";
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
-import { chalkLeeTitleFromContent, snapshotChalkLeeEditorContent } from "./editing";
-import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
+import { chalkLeeTitleFromContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
+import { questionIdentity } from "../../../shared/questionBank/questionFace";
+import { questionOrigins, type QuestionBankLocation, type QuestionSnapshot, type ReplacementQuestion } from "../../../shared/questionBank/search";
+import type { QuestionContentNode } from "../../../shared/questionBank/contentEdit";
 import { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset } from "../../../shared/questionBank/questionCopy";
 import { knowledgeInsertLevel, withKnowledgeLevel } from "../../../shared/questionBank/knowledgeMarks";
 
@@ -46,6 +48,44 @@ export async function snapshotPaperQuestion(doc: ProseMirrorNode, archive: Chalk
     manifest: archive.manifest,
     readAsset: async id => archive.assets[id]
   }, source);
+}
+
+// Pending pictures share a placeholder hash and cannot establish a match across papers.
+function savedImageHashes(archive: ChalkLeeArchive) {
+  return new Map(archive.manifest.assets.filter(asset => /^[0-9a-f]{64}$/.test(asset.sha256)).map(asset => [asset.id, asset.sha256]));
+}
+
+export function liveQuestionFace(node: ProseMirrorNode, archive: ChalkLeeArchive) {
+  return questionIdentity(sanitizeChalkLeeEditorJson(node.toJSON()), savedImageHashes(archive)).faceKey;
+}
+
+/** Copies inside one paper stay separate in search. Check them on the live paper, including
+ * a copy not saved yet, before asking the library about other documents. */
+export function replacementQuestion(
+  content: JSONContent, archive: ChalkLeeArchive, path: string, relativePath: string, id: string,
+  incoming: readonly QuestionSnapshot[], removed: (id: string) => boolean
+): ReplacementQuestion | null {
+  const whole: JSONContent[] = [];
+  const visit = (node: JSONContent) => {
+    if (node.type === "question" || node.type === "questionGroup") whole.push(node);
+    else node.content?.forEach(visit);
+  };
+  visit(content);
+  const node = whole.find(item => item.attrs?.id === id);
+  if (!node) throw new Error("找不到要替换的题目，请重新选择。");
+  if (removed(id)) return null;
+  const hashes = savedImageHashes(archive);
+  const face = questionIdentity(node, hashes, "local");
+  if (face.faceKey) {
+    if (whole.some(other => other !== node && !removed(other.attrs?.id) && questionIdentity(other, hashes, "local").faceKey === face.faceKey)) return null;
+    for (const item of incoming) {
+      const own = item.location.path === path || item.location.relativePath === relativePath;
+      const source = new Map(item.assets.filter(asset => !own || /^[0-9a-f]{64}$/.test(asset.sha256)).map(asset => [asset.id, asset.sha256]));
+      if (questionIdentity(item.node as QuestionContentNode, source, own ? "local" : "face").faceKey === face.faceKey) return null;
+    }
+  }
+  const copiedFrom = questionOrigins(archive.document.provenance).get(id) ?? null;
+  return { path, relativePath, questionId: id, copiedFrom, group: node.type === "questionGroup", ...face };
 }
 
 /** Where inserted questions go next to a named top-level block; null once that block is gone. */

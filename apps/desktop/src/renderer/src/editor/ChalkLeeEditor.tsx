@@ -28,7 +28,7 @@ import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, Prev
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
 import { resolvePaperSource, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
-import { keepReplacedQuestionPlace, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
+import { keepReplacedQuestionPlace, liveQuestionFace, replacementQuestion, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion, questionOriginIn, withQuestionOrigins } from "../../../shared/questionBank/questionCopy";
 import type { ChalkLeeCopyFile } from "./clipboardAttributes";
 import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
@@ -2792,7 +2792,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (saveChanges) await save("workspace");
       return release;
     } catch (error) { release(); throw error; }
-  }, () => (isSample ? sampleChangedRef.current : dirtyRef.current) || savingRef.current), [active, editor, filePath, save, isSample]);
+  }, () => (isSample ? sampleChangedRef.current : dirtyRef.current) || savingRef.current, id => {
+    // Never commit a draft in another tab just to check a copy.
+    if (!editor || editor.isDestroyed || editor.view.composing || pendingEditorDraftsRef.current.size) return;
+    const question = findChalkLeeWholeQuestionContext(paperSnapshot(editor), id);
+    if (question?.id === id) return liveQuestionFace(question.node, archiveRef.current);
+  }), [active, editor, filePath, save, isSample]);
 
   const agentRunRef = useRef<ChalkLeeAgentRun | null>(null);
   useEffect(() => {
@@ -4007,7 +4012,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const before = reveal === "afterLayout" ? scroll?.scrollTop : undefined;
     if (!insertContentsAt(editor, position, content, 0, "node", replacementEnd, reveal)) throw new Error(replacing ? "题目替换失败，请重试。" : "题目插入失败，请重试。");
     setEditorNotice(replacing
-      ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，可撤销`
+      ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，${placement && "replaceId" in placement && placement.kept ? "原题已存进“收录题目”，" : ""}可撤销`
       : `已插入 ${content.length} 道题${appended ? "到文末" : ""}，可撤销`);
     // The first inserted question is selected; show its properties as an outline jump would.
     const firstId = prepared.questionIds[0];
@@ -4663,6 +4668,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       if (editor.isDestroyed || paperSnapshot(editor) !== doc) throw new Error("卷面已改动，请重新选择题目。");
       return snapshot;
     },
+    questionToReplace(id, incoming, removed) {
+      if (!editor || editor.isDestroyed) throw new Error("文档已切换，请重新选择题目。");
+      flushChalkLeePendingEditorDrafts(editor);
+      const doc = paperSnapshot(editor);
+      const target = findChalkLeeWholeQuestionContext(doc, id);
+      if (!target) throw new Error("找不到要替换的题目，请重新选择。");
+      return {
+        label: target.label,
+        question: replacementQuestion(chalkLeeContentForLayout(doc), archiveRef.current, filePath, paperPath, target.id, incoming, removed),
+        current: () => !editor.isDestroyed && Boolean(findChalkLeeWholeQuestionContext(paperSnapshot(editor), id)?.node.eq(target.node)),
+        savedAt: () => dirtyRef.current || savingRef.current ? null : modifiedAtRef.current
+      };
+    },
     insertQuestions,
     insertKnowledge,
     insertBasket,
@@ -5135,7 +5153,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const blank = typeof sourceBlankId === "string" ? byId(sourceBlankId) : undefined;
       blank?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
-  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, openWhiteboardHere, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
+  }), [addImageAsset, applyCapturedImage, applyZoom, askAssistant, conversionPlacePosition, editor, figureRedraws, filePath, frameGroups, fitPageToWidth, imageAssistantBinding, imageCaptureTarget, insertBasket, insertKnowledge, insertQuestions, openWhiteboardHere, paperPath, present, placeFrameShots, placedAnchors, revealQuestion, setStripePreference, showSourceTargets, sourceFrame, sourcePlace, waitForPrintLayout]);
 
   useLayoutEffect(() => {
     // The preview pane publishes this controller only while its tab is active.

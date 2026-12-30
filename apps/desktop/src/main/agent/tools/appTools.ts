@@ -339,7 +339,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
       path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 60 })),
       knowledge: Type.Optional(Type.Object({ path: PathParam, knowledgeId: Type.String({ minLength: 1 }) }, strict)),
       after: Type.Optional(Type.String({ minLength: 1, description: "插在这个标题、段落或题目之后（id 来自 document_outline，题组内的小题除外）" })),
-      replace: Type.Optional(Type.String({ minLength: 1, description: "换掉这道题，新题放在原处（id 来自 document_outline 或界面中选中的题；给小题时换掉整个题组）：沿用原题的题号写法（如“例1”），只放一道题时也沿用分值和题目样式；标签、难度、出处和备注随新题。与 after 二选一" }))
+      replace: Type.Optional(Type.String({ minLength: 1, description: "换掉这道题，新题放在原处（id 来自 document_outline 或界面中选中的题，给小题时换掉整个题组）。仅剩这一份时，窗口会请老师选择是否保留原题，取消后不要重试。沿用原题的题号写法（如“例1”），只放一道题时也沿用分值和题目样式，标签、难度、出处和备注随新题。与 after 二选一" }))
     }, strict),
     execute: async ({ path: candidate, questions = [], knowledge, after: afterQuestionId, replace: replaceQuestionId }, host) => {
       const target = await absolute(host, candidate);

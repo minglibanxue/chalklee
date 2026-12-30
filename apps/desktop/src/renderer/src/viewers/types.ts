@@ -8,7 +8,7 @@ import type { PickedNumberMode, PickedNumbers } from "../editor/pickedNumbers";
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
 import type { DormantPaperView } from "../editor/dormantPaper";
-import type { QuestionBankLocation, QuestionSnapshot } from "../../../shared/questionBank/search";
+import type { QuestionBankLocation, QuestionSnapshot, ReplacementQuestion } from "../../../shared/questionBank/search";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import type { ChalkLeeLayoutReport } from "../../../shared/document/layoutReport";
 import type { AssistantSelection } from "../../../shared/agent/assistant";
@@ -140,7 +140,7 @@ export interface QuestionInsertionResult {
  */
 export type KnowledgeInsertionPlacement = { afterId: string } | { atEnd: true } | { afterKnowledgeId: string } | { replaceKnowledgeId: string };
 
-export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true } | { replaceId: string };
+export type QuestionInsertionPlacement = { afterId: string } | { beforeId: string } | { atEnd: true } | { replaceId: string; kept?: boolean };
 
 export interface SourceCaptureRect {
   left: number;
@@ -394,6 +394,10 @@ export interface PreviewController {
   setQuestionColumns?(ids: readonly string[], count: number): { ids: string[]; changed: boolean };
   /** Read a question from this editor's current revision, including unsaved pictures. */
   readPaperQuestion?(source: QuestionBankLocation): Promise<QuestionSnapshot>;
+  /** Capture the whole question the edit will replace, and check it again after the teacher decides. */
+  questionToReplace?(id: string, incoming: readonly QuestionSnapshot[], removed: (id: string) => boolean): {
+    label: string; question: ReplacementQuestion | null; current(): boolean; savedAt(): number | null;
+  };
   /** ChalkLee editors only: insert question-bank snapshots as one undoable step. */
   insertQuestions?(snapshots: readonly QuestionSnapshot[], placement?: QuestionInsertionPlacement): QuestionInsertionResult;
   /** ChalkLee editors only: put a piece of knowledge from the library where the caret is, as one undoable step; the new ids of its blocks. */

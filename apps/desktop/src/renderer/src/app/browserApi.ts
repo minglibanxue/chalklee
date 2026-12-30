@@ -349,6 +349,8 @@ export function installBrowserApi(): BrowserAccess | undefined {
     readQuestionBasket: () => invoke("question-basket:read"), writeQuestionBasket: items => invoke("question-basket:write", items),
     readQuestionWhereabouts: (file, questionId) => invoke("question-bank:whereabouts", file, questionId),
     collectQuestion: node => invoke("question-bank:collect", node),
+    isLastQuestionCopy: question => invoke("question-bank:last-copy", question),
+    keepReplacedQuestion: (path, id, modifiedAt) => invoke("question-bank:keep-replaced", path, id, modifiedAt),
     countOrphanQuestions: paths => invoke("question-bank:orphans", paths),
     keepOrphanQuestions: paths => invoke("question-bank:keep-orphans", paths),
     locateQuestions: questionIds => invoke("question-bank:locate", questionIds),

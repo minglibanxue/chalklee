@@ -75,6 +75,7 @@ const browserChannels = new Set([
   "whiteboard:read", "whiteboard:write", "whiteboard:save-blob", "whiteboard:read-blob",
   "workspace:transfer-entry", "workspace:merge-entries", "workspace:split-entry", "workspace:upload-entries", "workspace:download",
   "question-bank:collect", "question-bank:confirm-ai-solutions", "question-bank:orphans", "question-bank:keep-orphans", "question-bank:locate",
+  "question-bank:last-copy", "question-bank:keep-replaced",
   "question-bank:knowledge-for-edit", "question-bank:update-knowledge-content", "question-bank:undo-knowledge-content"
 ]);
 /**

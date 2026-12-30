@@ -19,6 +19,7 @@ import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspect
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { joinBasketGroupParts } from "../questionBank/basketGroupParts";
+import { useQuestionReplacement } from "../questionBank/useQuestionReplacement";
 import { QuestionPickContext, addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
@@ -858,6 +859,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     }
     return () => releases.reverse().forEach(release => release());
   }, change => { if (!libraryInSightRef.current) notify(removalChangeText(change), Boolean(change.error)); });
+  const { replaceQuestions, dialog: replacementDialog } = useQuestionReplacement(
+    activeTab && !activeTab.missing && !activeTab.stale ? activeTab.file.path : undefined, questionRemovals);
   const workspaceIndex = workspaceEntries(workspace?.root);
   const skillFolders = useMemo(() => workspace ? skillFoldersOf(workspaceIndex.files
     .filter(file => /[/\\]skill\.md$/i.test(file.path))
@@ -3632,7 +3635,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (!snapshots.length) { notify("这道题已删除或无法读取"); return; }
       // The paper says what it did, with its undo; the caret goes to what went in, which the list does not follow.
       const auto = bankAutoRef.current;
-      const placed = controller.insertQuestions(snapshots, mode === "replace" ? { replaceId: target!.id } : target ? { afterId: target.id } : undefined);
+      const placed = mode === "replace" ? await replaceQuestions(tab.file.path, controller, target!.id, snapshots)
+        : controller.insertQuestions(snapshots, target ? { afterId: target.id } : undefined);
+      if (!placed) return;
       if (auto) placed.questionIds.forEach(id => auto.placed.add(id));
       setKnowledgeBeside(current => current && current.searchId === bankLibrary.currentSearchId ? { ...current, placed: [...current.placed, ...placed.questionIds] } : current);
       if (placed.questionIds.length) {
@@ -3644,7 +3649,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         });
       }
     } catch (error) {
-      notify(errorMessage(error));
+      notify(errorMessage(error), true);
     } finally {
       setInsertingQuestions(false);
     }
@@ -3811,7 +3816,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         notify("这份文档不能插入知识");
         return;
       }
-      const inserted = withKnowledge ? controller.insertBasket!(parts, placement) : controller.insertQuestions(parts.map(part => part.snapshot as QuestionSnapshot), placement);
+      const snapshots = parts.map(part => part.snapshot as QuestionSnapshot);
+      const inserted = withKnowledge ? controller.insertBasket!(parts, placement)
+        : placement && "replaceId" in placement ? await replaceQuestions(tab.file.path, controller, placement.replaceId, snapshots)
+        : controller.insertQuestions(snapshots, placement);
+      if (!inserted) return;
       // Inserting from the library brings the paper back into view.
       showPlaceRef.current("documents");
       noteBasketPlaced(read, workspaceRelativePath(root, tab.file.path), true);
@@ -3822,7 +3831,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         notify(`已${inserted.replaced ? `替换${inserted.replaced}，放入` : "插入"} ${basketCountWords(knowledge, inserted.inserted)}，${skipped} 项已失效或无法读取，已跳过`);
       }
     } catch (error) {
-      notify(errorMessage(error));
+      notify(errorMessage(error), true);
     } finally {
       setInsertingQuestions(false);
     }
@@ -4724,8 +4733,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       knowledgePlaced = { title: knowledgeSnapshot.title, blockId: blockIds[0], lastId: blockIds[blockIds.length - 1] };
     }
     const inserted = !snapshots.length ? { inserted: 0, appended: false, questionIds: [] as string[] }
-      : controller.insertQuestions(snapshots, knowledgePlaced ? { afterId: knowledgePlaced.lastId } : action.replaceQuestionId ? { replaceId: action.replaceQuestionId }
+      : action.replaceQuestionId ? await replaceQuestions(file.path, controller, action.replaceQuestionId, snapshots, action.deadline)
+      : controller.insertQuestions(snapshots, knowledgePlaced ? { afterId: knowledgePlaced.lastId }
         : action.afterQuestionId ? { afterId: action.afterQuestionId } : { atEnd: true });
+    if (!inserted) throw new Error("已取消替换，原题未改动。");
     const root = workspace?.root.path;
     if (root) {
       const target = workspaceRelativePath(root, file.path);
@@ -5492,6 +5503,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           </aside>
         ) : null}
       </section>
+      {replacementDialog}
       {unsavedCloseDialog}
       {answerSelection && workspace ? <AnswerLinkDialog selection={answerSelection} files={workspaceIndex.files} busy={convertingPaths(conversionTasks)}
         onClose={() => setAnswerSelection(null)} onSave={saveAnswerLinks} /> : null}

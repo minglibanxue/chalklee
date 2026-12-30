@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { JSONContent } from "@tiptap/core";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocumen
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
-import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, replacementQuestion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 
 const sha = (character: string) => character.repeat(64);
@@ -300,6 +301,63 @@ describe("question bank insertion", () => {
 });
 
 describe("replacing a question", () => {
+  it("checks a live or incoming copy by the student-facing parts, including blank shapes and inline picture positions", () => {
+    const archive = { ...target(), assets: {} };
+    const make = (id: string, shape: string, before: boolean, answer: string): QuestionSnapshot["node"] => {
+      const picture = { type: "imageInline", attrs: { id: id + "_img", assetId: "target-img" } };
+      const digit = { type: "text", text: "3" };
+      return { type: "question", attrs: { id }, content: [
+        { type: "questionStem", content: [{ type: "paragraph", content: [
+          { type: "text", text: "根据图案在指定位置填数" }, ...(before ? [picture, digit] : [digit, picture]),
+          { type: "blank", attrs: { id: id + "_blank", shape, answer } }
+        ] }] }
+      ] };
+    };
+    const original = make("a", "circle", true, "4");
+    for (const incoming of [false, true]) {
+      const check = (shape: string, before: boolean) => {
+        const other = make("b", shape, before, "5");
+        const source = snapshot("乙.chalklee", "b", other, [{ ...archive.manifest.assets[0], data: bytes(1) }]);
+        return replacementQuestion({ type: "doc", content: incoming ? [original] : [original, other] } as JSONContent,
+          archive, "/w/甲.chalklee", "甲.chalklee", "a", incoming ? [source] : [], () => false);
+      };
+      expect(check("circle", true)).toBeNull();
+      expect(check("box", true)?.questionId).toBe("a");
+      expect(check("circle", false)?.questionId).toBe("a");
+    }
+  });
+
+  it("checks underlined whitespace in both unsaved and incoming questions", () => {
+    const archive = { ...target(), assets: {} };
+    const make = (id: string, left: boolean): QuestionSnapshot["node"] => {
+      const gap = { type: "text", text: "　　", marks: [{ type: "underline" }] };
+      const digit = { type: "text", text: "3" };
+      return { type: "question", attrs: { id }, content: [{ type: "questionStem", content: [
+        { type: "paragraph", content: [{ type: "text", text: "填一个数字使两位数是7的倍数" }, ...(left ? [gap, digit] : [digit, gap])] }
+      ] }] };
+    };
+    for (const incoming of [false, true]) for (const same of [false, true]) {
+      const other = make("b", same);
+      const check = replacementQuestion({ type: "doc", content: [make("a", true), ...incoming ? [] : [other]] } as JSONContent,
+        archive, "/w/甲.chalklee", "甲.chalklee", "a", incoming ? [snapshot("乙.chalklee", "b", other)] : [], () => false);
+      expect(check === null).toBe(same);
+    }
+  });
+
+  it("notices live copies inside boxes, ignores removed copies and distinguishes unsaved pictures", () => {
+    const archive = { ...target(), assets: {} };
+    archive.manifest.assets = ["a", "b"].map(id => ({ ...archive.manifest.assets[0], id, sha256: "pending-save" }));
+    const original = choice("q1", undefined, "a");
+    const check = (other: string, removed = false) => replacementQuestion({ type: "doc", content: [
+      original, { type: "box", content: [choice("q2", undefined, other)] }
+    ] } as JSONContent, archive, "/w/卷.chalklee", "卷.chalklee", "q1", [], id => removed && id === "q2");
+    expect(check("a")).toBeNull();
+    expect(check("a", true)?.questionId).toBe("q1");
+    expect(check("b")?.figures).toEqual(["asset:a"]);
+    expect(replacementQuestion({ type: "doc", content: [group] } as JSONContent,
+      archive, "/w/卷.chalklee", "卷.chalklee", "g", [snapshot("别卷.chalklee", "g", group)], () => false)).toBeNull();
+  });
+
   const old = { type: "question", attrs: { id: "old", number: { mode: "fixed", label: "例1" }, score: 5, styleRef: "page-break", tags: ["旧"], note: "去年讲过", citation: "2019 中考", difficulty: "hard" } };
 
   it("keeps the old question's number, score and style for the one question taking its place, and none of what describes it", () => {
