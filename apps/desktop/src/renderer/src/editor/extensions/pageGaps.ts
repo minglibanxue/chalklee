@@ -233,10 +233,18 @@ export type ChalkLeeColumnSkip = { pos: number; emptyColumns: number; restPx?: n
 
 /** A manual page break skips the remaining columns, without adding saved nodes. */
 export function setChalkLeeColumnPageBreaks(editor: Editor, specs: ChalkLeeColumnSkip[]) {
+  const tr = chalkLeeColumnBreakTransaction(editor, specs);
+  if (!tr) return false;
+  editor.view.dispatch(tr);
+  return true;
+}
+
+export function chalkLeeColumnBreakTransaction(editor: Editor, specs: ChalkLeeColumnSkip[]) {
+  const current = chalkLeePaginationGapsKey.getState(editor.state);
+  if (!specs.length && current?.decorations === DecorationSet.empty) return;
   const keyOf = (spec: ChalkLeeColumnSkip) => `${spec.emptyColumns}${spec.restPx === undefined ? "" : `-${spec.rest ? "rest" : "fill"}-${spec.restPx}`}${spec.place ? "-place" : ""}`;
   const signature = `columns:${specs.map(spec => `${spec.pos}:${keyOf(spec)}`).join("|")}`;
-  const current = chalkLeePaginationGapsKey.getState(editor.state);
-  if (current?.signature === signature) return false;
+  if (current?.signature === signature) return;
   const decorations = blockDecorationSet(editor.state.doc, specs.filter(spec => spec.emptyColumns > 0 || spec.restPx !== undefined).map(spec =>
     Decoration.widget(spec.pos, () => {
       const skip = document.createElement("span");
@@ -257,11 +265,10 @@ export function setChalkLeeColumnPageBreaks(editor: Editor, specs: ChalkLeeColum
   ));
   // A text edit can move a break without changing which column it ends in.
   // Its existing skip widget has already moved with the document transaction.
-  if (samePageDecorations(current?.decorations, decorations)) return false;
-  editor.view.dispatch(editor.state.tr
+  if (samePageDecorations(current?.decorations, decorations)) return;
+  return editor.state.tr
     .setMeta(chalkLeePaginationGapsKey, { decorations, signature } satisfies ChalkLeePaginationGapsState)
-    .setMeta("addToHistory", false));
-  return true;
+    .setMeta("addToHistory", false);
 }
 
 function samePageDecorations(current: DecorationSet | undefined, next: DecorationSet) {

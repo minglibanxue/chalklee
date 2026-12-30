@@ -207,6 +207,14 @@ img.ProseMirror-separator {
   height: attr(data-column-offset px);
 }
 
+/* The prefix ends at the first block's border box. Its spacing has already
+   collapsed with the preceding block or been discarded at a column break. */
+.chalklee-paper[data-column-count]:not([data-column-count="1"]) .chalklee-editor-content[data-column-offset]:not(.chalklee-column-measuring) > :first-child,
+.chalklee-paper[data-column-count]:not([data-column-count="1"]) .chalklee-editor-content[data-paper-from] > [data-paper-boundary]:first-child + * {
+  margin-top: 0 !important;
+  &.react-renderer > :is(.chalklee-box, .chalklee-question-object) { margin-top: 0 !important; }
+}
+
 .chalklee-paper:not([data-column-count="1"])[data-column-count] .chalklee-question-object {
   break-inside: auto !important;
 }

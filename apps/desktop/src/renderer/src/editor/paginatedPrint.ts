@@ -3,7 +3,7 @@ import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { alignChalkLeePageGaps, canRetainChalkLeeGapHeights, chalkLeePageSizePt, layoutUnits } from "./pagination";
 import { chalkLeeHeadingAnchorOf } from "./headingAnchors";
 import type { ColumnPages } from "./paperColumns";
-import { preparePrintFragments, preparePrintShell } from "./printPageFragments";
+import { preparePrintFragments, preparePrintShell, type PrintSheetContent } from "./printPageFragments";
 import { chalkLeeElementScale } from "./viewport";
 
 type ColumnRows = Pick<ColumnPages, "pitch" | "flowHeight" | "through" | "starts">;
@@ -21,8 +21,8 @@ export function createChalkLeePaginatedPrintRoot(
   paper: HTMLElement,
   page: ChalkLeePageAppearance,
   options: DocumentOutputOptions = {},
-  { trimColumnFlow = false, printerScales = false, columnRows }: {
-    trimColumnFlow?: boolean; printerScales?: boolean; columnRows?: ColumnRows
+  { trimColumnFlow = false, printerScales = false, columnRows, columnSheets }: {
+    trimColumnFlow?: boolean; printerScales?: boolean; columnRows?: ColumnRows; columnSheets?: Map<number, PrintSheetContent>
   } = {}
 ): HTMLElement | null {
   // The paper lays out the solutions collected at its end as they print (see solutionsAppendix.ts).
@@ -38,7 +38,7 @@ export function createChalkLeePaginatedPrintRoot(
     ? new Set(options.pages.filter(number => Number.isInteger(number) && number >= 1 && number <= sheets.length))
     : null;
   if (selected && !selected.size) return null;
-  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow, printerScales, columnRows);
+  const copy = () => copyPrintSheets(paper, page, sheets, selected, trimColumnFlow, printerScales, columnRows, columnSheets);
   const content = paper.querySelector<HTMLElement>(".chalklee-editor-content");
   if (!content || Number(paper.dataset.columnCount || page.columnCount || 1) !== 1) return copy();
   const gaps = Array.from(content.querySelectorAll<HTMLElement>(".chalklee-page-gap"));
@@ -96,8 +96,21 @@ function clearPlainPageGaps(paper: HTMLElement, copy: HTMLElement, sheets: HTMLE
 /** How much the PDF printer shrinks a root made with `printerScales`; 1 for any other. */
 export const printScaleOf = (root: HTMLElement) => Number(root.dataset.printScale) || 1;
 
+function cleanPrintCopy(copy: HTMLElement) {
+  copy.querySelectorAll(".chalklee-image-text").forEach(element => element.remove());
+  for (const node of copy.querySelectorAll<HTMLElement>("[contenteditable]")) node.setAttribute("contenteditable", "false");
+  for (const node of copy.querySelectorAll(".selected, .ProseMirror-selectednode, .is-editing, .has-caret, .is-answer-open")) {
+    node.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret", "is-answer-open");
+  }
+  for (const node of copy.querySelectorAll("[data-selected], [data-editing], [data-question-drop], [data-chalklee-active-cell]")) {
+    for (const attr of ["data-selected", "data-editing", "data-question-drop", "data-chalklee-active-cell"]) node.removeAttribute(attr);
+  }
+  for (const image of copy.querySelectorAll<HTMLImageElement>("img[data-chalklee-print-src]")) image.src = image.dataset.chalkleePrintSrc!;
+}
+
 function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheets: HTMLElement[],
-  selected: Set<number> | null, trimColumnFlow: boolean, printerScales: boolean, columnRows?: ColumnRows) {
+  selected: Set<number> | null, trimColumnFlow: boolean, printerScales: boolean, columnRows?: ColumnRows,
+  columnSheets?: Map<number, PrintSheetContent>) {
   const lastSheetIndex = selected ? Math.max(...selected) - 1 : sheets.length - 1;
   const root = paper.ownerDocument.createElement("main");
   root.id = "chalklee-paginated-print-root";
@@ -110,7 +123,6 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   root.append(style);
 
   const copy = paper.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll(".chalklee-image-text").forEach(element => element.remove());
   // Remove both halves of the screen scaling before applying the printer's own layout density.
   copy.style.removeProperty("transform");
   copy.style.removeProperty("zoom");
@@ -140,17 +152,21 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
   }
   // A sheet's offset is in the paper's units; under a transform of its own it is drawn smaller with the paper.
   const offset = (length: string) => density === 1 || zoomed ? length : `${length} / ${density}`;
-  if (sheets.length > 1 && Number(paper.dataset.columnCount || page.columnCount || 1) === 1) {
+  // Locking the height of a fragmented paragraph or trimming the blocks
+  // that balanced a preceding column changes every following break.
+  const solutionFlow = paper.hasAttribute("data-solution-columns");
+  if (!solutionFlow && sheets.length > 1 && Number(paper.dataset.columnCount || page.columnCount || 1) === 1) {
     preserveFormulaParagraphHeights(paper, copy, density);
   }
-  for (const node of copy.querySelectorAll<HTMLElement>("[contenteditable]")) node.setAttribute("contenteditable", "false");
-  for (const node of copy.querySelectorAll(".selected, .ProseMirror-selectednode, .is-editing, .has-caret, .is-answer-open")) {
-    node.classList.remove("selected", "ProseMirror-selectednode", "is-editing", "has-caret", "is-answer-open");
+  cleanPrintCopy(copy);
+  if (columnSheets) {
+    // A partial editor can never supply a missing page from its live DOM.
+    if (!selected || [...selected].some(page => !columnSheets.has(page - 1))) return null;
+    for (const { content } of columnSheets.values()) {
+      content.setAttribute("contenteditable", "false");
+      cleanPrintCopy(content);
+    }
   }
-  for (const node of copy.querySelectorAll("[data-selected], [data-editing], [data-question-drop], [data-chalklee-active-cell]")) {
-    for (const attr of ["data-selected", "data-editing", "data-question-drop", "data-chalklee-active-cell"]) node.removeAttribute(attr);
-  }
-  for (const image of copy.querySelectorAll<HTMLImageElement>("img[data-chalklee-print-src]")) image.src = image.dataset.chalkleePrintSrc!;
 
   const decorations = Array.from(copy.querySelectorAll(DESIGN_STYLES));
   root.append(...decorations);
@@ -178,10 +194,10 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
 
   // Split the cleaned snapshot before the continuous-flow fallback starts
   // removing or resizing blocks. The editor itself stays mounted and untouched.
-  const fragments = measured
-    ? preparePrintFragments(paper, copy, sheetRange, selected, decorations, hiddenRegionSelector) : undefined;
+  const fragments = columnSheets ?? (measured && !solutionFlow
+    ? preparePrintFragments(paper, copy, sheetRange, selected, decorations, hiddenRegionSelector) : undefined);
   const shell = fragments?.size ? preparePrintShell(paper, copy, sheetRange) : undefined;
-  const needsFlow = measured && fragments?.size !== (selected?.size ?? sheets.length);
+  const needsFlow = measured && !solutionFlow && fragments?.size !== (selected?.size ?? sheets.length);
   const columnOffsets = needsFlow && !singleColumn && canTrim && trimColumnFlow && columnRows
     ? verifiedColumnOffsets(paper, copy, root, columnRows) : undefined;
   const startParagraphs = needsFlow && singleColumn ? prepareParagraphStarts(paper, copy, sheetRange) : undefined;
@@ -208,7 +224,7 @@ function copyPrintSheets(paper: HTMLElement, page: ChalkLeePageAppearance, sheet
     if (fragment) {
       // Headers, page numbers and margin notes keep their original sheet coordinates.
       const surface = sheetPaper.querySelector<HTMLElement>(".chalklee-editor-surface")!;
-      if (!fragment.window) surface.style.top = sheet.style.top;
+      if (!fragment.window) surface.style.top = fragment.top == null ? sheet.style.top : `${fragment.top}px`;
       surface.style.clipPath = "none";
       surface.querySelector(".chalklee-editor-content")!.replaceWith(fragment.content);
     }

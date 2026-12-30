@@ -14,12 +14,13 @@ import { chooseChalkLeeOptionColumns } from "./extensions/optionNodeViews";
 import { settleMeasuredPictures } from "./imageAnchors";
 import { chalkLeeDesignLayoutCss } from "./designLayout";
 import { paperRangeOrigin, seedPaperHeadings } from "./paperRange";
+import { chalkLeeMeasurementTitlePreview } from "./titleAcross";
 
 type PaperEditor = Editor & { contentComponent?: ReturnType<typeof createContentComponent> };
 
 /** Use the paper's width, styles and node view providers, without changing
  * its document, DOM selection or active composition. */
-export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
+export function createPaperMeasurer(editor: PaperEditor, initial: Node, mode: "pagination" | "print" = "pagination") {
   const surface = editor.view.dom.closest<HTMLElement>(".chalklee-editor-surface");
   if (!surface || !editor.contentComponent) throw new Error("Paper is not mounted");
   const host = surface.cloneNode(false) as HTMLElement;
@@ -48,7 +49,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       content: initial as unknown as Content,
       onBeforeCreate: ({ editor: next }: { editor: PaperEditor }) => {
         next.contentComponent = editor.contentComponent;
-        trackMeasurementImages(next, "pagination");
+        trackMeasurementImages(next, mode);
       }
     });
     // An edit can restart measurement with a multi-page question. Its first
@@ -72,7 +73,8 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
   editor.on("destroy", destroy);
   return {
     measure, content, destroy,
-    async readRange(doc: Node, height: number, current: () => boolean, columns = false, prefix = 0) {
+    async readRange(doc: Node, height: number, current: () => boolean, columns = false, prefix = 0,
+      beforeColumns?: (content: HTMLElement, scale: number) => void) {
       const stale = () => !host.isConnected || measure.isDestroyed || !current();
       if (stale()) return false;
       if (columns) content.classList.add("chalklee-column-measuring");
@@ -87,6 +89,10 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
         tasks = collectPaperFormulas(measure, () => {
           measure.view.updateState(EditorState.create({ doc, plugins: measure.state.plugins }));
         });
+      }
+      if (columns) {
+        const preview = chalkLeeMeasurementTitlePreview(editor.state, measure.state);
+        if (preview) measure.view.dispatch(preview);
       }
       if (tasks) {
         for (const draw of tasks) {
@@ -104,6 +110,7 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       if (stale()) return false;
       // The pane may have been resized while the formulas and images loaded. Read and normalize
       // this batch at the scale actually on screen, including its block offsets and line boxes.
+      const started = performance.now();
       const scale = chalkLeeElementScale(content);
       // Keep local line coordinates precise even a thousand pages down.
       if (scroller) host.style.top = Math.round(scroller.scrollTop / scale - surface.offsetTop) + "px";
@@ -112,9 +119,16 @@ export function createPaperMeasurer(editor: PaperEditor, initial: Node) {
       settleMeasuredPictures(measure.view);
       if (columns) {
         measureChalkLeeColumnHints(content, height, scale, false, false);
-        if (prefix) content.dataset.columnOffset = String(prefix);
+        beforeColumns?.(content, scale);
+        if (prefix || origin?.from && mode !== "print") content.dataset.columnOffset = String(prefix);
         else delete content.dataset.columnOffset;
         content.classList.remove("chalklee-column-measuring");
+        // Fragmenting a dense range can cost another full layout pass.
+        // Let queued input cancel it before reading the column coordinates.
+        if (performance.now() - started >= 8) {
+          await yieldToEditorInput();
+          if (stale()) return false;
+        }
       } else {
         syncChalkLeeMatchingPaginationLayout(content, scale, height);
         syncQuestionPaginationLayout(content, scale, height);

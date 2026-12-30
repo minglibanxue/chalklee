@@ -35,7 +35,8 @@ describe("document-owned CSS design", () => {
     expect(compileChalkLeeDesignStyles(paint, "doc-one")).toEqual({
       css: compileChalkLeeDesign(paint, "doc-one"),
       affectsLayout: false,
-      measurementCss: ""
+      measurementCss: "",
+      needsContext: true
     });
     for (const css of [
       "p { color: red; line-height: 2; }",

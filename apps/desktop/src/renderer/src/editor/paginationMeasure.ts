@@ -8,6 +8,7 @@ import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { chalkLeeParagraphLook, chalkLeeStyleSelector, type ChalkLeePageAppearance, type ChalkLeeStyleTable, type ChalkLeeDocument } from "@chalklee/format";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
+import { PAPER_LAYOUT_DENSITY } from "./viewport";
 import { chalkLeeTrailingBlankLines, chooseChalkLeeBlankPages, withoutChalkLeeBlankPages } from "./trailingBlankPages";
 import { setChalkLeeColumnPageBreaks, setChalkLeePageGaps, type ChalkLeeColumnSkip, type ChalkLeePageGapFrame, type ChalkLeePageGapSpec } from "./extensions/pageGaps";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount, chalkLeeColumnsRemaining, chalkLeeNodeEndPositionAt, chalkLeeNodeStartPositionAt, keepChalkLeeHeadingsWithNext, keepChalkLeeOptionMarkersWithContent, keepChalkLeeShortGroupsTogether, measureChalkLeeGapHeightAbove, mergeChalkLeeFlowLines, paginateChalkLeeFlow, syncChalkLeeMatchingPaginationLayout, tableRowBreakAvailability, type ChalkLeeFlowOpening, type ChalkLeePaginationFlowItem, type ChalkLeeRepeatedTableHeader } from "./pagination";
@@ -331,27 +332,62 @@ export function reflowChalkLeeColumns(
   // On first open, the editor mounts at the measuring width. Start fragmentation
   // now that the column hints are known, before locating any authored page breaks.
   pendingPaper?.removeAttribute("data-column-layout-pending");
+  const { before, sheetStep } = placeColumnBreaks(editor, content, document, scale, contentHeight);
+  const rect = content.getBoundingClientRect();
+  const margins = document.appearance.page.marginsPt;
+  const size = { width: rect.width / scale, height: rect.height / scale };
+  const pages = (height: number) => chalkLeeColumnPageCount(height, pageSizePx(document).height,
+    (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX);
+  const pageCount = pages(size.height);
+  const shownPages = chooseChalkLeeBlankPages(editor, pageCount, Math.min(pageCount, pages(writtenColumnHeight(editor, content, rect.top, before) / scale)));
+  return { size, pageCount: shownPages, rules: document.appearance.page.columnRule ? columnRules(content, rect.top, scale, shownPages, sheetStep, contentHeight) : null };
+}
+
+// Chromium rounds the height and the row gap separately. Using their
+// unrounded sum to fill the last column makes the result depend on how
+// many sheets were measured before the current one.
+export function columnRowMetrics(height: number, gap: number) {
+  const units = PAPER_LAYOUT_DENSITY * 64;
+  const rowHeight = Math.floor(height * units) / units;
+  return { units, rowHeight, rowPitch: rowHeight + Math.floor(gap * units) / units };
+}
+
+/** Resolve breaks after native fragmentation, in either a complete paper or a measured range. */
+export function placeColumnBreaks(editor: Editor, content: HTMLElement, document: ChalkLeeDocument, scale: number, contentHeight: number) {
   const columns = chalkLeeColumnLayout(document.appearance.page);
   const pageBreaks = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-page-break]"));
   const columnStarts = Array.from(content.querySelectorAll<HTMLElement>(":scope > [data-chalklee-column-start]"));
   const { before } = stylePagination(editor, content);
   const { marginsPt } = document.appearance.page;
-  const sheetStep = contentHeight + (marginsPt.top + marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX;
+  const gap = (marginsPt.top + marginsPt.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX;
+  const sheetStep = contentHeight + gap;
+  const { rowPitch } = columnRowMetrics(contentHeight, gap);
   const skipOf = (element: Element | null) => element?.matches(".chalklee-column-page-skip") ? element as HTMLElement : null;
   const isAcross = (element: Element | null | undefined) => Boolean(element?.matches("[data-across-columns]"));
-  // Earlier manual breaks can move later ones to a different column. Iterate
-  // until their skip counts settle; at most one pass per authored break, and two
-  // more for each before a title across the columns, which are measured in steps.
+  // Filling the last column before a spanning title rebalances the preceding
+  // text. Allow the remaining space to converge even for an isolated title.
+  // Stop on stable decorations or a repeated set of fills.
   const titles = pageBreaks.filter(element => isAcross(skipOf(element.nextElementSibling)?.nextElementSibling ?? element.nextElementSibling)).length
     + Array.from(before.values()).filter(isAcross).length;
-  for (let pass = 0; pass <= pageBreaks.length + columnStarts.length + before.size + titles * 2; pass += 1) {
+  const seen = titles ? new Set<string>() : null;
+  const titlePasses = columns.count * Math.ceil(Math.log2(Math.max(2, contentHeight)));
+  const limit = pageBreaks.length + columnStarts.length + before.size + titles * titlePasses;
+  let specs: ChalkLeeColumnSkip[] = [];
+  // Start each forced section in a fresh column. With equal-height columns
+  // its length then stays the same as earlier breaks move it across sheets.
+  const uniform = before.size > 2 && !pageBreaks.length && !columnStarts.length && !content.querySelector("[data-across-columns]");
+  const sections = uniform ? Array.from(before).sort(([a], [b]) => a - b) : before;
+  if (uniform && !content.querySelector(".chalklee-column-page-skip")) {
+    setChalkLeeColumnPageBreaks(editor, Array.from(sections, ([pos]) => ({ pos, emptyColumns: columns.count })));
+  }
+  for (let pass = 0; pass <= limit; pass += 1) {
     const { left, top } = pageBreaks.length || columnStarts.length || before.size ? content.getBoundingClientRect() : { left: 0, top: 0 };
     const remaining = (rect: DOMRect) => chalkLeeColumnsRemaining((rect.left - left) / scale, columns.widthPt * 4 / 3, columns.gapPt * 4 / 3, columns.count);
     /** The room under a place in its column, less a pixel for rounding: no title fits in that. */
     const roomUnder = (y: number) => {
       // A column measured a hair above its sheet still starts it.
       const offset = Math.max(0, (y - top) / scale + .5);
-      return Math.max(0, Math.floor(contentHeight - offset % sheetStep) - 1);
+      return Math.max(0, Math.floor(contentHeight - offset % rowPitch) - 1);
     };
     /** The last column of the sheet, filled from where it starts, once the breaks before it are placed. */
     const lastColumn = (skip: HTMLElement | null, emptyColumns: number) => {
@@ -359,7 +395,7 @@ export function reflowChalkLeeColumns(
       const breaks = skip?.querySelectorAll("span:not([class])").length;
       return rect && !skip?.hasAttribute("data-rest") && breaks === emptyColumns && remaining(rect) === 0 ? roomUnder(rect.top) : Math.floor(contentHeight) - 1;
     };
-    const specs: ChalkLeeColumnSkip[] = pageBreaks.flatMap((element): ChalkLeeColumnSkip[] => {
+    specs = pageBreaks.flatMap((element): ChalkLeeColumnSkip[] => {
       const pos = chalkLeeNodeEndPosition(editor, element, "pageBreak");
       if (pos == null) return [];
       const rect = element.getClientRects()[0], skip = skipOf(element.nextElementSibling);
@@ -375,7 +411,8 @@ export function reflowChalkLeeColumns(
       if (pos != null && rect && !isAcross(next)) specs.push({ pos, emptyColumns: Math.max(0,
         Math.min(columns.count, Number(element.dataset.chalkleeColumnStart)) - (columns.count - remaining(rect))) });
     }
-    for (const [pos, element] of before) {
+    let shift = 0;
+    for (const [pos, element] of sections) {
       if (isAcross(element)) {
         const skip = skipOf(element.previousElementSibling), place = skip?.querySelector(".chalklee-column-page-place")?.getClientRects()[0];
         const emptyColumns = place ? remaining(place) : 0;
@@ -385,21 +422,24 @@ export function reflowChalkLeeColumns(
       // Measure the first skip already placed, not the block it pushed to the next sheet.
       const host = element.matches(".chalklee-question-object") && element.parentElement?.matches(".react-renderer")
         ? element.parentElement : element;
-      const previous = host.previousElementSibling;
-      const start = previous?.matches(".chalklee-column-page-skip") ? previous.firstElementChild : host;
-      const rect = start?.getClientRects()[0];
-      if (rect) specs.push({ pos, emptyColumns: 1 + remaining(rect) });
+      const skip = skipOf(host.previousElementSibling);
+      const rect = (skip?.firstElementChild ?? host).getClientRects()[0];
+      if (!rect) continue;
+      // Apply the earlier corrections in document order. Otherwise each
+      // pass moves every later break and may settle just one more exercise.
+      // Recheck the resulting positions in the next browser layout.
+      const emptyColumns = 1 + (remaining(rect) + columns.count - shift) % columns.count;
+      specs.push({ pos, emptyColumns });
+      if (uniform) shift = (shift + emptyColumns - (skip?.childElementCount ?? 0) + columns.count) % columns.count;
     }
     if (!setChalkLeeColumnPageBreaks(editor, specs)) break;
+    if (seen) {
+      const key = JSON.stringify(specs);
+      if (seen.has(key)) break;
+      seen.add(key);
+    }
   }
-  const rect = content.getBoundingClientRect();
-  const margins = document.appearance.page.marginsPt;
-  const size = { width: rect.width / scale, height: rect.height / scale };
-  const pages = (height: number) => chalkLeeColumnPageCount(height, pageSizePx(document).height,
-    (margins.top + margins.bottom) * 4 / 3 + DOCUMENT_PAGE_GAP_PX);
-  const pageCount = pages(size.height);
-  const shownPages = chooseChalkLeeBlankPages(editor, pageCount, Math.min(pageCount, pages(writtenColumnHeight(editor, content, rect.top, before) / scale)));
-  return { size, pageCount: shownPages, rules: document.appearance.page.columnRule ? columnRules(content, rect.top, scale, shownPages, sheetStep, contentHeight) : null };
+  return { before, sheetStep, specs };
 }
 
 /** A stretch of the line between the columns, in the paper's own pixels from the top of the body. */
@@ -415,6 +455,19 @@ function columnRules(content: HTMLElement, top: number, scale: number, pageCount
   const starts = across.filter(element => !element.previousElementSibling?.matches("[data-across-columns]"));
   if (!starts.length || starts.length === 1 && !starts[0].previousElementSibling) return null;
   const at = (y: number) => (y - top) / scale, margin = (element: Element, side: "marginTop" | "marginBottom") => parseFloat(getComputedStyle(element)[side]) || 0;
+  const titles = starts.map(start => {
+    let end = start;
+    while (end.nextElementSibling?.matches("[data-across-columns]")) end = end.nextElementSibling as HTMLElement;
+    return { top: at(start.getBoundingClientRect().top) - margin(start, "marginTop"),
+      bottom: at(end.getBoundingClientRect().bottom) + margin(end, "marginBottom") };
+  });
+  const front = Number(content.querySelector<HTMLElement>(":scope > [data-chalklee-front-spacer]")?.dataset.pages) || 0;
+  return columnRuleStretches(titles, pageCount, sheetStep, contentHeight, front);
+}
+
+/** Clip the lines to the written area of each sheet, excluding titles and front matter. */
+export function columnRuleStretches(titles: { top: number; bottom: number }[], pageCount: number,
+  sheetStep: number, contentHeight: number, front: number) {
   const stretches: ChalkLeeColumnRuleStretch[] = [];
   const add = (from: number, to: number) => {
     for (let sheet = Math.max(0, Math.floor(from / sheetStep)); sheet < pageCount && sheet * sheetStep < to; sheet += 1) {
@@ -422,13 +475,10 @@ function columnRules(content: HTMLElement, top: number, scale: number, pageCount
       if (end - start > 2) stretches.push({ top: Math.round(start * 10) / 10, height: Math.round((end - start) * 10) / 10 });
     }
   };
-  // The pages of a cover and contents have no columns.
-  let from = (Number(content.querySelector<HTMLElement>(":scope > [data-chalklee-front-spacer]")?.dataset.pages) || 0) * sheetStep;
-  for (const start of starts) {
-    let end = start;
-    while (end.nextElementSibling?.matches("[data-across-columns]")) end = end.nextElementSibling as HTMLElement;
-    add(from, at(start.getBoundingClientRect().top) - margin(start, "marginTop"));
-    from = at(end.getBoundingClientRect().bottom) + margin(end, "marginBottom");
+  let from = front * sheetStep;
+  for (const title of titles) {
+    add(from, title.top);
+    from = title.bottom;
   }
   add(from, pageCount * sheetStep);
   return stretches;

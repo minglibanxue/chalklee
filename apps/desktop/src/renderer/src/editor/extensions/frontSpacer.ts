@@ -6,6 +6,8 @@ import { DOCUMENT_PAGE_GAP_PX } from "../../viewers/pageAppearance";
 import type { ChalkLeeEditorLayout } from "../layoutAppearance";
 import { chalkLeeColumnLayout, chalkLeePageSizePt } from "../pagination";
 import { chalkLeeEditorFrontPages } from "../tableOfContents";
+import { paperRangeOrigin } from "../paperRange";
+import { paperViewport } from "../paperViewport";
 import { createChalkLeePageGap } from "./pageGaps";
 
 const key = new PluginKey("chalkLeeFrontSpacer");
@@ -23,6 +25,7 @@ export function chalkLeeFrontSpacerPageHeightPx(page: ChalkLeePageAppearance) {
 export const ChalkLeeFrontSpacerExtension = Extension.create({
   name: "chalkLeeFrontSpacer",
   addProseMirrorPlugins() {
+    const editor = this.editor;
     let cached: { set: DecorationSet; doc: unknown } | null = null;
     return [new Plugin({
       key,
@@ -31,6 +34,9 @@ export const ChalkLeeFrontSpacerExtension = Extension.create({
           const layout = state.doc.attrs.runtimeLayout as ChalkLeeEditorLayout | null;
           const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
           if (!page || !(layout?.cover || layout?.tableOfContents)) return DecorationSet.empty;
+          // A window positions the body below the front sheets. A measuring
+          // range never owns the cover or a partial table of contents.
+          if (paperRangeOrigin(state.doc) || paperViewport(editor)?.pages) return DecorationSet.empty;
           if (cached?.doc === state.doc) return cached.set;
           const pages = chalkLeeEditorFrontPages(state.doc, layout, page);
           const height = chalkLeeFrontSpacerPageHeightPx(page);

@@ -1013,12 +1013,16 @@ export const chalkLeeQuestionNumbering = (table: ChalkLeeStyleTable | undefined,
   return chalkLeeCategoryNumbering(own ? chalkLeeStyleTableForOwnLook(table, category, own) : table, category);
 };
 
-/** The rules for one question's own number, space and words, by its id, over its class's; its frame is drawn on the question. */
-export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory | null | undefined, own: ChalkLeeQuestionOwnLook | null | undefined, id: string): string {
-  if (!own || !/^[\w-]+$/.test(id)) return "";
+/** Several questions of the same kind can share the rules for their number, spacing and words. */
+export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, category: ChalkLeeQuestionCategory | null | undefined, own: ChalkLeeQuestionOwnLook | null | undefined, id: string | readonly string[]): string {
+  if (!own) return "";
+  const targets = (typeof id === "string" ? [id] : id).filter(key => /^[\w-]+$/.test(key)).map(key => `[data-node-id="${key}"]`);
+  if (!targets.length) return "";
+  // Keep the same specificity and the same own-question marker for panel overrides.
+  const target = targets.length === 1 ? targets[0] : `[data-node-id]:where(${targets.join(", ")})`;
   const kind = chalkLeeQuestionCategoryOf(category);
   // Over the document's own rules, which are kept to its paper by as much.
-  const paper = ".chalklee-editor-content.chalklee-editor-content", question = `${paper} .chalklee-question-object[data-node-id="${id}"]`;
+  const paper = ".chalklee-editor-content.chalklee-editor-content", question = `${paper} .chalklee-question-object${target}`;
   const rules: string[] = [];
   if (chalkLeeOwnLookHasNumber(own)) {
     const look = chalkLeeDrawnNumbering(chalkLeeStyleTableForOwnLook(table, kind, own), kind);
@@ -1027,7 +1031,7 @@ export function chalkLeeOwnLookCss(table: ChalkLeeStyleTable | undefined, catego
       numberBeforeSelectors(`:is(${question}, ${question}[data-question-number-mode="continue"] [data-chalklee-subquestions] .chalklee-question-object)`, true)));
     else if (look) {
       rules.push(`${question} { ${chalkLeeCategoryNumberDeclarations(look).join("; ")}; }`);
-      rules.push(...categoryNumberDrawing(look, `.chalklee-question-object[data-node-id="${id}"]`, ownNumbers => numberBeforeSelectors(question, ownNumbers)));
+      rules.push(...categoryNumberDrawing(look, `.chalklee-question-object${target}`, ownNumbers => numberBeforeSelectors(question, ownNumbers)));
     }
   }
   // The space itself is kept by what stands before the question.

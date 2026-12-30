@@ -36,17 +36,20 @@ export function paperSnapshot(editor: Editor): Node {
 
 /** A mounted destination can be selected immediately. A remote one must
  * still belong to this revision and this click after its page is ready. */
-export function prepareOutlineTarget(editor: Editor, id: string): Promise<boolean> | undefined {
+export function preparePaperTarget(editor: Editor, id: string | number): Promise<boolean> | undefined {
   const session = sessions.get(editor);
   const viewport = paperViewport(editor);
   const target = viewport ?? session;
   if (!target) return;
   const request = ++target.request;
-  const mounted = () => editor.view.dom.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
+  // A review can point at an inline picture without a node id. Its position
+  // already comes from the live document, so don't look it up in the outline.
+  const mounted = () => typeof id === "number" ? !viewport || id >= viewport.start && id < viewport.end
+    : editor.view.dom.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
   if (mounted()) return;
   const doc = paperSnapshot(editor);
-  let position: number | undefined;
-  doc.descendants((node, at) => {
+  let position: number | undefined = typeof id === "number" ? id : undefined;
+  if (position === undefined) doc.descendants((node, at) => {
     if (position !== undefined) return false;
     if (node.attrs.id === id || node.type.name === "outputAppendix" && id === CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID) {
       position = at;

@@ -9,6 +9,15 @@ describe("heading looks in document CSS", () => {
     expect(compileChalkLeeDesignStyles("p:nth-child(2) { font-size: 18pt; }", "paper").measurementCss).toBeNull();
   });
 
+  it("distinguishes local colours from colours that depend on other blocks even when neither changes geometry", () => {
+    const local = compileChalkLeeDesignStyles("h3 { color: blue; }", "paper");
+    const contextual = compileChalkLeeDesignStyles("p:nth-child(2) { color: blue; }", "paper");
+    expect(local.measurementCss).toBe("");
+    expect(local.needsContext).toBeFalsy();
+    expect(contextual.measurementCss).toBe("");
+    expect(contextual.needsContext).toBe(true);
+  });
+
   it("keeps heading ornaments with their block and rejects layouts that need the rest of the paper", () => {
     const local = `h2 { position: relative; }
       h2 > .chalklee-heading-number { display: inline-block; min-width: 2em; }

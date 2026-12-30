@@ -7,7 +7,7 @@ import { CHALKLEE_STANDARD_APPEARANCE, createChalkLeeArchive, readChalkLeeArchiv
 import { createEmptyChalkLeeDocument, sanitizeChalkLeeEditorJson } from "./editing";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeHasTitleAcross, chalkLeeTitleAcrossDecorations, ChalkLeeTitleAcrossExtension, chalkLeeTitlePreviewTransaction } from "./titleAcross";
+import { chalkLeeHasTitleAcross, chalkLeeMeasurementTitlePreview, chalkLeeTitleAcrossDecorations, ChalkLeeTitleAcrossExtension, chalkLeeTitlePreviewTransaction } from "./titleAcross";
 import { CHALKLEE_PAPERS, chalkLeeMarginPreset, chalkLeePageSettingsTransaction, chalkLeePaperOf, chalkLeePaperPatch, chalkLeePaperSidePatch } from "./pageSettings";
 import { chalkLeeBodySettingsTransaction, chalkLeeShownBody, chalkLeeTypedFontSize, chalkLeeTypedLineHeight } from "./bodySettings";
 import { chalkLeeDocumentFontFamilies } from "./latinFont";
@@ -59,7 +59,12 @@ describe("editable paper properties", () => {
     };
     expect(preview({ ...page, columnCount: 2, titleAcrossColumns: true })).toEqual(["期中测试", "姓名：____"]);
     expect(chalkLeeHasTitleAcross(state)).toBe(true);
+    let measured = EditorState.create({ doc: state.doc, plugins: state.plugins });
+    measured = measured.apply(chalkLeeMeasurementTitlePreview(state, measured)!);
+    expect(chalkLeeTitleAcrossDecorations(measured).find()).toHaveLength(2);
     expect(preview()).toEqual([]);
+    measured = measured.apply(chalkLeeMeasurementTitlePreview(state, measured)!);
+    expect(chalkLeeHasTitleAcross(measured)).toBe(false);
     state = state.apply(closeHistory(chalkLeePageSettingsTransaction(state, { columnCount: 2 })!));
     expect(preview({ ...page, columnCount: 2 })).toEqual([]);
     expect(chalkLeeHasTitleAcross(state)).toBe(false);

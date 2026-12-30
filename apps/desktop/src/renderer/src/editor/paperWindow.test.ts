@@ -6,7 +6,7 @@ import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes"
 import { ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
 import { PaperWindow, paperRange } from "./paperWindow";
-import { bindPaperWindow, paperSnapshot, prepareOutlineTarget } from "./paperSession";
+import { bindPaperWindow, paperSnapshot, preparePaperTarget } from "./paperSession";
 import { snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
 import { closeHistory } from "@tiptap/pm/history";
@@ -68,15 +68,15 @@ describe("paper editing ranges", () => {
     bindPaperWindow(editor, paper, mount);
     vi.stubGlobal("CSS", { escape: (s: string) => s });
     try {
-      const first = prepareOutlineTarget(editor, "a");
-      const next = prepareOutlineTarget(editor, "b");
+      const first = preparePaperTarget(editor, "a");
+      const next = preparePaperTarget(editor, "b");
       expect(mount).toHaveBeenLastCalledWith(original, original.child(0).nodeSize + original.child(1).nodeSize, expect.any(Function));
       mounted.mockReturnValue(true);
       expect(await first).toBe(false);
       expect(await next).toBe(true);
-      expect(prepareOutlineTarget(editor, "b")).toBeUndefined();
+      expect(preparePaperTarget(editor, "b")).toBeUndefined();
       mounted.mockReturnValue(false);
-      const pending = prepareOutlineTarget(editor, "a");
+      const pending = preparePaperTarget(editor, "a");
       paper.apply(state.tr.insertText("改", 1));
       expect(await pending).toBe(false);
     } finally { vi.unstubAllGlobals(); }

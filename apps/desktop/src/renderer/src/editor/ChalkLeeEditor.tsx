@@ -35,12 +35,13 @@ import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
 import { headingTitleSource } from "../../../shared/document/titleMath";
-import { chalkLeeHasTitleAcross, chalkLeeTitlePreviewTransaction } from "./titleAcross";
-import { deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
-import { openColumnPrintLayout, paginateViewport, suspendPaperPagination } from "./paperPagination";
+import { chalkLeeTitlePreviewTransaction } from "./titleAcross";
+import { attachPaperViewport, deferPaperSelectionScroll, needsPaperViewport, virtualizePaper, paperViewport } from "./paperViewport";
+import { canPaginateColumns, openColumnPrintLayout, paginateViewport, suspendPaperPagination } from "./paperPagination";
+import { independentColumnStyles } from "./paperColumns";
 import { chalkLeeBlankPagesShown, setChalkLeeBlankPageOutput } from "./trailingBlankPages";
 import { pauseQuestionRangeOnListScroll } from "./paperTextSelection";
-import { paperSnapshot, prepareOutlineTarget } from "./paperSession";
+import { paperSnapshot, preparePaperTarget } from "./paperSession";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { chalkLeeElementScale, notePaperScroll, PAPER_LAYOUT_DENSITY, usePaperDisplayStyle } from "./viewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
@@ -143,7 +144,7 @@ import { whiteboardQuestionAt, whiteboardQuestionInView, whiteboardStops } from 
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
-import { findChalkLeeConversionPlace } from "./conversionPlace";
+import { conversionPageStart, findChalkLeeConversionPlace } from "./conversionPlace";
 import { followUpItemAnswerWaiting, followUpItemLeftAsWords, followUpItemThrough } from "../../../shared/conversion/tasks";
 import { chalkLeeMissedQuestions } from "./questionMarking";
 import { chalkLeePlacedAnswers, chalkLeeSureAnswers, chalkLeeWaitingAnswers, chalkLeeWaitingOf } from "./answerPlacing";
@@ -169,7 +170,7 @@ import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { isWaitingAnswerButton, useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetTableId, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
-import { chalkLeeOwnLookOf, chalkLeeOwnLooksIn, chalkLeeQuestionAt, type ChalkLeeOwnLookEntry } from "./questionOwnLook";
+import { chalkLeeOwnLookOf, chalkLeeOwnLooksIn, chalkLeeQuestionAt, groupQuestionLooks, type ChalkLeeOwnLookEntry } from "./questionOwnLook";
 import { StudentSolutionPreviewContext } from "./StudentSolutionPreview";
 import { ChalkLeeNumberPrefix } from "./ChalkLeeNumberPrefix";
 import { ChalkLeeNoneInDocument, ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
@@ -206,6 +207,7 @@ import { createChalkLeePrintRoot } from "./printRoot";
 import { chalkLeeContentHasMath, chalkLeeShownDocument, chalkLeeShownFontFamilies, chalkLeeWordDocument, useChalkLeeChineseFont, useChalkLeeLatinFont } from "./latinFont";
 import { chalkLeePaperFontFamilies, chalkLeePaperFontStyle } from "../../../shared/document/bodyFonts";
 import { createChalkLeePaginatedPrintRoot, printScaleOf } from "./paginatedPrint";
+import { prepareSelectedColumnPrint } from "./selectedColumnPrint";
 import { withChalkLeePrintRoot } from "./printSnapshot";
 import { decodeChalkLeePrintImages, PRINT_IMAGE_SELECTOR } from "./printImages";
 import { DocumentOutputDialog, type DocumentOutputAction } from "./DocumentOutputDialog";
@@ -534,7 +536,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [paperPicture, setPaperPicture] = useState<number | null>(null);
   useEffect(() => { if (paperElement !== "decoration") setPaperPicture(null); }, [paperElement]);
   const questionNumberPaper = useMemo(() => chalkLeeQuestionNumberPaperAttributes(shownLayout.questionNumbering), [shownLayout.questionNumbering]);
-  const [designLayoutCss, setDesignLayoutCss] = useState("");
+  const designLayoutSheet = useRef<HTMLStyleElement>(null);
   // The scope the paper carries and the scope its CSS is compiled under must be the same string for the whole life of
   // the editor: a fresh one on a later render would leave every rule written for the old scope matching nothing.
   const designScope = `doc-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -544,7 +546,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // reads back, while a document's CSS may only read them.
   // The questions drawn their own way, 只这一道, whose rules go with the sheet's, over their kinds'.
   const [ownLooks, setOwnLooks] = useState<readonly ChalkLeeOwnLookEntry[]>([]);
-  const styleSource = useMemo(() => [chalkLeeStyleTableCss(lookLayout.styles, { numberedFrom: lookLayout.headingNumbering ? lookLayout.headingNumbering.fromLevel ?? 2 : undefined }), ...ownLooks.map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.id))].filter(Boolean).join("\n"), [lookLayout.styles, lookLayout.headingNumbering, ownLooks]);
+  const styleSource = useMemo(() => [
+    chalkLeeStyleTableCss(lookLayout.styles, { numberedFrom: lookLayout.headingNumbering ? lookLayout.headingNumbering.fromLevel ?? 2 : undefined }),
+    ...groupQuestionLooks(ownLooks).map(item => chalkLeeOwnLookCss(lookLayout.styles, item.category, item.own, item.ids))
+  ].filter(Boolean).join("\n"), [lookLayout.styles, lookLayout.headingNumbering, ownLooks]);
   const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
   const headingsApart = useMemo(() => chalkLeeHeadingLevelsNumberedApart(designSource), [designSource]);
   const documentSheet = useMemo(() => designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope, { panelCss: styleSource }) : null, [designSource, designScope, styleSource]);
@@ -553,6 +558,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     styleSource.trim() ? compileChalkLeeDesignStyles(styleSource, designScope, { ownSheet: true }) : null
   ), [documentSheet, styleSource, designScope]);
   const designCss = designStyles?.css ?? "";
+  const localColumns = !documentSheet?.needsContext && independentColumnStyles(lookLayout.styles);
+  const plainColumns = !designSource && !ownLooks.length && localColumns;
   // Each box style's own decoration CSS, and the style previewed on a box while its thumbnail is pointed at.
   // A style pointed at for one box, or in 排版 for every box of its kind, shown as `boxes` has it.
   const [boxStylePreview, setBoxStylePreview] = useState<{ boxId: string; style: ChalkLeeBoxStyle; boxes?: ChalkLeeBoxStylePreview } | null>(null);
@@ -765,6 +772,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // titled 例1, 例2…: the box styles that now number them come with the editor's layout.
     return prepareEditorContent(chalkLeeSequentialNumbersAsAuto(archive.document));
   }, [archive.document]);
+  const longPaper = useMemo(() => needsPaperViewport(editorContent), [editorContent]);
+  const interactivePaper = !isSample && (!initialSolutionVisibility || !!agentConnection);
   useEffect(() => { modifiedAtRef.current = modifiedAt; }, [modifiedAt]);
 
   const outlinedDoc = useRef<ProseMirrorNode>();
@@ -791,10 +800,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     content: editorContent,
     onBeforeCreate: ({ editor: nextEditor }) => {
       installNodeViewPortals(nextEditor);
-      const layout = editorContent.attrs?.runtimeLayout;
-      if (!isSample && !initialSolutionVisibility && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents
-        && (chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 || !designSource && !designStyles)
-        && needsPaperViewport(editorContent)) {
+      // An interactive tab can start on a specific paper version and still paginate on demand.
+      if (interactivePaper && longPaper && documentSheet?.measurementCss !== null
+        && (chalkLeeColumnLayout(layoutDocument.appearance.page).count === 1 || localColumns)) {
         const output = paperViewOptions(paperView, initialTeacherContent);
         const giveRoom = !layoutSample && output.answerSpace !== false && outputAnswerSpaceByDefault(initialTeacherContent, output);
         virtualizePaper(nextEditor, editorContent, giveRoom ? (doc, plugins) => initialPaperWithRooms(doc, plugins, transientRooms,
@@ -1121,13 +1129,16 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   }, [active, editor]);
 
   useLayoutEffect(() => {
-    const paper = paperRef.current;
-    if (!paper || !designCss) { setDesignLayoutCss(""); return; }
+    const paper = paperRef.current, sheet = designLayoutSheet.current;
+    if (!paper || !designCss || !sheet) return;
     // A measurement batch has its own label rules. Its temporary nodes must
     // not rewrite the live sheet and schedule another layout on every batch.
     const content = editor && paperViewport(editor) ? editor.view.dom : paper;
     const sync = () => {
-      setDesignLayoutCss(chalkLeeDesignLayoutCss(content, designScope));
+      // Updating the labels of newly mounted questions need not render
+      // the whole editor on every turn of the page.
+      const css = chalkLeeDesignLayoutCss(content, designScope);
+      if (sheet.textContent !== css) sheet.textContent = css;
       paginationSchedulerRef.current?.schedule();
     };
     // React node views mount after the editor's initial layout effect, and can
@@ -1345,15 +1356,17 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // How far a book's left-hand sheets stand aside from its right-hand ones; the paper is as wide as both together.
   const sheetsAsidePx = pageMetrics.pageCount - frontPages > 1 ? chalkLeeSheetShiftPx(layoutDocument.appearance.page, frontPages + 1, frontPages) : 0;
   // A contents entry clicked on the paper puts the caret at the start of its heading.
-  const goToHeading = useCallback((id: string) => {
+  const goToHeading = useCallback(async (id: string) => {
     if (!editor) return;
+    const ready = preparePaperTarget(editor, id);
+    if (ready && !await ready) return;
     let position: number | null = null;
     editor.state.doc.forEach((node, offset) => { if (position === null && node.type.name === "heading" && node.attrs.id === id) position = offset; });
     // The solutions collected at the end are only shown.
     if (position === null && id !== CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID) return;
     if (position !== null) editor.chain().setTextSelection(position + 1).focus(undefined, { scrollIntoView: false }).run();
-    Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>("[data-node-id]") ?? []).find(element => element.dataset.nodeId === id)
-      ?.scrollIntoView({ block: "start", behavior: "smooth" });
+    editor.view.dom.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: "start", behavior: ready ? "instant" : "smooth" });
   }, [editor]);
   const omitFromContents = useCallback((id: string) => {
     const transaction = editor ? chalkLeeTocListingTransaction(editor.state, id, false) : null;
@@ -3250,9 +3263,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     finally { setExportingMd(false); }
   }, [editor, exportingMd, exportingEditable, exportingPdf, printing, filePath]);
 
-  const waitForPrintLayout = useCallback(async () => {
+  const waitForPrintLayout = useCallback(async (keepRange = false) => {
     const viewport = editor && paperViewport(editor);
-    if (viewport) {
+    if (viewport && !keepRange) {
       if (viewport.pages) viewport.expand();
       paginationReadyRef.current = false;
       paginationSchedulerRef.current?.schedule();
@@ -3319,27 +3332,34 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       setEditorNotice(result.canceled ? "已取消 PDF 导出" : `PDF 已导出：${fileNameFromPath(result.filePath)}${result.studentPath ? `、${fileNameFromPath(result.studentPath)}` : ""}`);
     };
     let columnPrint: ReturnType<typeof openColumnPrintLayout>;
+    let selection: Awaited<ReturnType<typeof prepareSelectedColumnPrint>>;
     try {
       flushChalkLeePendingEditorDrafts(editor);
+      const revision = editRevisionRef.current;
       // Completed column layouts can use the current paper for either
       // output without opening a second editor or losing the reading range.
-      if (!pdf || !window.chalkLee.browser) columnPrint = openColumnPrintLayout(editor);
-      if (pdf && (window.chalkLee.browser || paperViewport(editor)?.pages)) {
+      if (!pdf || !window.chalkLee.browser) {
+        if (plainColumns && options.pages?.length && !options.studentCopy) {
+          selection = await prepareSelectedColumnPrint(editor, layoutDocument, options, pdf, waitForPrintLayout);
+          if (revision !== editRevisionRef.current) throw new Error("文档已变化，请重新确认卷面。");
+        }
+        if (!selection) columnPrint = openColumnPrintLayout(editor);
+      }
+      if (pdf && !selection && (window.chalkLee.browser || paperViewport(editor)?.pages)) {
         await savePdf();
         return;
       }
-      const revision = editRevisionRef.current;
-      const paper = await waitForPrintLayout();
+      const paper = selection?.paper ?? await waitForPrintLayout();
       if (!paper.isConnected || !paper.getBoundingClientRect().height || revision !== editRevisionRef.current) {
         throw new Error("文档已变化，请重新确认卷面。");
       }
       const current = { ...archiveRef.current.document, content: chalkLeeCurrentContent(editor) };
       const title = chalkLeeTitleFromContent(current.content, current.metadata.title || fileNameWithoutExtension(filePath));
-      const sheetCount = paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
+      const sheetCount = selection?.count ?? paper.querySelectorAll(".chalklee-paper-sheets > .chalklee-paper-sheet").length;
       const pages = normalizeOutputPages(options.studentCopy ? undefined : options.pages, sheetCount);
       const effectiveOptions = { ...options, pages };
       // A PDF's pages are shrunk by the printer; the print dialog takes the paper as it is drawn.
-      const paginated = createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, {
+      const paginated = selection?.root ?? createChalkLeePaginatedPrintRoot(paper, current.appearance.page, effectiveOptions, {
         trimColumnFlow: true, printerScales: pdf,
         columnRows: columnPrint?.pages.doc === editor.state.doc ? columnPrint.pages : undefined
       });
@@ -3361,9 +3381,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     } finally {
       if (pdf) setPdfStatus(null);
       else setPrinting(false);
+      selection?.finish();
       columnPrint?.finish();
     }
-  }, [editor, filePath, printing, exportingPdf, exportingEditable, waitForPrintLayout]);
+  }, [editor, filePath, printing, exportingPdf, exportingEditable, plainColumns, layoutDocument, waitForPrintLayout]);
 
   useEffect(() => {
     if (!active) return;
@@ -3608,43 +3629,51 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (layoutVisible) updateViewportPage();
   }, [layoutVisible, updateViewportPage]);
 
+  const preparingOutput = outputAction !== null || printing || exportingPdf;
+  // A small document can grow into a book in a single paste. The measured
+  // length also catches layouts with very few, unusually tall blocks.
+  const pageOnDemand = interactivePaper && (longPaper || pageMetrics.pageCount >= 64);
   const reflowPagination = useCallback((onlyEdits: boolean, pending?: PendingPageLayout) => {
     const paper = paperRef.current;
     const content = paper?.querySelector<HTMLElement>(".chalklee-editor-content");
     if (!editor || !paper || !content || content.querySelector(".chalklee-image-node:is(.is-resizing, .is-drag-source)")) return;
     if (!content.getClientRects().length) return;
-    // Only the whole flow tells where the columns under each title start.
-    if (paperViewport(editor) && chalkLeeHasTitleAcross(editor.state)) return paperViewport(editor)?.expand();
     const scale = chalkLeeElementScale(paper);
     const columns = chalkLeeColumnLayout(layoutDocument.appearance.page).count > 1;
     const ordinaryFlow = !columns && !designSource && !designRef.current?.css;
-    if (paperViewport(editor)?.pages) {
-      const layout = editor.state.doc.attrs.runtimeLayout;
-      // The measuring surface inherits the sheet currently on screen, including
-      // a preview. Only layouts that need the entire flow require expansion.
-      if ((!columns || !designSource && !designStyles) && documentSheet?.measurementCss !== null && !layout?.cover && !layout?.tableOfContents && !solutionsAtEnd) {
-        if (paginateViewport(editor, layoutDocument, (pageCount, complete, pageAt) => {
-          if (editor.isDestroyed) return;
-          if (complete && chalkLeeLayoutNamesHeadings(lookLayout)) {
-            const pages: Record<string, number> = {};
-            editor.state.doc.forEach((node, pos) => {
-              if (node.type.name === "heading" && node.attrs.id) pages[node.attrs.id] = pageAt(pos + 1);
-            });
-            setHeadingPages(current => sameChalkLeeValue(current, pages) ? current : pages);
-          }
-          setPartialPages(!complete);
-          if (complete) paginatedDocRef.current = editor.state.doc;
-          appliedPageCountRef.current = pageCount;
-          paginationReadyRef.current = true;
-          setPaginationReady(true);
-          const currentPage = Math.min(pageCount, pageMetricsRef.current.currentPage);
-          pageMetricsRef.current = { currentPage, pageCount };
-          setPageMetrics(old => old.currentPage === currentPage && old.pageCount === pageCount ? old : { currentPage, pageCount });
-        }, lookPreview ?? boxStylePreview)) return;
-      } else {
-        paperViewport(editor)?.expand();
+    const viewport = paperViewport(editor);
+    if (viewport?.pages || !viewport && pageOnDemand && !preparingOutput) {
+      const supported = documentSheet?.measurementCss !== null && !solutionsAtEnd
+        && (!columns || localColumns && canPaginateColumns(editor.state.doc));
+      if (viewport && !supported) {
+        viewport.expand();
+        paginationSchedulerRef.current?.schedule();
         return;
       }
+      if (!viewport && supported) attachPaperViewport(editor);
+    }
+    if (paperViewport(editor)?.pages) {
+      const layout = editor.state.doc.attrs.runtimeLayout;
+      paginateViewport(editor, layoutDocument, (pageCount, complete, pageAt, rules) => {
+        if (editor.isDestroyed) return;
+        setColumnRules(current => JSON.stringify(current) === JSON.stringify(rules) ? current : rules);
+        if (complete && (layout?.tableOfContents || chalkLeeLayoutNamesHeadings(lookLayout))) {
+          const pages: Record<string, number> = {};
+          editor.state.doc.forEach((node, pos) => {
+            if (node.type.name === "heading" && node.attrs.id) pages[node.attrs.id] = pageAt(pos + 1);
+          });
+          setHeadingPages(current => sameChalkLeeValue(current, pages) ? current : pages);
+        }
+        setPartialPages(!complete);
+        if (complete) paginatedDocRef.current = editor.state.doc;
+        appliedPageCountRef.current = pageCount;
+        paginationReadyRef.current = true;
+        setPaginationReady(true);
+        const currentPage = Math.min(pageCount, pageMetricsRef.current.currentPage);
+        pageMetricsRef.current = { currentPage, pageCount };
+        setPageMetrics(old => old.currentPage === currentPage && old.pageCount === pageCount ? old : { currentPage, pageCount });
+      }, lookPreview ?? boxStylePreview);
+      return;
     }
     const previous = paginatedDocRef.current;
     // Focus may have moved to the sidebar during the typing pause. A single
@@ -3682,7 +3711,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     } else {
       // Measuring everything also keeps what each block measured, so that the first edit after opening the paper
       // or changing it from elsewhere measures only the blocks it changed.
-      const flowMeasurement = !designSource && !designRef.current?.css
+      const flowMeasurement = ordinaryFlow
         ? editor.isFocused && onlyEdits && !formulasChanged ? "edit" : "full"
         : undefined;
       // Moving a page boundary can move hundreds of sheets. Let the browser
@@ -3732,9 +3761,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     // every text mutation whose page positions stayed the same.
     paper.dispatchEvent(new Event("chalklee:pagination-change"));
     return measured;
-  }, [designSource, designStyles, documentSheet, editor, layoutDocument, solutionsAtEnd, lookLayout, lookPreview, boxStylePreview]);
+  }, [designSource, designStyles, documentSheet, localColumns, editor, layoutDocument, solutionsAtEnd, lookLayout, lookPreview, boxStylePreview, pageOnDemand, preparingOutput]);
 
-  const preparingOutput = outputAction !== null || printing || exportingPdf;
   useLayoutEffect(() => {
     const scroller = scrollerRef.current, paper = paperRef.current;
     if (visible && editor && scroller && paper) return keepChalkLeeColumnPosition(editor, scroller, paper);
@@ -4997,8 +5025,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       const span = knowledgeSpansRef.current.find(item => item.id === knowledgeId);
       return span ? { id: span.id, title: span.title, tags: [...span.tags] } : null;
     },
-    revealConversionPlace: ({ question, page, nodeId, assetId, whole }) => {
-      if (!editor) return false;
+    revealConversionPlace: ({ question, page, sourceId, nodeId, assetId, whole }) => {
+      if (!editor || editor.isDestroyed) return false;
       // The picture or paragraph itself, while the teacher has it; else its question.
       const exact = findChalkLeeConversionPlace(editor.state.doc, { nodeId, assetId });
       // A note about a whole question, as its options left in its stem, selects the question the paragraph is in.
@@ -5015,11 +5043,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         controller.goToOutline(owner);
         return true;
       }
+      const show = (position: number, block: "center" | "start") => {
+        const scroll = () => {
+          const dom = editor.view.nodeDOM(position), element = dom instanceof HTMLElement ? dom : dom?.parentElement;
+          if (!element?.getClientRects().length) return false;
+          element.scrollIntoView({ block, behavior: "smooth" });
+          return true;
+        };
+        const pending = preparePaperTarget(editor, position);
+        if (pending) {
+          void pending.then(ready => { if (ready) scroll(); });
+          return true;
+        }
+        return scroll();
+      };
       if (exact !== null) {
         // Marked before scrolling: an update after it would stop the smooth scroll where it started.
         editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, exact));
-        const dom = editor.view.nodeDOM(exact), element = dom instanceof HTMLElement ? dom : dom?.parentElement;
-        if (element?.getClientRects().length) { element.scrollIntoView({ block: "center", behavior: "smooth" }); return true; }
+        if (show(exact, "center")) return true;
       }
       const heading = keptPageHeading(page);
       // A number can come again in one document, as in a workbook numbering each part from 1: of the questions with
@@ -5038,7 +5079,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         });
         id = first(found);
       }
-      if (!id) return false;
+      if (!id) {
+        editor.view.dispatch(chalkLeeNodeHighlightTransaction(editor.state, null));
+        const source = sourceId ?? archiveRef.current.document.provenance?.sources[0]?.id;
+        if (source && page !== undefined) {
+          const start = conversionPageStart(editor.state.doc, placedAnchors(), page, source);
+          if (start !== null) show(start, "start");
+        }
+        return false;
+      }
       // A question answered at its blank has no height of its own; going to it as an outline item lands on the blank,
       // which is marked so it stands out in the passage around it.
       // A page kept as its image is found by its heading, which is in no question.
@@ -5134,7 +5183,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     },
     goToOutline: async (target) => {
       if (typeof target !== "string") return;
-      const pending = editor && prepareOutlineTarget(editor, target);
+      const pending = editor && preparePaperTarget(editor, target);
       if (pending && !(await pending)) return;
       if (editor && findChalkLeeQuestionContext(editor.state.doc, target)) {
         flushChalkLeePendingEditorDrafts(editor);
@@ -6011,7 +6060,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       <div className="chalklee-editor-scroll-shell">
         {!layoutVisible ? <div className="chalklee-editor-loading chalklee-editor-layout-pending" aria-hidden="true"><span className="loading-spinner" /></div> : null}
         {editor && findRequest ? <ChalkLeeFindBar editor={editor} request={findRequest} onNotice={setEditorNotice} onClose={() => setFindRequest(null)} /> : null}
-        <div ref={scrollerRef} className="chalklee-editor-scroll" tabIndex={typesetting ? -1 : undefined} data-layout-pending={layoutVisible ? undefined : "true"} style={{ paddingBlock: DOCUMENT_PAGE_GAP_PX * zoom / 100 }}
+        <div ref={scrollerRef} className="chalklee-editor-scroll" tabIndex={typesetting ? -1 : undefined} data-layout-pending={layoutVisible ? undefined : "true"} style={{
+          paddingBlock: DOCUMENT_PAGE_GAP_PX * zoom / 100,
+          // Keep the paper's own scroll position while switching to and from full column flow.
+          overflowAnchor: windowed || pageOnDemand ? "none" : undefined
+        }}
           onPointerDown={(event) => {
             // A click anywhere but on the selected cover, contents, header or footer ends its selection: the blank
             // around the paper, its margins, and its words, even where the caret does not move.
@@ -6059,8 +6112,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-column-rules={columnCount > 1 && columnRules ? "drawn" : undefined}
               data-long-columns={columnCount > 1 && pageMetrics.pageCount >= LONG_COLUMN_PAGES ? "" : undefined}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
-              data-column-blocks={columnCount > 1 && !designSource && !designStyles ? "" : undefined}
-              data-column-layout-pending={columnCount > 1 && !windowed && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
+              data-column-blocks={columnCount > 1 && plainColumns ? "" : undefined}
+              data-column-layout-pending={columnCount > 1 && !windowed && !paginationReady && !layoutVisible && plainColumns ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-heading-apart={headingsApart}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place === "left" || decoration.place === "right") ? "true" : undefined}
@@ -6147,7 +6200,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 editor.view.focus();
               }}
             >
-              {designCss ? <style data-chalklee-design-layout="">{designLayoutCss}</style> : null}
+              {designCss ? <style ref={designLayoutSheet} data-chalklee-design-layout="" /> : null}
               {designCss ? <style data-chalklee-design-sheet="">{designCss}</style> : null}
               {boxStylesCss ? <style data-chalklee-box-styles="">{boxStylesCss}</style> : null}
               <div ref={paperSheetsRef} className="chalklee-paper-sheets" aria-hidden="true">

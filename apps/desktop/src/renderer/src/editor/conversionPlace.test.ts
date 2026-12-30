@@ -1,6 +1,6 @@
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { findChalkLeeConversionPlace } from "./conversionPlace";
+import { conversionPageStart, findChalkLeeConversionPlace } from "./conversionPlace";
 
 const schema = new Schema({ nodes: {
   doc: { content: "block+" },
@@ -16,6 +16,16 @@ describe("finding a place to check in the document", () => {
     schema.node("image", { id: "moved", assetId: "page_3_figure_1" }),
     schema.node("paragraph", { id: "page_4_source_1" }, [schema.text("看图"), schema.node("picture", { assetId: "page_4_figure_2" })])
   ]);
+
+  it("uses surviving document order on the same page of the same original for a missing passage", () => {
+    const anchors = ["deleted", "page_4_source_1", "moved"].map(nodeId =>
+      ({ sourceId: "answers", nodeId, locator: { kind: "pdf" as const, page: 4 } }));
+    anchors.push({ sourceId: "paper", nodeId: "page_3_source_1", locator: { kind: "pdf", page: 4 } });
+    expect(conversionPageStart(doc, anchors, 4, "answers")).toBe(doc.child(0).nodeSize);
+    expect(conversionPageStart(doc, anchors, 4, "paper")).toBe(0);
+    expect(conversionPageStart(doc, anchors, 3, "answers")).toBeNull();
+    expect(conversionPageStart(doc, anchors.slice(0, 1), 4, "answers")).toBeNull();
+  });
 
   it("goes to the picture itself, also within a line, and to the paragraph once the picture is gone", () => {
     expect(doc.nodeAt(findChalkLeeConversionPlace(doc, { nodeId: "page_3_source_1", assetId: "page_3_figure_1" })!)!.attrs.id).toBe("moved");

@@ -1,34 +1,89 @@
 import type { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
-import type { ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeeStyleTable } from "@chalklee/format";
+import { chalkLeeTitleAcross } from "../../../shared/document/titleAcross";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { pageContentHeightPx, pageSizePx } from "./pageView";
 import { createPaperMeasurer } from "./paperMeasurement";
 import { paperMountCost, paperRange, TILE_BUDGET } from "./paperRange";
 import { measureColumnFormulas } from "./columnFormulaPaint";
-import { PAPER_LAYOUT_DENSITY } from "./viewport";
 import { chalkLeeColumnLayout, chalkLeeColumnPageCount } from "./pagination";
 import { chalkLeeTrailingBlankLines } from "./trailingBlankPages";
-import { fitChalkLeeWideFormulas, measureChalkLeeColumnHints } from "./paginationMeasure";
+import { columnRowMetrics, columnRuleStretches, fitChalkLeeWideFormulas, measuredColumnFit, measureChalkLeeColumnHints, placeColumnBreaks, restoreColumnFit } from "./paginationMeasure";
+import type { ChalkLeeColumnSkip } from "./extensions/pageGaps";
 import { flushChalkLeeOptionColumns, restoreChalkLeeOptionColumns } from "./extensions/optionNodeViews";
 import { yieldToEditorInput } from "./editing";
+import { blockContentKinds, FREE, LIFTED } from "./blockContent";
+import { pictureFlow } from "./imageFlow";
 
 const independent = new WeakMap<Node, boolean>();
 
-// A manual column skip or a floating picture can reach across a cut. Keep
-// such papers in one native flow, including after pasting into a long paper.
+// Category frames belong to the question. Its number and the spacing before
+// the following question come from autoNumbers on the whole document.
+export function independentColumnStyles(styles?: ChalkLeeStyleTable): boolean {
+  return !styles || (!Object.keys(styles.lists ?? {}).length
+    && Object.values(styles.paragraphs ?? {}).every(({ look }) => !look?.css?.trim() && !look?.keepWithNext && !look?.fitWords));
+}
+
+// Each of these regions contains its ordinary floats, including a stem
+// sharing its picture with the choices. Free pictures may reach other questions.
+const pictureRegions = new Set(["questionStem", "questionMaterial", "questionAnalysis", "questionAnswer", "option"]);
 export function independentColumnBlocks(node: Node): boolean {
   if (node.isText) return true;
   const known = independent.get(node);
   if (known !== undefined) return known;
   const attrs = node.attrs;
-  const safe = node.type.name !== "pageBreak" && attrs.runtimeStyle?.["--chalklee-break-before"] !== "page"
-    && !attrs.pictureAnchor && !attrs.studentAnchor && !attrs.imagePairId && !attrs.besideQuestionId
-    // Automatic rows stay within one question region. Only wrapped or explicitly paired pictures can cross a cut.
-    && (node.type.name !== "image" || attrs.layout == null || attrs.layout === "block")
-    && node.content.content.every(independentColumnBlocks);
+  const safe = (attrs.runtimeStyle?.["--chalklee-break-before"] !== "page" || node.type.name === "question" || node.type.name === "questionGroup")
+    && (!(attrs.freeFloat || attrs.pictureAnchor || attrs.studentAnchor || attrs.besideQuestionId)
+      || node.type.name === "image" && attrs.freeFloat && !attrs.imagePairId && (attrs.layout === "wrap-left" || attrs.layout === "wrap-right"))
+    && node.content.content.every(child => {
+      if (child.type.name === "pageBreak" && node.type.name !== "doc") return false;
+      const layout = child.attrs.layout;
+      if (layout === "wrap-left" || layout === "wrap-right") {
+        if (child.type.name === "image") {
+          if (child.attrs.freeFloat ? !["doc", "questionStem", "questionMaterial"].includes(node.type.name)
+            : !pictureRegions.has(node.type.name)) return false;
+        } else if (node.type.name === "doc") return false;
+      } else if (child.type.name === "image" && layout != null && layout !== "block") return false;
+      return independentColumnBlocks(child);
+    });
   independent.set(node, safe);
   return safe;
+}
+
+/** A float can extend below its question and past several short questions.
+ * Protect cuts while measuring at column width and again after fragmentation.
+ * The two layouts can put a different amount of text beside the picture. */
+function joinWrappedBlocks(content: HTMLElement, scale: number, joined: Set<Element>,
+  columns?: { step: number; pitch: number; count: number }) {
+  const pictures = content.querySelectorAll<HTMLElement>("[data-chalklee-image][data-image-free]");
+  if (!pictures.length) return;
+  const box = content.getBoundingClientRect();
+  const along = (rect: DOMRect) => {
+    const y = (rect.top - box.top) / scale;
+    if (!columns) return y;
+    const page = Math.floor((y + .5) / columns.pitch);
+    const column = Math.floor(((rect.left - box.left) / scale + .5) / columns.step);
+    return (page * (columns.count - 1) + column) * columns.pitch + y;
+  };
+  const ends = new Map<Element, number>();
+  for (const picture of pictures) {
+    let owner: Element = picture;
+    while (owner.parentElement && owner.parentElement !== content) owner = owner.parentElement;
+    const margin = parseFloat(getComputedStyle(picture).marginBottom) || 0;
+    for (const rect of picture.getClientRects()) {
+      const bottom = along(rect) + rect.height / scale + margin;
+      ends.set(owner, Math.max(ends.get(owner) ?? 0, bottom));
+    }
+  }
+  let bottom = -Infinity;
+  for (const block of content.children) {
+    if (bottom > -Infinity) {
+      const rect = block.getClientRects()[0];
+      if (rect && along(rect) < bottom) joined.add(block);
+    }
+    bottom = Math.max(bottom, ends.get(block) ?? -Infinity);
+  }
 }
 
 // Keep the small results of measuring at column width. Re-entering the
@@ -36,20 +91,19 @@ export function independentColumnBlocks(node: Node): boolean {
 // questions twice, and newly created options would initially try four across.
 const layoutNodes = ".chalklee-question-object, .chalklee-group-solution, .chalklee-box, [data-chalklee-options]";
 const flags = ["paginationSplit", "paginationKeepTogether", "paginationKeepBody", "paginationKeepRegions",
-  "paginationOverflow", "paginationColumnSplit", "columnOptionsWrap", "autoColumns"];
-function columnHints(block: HTMLElement, prefix: number, formulas?: ReturnType<typeof measureColumnFormulas>) {
-  const canStart = block.matches("p,h1,h2,h3,h4,h5,h6,.node-question,.node-questionGroup")
-    && !parseFloat(getComputedStyle(block).marginTop)
-    && (!block.classList.contains("react-renderer") || !block.firstElementChild || !parseFloat(getComputedStyle(block.firstElementChild).marginTop));
+  "paginationOverflow", "paginationColumnSplit", "columnOptionsWrap", "autoColumns", "solutionRoom"];
+function columnHints(block: HTMLElement, prefix: number, formulas?: ReturnType<typeof measureColumnFormulas>, skips?: ChalkLeeColumnSkip[]) {
+  const canStart = block.matches("p,h1,h2,h3,h4,h5,h6,.node-question,.node-questionGroup,.node-box");
   return {
     formulas,
+    skips,
     prefix: canStart ? prefix : undefined,
     nodes: Array.from(block.querySelectorAll<HTMLElement>(layoutNodes), el => flags.map(key => el.dataset[key])),
-    fit: !!block.querySelector(".chalklee-math-render:is([data-broken], [style*='zoom']), .chalklee-tab"),
+    fit: measuredColumnFit(block),
     arranged: !!block.querySelector("[data-chalklee-subquestions][data-sub-columns]")
   };
 }
-type Hints = ReturnType<typeof columnHints>;
+type Hints = ReturnType<typeof columnHints> & { title?: { top: number; bottom: number } };
 const applied = new WeakMap<HTMLElement, Hints>();
 
 export function applyColumnHints(editor: Editor, pages: ColumnPages, from: number, to: number, scale: number, height: number) {
@@ -80,9 +134,16 @@ export function applyColumnHints(editor: Editor, pages: ColumnPages, from: numbe
         }
       });
     });
+    if (!previous && Array.isArray(hints.fit) && restoreColumnFit(block, hints.fit)) continue;
     if (hints.fit || previous?.fit) fit.push(block);
   }
-  for (const block of fit) fitChalkLeeWideFormulas(block, scale, true);
+  for (const block of fit) {
+    // Breaking a formula can move the line below the preceding picture.
+    // Fit the resulting pieces in the space they now have, as in measurement.
+    const wrapping = block.hasAttribute("data-image-flow");
+    if (fitChalkLeeWideFormulas(block, scale, !wrapping) && wrapping && block.querySelector("[data-broken]"))
+      fitChalkLeeWideFormulas(block, scale);
+  }
 }
 
 type Start = { index: number; page: number };
@@ -101,6 +162,44 @@ export type ColumnPages = {
   written: number;
   count: number;
 };
+
+// At a boundary the preceding block owns the skip. A range starting on
+// the new sheet already has the correct origin and must not skip again.
+// Keep nested paragraph breaks relative to their enclosing block as well.
+function blockSkips(doc: Node, specs: ChalkLeeColumnSkip[]) {
+  const blocks = new Map<number, ChalkLeeColumnSkip[]>();
+  for (const spec of specs) {
+    const at = doc.resolve(spec.pos);
+    const index = at.depth ? at.index(0) : at.index(0) - 1;
+    if (index < 0) continue;
+    const skips = blocks.get(index) ?? [];
+    skips.push({ ...spec, pos: at.depth ? spec.pos - at.before(1) : doc.child(index).nodeSize });
+    blocks.set(index, skips);
+  }
+  return blocks;
+}
+
+export function columnSkips(layout: ColumnPages, from: number, to: number) {
+  const skips: ChalkLeeColumnSkip[] = [];
+  for (let i = from; i < to; i++) {
+    const local = layout.hints[i].skips;
+    if (local) for (const spec of local) skips.push({ ...spec, pos: layout.offsets[i] + spec.pos });
+  }
+  return skips;
+}
+
+export function measuredColumnRules(layout: ColumnPages, pitch: number, height: number, front: number) {
+  const titles: { top: number; bottom: number }[] = [];
+  for (let i = 0; i < layout.through; i++) {
+    const title = layout.hints[i].title;
+    if (!title) continue;
+    const y = (front + layout.pages[i]) * layout.pitch;
+    if (i && layout.hints[i - 1].title) titles[titles.length - 1].bottom = y + title.bottom;
+    else titles.push({ top: y + title.top, bottom: y + title.bottom });
+  }
+  if (!titles.length || titles.length === 1 && layout.hints[0].title && !front) return null;
+  return columnRuleStretches(titles, front + layout.count, pitch, height, front);
+}
 
 function startBefore(starts: Start[], page: number) {
   let lo = 0, hi = starts.length;
@@ -122,13 +221,66 @@ function firstOnOrAfter(layout: ColumnPages, page: number, through = layout.thro
   return lo;
 }
 
+/** Only a forced start on each side rules out a continuation from a
+ * neighbouring sheet. A clean viewport start alone is not a print cut. */
+export function columnPrintRanges(layout: ColumnPages, selected: readonly number[]) {
+  const { doc, pages, hints, through } = layout;
+  if (through !== doc.childCount || blockContentKinds(doc) & (FREE | LIFTED)) return;
+  const boundary = (i: number) => i === 0 || i === through ||
+    doc.child(i).attrs.runtimeStyle?.["--chalklee-break-before"] === "page"
+      && hints[i - 1].skips?.some(skip => skip.pos === doc.child(i - 1).nodeSize && skip.emptyColumns > 0);
+  const ranges = [];
+  for (const number of selected) {
+    const index = number - 1;
+    const from = firstOnOrAfter(layout, index), to = firstOnOrAfter(layout, number);
+    if (pages[from] !== index || (to < through ? pages[to] : layout.all) !== number
+      || !boundary(from) || !boundary(to)) return;
+    for (let i = from; i < to; i++) {
+      const node = doc.child(i);
+      const trailing = i === through - 1 && i !== from && node.type.name === "paragraph" && !node.content.size;
+      if (!trailing && node.type.name !== "question" && node.type.name !== "questionGroup") return;
+      if (hints[i].prefix === undefined || hints[i].skips?.some(skip => i !== to - 1 || skip.pos !== node.nodeSize)) return;
+    }
+    ranges.push({ index, from, to });
+  }
+  return ranges;
+}
+
 /** The last block above the viewport may continue into a later column.
  * Keep it whole, and let the following heading see the next block. */
 export function columnRange(layout: ColumnPages, first: number, last: number) {
-  let from = Math.max(0, firstOnOrAfter(layout, first) - 1);
+  return safeColumnRange(layout, Math.max(0, firstOnOrAfter(layout, first) - 1),
+    Math.min(layout.through, firstOnOrAfter(layout, last + 1) + 2));
+}
+
+function safeColumnRange(layout: ColumnPages, from: number, to: number) {
   while (from > 0 && layout.hints[from].prefix === undefined) from--;
-  const to = Math.min(layout.through, firstOnOrAfter(layout, last + 1) + 2);
+  // A chapter and its first section can both start on the next sheet.
+  // Without the paragraph they introduce, the browser moves them back
+  // into the last visible column until the reader scrolls a little more.
+  while (to < layout.through && (layout.hints[to - 1].title || layout.doc.child(to - 1).type.name === "heading"
+    || blockContentKinds(layout.doc.child(to)) & LIFTED)) to++;
   return { from, to, page: layout.pages[from], prefix: layout.hints[from].prefix ?? 0 };
+}
+
+/** Share the cost of entering the next sheet across scroll frames. Only
+ * extend an edge already on screen, and never cut a float from its text. */
+export function bufferColumnRange(layout: ColumnPages, first: number, last: number, upward: boolean) {
+  const visible = columnRange(layout, first, last);
+  const neighbour = upward ? columnRange(layout, first - 1, last) : columnRange(layout, first, last + 1);
+  const start = upward ? neighbour.from : visible.to;
+  const end = upward ? visible.from : neighbour.to;
+  if (end - start < 2) return visible;
+  let total = 0;
+  for (let i = start; i < end; i++) total += paperMountCost(layout.doc.child(i));
+  // A second DOM update costs more than mounting a light sheet in one go.
+  if (total < 460 && end - start < 12) return visible;
+  let at = upward ? end : start;
+  let budget = total / 2;
+  while (budget > 0 && (upward ? at > start : at < end)) {
+    budget -= paperMountCost(layout.doc.child(upward ? --at : at++));
+  }
+  return safeColumnRange(layout, upward ? at : visible.from, upward ? visible.to : at);
 }
 
 /** Fill only the columns before the first mounted block on its sheet.
@@ -167,6 +319,9 @@ function reuseColumnTail(result: ColumnPages, previous: ColumnPages, start: Star
   const delta = result.doc.childCount - previous.doc.childCount;
   const match = previous.starts.find(s => s.index === start.index - delta);
   if (!match) return false;
+  // Adding or deleting the last free picture above an otherwise identical
+  // sheet changes how its questions lay out until the next heading.
+  if ((pictureFlow(result.doc)?.[start.index] ?? 0) !== (pictureFlow(previous.doc)?.[match.index] ?? 0)) return false;
   const shift = start.page - match.page;
   result.hints = result.hints.slice(0, start.index).concat(previous.hints.slice(match.index));
   result.pages.length = start.index;
@@ -188,7 +343,7 @@ function columnBatchEnd(doc: Node, previous: number, max: number, minGrowth = 12
   const min = previous + Math.max(12, minGrowth);
   for (let i = previous; i < limit; i++) {
     cost += paperMountCost(doc.child(i));
-    if (i >= min && cost > TILE_BUDGET * 8) return i;
+    if (i >= min && cost > TILE_BUDGET * 3) return i;
   }
   return limit;
 }
@@ -199,15 +354,17 @@ export async function measureColumnPages(editor: Editor, doc: Node, layout: Chal
   const height = pageContentHeightPx(layout);
   const sheet = pageSizePx(layout).height, pitch = sheet + DOCUMENT_PAGE_GAP_PX;
   const rowGap = pitch - height;
-  // The browser rounds the row and the gap separately to layout units.
-  // Rounding their sum instead accumulates a visible drift on long papers.
-  const units = PAPER_LAYOUT_DENSITY * 64;
-  const rowHeight = Math.floor(height * units) / units;
-  const rowPitch = rowHeight + Math.floor(rowGap * units) / units;
+  const { units, rowHeight, rowPitch } = columnRowMetrics(height, rowGap);
+  const titles = chalkLeeTitleAcross(layout.appearance.page)
+    && doc.content.content.some(node => node.type.name === "heading" && node.attrs.level === 1);
   const columns = chalkLeeColumnLayout(layout.appearance.page);
   const step = (columns.widthPt + columns.gapPt) * 4 / 3;
   const lines = chalkLeeTrailingBlankLines(doc);
-  const writtenEnd = lines?.from && lines.to === doc.content.size ? doc.resolve(lines.from).index(0) : doc.childCount;
+  const trailing = lines?.from && lines.to === doc.content.size ? doc.resolve(lines.from) : null;
+  // A manually requested blank sheet also belongs in print.
+  let writtenEnd = trailing && trailing.nodeBefore?.type.name !== "pageBreak" ? trailing.index(0) : doc.childCount;
+  const styles: ChalkLeeStyleTable | undefined = doc.attrs.runtimeLayout?.styles;
+  const styledBreaks = Object.values(styles?.paragraphs ?? {}).some(style => style.look?.pageBreakBefore);
   // Clearing the last text can expose several previously interior blank
   // sheets. Measure the last written block as well as the changed one.
   const start = resumeColumns(previous, Math.min(unchanged, writtenEnd));
@@ -222,7 +379,9 @@ export async function measureColumnPages(editor: Editor, doc: Node, layout: Chal
     starts: previous?.starts.filter(s => s.index <= start.index) ?? [start]
   };
   let suffix = doc.childCount;
-  if (previous && !doc.attrs.runtimeLayout?.headingNumbering) {
+  // An edit during opening can keep the already published prefix. Its
+  // unmeasured tail must still run to the end even if a row lines up.
+  if (previous && previous.through === previous.doc.childCount && !doc.attrs.runtimeLayout?.headingNumbering) {
     let old = previous.doc.childCount;
     while (old > unchanged && suffix > unchanged && previous.doc.child(old - 1) === doc.child(suffix - 1)) {
       old--; suffix--;
@@ -249,13 +408,29 @@ export async function measureColumnPages(editor: Editor, doc: Node, layout: Chal
       }
       const range = paperRange(doc, left.index, right);
       batch ??= createPaperMeasurer(editor, range.doc);
-      const scale = await batch.readRange(range.doc, height, current, true, left.prefix);
+      const joined = blockContentKinds(range.doc) & FREE ? new Set<Element>() : undefined;
+      const scale = await batch.readRange(range.doc, height, current, true, left.prefix,
+        joined ? (content, scale) => joinWrappedBlocks(content, scale, joined) : undefined);
       if (!scale || !current()) return;
+      const { measure, content } = batch;
+      const breaks = styledBreaks || range.doc.content.content.some(node => node.type.name === "pageBreak")
+        || content.querySelector('.chalklee-question-object[style*="--chalklee-break-before"]');
+      const place = () => placeColumnBreaks(measure, content, layout, scale, height);
+      let placed = breaks ? place() : undefined;
+      // A column break can place a solution beside a float or move it clear.
+      // Recheck the available line width in the fragmented layout.
+      const refit = joined && fitChalkLeeWideFormulas(content, scale);
+      if (refit && placed) placed = place();
+      const skips = placed && blockSkips(range.doc, placed.specs);
+      if (placed && writtenEnd < doc.childCount && Array.from(placed.before.keys()).some(pos => range.offset + pos >= offsets[writtenEnd]))
+        writtenEnd = doc.childCount;
+      if (joined) joinWrappedBlocks(batch.content, scale, joined, { step, pitch: rowPitch, count: columns.count });
       const box = batch.content.getBoundingClientRect();
       const last = right === doc.childCount;
       // A trailing heading or a fragmented last block can still move. Only
       // commit the prefix up to a safe cut and remeasure the overlap.
       let next = left;
+      let titlePage = -1;
       for (let i = left.index; i < right; i++) {
         const block = batch.measure.view.nodeDOM(offsets[i] - range.offset);
         if (!(block instanceof HTMLElement)) return false;
@@ -264,16 +439,43 @@ export async function measureColumnPages(editor: Editor, doc: Node, layout: Chal
         const rect = rects[0];
         const y = (rect.top - box.top) / scale;
         const page = Math.floor((y + .5) / rowPitch);
-        const column = Math.round((rect.left - box.left) / (step * scale));
+        // A paragraph's left indent can exceed half the width of a narrow
+        // column. Locate its margin edge before choosing the column.
+        let x = (rect.left - box.left) / scale;
+        if (Math.abs(x - Math.round(x / step) * step) > .5) x -= parseFloat(getComputedStyle(block).marginLeft) || 0;
+        const column = Math.round(x / step);
         const prefix = column * rowHeight + y - page * rowPitch;
         const formulas = rects.length >= 3 ? measureColumnFormulas(block, scale, box.top + page * rowPitch * scale) : undefined;
-        result.hints[i] = columnHints(block, Math.round(prefix * units) / units, formulas);
+        result.hints[i] = columnHints(block, Math.round(prefix * units) / units, formulas, skips?.get(i - left.index));
+        // A spanning title balances the preceding columns and shortens the
+        // following ones. Recreate that sheet from its first column, keeping
+        // any subtitle and student details together with the heading.
+        if (block.hasAttribute("data-across-columns")) {
+          const style = getComputedStyle(block);
+          const top = y - page * rowPitch;
+          result.hints[i].title = {
+            top: top - (parseFloat(style.marginTop) || 0),
+            bottom: top + rect.height / scale + (parseFloat(style.marginBottom) || 0)
+          };
+          if (titlePage !== page) {
+            titlePage = page;
+            // When balancing moves a title to the next sheet, replacing
+            // part of the preceding row with a solid spacer can pull it back.
+            const first = left.page + page - Number(top < .5 && !result.hints[i - 1]?.skips);
+            for (let j = i - 1; j >= left.index && result.pages[j] >= first; j--)
+              if (result.hints[j].prefix) result.hints[j].prefix = undefined;
+          }
+        }
+        if (page === titlePage && (result.hints[i].prefix || result.hints[i - 1]?.title)) result.hints[i].prefix = undefined;
+        // A lifted picture is drawn in the preceding question. Keep its source
+        // and its host together for both measurement and scrolling.
+        if (joined?.has(block) || blockContentKinds(doc.child(i)) & LIFTED) result.hints[i].prefix = undefined;
         result.pages[i] = left.page + page;
         if (i + 1 === writtenEnd) {
           const bottom = Math.max(...Array.from(rects, r => r.bottom));
           writtenPages = left.page + chalkLeeColumnPageCount((bottom - box.top) / scale, sheet, rowGap);
         }
-        if (page > 0 && (last || i + 3 < right) && result.hints[i].prefix !== undefined && Math.abs(rect.left - box.left) < .5 * scale
+        if (page > 0 && (last || i + 3 < right) && result.hints[i].prefix !== undefined && Math.abs(x) < .5
           && Math.abs(y - page * rowPitch) < .5 && left.page + page > next.page) {
           next = { index: i, page: left.page + page };
           result.starts.push(next);
@@ -296,7 +498,10 @@ export async function measureColumnPages(editor: Editor, doc: Node, layout: Chal
         // A single question can span several sheets. Resume after it, even
         // partway down the unfinished sheet, with the same prefix the viewport
         // uses. Only whole row starts are reusable after edits.
-        for (let i = right - 4; i > next.index; i--) {
+        // A title not in this batch can still rebalance the unfinished
+        // sheet. Leave all its columns in the next measurement.
+        const latest = titles ? firstOnOrAfter(result, complete, right) - 1 : right - 4;
+        for (let i = latest; i > next.index; i--) {
           const prefix = result.hints[i].prefix;
           if (prefix !== undefined) {
             resume = { index: i, page: result.pages[i], prefix };

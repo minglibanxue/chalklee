@@ -12,6 +12,16 @@ const titleAcrossKey = new PluginKey<TitleAcrossState>("chalkLeeTitleAcross");
 /** Preview the template's page without changing the document or its undo history. */
 export function chalkLeeTitlePreviewTransaction(state: EditorState, page?: ChalkLeePageAppearance) {
   const preview = page ? chalkLeeTitleAcross(page) : null;
+  return titlePreview(state, preview);
+}
+
+/** Each new measuring range starts with the saved page, even when the
+ * visible editor is previewing different columns in the layout gallery. */
+export function chalkLeeMeasurementTitlePreview(editor: EditorState, measure: EditorState) {
+  return titlePreview(measure, titleAcrossKey.getState(editor)?.preview ?? null);
+}
+
+function titlePreview(state: EditorState, preview: boolean | null) {
   const current = titleAcrossKey.getState(state);
   if (!current || current.preview === preview) return null;
   return state.tr.setMeta(titleAcrossKey, preview).setMeta("addToHistory", false);

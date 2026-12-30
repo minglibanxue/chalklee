@@ -31,6 +31,31 @@ describe("printing the editor's sheets", () => {
     expect(scroll.scrollTop).toBe(3200);
   });
 
+  it("uses only the supplied sheets in a sparse column print and never fills a missing sheet from the visible range", () => {
+    const { document } = parseHTML(`<article class="chalklee-paper" data-column-count="2">
+      <div class="chalklee-paper-sheets">${[0, 1100, 2200].map(top =>
+        `<div class="chalklee-paper-sheet" style="top:${top}px"></div>`).join("")}</div>
+      <div class="chalklee-editor-surface" style="top:1100px">
+        <div class="chalklee-editor-content" contenteditable="true">Example 2</div>
+      </div>
+    </article>`);
+    const paper = document.querySelector<HTMLElement>("article")!;
+    const before = paper.outerHTML;
+    const page = createEmptyChalkLeeDocument("Paper").appearance.page;
+    const content = paper.querySelector<HTMLElement>(".chalklee-editor-content")!.cloneNode(false) as HTMLElement;
+    content.innerHTML = '<p class="selected">Example 3</p><img src="animated.svg" data-chalklee-print-src="static.svg">';
+    const columnSheets = new Map([[2, { content, top: 2199.75 }]]);
+    expect(createChalkLeePaginatedPrintRoot(paper, page, { pages: [1, 3] }, { columnSheets })).toBeNull();
+    const root = createChalkLeePaginatedPrintRoot(paper, page, { pages: [3] }, { columnSheets })!;
+    expect(root.querySelectorAll(".chalklee-print-sheet")).toHaveLength(1);
+    expect(root.querySelector<HTMLElement>(".chalklee-paper")!.style.top).toBe("-2200px");
+    expect(root.querySelector<HTMLElement>(".chalklee-editor-surface")!.style.top).toBe("2199.75px");
+    expect(root.querySelector(".chalklee-editor-content")!.textContent).toBe("Example 3");
+    expect(root.querySelector(".selected, [contenteditable=true]")).toBeNull();
+    expect(root.querySelector("img")?.getAttribute("src")).toBe("static.svg");
+    expect(paper.outerHTML).toBe(before);
+  });
+
   it("preserves each sheet's offset and the laid-out content without changing the live paper", () => {
     const { document } = parseHTML(`<article class="chalklee-paper hide-answers" style="transform:scale(.8)" data-zoom=".8">
       <div class="chalklee-paper-sheets"><div class="chalklee-paper-sheet" style="top:0px"></div><div class="chalklee-paper-sheet" style="top:1154px"></div></div>

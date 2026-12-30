@@ -154,7 +154,7 @@ function checkFragments(paper: HTMLElement, original: HTMLElement, sheets: reado
 }
 
 /** What one sheet prints. `window`: a piece of the flow at its own place in it, rather than cut to start with the sheet. */
-export interface PrintSheetContent { content: HTMLElement; window?: true }
+export interface PrintSheetContent { content: HTMLElement; window?: true; top?: number }
 
 export function preparePrintFragments(paper: HTMLElement, copy: HTMLElement, sheets: readonly DOMRect[],
   selected: Set<number> | null, styles: readonly Element[], hiddenRegionSelector: string): Map<number, PrintSheetContent> {

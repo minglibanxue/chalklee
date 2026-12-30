@@ -5,12 +5,12 @@ import {
   CHALKLEE_RUNNING_SLOTS, chalkLeeChosenFamilies, chalkLeeHeaderFooter, chalkLeePageDecorationArea, chalkLeePageDecorationPicture, chalkLeePageDecorationVaries, chalkLeePageShiftPt, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts, chalkLeeRunningRuleWidthPt, chalkLeeRunningTextForEditing, chalkLeeRunningTextFromEditing,
   type ChalkLeeHeaderFooter, type ChalkLeePageAppearance, type ChalkLeePageNumberStyle, type ChalkLeeRunningLine, type ChalkLeeRunningLook, type ChalkLeeRunningSlot, type ChalkLeeRunningText, type ChalkLeeRunningValues, type ChalkLeeTextAppearance
 } from "@chalklee/format";
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { chalkLeePaperDecorationShows, chalkLeeWatermarkBox, chalkLeeWatermarkOf, isChalkLeeSeal, isChalkLeeWatermark } from "../../../shared/document/paperMarks";
 import { chalkLeePageDecorationTransaction, chalkLeeWatermarkTransaction } from "./paperElements";
 import { chalkLeePagePictureBox, chalkLeePagePictureOf } from "../../../shared/document/pagePictures";
 import { chalkLeeDecorationOnEvenPage } from "../../../shared/document/pageDrawings";
-import { paperViewport } from "./paperViewport";
+import { paperViewport, subscribePaperPages } from "./paperViewport";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
 import { chalkLeeColumnLayout } from "./pagination";
 import { chalkLeeColumnRuleCss } from "./boxColumns";
@@ -19,14 +19,13 @@ import { chalkLeeChineseFaces, chalkLeeLatinFaces, quoteCssFontFamily } from "..
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import type { ChalkLeePaperElement } from "./paperElements";
 
-const noSubscription = () => () => {};
 const fullPaper = () => undefined;
 
 /** The same sheets carry the background, decorations and running lines. Expanding for
  * output notifies subscribers even when the page count itself has not changed. */
 export function usePaperPageRange(editor: Editor | null) {
-  const viewport = editor && paperViewport(editor);
-  return useSyncExternalStore(viewport?.subscribePages ?? noSubscription, () => viewport?.pages, fullPaper);
+  const subscribe = useCallback((listener: () => void) => editor ? subscribePaperPages(editor, listener) : fullPaper, [editor]);
+  return useSyncExternalStore(subscribe, () => editor ? paperViewport(editor)?.pages : undefined, fullPaper);
 }
 
 /** A sheet's page of the body, counted from 1; the cover and contents before it have none. */

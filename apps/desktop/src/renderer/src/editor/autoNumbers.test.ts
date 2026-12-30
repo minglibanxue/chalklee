@@ -6,6 +6,7 @@ import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it, vi } from "vitest";
 import { ChalkLeeAutoNumberExtension, chalkLeeAutoNumberDecorations } from "./autoNumbers";
+import { paperRange } from "./paperRange";
 import { renumberFixedQuestionsAfterDeletion } from "./extensions/questionCommands";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions, plainQuestionStemEdit } from "./extensions/questionNodes";
@@ -77,6 +78,19 @@ describe("ChalkLee automatic question numbers", () => {
     expect(counts).toEqual({ a: "1", v: "1/1", b: "2", d: "1" });
     // 二类、三类题 take none of the paper's numbers: the 一类题 after the examples is 第 1 题.
     expect(numbers(doc)).toEqual({ c: "1." });
+  });
+
+  it("keeps the example and variation counts when a measured column starts inside a series", () => {
+    const doc = schema.nodes.doc.create({ runtimeLayout: { styles: { version: 1, paragraphs: {}, categories: { 4: { label: "变式", numberStyle: "sub" } } } } }, [
+      question("a", { mode: "auto" }, 2), question("b", { mode: "auto" }, 2),
+      question("first", { mode: "auto" }, 4), question("second", { mode: "auto" }, 4)
+    ]);
+    const range = paperRange(doc, 3, 4).doc;
+    const local = chalkLeeAutoNumberDecorations(range).find().map(item =>
+      (item as unknown as { type: { attrs?: Record<string, string> } }).type.attrs);
+    expect(local).toContainEqual(expect.objectContaining({
+      "data-chalklee-category-count": "2", "data-chalklee-category-lead": "2"
+    }));
   });
 
   it("writes the counts on the questions where CSS cannot read them from attributes, as in Safari", () => {

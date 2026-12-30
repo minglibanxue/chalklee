@@ -40,6 +40,19 @@ export function chalkLeeQuestionAt(doc: ProseMirrorNode, position: number | null
 export const chalkLeeOwnLookOf = (node: ProseMirrorNode | null | undefined): ChalkLeeQuestionOwnLook | null => (node?.attrs.ownLook as ChalkLeeQuestionOwnLook | null | undefined) ?? null;
 
 export type ChalkLeeOwnLookEntry = { id: string; category: ChalkLeeQuestionCategory; own: ChalkLeeQuestionOwnLook };
+
+/** Only outer questions are styled here, so the sets of matching elements are disjoint. */
+export function groupQuestionLooks(entries: readonly ChalkLeeOwnLookEntry[]) {
+  const groups = new Map<string, Omit<ChalkLeeOwnLookEntry, "id"> & { ids: string[] }>();
+  for (const { category, own, id } of entries) {
+    const key = JSON.stringify([category, own]);
+    const group = groups.get(key);
+    if (group) group.ids.push(id);
+    else groups.set(key, { category, own, ids: [id] });
+  }
+  return [...groups.values()];
+}
+
 /** The questions with a look of their own, for the rules that draw them. */
 export function chalkLeeOwnLooksIn(doc: ProseMirrorNode): ChalkLeeOwnLookEntry[] {
   const found: ChalkLeeOwnLookEntry[] = [];

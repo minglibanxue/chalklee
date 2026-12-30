@@ -45,6 +45,15 @@ it("keeps distant page totals correct and restores every footer when expanding f
     expect(numbers()).toContain("1/150");
     expect(numbers()).not.toContain("75/150");
     let finishPrint!: () => void;
+    act(() => { finishPrint = viewport.showAllPages(true); });
+    expect(sheetTops()).toHaveLength(150);
+    expect(viewport.pages).toBeDefined();
+    act(() => viewport.showPages(72, 76));
+    expect(numbers()).toContain("150/150");
+    act(() => finishPrint());
+    expect(numbers()).toContain("75/150");
+    expect(numbers()).not.toContain("150/150");
+    act(() => viewport.showPages(143, 149));
     act(() => { finishPrint = viewport.showAllPages(); });
     expect(sheetTops()).toHaveLength(150);
     expect(numbers()).toContain("75/150");

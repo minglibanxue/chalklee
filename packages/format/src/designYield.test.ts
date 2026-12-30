@@ -97,6 +97,14 @@ describe("a document's CSS beside the panel's settings", () => {
     expect(drawn('[data-chalklee-category="2"] [data-chalklee-region="stem"] p { font-size: 10pt !important; }', own)).toContain('[data-node-id="q-1"]');
   });
 
+  it("leaves all questions sharing a local override out of the document rule", () => {
+    const own = chalkLeeOwnLookCss(undefined, 2, { text: { fontSizePt: 14 } }, ["q-1", '"] *', "q-3"]);
+    const css = drawn('[data-chalklee-category="2"] [data-chalklee-region="stem"] p { font-size: 10pt !important; }', own);
+    expect(css).toContain('[data-node-id="q-1"]');
+    expect(css).toContain('[data-node-id="q-3"]');
+    expect(own).not.toContain('"] *');
+  });
+
   it("keeps generated text and the paper's own variables out of it", () => {
     const css = "h2::before { color: #ffffff !important; }\n:root { color: #222222; --design-primary: #ff7242; }";
     expect(styled(css, { h2: { color: "#0000ff" }, body: { color: "#0000ff" } })).toBe(drawn(css, ""));

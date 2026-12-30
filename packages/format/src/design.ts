@@ -63,7 +63,13 @@ export function compileChalkLeeDesignStyles(css: string, scopeId: string, { ownS
 }
 
 /** A compiled sheet: the CSS the paper reads, and what measuring it in isolation would need. */
-export type ChalkLeeDesignSheet = { css: string; affectsLayout: boolean; measurementCss: string | null };
+export type ChalkLeeDesignSheet = {
+  css: string;
+  affectsLayout: boolean;
+  measurementCss: string | null;
+  /** Even paint-only selectors can depend on the order of mounted siblings. */
+  needsContext?: boolean;
+};
 
 /** The document's CSS and the style sheet as one paper reads them, in the order they were given. */
 export function mergeChalkLeeDesignStyles(...sheets: ReadonlyArray<ChalkLeeDesignSheet | null | undefined>): ChalkLeeDesignSheet | null {
@@ -73,6 +79,7 @@ export function mergeChalkLeeDesignStyles(...sheets: ReadonlyArray<ChalkLeeDesig
   return {
     css: present.map(sheet => sheet.css).join("\n"),
     affectsLayout,
+    ...(present.some(sheet => sheet.needsContext) && { needsContext: true }),
     // A sheet whose rules cannot be replayed on their own leaves the whole measurement to the live page.
     measurementCss: !affectsLayout ? "" : present.some(sheet => sheet.measurementCss === null)
       ? null
@@ -111,6 +118,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
   const variables = chalkLeeCssVariables(sheet), solutions = solutionRules(sheet);
   let affectsLayout = false;
   let localLayout = true;
+  let needsContext = false;
   const rootRules = new Map<Rule, string>();
   sheet.walkAtRules(rule => {
     if (rule.name.toLowerCase() !== "media" || !/^(all|print|screen)$/i.test(rule.params.trim())) {
@@ -160,6 +168,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
       }
     });
     for (const [node, declarations] of faces) for (const declaration of declarations.reverse()) node.after(postcss.decl(declaration));
+    if (!localSelectors) needsContext = true;
     // Outrank the application's print reset as well as its screen defaults.
     const scoped = (targets: string[]) => targets.flatMap(selector => [selector, `#chalklee-print-root ${selector}`]).join(",\n");
     rule.selector = scoped(selectors);
@@ -167,15 +176,17 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
   });
   sheet.each(node => { if (!["rule", "atrule", "comment"].includes(node.type)) throw new Error("文档 CSS 必须使用选择器规则。"); });
   const compiled = sheet.toString();
-  if (!localLayout) return { css: compiled, affectsLayout, measurementCss: null };
-  if (!affectsLayout) return { css: compiled, affectsLayout, measurementCss: "" };
+  const result: Omit<ChalkLeeDesignSheet, "measurementCss"> = { css: compiled, affectsLayout };
+  if (needsContext) result.needsContext = true;
+  if (!localLayout) return { ...result, measurementCss: null };
+  if (!affectsLayout) return { ...result, measurementCss: "" };
   // The probe already inherits the live paper's root styles, including relative
   // font sizes. Reapplying a root rule in the probe would apply it twice.
   for (const [rule, selector] of rootRules) {
     if (selector) rule.selector = selector;
     else rule.remove();
   }
-  return { css: compiled, affectsLayout, measurementCss: rootRules.size ? sheet.toString() : compiled };
+  return { ...result, measurementCss: rootRules.size ? sheet.toString() : compiled };
 }
 
 /** The off-flow measurement keeps the paper and editor shell around the cloned

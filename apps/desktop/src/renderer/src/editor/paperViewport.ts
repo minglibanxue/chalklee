@@ -1,4 +1,5 @@
 import { MIN_ISOLATED_PAPER_BLOCKS } from "./questionStripes";
+import { chalkLeeParagraphLook, chalkLeeQuestionStyleKeys, chalkLeeStyleKeyFor, type ChalkLeeStyleTable } from "@chalklee/format";
 import type { Content, Editor, EditorEvents, JSONContent } from "@tiptap/core";
 import { Fragment, Schema, type Node } from "@tiptap/pm/model";
 import { EditorState, NodeSelection, type Plugin, type Transaction } from "@tiptap/pm/state";
@@ -60,16 +61,15 @@ export type PaperViewport = {
   /** Show the selected picture as soon as its page is known after changing versions. */
   followedPicture?: { position(): number; ready: boolean };
   readonly pages: { first: number; last: number } | undefined;
-  subscribePages(listener: () => void): () => void;
   showPages(first: number, last: number): void;
-  showAllPages(): () => void;
+  showAllPages(keepRange?: boolean): () => void;
   readonly from: number;
   readonly to: number;
   readonly start: number;
   readonly end: number;
   bounds(doc: Node): [number, number];
-  show(from: number, to: number, spansNextPage?: boolean, drag?: { decorations?: Transaction; beforeSelection(): void }): void;
-  expand(): void;
+  show(from: number, to: number, spansNextPage?: boolean, mount?: { decorations?: Transaction; beforeSelection(): void }): void;
+  expand(reason?: "failure"): void;
   reveal?: (position: number, queue?: boolean) => boolean;
   present?: (page?: number, ready?: () => void) => void;
   request: number;
@@ -78,6 +78,16 @@ export type PaperViewport = {
 
 const windows = new WeakMap<Editor | EditorView, PaperViewport>();
 export function paperViewport(editor: Editor | EditorView) { return windows.get(editor); }
+const failed = new WeakSet<Editor>();
+
+// Sheet layers outlive a change between whole-flow and paged layouts.
+const subscriptions = new WeakMap<Editor, Set<() => void>>();
+export function subscribePaperPages(editor: Editor, listener: () => void) {
+  let listeners = subscriptions.get(editor);
+  if (!listeners) subscriptions.set(editor, listeners = new Set());
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
 
 function selectedPagePosition(view: EditorView) {
   const { doc, selection } = view.state;
@@ -102,24 +112,54 @@ export function deferPaperSelectionScroll(view: EditorView) {
     : selection.head < viewport.start || selection.head > viewport.end;
 }
 
-/** Formula-heavy questions with diagrams can cost as much to lay out as a
- * book of short paragraphs. Count the nodes without decoding any assets. */
+/** Catch long runs inside groups, tables and chapters as well as flat papers.
+ * The opening decision must not depend on first laying out the whole book. */
 export function needsPaperViewport(doc: JSONContent) {
   const blocks = doc.content ?? [];
   if (blocks.length >= MIN_ISOLATED_PAPER_BLOCKS) return true;
-  if (blocks.length < 32) return false;
-  let images = 0, positioned = 0, formulas = 0;
+  if (blocks.length < 2) return false;
+  let images = 0, positioned = 0, formulas = 0, frames = 0;
+  let text = 0, lines = 0, questions = 0, breaks = 0;
   const dense = (node: JSONContent): boolean => {
     if (node.type === "imageInline" || node.type === "image") {
       // Each floating picture also participates in measuring the neighbouring lines.
       if (blocks.length >= 64 && node.attrs?.pictureAnchor && ++positioned >= 64) return true;
-      if (++images >= 96 && blocks.length >= 96) return true;
+      if (++images >= 96) return true;
     } else if (node.type === "mathInline" || node.type === "blockMath") {
-      if (++formulas >= 2048 && blocks.length >= 96) return true;
-    } else return node.content?.some(dense) ?? false;
-    return images >= 32 && formulas >= 512;
+      if (++formulas >= 2048) return true;
+    } else if (node.type === "text") {
+      text += node.text?.length ?? 0;
+    } else {
+      if (node.type === "pageBreak" && ++breaks >= 64) return true;
+      if ((node.type === "box" || node.attrs?.runtimeClassFrame) && ++frames >= 128) return true;
+      if (node.type === "question") questions++;
+      if (node.type === "paragraph" || node.type === "hardBreak") lines++;
+      if (node.content?.some(dense)) return true;
+    }
+    // Estimate the combined load when no one kind dominates. The units
+    // correspond to 64k characters, 2048 lines or 512 questions.
+    return text + 32 * (lines + formulas + 4 * questions) >= 65_536 || images >= 32 && formulas >= 512;
   };
-  return blocks.some(dense);
+  // A paper with a short exercise on each sheet can have very little text.
+  // Subquestions stay with their group. A new sheet for a part of the
+  // question, e.g. the analysis, also counts when that part is present.
+  const styles: ChalkLeeStyleTable | undefined = doc.attrs?.runtimeLayout?.styles;
+  const forced = new Set(Object.keys(styles?.paragraphs ?? {}).filter(key => chalkLeeParagraphLook(styles, key).pageBreakBefore));
+  return blocks.some(block => {
+    if (dense(block)) return true;
+    if (block.type === "pageBreak") return false;
+    const newPage = block.attrs?.runtimeStyle?.["--chalklee-break-before"] === "page"
+      || forced.size > 0 && forced.has(chalkLeeStyleKeyFor(block) ?? "");
+    if (newPage && ++breaks >= 64) return true;
+    if (!forced.size || block.type !== "question" && block.type !== "questionGroup") return false;
+    for (const part of block.content ?? []) {
+      const region = part.type === "questionAnalysis" ? "analysis" : part.type === "questionAnswer" ? "answer"
+        : part.type === "optionGroup" ? "option" : part.type === "questionStem" || part.type === "questionMaterial" ? "stem" : null;
+      if (region && part.content?.length && chalkLeeQuestionStyleKeys(block.attrs?.category, region).some(key => forced.has(key))
+        && ++breaks >= 64) return true;
+    }
+    return false;
+  });
 }
 
 /** Install before mounting. Never put an abbreviated revision into a save,
@@ -131,18 +171,20 @@ export function virtualizePaper(editor: Editor, initial: Content, initialize?: (
   editor.setOptions({ content: doc.copy(Fragment.from(doc.firstChild)) as unknown as Content });
   editor.once("mount", () => {
     const view = editor.view;
-    const root = rootOf(view);
-    if (root && typeof root.update === "function" && typeof root.updateChildren === "function" && typeof root.matchesNode === "function"
-      && typeof root.parseRange === "function" && typeof root.innerDeco?.locals === "function") {
-      installViewport(editor, view, root, initialPaperEnd(doc));
-    }
+    attachPaperViewport(editor, initialPaperEnd(doc));
     const plugins = view.state.plugins;
     view.updateState(initialize ? initialize(doc, plugins) : EditorState.create({ doc, plugins }));
     editor.setOptions({ content: initial });
   });
 }
 
-function installViewport(editor: Editor, view: EditorView, root: Root, initialEnd: number) {
+/** Reuse the existing state, selection and history when a large paste or a
+ * change of layout makes a mounted document eligible for paging. */
+export function attachPaperViewport(editor: Editor, initialEnd?: number) {
+  if (failed.has(editor) || windows.has(editor) || editor.isDestroyed) return;
+  const view = editor.view, root = rootOf(view);
+  if (view.composing || !root || typeof root.update !== "function" || typeof root.updateChildren !== "function"
+    || typeof root.matchesNode !== "function" || typeof root.parseRange !== "function" || typeof root.innerDeco?.locals !== "function") return;
   // Restrict the adapter to this editor's root. Nested views, the measurement
   // editor and short documents run prosemirror-view without any changes.
   trackMeasurementImages(editor);
@@ -153,7 +195,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
     if (doc.type === this.node.type && !doc.sameMarkup(this.node)) this.node = doc;
     return update.call(this, doc, ...args);
   };
-  let from = 0, to = initialEnd, start = 0, end = 0, changed = true;
+  let from = 0, to = initialEnd ?? view.state.doc.childCount, start = 0, end = view.state.doc.content.size, changed = true;
   let spansNextPage = false, tail: Node | null = null;
   let overlap: [number, number] | undefined;
   let beforeSelection: (() => void) | undefined;
@@ -217,29 +259,30 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
     }
     return range;
   };
-  const pageListeners = new Set<() => void>();
-  let pages: PaperViewport["pages"] = { first: 0, last: 15 };
+  const notify = () => subscriptions.get(editor)?.forEach(listener => listener());
+  let pages: PaperViewport["pages"] = { first: 0, last: initialEnd === undefined ? Infinity : 15 };
+  let printSheets: PaperViewport["pages"];
   const viewport: PaperViewport = {
     request: 0,
-    get pages() { return pages; },
-    subscribePages(listener) {
-      pageListeners.add(listener);
-      return () => { pageListeners.delete(listener); };
-    },
+    get pages() { return printSheets ?? pages; },
     showPages(first, last) {
-      if (!pages || first >= pages.first && last <= pages.last) return;
+      if (!pages || pages.last !== Infinity && first >= pages.first && last <= pages.last) return;
       // Update running lines in batches so a small scroll keeps the same DOM.
       pages = { first: Math.max(0, first - 8), last: last + 8 };
-      pageListeners.forEach(listener => listener());
+      notify();
     },
-    showAllPages() {
+    showAllPages(keepRange = false) {
       const previous = pages;
-      pages = undefined;
-      pageListeners.forEach(listener => listener());
+      // Keep tracking scrolls while the selected sheets use all running
+      // lines. Only a continuous print needs full-document body layout.
+      if (keepRange) printSheets = { first: 0, last: Infinity };
+      else pages = undefined;
+      notify();
       return () => {
         if (paperViewport(editor) !== viewport) return;
-        pages = previous;
-        pageListeners.forEach(listener => listener());
+        if (keepRange) printSheets = undefined;
+        else pages = previous;
+        notify();
       };
     },
     get from() { return from; }, get to() { return to; },
@@ -248,10 +291,10 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
       const [left, right] = indices(doc);
       return [paperBlockOffset(doc, left), paperBlockOffset(doc, right)];
     },
-    show(left, right, overflow = false, drag) {
+    show(left, right, overflow = false, mount) {
       if (view.composing || view.isDestroyed) return;
       spansNextPage = overflow;
-      if (from === left && to === right) return;
+      if (!changed && from === left && to === right && !mount?.decorations) return;
       // Move one edge at a time when scrolling. With a stable trailing boundary ProseMirror
       // can match the overlapping suffix by identity, keeping the pictures, formulas and caret
       // on the pages that are still in view even when a whole page of blocks leaves the top.
@@ -260,16 +303,16 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
       from = left;
       to = right;
       changed = true;
-      beforeSelection = drag?.beforeSelection;
+      beforeSelection = mount?.beforeSelection;
       try {
-        if (drag?.decorations) view.dispatch(drag.decorations);
+        if (mount?.decorations) view.dispatch(mount.decorations);
         else view.updateState(view.state);
       } finally { overlap = undefined; beforeSelection = undefined; }
     },
-    expand() {
-      if (!windows.delete(editor)) return;
-      windows.delete(view);
-      editor.off("beforeTransaction", beforeTransaction);
+    expand(reason) {
+      if (windows.get(editor) !== viewport) return;
+      if (reason === "failure") failed.add(editor);
+      detach();
       changed = true;
       delete view.dom.dataset.paperFrom;
       root.update = update;
@@ -278,7 +321,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
       if (!view.isDestroyed) view.updateState(view.state);
       root.matchesNode = matchesNode;
       pages = undefined;
-      pageListeners.forEach(listener => listener());
+      notify();
       viewport.layout?.();
     }
   };
@@ -289,7 +332,7 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
   };
   const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
     if (view.isDestroyed) return;
-    if (rootOf(view) !== root) viewport.expand();
+    if (rootOf(view) !== root) viewport.expand("failure");
     // Replacing a node at the same offset need not emit selectionUpdate.
     else if (transaction.scrolledIntoView) locateSelection();
   };
@@ -300,12 +343,14 @@ function installViewport(editor: Editor, view: EditorView, root: Root, initialEn
   for (const type of ["keydown", "beforeinput", "compositionstart", "paste"]) {
     view.dom.addEventListener(type, locateSelection, { capture: true, signal: controller.signal });
   }
-  editor.once("destroy", () => {
+  function detach() {
+    editor.off("destroy", detach);
     windows.delete(editor);
     windows.delete(view);
     controller.abort();
     editor.off("selectionUpdate", locateSelection);
     editor.off("beforeTransaction", beforeTransaction);
     editor.off("transaction", onTransaction);
-  });
+  }
+  editor.on("destroy", detach);
 }

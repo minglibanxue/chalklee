@@ -375,7 +375,7 @@ export interface PreviewController {
   /** ChalkLee editors only: a question's topics and type as the paper has them now, for the library beside it. */
   questionReplaceRequest?(questionId: string): import("../editor/questionReplace").QuestionReplaceRequest | null;
   /** ChalkLee editors only: go to a place a conversion left to check, a numbered question or a page kept as an image; false when it is gone. */
-  revealConversionPlace?(place: { question?: string; page?: number; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
+  revealConversionPlace?(place: { question?: string; page?: number; sourceId?: string; nodeId?: string; assetId?: string; whole?: boolean }): boolean;
   /** ChalkLee editors only: the whole questions and groups a teacher can tick, in paper order, named as read (第 3 题). */
   pickableQuestions?(): Array<{ id: string; label: string }>;
   /** ChalkLee editors only: the document's 题类 and their names, for setting ticked questions to one; 例题 and 练习 when it has none. */

@@ -9,7 +9,7 @@ import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionFrameName, type ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeSetQuestionsCategoryTransaction } from "./questionCategories";
 import { chalkLeeClassFrameTransaction } from "./boxStyles";
-import { chalkLeeOneQuestionLookOf, chalkLeeOneQuestionLookTransaction, chalkLeeOwnLooksIn, chalkLeeOwnLookOf, chalkLeeQuestionAt, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction } from "./questionOwnLook";
+import { chalkLeeOneQuestionLookOf, chalkLeeOneQuestionLookTransaction, chalkLeeOwnLooksIn, chalkLeeOwnLookOf, chalkLeeQuestionAt, chalkLeeQuestionLookForKindTransaction, chalkLeeQuestionOwnLookTransaction, chalkLeeRestoreQuestionLookTransaction, groupQuestionLooks } from "./questionOwnLook";
 
 const schema = getSchema([StarterKit.configure({ document: false, paragraph: false, heading: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ...chalkLeeStructuralExtensions]);
 const question = (id: string, category: number | null = 2) => schema.nodes.question.create({ id, number: { mode: "auto" }, category },
@@ -20,6 +20,15 @@ const looks = (current: EditorState) => current.doc.content.content.map(node => 
 const preset = (id: string) => { const found = CHALKLEE_BOX_PRESETS.find(item => item.id === id)!; return { name: chalkLeeBoxPresetStyleName(found.id), style: found.style }; };
 
 describe("只这一道", () => {
+  it("shares identical overrides without mixing kinds or separate numbering choices", () => {
+    const own = { color: "#336699" };
+    const groups = groupQuestionLooks([
+      { id: "a", category: 2, own }, { id: "b", category: 3, own },
+      { id: "c", category: 2, own: { ...own, brackets: true } }, { id: "d", category: 2, own: { ...own } }
+    ]);
+    expect(groups.map(group => group.ids)).toEqual([["a", "d"], ["b"], ["c"]]);
+  });
+
   it("draws one question its own way, the rest of its kind untouched and later changes of the kind passing it by", () => {
     const before = state([question("a"), question("b")]);
     const framed = before.apply(chalkLeeQuestionOwnLookTransaction(before, "a", { color: "#aa0000" }, preset("grid"))!);

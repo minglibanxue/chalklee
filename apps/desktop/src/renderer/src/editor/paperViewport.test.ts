@@ -4,14 +4,17 @@ import StarterKit from "@tiptap/starter-kit";
 import { parseHTML } from "linkedom";
 import { describe, expect, it, vi } from "vitest";
 import { installNodeViewPortals } from "./nodeViewPortals";
+import { ChalkLeeFrontSpacerExtension } from "./extensions/frontSpacer";
+import { chalkLeeColumnBreakTransaction, ChalkLeePaginationGapsExtension } from "./extensions/pageGaps";
+import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
 import { ChalkLeeTransientAnswerSpaceExtension } from "./transientAnswerSpace";
 import { ChalkLeeSolutionsAppendixExtension } from "./solutionsAppendix";
 import { createPaperMeasurer } from "./paperMeasurement";
-import { paperSnapshot } from "./paperSession";
+import { paperSnapshot, preparePaperTarget } from "./paperSession";
 import { paperBlockOffset, paperHeadingCounts } from "./paperRange";
 import { paginateChalkLeeFlow } from "./pagination";
 import { pageBufferBlocks, PaperTiles, resumePaperFlow } from "./paperTiles";
-import { deferPaperSelectionScroll, needsPaperViewport, paperViewport, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
+import { attachPaperViewport, deferPaperSelectionScroll, needsPaperViewport, paperViewport, subscribePaperPages, virtualizePaper, visiblePaperBlocks } from "./paperViewport";
 
 const schema = getSchema([StarterKit]);
 const paragraph = (id: number) => schema.nodes.paragraph.create(null, schema.text("第" + id + "段"));
@@ -45,6 +48,114 @@ describe("paged editor", () => {
     expect(needsPaperViewport({ type: "doc", content: illustrated })).toBe(false);
     for (const question of illustrated) question.content[0].content[0].content.push({ type: "imageInline" });
     expect(needsPaperViewport({ type: "doc", content: illustrated })).toBe(true);
+  });
+
+  it("recognizes long chapters, nested image collections and explicit pages before the first layout", () => {
+    const chapter = { type: "paragraph", content: [{ type: "text", text: "正文".repeat(500) }] };
+    const group = { type: "questionGroup", content: Array(8).fill({ type: "imageInline" }) };
+    expect(needsPaperViewport({ content: Array(142).fill(chapter) })).toBe(true);
+    expect(needsPaperViewport({ content: Array(18).fill(group) })).toBe(true);
+    expect(needsPaperViewport({ content: Array(90).fill({ type: "pageBreak" }) })).toBe(true);
+    expect(needsPaperViewport({ content: [chapter, group] })).toBe(false);
+  });
+
+  it("starts short exercises and chapters on demand when their styles request separate sheets", () => {
+    const exercise = { type: "question", attrs: { runtimeStyle: { "--chalklee-break-before": "page" } } };
+    expect(needsPaperViewport({ content: Array(142).fill(exercise) })).toBe(true);
+    expect(needsPaperViewport({ content: Array(72).fill({ type: "questionGroup", content: [exercise] }) })).toBe(false);
+    const attrs = { runtimeLayout: { styles: { paragraphs: { h1: { id: "h1", look: { pageBreakBefore: true } } } } } };
+    const headings = (level: number) => Array(72).fill({ type: "heading", attrs: { level } });
+    expect(needsPaperViewport({ attrs, content: headings(1) })).toBe(true);
+    expect(needsPaperViewport({ attrs, content: headings(2) })).toBe(false);
+  });
+
+  it("recognizes framed exercises and only counts page breaks for the parts actually present", () => {
+    const framed = { type: "question", attrs: { runtimeClassFrame: { name: "example" } } };
+    expect(needsPaperViewport({ content: Array(180).fill(framed) })).toBe(true);
+    expect(needsPaperViewport({ content: Array(10).fill(framed) })).toBe(false);
+    const style = { id: "q.2.analysis", look: { pageBreakBefore: true } };
+    const attrs = { runtimeLayout: { styles: { paragraphs: { [style.id]: style } } } };
+    const exercise = (category: number, part: string) => Array(90).fill({
+      type: "question", attrs: { category }, content: [{ type: part, content: [{ type: "paragraph" }] }]
+    });
+    expect(needsPaperViewport({ attrs, content: exercise(2, "questionAnalysis") })).toBe(true);
+    expect(needsPaperViewport({ attrs, content: exercise(2, "questionAnswer") })).toBe(false);
+    expect(needsPaperViewport({ attrs, content: exercise(3, "questionAnalysis") })).toBe(false);
+  });
+
+  it("reserves the cover and contents once in the full flow and outside paged body ranges", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const doc = Node.create({
+      name: "doc", topNode: true, content: "block+",
+      addAttributes: () => ({
+        runtimeLayout: { default: { cover: {}, tableOfContents: {} }, rendered: false },
+        runtimePage: { default: createEmptyChalkLeeDocument("教材").appearance.page, rendered: false }
+      })
+    });
+    const content = original.toJSON();
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false,
+      extensions: [StarterKit.configure({ document: false }), doc, ChalkLeeFrontSpacerExtension], content,
+      onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+    });
+    try {
+      const view = editor.view, paper = paperSnapshot(editor);
+      const spacer = () => view.dom.querySelector<HTMLElement>("[data-chalklee-front-spacer]")?.dataset.pages;
+      expect(spacer()).toBeUndefined();
+      paperViewport(editor)!.expand();
+      expect(spacer()).toBe("2");
+      attachPaperViewport(editor);
+      paperViewport(editor)!.show(0, 8);
+      expect(spacer()).toBeUndefined();
+      expect(paperSnapshot(editor)).toBe(paper);
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns to a local view after a full layout without changing undo, selection or sheet subscriptions", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const editor = new Editor({ element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content: original.toJSON() });
+    const observed: (number | undefined)[] = [];
+    const unsubscribe = subscribePaperPages(editor, () => observed.push(paperViewport(editor)?.pages?.first));
+    try {
+      const view = editor.view, doc = editor.state.doc;
+      const pos = paperBlockOffset(doc, 90) + 1;
+      const tr = editor.state.tr.insertText("改", pos);
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, pos + 1)));
+      const edited = editor.state;
+      for (let pass = 0; pass < 2; pass++) {
+        attachPaperViewport(editor);
+        const local = paperViewport(editor)!;
+        local.showPages(70, 72);
+        local.show(87, 94);
+        expect(view.dom.textContent).toContain("改第90段");
+        expect(view.dom.textContent).not.toContain("第1段");
+        expect(editor.state).toBe(edited);
+        if (!pass) {
+          local.expand();
+          expect(view.dom.textContent).toContain("第1段");
+        }
+      }
+      expect(observed).toEqual([62, undefined, 62]);
+      expect(editor.commands.undo()).toBe(true);
+      expect(paperSnapshot(editor).eq(doc)).toBe(true);
+      expect(editor.commands.redo()).toBe(true);
+      expect(paperSnapshot(editor).eq(edited.doc)).toBe(true);
+    } finally {
+      unsubscribe();
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("measures a question together with its introduction across a dense formula boundary", () => {
@@ -96,6 +207,38 @@ describe("paged editor", () => {
       paperViewport(editor)!.show(39, 40);
       expect(editor.view.dom.textContent).toContain("第39题");
       expect(editor.state.doc.firstChild?.textContent).toBe("第0题");
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("updates a manual break in the same mounted range without changing the caret or history", () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const pageBreak = Node.create({ name: "pageBreak", group: "block", renderHTML: () => ["div", { "data-chalklee-page-break": "" }] });
+    const content = original.toJSON();
+    content.content.splice(37, 0, { type: "pageBreak" });
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit, pageBreak, ChalkLeePaginationGapsExtension], content,
+      onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+    });
+    try {
+      const viewport = paperViewport(editor)!, { doc } = editor.state;
+      const pos = paperBlockOffset(doc, 38);
+      viewport.show(34, 43);
+      editor.commands.setTextSelection(pos + 1);
+      for (const emptyColumns of [1, 2, 0]) {
+        const decorations = chalkLeeColumnBreakTransaction(editor, [{ pos, emptyColumns }]);
+        viewport.show(34, 43, false, { decorations, beforeSelection() {} });
+        expect(editor.view.dom.querySelectorAll(".chalklee-column-page-skip > span")).toHaveLength(emptyColumns);
+        expect(editor.state.selection.head).toBe(pos + 1);
+      }
+      expect(editor.state.doc).toBe(doc);
+      expect(editor.can().undo()).toBe(false);
     } finally {
       editor.destroy();
       vi.unstubAllGlobals();
@@ -188,6 +331,38 @@ describe("paged editor", () => {
       expect(batch.measure.state.doc.eq(range)).toBe(true);
       expect(batch.measure.view.nodeDOM(range.firstChild!.nodeSize)?.nodeName).toBe("P");
       batch.destroy();
+    } finally {
+      editor.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("mounts the requested review position and drops a previous check while pagination catches up", async () => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("requestAnimationFrame", (paint: FrameRequestCallback) => queueMicrotask(() => paint(0)));
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const content = original.toJSON();
+    const editor = new Editor({
+      element: document.querySelector("main")!, injectCSS: false, extensions: [StarterKit], content,
+      onBeforeCreate: ({ editor }) => virtualizePaper(editor, content)
+    });
+    try {
+      const range = paperViewport(editor)!;
+      range.show(0, 5);
+      const next = paperBlockOffset(editor.state.doc, 105);
+      range.reveal = pos => {
+        if (pos !== next) return false;
+        range.show(104, 108);
+        return true;
+      };
+      const previous = preparePaperTarget(editor, paperBlockOffset(editor.state.doc, 75));
+      expect(await preparePaperTarget(editor, next)).toBe(true);
+      expect(await previous).toBe(false);
+      expect(editor.view.nodeDOM(next)?.textContent).toBe("第105段");
+      expect(preparePaperTarget(editor, next)).toBeUndefined();
     } finally {
       editor.destroy();
       vi.unstubAllGlobals();
