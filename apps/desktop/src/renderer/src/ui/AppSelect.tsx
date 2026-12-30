@@ -120,7 +120,12 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       Object.assign(menu.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
     };
     position();
-    const onScroll = (event: Event) => { if (!(event.target instanceof Node) || !menu.contains(event.target)) closeMenu(); };
+    // Toggling a display option may resize and scroll the list below a stationary trigger.
+    const toggleMenu = visibleOptions.some(option => option.toggle);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && (menu.contains(event.target) || (toggleMenu && !event.target.contains(anchorEl)))) return;
+      closeMenu();
+    };
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     return () => {

@@ -557,9 +557,9 @@
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); white-space: nowrap; cursor: pointer;
 }
 .question-card-page[data-ready="false"] { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
-/* Lines break where they do on the page: the document's column, less the number column a card leaves out. */
+/* Keep the document's text width when hiding the number column. */
 .chalklee-paper.question-card-paper { --question-card-text-width: var(--chalklee-column-width); width: var(--question-card-text-width); margin: 0; }
-.chalklee-paper.question-card-paper:has(.chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group):not([data-inline-number="true"])) { --question-card-text-width: calc(var(--chalklee-column-width) - var(--chalklee-number-slot, 18pt)); }
+.chalklee-paper.question-card-paper:not(.show-question-numbers):has(.chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group):not([data-inline-number="true"])) { --question-card-text-width: calc(var(--chalklee-column-width) - var(--chalklee-number-slot, 18pt)); }
 .question-card-paper .chalklee-editor-content { min-height: 0; }
 /* The document's cover and contents page take no room on a card. */
 .question-card-paper .chalklee-front-spacer { display: none; }
@@ -573,17 +573,25 @@
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):has(+ p:empty, + p > br.ProseMirror-trailingBreak:only-child),
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:empty:not(:first-child):last-child,
 .question-card:not(.editing) .question-card-paper [data-chalklee-region="stem"] > p:has(> br.ProseMirror-trailingBreak:only-child):not(:first-child):last-child { display: none; }
-/* The card's header carries the number, so a single question needs no column for it. */
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object:not(.group) { --chalklee-number-slot: 0pt; }
-/* Nor does a group, whose subquestions keep their numbers. What the page starts after the group's number ends that much
-   earlier instead, so its lines still break where they do on the page. */
-.question-card-paper .chalklee-editor-content { --question-card-number-room: var(--chalklee-number-slot, 18pt); }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group:not([data-question-number-mode="continue"]) { --chalklee-number-slot: 0pt; }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group > .chalklee-question-object-content { --chalklee-group-solution-start: 0pt; }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before { content: none; }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type { padding-right: var(--question-card-number-room); }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child { margin-inline-end: var(--question-card-number-room); }
-.question-card-paper .chalklee-editor-content > .react-renderer > .chalklee-question-object.group:not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution { margin-right: var(--question-card-number-room); }
+/* Only the top-level number is optional. Subquestions keep their own numbering.
+   When the group number is hidden, move its space to the right to preserve line breaks. */
+.question-card-paper:not(.show-question-numbers) .chalklee-editor-content {
+  --question-card-number-room: var(--chalklee-number-slot, 18pt);
+  & > .react-renderer > .chalklee-question-object {
+    &:not([data-question-number-mode="continue"]) { --chalklee-number-slot: 0pt; }
+    & > .chalklee-question-object-head > [data-number-mode] { display: none; }
+    &:not(.group):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before { content: none; }
+    &.group > .chalklee-question-object-content { --chalklee-group-solution-start: 0pt; }
+    &.group:not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > .chalklee-group-solution { margin-right: var(--question-card-number-room); }
+    &.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) {
+      &:not([data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type {
+        padding-right: var(--question-card-number-room);
+        &::before { content: none; }
+      }
+      & > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > .node-table:first-child { margin-inline-end: var(--question-card-number-room); }
+    }
+  }
+}
 .question-card-paper .chalklee-question-bar, .question-card-paper .chalklee-question-grip, .question-card-paper .chalklee-question-basket-mark, .question-card-paper .chalklee-question-object-actions, .question-card-paper .chalklee-question-add-preview, .question-card-paper .chalklee-question-outside-gap-target, .question-card-paper .ProseMirror-gapcursor { display: none; }
 /* The paper places add actions at bottom-right; a card places them bottom-left under the question. */
 .question-card-paper .chalklee-question-object-head { position: static; }

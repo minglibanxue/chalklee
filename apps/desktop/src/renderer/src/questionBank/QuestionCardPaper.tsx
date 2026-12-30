@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { useEditor, type UseEditorOptions } from "@tiptap/react";
-import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument } from "@chalklee/format";
+import type { ChalkLeeDocument } from "@chalklee/format";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -32,7 +32,7 @@ import { QuestionCardToolbar } from "./QuestionCardToolbar";
 import { QUESTION_CARD_FOLD_HEIGHT, foldedWindowTop, questionCardFolds, questionPaperHeightKey, rememberQuestionPaperHeight } from "./questionCardFold";
 import { canPreviewQuestion, mountQuestionPreview } from "./questionPreview";
 import { useQuestionCardLook } from "./questionCardLook";
-import type { QuestionBankHighlight } from "./questionPresentation";
+import { questionCardNumber, type QuestionBankHighlight } from "./questionPresentation";
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(reason);
 type CardAsset = { mediaType: string; data: Uint8Array };
@@ -55,22 +55,14 @@ const cardGuard = (questionId: string, assets: ReadonlyMap<string, CardAsset>) =
   })]
 });
 
-/**
- * The question alone, numbered as the card shows it; the document's own numbers are put back when saving. The card's
- * header has the number: a single question gives up its own here, a group's is left out by the card's style sheet.
- */
-function cardContent(document: ChalkLeeDocument, questionId: string, number: string): JSONContent {
+/** A card has no preceding questions to count. Keep its source number stable while the display setting changes. */
+function cardContent(document: ChalkLeeDocument, item: QuestionBankResult): JSONContent {
   // Where a paper prints the bracket to answer in, how wide, whether answers go in it, and where a group's stand are the
   // paper's: a card shows the stem as it is written, its answers under it.
   const { answerBracket: _place, answerBracketWidth: _width, answersInStem: _inStem, subquestionSolutions: _under, solutionLabels: _labels, ...appearance } = document.appearance;
   const content = prepareEditorContent({ ...document, appearance });
-  const question = content.content!.find(node => node.attrs?.id === questionId)!;
-  if (question.type === "question") question.attrs = { ...question.attrs, number: { mode: "none" } };
-  else if (chalkLeeGroupContinuesNumbers(question as never)) {
-    const first = Number(/^\d+/.exec(number)?.[0] ?? 1);
-    const list = question.content?.find(part => part.type === "subQuestionList");
-    list?.content?.filter(child => child.type === "question").forEach((sub, index) => { sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } }; });
-  }
+  const question = content.content!.find(node => node.attrs?.id === item.questionId)!;
+  question.attrs = { ...question.attrs, number: questionCardNumber(question, item) };
   return { ...content, content: [question] };
 }
 const inSolution = (doc: ProseMirrorNode, position: number) => {
@@ -99,7 +91,7 @@ export interface QuestionCardPaperProps {
   active: boolean;
   foldLong?: boolean;
   showSolutions: boolean;
-  /** Where the question comes from, after its number; on unless turned off in the library's display settings. */
+  showNumbers: boolean;
   showCitations?: boolean;
   /** The solutions are open because the search found its words there, not because the teacher opened them. */
   solutionsFromSearch: boolean;
@@ -116,10 +108,10 @@ export interface QuestionCardPaperProps {
 /** A question on its card, drawn by the paper's own editor: reading and editing are the same page. */
 export function QuestionCardPaper(props: QuestionCardPaperProps) {
   // What is being edited stays put while the index catches up with other changes.
-  const shown = useRef(props.snapshot);
-  if (!props.editing) shown.current = props.snapshot;
-  const { location } = shown.current;
-  return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} snapshot={shown.current} />;
+  const shown = useRef({ snapshot: props.snapshot, item: props.item });
+  if (!props.editing) shown.current = { snapshot: props.snapshot, item: props.item };
+  const { location } = shown.current.snapshot;
+  return <CardPaper key={`${location.path}\u0000${location.questionId}`} {...props} {...shown.current} />;
 }
 
 function CardEditor({ options, onMount }: { options: UseEditorOptions; onMount(editor: Editor): void }) {
@@ -130,7 +122,7 @@ function CardEditor({ options, onMount }: { options: UseEditorOptions; onMount(e
   return null;
 }
 
-function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, showCitations = true, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
+function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolutions, showNumbers, showCitations = true, solutionsFromSearch, highlight, caret, noteKeeper = null, toolbarHost, onClose }: QuestionCardPaperProps) {
   const questionId = snapshot.location.questionId;
   const [editorReady, setReady] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -182,10 +174,11 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const extensions = useMemo(() => [...chalkLeeExtensions, chalkLeeClipboardExtension(readAsset, {
     appearance: () => documentRef.current.appearance, pictures: () => assets, addPicture, file: () => fileRef.current
   }), cardGuard(questionId, assets)], [assets, questionId, readAsset, addPicture]);
-  const content = useMemo(() => cardContent(snapshot.document, questionId, item.number), [snapshot, questionId, item.number]);
+  const content = useMemo(() => cardContent(snapshot.document, item), [snapshot, item]);
   // Pasted or dropped pictures go in as on the paper; the files are read before anything else happens.
   const pasteFilesRef = useRef<(files: File[]) => void>(() => {});
   const takeFiles = (files: File[]) => { if (!files.length) return false; pasteFilesRef.current(files); return true; };
+  const numbered = showNumbers && content.content?.[0].attrs?.number.mode === "fixed";
   const preview = !editor && canPreviewQuestion(content);
   const ready = preview || editorReady;
   useLayoutEffect(() => {
@@ -257,9 +250,12 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     editor.view.dispatch(chalkLeeSearchHighlightTransaction(editor.state, editing ? null : questionId, editing ? undefined : highlight));
     measureHits();
   }, [editor, ready, editing, questionId, highlight, content, measureHits]);
-  useLayoutEffect(() => { if (ready) measureHits(); }, [ready, measureHits, look.height, look.scale, content, highlight]);
+  useLayoutEffect(() => { if (ready) measureHits(); }, [ready, measureHits, look.height, look.scale, content, highlight, showNumbers, showCitations]);
 
-  useEffect(() => { if (ready && !editing && !showSolutions && look.height) rememberQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations), look.height); }, [ready, editing, showSolutions, showCitations, look.height, item.renderHash]);
+  const heightKey = questionPaperHeightKey(item, showCitations, showNumbers);
+  useEffect(() => {
+    if (ready && !editing && !showSolutions && look.height) rememberQuestionPaperHeight(heightKey, look.height);
+  }, [ready, editing, showSolutions, look.height, heightKey]);
   // Solutions the teacher opens sit below the fold, so the whole question opens with them.
   useEffect(() => { if (showSolutions && !solutionsFromSearch) setExpanded(true); }, [showSolutions, solutionsFromSearch]);
   useEffect(() => { if (loaded) setExpanded(true); }, [loaded]);
@@ -281,7 +277,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
     window.chalkLee.readQuestionForEdit(snapshot.location.path, questionId).then(result => {
       if (cancelled || editor.isDestroyed) return;
       for (const asset of result.assets) if (!assets.has(asset.id)) assets.set(asset.id, { mediaType: asset.mediaType, data: new Uint8Array(asset.data) });
-      replaceContent(cardContent(result.document, questionId, item.number));
+      replaceContent(cardContent(result.document, item));
       const question = questionIn(editor.getJSON());
       initialRef.current = JSON.stringify(question);
       latestRef.current = question;
@@ -315,7 +311,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
       editor.view.dom.dataset.chalkleeActiveQuestion = "";
       editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_ACTIVE_QUESTION_EVENT, { detail: { id: null } }));
     };
-  }, [editor, ready, editing, assets, item.number, questionId, replaceContent, snapshot.location.path]);
+  }, [editor, ready, editing, assets, item, questionId, replaceContent, snapshot.location.path]);
 
   // The question with the caret offers its missing options, answer and analysis, as on the paper.
   useEffect(() => {
@@ -507,7 +503,7 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
         <div className="question-card-window" data-fold={fade} style={folded ? { height: QUESTION_CARD_FOLD_HEIGHT } : undefined}>
           <article ref={paperRef} {...numbering.attributes} data-chalklee-design={look.scope} data-zoom={look.scale}
             style={{ ...look.style, ...numbering.style, ...(windowTop ? { marginTop: -windowTop } : null) } as CSSProperties}
-            className={`chalklee-paper question-card-paper${editing ? " hide-notes" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}${showCitations ? "" : " hide-citations"}`}>
+            className={`chalklee-paper question-card-paper${editing ? " hide-notes" : " hide-answer-space"}${editing || showSolutions ? "" : " hide-answers hide-analysis"}${numbered ? " show-question-numbers" : ""}${showCitations ? "" : " hide-citations"}`}>
             {look.labelCss ? <style data-chalklee-design-layout="">{look.labelCss}</style> : null}
             <ChalkLeeImagePictureEditingContext.Provider value={Boolean(loaded)}>
               <ChalkLeeImageDisplayContext.Provider value={displayUrls}>

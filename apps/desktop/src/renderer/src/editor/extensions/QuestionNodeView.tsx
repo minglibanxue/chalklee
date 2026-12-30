@@ -289,7 +289,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const outsideImages = useQuestionPictures(node.attrs.id, editing);
   const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
   const showsHeadNumber = (numberMode === "auto" || numberMode === "fixed") && !ownsSourceBlank
-    && (!isGroup || (opensWithTable && !inCard));
+    && (!isGroup || opensWithTable);
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
   const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen !== null || replaceTarget;
   const deletesPart = barShown && !wholeQuestion && position !== false && deletesOnlySubquestion(editor.state.doc.resolve(position));

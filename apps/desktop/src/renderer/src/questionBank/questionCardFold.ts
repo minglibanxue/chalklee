@@ -33,8 +33,9 @@ export function hitsOnlyInSolutions(item: Pick<QuestionBankResult, "stem" | "opt
 
 // Drawn heights, so a card seen before holds exactly its place when the list is searched or reopened.
 const heights = new Map<string, number>();
-/** A citation printed after the number can take the stem onto another line, so the height is kept for each look. */
-export const questionPaperHeightKey = (renderHash: string, citations: boolean) => citations ? renderHash : `${renderHash}\u0000no-citation`;
+/** A number or citation can change wrapping and the height of a card. */
+export const questionPaperHeightKey = ({ renderHash, number }: Pick<QuestionBankResult, "renderHash" | "number">, citations: boolean, numbers: boolean) =>
+  `${renderHash}\u0000${citations ? "c" : ""}\u0000${numbers ? number : ""}`;
 export const knownQuestionPaperHeight = (renderHash: string) => heights.get(renderHash);
 export function rememberQuestionPaperHeight(renderHash: string, height: number) {
   heights.delete(renderHash);

@@ -1,3 +1,5 @@
+import { chalkLeeGroupContinuesNumbers, type ChalkLeeQuestionNumber } from "@chalklee/format";
+import type { QuestionContentNode } from "../../../shared/questionBank/contentEdit";
 import { isQuestionContextTag, type QuestionBankEntry, type QuestionBankLocation, type QuestionBasketItem } from "../../../shared/questionBank/search";
 
 /** What to highlight: raw query words in text, normalized tokens in formulas. */
@@ -16,6 +18,18 @@ export const questionLocationOf = (entry: QuestionBankEntry): QuestionBankLocati
 
 export const basketItemKey = (item: { relativePath: string; questionId: string; knowledgeId?: string }) =>
   item.knowledgeId ? `${item.relativePath}\u0000knowledge\u0000${item.knowledgeId}` : `${item.relativePath}\u0000${item.questionId}`;
+
+/** An isolated question has no preceding questions to count. A continued group needs the paper's
+ * starting position so the editor numbers both the subquestions and their solutions together. */
+export function questionCardNumber(node: QuestionContentNode, item: Pick<QuestionBankEntry, "number" | "subQuestions">): ChalkLeeQuestionNumber {
+  if (!chalkLeeGroupContinuesNumbers(node)) return item.number ? { mode: "fixed", label: item.number } : { mode: "none" };
+  const list = node.content?.find(part => part.type === "subQuestionList");
+  // A hand-written or hidden number counts towards the position but cannot tell us where the sequence starts.
+  const index = list?.content?.filter(part => part.type === "question").findIndex(sub => (sub.attrs?.number?.mode ?? "auto") === "auto");
+  if (index === undefined || index < 0) return { mode: "continue" };
+  const start = Number(item.subQuestions[index]?.number) - index;
+  return Number.isInteger(start) && start > 0 ? { mode: "continue", start } : { mode: "continue" };
+}
 
 /**
  * The tags a card shows, year and grade ones left out: the question's own, then those only its subquestions carry, with

@@ -21,6 +21,7 @@ const COLLAPSED_KEY = "chalklee.question-library.collapsed";
 const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
 const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
 const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
+const SHOW_NUMBERS_KEY = "chalklee.question-library.show-numbers";
 const SHOW_CITATIONS_KEY = "chalklee.question-library.show-citations";
 const CARD_STRIPES_KEY = "chalklee.question-library.card-stripes";
 const LIBRARY_MAX = 500;
@@ -54,6 +55,16 @@ function loadFlag(key: string, fallback = false) {
     return raw === null ? fallback : raw === "true";
   } catch { return fallback; }
 }
+
+function useLibraryFlag(key: string, fallback = false) {
+  const [value, setValue] = useState(() => loadFlag(key, fallback));
+  const save = useCallback((next: boolean) => {
+    setValue(next);
+    try { localStorage.setItem(key, String(next)); } catch { /* Preference only. */ }
+  }, [key]);
+  return [value, save] as const;
+}
+
 function loadCollapsed(): Set<string> {
   try {
     const value = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
@@ -79,12 +90,13 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
   // Group counts come from the saved groups, so each saved change lists again.
   const [treeSaves, setTreeSaves] = useState(0);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
-  const [filtersOpen, setFiltersOpenState] = useState(() => loadFlag(FILTERS_OPEN_KEY, true));
+  const [filtersOpen, setFiltersOpen] = useLibraryFlag(FILTERS_OPEN_KEY, true);
   const [besideFiltersOpen, setBesideFiltersOpen] = useState(false);
-  const [expandLong, setExpandLongState] = useState(() => loadFlag(EXPAND_LONG_KEY));
-  const [showSolutions, setShowSolutionsState] = useState(() => loadFlag(SHOW_SOLUTIONS_KEY));
-  const [showCitations, setShowCitationsState] = useState(() => loadFlag(SHOW_CITATIONS_KEY, true));
-  const [cardStripes, setCardStripesState] = useState(() => loadFlag(CARD_STRIPES_KEY));
+  const [expandLong, setExpandLong] = useLibraryFlag(EXPAND_LONG_KEY);
+  const [showSolutions, setShowSolutions] = useLibraryFlag(SHOW_SOLUTIONS_KEY);
+  const [showNumbers, setShowNumbers] = useLibraryFlag(SHOW_NUMBERS_KEY, true);
+  const [showCitations, setShowCitations] = useLibraryFlag(SHOW_CITATIONS_KEY, true);
+  const [cardStripes, setCardStripes] = useLibraryFlag(CARD_STRIPES_KEY);
   // Every tag used in the workspace, from the latest list of any tab; null until the first one arrives.
   const [usedTags, setUsedTags] = useState<string[] | null>(null);
   // The workspace whose tag groups have been read (or failed to read); until then picks are kept as they are.
@@ -160,26 +172,6 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
       });
     return true;
   }, [notify]);
-  const setFiltersOpen = useCallback((value: boolean) => {
-    setFiltersOpenState(value);
-    try { localStorage.setItem(FILTERS_OPEN_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
-  const setExpandLong = useCallback((value: boolean) => {
-    setExpandLongState(value);
-    try { localStorage.setItem(EXPAND_LONG_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
-  const setShowSolutions = useCallback((value: boolean) => {
-    setShowSolutionsState(value);
-    try { localStorage.setItem(SHOW_SOLUTIONS_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
-  const setShowCitations = useCallback((value: boolean) => {
-    setShowCitationsState(value);
-    try { localStorage.setItem(SHOW_CITATIONS_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
-  const setCardStripes = useCallback((value: boolean) => {
-    setCardStripesState(value);
-    try { localStorage.setItem(CARD_STRIPES_KEY, String(value)); } catch { /* Preference only. */ }
-  }, []);
   const toggleCollapsed = useCallback((id: string, force?: boolean) => setCollapsed(current => {
     const next = new Set(current);
     if (force ?? !next.has(id)) next.add(id); else next.delete(id);
@@ -215,7 +207,7 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
     tagTree, tree, treeReady, editTagTree, collapsed, setCollapsed, toggleCollapsed, usedTags, setUsedTags,
     revision, treeSaves, inFlight,
     filtersOpen, setFiltersOpen, besideFiltersOpen, setBesideFiltersOpen,
-    expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes
+    expandLong, setExpandLong, showSolutions, setShowSolutions, showNumbers, setShowNumbers, showCitations, setShowCitations, cardStripes, setCardStripes
   };
 }
 
@@ -393,6 +385,7 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
     filters, setFilter, setFilters, sort, setSort, clearConditions,
     filtersOpen: beside ? store.besideFiltersOpen : store.filtersOpen, setFiltersOpen: beside ? store.setBesideFiltersOpen : store.setFiltersOpen,
     expandLong: store.expandLong, setExpandLong: store.setExpandLong, showSolutions: store.showSolutions, setShowSolutions: store.setShowSolutions,
+    showNumbers: store.showNumbers, setShowNumbers: store.setShowNumbers,
     showCitations: store.showCitations, setShowCitations: store.setShowCitations, cardStripes: store.cardStripes, setCardStripes: store.setCardStripes,
     response, error: current.error, pending,
     kind, setKind, knowledge, selectedKnowledge: current.selectedKnowledge, selectKnowledge,

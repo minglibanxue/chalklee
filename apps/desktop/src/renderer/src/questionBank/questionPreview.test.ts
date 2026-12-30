@@ -16,28 +16,31 @@ const paper = (extra: JSONContent, attrs = {}): JSONContent => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("shows marked text, formulas, solutions and hits across formatting in a read-only card", () => {
-  const { window, document } = parseHTML("<html><body><main></main></body></html>");
-  vi.stubGlobal("window", window);
-  vi.stubGlobal("document", document);
-  vi.stubGlobal("innerHeight", 0);
-  Object.defineProperty(document, "getSelection", { value: () => null });
-  const content = paper({ type: "mathInline", attrs: { latex: "x^2" } });
-  expect(canPreviewQuestion(content)).toBe(true);
-  const host = document.querySelector("main")!;
-  const { view, hits } = mountQuestionPreview(host, content, { words: ["三角形"], tokens: [] });
-  try {
-    expect(view.editable).toBe(false);
-    expect(host.querySelector("strong")?.textContent).toContain("形");
-    expect(host.querySelector('[role="math"]')?.getAttribute("aria-label")).toBe("x^2");
-    expect(host.querySelector('[data-chalklee-region="answer"]')?.textContent).toBe("平方厘米");
-    const [match] = hits.find();
-    expect(view.state.doc.textBetween(match.from, match.to)).toBe("三角形");
-  } finally {
-    view.destroy();
-  }
-  expect(host.textContent).toBe("");
-});
+it.each([{ mode: "none" }, { mode: "fixed", label: "7" }, { mode: "fixed", label: "例2" }])(
+  "keeps text, formulas, solutions and search hits intact with number %o", number => {
+    const { window, document } = parseHTML("<html><body><main></main></body></html>");
+    vi.stubGlobal("window", window);
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("innerHeight", 0);
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    Object.defineProperty(document, "getSelection", { value: () => null });
+    const content = paper({ type: "mathInline", attrs: { latex: "x^2" } }, { number });
+    expect(canPreviewQuestion(content)).toBe(true);
+    const host = document.querySelector("main")!;
+    const { view, hits } = mountQuestionPreview(host, content, { words: ["三角形"], tokens: [] });
+    try {
+      expect(view.editable).toBe(false);
+      expect(view.state.doc.firstChild?.firstChild?.textContent).toBe("三角形面积");
+      expect(host.querySelector("strong")?.textContent).toContain("形");
+      expect(host.querySelector('[role="math"]')?.getAttribute("aria-label")).toBe("x^2");
+      expect(host.querySelector('[data-chalklee-region="answer"]')?.textContent).toBe("平方厘米");
+      const [match] = hits.find();
+      expect(view.state.doc.textBetween(match.from, match.to)).toBe("三角形");
+    } finally {
+      view.destroy();
+    }
+    expect(host.textContent).toBe("");
+  });
 
 it("keeps pictures, notes and citations in the interactive paper", () => {
   expect(canPreviewQuestion(paper({ type: "imageInline", attrs: { assetId: "image" } }))).toBe(false);

@@ -1,6 +1,6 @@
 import { tagName } from "../ui/tagName";
 import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
-import { chalkLeeQuestionNumberName } from "@chalklee/format";
+import { chalkLeeQuestionLabelText, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -166,7 +166,7 @@ const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, draggedQuestions, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, documents, folders, setLocations, waitingForLocation, kind, setKind, knowledge } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showNumbers, setShowNumbers, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, documents, folders, setLocations, waitingForLocation, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -545,26 +545,19 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const sortOptions = knowledgeMode ? KNOWLEDGE_SORTS : QUESTION_BANK_SORTS;
   const activeSort = knowledgeMode && !isKnowledgeSort(sort) ? "default" : sort;
   const currentSort = sortOptions.find(option => option.value === activeSort) ?? sortOptions[0];
-  // Lit once the cards show other than by default: citations show unless turned off.
-  const displayActive = knowledgeMode ? (expandLong || cardStripes) : (expandLong || showSolutions || !showCitations || cardStripes);
-  const displayTitle = displayActive
-    ? `显示：${(knowledgeMode
-      ? [expandLong ? "展开长内容" : "", cardStripes ? "交替底色" : ""]
-      : [expandLong ? "展开长题" : "", showSolutions ? "展开答案与解析" : "", showCitations ? "" : "不显示出处", cardStripes ? "交替底色" : ""]
-    ).filter(Boolean).join("、")}`
-    : "显示设置";
-  const displayOptions = knowledgeMode ? [
-    { value: "expand-long", label: "展开长内容", title: "较长的知识直接完整展示，不折叠收起", toggle: true },
-    { value: "card-stripes", label: "交替底色", title: "隔一条知识加浅灰底色，方便区分", toggle: true }
-  ] : [
-    { value: "expand-long", label: "展开长题", title: "长题直接完整展示，不折叠收起", toggle: true },
-    { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true },
-    { value: "show-citations", label: "显示出处", title: "在题号后显示题目出处，如（2018 蛟川二模）", toggle: true },
-    { value: "card-stripes", label: "交替底色", title: "隔一道题加浅灰底色，方便区分题目", toggle: true }
+  const displayOptions = [
+    { value: "expand-long", label: knowledgeMode ? "展开长内容" : "展开长题", title: knowledgeMode ? "较长的知识直接完整展示，不折叠收起" : "长题直接完整展示，不折叠收起", toggle: true, checked: expandLong, setChecked: setExpandLong },
+    ...(knowledgeMode ? [] : [
+      { value: "show-solutions", label: "展开答案与解析", title: "在题目卡片中默认显示答案与解析", toggle: true, checked: showSolutions, setChecked: setShowSolutions },
+      { value: "show-numbers", label: "显示题号", title: "在题干前显示原卷题号", toggle: true, checked: showNumbers, setChecked: setShowNumbers },
+      { value: "show-citations", label: "显示出处", title: "在题干前显示题目出处，如（2018 蛟川二模）", toggle: true, checked: showCitations, setChecked: setShowCitations }
+    ]),
+    { value: "card-stripes", label: "交替底色", title: knowledgeMode ? "隔一条知识加浅灰底色，方便区分" : "隔一道题加浅灰底色，方便区分题目", toggle: true, checked: cardStripes, setChecked: setCardStripes }
   ];
-  const displaySelectedValues = knowledgeMode
-    ? [...(expandLong ? ["expand-long"] : []), ...(cardStripes ? ["card-stripes"] : [])]
-    : [...(expandLong ? ["expand-long"] : []), ...(showSolutions ? ["show-solutions"] : []), ...(showCitations ? ["show-citations"] : []), ...(cardStripes ? ["card-stripes"] : [])];
+  // Numbers and citations are on by default. The button describes only changes to this view.
+  const displayChanges = displayOptions.filter(option => option.checked !== (option.value === "show-numbers" || option.value === "show-citations"));
+  const displayActive = displayChanges.length > 0;
+  const displayTitle = displayActive ? `显示：${displayChanges.map(option => option.checked ? option.label : `不${option.label}`).join("、")}` : "显示设置";
 
   return (
     <section className="question-library" aria-label="本地搜索">
@@ -661,14 +654,12 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                 menuAlign="end"
                 menuWidth={184}
                 triggerIcon={<><Settings2 size={14} aria-hidden="true" /><span>显示</span><ChevronDown size={12} aria-hidden="true" /></>}
-                value={expandLong ? "expand-long" : !knowledgeMode && showSolutions ? "show-solutions" : cardStripes ? "card-stripes" : ""}
-                selectedValues={displaySelectedValues}
+                value={displayChanges.find(option => option.checked)?.value ?? ""}
+                selectedValues={displayOptions.filter(option => option.checked).map(option => option.value)}
                 options={displayOptions}
                 onChange={value => {
-                  if (value === "expand-long") setExpandLong(!expandLong);
-                  else if (value === "show-solutions") setShowSolutions(!showSolutions);
-                  else if (value === "show-citations") setShowCitations(!showCitations);
-                  else if (value === "card-stripes") setCardStripes(!cardStripes);
+                  const option = displayOptions.find(option => option.value === value);
+                  if (option) option.setChecked(!option.checked);
                 }}
               />
             </div>
@@ -786,6 +777,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                       active={active}
                       foldLong={!expandLong}
                       defaultShowSolutions={showSolutions}
+                      showNumbers={showNumbers}
                       showCitations={showCitations}
                       striped={cardStripes && index % 2 === 1}
                       editing={editingKey === key}
@@ -967,11 +959,12 @@ function QuestionCardSpread({ text, title, onShow }: { text: string; title: stri
     : <span className="question-card-copies" title={title}>{text}</span>;
 }
 
-function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, onDragToTag, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
+function QuestionCard({ item, selected, highlight, inBasket, picked, picking, onPick, onDragToTag, snapshots, papers, cardRoom, initiallyNear, observe, observeNear, editCaret, active, foldLong, defaultShowSolutions, showNumbers, showCitations, striped, editing, editNote, reviewAi, confirmingAi, onConfirmAi, removed, onSetRemoved, onEdit, onEditClose, onUndoEdit, onSelect, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, onPickTag, onKeyDown, onSaveNote, replaceInPaper, besideCard }: {
   item: QuestionBankResult;
   active: boolean;
   foldLong: boolean;
   defaultShowSolutions: boolean;
+  showNumbers: boolean;
   showCitations: boolean;
   /** Every second card shaded, when the teacher has the library alternate them. */
   striped: boolean;
@@ -1058,7 +1051,8 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     return observeNear(element, setWanted);
   }, [observeNear]);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const held = useRef<{ renderHash: string; foldLong: boolean; solutions: boolean; height: number } | null>(null);
+  const heightKey = questionPaperHeightKey(item, showCitations, showNumbers);
+  const held = useRef<{ hash: string; foldLong: boolean; solutions: boolean; height: number } | null>(null);
   const retained = editing || active && (wanted || near);
   // A distant card needs only its scroll position and keyboard target, not all
   // of its buttons, tags, icons and paper. Keep the component state so the
@@ -1070,13 +1064,13 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     if (!shellLive || !element) return;
     const remember = () => {
       const height = element.getBoundingClientRect().height;
-      if (height) heldShell.current = { hash: item.renderHash, solutions: solutionsOpen, foldLong, height };
+      if (height) heldShell.current = { hash: heightKey, solutions: solutionsOpen, foldLong, height };
     };
     remember();
     const observer = new ResizeObserver(remember);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [shellLive, item.renderHash, solutionsOpen, foldLong]);
+  }, [shellLive, heightKey, solutionsOpen, foldLong]);
   useLayoutEffect(() => retained ? snapshots.retain(item) : undefined, [retained, snapshots, item.path, item.questionId, item.renderHash]);
   const hasSnapshot = Boolean(snapshot);
   // Read the leading card while the list is being laid out. It already owns a
@@ -1094,12 +1088,12 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     else if (!wanted && near) papers.remove(element, () => {
       // A hidden list measures nothing; the card keeps the height it last had.
       const height = bodyRef.current?.getBoundingClientRect().height;
-      if (height) held.current = { renderHash: item.renderHash, foldLong, solutions: solutionsOpen, height };
+      if (height) held.current = { hash: heightKey, foldLong, solutions: solutionsOpen, height };
       setNear(false);
     });
     else papers.cancel(element);
     return () => papers.cancel(element);
-  }, [active, editing, wanted, near, initiallyNear, hasSnapshot, item, foldLong, solutionsOpen, papers, snapshots]);
+  }, [active, editing, wanted, near, initiallyNear, hasSnapshot, item, heightKey, foldLong, solutionsOpen, papers, snapshots]);
   // While a saved edit is read back the paper stays as it is.
   const lastSnapshot = useRef<QuestionCardPaperProps["snapshot"] | null>(null);
   if (!retained) lastSnapshot.current = null;
@@ -1114,18 +1108,20 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
     if (!live || !body) return;
     const remember = () => {
       const height = body.getBoundingClientRect().height;
-      if (height) held.current = { renderHash: item.renderHash, foldLong, solutions: solutionsOpen, height };
+      if (height) held.current = { hash: heightKey, foldLong, solutions: solutionsOpen, height };
     };
     remember();
     const observer = new ResizeObserver(remember);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [live, item.renderHash, foldLong, solutionsOpen]);
+  }, [live, heightKey, foldLong, solutionsOpen]);
   const { widthPx, heightPx, solutionsPx } = item.paper;
-  const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(questionPaperHeightKey(item.renderHash, showCitations)) ?? heightPx);
+  const paperHeight = (solutionsOpen ? heightPx + solutionsPx : knownQuestionPaperHeight(heightKey) ?? heightPx);
   // The shown height folds past a limit when long-question folding is enabled, with a row for the button under it.
-  const shown = paperHeight * (cardRoom && widthPx ? Math.min(1, cardRoom / widthPx) : 1);
-  const waiting = held.current?.renderHash === item.renderHash && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
+  const columnWidth = questionPaperColumnPx(item.paper, item.group);
+  const paperWidth = showNumbers && item.number ? columnWidth : widthPx;
+  const shown = paperHeight * (cardRoom && paperWidth ? Math.min(1, cardRoom / paperWidth) : 1);
+  const waiting = held.current?.hash === heightKey && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
     : BODY_INSET + (foldLong && shown > QUESTION_CARD_FOLD_BEYOND ? QUESTION_CARD_FOLD_HEIGHT + QUESTION_CARD_UNFOLD_ROOM : shown);
   const cardTags = questionCardTags(item);
   // The documents it was put into are counted by themselves.
@@ -1144,8 +1140,8 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
       tabIndex={0}
       data-question-key={questionKey(item)}
       style={{ "--question-card-waiting": `${waiting}px`, "--question-card-block": `${waiting + CARD_CHROME + CARD_FOOT}px`,
-        "--question-card-column": `${questionPaperColumnPx(item.paper, item.group) + CARD_COLUMN_SLACK}px`,
-        ...(!shellLive && heldShell.current?.hash === item.renderHash && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
+        "--question-card-column": `${columnWidth + CARD_COLUMN_SLACK}px`,
+        ...(!shellLive && heldShell.current?.hash === heightKey && heldShell.current.solutions === solutionsOpen && heldShell.current.foldLong === foldLong
           ? { "--question-card-placeholder-height": `${heldShell.current.height}px` } : {}) } as CSSProperties}
       data-card-placeholder={shellLive ? undefined : "true"}
       onPointerDown={event => {
@@ -1288,10 +1284,10 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
         </div>
       </header>
       <div ref={bodyRef} className={`question-card-body${showsText ? " shows-text" : ""}`}>
-        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} showCitations={showCitations} solutionsFromSearch={solutionsAutoOpened}
+        {live ? <QuestionCardPaper item={item} snapshot={paperSnapshot!} editing={editing} active={active} foldLong={foldLong} showSolutions={solutionsOpen} showNumbers={showNumbers} showCitations={showCitations} solutionsFromSearch={solutionsAutoOpened}
           highlight={highlight} caret={editCaret} noteKeeper={noteKeeper} toolbarHost={editing ? toolbarHost : null} onClose={onEditClose} />
           : !showsText ? null : editing ? <p className="question-card-edit-note is-error" role="alert"><span>{(snapshot as Error).message}</span><button type="button" onClick={() => onEditClose(null)}>关闭</button></p>
-          : <IndexedQuestionText item={item} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}
+          : <IndexedQuestionText item={item} showNumbers={showNumbers} highlight={highlight} showSolutions={{ answer: solutionsOpen, analysis: solutionsOpen }} formatFormulas />}
       </div>
       {editNote && !editing ? (
         <p className="question-card-edit-note" aria-live="polite">
@@ -1317,16 +1313,18 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
 }
 
 /** Before the saved question is read: the indexed text, with formulas but without figures. */
-function IndexedQuestionText({ item, highlight, showSolutions, formatFormulas }: {
+function IndexedQuestionText({ item, showNumbers, highlight, showSolutions, formatFormulas }: {
   item: QuestionBankResult;
+  showNumbers: boolean;
   highlight: QuestionBankHighlight;
   showSolutions: QuestionSolutionVisibility;
   formatFormulas: boolean;
 }) {
+  const label = showNumbers && item.number && !(item.group && item.number.includes("–")) ? chalkLeeQuestionLabelText("dot", item.number) : "";
   const renderText = (value: string) => <QuestionBankText text={value} highlight={highlight} formatFormulas={formatFormulas} />;
   return (
     <div className="question-bank-rich">
-      {item.stem.split("\n").map((line, index) => <p key={index}>{renderText(line)}</p>)}
+      {item.stem.split("\n").map((line, index) => <p key={index}>{index === 0 && label ? <b>{label} </b> : null}{renderText(line)}</p>)}
       {item.options.length ? <div className="question-bank-options flow">{item.options.map(option => (
         <div key={option.label}><b>{option.label}.</b><div>{renderText(option.text)}</div></div>
       ))}</div> : null}
