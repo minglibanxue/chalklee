@@ -30,6 +30,15 @@ describe("paper year and grade in document properties", () => {
     expect(state.doc.attrs.runtimeMetadata).toEqual({ year: null, grade: null, note: null });
   });
 
+  it("undoes a region correction without changing the year or the automatic source", () => {
+    let state = setup({ year: 2024, grade: 9, note: null, citation: "杭州中考", region: null });
+    expect(chalkLeePaperSettingsTransaction(state, { region: "浙江/苏州" })).toBeNull();
+    state = state.apply(closeHistory(chalkLeePaperSettingsTransaction(state, { region: "上海" })!));
+    expect(state.doc.attrs.runtimeMetadata.region).toBe("上海");
+    expect(undo(state, tr => { state = state.apply(tr); })).toBe(true);
+    expect(state.doc.attrs.runtimeMetadata).toMatchObject({ region: null, year: 2024, citation: "杭州中考" });
+  });
+
   it("keeps a note as one undoable step, without surrounding blank space, and an empty note as none", () => {
     let state = setup({ year: 2024, grade: null, note: null });
     state = state.apply(closeHistory(chalkLeePaperSettingsTransaction(state, { note: "  实验中学期中\n均分 78  \n" })!));
@@ -44,19 +53,20 @@ describe("paper year and grade in document properties", () => {
   it("saves into metadata, survives reopening and drops the setting when set back to automatic", async () => {
     const document = createEmptyChalkLeeDocument("期中");
     document.metadata = { ...document.metadata, subject: "数学", tags: ["原有文档标签"] };
-    const state = setup({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
+    const state = setup({ year: 2024, grade: 9, region: "浙江/宁波", note: "实验中学 2024 期中，均分 78" });
     document.content = sanitizeChalkLeeEditorJson(state.doc.toJSON()) as ChalkLeeRootNode;
     expect(document.content).not.toHaveProperty("attrs");
     document.metadata = withChalkLeePaperSettings(document.metadata, state.doc.attrs.runtimeMetadata);
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
     expect(archive.document.metadata).toMatchObject({ subject: "数学", tags: ["原有文档标签"], year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78" });
-    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null, subject: "数学", knowledgeMarked: true });
+    expect(chalkLeePaperSettings(archive.document.metadata)).toEqual({ year: 2024, grade: 9, note: "实验中学 2024 期中，均分 78", citation: null, region: "浙江/宁波", subject: "数学", knowledgeMarked: true });
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
     const validate = ajv.compile(JSON.parse(readFileSync(new URL("../../../../../../packages/format/schema/document.schema.json", import.meta.url), "utf8")));
     expect(validate(archive.document), JSON.stringify(validate.errors)).toBe(true);
-    const automatic = withChalkLeePaperSettings(archive.document.metadata, { year: null, grade: 9, note: null });
+    const automatic = withChalkLeePaperSettings(archive.document.metadata, { year: null, grade: 9, region: null, note: null });
+    expect(automatic).not.toHaveProperty("region");
     expect(automatic).not.toHaveProperty("year");
     expect(automatic).not.toHaveProperty("note");
     expect(automatic).toMatchObject({ subject: "数学", grade: 9 });

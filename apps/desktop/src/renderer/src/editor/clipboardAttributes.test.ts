@@ -84,7 +84,8 @@ describe("questions on the clipboard", () => {
   };
   const numbers = (paper: Paper) => questions(paper).map(node => `${node.firstChild!.textContent}:${node.attrs.number.label ?? node.attrs.number.mode}`);
 
-  const all = { score: 3, difficulty: "easy", typeName: "选择题", tags: ["轴对称"], citation: "2026 期中", note: "讲评", answerSpace: "none", category: 2 };
+  const all = { score: 3, difficulty: "easy", typeName: "选择题", tags: ["轴对称"], citation: "2026 期中",
+    region: "浙江/宁波", regionSource: { from: "folder", region: "上海" }, note: "讲评", answerSpace: "none", category: 2 };
   const parts = [
     { type: "optionGroup", attrs: { layout: "four" }, content: ["A", "B"].map(label => ({ type: "option", attrs: { label }, content: [text(label)] })) },
     { type: "questionAnswer", attrs: { origin: "ai" }, content: [{ ...text("甲"), attrs: { listType: "ordered", listStart: 2 } }] }

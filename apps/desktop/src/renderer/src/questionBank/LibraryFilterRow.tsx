@@ -1,5 +1,7 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { regionProvince } from "../../../shared/questionBank/regions";
+import type { QuestionBankCount } from "../../../shared/questionBank/search";
 import { foldLibraryFilterRow, type LibraryFilterFold } from "./libraryFilterFold";
 
 export interface LibraryFilterOption { key: string; label: string; count: number; on: boolean; disabled: boolean }
@@ -83,4 +85,24 @@ export function LibraryFilterRow({ id, name, options, onPick, hint }: LibraryFil
       </div>
     </div>
   );
+}
+
+/** One condition. Clearing just its city keeps the province, changing provinces drops the old city. */
+export function LibraryRegionRows({ regions, value, onPick }: {
+  regions?: readonly QuestionBankCount[];
+  value: string | null;
+  onPick(region: string | null): void;
+}) {
+  if (!regions?.length) return null;
+  const province = value && regionProvince(value);
+  const provinces = regions.filter(entry => !entry.value.includes("/"));
+  const cities = province ? regions.filter(entry => entry.value.startsWith(province + "/")) : [];
+  return <>
+    <LibraryFilterRow id="region" name="地区" options={provinces.map(entry => ({
+      key: entry.value, label: entry.value, count: entry.count, on: province === entry.value, disabled: !entry.count
+    }))} onPick={onPick} />
+    {cities.length ? <LibraryFilterRow id="city" name="城市" options={cities.map(entry => ({
+      key: entry.value, label: entry.value.split("/")[1], count: entry.count, on: value === entry.value, disabled: !entry.count
+    }))} onPick={picked => onPick(picked ?? province)} /> : null}
+  </>;
 }

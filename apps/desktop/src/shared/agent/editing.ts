@@ -2,6 +2,7 @@ import { arrangedSubquestions, groupSubquestionColumns, groupSubquestionsBesideS
 import { CHALKLEE_QUESTION_TITLE_MAX_LENGTH, chalkLeeTitleText, chalkLeeGraphicIssues, type ChalkLeeDifficulty, type ChalkLeeDocument, type ChalkLeeGraphicNode, type ChalkLeeQuestionContentBlock, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { questionNote } from "../document/note";
 import { setSavedQuestionRoom } from "../document/questionRoom";
+import { isQuestionRegion } from "../questionBank/regions";
 import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
@@ -50,6 +51,7 @@ export interface AgentQuestionPatch {
     note?: string | null;
     /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */
     citation?: string | null;
+    region?: string | null;
     /** A heading of the question's own on its class's frame, as 整体代入求值; null or blank removes it. */
     title?: string | null;
     /** The kind of question by name (例题, 跟踪训练), added to the paper when it has none so called; null or 普通题 is ordinary. */
@@ -231,6 +233,10 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     const question = matches[0].node;
     // A note speaks for a whole question; a group's speaks for its subquestions.
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
+    if (patch.attrs?.region != null) {
+      if (matches[0].parentId) throw new Error("小题跟随题组的地区，请在题组上设置。");
+      if (!isQuestionRegion(patch.attrs.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
+    }
     if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题，种类请设在题组上。");
     if (matches[0].parentId && typeof patch.attrs?.title === "string" && patch.attrs.title.trim()) throw new Error("小题没有自己的小标题，请写在所在题组上。");

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Keyb
 import { documentKindLabel, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { ChevronDown, ChevronUp, SlidersHorizontal, WandSparkles, X } from "lucide-react";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
-import { detectedPaperCitation, questionPaperDetected } from "../../../shared/questionBank/search";
+import { resolvePaperSource, questionPaperDetected } from "../../../shared/questionBank/search";
 import type { OutlineItem } from "../viewers/types";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -65,9 +65,12 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
   const questionInspector = useChalkLeeInspector();
   const target = activeChalkLeeInspectorTarget(inspectorTarget, file?.path, file?.extension);
   const paperLead = target?.paperLead, documentTags = target?.documentTags;
-  const detectedPaper = useMemo(() => paperLead == null ? undefined : questionPaperDetected(paperLead, relativePath ?? file?.name ?? "", documentTags),
-    [paperLead, documentTags, relativePath, file?.name]);
-  const detectedCitation = useMemo(() => paperLead == null ? undefined : detectedPaperCitation(paperLead, relativePath ?? file?.name ?? ""), [paperLead, relativePath, file?.name]);
+  const detectedPaper = useMemo(() => {
+    if (paperLead == null) return undefined;
+    const path = relativePath ?? file?.name ?? "";
+    const { autoRegion, autoCitation } = resolvePaperSource(paperLead, path, target?.paper ?? {});
+    return { ...questionPaperDetected(paperLead, path, documentTags), region: autoRegion, citation: autoCitation };
+  }, [paperLead, documentTags, relativePath, file?.name, target?.paper]);
   const isChalkLee = file?.extension === "chalklee";
   const template = Boolean(file && isLayoutSamplePath(file.path));
   const paged = Boolean(isChalkLee && target);
@@ -225,7 +228,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
                 : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} layPage={layPage} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} togglePaperElement={target.togglePaperElement}
                 stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
-                paper={target.paper} detected={detectedPaper} detectedCitation={detectedCitation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
+                paper={target.paper} detected={detectedPaper} detectedCitation={detectedPaper?.citation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />
                 : <p className="property-source-copy" role="status">正在读取文档属性…</p>) : file ? <SourceFileProperties file={file} conversions={conversions} onOpenFile={onOpenFile} />
                 : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="尚未打开文件" />}
               {file && !isChalkLee ? <section className="chalklee-property-group inspector-versions" aria-label="版本">

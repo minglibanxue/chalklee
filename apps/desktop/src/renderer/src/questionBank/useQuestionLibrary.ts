@@ -3,6 +3,7 @@ import type { AssistantQuestionSearch } from "../../../shared/agent/assistant";
 import {
   QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, questionLocationMatcher, questionTypeFilterLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
+import { inQuestionRegion, regionLabel } from "../../../shared/questionBank/regions";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
 import {
@@ -12,6 +13,7 @@ import type { QuestionListPosition } from "./questionCardViewport";
 import { ALL_QUESTIONS, cleanTagSelection, displayTagTree, tagNodeName, tagSelectionUnits, type DisplayTagTree, type TagSelection } from "./tagSelection";
 
 export { EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, type QuestionLibraryFilters };
+
 export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
 
 const MATCH_KEY = "chalklee.question-library.match-all";
@@ -30,7 +32,7 @@ export const questionKey = (entry: { path: string; questionId: string }) => `${e
 export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
 
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
-  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
+  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "region", label: "地区" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
 ];
 /** Knowledge is of a kind and for a grade; years, types, difficulty and answers are the questions' own. */
 export const KNOWLEDGE_FILTER_ROWS: typeof LIBRARY_FILTER_ROWS = [{ key: "kind", label: "种类" }, ...LIBRARY_FILTER_ROWS.filter(row => row.key === "grade")];
@@ -39,6 +41,7 @@ export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string 
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
   if (key === "type") return groupedChoices ? questionTypeFilterLabel(String(value)) : String(value);
   if (key === "year") return String(value);
+  if (key === "region") return regionLabel(String(value));
   if (key === "grade") return questionGradeLabel(Number(value));
   if (key === "kind") return String(value);
   if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
@@ -339,7 +342,11 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
 
   const setInput = useCallback((input: string) => updateCurrent(search => search.input === input ? search : { ...search, input }), [updateCurrent]);
   const setQuery = useCallback((action: SetStateAction<string>) => narrow(search => ({ query: resolve(action, search.query) })), [narrow]);
-  const setFilters = useCallback((action: SetStateAction<QuestionLibraryFilters>) => narrow(search => ({ filters: resolve(action, search.filters) })), [narrow]);
+  const setFilters = useCallback((action: SetStateAction<QuestionLibraryFilters>) => narrow(search => {
+    const filters = resolve(action, search.filters);
+    const outside = filters.region && filters.region !== search.filters.region && search.selected && !inQuestionRegion(search.selected.region, filters.region);
+    return { filters, ...(outside ? { selected: null } : {}) };
+  }), [narrow]);
   const setFilter = useCallback(<K extends QuestionLibraryFilterKey>(key: K, value: QuestionLibraryFilters[K]) => setFilters(current => ({ ...current, [key]: value })), [setFilters]);
   const setSelection = useCallback((action: SetStateAction<TagSelection>) => narrow(search => ({ selection: resolve(action, search.selection) })), [narrow]);
   /** Remembered for the next new tab as well. */
@@ -373,8 +380,10 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
   const waitingForLocation = useMemo(() => {
     const matches = questionLocationMatcher({ folders, documents });
     const list = kind === "knowledge" ? knowledge : response;
-    return Boolean(matches && list?.items.some(item => !matches(item.relativePath)));
-  }, [folders, documents, kind, knowledge, response]);
+    const region = filters.region;
+    return Boolean((matches && list?.items.some(item => !matches(item.relativePath)))
+      || (kind === "questions" && region && response?.items.some(item => !inQuestionRegion(item.region, region))));
+  }, [folders, documents, filters.region, kind, knowledge, response]);
   return {
     workspaceRoot, currentSearchId: currentId, scrollPositions: store.scrollPositions,
     tagTree: store.tagTree, tree, editTagTree: store.editTagTree, collapsed: store.collapsed, setCollapsed: store.setCollapsed, toggleCollapsed: store.toggleCollapsed,
@@ -403,7 +412,7 @@ export function assistantSearchConditions(search: AssistantQuestionSearch): Libr
   const tags = search.tags ?? [];
   return {
     query: search.query?.trim() ?? "",
-    filters: { year: search.year ?? null, grade: search.grade ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null, kind: null },
+    filters: { year: search.year ?? null, grade: search.grade ?? null, region: search.region ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null, kind: null },
     selection: search.removed ? { scope: "removed", nodes: [] } : search.untagged ? { scope: "untagged", nodes: [] } : tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
     matchAll: tags.length > 1 || loadFlag(MATCH_KEY),
     folders: search.folders ?? []

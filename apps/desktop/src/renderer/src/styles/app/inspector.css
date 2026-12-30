@@ -41,7 +41,7 @@
 .chalklee-property-row > svg { flex: none; color: var(--cm-ui-subtle); }
 .chalklee-property-row > .app-select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 72%; margin-right: -4px; }
 /* In a narrow pane the value gives way, cut short in its field; a name such as 年份 always shows whole. */
-.chalklee-property-row > span:has(+ .app-select) { flex: 1 0 auto; }
+.chalklee-property-row > span:not(.app-select):has(+ .app-select) { flex: 1 0 auto; }
 /* The seal's fields as chips in their card, its corners round theirs: 10px = 6px + 4px. */
 .chalklee-property-card.chalklee-seal-fields { padding: 4px; }
 /* Values read as text with a chevron; the field only shows on hover or while its menu is open. */

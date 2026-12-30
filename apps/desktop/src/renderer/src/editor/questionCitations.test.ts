@@ -10,8 +10,11 @@ import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
+import { chalkLeePaperLead } from "./paperSettings";
 import { ChalkLeeQuestionCitationExtension, chalkLeeCitationDecorations, chalkLeeDocumentHasCitations, chalkLeeDocumentHasDifficulty } from "./questionCitations";
 import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocument";
+import { detectedPaperRegion } from "../../../shared/questionBank/regions";
+import { questionPaperRegionOf } from "../../../shared/questionBank/search";
 import { patchAgentQuestions } from "../../../shared/agent/editing";
 
 const schema = getSchema([
@@ -24,6 +27,19 @@ const question = (id: string, text: string, citation: string | null, sub?: Retur
   : schema.nodes.question.create({ id, citation }, schema.nodes.questionStem.create(null, paragraph(text)));
 
 describe("question citations on the paper", () => {
+  it("uses the heading before a boxed group and ignores locations in its material in both views", () => {
+    const path = "宁波/随堂练习.chalklee";
+    const group = question("g", "北京地形图", null, question("s", "读图填空", null));
+    for (const [heading, expected] of [["", "浙江/宁波"], ["杭州市期末考试", "浙江/杭州"]]) {
+      const box = schema.nodes.box.create({ columns: { count: 2 } }, [paragraph(heading), group]);
+      const doc = schema.nodes.doc.create(null, [box, paragraph("上海")]);
+      const paper = createEmptyChalkLeeDocument("随堂练习");
+      paper.content = doc.toJSON();
+      expect(detectedPaperRegion(chalkLeePaperLead(doc, paper.metadata.title), path)).toBe(expected);
+      expect(questionPaperRegionOf(paper, path)).toBe(expected);
+    }
+  });
+
   it("shows the paper's citation as a placeholder only for whole questions and groups without their own", () => {
     const doc = schema.nodes.doc.create(null, [
       question("q1", "已知", null),
@@ -46,6 +62,28 @@ describe("question citations on the paper", () => {
     expect(field("q2", "2024 杭州中考")?.value).toBe("2018 蛟川二模");
     expect(field("s1", "2024 杭州中考")).toBeNull();
     expect(chalkLeeCitationDecorations(doc).find().map(mark => mark.spec.key)).toEqual(["citation:q2:（2018 蛟川二模）"]);
+  });
+
+  it("shows the same automatic region on paper for saved and older national copies", () => {
+    const item = question("q", "求证", null);
+    const display = (attrs: Record<string, unknown>, sourcePath?: string) => {
+      const node = item.type.create({ ...item.attrs, ...attrs }, item.content);
+      const doc = schema.nodes.doc.create(null, node);
+      const editor = { state: EditorState.create({ doc }) } as Editor;
+      const html = renderToStaticMarkup(createElement(ChalkLeeQuestionProperties, {
+        editor, context: findChalkLeeQuestionContext(doc, "q")!, sourcePath, paperContext: { years: [], grades: [], region: "浙江/杭州" }
+      }));
+      return parseHTML(html).document.querySelector('[aria-label="题目地区"]')!.textContent;
+    };
+    expect(display({})).toBe("浙江 / 杭州（自动）");
+    expect(display({}, "原卷/全国甲卷.chalklee")).toBe("未识别");
+    expect(display({ nonRegional: true })).toBe("未识别");
+    expect(display({ nonRegional: true, region: "上海" })).toBe("上海");
+    expect(display({ nonRegional: true, citation: "宁波中考" })).toBe("浙江 / 宁波（自动）");
+    const regionSource = { from: "folder", region: "浙江/宁波" };
+    expect(display({ regionSource })).toBe("浙江 / 宁波（自动）");
+    expect(display({ regionSource, region: "上海" })).toBe("上海");
+    expect(display({ regionSource, citation: "2025 新高考Ⅰ" })).toBe("未识别");
   });
 
   it("draws a paper question's citation at the start of its first line, not a subquestion's", () => {
@@ -128,6 +166,10 @@ describe("question citations on the paper", () => {
         { type: "subQuestionList", attrs: { id: "list" }, content: [{ type: "question", attrs: { id: "child", number: { mode: "auto" } }, content: [stem("child")] }] }
       ] }
     ] as never;
+    const located = patchAgentQuestions(document, [{ questionId: "group", patch: { attrs: { region: "浙江/宁波" } } }]);
+    expect(located.content.content[1].attrs).toMatchObject({ region: "浙江/宁波" });
+    expect(patchAgentQuestions(located, [{ questionId: "group", patch: { attrs: { region: null } } }]).content.content[1].attrs).not.toHaveProperty("region");
+    expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { region: "北京" } } }])).toThrow("小题跟随题组的地区");
     const cited = patchAgentQuestions(document, [{ questionId: "q1", patch: { attrs: { citation: "（2018  蛟川二模）" } } }]);
     expect(cited.content.content[0].attrs).toMatchObject({ citation: "2018 蛟川二模" });
     expect(patchAgentQuestions(cited, [{ questionId: "q1", patch: { attrs: { citation: " " } } }]).content.content[0].attrs).not.toHaveProperty("citation");

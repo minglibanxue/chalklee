@@ -127,7 +127,7 @@ function correctableQuestion(state: EditorState) {
   if (question.type.name !== "question" || question.childCount !== 1
     || !chalkLeeIsPlainQuestion(question) || stem?.type.name !== "questionStem" || stem.childCount !== 1
     || stem.attrs.styleRef != null || source?.kind !== "question-number"
-    || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef", "note", "citation"].some((key) => question.attrs[key] != null)
+    || ["sourceBlankId", "score", "difficulty", "typeName", "tags", "styleRef", "note", "citation", "region", "regionSource", "nonRegional"].some((key) => question.attrs[key] != null)
     || stem.content.content.some((node) => node.type.name !== "paragraph" || node.attrs.listType != null)) return null;
   let raw: ProseMirrorNode;
   try { raw = state.schema.nodeFromJSON(source.paragraph); } catch { return null; }
@@ -142,7 +142,7 @@ function correctableQuestion(state: EditorState) {
 }
 
 /** Properties a question carries once it is the teacher's own: with any of them it is no mis-conversion any more. */
-const QUESTION_OWN_PROPERTIES = ["category", "score", "difficulty", "typeName", "tags", "styleRef", "note", "citation", "sourceBlankId"] as const;
+const QUESTION_OWN_PROPERTIES = ["category", "score", "difficulty", "typeName", "tags", "styleRef", "note", "citation", "region", "regionSource", "nonRegional", "sourceBlankId"] as const;
 
 /**
  * The question the selection sits in, when it is nothing but one stem of one paragraph: an answer, an analysis, options

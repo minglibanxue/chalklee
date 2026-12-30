@@ -28,7 +28,7 @@ import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { AppSelect } from "../ui/AppSelect";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { libraryDocumentName } from "./librarySearches";
-import { LibraryFilterRow } from "./LibraryFilterRow";
+import { LibraryFilterRow, LibraryRegionRows } from "./LibraryFilterRow";
 import { QuestionFolderPicker } from "./QuestionFolderPicker";
 import { KnowledgeList } from "./KnowledgeList";
 import { KNOWLEDGE_SORTS, isKnowledgeSort, type KnowledgeResult } from "../../../shared/questionBank/knowledge";
@@ -516,6 +516,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   };
 
   const filterRow = (key: QuestionLibraryFilterKey, label: string) => {
+    if (key === "region") return <LibraryRegionRows key={key} regions={facets?.regions} value={filters.region} onPick={value => setFilter(key, value)} />;
     const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years
       : key === "grade" ? knowledgeMode ? knowledge?.facets.grades : facets?.grades
       : key === "kind" ? knowledge?.facets.kinds
@@ -628,7 +629,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                   type="button"
                   className="question-library-filter-toggle"
                   aria-expanded={filtersOpen}
-                  title={filtersOpen ? "按属性筛选（点击收起）" : knowledgeMode ? "按属性筛选（点击展开年级）" : "按属性筛选（点击展开年级、年份、题型等）"}
+                  title={filtersOpen ? "按属性筛选（点击收起）" : knowledgeMode ? "按属性筛选（点击展开年级）" : "按属性筛选（点击展开年级、年份、地区、题型等）"}
                   onClick={() => setFiltersOpen(!filtersOpen)}
                 >
                   <ListFilter size={14} aria-hidden="true" />

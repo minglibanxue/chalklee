@@ -26,7 +26,7 @@ import { CHALKLEE_CHINESE_FONT_VARIABLE, chalkLeeCssDeclarations, type ChalkLeeT
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
-import { detectedPaperCitation, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { resolvePaperSource, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
 import { keepReplacedQuestionPlace, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion, questionOriginIn, withQuestionOrigins } from "../../../shared/questionBank/questionCopy";
@@ -1427,10 +1427,10 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   // The year, grade and citation the paper's questions take by default, read as document properties read them.
   const paperPath = inspector.workspaceRoot ? workspaceRelativePath(inspector.workspaceRoot, filePath) : filePath.split(/[\\/]/).pop() ?? "";
   const documentTags = archive.document.metadata.tags;
-  const paperContext = useMemo(() => ({
-    ...questionPaperSettled(questionPaperDetected(paperLead, paperPath, documentTags), paperSettings),
-    citation: paperSettings.citation ?? detectedPaperCitation(paperLead, paperPath)
-  }), [paperLead, paperPath, documentTags, paperSettings]);
+  const paperContext = useMemo(() => {
+    const { region, citation } = resolvePaperSource(paperLead, paperPath, paperSettings);
+    return { ...questionPaperSettled(questionPaperDetected(paperLead, paperPath, documentTags), paperSettings), region, citation };
+  }, [paperLead, paperPath, documentTags, paperSettings]);
   // The box the caret is in, or selected text, shows in ChalkLee AI's message box like a selected question.
   const [pointedAt, setPointedAt] = useState<AssistantPointedAt | null>(null);
   useEffect(() => {
@@ -1790,6 +1790,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     && (paperElementOn(heldSubject.element) || typesetting || isSample) ? heldSubject.element : null;
   const choosingDecoration = subjectPaperElement === "decoration" && paperElements.decoration === null;
   const subjectQuestionId = subjectQuestion?.id ?? null, subjectQuestionLabel = subjectQuestion?.label ?? null;
+  const provenance = archiveRef.current.document.provenance;
+  const questionSourcePath = useMemo(() => subjectQuestionId ? questionOriginIn(provenance, subjectQuestionId)?.relativePath : undefined,
+    [provenance, subjectQuestionId]);
   // What was selected last, while it is still on the paper.
   const subject = useMemo<ChalkLeeInspectorSubject | null>(() => heldSubject?.kind === "question" ? subjectQuestionId === heldSubject.id ? { kind: "question", id: subjectQuestionId, label: subjectQuestionLabel } : null
     : heldSubject?.kind === "box" ? subjectBoxId === heldSubject.id ? { kind: "box", id: subjectBoxId } : null
@@ -5337,6 +5340,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onRevealSolutions={inspectorSolutionsHidden ? () => setInspectorSolutionsHidden(false) : undefined}
           typeCourse={typeCourse}
           paperContext={paperContext}
+          sourcePath={questionSourcePath}
           whereabouts={!isSample && inspector.openQuestion ? <DocumentQuestionWhereabouts key={subjectQuestion.id} filePath={filePath} questionId={subjectQuestion.id} onOpen={inspector.openQuestion} /> : null}
         />
       ) : null}

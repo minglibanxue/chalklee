@@ -5,6 +5,7 @@ import { documentNote } from "../document/note";
 import { chalkLeeCitationStyleSettled, questionCitation } from "../document/citation";
 import type { ChalkLeeAnswerBracketChoice } from "../document/answerBracket";
 import { chalkLeeSolutionLabelsSettled, chalkLeeUnsetSolutionLabels, type ChalkLeeSolutionLabelWordsPatch } from "../document/solutionLabels";
+import { isQuestionRegion } from "../questionBank/regions";
 import { QUESTION_SUBJECTS, questionSubjectOf } from "../questionBank/search";
 import { CHALKLEE_COVER_PRESETS, CHALKLEE_QUESTION_NUMBERING_PRESETS, CHALKLEE_RUNNING_PRESETS, CHALKLEE_TOC_PRESETS, chalkLeeCoverPresetByName, chalkLeeQuestionNumberingPresetByName, chalkLeeRunningPresetByName, chalkLeeTocPresetByName } from "../document/paperPresets";
 import { applyChalkLeeLayout, type ChalkLeeLayout } from "../document/layouts";
@@ -70,7 +71,7 @@ export type AgentDesignPatch = {
   /** Document-wide body text appearance (matches “样式 › 正文”), kept in templates and Word export. */
   body?: AgentBodyPatch;
   /** Year, grade, note and citation as in document properties; a null year or grade returns to what the paper names itself, a null note or citation removes it. */
-  metadata?: { year?: number | null; grade?: number | null; subject?: string | null; note?: string | null; citation?: string | null };
+  metadata?: { year?: number | null; grade?: number | null; region?: string | null; subject?: string | null; note?: string | null; citation?: string | null };
   /** True keeps the questions' citations but leaves them off the paper; false shows them again. */
   hideCitations?: boolean;
   /** How the citations are printed: their look and colour; null for the standard （…）. */
@@ -392,6 +393,11 @@ export function patchAgentDesign(document: ChalkLeeDocument, patch: AgentDesignP
     const { year, grade } = patch.metadata;
     if (year != null && !(Number.isInteger(year) && year >= 1990 && year <= 2100)) throw new Error("年份无效：请填写 1990–2100 之间的年份。");
     if (grade != null && !(Number.isInteger(grade) && grade >= 1 && grade <= 12)) throw new Error("年级无效：请用 1–12 表示一年级到高三。");
+    if (patch.metadata.region === null) delete next.metadata.region;
+    else if (patch.metadata.region !== undefined) {
+      if (!isQuestionRegion(patch.metadata.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
+      next.metadata.region = patch.metadata.region;
+    }
     if (patch.metadata.subject != null) {
       const subject = questionSubjectOf(patch.metadata.subject);
       if (!subject) throw new Error(`学科无效：请填写${QUESTION_SUBJECTS.join("、")}之一。`);

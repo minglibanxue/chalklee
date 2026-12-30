@@ -82,9 +82,9 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
 
     const questions = await call("document_questions", { path: "期中.chalklee" });
     expect(questions).toMatchObject({ path: "期中.chalklee", total: 1 });
-    const updated = await call("question_update", { path: "期中.chalklee", expectedRevision: questions.revision, edits: [{ questionId: questions.questions[0].id, patch: { answer: ["A"], attrs: { score: 5, difficulty: "easy" } } }] });
+    const updated = await call("question_update", { path: "期中.chalklee", expectedRevision: questions.revision, edits: [{ questionId: questions.questions[0].id, patch: { answer: ["A"], attrs: { score: 5, difficulty: "easy", region: "浙江/杭州" } } }] });
     expect(updated).toMatchObject({ path: "期中.chalklee", saved: true, updatedQuestionIds: [questions.questions[0].id] });
-    expect((await call("document_questions", { path: "期中.chalklee" })).questions[0].attrs).toMatchObject({ score: 5, difficulty: "easy" });
+    expect((await call("document_questions", { path: "期中.chalklee" })).questions[0].attrs).toMatchObject({ score: 5, difficulty: "easy", region: "浙江/杭州" });
     // A stale revision is refused rather than overwriting the newer content.
     await expect(call("question_update", { path: "期中.chalklee", expectedRevision: questions.revision, edits: [{ questionId: questions.questions[0].id, patch: { attrs: { score: 1 } } }] })).rejects.toThrow("版本已变化");
 
@@ -100,7 +100,7 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
   it("writes a document's note and finds the document by it", async () => {
     await call("document_create", { name: "期中", blocks: [{ type: "question", stem: ["第一题"] }] });
     const style = await call("document_style_read", { path: "期中.chalklee" });
-    expect(style.metadata).toEqual({ year: null, grade: null, subject: null, note: null, citation: null });
+    expect(style.metadata).toEqual({ year: null, grade: null, region: null, subject: null, note: null, citation: null });
     expect(await call("document_style_update", { path: "期中.chalklee", expectedRevision: style.revision, metadata: { note: "  实验中学 2024 秋季\n均分 78 " } })).toMatchObject({ saved: true });
     const noted = await call("document_style_read", { path: "期中.chalklee" });
     expect(noted.metadata.note).toBe("实验中学 2024 秋季\n均分 78");
@@ -169,7 +169,8 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     const windowed = new Client({ name: "WorkBuddy", version: "1" });
     await Promise.all([createChalkLeeMcp(service, { clientName: "WorkBuddy", app: () => ({ searchQuestions, ui: insertUi }) as never }).connect(serverSide), windowed.connect(clientSide)]);
     const result = async (name: string, args: Record<string, unknown>) => JSON.parse(((await windowed.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0].text);
-    expect(await result("question_search", { query: "函数" })).toMatchObject({ total: 1, questions: [{ path: "期中.chalklee", questionId: "q1", type: "选择题" }] });
+    expect(await result("question_search", { query: "函数", region: "浙江" })).toMatchObject({ total: 1, questions: [{ path: "期中.chalklee", questionId: "q1", type: "选择题" }] });
+    expect(searchQuestions).toHaveBeenCalledWith(expect.objectContaining({ region: "浙江" }));
     expect(await result("question_insert", { path: "组卷.chalklee", questions: [{ path: "期中.chalklee", questionId: "q1" }] })).toMatchObject({ path: "组卷.chalklee", inserted: 1 });
     expect(insertUi).toHaveBeenCalledWith(expect.objectContaining({ action: "insert-bank-questions", path: path.join(root, "组卷.chalklee"), questions: [{ path: path.join(root, "期中.chalklee"), questionId: "q1" }] }));
     // Swapping an old question of a handout for one from the bank is one step in the window.

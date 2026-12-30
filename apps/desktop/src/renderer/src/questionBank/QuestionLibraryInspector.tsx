@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
 import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, questionCopyOf, questionWhereaboutsOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
+import { ChalkLeeRegionRow } from "../editor/ChalkLeeRegionRow";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
 import { chalkLeeContextTags, changedChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
@@ -287,6 +288,8 @@ function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, 
               onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} /><small>分</small></span>
           </div>
           <ChalkLeeQuestionContextRows own={context.own} auto={context.auto} disabled={saving} onChange={changeContext} />
+          <ChalkLeeRegionRow value={question.ownRegion} auto={question.autoRegion} disabled={saving}
+            onChange={region => void save({ region }, () => undefined)} />
           <ChalkLeeQuestionTags tags={tags.filter(tag => !isQuestionContextTag(tag))} isGroup={question.group} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
           {/* The note belongs to the copy shown, as on its paper; the other copies keep their own. */}
           <ChalkLeeDocumentNote note={question.note ?? null} keepWhileTyping={false} onChange={value => void save({ note: value }, () => undefined)} />

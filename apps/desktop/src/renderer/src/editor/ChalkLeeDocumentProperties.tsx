@@ -2,6 +2,7 @@ import { Book, Calendar, ChevronDown, ChevronRight, CircleCheck, Flower2, Gradua
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
+import { ChalkLeeRegionRow } from "./ChalkLeeRegionRow";
 import { QUESTION_GRADES, QUESTION_SUBJECTS, questionGradeLabel, questionYearsName } from "../../../shared/questionBank/search";
 import { PRESET_COURSES } from "../../../shared/questionBank/tagPresets/presetCourses";
 import { AppSelect } from "../ui/AppSelect";
@@ -42,7 +43,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
   rowHosts?: { conversion(host: HTMLDivElement | null): void; versions(host: HTMLDivElement | null): void };
   paper?: ChalkLeePaperSettings;
   /** What the paper's title, file name and folders say, used until the teacher picks a value. */
-  detected?: { years: number[]; grades: number[] };
+  detected?: { years: number[]; grades: number[]; region?: string | null };
   /** Where the paper's file name or title says it comes from, its questions' citation elsewhere until the teacher writes one. */
   detectedCitation?: string | null;
   /** The subject and stage the paper names itself, shown until the teacher sets a subject. */
@@ -79,6 +80,8 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
     {paper ? <section className="chalklee-property-group" aria-label="信息">
       <div className="chalklee-property-card">
         {detected ? <ChalkLeePaperContext paper={paper} detected={detected} course={course} onChange={onPaperChange} /> : null}
+        <ChalkLeeRegionRow document value={paper.region} auto={detected?.region} disabled={!onPaperChange}
+          onChange={region => onPaperChange?.({ region })} />
         <ChalkLeeCitationField value={paper.citation ?? null} auto={detectedCitation ?? null} empty="未识别" label="文档出处"
           title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模；自动时从文件名和文档标题识别"
           onChange={onPaperChange ? citation => onPaperChange({ citation }) : undefined} />

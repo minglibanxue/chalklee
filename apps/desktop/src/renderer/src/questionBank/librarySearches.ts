@@ -2,6 +2,7 @@ import {
   isQuestionDifficultyFilter, normalizeQuestionPaths, QUESTION_BANK_SORT_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
   type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficultyFilter, type QuestionSolutionFilter
 } from "../../../shared/questionBank/search";
+import { isQuestionRegion } from "../../../shared/questionBank/regions";
 import type { KnowledgeResult, KnowledgeSearchResponse } from "../../../shared/questionBank/knowledge";
 import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./tagSelection";
 
@@ -9,11 +10,11 @@ import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./ta
 export type LibraryKind = "questions" | "knowledge";
 
 export interface QuestionLibraryFilters {
-  year: number | null; grade: number | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null;
+  year: number | null; grade: number | null; region: string | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null;
   /** The kind of knowledge, as 方法: knowledge's own, as types and difficulty are questions'. */
   kind: string | null;
 }
-export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, type: null, difficulty: null, solution: null, kind: null };
+export const EMPTY_LIBRARY_FILTERS: QuestionLibraryFilters = { year: null, grade: null, region: null, type: null, difficulty: null, solution: null, kind: null };
 export const LIBRARY_PAGE = 100;
 
 /** The title shown for an indexed ChalkLee, including those restored before the index is ready. */
@@ -173,6 +174,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
     filters: {
       year: number(filters.year),
       grade: number(filters.grade),
+      region: isQuestionRegion(filters.region) ? filters.region : null,
       type: questionBankTypeFilter(filters.type),
       difficulty: isQuestionDifficultyFilter(filters.difficulty) ? filters.difficulty : null,
       solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null,

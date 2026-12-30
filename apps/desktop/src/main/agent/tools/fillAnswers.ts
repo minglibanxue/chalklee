@@ -1,4 +1,5 @@
 import { Type } from "typebox";
+import { isQuestionRegion } from "../../../shared/questionBank/regions";
 import { agentQuestionInventory } from "../../../shared/agent/editing";
 import { reuseExistingSolutions, type QuestionContentNode } from "../../../shared/questionBank/contentEdit";
 import {
@@ -51,6 +52,7 @@ const FillAnswersParams = Type.Object({
   query: Type.Optional(Type.String({ description: "按题库关键词筛选" })),
   year: Type.Optional(Type.Integer()),
   grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
+  region: Type.Optional(Type.String({ maxLength: 32, description: "省份或省份/城市，如浙江、浙江/杭州、上海" })),
   type: Type.Optional(Type.String()),
   difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
   solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
@@ -69,6 +71,7 @@ type FillAnswersArgs = {
   query?: string;
   year?: number;
   grade?: number;
+  region?: string;
   type?: string;
   difficulty?: QuestionDifficultyFilter;
   solution?: QuestionSolutionFilter;
@@ -99,6 +102,7 @@ async function searchTargets(args: FillAnswersArgs, host: ToolHost, part: FillPa
     query: args.query ?? "",
     year: args.year ?? null,
     grade: args.grade ?? null,
+    ...(args.region ? { region: args.region } : {}),
     type: agentQuestionTypeFilter(args.type),
     difficulty: args.difficulty ?? null,
     tags: args.tags ?? null,
@@ -145,6 +149,10 @@ async function searchTargets(args: FillAnswersArgs, host: ToolHost, part: FillPa
 }
 
 export async function planFillAnswers(args: FillAnswersArgs, host: ToolHost): Promise<FillPlan> {
+  if (args.region !== undefined) {
+    if (!isQuestionRegion(args.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
+    if (args.path || args.questions?.length) throw new Error("地区筛选用于题库选题，请勿同时指定文档或题目。");
+  }
   const part: FillPart = args.part ?? "both";
   const byFile = new Map<string, Set<string> | undefined>();
   let more = 0;
@@ -214,7 +222,7 @@ export const FILL_ANSWER_TOOLS: ChalkLeeTool[] = [
     label: "补答案与解析",
     surfaces: ASSISTANT,
     kind: "write",
-    description: `批量给缺少答案或解析的题目补写答案和解析：若工作区其他文档的同题副本中已有题面完全一致的非 AI 现成答案或解析，优先直接沿用（不标 AI）；其余复用转换时的并发带图补答案程序（每次 3 题、并发 3 批、附带原题配图和题组材料、校验公式、没把握不猜、作文不补）并标为“答案（AI）”“解析（AI）”。已有答案和解析不动，补写或沿用的结果会同步到题库中原本为空的副本；写入前保存已打开的文档并保留版本，整批可撤销。可传 path 补整份文档，或传 questions 指定题目，或按题库筛选条件（query、folders、year、grade、type、difficulty、solution、untagged、tags）批量补全；一次最多 ${MAX_FILL_QUESTIONS} 题，超过 ${CONFIRM_QUESTION_THRESHOLD} 题或跨多份文档时会先请老师确认。题型写老师看到的名称（如“实验探究题”“单词拼写”，question_search 的 facets.types 列出工作区已有的题型）；答案解析状态可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。`,
+    description: `批量给缺少答案或解析的题目补写答案和解析：若工作区其他文档的同题副本中已有题面完全一致的非 AI 现成答案或解析，优先直接沿用（不标 AI）；其余复用转换时的并发带图补答案程序（每次 3 题、并发 3 批、附带原题配图和题组材料、校验公式、没把握不猜、作文不补）并标为“答案（AI）”“解析（AI）”。已有答案和解析不动，补写或沿用的结果会同步到题库中原本为空的副本；写入前保存已打开的文档并保留版本，整批可撤销。可传 path 补整份文档，或传 questions 指定题目，或按题库筛选条件（query、folders、year、grade、region、type、difficulty、solution、untagged、tags）批量补全；一次最多 ${MAX_FILL_QUESTIONS} 题，超过 ${CONFIRM_QUESTION_THRESHOLD} 题或跨多份文档时会先请老师确认。题型写老师看到的名称（如“实验探究题”“单词拼写”，question_search 的 facets.types 列出工作区已有的题型）；答案解析状态可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。`,
     parameters: FillAnswersParams,
     confirm: async (args, host) => fillAnswersConfirmation(await planFillAnswers(args, host)),
     execute: async (args, host, signal) => {

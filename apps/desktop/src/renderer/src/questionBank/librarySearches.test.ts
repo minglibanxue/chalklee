@@ -73,6 +73,13 @@ describe("saved search tabs", () => {
     expect(loadLibrarySearches("/w")).toEqual([]);
   });
 
+  it("restores a city as one condition distinct from a province-wide search", () => {
+    save(searchOf("", { filters: { ...EMPTY_LIBRARY_FILTERS, region: "浙江/杭州" } }));
+    const { search } = loadLibrarySearches("/w")[0];
+    expect(search.filters.region).toBe("浙江/杭州");
+    expect(tabForSearch([search], null, conditions("", { filters: { ...EMPTY_LIBRARY_FILTERS, region: "浙江" } }))).toBeNull();
+  });
+
   it("restores a legacy single-document tab without widening it to the whole folder", () => {
     const document = { path: "初三/期中.chalklee", title: "期中" };
     storage.set("chalklee.question-library.searches:/w", JSON.stringify({ searches: [{ document, folders: ["初三"] }] }));

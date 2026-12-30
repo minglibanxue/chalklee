@@ -54,6 +54,8 @@ import {
 import type { SubquestionColumns } from "../../../../shared/document/subquestionColumns";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
 import { ChalkLeeCitationField } from "../ChalkLeeCitationField";
+import { questionRegionFromSource } from "../../../../shared/questionBank/regions";
+import { ChalkLeeRegionRow } from "../ChalkLeeRegionRow";
 import { ChalkLeeQuestionContextRows } from "../ChalkLeeQuestionContext";
 import { chalkLeeQuestionContextTransaction, chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
 import { chalkLeeNumberKeepingStart } from "../../../../shared/document/numbering";
@@ -1059,7 +1061,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
 }
 
 /** One inspector per active editor, independent of the question's DOM node view. */
-export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext, onRevealSolutions, whereabouts }: {
+export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null, paperContext, sourcePath, onRevealSolutions, whereabouts }: {
   editor: Editor;
   context: ChalkLeeQuestionContext;
   /** Available while answers are folded after presenting the student paper. */
@@ -1067,7 +1069,8 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
   /** The paper's stage and subject (初中物理), which decides the types offered. */
   typeCourse?: string | null;
   /** The paper's years, grades and citation, set in its properties or read from it. */
-  paperContext?: QuestionContext & { citation?: string | null };
+  paperContext?: QuestionContext & { citation?: string | null; region?: string | null };
+  sourcePath?: string;
   /** For a question of the paper: the documents it is in, above its options, where they are seen without scrolling. */
   whereabouts?: ReactNode;
 }) {
@@ -1119,8 +1122,9 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
       editor.view.dispatch(closeHistory(transaction));
       editor.view.dispatch(closeHistory(editor.state.tr));
     }}
-    onCitationChange={paperLevel ? citation => withQuestion((position, node) => {
-      editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, citation })));
+    autoRegion={questionRegionFromSource(context.node.attrs, paperContext?.region, sourcePath)}
+    onSourceChange={paperLevel ? patch => withQuestion((position, node) => {
+      editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...patch })));
       editor.view.dispatch(closeHistory(editor.state.tr));
     }) : undefined}
     role={chalkLeeQuestionTypeMark(editor.state, context.id)?.role ?? null}
@@ -1177,7 +1181,8 @@ function QuestionSettings({
   questionType,
   onTypeChange,
   paperCitation,
-  onCitationChange,
+  autoRegion,
+  onSourceChange,
   yearAndGrade,
   onYearOrGradeChange,
   role,
@@ -1213,7 +1218,8 @@ function QuestionSettings({
   onTypeChange?(typeName: string | null): void;
   paperCitation?: string | null;
   /** Shown for a question of the paper, not for a subquestion. */
-  onCitationChange?(citation: string | null): void;
+  autoRegion?: string | null;
+  onSourceChange?(patch: { citation?: string | null; region?: string | null }): void;
   /** For a question of the paper: the years and grades it is tagged with, and what it takes without such tags. */
   yearAndGrade?: { own: QuestionContext; auto: QuestionContext };
   onYearOrGradeChange?(kind: "year" | "grade", value: number | null): void;
@@ -1306,8 +1312,10 @@ function QuestionSettings({
               onChange={event => onChange({ score: event.target.value === "" ? null : Math.max(0, Number(event.target.value)) })} /><small>分</small></span>
           </div>
           {yearAndGrade && onYearOrGradeChange ? <ChalkLeeQuestionContextRows own={yearAndGrade.own} auto={yearAndGrade.auto} onChange={onYearOrGradeChange} /> : null}
-          {onCitationChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} inherited={paperCitation} empty="未设置" label="题目出处"
-            title="单独填写的出处印在题号后面，如 2018 蛟川二模" onChange={onCitationChange} /> : null}
+          {onSourceChange ? <ChalkLeeRegionRow value={node.attrs.region} auto={autoRegion}
+            onChange={region => onSourceChange({ region })} /> : null}
+          {onSourceChange ? <ChalkLeeCitationField value={typeof node.attrs.citation === "string" ? node.attrs.citation : null} inherited={paperCitation} empty="未设置" label="题目出处"
+            title="单独填写的出处印在题号后面，如 2018 蛟川二模" onChange={citation => onSourceChange({ citation })} /> : null}
           {/* Year and grade tags show as the rows above. */}
           <ChalkLeeQuestionTags tags={(Array.isArray(node.attrs.tags) ? node.attrs.tags as string[] : []).filter(tag => !yearAndGrade || !isQuestionContextTag(tag))} isGroup={isGroup}
             onChange={onTagsChange} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />

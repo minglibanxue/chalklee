@@ -3467,7 +3467,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       const result = await window.chalkLee.updateQuestionAttributes(question.path, question.questionId, attrs);
       library.select(current => current && questionKeyOf(current) === questionKeyOf(question)
-        ? { ...current, ...(attrs.tags !== undefined ? { tags: attrs.tags ?? [] } : {}), ...(attrs.difficulty !== undefined ? { difficulty: attrs.difficulty } : {}), ...(attrs.score !== undefined ? { score: attrs.score } : {}), ...(attrs.note !== undefined ? { note: attrs.note ?? undefined } : {}) }
+        ? { ...current, ...(attrs.tags !== undefined ? { tags: attrs.tags ?? [] } : {}), ...(attrs.difficulty !== undefined ? { difficulty: attrs.difficulty } : {}), ...(attrs.score !== undefined ? { score: attrs.score } : {}), ...(attrs.note !== undefined ? { note: attrs.note ?? undefined } : {}),
+          ...(attrs.region !== undefined ? { ownRegion: attrs.region ?? undefined, region: attrs.region ?? current.autoRegion } : {}) }
         : current);
       return result;
     } catch (error) {

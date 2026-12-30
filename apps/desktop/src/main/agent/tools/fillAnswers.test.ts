@@ -73,6 +73,16 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 describe("question_fill_answers tool", () => {
   const tool = FILL_ANSWER_TOOLS[0];
 
+  it("limits a regional plan to the chosen city and refuses an invalid region", async () => {
+    await writePaper("宁波中考", question("a", "解方程"));
+    await writePaper("杭州中考", question("b", "画出函数的图象"));
+    const host = await buildHost(["宁波中考", "杭州中考"]);
+    const plan = await planFillAnswers({ region: "浙江/宁波" }, host);
+    expect(plan.files.map(file => file.path)).toEqual([fileOf("宁波中考")]);
+    await expect(planFillAnswers({ region: "江苏/宁波" }, host)).rejects.toThrow("地区无效");
+    await expect(planFillAnswers({ path: "杭州中考.chalklee", region: "浙江/宁波" }, host)).rejects.toThrow("请勿同时指定");
+  });
+
   it("fills missing answers from library filters, syncs to empty copies, reports progress, and undoes the whole batch", async () => {
     const sharedStem = "已知抛物线开口向上且经过原点和点 A 求其对称轴方程";
     await writePaper("甲", question("a1", sharedStem), question("a2", "已有答案的题目", [answerNode("a2", "C")]));

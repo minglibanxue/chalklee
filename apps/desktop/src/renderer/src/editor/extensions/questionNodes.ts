@@ -107,6 +107,9 @@ const Question = Node.create({
     styleRef: { default: null },
     note: { default: null, rendered: false },
     citation: { default: null, rendered: false },
+    region: { default: null, rendered: false },
+    regionSource: { default: null, rendered: false },
+    nonRegional: { default: null, rendered: false },
     title: { default: null, rendered: false },
     // 只这一道: how this question alone is drawn, over its class's look.
     ownLook: { default: null, rendered: false },
@@ -145,6 +148,9 @@ const QuestionGroup = Node.create({
     styleRef: { default: null },
     note: { default: null, rendered: false },
     citation: { default: null, rendered: false },
+    region: { default: null, rendered: false },
+    regionSource: { default: null, rendered: false },
+    nonRegional: { default: null, rendered: false },
     title: { default: null, rendered: false },
     // 只这一道: how this question alone is drawn, over its class's look.
     ownLook: { default: null, rendered: false },

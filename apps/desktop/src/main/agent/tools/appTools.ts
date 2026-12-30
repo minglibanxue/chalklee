@@ -3,6 +3,7 @@ import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
 import { agentQuestionTypeFilter, QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { isQuestionRegion } from "../../../shared/questionBank/regions";
 import { knowledgeGrades } from "../../../shared/questionBank/knowledge";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
 import { MAX_MEMORY_LENGTH } from "../assistant/memory";
@@ -228,9 +229,10 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签；单独打在小题上的标签也算题组的，结果中列在 subQuestionTags。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“单选题”“多选题”“实验探究题”“单词拼写”；传“选择题”时单选题、多选题都算），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断，或选择题没分清单选还是多选），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、地区、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签；单独打在小题上的标签也算题组的，结果中列在 subQuestionTags。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“单选题”“多选题”“实验探究题”“单词拼写”；传“选择题”时单选题、多选题都算），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断，或选择题没分清单选还是多选），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
+      region: Type.Optional(Type.String({ maxLength: 32, description: "省份或省份/城市，如浙江（含各市）、浙江/杭州、上海" })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
       solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
       untagged: Type.Optional(Type.Boolean({ description: "只看未打标签的题目" })),
@@ -242,6 +244,7 @@ export const APP_TOOLS: ChalkLeeTool[] = [
     }, strict),
     execute: async ({ limit, knowledge, ...filters }, host) => {
       if (!host.app) throw new Error("搜索题库需要打开 ChalkLee 窗口。");
+      if (filters.region !== undefined && !isQuestionRegion(filters.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
       if (knowledge) return searchKnowledgeOutput(host, filters, limit ?? 20);
       const response = await host.app.searchQuestions({ query: filters.query ?? "", ...filters, type: agentQuestionTypeFilter(filters.type), limit: limit ?? 20 });
       const clip = (text: string, size: number) => text.length > size ? `${text.slice(0, size)}…` : text;
@@ -256,13 +259,15 @@ export const APP_TOOLS: ChalkLeeTool[] = [
             ...(state.missingAnswer ? { missingAnswer: true } : {}), ...(state.missingAnalysis ? { missingAnalysis: true } : {}), ...(state.ai ? { aiSolution: true } : {}),
             score: item.score ?? undefined, difficulty: item.difficulty ? QUESTION_DIFFICULTY_LABELS[item.difficulty] : undefined, tags: item.tags.length ? item.tags : undefined,
             ...(item.subQuestions.some(sub => sub.tags) ? { subQuestionTags: item.subQuestions.flatMap(sub => sub.tags ? [{ number: sub.number, tags: sub.tags }] : []) } : {}),
-            note: item.note ? clip(item.note, 60) : undefined, citation: item.citation,
+            note: item.note ? clip(item.note, 60) : undefined, citation: item.citation, region: item.region,
             years: item.years.length ? item.years : undefined, grades: item.grades.length ? item.grades : undefined, copies: item.duplicates.length || undefined
           };
         }),
         facets: {
           types: response.facets.types.filter(entry => entry.value !== QUESTION_FILTER_CHOICE).map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标题型）" : entry.value} ${entry.count}`),
           ...(response.facets.rated ? { difficulties: response.facets.difficulties.map(entry => `${entry.value === QUESTION_FILTER_UNSET ? "unset（未标难度）" : QUESTION_DIFFICULTY_LABELS[entry.value]} ${entry.count}`) } : {}),
+          regions: response.facets.regions?.filter(entry => !entry.value.includes("/") || entry.value.startsWith(filters.region + "/"))
+            .map(entry => entry.value + " " + entry.count),
           years: response.facets.years.slice(0, 12).map(entry => `${entry.value} ${entry.count}`),
           ...(response.facets?.showSolutions && response.facets?.solutions ? { solutions: response.facets.solutions.map(entry => `${QUESTION_SOLUTION_FILTERS.find(item => item.value === entry.value)!.label} ${entry.count}`) } : {}),
           ...(response.facets?.folders?.length ? { folders: response.facets.folders.slice(0, 30).map(entry => `${entry.value} ${entry.count}`) } : {}),

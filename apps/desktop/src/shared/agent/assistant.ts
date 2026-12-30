@@ -94,6 +94,7 @@ export interface AssistantQuestionSearch {
   query?: string;
   year?: number;
   grade?: number;
+  region?: string;
   type?: QuestionBankType;
   difficulty?: QuestionDifficultyFilter;
   solution?: QuestionSolutionFilter;

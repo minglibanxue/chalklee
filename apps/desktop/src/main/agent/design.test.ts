@@ -135,12 +135,13 @@ li::marker, p::marker { content: "▸ "; }
   });
   it("sets the year and grade the question bank filters by, and returns them to automatic", async () => {
     const api = service();
-    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, subject: null, note: null, citation: null });
-    const updated = await api.updateStyle(file, undefined, { metadata: { year: 2025, grade: 9 } });
-    expect((await readChalkLeeArchive(await readFile(file))).document.metadata).toMatchObject({ year: 2025, grade: 9 });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: null, grade: null, region: null, subject: null, note: null, citation: null });
+    const updated = await api.updateStyle(file, undefined, { metadata: { year: 2025, grade: 9, region: "浙江/杭州" } });
+    expect((await readChalkLeeArchive(await readFile(file))).document.metadata).toMatchObject({ year: 2025, grade: 9, region: "浙江/杭州" });
     await expect(api.updateStyle(file, updated.revision, { metadata: { grade: 13 } })).rejects.toThrow("年级无效");
-    await api.updateStyle(file, updated.revision, { metadata: { grade: null } });
-    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, subject: null, note: null, citation: null });
+    await expect(api.updateStyle(file, updated.revision, { metadata: { region: "江苏/杭州" } })).rejects.toThrow("地区无效");
+    await api.updateStyle(file, updated.revision, { metadata: { grade: null, region: null } });
+    expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, region: null, subject: null, note: null, citation: null });
   });
   it("sets the subject the question types follow, and returns it to automatic", async () => {
     const api = service();
