@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { APP_MENU_OPEN_EVENT } from "../ui/appSelectBehavior";
 
@@ -11,13 +12,12 @@ export function useSwatchPopover(side: "left" | "right" = "right") {
   useLayoutEffect(() => {
     const element = popover.current, anchor = button.current;
     if (!open || !element || !anchor) return;
-    element.popover = "manual";
-    element.showPopover?.();
+    showManualPopover(element);
     const at = anchor.getBoundingClientRect(), size = element.getBoundingClientRect();
     const below = at.bottom + 6 + size.height <= window.innerHeight - EDGE;
     element.style.top = `${Math.max(EDGE, below ? at.bottom + 6 : at.top - 6 - size.height)}px`;
     element.style.left = `${Math.max(EDGE, Math.min(window.innerWidth - EDGE - size.width, side === "right" ? at.right - size.width : at.left))}px`;
-    return () => { if (typeof element.hidePopover === "function" && element.matches(":popover-open")) element.hidePopover(); };
+    return () => hideManualPopover(element);
   }, [open]);
   useEffect(() => {
     if (!open) return;

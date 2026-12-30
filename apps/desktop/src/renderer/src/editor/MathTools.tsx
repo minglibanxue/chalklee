@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { Braces, Check, ChevronDown, Omega, Parentheses, Radical, Redo2, Sigma, Star, Superscript, Undo2, X } from "lucide-react";
 import { convertLatexToMarkup } from "mathlive";
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
@@ -171,8 +172,7 @@ function MathToolsPopover({ anchor, placement, align = "start", className, label
   useLayoutEffect(() => {
     const panel = ref.current, button = anchorRef.current();
     if (!panel || !button) return;
-    panel.popover = "manual";
-    panel.showPopover();
+    showManualPopover(panel);
     const wanted = { width: panel.offsetWidth, height: panel.offsetHeight };
     const field = label && placement === "toolbar" && document.activeElement?.matches("math-field") ? document.activeElement : null;
     const place = () => {
@@ -202,7 +202,7 @@ function MathToolsPopover({ anchor, placement, align = "start", className, label
     return () => {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
-      if (panel.matches(":popover-open")) panel.hidePopover();
+      hideManualPopover(panel);
     };
   }, [placement, align]);
   return <div ref={ref} className={`chalklee-formula-tools-popover ${className}`} role={label ? "dialog" : undefined} aria-label={label}>{children}</div>;

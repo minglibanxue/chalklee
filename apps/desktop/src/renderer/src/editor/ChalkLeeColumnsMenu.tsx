@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
@@ -155,8 +156,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
   useLayoutEffect(() => {
     const panel = panelRef.current, button = menuRef.current;
     if (!open || !panel || !button || !toolbar) return;
-    panel.popover = "manual";
-    panel.showPopover?.();
+    showManualPopover(panel);
     const place = () => {
       const anchor = columnTrigger(button, toolbar);
       const at = anchor.getBoundingClientRect(), { width, height } = panel.getBoundingClientRect();
@@ -172,7 +172,7 @@ export function ChalkLeeColumnsMenu({ editor, scale, onOpen, onPageChange, ticke
     return () => {
       resize?.disconnect();
       window.removeEventListener("resize", place);
-      if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) panel.hidePopover();
+      hideManualPopover(panel);
     };
   }, [open, toolbar]);
 

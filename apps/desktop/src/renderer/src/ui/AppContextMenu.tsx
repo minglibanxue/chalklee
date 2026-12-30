@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "./manualPopover";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { APP_MENU_OPEN_EVENT, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
@@ -38,8 +39,7 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     const menu = menuRef.current;
     if (!menu) return;
     window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id }));
-    menu.popover = "manual";
-    menu.showPopover();
+    showManualPopover(menu);
     // Measure the whole border box with scrolling limited only by the window.
     menu.style.width = "max-content";
     menu.style.maxHeight = `${Math.max(0, window.innerHeight - MENU_EDGE * 2)}px`;
@@ -49,7 +49,7 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     menu.style.left = `${menuOffset(x, width, window.innerWidth)}px`;
     menu.style.top = `${menuOffset(y, rect.height, window.innerHeight)}px`;
     menu.focus({ preventScroll: true });
-    return () => { if (menu.matches(":popover-open")) menu.hidePopover(); };
+    return () => hideManualPopover(menu);
   }, [id, x, y]);
 
   useLayoutEffect(() => {

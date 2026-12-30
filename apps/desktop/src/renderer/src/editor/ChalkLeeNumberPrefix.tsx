@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { chalkLeeCategoryFromText, chalkLeeCategoryNumberText, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -63,13 +64,12 @@ export function ChalkLeeNumberPrefix({ editor, paperRef, active, sample }: { edi
   useLayoutEffect(() => {
     const element = card.current;
     if (!pressed || !element) return;
-    element.popover = "manual";
-    element.showPopover?.();
+    showManualPopover(element);
     const size = element.getBoundingClientRect();
     const below = pressed.bottom + GAP + size.height <= window.innerHeight - EDGE;
     element.style.top = `${Math.max(EDGE, below ? pressed.bottom + GAP : pressed.top - GAP - size.height)}px`;
     element.style.left = `${Math.max(EDGE, Math.min(window.innerWidth - EDGE - size.width, pressed.left - 16))}px`;
-    return () => { if (element.matches?.(":popover-open")) element.hidePopover(); };
+    return () => hideManualPopover(element);
   }, [pressed]);
   if (!pressed || editor.isDestroyed) return null;
   const { category } = pressed;

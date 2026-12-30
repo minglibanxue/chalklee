@@ -8,6 +8,10 @@ export type PenPopoverState =
   | { kind: "color"; tool: "pen" | "highlighter"; slot: number }
   | { kind: "stroke"; tool: "pen" | "highlighter"; slot: number };
 
+function replaceSlot<T>(slots: readonly T[], slot: number, value: T) {
+  return slots.map((item, index) => index === slot ? value : item);
+}
+
 const dotSize = (value: number, widthKey: keyof typeof maxWidth) =>
   Math.max(3, Math.round(16 * Math.sqrt(value / maxWidth[widthKey])));
 
@@ -158,7 +162,7 @@ export function PenAnchorPopover({
     const apply = (value: string) => {
       const ink = highlighter ? { color: value.toLowerCase(), adjusted: false } : resolveReadableInkColor(value, background);
       if (ink.adjusted && ink.notice) onNotice(ink.notice);
-      onUpdateSlotColor(popover.tool, slot, ink.color, { ...shortcuts, [keys.colors]: colors.with(slot, ink.color) });
+      onUpdateSlotColor(popover.tool, slot, ink.color, { ...shortcuts, [keys.colors]: replaceSlot(colors, slot, ink.color) });
     };
     return (
       <div className="wb-popover wb-popover-right wb-slot-popover" role="dialog" aria-label="更改快捷颜色">
@@ -207,14 +211,14 @@ export function PenAnchorPopover({
           <button
             type="button"
             className={!currentDashed ? "active" : ""}
-            onClick={() => onUpdateSlotStroke(popover.tool, slot, currentWidth, false, { ...shortcuts, penDashed: shortcuts.penDashed.with(slot, false) })}
+            onClick={() => onUpdateSlotStroke(popover.tool, slot, currentWidth, false, { ...shortcuts, penDashed: replaceSlot(shortcuts.penDashed, slot, false) })}
           >
             实线
           </button>
           <button
             type="button"
             className={currentDashed ? "active" : ""}
-            onClick={() => onUpdateSlotStroke(popover.tool, slot, currentWidth, true, { ...shortcuts, penDashed: shortcuts.penDashed.with(slot, true) })}
+            onClick={() => onUpdateSlotStroke(popover.tool, slot, currentWidth, true, { ...shortcuts, penDashed: replaceSlot(shortcuts.penDashed, slot, true) })}
           >
             虚线
           </button>
@@ -231,7 +235,7 @@ export function PenAnchorPopover({
           aria-label="笔画粗细"
           onChange={event => {
             const nextWidth = event.currentTarget.valueAsNumber;
-            onUpdateSlotStroke(popover.tool, slot, nextWidth, currentDashed, { ...shortcuts, [keys.widths]: widths.with(slot, nextWidth) });
+            onUpdateSlotStroke(popover.tool, slot, nextWidth, currentDashed, { ...shortcuts, [keys.widths]: replaceSlot(widths, slot, nextWidth) });
           }}
         />
         <span>{currentWidth}</span>
@@ -242,8 +246,8 @@ export function PenAnchorPopover({
           className="wb-popover-action"
           onClick={() => onUpdateSlotStroke(popover.tool, slot, fallbackWidth, fallbackDashed, {
             ...shortcuts,
-            [keys.widths]: widths.with(slot, fallbackWidth),
-            ...(highlighter ? {} : { penDashed: shortcuts.penDashed.with(slot, fallbackDashed) })
+            [keys.widths]: replaceSlot(widths, slot, fallbackWidth),
+            ...(highlighter ? {} : { penDashed: replaceSlot(shortcuts.penDashed, slot, fallbackDashed) })
           })}
         >
           <RotateCcw size={13} /><span>{highlighter ? "恢复默认粗细" : "恢复默认笔画"}</span>

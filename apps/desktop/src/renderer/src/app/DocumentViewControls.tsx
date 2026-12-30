@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { Check, ChevronLeft, ChevronRight, Fullscreen, Presentation, ScanEye, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -72,12 +73,11 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
     const panel = popoverRef.current;
     const anchor = triggerRef.current;
     if (!panel || !anchor || disabled) { close(); return; }
-    panel.popover = "manual";
-    panel.showPopover();
+    showManualPopover(panel);
     positionPopover();
     window.addEventListener("resize", positionPopover);
     return () => {
-      if (panel.matches(":popover-open")) panel.hidePopover();
+      hideManualPopover(panel);
       window.removeEventListener("resize", positionPopover);
     };
   }, [open, disabled, close, positionPopover]);

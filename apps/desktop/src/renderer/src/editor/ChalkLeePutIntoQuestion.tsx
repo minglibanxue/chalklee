@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import type { Editor } from "@tiptap/core";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -69,8 +70,7 @@ export function ChalkLeePutIntoQuestion({ editor, active, onNotice }: { editor: 
   useLayoutEffect(() => {
     const element = card.current;
     if (!open || !element) return;
-    element.popover = "manual";
-    element.showPopover?.();
+    showManualPopover(element);
     const { left, top, bottom: line } = open.request.anchor, { width, height } = element.getBoundingClientRect(), floor = window.innerHeight - EDGE - GAP;
     // Under the words selected, to leave them in sight, where the list has room there; else under the line, or over it.
     const words = open.request.waiting === undefined ? editor.view.coordsAtPos(open.words.taken.at(-1)!.to, -1).bottom : line;
@@ -82,7 +82,7 @@ export function ChalkLeePutIntoQuestion({ editor, active, onNotice }: { editor: 
       top: under ? `${bottom + GAP}px` : "auto", bottom: under ? "auto" : `${window.innerHeight - top + GAP}px`
     });
     input.current?.focus({ preventScroll: true });
-    return () => { if (element.matches?.(":popover-open")) element.hidePopover(); };
+    return () => hideManualPopover(element);
   }, [editor, open]);
 
   const { found, best } = useMemo(() => open ? chalkLeeFindPlaces(open.places, typed, open.start.place) : { found: [], best: null }, [open, typed]);

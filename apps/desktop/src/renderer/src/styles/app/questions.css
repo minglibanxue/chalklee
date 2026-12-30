@@ -811,6 +811,11 @@
   width: calc((5 - var(--chalklee-difficulty-step, 0)) * 0.72em);
   color: color-mix(in srgb, currentColor 22%, #fff);
 }
+@supports not (color: color-mix(in srgb, black, white)) {
+  :is([data-difficulty-look="rated"], [data-difficulty-look="dots"], [data-difficulty-look="meter"]) .chalklee-question-difficulty::after {
+    color: var(--cm-document-paper-guide);
+  }
+}
 [data-difficulty-look="words"] .chalklee-question-difficulty { font-size: 0.86em; letter-spacing: 0; }
 [data-difficulty-look="words"] .chalklee-question-difficulty::before { content: attr(data-words); }
 /* 标签：字印在小色块上，与题号同一行，不撑高行。 */

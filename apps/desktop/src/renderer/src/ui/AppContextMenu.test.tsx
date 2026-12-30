@@ -53,6 +53,22 @@ describe("themed context menu", () => {
     expect(menu.querySelectorAll('[role="menuitem"]')).toHaveLength(3);
   });
 
+  it("selects a command and restores focus without native popovers", () => {
+    const prototype = window.HTMLElement.prototype;
+    const matches = prototype.matches;
+    Object.assign(prototype, { showPopover: undefined, hidePopover: undefined });
+    vi.spyOn(prototype, "matches").mockImplementation(function (this: HTMLElement, selector) {
+      if (selector === ":popover-open") throw new SyntaxError("Unknown pseudo-class");
+      return matches.call(this, selector);
+    });
+    const { menu, key, copy, close } = mount();
+    key("ArrowDown"); key("Enter");
+    expect(copy).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledWith(true);
+    act(() => root.render(null));
+    expect(menu.isConnected).toBe(false);
+  });
+
   it("shows the full menu beside the pointer when neither side has enough height", () => {
     const { menu } = mount(90, 340, 600);
     const top = Number.parseFloat(menu.style.top);

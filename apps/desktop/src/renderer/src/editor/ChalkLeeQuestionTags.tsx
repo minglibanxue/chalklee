@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
@@ -40,8 +41,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
     const menu = menuRef.current, input = inputRef.current;
     if (!open || !menu || !input) return;
     // The top layer keeps suggestions out of the sidebar's clipping.
-    menu.popover = "manual";
-    menu.showPopover();
+    showManualPopover(menu);
     const position = () => {
       const rect = appSelectMenuPosition(input.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, menu.scrollHeight, 160, 280);
       Object.assign(menu.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
@@ -51,7 +51,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     return () => {
-      if (menu.matches(":popover-open")) menu.hidePopover();
+      hideManualPopover(menu);
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", onScroll, true);
     };

@@ -84,7 +84,7 @@
   color: var(--cm-ui-text); background: var(--cm-ui-surface-raised);
   box-shadow: 0 10px 28px rgb(var(--cm-theme-shadow-rgb) / .16), 0 1px 3px rgb(var(--cm-theme-shadow-rgb) / .08);
 }
-.question-tag-popover:popover-open { display: flex; flex-direction: column; }
+.question-tag-popover:is(:popover-open, [data-popover-open]) { display: flex; flex-direction: column; }
 .question-tag-popover::backdrop { background: transparent; pointer-events: none; }
 .question-tag-tree.is-picker { max-height: inherit; }
 .question-tag-tree.is-picker > .sidebar-overlay-scroll-shell { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; max-height: 100%; }

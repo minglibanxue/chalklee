@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useLayoutEffect, type RefObject } from "react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 
@@ -17,10 +18,12 @@ export function useChalkLeeToolbarPopovers(toolbarRef: RefObject<HTMLDivElement>
       for (const [menu, { width }] of menus) {
         const anchor = menu.parentElement;
         if (!anchor?.getClientRects().length) {
-          if (menu.matches(":popover-open")) menu.hidePopover();
+          menu.hidden = true;
+          hideManualPopover(menu);
           continue;
         }
-        if (!menu.matches(":popover-open")) menu.showPopover();
+        menu.hidden = false;
+        showManualPopover(menu);
         const rect = appSelectMenuPosition(anchor.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, menu.scrollHeight, width);
         Object.assign(menu.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
       }
@@ -33,7 +36,6 @@ export function useChalkLeeToolbarPopovers(toolbarRef: RefObject<HTMLDivElement>
         if (menus.has(menu)) return;
         const width = menu.getBoundingClientRect().width;
         const originalStyle = menu.getAttribute("style");
-        menu.popover = "manual";
         Object.assign(menu.style, { position: "fixed", inset: "auto", margin: "0", minWidth: "0", boxSizing: "border-box" });
         const onKey = (event: KeyboardEvent) => {
           if (event.key === "Escape") {
@@ -57,8 +59,9 @@ export function useChalkLeeToolbarPopovers(toolbarRef: RefObject<HTMLDivElement>
         menu.addEventListener("keydown", onKey);
         menus.set(menu, { width, cleanup: () => {
           menu.removeEventListener("keydown", onKey);
-          if (menu.matches(":popover-open")) menu.hidePopover();
+          hideManualPopover(menu);
           menu.removeAttribute("popover");
+          menu.hidden = false;
           if (originalStyle === null) menu.removeAttribute("style"); else menu.setAttribute("style", originalStyle);
         } });
       });

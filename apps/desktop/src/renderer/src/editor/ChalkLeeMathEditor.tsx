@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -356,8 +357,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       Object.assign(bar.style, { top: `${top}px`, left: `${left}px` });
     };
     if (!slot) {
-      bar.popover = "manual";
-      bar.showPopover();
+      showManualPopover(bar);
     }
     // In place before it is first drawn.
     place();
@@ -511,7 +511,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       field.removeEventListener("input", input);
       field.removeEventListener("undo-state-change", undoable);
       document.removeEventListener("pointerdown", outside, true);
-      if (bar.matches?.(":popover-open")) bar.hidePopover();
+      hideManualPopover(bar);
       if (!editor.isDestroyed && chalkLeeInlineMathEditingKey.getState(editor.state)?.key === sessionKey) {
         editor.view.dispatch(editor.state.tr.setMeta(chalkLeeInlineMathEditingKey, null));
       }
@@ -667,9 +667,8 @@ function MathSuggestionList({ listRef, suggest, onPick }: { listRef: MutableRefO
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    list.popover = "manual";
-    list.showPopover();
-    return () => { if (list.matches(":popover-open")) list.hidePopover(); };
+    showManualPopover(list);
+    return () => hideManualPopover(list);
   }, []);
   useLayoutEffect(() => {
     const list = listRef.current;

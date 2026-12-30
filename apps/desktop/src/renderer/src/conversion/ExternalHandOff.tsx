@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, Copy, Unplug } from "lucide-react";
 import type { McpSettingsView } from "../../../shared/settings/app";
@@ -97,8 +98,7 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     const panel = ref.current, target = anchor.current;
     if (!panel || !target) return;
     // The top layer keeps the prompt above the document and outside any clipping container.
-    panel.popover = "manual";
-    panel.showPopover();
+    showManualPopover(panel);
     const place = () => {
       const rect = target.getBoundingClientRect();
       const left = Math.max(8, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
@@ -114,7 +114,7 @@ function ConnectionPrompt({ anchor, connection, onEnable, onCopyAnyway, onSetUp,
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", place);
-      if (panel.matches(":popover-open")) panel.hidePopover();
+      hideManualPopover(panel);
     };
   }, [anchor]);
   const enable = () => {

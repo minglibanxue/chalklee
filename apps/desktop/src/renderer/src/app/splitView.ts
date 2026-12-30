@@ -95,6 +95,6 @@ export function moveTabToSide<T extends SplitTab>(view: SplitView, tabs: readonl
   const moved = { ...tab, side };
   const rest = tabs.filter(item => item.id !== id);
   const at = beforeId === null ? -1 : rest.findIndex(item => item.id === beforeId && item.side === side);
-  const next = at < 0 ? [...rest, moved] : rest.toSpliced(at, 0, moved);
-  return { tabs: next, view: focusSide({ ...view, shown }, next, side) };
+  rest.splice(at < 0 ? rest.length : at, 0, moved);
+  return { tabs: rest, view: focusSide({ ...view, shown }, rest, side) };
 }

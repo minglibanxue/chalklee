@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { Check, ChevronDown, FolderTree, Minus, Search, X } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition } from "../ui/appSelectBehavior";
@@ -44,8 +45,7 @@ export function QuestionFolderPicker({ library, active }: { library: QuestionLib
     const popover = popoverRef.current, anchorEl = triggerRef.current;
     if (!popover || !anchorEl) { setOpen(false); return; }
     // The top layer escapes clipping while keeping .question-bank-beside-frame ancestry so the paper's target frame stays.
-    popover.popover = "manual";
-    popover.showPopover();
+    showManualPopover(popover);
     const position = () => {
       const rect = appSelectMenuPosition(anchorEl.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, 460, 380, 460, "end");
       Object.assign(popover.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
@@ -54,7 +54,7 @@ export function QuestionFolderPicker({ library, active }: { library: QuestionLib
     popover.querySelector("input")?.focus({ preventScroll: true });
     window.addEventListener("resize", position);
     return () => {
-      if (popover.matches(":popover-open")) popover.hidePopover();
+      hideManualPopover(popover);
       window.removeEventListener("resize", position);
     };
   }, [open]);

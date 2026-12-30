@@ -347,7 +347,7 @@
   font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
   text-align: left;
 }
-.chalklee-view-settings-popover:popover-open { display: block; }
+.chalklee-view-settings-popover:is(:popover-open, [data-popover-open]) { display: block; }
 .chalklee-view-settings-popover::backdrop { background: transparent; pointer-events: none; }
 .chalklee-view-settings-columns {
   display: grid;

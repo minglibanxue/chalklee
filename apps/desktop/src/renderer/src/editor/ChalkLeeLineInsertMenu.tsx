@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import type { Editor } from "@tiptap/core";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -86,8 +87,7 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
     const menu = menuRef.current;
     const trigger = triggerRef.current;
     if (!open || !menu || !trigger) return;
-    menu.popover = "manual";
-    menu.showPopover();
+    showManualPopover(menu);
     const position = () => {
       const rect = appSelectMenuPosition(trigger.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, menu.scrollHeight, CHALKLEE_INSERT_PANEL_WIDTH, menu.scrollHeight);
       Object.assign(menu.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
@@ -100,7 +100,7 @@ export function ChalkLeeLineInsertMenu({ editor, active, imageBusy, onInsert, on
     window.addEventListener("resize", position);
     window.addEventListener("scroll", closeOnScroll, true);
     return () => {
-      if (menu.matches(":popover-open")) menu.hidePopover();
+      hideManualPopover(menu);
       window.removeEventListener("resize", position); window.removeEventListener("scroll", closeOnScroll, true);
     };
   }, [editor, open]);

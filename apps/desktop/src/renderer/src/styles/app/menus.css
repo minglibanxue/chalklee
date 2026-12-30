@@ -1,3 +1,15 @@
+/* Without the top layer, containment and backdrop blur make fixed menus
+   relative to the pane or floating controls instead of the viewport. */
+@supports not selector(:popover-open) {
+  :is(.chalklee-editor-pane, .markdown-editor-pane, .source-beside-header, .source-conversion-banner.has-places):has([data-popover-open]) {
+    container-type: normal;
+  }
+  .app-shell:not(.document-only-shell) .workspace-view-controls:has([data-popover-open]) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* Shared selects follow the font menu and stay above scrolling editor surfaces. */
 .app-select { position: relative; display: inline-flex; width: 100%; min-width: 0; vertical-align: middle; }
 .app-select > .app-select-trigger {
@@ -45,7 +57,7 @@
   font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
   overscroll-behavior: contain; text-align: left;
 }
-.app-select-menu:popover-open { display: block; }
+.app-select-menu:is(:popover-open, [data-popover-open]) { display: block; }
 /* Menu scrollbars match the 6px overlay thumbs, inset 3px from the edge. */
 :is(.app-select-menu, .chalklee-toolbar-combo-popover, .chalklee-put-list) { scrollbar-width: auto; scrollbar-color: auto; }
 :is(.app-select-menu, .chalklee-toolbar-combo-popover, .chalklee-put-list)::-webkit-scrollbar { width: 12px; background: transparent; }
@@ -91,7 +103,7 @@
 .app-select-group-label { display: block; padding: 3px 8px 5px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 16px; }
 /* 放进题目: the part of the question over a field, and the paper's questions as the rows of a menu under them. */
 .chalklee-put { width: 340px; max-width: calc(100vw - 16px); overflow: hidden; }
-.chalklee-put:popover-open { display: flex; flex-direction: column; gap: 6px; }
+.chalklee-put:is(:popover-open, [data-popover-open]) { display: flex; flex-direction: column; gap: 6px; }
 .chalklee-put-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 0 0 8px; color: var(--cm-ui-muted); }
 /* Sunk into the panel in dark too, where the panel is as light as the usual track. */
 .chalklee-put .chalklee-segmented { background: var(--cm-theme-shell); }

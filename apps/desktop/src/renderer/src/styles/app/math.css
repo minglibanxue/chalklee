@@ -75,7 +75,7 @@
   border: .5px solid var(--cm-ui-border); border-radius: 8px; box-shadow: var(--cm-ui-float-shadow);
   font: 400 var(--cm-font-size-body)/1.4 var(--cm-ui-font);
 }
-.chalklee-math-suggestions:popover-open { display: flex; flex-direction: column; gap: 1px; }
+.chalklee-math-suggestions:is(:popover-open, [data-popover-open]) { display: flex; flex-direction: column; gap: 1px; }
 .chalklee-math-suggestions::backdrop { background: transparent; pointer-events: none; }
 .chalklee-math-suggestion { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: 5px; cursor: pointer; }
 .chalklee-math-suggestion:hover { background: var(--cm-theme-hover-bg); }
@@ -123,7 +123,7 @@
   box-sizing: border-box; padding: 3px;
   background: var(--cm-ui-surface-raised); border: .5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: var(--cm-ui-float-shadow);
 }
-.chalklee-inline-math-bar:popover-open { display: flex; }
+.chalklee-inline-math-bar:is(:popover-open, [data-popover-open]) { display: flex; }
 .chalklee-inline-math-bar::backdrop { background: transparent; pointer-events: none; }
 
 .chalklee-formula-tools {
@@ -170,7 +170,7 @@
   border: .5px solid var(--cm-ui-border); border-radius: 10px; box-shadow: var(--cm-ui-float-shadow);
   font: 400 var(--cm-font-size-small)/1.4 var(--cm-ui-font);
 }
-.chalklee-formula-tools-popover:popover-open { display: flex; }
+.chalklee-formula-tools-popover:is(:popover-open, [data-popover-open]) { display: flex; }
 .chalklee-formula-tools-popover::backdrop { background: transparent; pointer-events: none; }
 .chalklee-formula-tools-source-panel { width: 420px; padding: 6px; }
 .chalklee-math-source {

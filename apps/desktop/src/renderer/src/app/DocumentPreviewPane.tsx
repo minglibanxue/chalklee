@@ -5,6 +5,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import type { DocumentKind, WorkspaceFileNode, WriteDocumentResult } from "../../../shared/contracts";
 import type { ChalkWordViewAnchor } from "../viewers/ChalkWordViewer";
 import { HtmlViewer } from "../viewers/HtmlViewer";
+import { loadPdfViewer } from "../viewers/pdfLibrary";
 import { prewarmChalkLeeMathFonts } from "../editor/mathFonts";
 import { mergePreviewState, outlinesEqual, previewStatesEqual } from "../viewers/types";
 import type { OutlineItem, PreviewController, PreviewState } from "../viewers/types";
@@ -19,7 +20,6 @@ import { afterNextPaint } from "./afterNextPaint";
 const loadChalkLeeEditor = () => import("../editor/ChalkLeeEditor");
 const loadMarkdownEditor = () => import("../markdown/MarkdownEditor");
 const loadWordViewer = () => import("../viewers/ChalkWordViewer");
-const loadPdfViewer = () => import("../viewers/PdfViewer");
 const loadLatexViewer = () => import("../viewers/LatexSourceViewer");
 const ChalkLeeEditor = lazy(() => loadChalkLeeEditor().then(module => ({ default: module.LoadedChalkLeeEditor })));
 const MarkdownEditor = lazy(() => loadMarkdownEditor().then(module => ({ default: module.MarkdownEditor })));

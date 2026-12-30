@@ -12,6 +12,7 @@ const LEGAL_FILE = /^(licen[cs]e|copying|notice)([.-]|$)/i;
 /** pdf.js keeps the licenses of the OpenJPEG and QCMS builds beside them, as LICENSE_OPENJPEG and the like. */
 const NESTED_LEGAL_FILE = /^(licen[cs]e|copying|notice)([._-]|$)/i;
 const ASSET_NOTICES = [
+  { name: "core-js 3.45.1 (bundled in PDF.js legacy)", file: "core-js-LICENSE.txt" },
   { name: "KaTeX font outlines", file: "../../../../../../packages/tikz/glyphs-OFL.txt" },
   { name: "Poppins font subset", file: "Poppins-OFL.txt" },
   { name: "LXGW WenKai Lite font", file: "fonts/lxgw-wenkai-lite/OFL.txt" },

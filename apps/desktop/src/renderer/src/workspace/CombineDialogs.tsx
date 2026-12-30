@@ -9,12 +9,12 @@ import { blockDepths, splitBlocks, splitParts, splitPresets, suggestedSplit, typ
 import { ImportDialog } from "../conversion/SingleImport";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { PDF_DECODERS } from "../viewers/pdfDecoders";
+import { loadPdfForSplit } from "../viewers/pdfLibrary";
 import { paperStarts, pageTitle, pdfParts, type PdfTextPiece } from "./pdfSplitPlan";
 
 /** PDF.js loads with the first PDF split, not with the tree. */
 async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
-  const [{ getDocument, GlobalWorkerOptions }, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
-  GlobalWorkerOptions.workerSrc ||= worker.default;
+  const { getDocument } = await loadPdfForSplit();
   return getDocument({ data: new Uint8Array(data), ...PDF_DECODERS }).promise;
 }
 

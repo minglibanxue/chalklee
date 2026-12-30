@@ -130,7 +130,7 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
     const index = state.searches.findIndex(search => search.id === id);
     if (index < 0) return state;
     const next = edit(state.searches[index]);
-    return next === state.searches[index] ? state : { ...state, searches: state.searches.with(index, next) };
+    return next === state.searches[index] ? state : { ...state, searches: state.searches.map((item, i) => i === index ? next : item) };
   }), []);
 
   /** Applies a tag-group edit at once and saves it; a failed save puts the saved tree back. */
@@ -191,7 +191,7 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
     if (over) scrollPositions.delete(over);
     setSearchState(state => {
       const index = state.searches.findIndex(item => item.id === search.id);
-      return { ...state, searches: index < 0 ? [...state.searches, search] : state.searches.with(index, search) };
+      return { ...state, searches: index < 0 ? [...state.searches, search] : state.searches.map((item, i) => i === index ? search : item) };
     });
     return search.id;
   }, [scrollPositions]);

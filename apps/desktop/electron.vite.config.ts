@@ -53,6 +53,8 @@ export default defineConfig({
     plugins: [react(), typedZipReader(), licenses],
     worker: { format: "es" },
     build: {
+      // Shared with the browser editor on older classroom computers.
+      target: "chrome109",
       minify: "esbuild",
       rollupOptions: {
         input: resolve("src/renderer/index.html")

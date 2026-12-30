@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { Info } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { countPages, FIRST_PART_PAGES, nextPart, pageRangeProblem, PART_PAGES, remainingPages, type PageRange } from "../../../shared/conversion/parts";
@@ -62,8 +63,7 @@ function PartPrompt({ anchor, pageCount, converted, onStart, onClose, onSetUpOcr
     const panel = ref.current, target = anchor.current;
     if (!panel || !target) return;
     // The top layer keeps it above the document and outside any clipping container.
-    panel.popover = "manual";
-    panel.showPopover();
+    showManualPopover(panel);
     const place = () => {
       const rect = target.getBoundingClientRect();
       const x = Math.max(8, Math.min(rect.right - panel.offsetWidth, window.innerWidth - panel.offsetWidth - 8));
@@ -77,7 +77,7 @@ function PartPrompt({ anchor, pageCount, converted, onStart, onClose, onSetUpOcr
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("resize", place);
-      if (panel.matches(":popover-open")) panel.hidePopover();
+      hideManualPopover(panel);
     };
   }, [anchor]);
   const start = () => {

@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { getDocument, GlobalWorkerOptions, PDFDataRangeTransport, type PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { DocumentRanges, DocumentRead } from "../../../shared/contracts";
 import { readDocumentRange } from "../../../shared/document/ranges";
-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDF_DECODERS } from "./pdfDecoders";
-import { EventBus, PDFLinkService, PDFViewer as PdfJsViewer, RenderingStates, ScrollMode, SpreadMode, type PDFPageView } from "pdfjs-dist/web/pdf_viewer.mjs";
+import type { PDFPageView } from "pdfjs-dist/web/pdf_viewer.mjs";
 import "pdfjs-dist/web/pdf_viewer.css";
 import type { OutlineItem, PreviewController, PreviewState, SourceCaptureRect, SourceCapturedImage, SourceFrameLayer, ViewerCallbacks, ZoomPoint } from "./types";
 import { intersectWithPage } from "../conversion/sourceCapture";
@@ -15,7 +14,8 @@ import { attachOverlayScrollbars } from "./overlayScrollbars";
 import { inSourceSight, sourceFocus, type SourceBox, type SourceRegionPart } from "../editor/sourceLinks";
 import { printedQuestionBox, type PrintedText } from "./printedQuestion";
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+type PdfEngine = Pick<typeof import("pdfjs-dist"), "getDocument" | "PDFDataRangeTransport">
+  & Pick<typeof import("pdfjs-dist/web/pdf_viewer.mjs"), "EventBus" | "PDFLinkService" | "PDFViewer" | "RenderingStates" | "ScrollMode" | "SpreadMode">;
 
 const MIN_ZOOM = 25;
 const MAX_ZOOM = 200;
@@ -32,7 +32,7 @@ const INACTIVE_PAGE_CACHE_DELAY_MS = 1200;
 const PDF_SCROLLBAR_CORNER_PX = 10;
 
 /** Let the worker ask for the page it needs without downloading the rest of a scanned book. */
-function pdfRanges(path: string, file: DocumentRanges, reads: AbortController, failed: () => void) {
+function pdfRanges({ PDFDataRangeTransport }: PdfEngine, path: string, file: DocumentRanges, reads: AbortController, failed: () => void) {
   const range = new PDFDataRangeTransport(file.size, null, true);
   // Some page trees request a separate range for every page at once. Limit simultaneous open files.
   const pending: { begin: number; end: number }[] = [];
@@ -85,7 +85,13 @@ interface PdfZoomAnchor {
   pinTopEdge: boolean;
 }
 
-export function PdfViewer({ source, filePath, active, resizing = false, initialView, onController, onState, onOutline, onError }: PdfViewerProps) {
+export function createPdfViewer(engine: PdfEngine) {
+  return function PdfViewer(props: PdfViewerProps) {
+    return <PdfView {...props} engine={engine} />;
+  };
+}
+
+function PdfView({ engine, source, filePath, active, resizing = false, initialView, onController, onState, onOutline, onError }: PdfViewerProps & { engine: PdfEngine }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const scrollbarXRef = useRef<HTMLDivElement>(null);
@@ -123,6 +129,7 @@ export function PdfViewer({ source, filePath, active, resizing = false, initialV
     let wheelRamp: WheelZoomRamp | null = null;
     let pendingWheelPercent: number | null = null;
     let wheelFrame: number | null = null;
+    const { getDocument, EventBus, PDFLinkService, PDFViewer: PdfJsViewer, RenderingStates, ScrollMode, SpreadMode } = engine;
     const eventBus = new EventBus();
     const linkService = new PDFLinkService({ eventBus });
     const pdfViewer = new PdfJsViewer({
@@ -585,7 +592,7 @@ export function PdfViewer({ source, filePath, active, resizing = false, initialV
     const controllerForReads = new AbortController();
     const loadingTask = getDocument({ ...PDF_DECODERS, ...("data" in source
       ? { data: new Uint8Array(source.data.slice(0)) }
-      : pdfRanges(filePath, source, controllerForReads, () => {
+      : pdfRanges(engine, filePath, source, controllerForReads, () => {
         if (!disposed) onError("PDF 已更改或无法继续读取，请重新打开。");
       })) });
     void loadingTask.promise
@@ -659,7 +666,7 @@ export function PdfViewer({ source, filePath, active, resizing = false, initialV
       (pdfViewer as unknown as { setDocument(document: null): void }).setDocument(null);
       void loadingTask.destroy();
     };
-  }, [source, filePath, onController, onError, onOutline, onState]);
+  }, [engine, source, filePath, onController, onError, onOutline, onState]);
 
   return (
     <div className="pdf-viewer-shell" style={DOCUMENT_PAGE_STYLE}>

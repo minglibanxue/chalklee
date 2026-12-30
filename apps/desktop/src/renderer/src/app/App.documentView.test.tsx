@@ -34,7 +34,7 @@ vi.mock("../conversion/useImportHistory", () => ({ useImportHistory: () => null 
 vi.mock("../conversion/ConversionTasks", () => ({ ConversionTasksToggle: ({ onClick }: any) => <button aria-label="转换任务" onClick={onClick} />, ConversionTasksPanel: () => <div data-testid="conversion-tasks" />, useConversionTasks: () => [] }));
 vi.mock("../conversion/SourceConversionBanner", () => ({ SourceConversionBanner: () => <div data-testid="conversion-banner" /> }));
 vi.mock("../viewers/ChalkWordViewer", () => ({ ChalkWordViewer: () => <div data-testid="docx-viewer" /> }));
-vi.mock("../viewers/PdfViewer", () => ({ PdfViewer: () => <div data-testid="pdf-viewer" /> }));
+vi.mock("../viewers/pdfLibrary", () => ({ loadPdfViewer: async () => ({ PdfViewer: () => <div data-testid="pdf-viewer" /> }) }));
 vi.mock("../assistant/AssistantPanel", () => ({ AssistantPanel: ({ context, onOpenDocument, onShowSearch }: any) => <div data-testid="assistant" data-place={context.place}>
   <button onClick={() => onOpenDocument("目标 文档.chalklee")}>打开链接</button><button onClick={() => onShowSearch({ query: "函数", total: 3 })}>在题库中查看</button>
 </div> }));

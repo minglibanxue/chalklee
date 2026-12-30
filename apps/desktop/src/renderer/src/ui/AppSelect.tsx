@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "./manualPopover";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Plus, X } from "lucide-react";
 import { APP_MENU_OPEN_EVENT, appSelectMenuPosition, findAppSelectOption, nextAppSelectOption, type AppSelectOption } from "./appSelectBehavior";
@@ -110,8 +111,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     const controlDisabled = editable ? inputRef.current?.matches(":disabled") : triggerRef.current?.matches(":disabled");
     if (!menu || !anchorEl || controlDisabled) { closeMenu(); return; }
     // The top layer escapes scrolling sidebars while keeping editor-control ancestry.
-    menu.popover = "manual";
-    menu.showPopover();
+    showManualPopover(menu);
     const position = () => {
       const anchor = anchorEl.getBoundingClientRect();
       let minimum = menuWidth === "fit" ? undefined : menuWidth;
@@ -124,7 +124,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     return () => {
-      if (menu.matches(":popover-open")) menu.hidePopover();
+      hideManualPopover(menu);
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", onScroll, true);
     };

@@ -1,4 +1,5 @@
-import { OPS, type PDFPageProxy } from "pdfjs-dist";
+import type { PDFPageProxy } from "pdfjs-dist";
+import { loadPdfCore } from "../viewers/pdfLibrary";
 import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalklee/format";
 import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
@@ -30,6 +31,7 @@ const bounds = (m: Matrix, x: number, y: number, width: number, height: number):
   return [left, top, Math.max(...p.map(v => v[0])) - left, Math.max(...p.map(v => v[1])) - top];
 };
 
+const { OPS } = await loadPdfCore();
 const PAINTED = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
 const STROKED = new Set<number>([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
 

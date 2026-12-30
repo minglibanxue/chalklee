@@ -1,3 +1,4 @@
+import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
@@ -883,8 +884,7 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
     const popover = popoverRef.current, anchorEl = triggerRef.current;
     if (!popover || !anchorEl) { setOpen(false); return; }
     // The top layer escapes clipping while keeping .question-bank-beside-frame ancestry so the paper's target frame stays.
-    popover.popover = "manual";
-    popover.showPopover();
+    showManualPopover(popover);
     const position = () => {
       const rect = appSelectMenuPosition(anchorEl.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, 420, 268, 420, "end");
       Object.assign(popover.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, maxHeight: `${rect.maxHeight}px` });
@@ -892,7 +892,7 @@ function BesideTagPicker({ library, active, count }: { library: QuestionLibrary;
     position();
     window.addEventListener("resize", position);
     return () => {
-      if (popover.matches(":popover-open")) popover.hidePopover();
+      hideManualPopover(popover);
       window.removeEventListener("resize", position);
     };
   }, [open]);
