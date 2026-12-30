@@ -29,16 +29,10 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Create portable zip
-        shell: pwsh
-        run: Compress-Archive -Path dist/win-unpacked/* -DestinationPath dist/ChalkLee-win-x64-portable.zip -Force
-
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ChalkLee-win-x64
-          path: |
-            dist/ChalkLee Setup *.exe
-            dist/ChalkLee-win-x64-portable.zip
+          path: dist/ChalkLee Setup *.exe
           if-no-files-found: error
           retention-days: 14
