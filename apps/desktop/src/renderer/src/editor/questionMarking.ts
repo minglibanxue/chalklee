@@ -450,7 +450,7 @@ export function beforeOf(doc: ProseMirrorNode, question: ProseMirrorNode | null)
   let last = question, solved = false;
   // A passage whose questions take the paper's numbers ends on the last of them.
   if (question.type.name === "questionGroup" && question.attrs.number?.mode === "continue") {
-    childrenOf(question).find(child => child.type.name === "subQuestionList")?.forEach(child => { last = child; });
+    childrenOf(question).find(child => child.type.name === "subQuestionList")?.forEach(child => { if (child.type.name === "question") last = child; });
   }
   question.descendants(node => { solved ||= node.type.name === "questionAnswer" || node.type.name === "questionAnalysis"; return !node.isTextblock; });
   const label = labels.get(String(last.attrs.id)) ?? null;
@@ -974,7 +974,7 @@ function questionWords(node: JSONContent, labels: ReadonlyMap<string, string | n
     return [
       ...printedBefore(emptyRegion(material) ? [] : material!.content!, lead),
       ...optionBlocks(node),
-      ...(partOf(node, "subQuestionList")?.content ?? []).flatMap(question => questionWords(question, labels, !continues)),
+      ...(partOf(node, "subQuestionList")?.content ?? []).flatMap(question => question.type === "questionMaterial" ? question.content ?? [] : questionWords(question, labels, !continues)),
       ...solutionBlocks(node)
     ];
   }

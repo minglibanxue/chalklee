@@ -1,4 +1,4 @@
-import { chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeQuestionMaterialNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle, chalkLeeTableStylePatched } from "../document/tableLooks";
 import { chalkLeeDocumentBoxStyle } from "../document/layouts";
@@ -204,6 +204,7 @@ export function agentDocumentText(document: ChalkLeeDocument, limit = DOCUMENT_T
         case "divider": return ["---"];
         case "pageBreak": return [];
         case "box": return [...typeof node.attrs?.label === "string" && node.attrs.label.trim() ? [`【${node.attrs.label.trim()}】`] : [], ...lines(node.content)];
+        case "questionMaterial": return lines(node.content);
         case "question": case "questionGroup": return question(node);
         default: return lines(node.content);
       }
@@ -226,12 +227,15 @@ function insertionIndex(document: ChalkLeeDocument, position: AgentContentPositi
   return { container, index: "after" in position ? index + 1 : index };
 }
 
-function assertPlacement(nodes: readonly ChalkLeeBlockNode[], container: Container) {
-  if (container.kind === "group" && nodes.some(node => node.type !== "question")) throw new Error("题组内只能放入小题（question），标题、段落或题组请放在题组之外。");
+type Insertable = ChalkLeeBlockNode | ChalkLeeQuestionMaterialNode;
+
+function assertPlacement(nodes: readonly Insertable[], container: Container) {
+  if (container.kind === "group" && nodes.some(node => node.type !== "question" && node.type !== "questionMaterial")) throw new Error("题组内只能放入小题（question）或补充题干（questionMaterial）。");
+  if (container.kind !== "group" && nodes.some(node => node.type === "questionMaterial")) throw new Error("补充题干只能放在题组的小题列表里。");
   if (container.kind === "box" && nodes.some(node => !BOX_CONTENT.includes(node.type))) throw new Error("框里只能放段落、公式、表格、图片、图形和题目；标题和其他框请放在框外。");
 }
 
-export function insertAgentBlocks(document: ChalkLeeDocument, nodes: ChalkLeeBlockNode[], position: AgentContentPosition): ChalkLeeDocument {
+export function insertAgentBlocks(document: ChalkLeeDocument, nodes: Insertable[], position: AgentContentPosition): ChalkLeeDocument {
   if (!nodes.length) throw new Error("请提供要插入的内容。");
   const next = structuredClone(document);
   const { container, index } = insertionIndex(next, position);

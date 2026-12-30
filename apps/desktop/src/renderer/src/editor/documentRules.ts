@@ -306,7 +306,7 @@ export function chalkLeeRuleLines(doc: ProseMirrorNode, set?: MarkerRuleSet): Ch
     if (name === "question") question(node);
     else if (name === "questionGroup") node.forEach(part => {
       if (part.type.name === "questionMaterial") part.forEach(block => add(block, "stem"));
-      else if (part.type.name === "subQuestionList") part.forEach(question);
+      else if (part.type.name === "subQuestionList") part.forEach(child => child.type.name === "questionMaterial" ? child.forEach(block => add(block, "stem")) : question(child));
       else if (part.type.name === "optionGroup") part.forEach(option => option.forEach((block, _offset, index) => add(block, "option", {}, index ? "" : `${String(option.attrs.label ?? "")}．`)));
       else part.forEach(block => add(block, part.type.name === "questionAnswer" ? "answer" : "analysis"));
     });

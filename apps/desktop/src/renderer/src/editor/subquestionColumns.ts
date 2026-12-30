@@ -1,7 +1,7 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
+import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, subquestionRuns, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
 import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 
 /** 小题排列 by the names its menu and the question's properties give it. */
@@ -168,7 +168,7 @@ function lineWidths(block: HTMLElement, scale: number): { whole: number; line: n
  * takes a line of its own. A picture the question's lines go around leaves them no even columns beside the stem.
  */
 function stemBeside(list: HTMLElement, scale: number): number | null {
-  if (list.dataset.subBesideStem === undefined || list.closest("[data-image-flow]")) return null;
+  if (list.dataset.subBesideStem === undefined || list.querySelector(':scope > [data-chalklee-region="material"]') || list.closest("[data-image-flow]")) return null;
   const stem = list.parentElement?.querySelector<HTMLElement>(":scope > [data-chalklee-region='material']");
   const blocks = Array.from(stem?.children ?? []).filter(child => !child.matches(".chalklee-page-gap, .ProseMirror-widget"));
   if (blocks.length !== 1 || !blocks[0].matches("p") || blocks[0].querySelector("[data-chalklee-image], [data-chalklee-blank], br:not(.ProseMirror-trailingBreak)")) return null;
@@ -195,7 +195,8 @@ export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: numbe
     // Labels hung to the left of each column take the room between them, as far as the columns stand in from the margin.
     const hangs = list.closest('.chalklee-paper[data-solution-labels="number"][data-solutions-under="each"][data-sub-indent="true"]') !== null;
     const gap = Math.max(SUBQUESTION_GAP_PT * 4 / 3, hangs ? parseFloat(getComputedStyle(list).marginInlineStart) || 0 : 0);
-    const node = listNodes.get(list);
+    const questions = listNodes.get(list)?.children.flatMap((child, index, children) => child.type.name === "question"
+      ? [{ child, startsRow: children[index - 1]?.type.name === "questionMaterial" }] : []);
     let beside = 0;
     const parts = partsOf(list).map((part, index): SubquestionWidths => {
       const outer = widthOf(part) / scale;
@@ -210,11 +211,11 @@ export function fitChalkLeeSubquestionColumns(content: HTMLElement, scale: numbe
         whole = Math.max(whole, own.whole - .5);
         lines.push(own.line + 1);
       }
-      node?.maybeChild(index)?.descendants(child => {
+      questions?.[index]?.child.descendants(child => {
         if (child.type.name === "image" || child.type.name === "imageInline") whole = Math.max(whole, (Number(child.attrs.widthPt) || 0) * 4 / 3);
         return child.type.name !== "table";
       });
-      return { whole, lines, fills: Boolean(part.querySelector("table, [data-chalklee-option]")) };
+      return { whole, lines, startsRow: questions?.[index]?.startsRow, fills: Boolean(part.querySelector("table, [data-chalklee-option]")) };
     });
     const holds = (columns: number, room: number, below?: readonly number[]) => subquestionColumnWidths(parts, columns, room, gap, beside, below);
     let fit = wanted, columns = holds(fit, width);
@@ -245,7 +246,9 @@ export function fitChalkLeeSubquestionColumnsIn(host: HTMLElement) {
 export function chalkLeeSubquestionRowElements(list: HTMLElement): HTMLElement[][] {
   const columns = Number(list.dataset.subFit) || 1;
   if (columns < 2 || list.dataset.subRowsOverflow === "true") return [];
-  return subquestionRows(partsOf(list).filter(part => part.getClientRects().length), columns);
+  const visible = Array.from(list.children).filter((child): child is HTMLElement =>
+    child.matches('.node-question, [data-chalklee-region="material"]') && !!child.getClientRects().length);
+  return subquestionRuns(visible, item => !item.matches(".node-question")).flatMap(run => Array.isArray(run) ? subquestionRows(run, columns) : []);
 }
 
 /** The writing area of a subquestion, independent of its stem and options. */
@@ -329,5 +332,5 @@ export function chalkLeeArrangedWith(doc: ProseMirrorNode, position: number): st
   const { parent: list } = doc.resolve(position);
   if (list.type.name !== "subQuestionList" || !(Number(list.attrs.columns) > 1)) return [];
   const own = doc.nodeAt(position)?.attrs.id;
-  return list.children.map(child => String(child.attrs.id)).filter(id => id !== String(own));
+  return list.children.filter(child => child.type.name === "question").map(child => String(child.attrs.id)).filter(id => id !== String(own));
 }

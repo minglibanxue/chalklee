@@ -661,7 +661,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_insert", label: "插入内容", surfaces: BOTH, kind: "write",
-    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。小题要插入题组时用该题组某个小题的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：追加到工作区“收录题目”文件夹的当月文档末尾（没有时新建文件夹和文档）。blocks 格式：${AGENT_CONTENT_FORMAT}`,
+    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。向已有题组插入小题或补充题干（questionMaterial）时，用该题组里小题或补充题干的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：追加到工作区“收录题目”文件夹的当月文档末尾（没有时新建文件夹和文档）。blocks 格式：${AGENT_CONTENT_FORMAT}`,
     notes: { mcp: `存到题库时，${COLLECT_FILL}${COLLECT_DEDUPE}` },
     parameters: Type.Object({
       path: Type.Optional(PathParam),

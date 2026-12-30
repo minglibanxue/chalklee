@@ -310,7 +310,7 @@ export function chalkLeeDeleteQuestionInTransaction(
   let targetNode = current;
   const $initial = state.doc.resolve(targetPosition);
   if ($initial.parent.type.name === "subQuestionList"
-    && $initial.parent.childCount === 1
+    && $initial.parent.children.filter(part => part.type.name === "question").length === 1
     && $initial.depth >= 2
     && $initial.node($initial.depth - 1).type.name === "questionGroup") {
     targetPosition = $initial.before($initial.depth - 1);

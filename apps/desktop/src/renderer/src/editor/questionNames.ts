@@ -68,6 +68,7 @@ function questionNumbers(doc: ProseMirrorNode) {
       const sub = counter.group(counted(child)), numbers: string[] = [];
       child.forEach(part => {
         if (part.type.name === "subQuestionList") part.forEach(question => {
+          if (question.type.name !== "question") return;
           const subPlace = sub(), subCategory = categoryNameOf(question, counter.category(counted(question)));
           const label = shown(question, subPlace);
           labels.set(String(question.attrs.id), label);

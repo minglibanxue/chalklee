@@ -31,9 +31,9 @@ export function chalkLeeStemInsetPt(line: ResolvedPos) {
 /**
  * Backspace at the start of a question part (stem, option, answer, analysis) stays inside it: the part
  * is never removed or joined to the one before, and the caret stays. Only a blank first line before
- * more content goes, like any empty line. Parts are removed with their delete buttons.
+ * more content goes, like any empty line. An empty supplementary passage can also be removed with Backspace.
  */
-export function chalkLeeRegionStartBackspaceTransaction(state: EditorState) {
+export function chalkLeeRegionStartBackspaceTransaction(state: EditorState, visible?: (textblock: number) => boolean) {
   const { selection } = state;
   if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.parentOffset !== 0) return null;
   const cursor = selection.$from;
@@ -42,6 +42,10 @@ export function chalkLeeRegionStartBackspaceTransaction(state: EditorState) {
   const index = cursor.index(-1);
   if (!REGION_TYPES.has(region.type.name) || index > 1) return null;
   const first = region.firstChild!;
+  if (region.type.name === "questionMaterial" && cursor.node(-2).type.name === "subQuestionList"
+    && region.childCount === 1 && first.type.name === "paragraph" && !first.content.size) {
+    return deleteSupplementTransaction(state, cursor.before(-1), visible);
+  }
   if (first.content.size > 0 || region.childCount === 1) return index === 0 ? state.tr : null;
   // Removing a blank opening from either side can promote a line outdented by Backspace.
   // Keep the original opening if both are blank, otherwise keep the written line and its formatting.
@@ -122,6 +126,16 @@ export function chalkLeeDeleteSolutionTransaction(state: EditorState, position: 
     from = $region.before();
     to = $region.after();
   }
+  return deleteRegion(state, from, to, visible);
+}
+
+export function deleteSupplementTransaction(state: EditorState, position: number, visible?: (textblock: number) => boolean) {
+  const region = state.doc.nodeAt(position);
+  if (region?.type.name !== "questionMaterial" || state.doc.resolve(position).parent.type.name !== "subQuestionList") return null;
+  return deleteRegion(state, position, position + region.nodeSize, visible);
+}
+
+function deleteRegion(state: EditorState, from: number, to: number, visible?: (textblock: number) => boolean) {
   const { from: caret } = state.selection;
   const transaction = closeHistory(state.tr.delete(from, to));
   if (caret < from || caret > to) return transaction;

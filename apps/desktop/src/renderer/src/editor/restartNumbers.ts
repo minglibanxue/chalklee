@@ -41,6 +41,7 @@ function countedQuestions(doc: ProseMirrorNode): CountedQuestion[] {
       let first: number | null = null;
       node.forEach((part, partOffset) => {
         if (part.type.name === "subQuestionList") part.forEach((child, childOffset) => {
+          if (child.type.name !== "question") return;
           first ??= next();
           if (subquestions.length) next();
           subquestions.push({ node: child, position: position + 1 + partOffset + 1 + childOffset });

@@ -247,6 +247,7 @@ function shiftedNumbers(doc: ProseMirrorNode, freed: ReadonlySet<ProseMirrorNode
     node.forEach((part, partOffset) => {
       if (part.type.name === "subQuestionList") part.forEach((child, childOffset) => {
         const at = position + 1 + partOffset + 1 + childOffset;
+        if (child.type.name !== "question") return;
         const [a, b] = [was(), will()];
         if (node.attrs.number?.mode === "continue") take(child, at, a, b);
       });

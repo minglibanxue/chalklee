@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { AgentWorkspaceService } from "./workspace";
+import { unansweredQuestions } from "../conversion/answerFilling";
 import { agentContentBlocks } from "./content";
 import type { AgentEditorBridge } from "./editorBridge";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
@@ -36,6 +37,34 @@ function sample(): ChalkLeeDocument {
 const ids = (document: ChalkLeeDocument) => agentDocumentOutline(document).blocks.map(block => block.id);
 
 describe("formulas in concise content", () => {
+  it("reads and writes an unnumbered condition between two parts", async () => {
+    const document = sample();
+    document.content.content = agentContentBlocks([{ type: "questionGroup", material: ["制作风筝"], questions: [
+      { stem: ["求骨架长度"] }, { type: "questionMaterial", body: ["若骨架满足 $a=2b$"] }, { stem: ["求面积"] }
+    ] }]);
+    const { document: saved } = await readChalkLeeArchive(await createChalkLeeArchive(document));
+    const targets = unansweredQuestions(saved, false).flatMap(unit => unit.targets);
+    expect(targets).toHaveLength(2);
+    expect(targets[0].text).not.toContain("若骨架满足");
+    expect(targets[1].text).toContain("若骨架满足");
+    expect(agentQuestionInventory(saved).map(item => item.number)).toEqual(["1", "1", "2"]);
+    expect(agentDocumentText(saved).text).toMatch(/求骨架长度[\s\S]*若骨架满足[\s\S]*求面积/);
+  });
+
+  it("inserts, moves and removes supplementary passages only inside a group", async () => {
+    const blocks = [{ type: "questionMaterial", body: ["以下两问另给条件"] }];
+    const nodes = agentContentBlocks(blocks, "insert");
+    const id = nodes[0].attrs.id;
+    expect(() => agentContentBlocks(blocks)).toThrow("补充题干");
+    expect(() => insertAgentBlocks(sample(), nodes, { after: "g1" })).toThrow("补充题干");
+    const inserted = insertAgentBlocks(sample(), nodes, { after: "s1" });
+    const { document } = await readChalkLeeArchive(await createChalkLeeArchive(inserted));
+    expect(ids(document).slice(-4)).toEqual(["g1", "s1", id, "s2"]);
+    expect(() => moveAgentNodes(document, [id], { at: "end" })).toThrow("补充题干");
+    expect(ids(moveAgentNodes(document, [id], { before: "s1" })).slice(-4)).toEqual(["g1", id, "s1", "s2"]);
+    expect(ids(removeAgentNodes(document, [id]))).toEqual(ids(sample()));
+  });
+
   it("starts what follows in a later column, and only there", () => {
     const [start, page] = agentContentBlocks([{ type: "pageBreak", column: 2 }, { type: "pageBreak" }]) as Array<{ type: string; attrs: Record<string, unknown> }>;
     expect([start.type, start.attrs.column, page.attrs.column]).toEqual(["pageBreak", 2, undefined]);

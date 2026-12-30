@@ -48,7 +48,7 @@ export function chalkLeeParagraphKindAt(doc: ProseMirrorNode, position: number):
     if (region === null) {
       if (holder.type.name === "questionMaterial") {
         // A passage is 正文 wherever it is, the class of the questions about it being theirs.
-        if (!chalkLeeMaterialIsStem($at.node(depth - 1))) return chalkLeeStyleKeyFor(node);
+        if (!chalkLeeMaterialIsStem($at.node(depth - ($at.node(depth - 1).type.name === "subQuestionList" ? 2 : 1)))) return chalkLeeStyleKeyFor(node);
         region = "stem";
       } else region = REGIONS[holder.type.name] ?? null;
     }

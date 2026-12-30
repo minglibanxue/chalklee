@@ -263,7 +263,7 @@ export function handleChalkLeeQuestionFlowKeyDown(
     };
     const partTransaction = chalkLeeRegionIndentBackspaceTransaction(view.state)
       ?? chalkLeeStemLineKeyTransaction(view.state, "Backspace", () => false)
-      ?? chalkLeeRegionStartBackspaceTransaction(view.state)
+      ?? chalkLeeRegionStartBackspaceTransaction(view.state, visible)
       ?? chalkLeeAfterQuestionBackspaceTransaction(view.state, visible);
     if (partTransaction) {
       event.preventDefault?.();

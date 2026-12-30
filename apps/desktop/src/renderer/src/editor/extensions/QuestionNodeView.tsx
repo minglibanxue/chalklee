@@ -24,7 +24,7 @@ import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { isFinger } from "../press";
 import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
-import { addSubquestionTransaction, deletesOnlySubquestion, subquestionAction } from "../subquestionEditing";
+import { activeSupplement, addSubquestionTransaction, addSupplementTransaction, deletesOnlySubquestion, selectedSupplement, subquestionAction } from "../subquestionEditing";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -514,10 +514,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const solutions = offering ? chalkLeeQuestionWithSolutions(editor.state.doc, node) : node;
   const optionCount = solutions.content.content.find(child => child.type.name === "optionGroup")?.childCount ?? 0;
   const subquestion = offering && position !== false ? subquestionAction(editor.state.doc, position) : null;
-  const partLabel = subquestion === "split" ? "分成小题" : subquestion === "after" ? "下一小题" : subquestion === "append" ? "在末尾添加小题" : "小题";
+  const inSupplement = subquestion === "append" && activeSupplement(editor.state, String(node.attrs.id));
+  const canMoveText = subquestion === "after" && selectedSupplement(editor.state, String(node.attrs.id));
+  const partLabel = inSupplement ? "下一小题" : subquestion === "split" ? "分成小题" : subquestion === "after" ? "下一小题" : subquestion === "append" ? "在末尾添加小题" : "小题";
   const missingParts = offering ? ([
-    ["subQuestionList", partLabel], ["optionGroup", "选项"], ["questionAnswer", "答案"], ["questionAnalysis", "解析"]
-  ] as const).filter(([part]) => part === "subQuestionList" ? subquestion !== null : part === "optionGroup"
+    ["subQuestionList", partLabel], ["supplement", "补充题干"], ["moveText", "设为补充题干"], ["optionGroup", "选项"], ["questionAnswer", "答案"], ["questionAnalysis", "解析"]
+  ] as const).filter(([part]) => part === "subQuestionList" ? subquestion !== null
+    : part === "supplement" ? subquestion === "after" && !canMoveText : part === "moveText" ? !!canMoveText : part === "optionGroup"
     ? !isGroup && optionCount < 8
     : !solutions.content.content.some(child => child.type.name === part) && !(part === "questionAnswer" && answeredByParts(solutions))) : [];
   // An answer ChalkLee AI wrote says “答案（AI）” until the teacher, working on this question, says it is right.
@@ -536,10 +539,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const addLabel = (part: (typeof missingParts)[number][0], label: string) => part !== "optionGroup" ? label
     : optionCount ? `${label} ${nextOption}` : `${label} A–D`;
   const addButton = (part: (typeof missingParts)[number][0], label: string) => {
+    if (part === "moveText") return { "aria-label": label, title: "将选中的整段内容移到小题外，作为这道大题的题干" };
+    if (part === "supplement") return { "aria-label": "添加补充题干", title: "在当前小题后继续写大题的题干" };
     if (part !== "subQuestionList") return { "aria-label": `添加${addLabel(part, label)}` };
     if (subquestion === "split") return { "aria-label": label, title: "将题干中已编号的各问分成自动编号的小题" };
-    if (subquestion === "append") return { "aria-label": label };
-    return { "aria-label": `添加${label}`, title: subquestion === "after" ? "在当前小题后插入，后面的小题自动顺延" : "保留题干，添加第一小题" };
+    if (subquestion === "append" && !inSupplement) return { "aria-label": label };
+    return { "aria-label": `添加${label}`, title: inSupplement ? "在这段题干后插入小题" : subquestion === "after" ? "在当前小题后插入，后面的小题自动顺延" : "保留题干，添加第一小题" };
   };
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
@@ -569,6 +574,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   useEffect(() => { if (!offering || (!inCard && !addOpen)) setAddPreview(null); }, [offering, inCard, addOpen]);
   const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "room") => {
+    if (part === "supplement" || part === "moveText" || part === "subQuestionList" && inSupplement) return setAddPreview(null);
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
   };
@@ -592,8 +598,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   const addPart = (part: (typeof missingParts)[number][0]) => {
     setAddPreview(null);
     const id = String(node.attrs.id);
-    if (part === "subQuestionList") {
-      const transaction = addSubquestionTransaction(editor.state, id);
+    if (part === "subQuestionList" || part === "supplement" || part === "moveText") {
+      const transaction = part === "subQuestionList" ? addSubquestionTransaction(editor.state, id)
+        : addSupplementTransaction(editor.state, id, part === "moveText");
       if (!transaction) return;
       editor.view.dispatch(transaction);
       editor.view.dispatch(closeHistory(editor.state.tr));

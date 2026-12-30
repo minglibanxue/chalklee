@@ -1591,9 +1591,11 @@ function collectChalkLeeFlowItems(
   items = keepChalkLeeOptionMarkersWithContent(items, options);
   // Subquestions side by side go to a page a row at a time, with the room under them: what each holds is beside what
   // the others do. The first row takes a short material with it.
+  const rowByFirst = new Map<Element, HTMLElement[]>();
   const rows = Array.from(content.querySelectorAll<HTMLElement>("[data-chalklee-subquestions][data-sub-columns]")).flatMap(list =>
     chalkLeeSubquestionRowElements(list).flatMap((row, index) => {
       if (row.some(part => part.querySelector("[data-chalklee-page-break]"))) return [];
+      rowByFirst.set(row[0], row);
       const objects = row.map(part => part.querySelector<HTMLElement>(".chalklee-question-object") ?? part);
       let from = chalkLeeNodeStartPosition(editor, objects[0], "question");
       const to = chalkLeeNodeEndPosition(editor, objects.at(-1)!, "question");
@@ -1608,6 +1610,21 @@ function collectChalkLeeFlowItems(
       return [{ from, to, top, bottom }];
     }));
   items = replaceChalkLeeFlowRanges(items, rows.filter(row => !items.some(item => item.forced && item.pos > row.from && item.pos < row.to)));
+  // Keep a short supplementary passage with the following question (or its whole row).
+  const passages: typeof groups = [];
+  for (const material of content.querySelectorAll<HTMLElement>('[data-chalklee-subquestions] > [data-chalklee-region="material"]')) {
+    let next = material.nextElementSibling;
+    while (next?.matches(".chalklee-page-gap, .ProseMirror-widget")) next = next.nextElementSibling;
+    if (!(next instanceof HTMLElement) || !next.matches(".node-question") || material.closest("[data-pagination-keep-together='true']")) continue;
+    const from = chalkLeeNodeStartPosition(editor, material, "questionMaterial");
+    const row = rowByFirst.get(next);
+    const last = row?.at(-1) ?? next;
+    const to = chalkLeeNodeEndPosition(editor, last.querySelector<HTMLElement>(".chalklee-question-object") ?? last, "question");
+    if (from == null || to == null) continue;
+    const top = flowRect(material).top, foot = row ? chalkLeeSubquestionRowBottom(row, scale) : next.getBoundingClientRect().bottom;
+    passages.push({ from, to, top, bottom: (foot - contentTop - gapHeightAbove(foot)) / scale });
+  }
+  items = keepChalkLeeShortGroupsTogether(items, passages, contentHeight);
   items = keepChalkLeeShortGroupsTogether(items, groups, contentHeight);
 
   // Place style breaks after measuring the parts kept together, so even a short question

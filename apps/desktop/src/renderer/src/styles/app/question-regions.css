@@ -1034,6 +1034,15 @@
   border: 0;
 }
 
+/* Material between parts has the full width, independent of their frames and columns. */
+[data-chalklee-subquestions] > [data-chalklee-region="material"] {
+  grid-column: 1 / -1;
+  break-after: avoid;
+  margin-block: var(--chalklee-question-gap, 4pt);
+  margin-inline-start: calc(-1 * var(--chalklee-sub-indent, 0pt));
+  padding-inline-start: var(--chalklee-material-start, 0pt);
+}
+
 /* Only a choice made for the parts overrides a design's ink. The parent, its answers and
    questions that continue the paper's numbering keep their own frames. */
 .chalklee-paper[data-sub-frame="line"] {

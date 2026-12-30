@@ -132,7 +132,7 @@ export function chalkLeeExpectedTopLevelQuestionNumber(doc: ProseMirrorNode, bef
     take(counter.next(counted));
     if (!chalkLeeGroupContinuesNumbers(counted)) return;
     const sub = counter.group(counted);
-    node.forEach(part => { if (part.type.name === "subQuestionList") part.forEach(() => take(sub())); });
+    node.forEach(part => { if (part.type.name === "subQuestionList") part.forEach(child => { if (child.type.name === "question") take(sub()); }); });
   };
   for (let index = 0; index < Math.min(beforeIndex, doc.childCount); index += 1) visit(doc.child(index));
   return last + 1;
@@ -235,7 +235,8 @@ export function chalkLeeQuestionVisibleInteger(question: ProseMirrorNode, expect
   // A group that continues the paper's numbers ends on its last subquestion's number.
   if (number.mode === "continue" && question.type.name === "questionGroup") {
     const list = question.content.content.find(part => part.type.name === "subQuestionList");
-    return list?.lastChild ? chalkLeeQuestionVisibleInteger(list.lastChild, expectedAutoNumber) : null;
+    const last = list?.children.findLast(child => child.type.name === "question");
+    return last ? chalkLeeQuestionVisibleInteger(last, expectedAutoNumber) : null;
   }
   if (number.mode !== "fixed" || typeof number.label !== "string" || !/^(?:[1-9][0-9]{0,2})$/.test(number.label)) {
     return null;

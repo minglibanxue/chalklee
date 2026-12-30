@@ -242,6 +242,7 @@ export function chalkLeePutPlaces(doc: ProseMirrorNode): readonly ChalkLeePutPla
     add(node, label, key, false);
     node.forEach(list => {
       if (list.type.name === "subQuestionList") list.forEach(part => {
+        if (part.type.name !== "question") return;
         const own = labels.get(String(part.attrs.id)) ?? "";
         if (continues) { const shown = names.get(String(part.attrs.id)) ?? ""; add(part, shown === "题目" ? "" : shown, keyOf(shown), true); }
         else add(part, /^\d+$/u.test(own) ? `（${own}）` : own, { kind: key.kind, numbers: [...key.numbers, ...keyOf(own).numbers] }, true);

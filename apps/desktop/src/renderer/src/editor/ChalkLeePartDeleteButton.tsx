@@ -5,15 +5,16 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { chalkLeeDeleteOptionTransaction } from "./optionEditing";
-import { chalkLeeDeleteSolutionTransaction } from "./regionExit";
+import { chalkLeeDeleteSolutionTransaction, deleteSupplementTransaction } from "./regionExit";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 
-const PART_SELECTOR = "[data-chalklee-option], [data-chalklee-region=\"answer\"], [data-chalklee-region=\"analysis\"]";
+const PART_SELECTOR = "[data-chalklee-option], [data-chalklee-region=\"answer\"], [data-chalklee-region=\"analysis\"], [data-chalklee-subquestions] > [data-chalklee-region=\"material\"]";
 
 type Target = { element: HTMLElement; id: string; label: string; left: number; top: number };
 
 function partLabel(element: HTMLElement) {
   if (element.hasAttribute("data-chalklee-option")) return `选项 ${element.dataset.label ?? ""}`.trim();
+  if (element.dataset.chalkleeRegion === "material") return "补充题干";
   return element.dataset.label || (element.dataset.chalkleeRegion === "answer" ? "答案" : "解析");
 }
 
@@ -29,9 +30,10 @@ function firstLine(element: HTMLElement) {
 
 function positionOf(doc: Editor["state"]["doc"], id: string) {
   let position: number | null = null;
-  doc.descendants((node, offset) => {
+  doc.descendants((node, offset, parent) => {
     if (position !== null) return false;
-    if (node.attrs.id === id && ["option", "questionAnswer", "questionAnalysis"].includes(node.type.name)) position = offset;
+    if (node.attrs.id === id && (["option", "questionAnswer", "questionAnalysis"].includes(node.type.name)
+      || node.type.name === "questionMaterial" && parent?.type.name === "subQuestionList")) position = offset;
     return !node.isTextblock;
   });
   return position;
@@ -40,7 +42,7 @@ function positionOf(doc: Editor["state"]["doc"], id: string) {
 const previewKey = new PluginKey<string | null>("chalkLeePartDeletePreview");
 
 /**
- * Marks the answer or analysis the delete button would remove. These parts are drawn by ProseMirror
+ * Marks the region the delete button would remove. These parts are drawn by ProseMirror
  * itself, which redraws them over an attribute set on their element, so the mark is a decoration.
  * Options are React node views that keep their own attributes.
  */
@@ -67,7 +69,7 @@ const previewPlugin = () => new Plugin<string | null>({
 });
 
 /**
- * Pointing at an option, answer or analysis shows a delete button before it. Pointing at the button
+ * Pointing at a removable part shows a delete button before it. Pointing at the button
  * marks the part it removes. Like the six-dot handle, it goes as soon as the pointer leaves, except on the
  * way across to it.
  */
@@ -164,7 +166,9 @@ export function ChalkLeePartDeleteButton({ editor, active }: { editor: Editor; a
     const node = editor.state.doc.nodeAt(position);
     const transaction = node?.type.name === "option"
       ? chalkLeeDeleteOptionTransaction(editor.state, position, visible)
-      : chalkLeeDeleteSolutionTransaction(editor.state, position, visible);
+      : node?.type.name === "questionMaterial"
+        ? deleteSupplementTransaction(editor.state, position, visible)
+        : chalkLeeDeleteSolutionTransaction(editor.state, position, visible);
     if (!transaction) return;
     mark(false);
     editor.view.dispatch(transaction);

@@ -22,6 +22,44 @@ export function deletesOnlySubquestion(at: ResolvedPos) {
   return at.parent.type.name === "subQuestionList" && (at.parent.childCount > 1 || ordinaryGroup(at.node(-1)));
 }
 
+/** The additional material under the caret, including a caret inside a table. */
+export function activeSupplement(state: EditorState, groupId: string) {
+  const at = state.selection.$from;
+  for (let depth = at.depth; depth >= 3; depth--) {
+    if (at.node(depth).type.name === "questionMaterial" && at.node(depth - 1).type.name === "subQuestionList"
+      && at.node(depth - 2).attrs.id === groupId) return { start: at.before(depth), end: at.after(depth) };
+  }
+  return null;
+}
+
+/** A run of opening or closing paragraphs selected inside a part. Leave the part itself and its writing space intact. */
+export function selectedSupplement(state: EditorState, id: string) {
+  const { $from, $to, empty } = state.selection;
+  if (empty || $from.depth < 4 || $from.node(-1).type.name !== "questionStem" || $from.node(-2).attrs.id !== id
+    || $from.node(-3).type.name !== "subQuestionList" || $to.depth !== $from.depth || $from.node(-1) !== $to.node(-1)) return null;
+  const stem = $from.node(-1), first = $from.index(-1);
+  const end = $to.index(-1) + ($to.parentOffset === 0 ? 0 : 1);
+  const body = parts(stem).filter(part => part.type.name !== "answerLines");
+  if (first >= end || end > body.length || end - first >= body.length || first !== 0 && end !== body.length) return null;
+  // A selection can start and end inside the lines, as when marking several paragraphs on paper.
+  return { from: $from.before(), to: $to.parentOffset === 0 ? $to.before() : $to.after(), before: first === 0, blocks: parts(stem).slice(first, end) };
+}
+
+/** Material belongs to the group. It is never part of the preceding question or its answer. */
+export function addSupplementTransaction(state: EditorState, id: string, move = false): Transaction | null {
+  const found = findChalkLeeQuestionContext(state.doc, id);
+  if (!found || subquestionAction(state.doc, found.position) !== "after") return null;
+  const selected = move ? selectedSupplement(state, id) : null;
+  if (move && !selected) return null;
+  const { nodes } = state.schema, tr = state.tr;
+  const insert = found.position + (selected?.before ? 0 : found.node.nodeSize);
+  if (selected) tr.delete(selected.from, selected.to);
+  const pos = tr.mapping.map(insert);
+  const material = nodes.questionMaterial.createChecked({ id: newId() }, selected?.blocks ?? [nodes.paragraph.create({ id: newId() })]);
+  tr.insert(pos, material);
+  return closeHistory(tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1)))).scrollIntoView();
+}
+
 /** The same command is offered on the stem, on the material, and on an individual part. */
 export function subquestionAction(doc: PMNode, position: number) {
   const node = doc.nodeAt(position);
@@ -66,7 +104,8 @@ export function addSubquestionTransaction(state: EditorState, id: string): Trans
       start = position + 2 + lead.nodeSize;
     } else {
       // A group without shared options starts with its material and the list.
-      start = position + (action === "after" ? node.nodeSize : original.nodeSize + node.child(1).nodeSize);
+      start = action === "after" ? position + node.nodeSize
+        : activeSupplement(state, id)?.end ?? position + original.nodeSize + node.child(1).nodeSize;
       tr.insert(start, question);
     }
   }
@@ -78,9 +117,11 @@ export function questionWithoutLastPart(group: PMNode): PMNode | null {
   if (!ordinaryGroup(group)) return null;
   const schema = group.type.schema, { nodes } = schema;
   const restored = schema.nodeFromJSON(restoreChalkLeeGroupSolutions(group.toJSON()));
-  const material = restored.firstChild!, last = restored.child(1).firstChild!;
+  const material = restored.firstChild!, items = parts(restored.child(1));
+  const last = items.find(item => item.type.name === "question")!;
+  const extra = items.flatMap(item => item.type.name === "questionMaterial" ? parts(item) : []);
   // Room left for the answer may already have words written on it before the first part was added.
   const room = [...parts(last.firstChild!), ...parts(last)].filter(isRoom);
-  const stem = nodes.questionStem.createChecked(material.attrs, [...parts(material), ...room]);
+  const stem = nodes.questionStem.createChecked(material.attrs, [...parts(material), ...extra, ...room]);
   return nodes.question.createChecked({ ...group.attrs, answerSpace: last.attrs.answerSpace }, [stem, ...parts(restored).filter(isSolution)]);
 }

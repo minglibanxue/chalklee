@@ -330,7 +330,7 @@ const Option = Node.create({
 
 const SubQuestionList = Node.create({
   name: "subQuestionList",
-  content: "question+",
+  content: "questionMaterial* question (question | questionMaterial)*",
   isolating: true,
   addAttributes: () => ({
     id: { default: null },

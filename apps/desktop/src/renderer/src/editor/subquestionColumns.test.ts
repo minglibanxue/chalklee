@@ -2,12 +2,15 @@ import { getSchema } from "@tiptap/core";
 import { closeHistory, history, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, chalkLeeRequiredCapabilities } from "@chalklee/format";
 import { patchAgentQuestions } from "../../../shared/agent/editing";
 import { sanitizeChalkLeeEditorJson } from "./editing";
 import { chalkLeeExtensions } from "./editorSchema";
 import { findChalkLeeQuestionContext } from "./editorContext";
-import { addSubquestionTransaction, subquestionAction } from "./subquestionEditing";
+import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
+import { chalkLeeQuestionShownLabels } from "./questionNames";
+import { chalkLeeRegionStartBackspaceTransaction, deleteSupplementTransaction } from "./regionExit";
+import { addSubquestionTransaction, addSupplementTransaction, subquestionAction } from "./subquestionEditing";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
@@ -38,6 +41,71 @@ describe("手动添加小题", () => {
     expect(chalkLeeDeleteQuestionInTransaction(state, tr, at(state, id).position)).toBe(true);
     return applied(state, tr);
   };
+
+  it("interleaves conditions, continuing at the caret, and reopens the paper without losing any part", async () => {
+    const one = add(stateOf(plain)), first = partIds(one)[0];
+    const two = add(one, first), last = partIds(two)[1];
+    const empty = applied(two, addSupplementTransaction(two, first));
+    expect(undone(empty).doc.eq(two.doc)).toBe(true);
+    expect(applied(empty, chalkLeeRegionStartBackspaceTransaction(empty)).doc.eq(two.doc)).toBe(true);
+    const condition = empty.apply(empty.tr.insertText("再给一个条件。"));
+    expect(deleteSupplementTransaction(condition, at(condition).position + 1)).toBeNull();
+    const deleted = applied(condition, deleteSupplementTransaction(condition, condition.selection.$from.before(-1)));
+    expect(deleted.doc.eq(two.doc)).toBe(true);
+    expect(undone(deleted).doc.eq(condition.doc)).toBe(true);
+    const three = add(condition);
+    const ids = partIds(three);
+    expect(ids).toEqual([first, three.selection.$from.node(-2).attrs.id, last]);
+    const labels = chalkLeeQuestionShownLabels(three.doc);
+    expect(ids.map(id => labels.get(id))).toEqual(["1", "2", "3"]);
+    expect(chalkLeeRequiredCapabilities(saved(one))).toEqual([]);
+    const file = saved(three);
+    expect(chalkLeeSchemaErrors(file)).toEqual([]);
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file));
+    expect(reopened.manifest.requires).toContain("interleaved-material");
+    const restored = stateOf(...reopened.document.content.content);
+    expect(restored.doc.firstChild!.child(1).children.map(item => item.textContent)).toEqual(["", "再给一个条件。", "", ""]);
+    const withoutParts = remove(remove(remove(three, last), first), ids[1]);
+    expect(withoutParts.doc.firstChild!.type.name).toBe("question");
+    expect(withoutParts.doc.firstChild!.firstChild!.textContent).toBe("已知函数。再给一个条件。");
+    expect(chalkLeeRequiredCapabilities(saved(withoutParts))).toEqual([]);
+  });
+
+  it.each([["(1)", "(2)", "(3)"], ["（1）", "（2）", "（3）"]])("continues printed numbers %s, %s across added material", (first, second, third) => {
+    const part = (id: string, label: string) => ({ type: "question", attrs: { id, number: { mode: "fixed", label } },
+      content: [{ type: "questionStem", attrs: { id: id + "stem" }, content: [text(id + "p", "求长度。")] }] });
+    const { doc } = stateOf({ type: "questionGroup", attrs: { id: "q" }, content: [
+      { ...plain.content[0], type: "questionMaterial" },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [part("one", first), part("two", second)] }] });
+    const start = EditorState.create({ doc, plugins: [history(), chalkLeeFixedNumberRunsPlugin()] });
+    const empty = applied(start, addSupplementTransaction(start, "one"));
+    const condition = empty.apply(empty.tr.insertText("再给一个条件。"));
+    const inserted = add(condition), ids = partIds(inserted);
+    expect(ids.map(id => at(inserted, id).node.attrs.number.label)).toEqual([first, second, third]);
+    expect(undone(inserted).doc.eq(condition.doc)).toBe(true);
+    expect(remove(inserted, ids[1]).doc.eq(condition.doc)).toBe(true);
+  });
+
+  it("moves selected whole paragraphs out of a part without changing the solution order", () => {
+    const part = (id: string) => ({ type: "question", attrs: { id }, content: [
+      { type: "questionStem", attrs: { id: id + "stem" }, content: [text(id + "p", "求长度。"), text(id + "more", "新增条件。")] },
+      { type: "questionAnswer", attrs: { id: id + "a" }, content: [text(id + "ans", "80")] }] });
+    const start = stateOf({ type: "questionGroup", attrs: { id: "q" }, content: [
+      { ...plain.content[0], type: "questionMaterial" }, { type: "subQuestionList", attrs: { id: "list" }, content: [part("one"), part("two")] }] });
+    const from = at(start, "one").position + 3 + at(start, "one").node.firstChild!.firstChild!.nodeSize;
+    const opening = start.apply(start.tr.setSelection(TextSelection.create(start.doc, at(start, "one").position + 3, from)));
+    const beforeFirst = applied(opening, addSupplementTransaction(opening, "one", true));
+    expect(beforeFirst.doc.firstChild!.child(1).firstChild!.textContent).toBe("求长度。");
+    expect(at(beforeFirst, "one").node.firstChild!.textContent).toBe("新增条件。");
+    const selected = start.apply(start.tr.setSelection(TextSelection.create(start.doc, from, from + 5)));
+    const after = applied(selected, addSupplementTransaction(selected, "one", true));
+    expect(at(after, "one").node.firstChild!.textContent).toBe("求长度。");
+    expect(after.doc.firstChild!.child(1).child(1).textContent).toBe("新增条件。");
+    expect(undone(after).doc.eq(start.doc)).toBe(true);
+    const projected = projectChalkLeeGroupSolutions(after.doc.firstChild!.toJSON());
+    expect(projected.content!.filter(item => item.type === "questionSolution").map(item => item.attrs?.label)).toEqual(["(1)", "(2)"]);
+    expect(saved(stateOf(projected)).content).toEqual(saved(after).content);
+  });
 
   it("keeps the stem, metadata and common answer, inserting after the selected part without nesting", () => {
     const before = stateOf(plain), first = add(before), firstId = partIds(first)[0];

@@ -568,7 +568,7 @@ export class AgentWorkspaceService {
   }
   async insertContent(candidate: string, blocks: unknown[], position: AgentContentPosition, expectedRevision?: string, pictures?: ImagePictures) {
     const { value, assets } = await this.withImages(blocks, pictures);
-    const nodes = agentContentBlocks(value);
+    const nodes = agentContentBlocks(value, "insert");
     return this.updateDocument(candidate, expectedRevision, document => insertAgentBlocks(document, nodes, position), [], "content", assets)
       .then(result => ({ ...result, insertedIds: nodes.map(node => node.attrs.id) }));
   }
