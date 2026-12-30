@@ -157,7 +157,7 @@ export function startImportPreview() {
       })]);
     },
     /** Lays a paper out and checks it, leaving what is printed of it to print(). */
-    async load(id: number, size: number, view: DocumentOutputOptions = {}) {
+    async load(id: number, size: number, view: DocumentOutputOptions = {}, includeHtml = true) {
       const { archive, current } = await openPaper(id, size);
       // The paper as the output shows it, as the switches under it put it, so a student's copy paginates without answers.
       current.showOutput?.(view);
@@ -186,7 +186,20 @@ export function startImportPreview() {
       document.title = archive.document.metadata.title;
       await document.fonts.ready; await pause(100);
       await Promise.all([...printRoot.querySelectorAll<HTMLImageElement>("img")].map(image => image.decode().catch(() => undefined)));
+      const audit = auditImportRender(archive.document, inspectImportPrint(printRoot), view);
+      const pictureBytes = archive.manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0);
+      laidOut = { paper, page: archive.document.appearance.page, view, printRoot, pictureBytes };
+      // Checking delivery needs the full paper, but no second copy of the print DOM to send back as HTML.
+      if (!includeHtml) return { audit, layout, unmatchedCss };
       const html = printRoot.cloneNode(true) as HTMLElement;
+      // The HTML describes what the preview shows, including when CSS hid a note or an answer in the stem.
+      if (view.notes === false) html.querySelectorAll(".chalklee-question-note").forEach(note => note.remove());
+      if (view.answers === false) {
+        html.querySelectorAll(".chalklee-blank-answer, .chalklee-answer-in-bracket-front").forEach(answer => answer.remove());
+        for (const attribute of ["data-answer-in-bracket", "data-answer-in-blank"]) {
+          html.querySelectorAll(`[${attribute}]`).forEach(element => element.removeAttribute(attribute));
+        }
+      }
       // The author CSS is available through document_style_read. Keep the DOM
       // inspection budget for content rather than expanded scoped selectors.
       html.querySelectorAll("style[data-chalklee-design-sheet], style[data-chalklee-design-layout]").forEach(element => element.remove());
@@ -197,9 +210,6 @@ export function startImportPreview() {
       // where the editor keeps them, so CSS chosen from this HTML matches on screen as well.
       html.querySelectorAll("[data-chalklee-table] > thead").forEach(head => { head.nextElementSibling?.prepend(...Array.from(head.children)); head.remove(); });
       const rendered = renderedByPage(html, paper);
-      const audit = auditImportRender(archive.document, inspectImportPrint(printRoot), view);
-      const pictureBytes = archive.manifest.assets.reduce((sum, asset) => sum + asset.byteLength, 0);
-      laidOut = { paper, page: archive.document.appearance.page, view, printRoot, pictureBytes };
       return { audit, layout, unmatchedCss, rendered };
     },
     /**

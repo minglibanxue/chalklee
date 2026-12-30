@@ -20,7 +20,7 @@ import { cropContextBitmap, cutCropEdges, importCropRect, pixelCropBox, type Pix
 import { ImportPreviewHost, type AutonomousPreview } from "../previewHost";
 import { startEarlyTagging, type EarlyTagging } from "../tagging";
 import { AUTONOMOUS_IMPORT_VERSION, assessAutonomousDraft, autonomousRevision, autonomousFigureImage, compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFragment } from "./state";
-import { conversionFailureText, conversionServiceReason, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
+import { conversionFailureText, doubaoResumeHint, conversionServiceReason, isRateLimitFailure, isTransientImportFailure } from "../../../shared/conversion/failure";
 import { draftParagraph, preserveImportPage, takeInvalidApart } from "../draft";
 import { wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { autonomousLayoutDefaults, autonomousLayoutRanges, validateAutonomousLayout } from "./layout";
@@ -30,7 +30,7 @@ import { chosenConversionOcr } from "../../settings/ocr";
 import { conversionOcrFallback } from "../ocrFallback";
 import { readMarkerRules } from "../../workspace/conversionRules";
 import { compileMarkerRules } from "../../../shared/conversion/markerRules";
-import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, withOriginalParagraphs } from "../referenceAgent";
+import { compileUnfinishedReferenceDraft, draftWithReferences, isReferenceImport, withOriginalParagraphs, type ReferenceAgentRun } from "../referenceAgent";
 import { collectSourceRefs, structureConcerns } from "../referenceDraft";
 import { runConversionWork } from "../conversionWork";
 import { followUpInDocument, recognitionDoubtConcerns, referenceFollowUp, type ReferenceFill } from "../referenceFallback";
@@ -431,14 +431,26 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
     input = editableInput; session.input = input;
   }
   if (draftOnly && isReferenceImport(input)) {
-    const host = new ImportPreviewHost();
+    const host = new ImportPreviewHost({ includeHtml: false });
     const relativePath = path.relative(session.root, input.sourcePath).split(path.sep).join("/");
     const tagsEarly = !!session.credentials.apiKey;
     let earlyTags: EarlyTagging | undefined;
-    let preview: (Awaited<ReturnType<ImportPreviewHost["check"]>> & { revision: number }) | undefined;
+    let preview: { key: string; issues: string[]; pageCount: number } | undefined;
+    const check = async (bytes: Uint8Array, final = false) => {
+      const scoped = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
+      // A final check with no earlier candidate can go straight to layout.
+      const key = final && !preview ? "" : await runConversionWork("previewKey", [bytes], scoped);
+      if (preview?.key === key) return preview;
+      progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, message: "正在检查排版效果" });
+      try {
+        const { audit, pageCount } = await host.check(bytes, scoped);
+        preview = { key, issues: audit.issues, pageCount };
+        return preview;
+      } finally { host.close(); }
+    };
     const assembling = Date.now();
     const placedBefore = collectSourceRefs(draft.fragments).length;
-    const run = await draftWithReferences({
+    const assemble = async () => draftWithReferences({
       // Reference assembly already has the complete source. Keep the chosen
       // reasoning setting instead of the visual-agent loop safeguard above.
       input, template, draft, actions, resumed, credentials: session.credentials, sourceName: session.sourceName, signal,
@@ -450,13 +462,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       // What the first pass leaves is organized by the markers the teacher set for converting by rules.
       rules: compileMarkerRules(await readMarkerRules(session.root)),
       progress: (message, completed) => progress({ sourcePath: input.sourcePath, completed, total: input.units.length, message }),
-      preview: async compiled => {
-        const renderSignal = AbortSignal.any([signal, AbortSignal.timeout(120000)]);
-        if (!preview || preview.revision !== draft.revision) {
-          preview = { ...await host.check(await runConversionWork("archive", [compiled.document, compiled.assets], renderSignal), renderSignal), revision: draft.revision };
-        }
-        return { issues: preview.audit.issues };
-      },
+      preview: async compiled => check(await runConversionWork("archive", [compiled.document, compiled.assets], signal)),
       // One record per run, enough for a task's automatic continuations.
       transcript: value => writeConversionRunRecord(cacheDirectory, "reference-agent-messages", conversionTranscriptText(value).split(credentials.apiKey).join("[已隐藏]"), AUTO_CONTINUE_LIMIT + 1),
       persist: async value => {
@@ -466,7 +472,11 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
         await rename(temp, checkpoint);
         await removeSupersededCacheFiles(checkpoint, earlierCheckpoints);
       }
-    }).finally(() => host.close());
+    });
+    // Recognition already exhausted the service's retry. Keep its pages without opening a new session for assembly.
+    const run: ReferenceAgentRun = pdfReferences?.failure && doubaoResumeHint(pdfReferences.failure)
+      ? { draft, failure: pdfReferences.failure, calls: [], concerns: [], doubts: [] }
+      : await assemble();
     signal.throwIfAborted();
     const assembleMs = Date.now() - assembling;
     const failure = run.failure || pdfReferences?.failure || "";
@@ -483,7 +493,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
       catch (error) { signal.throwIfAborted(); console.warn("[import] 程序整理未完成，保留未完成的文档", error instanceof Error ? error.message : error); }
     }
     const delivering = !!filled;
-    const compiled = failure ? compileUnfinishedReferenceDraft(input, template, filled?.draft ?? run.draft) : compileAutonomousDraft(input, template, run.draft);
+    const compiled = failure ? compileUnfinishedReferenceDraft(input, template, filled?.draft ?? run.draft) : run.compiled ?? compileAutonomousDraft(input, template, run.draft);
     if (failure && !delivering) compiled.notices.push({ message: failure });
     const failedPages = input.units.flatMap(unit => unit.page && pdfReferences?.failedUnits.includes(unit.id) ? [unit.page] : []);
     let concerns = run.concerns;
@@ -502,7 +512,7 @@ async function runAutonomousImport(rootPath: string, input: PreparedImport, sign
         const unfinished = run.failure && !delivering ? true : !!pdfReferences?.failedUnits.includes(unit.id);
         return { id: unit.id, label: unit.label, ...(unit.page ? { page: unit.page } : {}), ...pdfReferences?.units.find(report => report.id === unit.id), status: unfinished ? "source-preserved" as const : "converted" as const, ...(unfinished ? { stage: "agent" as const, reason: failure } : {}) };
       })
-    }, signal, progress, undefined, earlyTags);
+    }, signal, progress, undefined, earlyTags, bytes => check(bytes, true));
   }
   const cachedUnits = resumed ? draft.sourceChecks.length : 0;
   const budget = new AbortController(), scoped = AbortSignal.any([signal, budget.signal]);

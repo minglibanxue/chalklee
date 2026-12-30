@@ -1,5 +1,5 @@
 import type { TSchema } from "typebox";
-import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure } from "../../shared/conversion/failure";
+import { conversionFailureText, conversionServiceProblem, isRateLimitFailure, isTransientImportFailure, DOUBAO_NO_REPLY } from "../../shared/conversion/failure";
 import type { SplitRules } from "../../shared/conversion/splitRules";
 import { compileMarkerRules, normalizeMarkerRules } from "../../shared/conversion/markerRules";
 import { assertImportDocument, importSchemaErrors, importText } from "../../shared/conversion/importDocument";
@@ -105,6 +105,8 @@ function printedQuestions(document: ChalkLeeDocument): number {
 const breathe = () => new Promise<void>(resolve => setImmediate(resolve));
 
 export interface ReferenceAgentRun { draft: AutonomousDraft; failure: string; calls: ImportModelCall[];
+  /** Keep the accepted paper and its node IDs through the remaining checks and saving. */
+  compiled?: ReturnType<typeof compileAutonomousDraft>;
   /** Structure the checks still doubted when the paper was delivered, for the teacher to look at. */
   concerns: string[];
   /** Questions the program organized whole in place of what the model wrote, where the paper prints more structure. */
@@ -287,7 +289,7 @@ export async function draftWithReferences(options: {
   input: PreparedImport; template: ChalkLeeDocument; draft: AutonomousDraft; actions: ImportReviewAction[]; resumed: boolean;
   credentials: ImportCredentials; sourceName: string; signal: AbortSignal;
   progress: (message: string, completed: number) => void; persist: (draft: AutonomousDraft) => Promise<void>;
-  /** The paper as it shows, checked before it is delivered. */
+  /** Try another organization if this candidate does not render. The saved paper is checked after finishing it. */
   preview?: (compiled: ReturnType<typeof compileAutonomousDraft>) => Promise<{ issues: string[] }>;
   /** The whole exchange, kept beside the draft for looking into a conversion afterwards. */
   transcript?: (value: { systemPrompt: string; tools: { name: string; description: string; parameters: TSchema }[]; messages: unknown[]; plan?: unknown }) => Promise<void>;
@@ -341,6 +343,7 @@ export async function draftWithReferences(options: {
   const allUnits = new Set(input.units.map(unit => unit.id));
   let draft: AutonomousDraft = { ...options.draft, seenUnits: [...allUnits] };
   let concerns: string[] = [], doubts: RuleDoubt[] = [];
+  let acceptedPaper: ReferenceAgentRun["compiled"];
 
   // Order and sources follow the refs themselves, so the paper keeps its printed order.
   const place = (written: AutonomousFragment): AutonomousFragment => {
@@ -397,20 +400,22 @@ export async function draftWithReferences(options: {
     await breathe();
     const state = status();
     if (state.missing.length) return `还有 ${state.missing.length} 段原稿没有写入：${state.missing.slice(0, 12).map(entry => `${entry.ref}（${entry.text.slice(0, 30)}）`).join("、")}`;
-    if (options.preview) {
-      // A paper that cannot even be saved is put right like any other: the rules organize what is left.
-      let rendered: { issues: string[] };
-      try { rendered = await options.preview(state.compiled); }
-      catch (error) { signal.throwIfAborted(); return message(error); }
-      if (rendered.issues.length) return rendered.issues.join("\n");
-    }
     const damaged = damagedContentIssues(state.issues);
     if (damaged.length) return damaged.join("\n");
     const doubts = structureConcerns(state.issues, state.compiled.notices);
     const required = doubts.filter(issue => !issue.startsWith(STRUCTURE_DOUBT));
     if (required.length) return required.join("\n");
     const open = [...new Set([...doubts, ...state.issues])];
-    return open.length ? open.join("\n") : undefined;
+    // Do not lay out a whole book that the content checks already sent back for reorganization.
+    if (open.length) return open.join("\n");
+    if (options.preview) {
+      try {
+        const { issues } = await options.preview(state.compiled);
+        if (issues.length) return issues.join("\n");
+      }
+      catch (error) { signal.throwIfAborted(); return message(error); }
+    }
+    acceptedPaper = state.compiled;
   };
 
   /**
@@ -802,10 +807,11 @@ export async function draftWithReferences(options: {
     if (options.writer) { options.writer.found?.({ refused: refused.splice(0), missing: missing.map(({ ref, text }) => ({ ref, text })), issues }); return; }
     options.progress("正在整理题目与原有答案", status().placedUnits);
     const saved = new Set(draft.fragments.map(fragment => fragment.key));
-    const repaired = await repairReferenceFragments({ ...commonOf(scoped), accepted: [...saved], refused: refused.splice(0), missing: missing.map(entry => entry.ref), outputs: planOutputs,
+    const { fragments: repaired, service } = await repairReferenceFragments({ ...commonOf(scoped), accepted: [...saved], refused: refused.splice(0), missing: missing.map(entry => entry.ref), outputs: planOutputs,
       issues, owners: placesOfDraft(), current: key => draft.fragments.find(fragment => fragment.key === key)?.blocks });
     await expandAccept(repaired.filter(fragment => !saved.has(fragment.key)));
     await replaceSaved(repaired.filter(fragment => saved.has(fragment.key)));
+    if (service) throw new Error(service);
   };
   /** The rules' structure the delivered paper still takes away, as the teacher is told of it. */
   const floorReminders = () => {
@@ -824,10 +830,16 @@ export async function draftWithReferences(options: {
       plan = options.writer ? { fragments: options.writer.fragments.map(fragment => ({ ...fragment, part: 0 })), failures: [], ranges: [{ from: 0, to: entries.length }], outputs: [] }
         : await planReferenceFragments(commonOf(scoped));
       planOutputs.push(...plan.outputs);
-      // The service itself failing is said, not covered over by the rules.
-      const service = plan.failures.find(failure => conversionServiceProblem(failure.error) || isRateLimitFailure(failure.error) || isTransientImportFailure(failure.error));
-      if (service && plan.failures.length === plan.ranges.length) throw new Error(service.error);
       await expandAccept(plan.fragments, part => plan!.ranges[part]);
+      // Save answers from the other parts, but do not ask for repairs while the service is paused.
+      const stopped = plan.failures.find(failure => conversionServiceProblem(failure.error));
+      if (stopped) throw new Error(stopped.error);
+      if (plan.failures.length && plan.failures.length === plan.ranges.length) {
+        const transient = plan.failures.find(failure => isRateLimitFailure(failure.error) || isTransientImportFailure(failure.error));
+        if (transient) throw new Error(transient.error);
+        // A rules-only delivery must not become a completed AI checkpoint when every request failed.
+        if (!plan.outputs.length && credentials.cli?.provider === "doubao-cli") throw new Error(DOUBAO_NO_REPLY);
+      }
     }
     scoped.throwIfAborted();
     await breathe(); putRight();
@@ -883,7 +895,7 @@ export async function draftWithReferences(options: {
     const plain = unset.map(ref => `${RECOGNITION_DOUBT}${ref} 有一处公式没有识别好，已改成文字，请对照原稿检查`);
     if (!book) return plain;
     let compiled: ReturnType<typeof compileAutonomousDraft>;
-    try { compiled = status().compiled; } catch { return plain; }
+    try { compiled = acceptedPaper ?? status().compiled; } catch { return plain; }
     return [...compiled.notices.map(notice => notice.message).filter(text => text.includes("已保留在原答案位置待核对")),
       ...outlineLeft.map(ref => `${RECOGNITION_DOUBT}${ref} 没有整理成题目，请对照原稿整理`),
       ...plain,
@@ -962,8 +974,8 @@ export async function draftWithReferences(options: {
       ...force ? [] : fill.doubts.map(doubt => `第${doubt.number ?? ""}题附近：${doubt.reason}`),
       // A question of nothing but its number is a line of another one, misread.
       ...ruleQuestions(working(), fill.draft).filter(question => question.refs.every(line => /^\s*\d{1,3}\s*[.．、]?\s*$/.test(line.text))).map(question => `第${question.number}题只有题号，没有内容`)];
-    // The paper as it shows is checked even when it is delivered with what is still wrong pointed out.
-    if ((!blocking.length || force) && options.preview) {
+    // A paper delivered with unresolved concerns gets its layout check on the final archive.
+    if (!blocking.length && options.preview) {
       try { blocking.push(...(await options.preview(state.compiled)).issues); }
       catch (error) { signal.throwIfAborted(); blocking.push(message(error)); }
     }
@@ -973,6 +985,7 @@ export async function draftWithReferences(options: {
     options.writer?.settled?.({ dropped: droppedWhy, blocking: blocking.length && !forced.length ? blocking : [] });
     // What the model wrote stays as it was, with what was refused and why.
     if (blocking.length && !forced.length) { draft = before; refused.splice(0, refused.length, ...refusedBefore); return false; }
+    acceptedPaper = state.compiled;
     concerns = [...new Set([...structure, ...keptConcerns(state.issues), ...forced.map(issue => issue.startsWith(STRUCTURE_DOUBT) ? issue : `${STRUCTURE_DOUBT}${issue}`)])];
     rulesPlaces = fill.places;
     const whole = wholeQuestions(working(), fill.draft, state.compiled.document);
@@ -1001,5 +1014,5 @@ export async function draftWithReferences(options: {
     await options.transcript?.({ systemPrompt: rules ? REFERENCE_PLAN_RULES_PROMPT : REFERENCE_PLAN_PROMPT, tools: [], messages: [],
       ...(plan || planOutputs.length ? { plan: { ranges: plan?.ranges ?? [], outputs: planOutputs, failures: plan?.failures ?? [], refused: refused.map(({ fragment, error }) => ({ key: fragment.key, error })) } } : {}) });
   }
-  return { draft, failure: failure.slice(0, 600), calls, concerns, doubts, ...(failure ? { organized: rulesPlaces } : {}) };
+  return { draft, failure: failure.slice(0, 600), calls, concerns, doubts, ...(failure ? { organized: rulesPlaces } : { compiled: acceptedPaper }) };
 }

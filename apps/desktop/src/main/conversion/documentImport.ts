@@ -607,7 +607,8 @@ const TITLE_PICTURES_MS = 60_000;
 export async function saveImportDocument(
   session: Pick<Awaited<ReturnType<typeof prepareImportSession>>, "root" | "input" | "credentials" | "title" | "sourceName">,
   document: ChalkLeeDocument, assetInputs: ChalkLeeArchiveAssetInput[], notices: ImportNotice[], conversion: NonNullable<ImportRecord["conversion"]>,
-  signal: AbortSignal, progress: (event: ImportProgress) => void, externalTags?: ExternalConversionTags, earlyTags?: EarlyTagging
+  signal: AbortSignal, progress: (event: ImportProgress) => void, externalTags?: ExternalConversionTags, earlyTags?: EarlyTagging,
+  checkDelivery?: (bytes: Uint8Array) => Promise<{ pageCount: number; issues: string[] }>
 ): Promise<ImportResult> {
   const { root, input, title, credentials } = session;
   const saving = Date.now();
@@ -748,6 +749,22 @@ export async function saveImportDocument(
     }
   }
   if (!plainMath && !knowledgeMarked && tagging && (tagging.tagged || tagging.typed || tagging.rated) && !beforeTidy) delivered = await packed(tagged);
+  // The archive, including the final formulas and knowledge blocks, is what the teacher will open.
+  if (checkDelivery && conversion.status !== "draft") {
+    const checked = await checkDelivery(delivered).catch(error => {
+      signal.throwIfAborted();
+      console.warn("[import] 排版检查未完成", error instanceof Error ? error.message : error);
+      return { pageCount: 0, issues: ["排版检查未完成，请打开文档核对。"] };
+    });
+    signal.throwIfAborted();
+    const agent = finalized.record.conversion?.agent;
+    if (agent) agent.previewPages = checked.pageCount;
+    for (const message of new Set(checked.issues)) {
+      if (finalized.record.warnings.some(item => item.message === message)) continue;
+      finalized.record.warnings.push({ message });
+      finalized.notices.push({ message });
+    }
+  }
   progress({ sourcePath: input.sourcePath, completed: input.units.length, total: input.units.length, stage: "saving", message: "正在保存文档" });
   finalized.record.conversion = { ...finalized.record.conversion!, timing: { ...finalized.record.conversion!.timing, saveMs: Date.now() - saving } };
   const directory = await importOutputDirectory(root, input);

@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentOptions } from "@earendil-works/pi-agent-core";
 import { readChalkLeeArchive } from "@chalklee/format";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
-import { conversionUnfinished } from "../../shared/conversion/tasks";
+import { conversionStoppedByService, conversionUnfinished } from "../../shared/conversion/tasks";
 import type { PreparedImport } from "../../shared/conversion/types";
 
 let exercise: (options: AgentOptions, prompt: string) => Promise<void>;
 let renderIssues: string[] = [], renders = 0;
+let lastChecked: Uint8Array | undefined;
+let onCheck: (() => void) | undefined;
 const image = { getSize: () => ({ width: 1000, height: 1000 }), toBitmap: () => new Uint8Array(4000000).fill(255), crop: () => image,
   resize: () => image, toDataURL: () => "data:image/png;base64,aW1hZ2U=", toPNG: () => Buffer.from("image") };
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: () => image, createFromBuffer: () => image, createFromBitmap: () => image } }));
@@ -25,7 +27,10 @@ vi.mock("./pdfTextFidelity", async importOriginal => ({ ...await importOriginal<
 vi.mock("./tagging", () => ({ tagConvertedQuestions: async () => null, placeConversionTags: async () => {} }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
   async render() { renders++; return { pdf: Buffer.from("%PDF-test"), pageCount: 1, audit: { expected: {}, actual: {}, issues: [...renderIssues] } }; }
-  async check() { renders++; return { pageCount: 1, audit: { expected: {}, actual: {}, issues: [...renderIssues] } }; }
+  async check(bytes: Uint8Array) {
+    lastChecked = bytes; renders++; onCheck?.();
+    return { pageCount: renders, audit: { expected: {}, actual: {}, issues: [...renderIssues] } };
+  }
   async pages() { return { count: 1, images: [{ page: 1, dataUrl: "data:image/png;base64,aW1hZ2U=" }] }; }
   close() {}
 } }));
@@ -82,7 +87,7 @@ beforeEach(async () => {
   vi.mocked(runImportAgent).mockReset().mockImplementation(async (_credentials, _prompt, _images, _signal, _system, _observe, stage) => stage === "transcribe"
     ? JSON.stringify({ markdown: "续页条件 $x^2$。\n\n2. 原稿第二题。\n\n参考答案\n\n1. 结果为 $a-b$。", figures: [], uncertainties: [], warnings: [] })
     : stage === "reference-plan" ? '{"fragments":[],"corrections":[]}' : '{"status":"pass","issues":[]}');
-  renders = 0; renderIssues = [];
+  renders = 0; renderIssues = []; lastChecked = undefined; onCheck = undefined;
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const section = { key: "section", blocks: [
@@ -516,6 +521,30 @@ describe("shared reference conversion", () => {
     expect(vi.mocked(runImportAgent).mock.calls.filter(call => call[6] === "reference-plan")).toHaveLength(1);
   });
 
+  const prepareMathPaper = async () => {
+    input.sourcePath = path.join(root, "七年级数学.pdf");
+    await writeFile(input.sourcePath, "immutable PDF");
+    input.units[0].pdfText!.blocks[1] = { type: "paragraph", attrs: { id: "pdf_stem" }, content: [{ type: "text", text: "1. 已知 2x+1=3，求 x 的值。" }] };
+    planned([section]);
+  };
+
+  it("checks the delivered formulas and records their page count when finishing changes a paper", async () => {
+    await prepareMathPaper();
+    const result = await convert();
+    expect(result.record.conversion?.plainMath).toBeGreaterThan(0);
+    expect(result.record.conversion?.agent?.previewPages).toBe(2);
+    expect(Buffer.from(lastChecked!)).toEqual(await readFile(result.file.path));
+  });
+
+  it("does not save a copy when the teacher stops during the last layout check", async () => {
+    await prepareMathPaper();
+    const stop = new AbortController();
+    onCheck = () => { if (renders === 2) stop.abort(); };
+    await expect(importSingleDocument(root, input, stop.signal, () => {})).rejects.toMatchObject({ name: "AbortError" });
+    expect(await readFile(input.sourcePath, "utf8")).toBe("immutable PDF");
+    await expect(readFile(path.join(root, "七年级数学.chalklee"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("sends refused first-pass fragments back once with their reasons and delivers without the agent", async () => {
     const recognize = vi.mocked(runImportAgent).getMockImplementation()!;
     vi.mocked(runImportAgent).mockImplementation(async (...args) => args[6] === "reference-plan" ? JSON.stringify({
@@ -557,6 +586,7 @@ describe("shared reference conversion", () => {
       : args[6] === "reference-plan-repair" ? JSON.stringify({ fragments: [rewritten] }) : recognize(...args));
     renderIssues = ["实际编辑器中的公式内容或数量与 ChalkLee 不一致。"];
     const result = await importSingleDocument(root, input, new AbortController().signal, () => {});
+    expect(result.record.warnings.map(notice => notice.message)).toContain(renderIssues[0]);
     expect(result.record.conversion).toMatchObject({ status: "converted", answers: { matched: 1 }, agent: { rounds: 0 } });
     expect(result.record.conversion?.agent?.actions.map(action => [action.tool, action.ok, action.args?.forced])).toEqual([["plan", false, undefined], ["rules", false, undefined], ["rules", false, true]]);
   });
@@ -813,6 +843,39 @@ describe("shared reference conversion", () => {
       expect(questionsIn(group).map(part => importText(part.content.find((region: any) => region.type === "questionAnswer")))).toEqual(["先消去 y；", "解得 x = 1， 所以 y = 2。"]);
     });
 
+    it.each([["豆包 CLI 连接已断开，请在连接恢复后重试。", "豆包 CLI 连接已断开"],
+      ["Unexpected provider failure", "豆包 CLI 没有返回转换结果"]])("keeps a rules-only copy out of the AI checkpoint after %s", async (error, reason) => {
+      vi.mocked(getAiCredentials).mockResolvedValue({ model: "4", baseUrl: "cli:doubao-cli", apiKey: "test-only", cli: { provider: "doubao-cli" } });
+      const original = { ...paper(), sourcePath: input.sourcePath };
+      const ask = vi.mocked(runImportAgent).mockRejectedValue(new Error(error));
+      const first = await convert(original);
+      expect(conversionStoppedByService({ status: "completed", result: first })).toBe(true);
+      expect(first.record.conversion?.followUp?.service).toBe(reason);
+      const written = async () => importText((await readChalkLeeArchive(await readFile(first.file.path))).document.content);
+      expect(await written()).toContain(texts.passage);
+      expect(ask).toHaveBeenCalledTimes(1);
+      ask.mockClear().mockResolvedValue(JSON.stringify(whole));
+      const resumed = await convert({ ...original, into: first.file.path, retryOf: first.file.path });
+      expect(resumed.file.path).toBe(first.file.path);
+      expect(stages()).toContain("reference-plan");
+      expect(resumed.record.conversion?.status).toBe("converted");
+      expect(conversionStoppedByService({ status: "completed", result: resumed })).toBe(false);
+      expect((await written()).split(texts.passage)).toHaveLength(2);
+    });
+
+    it("retains the answered fragments when the connection is lost during repair", async () => {
+      reply(() => ({ fragments: whole.fragments.slice(0, 3) }), () => { throw new Error("豆包 CLI 连接已断开"); });
+      const words = paper(), first = await run(words);
+      expect(first.failure).toContain("连接恢复后");
+      expect(first.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "passage", "q1"]);
+      vi.mocked(runImportAgent).mockClear().mockResolvedValue(JSON.stringify({ fragments: whole.fragments.slice(3) }));
+      const resumed = await draftWithReferences({ input: words, template: makeDocument("试卷", words, "paper.docx"), draft: first.draft, actions: [], resumed: true,
+        credentials: { model: "test", baseUrl: "https://example.invalid/v1", apiKey: "test-only" }, sourceName: "试卷", signal: new AbortController().signal, progress: () => {}, persist: async () => {} });
+      expect(stages()).toEqual(["reference-plan-repair"]);
+      expect(resumed.failure).toBe("");
+      expect(resumed.draft.fragments.map(fragment => fragment.key)).toEqual(["title", "passage", "q1", "q2"]);
+    });
+
     it("keeps the rules' organization as unfinished when nothing the model wrote can be used, and continues it without the agent", async () => {
       reply(() => ({ fragments: [] }), () => ({ fragments: [] }));
       const words = paper(), first = await run(words);
@@ -949,6 +1012,18 @@ describe("shared reference conversion", () => {
     const saved = JSON.stringify((await readChalkLeeArchive(await readFile(result.file.path))).document.content);
     expect(saved).toContain("page_1");
     expect(saved).toContain("page_2");
+  });
+
+  it("saves PDF pages without asking Doubao for a plan after recognition lost the connection", async () => {
+    const error = new Error("豆包 CLI 连接已断开，请在连接恢复后重试。");
+    vi.mocked(runImportAgent).mockImplementation(async (...args) => {
+      if (args[6] === "page-route") return '{"layout":"exam"}';
+      throw error;
+    });
+    vi.mocked(checkPdfNativeText).mockRejectedValue(error);
+    const result = await convert();
+    expect(result.record.conversion?.followUp).toMatchObject({ service: "豆包 CLI 连接已断开", pages: [1, 2] });
+    expect(vi.mocked(runImportAgent).mock.calls.map(call => call[6])).not.toContain("reference-plan");
   });
 
   it("waits for another run when the connection drops before the last one", async () => {

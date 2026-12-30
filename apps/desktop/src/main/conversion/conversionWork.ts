@@ -1,4 +1,5 @@
-import type { ChalkLeeArchiveAssetInput, ChalkLeeDocument } from "@chalklee/format";
+import { readChalkLeeArchive, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
+import { createHash } from "node:crypto";
 import { checkImportSubmission, validatedImportArchive } from "../../shared/conversion/importDocument";
 import { writePlainMathAsFormulas } from "../../shared/conversion/plainMath";
 import type { ImportUnit, PreparedImport } from "../../shared/conversion/types";
@@ -69,6 +70,14 @@ function plainMath(original: ChalkLeeDocument) {
   return written ? { document, written } : undefined;
 }
 
+/** Finishing a paper can change its formulas, boxes and pictures without changing the draft revision.
+ * Only reuse a layout for the same paper. Source links, save times and ZIP metadata do not affect it. */
+async function previewKey(bytes: Uint8Array) {
+  const { document, manifest } = await readChalkLeeArchive(bytes);
+  const { createdAt, updatedAt, knowledgeMarked, ...metadata } = document.metadata;
+  return createHash("sha256").update(JSON.stringify([metadata, document.content, document.appearance, manifest.assets])).digest("hex");
+}
+
 /**
  * The parts of a conversion that keep a thread busy for long: reading pixels, organizing a whole paper, checking and
  * packing a document. The main process answers the windows, so run there each would hold every window up, the longer the
@@ -87,6 +96,7 @@ export const conversionWork = {
   paperByRules,
   submittedPaper,
   plainMath,
+  previewKey,
   previewByRules: previewRuleConversion,
   rulesReading,
   remainingReferences: organizeRemainingReferences,

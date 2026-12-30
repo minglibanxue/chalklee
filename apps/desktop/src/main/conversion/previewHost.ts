@@ -76,7 +76,7 @@ export class ImportPreviewHost {
   /** The paper the window laid out last and has not printed. */
   private laidOut?: Uint8Array;
   /** With `reuseWindow`, one window draws preview after preview instead of starting afresh for each. */
-  constructor(private readonly options: { reuseWindow?: boolean } = {}) {}
+  constructor(private readonly options: { reuseWindow?: boolean; includeHtml?: boolean } = {}) {}
   private async open(signal: AbortSignal): Promise<BrowserWindow> {
     signal.throwIfAborted();
     if (this.options.reuseWindow && this.window && !this.window.isDestroyed()) return this.window;
@@ -129,7 +129,7 @@ export class ImportPreviewHost {
     try {
       const window = await this.open(signal);
       this.laidOut = undefined;
-      const loaded = await evaluateWithInput<Partial<LaidOutPaper>>(window, bytes, "load", [view], signal);
+      const loaded = await evaluateWithInput<Partial<LaidOutPaper>>(window, bytes, "load", [view, this.options.includeHtml !== false], signal);
       if (!loaded.audit || !Array.isArray(loaded.audit.issues)) throw new Error("预览服务缺少渲染核对结果，请更新应用后重试。");
       this.laidOut = bytes;
       return { pageCount: loaded.layout?.used.length ?? 0, audit: loaded.audit, layout: loaded.layout ?? null, unmatchedCss: loaded.unmatchedCss ?? [], rendered: loaded.rendered };

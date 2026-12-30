@@ -1,4 +1,5 @@
 import { importSectionLabel, isImportAnswerHeading } from "../../shared/conversion/answerSource";
+import { conversionServiceProblem, conversionServiceReason } from "../../shared/conversion/failure";
 import { importPunctuatedQuestionStart } from "../../shared/conversion/questionAnchors";
 import { runImportAgent, type ImportCallObserver, type ImportCredentials } from "./model";
 import { leastThinking } from "./leastThinking";
@@ -50,7 +51,7 @@ type Turn = <T>(task: () => Promise<T>) => Promise<T>;
 /** Turns for the replies of a long source, so many at a time; none for a short one, whose parts are few. */
 function turns(options: { source: string; credentials: ImportCredentials; signal: AbortSignal }): Turn | undefined {
   if (!isLong(options.source)) return undefined;
-  const turnAt = serviceTurns(repliesAtOnce(options.credentials));
+  const turnAt = serviceTurns(repliesAtOnce(options.credentials), error => !!conversionServiceProblem(error.message));
   return task => turnAt("replies", options.signal, task);
 }
 
@@ -380,7 +381,7 @@ export async function repairReferenceFragments(options: {
   current?: (key: string) => unknown[] | undefined;
   /** The paragraphs a fragment uses, where it may name them in shorthand. */
   refsOf?: (fragment: PlannedFragment) => string[];
-}): Promise<PlannedFragment[]> {
+}): Promise<{ fragments: PlannedFragment[]; service?: string }> {
   const long = isLong(options.source), at = new Map(options.entries.map((entry, index) => [entry.ref, index]));
   const fragmentRefs = (fragment: PlannedFragment) => options.refsOf?.(fragment) ?? namedRefs(JSON.stringify(fragment.blocks));
   // Many refused fragments in one reply ran past its length (13 cloze passages of a practice set), and all of them went
@@ -466,7 +467,9 @@ export async function repairReferenceFragments(options: {
     return reply({ ...options, prompt: `${long ? sourceFor(options, focus, NEAR) : sourcePrompt(options.sourceName, options.entries.length, options.source)}\n\n${task}`, stage: "reference-plan-repair", paragraphs: part.paragraphs + rewritten, turn, numbers }, options.outputs, -1);
   }));
   // A saved fragment written again by a batch it was not given to is left as it was.
-  return results.flatMap((result, index) => "fragments" in result ? result.fragments.filter(fragment => !saved.has(fragment.key) || work[index].keys.has(fragment.key)) : []);
+  const fragments = results.flatMap((result, index) => "fragments" in result ? result.fragments.filter(fragment => !saved.has(fragment.key) || work[index].keys.has(fragment.key)) : []);
+  const service = results.map(result => "error" in result ? conversionServiceReason(result.error) : undefined).find(Boolean);
+  return { fragments, service };
 }
 
 /** The paragraphs left out, each run with what is either side of it and the question its lines are read as part of:

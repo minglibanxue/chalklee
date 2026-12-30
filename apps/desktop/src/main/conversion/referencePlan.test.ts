@@ -43,6 +43,20 @@ describe("reference plan parts", () => {
     expect(plan.fragments).toEqual([]);
   });
 
+  it("keeps a long paper's answered part and pauses the queued parts on a Doubao disconnect", async () => {
+    const entries = paper(120).map(entry => ({ ...entry, text: "材料".repeat(1500) }));
+    const source = entries.map(entry => `[${entry.ref}] ${entry.text}`).join("\n");
+    const error = "豆包 CLI 连接已断开";
+    const ask = vi.mocked(runImportAgent).mockReset().mockRejectedValue(new Error(error))
+      .mockResolvedValueOnce(JSON.stringify({ fragments: [{ key: "opening", blocks: [{ ref: "s0" }] }] }));
+    const plan = await planReferenceFragments({ entries, source, sourceName: "讲义", systemPrompt: "",
+      credentials: { baseUrl: "cli:doubao-cli", model: "4", apiKey: "test-only", cli: { provider: "doubao-cli" } }, signal: new AbortController().signal });
+    expect(ask.mock.calls.length).toBeLessThan(plan.ranges.length);
+    expect(plan.fragments.map(fragment => fragment.key)).toEqual(["opening"]);
+    expect(plan.failures).toHaveLength(plan.ranges.length - 1);
+    expect(plan.failures.every(part => part.error === error)).toBe(true);
+  });
+
   it("gives half the paragraphs to each of two replies when one runs past its length, without asking the same again", async () => {
     const entries = paper(100, [48]);
     const scopes: string[] = [];
@@ -148,7 +162,7 @@ describe("reference plan repair", () => {
       const keys = [...String(prompt).matchAll(/"key":"(passage_\d+)"/g)].map(match => match[1]);
       return JSON.stringify({ fragments: keys.map(key => ({ key, blocks: [{ ref: "s0" }] })) });
     });
-    const fragments = await repairReferenceFragments({ entries: paper(260), source: "原文", sourceName: "完形专项", systemPrompt: "", accepted: [], refused, missing: [],
+    const { fragments } = await repairReferenceFragments({ entries: paper(260), source: "原文", sourceName: "完形专项", systemPrompt: "", accepted: [], refused, missing: [],
       credentials: { baseUrl: "", model: "m", apiKey: "k" }, signal: new AbortController().signal, outputs: [] });
     expect(vi.mocked(runImportAgent).mock.calls.length).toBe(3);
     expect(fragments.map(fragment => fragment.key).sort()).toEqual(refused.map(item => item.fragment.key).sort());
