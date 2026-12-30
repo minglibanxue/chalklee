@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ChalkLeeNodeViewContent } from "../ChalkLeeNodeViewContent";
+import { StudentSolutionButton } from "../StudentSolutionPreview";
 import { ChalkLeeObjectActions } from "../ChalkLeeObjectActions";
 import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
@@ -428,9 +429,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     };
     const place = (zoom: number) => {
       const question = head.parentElement;
+      const fragments = question?.getClientRects();
+      // The full row with an arrangement menu takes about 425 screen pixels.
+      bar.toggleAttribute("data-narrow", Boolean(fragments?.[0] && fragments[0].width < 430));
       syncShift(zoom);
       syncLift(question, zoom);
-      if (!question || question.getClientRects().length > 1) { setSticky(0); return; }
+      if (fragments?.length !== 1) { setSticky(0); return; }
       const barRect = bar.getBoundingClientRect();
       if (!barRect.height) { setSticky(0); return; }
       const naturalTop = barRect.top - applied * zoom;
@@ -456,6 +460,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       if (event.target === scroller || event.target === document) sync();
     };
     sync();
+    // The active toolbar can change width when the paper switches versions.
+    const barSize = new ResizeObserver(sync);
+    barSize.observe(bar);
     barSyncRef.current = sync;
     // Capture on window before any later-opened ChalkLeeObjectActions popover reads the bar's rect on scroll.
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -466,6 +473,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     paper.addEventListener("chalklee:pagination-change", sync);
     editor.on("transaction", sync);
     return () => {
+      barSize.disconnect();
       if (barSyncRef.current === sync) barSyncRef.current = null;
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", sync);
@@ -807,13 +815,14 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => originals!.toggle(original), true)}
           ><ImageIcon size={15} strokeWidth={1.9} /></button> : null}
+          {!inCard && !linkedPlaceholder ? <StudentSolutionButton editor={editor} question={node} resolved={offering ? solutions : undefined} /> : null}
           {outsideImages.length ? <QuestionPictures editor={editor} question={node} images={outsideImages} /> : null}
           {editor.isEditable ? <>
             {leadingTools ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
-            <button type="button" className="text" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
+            <button type="button" className="text chalklee-move-question" title="移到上一道题前面" aria-label={`上移${questionLabel}`} disabled={!moveAvailability?.up}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => withPosition(value => moveQuestion(editor, value, -1)), true)}><ArrowUp size={15} strokeWidth={1.9} aria-hidden="true" />上移</button>
-            <button type="button" className="text" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
+            <button type="button" className="text chalklee-move-question" title="移到下一道题后面" aria-label={`下移${questionLabel}`} disabled={!moveAvailability?.down}
               onMouseDown={(event) => event.preventDefault()}
               onClick={run(() => withPosition(value => moveQuestion(editor, value, 1)), true)}><ArrowDown size={15} strokeWidth={1.9} aria-hidden="true" />下移</button>
             {arrangements.map(({ of, name, title, Icon }) => <button key={of} type="button" className="text chalklee-question-bar-arrange" data-arrange={of} title={title} aria-label={name} aria-haspopup="menu" aria-expanded={arrangeOpen === of}
@@ -826,7 +835,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                 setAddPreview(null);
                 setArrangeOpen(arrangeOpen === of ? null : of);
                 if (arrangeOpen === of) editor.view.focus();
-              }}><Icon size={15} strokeWidth={1.9} aria-hidden="true" />{name}<ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button>)}
+              }}><Icon size={15} strokeWidth={1.9} aria-hidden="true" /><span>{name}</span><ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button>)}
           </> : null}
           {hasBarContentTools ? <>
             {leadingTools || editor.isEditable ? <i className="chalklee-question-bar-divider" aria-hidden="true" /> : null}
@@ -849,7 +858,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
                   editor.view.focus();
                 }
               }}
-            ><Plus size={15} strokeWidth={1.9} aria-hidden="true" />添加<ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button> : null}
+            ><Plus size={15} strokeWidth={1.9} aria-hidden="true" /><span>添加</span><ChevronDown size={12} strokeWidth={2} className="chalklee-question-bar-chevron" aria-hidden="true" /></button> : null}
             {editor.isEditable && aiToCheck ? <button
               type="button"
               className="text chalklee-question-bar-confirm"

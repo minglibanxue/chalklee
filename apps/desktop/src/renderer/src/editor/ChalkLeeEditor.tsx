@@ -170,6 +170,7 @@ import { isWaitingAnswerButton, useTypesetGuard } from "./typesetGuard";
 import { CHALKLEE_TYPESET_BOX, CHALKLEE_TYPESET_NUMBERS, chalkLeeTypesetSelectionCss, chalkLeeTypesetTableId, chalkLeeTypesetSelector, chalkLeeTypesetTarget } from "./typesetTargets";
 import { chalkLeeBoxKindMembers, chalkLeeBoxKinds, chalkLeeBoxPick, chalkLeeIsBoxKind } from "./boxKinds";
 import { chalkLeeOwnLookOf, chalkLeeOwnLooksIn, chalkLeeQuestionAt, type ChalkLeeOwnLookEntry } from "./questionOwnLook";
+import { StudentSolutionPreviewContext } from "./StudentSolutionPreview";
 import { ChalkLeeNumberPrefix } from "./ChalkLeeNumberPrefix";
 import { ChalkLeeNoneInDocument, ChalkLeeTypesetPlaces } from "./ChalkLeeTypesetPlaces";
 import { ChalkLeeDocumentStyles, type ChalkLeeDocumentStylePart, type ChalkLeeTemplateBoxItem } from "./ChalkLeeDocumentStyles";
@@ -6171,7 +6172,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                         <ChalkLeeFigureRedrawsContext.Provider value={figureRedraws}>
                           <PictureLinksContext.Provider value={pictureLinks}>
                             <FrameLabelWidthContext.Provider value={needsLabelWidth}>
-                              <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                              <StudentSolutionPreviewContext.Provider value={active && visible && !layoutSample && !preparingOutput && shownOutput.version === "student"}>
+                                <ChalkLeeEditorSurface style={editorSurfaceStyle} editor={editor} />
+                              </StudentSolutionPreviewContext.Provider>
                             </FrameLabelWidthContext.Provider>
                           </PictureLinksContext.Provider>
                         </ChalkLeeFigureRedrawsContext.Provider>

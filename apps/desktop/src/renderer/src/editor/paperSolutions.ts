@@ -28,13 +28,30 @@ export function editorQuestionStats(doc: ProseMirrorNode): ChalkLeeQuestionStats
 
 const SOLUTION_ATOMS = new Set(["image", "imageInline", "graphic", "blockMath", "mathInline", "blank", "answerLines"]);
 
-function hasContent(region: ProseMirrorNode): boolean {
+export function hasSolutionContent(region: ProseMirrorNode): boolean {
   if (region.textContent.trim()) return true;
   let found = false;
   region.descendants(node => {
     if (found) return false;
     if (SOLUTION_ATOMS.has(node.type.name)) found = true;
     return !found;
+  });
+  return found;
+}
+
+/** A common explanation for the whole group stays at its end in either layout.
+ * Only solutions owned by a subquestion make the extra placement choice useful. */
+export function hasSubquestionSolutions(doc: ProseMirrorNode): boolean {
+  let found = false;
+  doc.descendants(node => {
+    if (found || !(blockContentKinds(node) & QUESTION)) return false;
+    if (node.type.name !== "questionGroup") return node.type.name !== "question";
+    found = node.children.some(part => {
+      if (part.type.name === "questionSolution") return part.attrs.questionId !== node.attrs.id && part.children.some(hasSolutionContent);
+      return part.type.name === "subQuestionList" && part.children.some(question => question.children.some(region =>
+        (region.type.name === "questionAnswer" || region.type.name === "questionAnalysis") && hasSolutionContent(region)));
+    });
+    return false;
   });
   return found;
 }
@@ -63,7 +80,7 @@ export function chalkLeeSolutionsPresent(doc: ProseMirrorNode): { answers: boole
     const name = node.type.name;
     if (name === "questionAnswer" || name === "questionAnalysis") {
       const kind = name === "questionAnswer" ? "answers" : "analysis";
-      if (!found[kind] && hasContent(node)) found[kind] = true;
+      if (!found[kind] && hasSolutionContent(node)) found[kind] = true;
       return false;
     }
     // A fill-in line in the explanation that keeps its answer is one too; a question's lines are filled from its answer.
@@ -84,7 +101,7 @@ export function chalkLeeAiSolutionsPresent(doc: ProseMirrorNode): boolean {
     if (found) return false;
     const name = node.type.name;
     if (name === "questionAnswer" || name === "questionAnalysis") {
-      if (node.attrs.origin === "ai" && hasContent(node)) found = true;
+      if (node.attrs.origin === "ai" && hasSolutionContent(node)) found = true;
       return false;
     }
     return !(node.isTextblock || name === "table" || name === "questionStem" || name === "optionGroup" || name === "outputAppendix");

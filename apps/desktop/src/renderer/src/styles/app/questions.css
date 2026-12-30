@@ -986,3 +986,54 @@
 .chalklee-editor-scroll[data-layout-pending] .chalklee-block-type-tag { opacity: 0; pointer-events: none; }
 #chalklee-print-root .chalklee-block-type-tag { display: none !important; }
 @media print { .chalklee-block-type-tag { display: none !important; } }
+
+.chalklee-question-bar > button.chalklee-solution-toggle[aria-expanded="false"] > svg:last-of-type,
+.chalklee-question-bar > button.chalklee-solution-toggle[aria-expanded="true"] > svg:first-of-type { display: none; }
+
+/* Keep the solution and move labels readable. In narrow columns use the
+   arrangement and add icons so the bar stays clear of the next question. */
+:is(.chalklee-paper[data-column-count]:not([data-column-count="1"]), .chalklee-box[data-box-columns], [data-sub-fit])
+.chalklee-question-bar:is(:has(> .chalklee-solution-toggle), [data-narrow]) {
+  gap: 0;
+  & > button:not(.text) { width: 23px; }
+  & > button.text { padding-inline: 4px; }
+  & > .chalklee-move-question > svg { display: none; }
+  &[data-narrow] {
+    & > .chalklee-question-bar-divider { margin-inline: 0; }
+    & > button.chalklee-move-question { padding-inline: 2px; }
+    & > button:is(.chalklee-question-bar-arrange, .chalklee-question-bar-add) {
+      width: 23px;
+      justify-content: center;
+      & > :is(span, .chalklee-question-bar-chevron) { display: none; }
+    }
+  }
+}
+
+.chalklee-solution-preview.question-bank-rich {
+  position: fixed;
+  inset: auto;
+  z-index: 1000;
+  margin: 0;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  background: var(--cm-ui-surface-raised);
+  border: 0.5px solid var(--cm-ui-border);
+  border-radius: 10px;
+  box-shadow: var(--cm-ui-float-shadow);
+  font-family: var(--cm-ui-font);
+  user-select: text;
+}
+.chalklee-solution-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+}
+.chalklee-solution-row > span {
+  color: var(--cm-theme-accent-ink);
+  font-weight: 600;
+}
+@media print { .chalklee-solution-preview.question-bank-rich { display: none; } }
