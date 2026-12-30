@@ -146,7 +146,7 @@ export interface AssistantSimilarQuestion {
   score: number | null;
   tags: string[];
   hasSolutions: boolean;
-  /** The card this one fills or replaces, counted from 1 as the teacher sees them; absent takes the next free card. */
+  /** One-based card to fill or replace. Omit to fill in order on the first reply or append on later replies. */
   slot?: number;
   /** A short reminder for the teacher on this card, e.g. 请核对配图. */
   note?: string;

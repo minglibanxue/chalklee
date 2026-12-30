@@ -12,7 +12,7 @@ import type { AppSelectOption } from "../ui/appSelectBehavior";
 import type { AssistantTurn } from "./assistantTurns";
 import { EXTERNAL, ExternalHandOffButton, type useExternalHandOff } from "../conversion/ExternalHandOff";
 
-export type SimilarDirectionKey = "parallel" | "pitfall" | "harder" | "reformat" | "life" | "easier" | "custom";
+export type SimilarDirectionKey = "numbers" | "parallel" | "harder" | "easier" | "pitfall" | "reformat" | "life" | "custom";
 
 export interface SimilarDirectionSpec {
   kind: SimilarDirectionKey;
@@ -45,17 +45,19 @@ export const SIMILAR_MAX_COUNT = 5;
 /** Slots past this are the model miscounting, not a teacher's request. */
 const SIMILAR_MAX_SLOT = 20;
 
-export const SIMILAR_DIRECTION_OPTIONS: ReadonlyArray<{ value: SimilarDirectionKey; label: string }> = [
+export const SIMILAR_DIRECTION_OPTIONS: ReadonlyArray<AppSelectOption & { value: SimilarDirectionKey }> = [
+  { value: "numbers", label: "只改数值" },
   { value: "parallel", label: "举一反三" },
-  { value: "pitfall", label: "易错专练" },
   { value: "harder", label: "提高难度" },
-  { value: "reformat", label: "改变题型" },
-  { value: "life", label: "生活情境" },
   { value: "easier", label: "降低难度" },
-  { value: "custom", label: "自定义" }
+  { value: "pitfall", label: "易错专练", group: "" },
+  { value: "reformat", label: "改变题型", group: "" },
+  { value: "life", label: "生活情境", group: "" },
+  { value: "custom", label: "自定要求", group: " " }
 ];
 
 const SIMILAR_DIRECTION_LABELS = Object.fromEntries(SIMILAR_DIRECTION_OPTIONS.map(item => [item.value, item.label])) as Record<SimilarDirectionKey, string>;
+// Numeric variants are opt-in because many questions have no variable quantities.
 const DEFAULT_ROTATION: readonly SimilarDirectionKey[] = ["parallel", "pitfall", "harder", "reformat", "life", "easier"];
 const REMEMBERED_CONFIG_KEY = "chalklee.similarQuestions.config";
 
@@ -205,36 +207,35 @@ export interface SimilarSlot {
 }
 
 /**
- * The tab's candidates by slot, across every reply: a question that names its slot replaces that card,
- * one that does not takes the first free slot. Slots the plan expects but nothing filled stay as empty places.
+ * The first reply fills the plan in order. Later replies append after all planned and added cards,
+ * leaving skipped or unfinished positions available for an explicit replacement.
  */
 export function similarSlots(turns: readonly AssistantTurn[], plan: Pick<SimilarSessionPlan, "count" | "directions"> | null): SimilarSlot[] {
   const filled = new Map<number, SimilarSlot>();
-  for (const turn of turns) {
+  let last = plan?.count ?? 0;
+  for (const [turnIndex, turn] of turns.entries()) {
     for (const block of turn.blocks) {
       if (block.kind !== "similarQuestions") continue;
       for (const step of block.steps) {
         const batch = step.details?.similarQuestions;
         for (const question of batch?.questions ?? []) {
           let slot = Number.isInteger(question.slot) && question.slot! >= 1 && question.slot! <= SIMILAR_MAX_SLOT ? question.slot! : 0;
-          if (!slot) { slot = 1; while (filled.has(slot)) slot++; }
+          if (!slot) {
+            slot = turnIndex === 0 ? 1 : last + 1;
+            while (filled.has(slot)) slot++;
+          }
+          last = Math.max(last, slot);
           const source = batch?.source ?? filled.get(slot)?.source;
           filled.set(slot, { slot, direction: question.direction, question, ...(source ? { source } : {}) });
         }
       }
     }
   }
-  const last = Math.max(plan?.count ?? 0, ...filled.keys());
   return Array.from({ length: last }, (_, index) => filled.get(index + 1)
     ?? { slot: index + 1, direction: plan?.directions[index] ?? "相似题", question: null });
 }
 
 const NO_HIGHLIGHT = { words: [], tokens: [] };
-
-const DIRECTION_SELECT_OPTIONS: AppSelectOption[] = SIMILAR_DIRECTION_OPTIONS.map(item => ({
-  value: item.value,
-  label: item.label
-}));
 
 /** Lightweight generation configuration shown in the ChalkLee AI tab before generating similar questions. */
 export function SimilarQuestionConfigCard({
@@ -304,7 +305,7 @@ export function SimilarQuestionConfigCard({
                   className="assistant-similar-select"
                   label={`第 ${index + 1} 道出题思路`}
                   value={spec.kind}
-                  options={DIRECTION_SELECT_OPTIONS}
+                  options={SIMILAR_DIRECTION_OPTIONS}
                   onChange={value => {
                     const next = config.directions.map((item, position) =>
                       position === index ? { ...item, kind: value as SimilarDirectionKey } : item
@@ -320,7 +321,7 @@ export function SimilarQuestionConfigCard({
                   value={spec.custom}
                   maxLength={120}
                   placeholder="输入改编思路，如：改为多选题、结合传统文化"
-                  aria-label={`第 ${index + 1} 道自定义改编思路`}
+                  aria-label={`第 ${index + 1} 道自定要求`}
                   onChange={event => {
                     const value = event.target.value;
                     const next = config.directions.map((item, position) =>

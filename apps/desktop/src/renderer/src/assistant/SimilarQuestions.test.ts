@@ -12,6 +12,17 @@ describe("similar question config", () => {
     expect(config.directions.map(item => item.kind)).toEqual(["parallel", "pitfall", "harder"]);
   });
 
+  it("keeps a numeric-only variant separate from other directions when handing off or adjusting", () => {
+    const config = createDefaultSimilarConfig();
+    config.directions[0] = { kind: "numbers", custom: "" };
+    config.directions[1] = { kind: "parallel", custom: "" };
+    const target = { filePath: "/w/练习.chalklee", documentTitle: "练习", questionId: "q1", label: "第 1 题" };
+    const plan = parseSimilarQuestionPrompt(buildSimilarQuestionPrompt(config, target, "练习.chalklee"))!;
+    expect(plan.directions).toEqual(["只改数值", "举一反三", "提高难度"]);
+    expect(similarConfigFromPlan(plan)).toEqual(config);
+    expect(similarQuestionExternalText(config, target, "练习.chalklee")).toContain("1. 只改数值\n2. 举一反三\n3. 提高难度");
+  });
+
   it("picks unused directions when increasing count and trims cleanly when decreasing", () => {
     const four = resizeSimilarConfig(createDefaultSimilarConfig(3), 4);
     expect(four.directions.map(item => item.kind)).toEqual(["parallel", "pitfall", "harder", "reformat"]);
@@ -88,6 +99,44 @@ const similarCall = (id: string, questions: ReturnType<typeof question>[]) => ([
 
 describe("similar question slots", () => {
   const plan = { count: 3, directions: ["举一反三", "易错专练", "提高难度"] };
+
+  it("preserves the requested positions when the original has no numbers to change", () => {
+    const turns = assistantTurns([
+      { role: "user", id: "u1", text: "相似题 第 3 题", timestamp: 0 },
+      ...similarCall("c1", [question("n2", "举一反三", 2)]),
+      ...similarCall("c2", [question("n3", "提高难度", 3)])
+    ], false, null, null);
+    const slots = similarSlots(turns, { count: 3, directions: ["只改数值", "举一反三", "提高难度"] });
+    expect(slots[0]).toMatchObject({ direction: "只改数值", question: null });
+    expect(slots.map(slot => slot.question?.id)).toEqual([undefined, "n2", "n3"]);
+  });
+
+  it("appends new questions after the plan without reusing a skipped numeric variant", () => {
+    const turns = assistantTurns([
+      { role: "user", id: "u1", text: "相似题 第 3 题", timestamp: 0 },
+      ...similarCall("c1", [question("n2", "举一反三", 2), question("n3", "提高难度", 3)]),
+      { role: "user", id: "u2", text: "再来 2 道易错专练", timestamp: 3 },
+      ...similarCall("c2", [question("n4", "易错专练")]),
+      ...similarCall("c3", [question("n5", "易错专练")]),
+      { role: "user", id: "u3", text: "第 2 道换一道，再加一道生活情境", timestamp: 4 },
+      ...similarCall("c4", [question("n2b", "举一反三", 2), question("n6", "生活情境")])
+    ], false, null, null);
+    const slots = similarSlots(turns, { count: 3, directions: ["只改数值", "举一反三", "提高难度"] });
+    expect(slots[0]).toMatchObject({ direction: "只改数值", question: null });
+    expect(slots.map(slot => slot.question?.id)).toEqual([undefined, "n2b", "n3", "n4", "n5", "n6"]);
+  });
+
+  it("reserves unfinished positions at the end of the first reply until explicitly filled", () => {
+    const turns = assistantTurns([
+      { role: "user", id: "u1", text: "相似题 第 3 题", timestamp: 0 },
+      ...similarCall("c1", [question("n1", "举一反三")]),
+      { role: "user", id: "u2", text: "再来一道生活情境", timestamp: 3 },
+      ...similarCall("c2", [question("n4", "生活情境")]),
+      { role: "user", id: "u3", text: "第 2 道换一道", timestamp: 4 },
+      ...similarCall("c3", [question("n2", "易错专练", 2)])
+    ], false, null, null);
+    expect(similarSlots(turns, plan).map(slot => slot.question?.id)).toEqual(["n1", "n2", undefined, "n4"]);
+  });
 
   it("fills slots in order, keeps unfilled ones as places, and replaces a card that a later reply names", () => {
     const first = assistantTurns([
