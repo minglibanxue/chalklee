@@ -4,6 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { blockContentKinds, FREE, LIFTED } from "./blockContent";
 import { blockDecorationSet, blockDecorationView } from "./blockDecorations";
 import { chalkLeeRechooseOptionColumns } from "./extensions/optionNodeViews";
+import { paperRangeOrigin } from "./paperRange";
 
 const isFree = (node: ProseMirrorNode) => node.type.name === "image" && Boolean(blockContentKinds(node) & FREE);
 
@@ -65,6 +66,27 @@ export function chalkLeeLiftedPictures(doc: ProseMirrorNode) {
 }
 
 const decorationsByDocument = new WeakMap<ProseMirrorNode, DecorationSet>();
+const flows = new WeakMap<ProseMirrorNode, Uint8Array>();
+const BESIDE = 1, OWN = 2;
+
+// A range can start below a picture but still inside its section. Keep the
+// section's flow on later questions, even if the range contains no pictures.
+export function pictureFlow(doc: ProseMirrorNode) {
+  if (!(blockContentKinds(doc) & FREE)) return;
+  const cached = flows.get(doc);
+  if (cached) return cached;
+  const flow = new Uint8Array(doc.childCount);
+  const holding = new Set(chalkLeeLiftedPictures(doc).map(lifted => lifted.besidePos));
+  let reach = false;
+  doc.forEach((block, pos, index) => {
+    if (block.type.name === "heading" || block.type.name === "pageBreak") reach = false;
+    const own = chalkLeeHoldsFreePicture(block) || holding.has(pos);
+    if (own) reach = true;
+    if (reach) flow[index] = own ? OWN : BESIDE;
+  });
+  flows.set(doc, flow);
+  return flow;
+}
 
 /** For in-place picture edits the question boundaries are unchanged. The
  * run only needs rebuilding if a question starts or stops wrapping text. */
@@ -77,6 +99,8 @@ export function reusePictureFlow(before: ProseMirrorNode, after: ProseMirrorNode
     if (a !== b && chalkLeeHoldsFreePicture(a) !== chalkLeeHoldsFreePicture(b)) return;
   }
   decorationsByDocument.set(after, cached);
+  const flow = flows.get(before);
+  if (flow) flows.set(after, flow);
 }
 
 /**
@@ -88,17 +112,14 @@ export function chalkLeeImageFlowDecorations(doc: ProseMirrorNode) {
   const cached = decorationsByDocument.get(doc);
   if (cached) return cached;
   const decorations: Decoration[] = [];
-  if (blockContentKinds(doc) & FREE) {
-    let reach = false;
-    // A question with a picture of the next one beside it holds that picture too.
-    const holding = new Set(chalkLeeLiftedPictures(doc).map(lifted => lifted.besidePos));
-    doc.forEach((block, pos) => {
-      if (block.type.name === "heading" || block.type.name === "pageBreak") reach = false;
-      const own = chalkLeeHoldsFreePicture(block) || holding.has(pos);
-      if (chalkLeeFlowingQuestion(block) && (own || reach)) {
-        decorations.push(Decoration.node(pos, pos + block.nodeSize, { "data-image-flow": own ? "own" : "beside" }));
+  const origin = doc.attrs.runtimePage?.columnCount > 1 ? paperRangeOrigin(doc) : undefined;
+  const flow = pictureFlow(origin?.paper ?? doc);
+  if (flow) {
+    doc.forEach((block, pos, index) => {
+      const mode = flow[(origin?.from ?? 0) + index];
+      if (mode && chalkLeeFlowingQuestion(block)) {
+        decorations.push(Decoration.node(pos, pos + block.nodeSize, { "data-image-flow": mode === OWN ? "own" : "beside" }));
       }
-      if (own) reach = true;
     });
   }
   const result = decorations.length ? blockDecorationView(doc, blockDecorationSet(doc, decorations)) : DecorationSet.empty;

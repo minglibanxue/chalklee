@@ -4,15 +4,16 @@ import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { DOMParser, DOMSerializer } from "@tiptap/pm/model";
 import { parseHTML } from "linkedom";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { EditorView } from "@tiptap/pm/view";
+import { EditorView, type DecorationSet } from "@tiptap/pm/view";
 import { describe, expect, it, vi } from "vitest";
 import { type ChalkLeePictureAnchor, createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics } from "@chalklee/format";
-import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeePageBreakNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeAutomaticRowOf, chalkLeeCanPairImages, chalkLeeDropImageTransaction, chalkLeeImageAlignment, chalkLeeImageFollowsCss, chalkLeeImageLayoutTransaction, chalkLeeImagePairs, chalkLeeImageRole, chalkLeeImageMode, chalkLeeImageOnOwnLine, chalkLeeNudgeImageTransaction, chalkLeeMoveImageTransaction, chalkLeePairImagesTransaction, chalkLeeRepairImagePairs, findChalkLeeImage } from "./imageLayout";
 import { placeImageAt } from "./imagePlacement";
 import { pictureFloatOffsets } from "./imageFloats";
+import { paperRange } from "./paperRange";
 import { goToQuestionPicture, outsideQuestionPictures } from "./questionPictures";
 import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { DOCUMENT_PAGE_GAP_PX } from "../viewers/pageAppearance";
@@ -24,7 +25,7 @@ import { chalkLeeImageFlowDecorations, chalkLeeImageFlowPlugin, chalkLeeLiftedPi
 import { CHALKLEE_IMAGE_LAYOUT_EVENT, chalkLeeImagePairPlugin, chalkLeeImageRowRange, observeChalkLeeImageSlot } from "./imagePairs";
 import { createEmptyChalkLeeDocument, regenerateChalkLeeNodeIds, sanitizeChalkLeeEditorJson } from "./editing";
 
-const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
+const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeePageBreakNode, ChalkLeeBoxNode, ...chalkLeeStructuralExtensions]);
 const p = (text = "", id = "p") => schema.nodes.paragraph.create({ id, textAlign: "right" }, text ? schema.text(text) : undefined);
 const img = (id = "img") => schema.nodes.image.create({ id, assetId: "asset", widthPt: 120, heightPt: 60, caption: "示意图" });
 const q = (id: string) => schema.nodes.question.create({ id }, schema.nodes.questionStem.create({ id: `${id}-stem` }, [p("题干", `${id}-p`), img(`${id}-img`)]));
@@ -419,6 +420,22 @@ describe("image flow and ownership", () => {
     state = apply(state, chalkLeeImageLayoutTransaction(state, "img", "block"));
     expect(state.doc.childCount).toBe(1);
     expect(state.doc.firstChild!.type.name).toBe("image");
+  });
+
+  it("shows paired pictures in their own columns and restores their row when returning to one column", () => {
+    const plugin = chalkLeeImagePairPlugin();
+    const page = createEmptyChalkLeeDocument("插图").appearance.page;
+    let state = EditorState.create({ doc: schema.nodes.doc.create({ runtimePage: page }, [q("a"), q("b")]), plugins: [plugin] });
+    state = apply(state, chalkLeePairImagesTransaction(state, "b-img", "a-img"));
+    const slots = () => (plugin.props.decorations!.call(plugin, state) as DecorationSet).find();
+    const original = state.doc;
+    expect(slots()).toHaveLength(1);
+    state = state.apply(state.tr.setDocAttribute("runtimePage", { ...page, columnCount: 2 }));
+    expect(slots()).toHaveLength(0);
+    expect(chalkLeeImagePairs(state.doc)).toHaveLength(1);
+    state = state.apply(state.tr.setDocAttribute("runtimePage", page));
+    expect(slots()).toHaveLength(1);
+    expect(state.doc.eq(original)).toBe(true);
   });
 
   it("pairs adjacent questions without moving assets; detaches an orphan after deletion and preserves undo", () => {
@@ -952,7 +969,22 @@ describe("free image placement", () => {
     expect(pictureDependencies(state.doc, 2, 3)).toEqual([]);
     redo(state, tr => { state = state.apply(tr); });
     expect(picturePagePosition(state.doc, pos, hidden)).toBe(at + 4);
+    const { document } = parseHTML('<main data-column-count="2"></main>');
+    const paper = document.querySelector("main")!;
+    expect(picturePagePosition(state.doc, pos, pictureVisibility(paper))).toBe(pos);
+    paper.dataset.columnCount = "1";
+    expect(picturePagePosition(state.doc, pos, pictureVisibility(paper))).toBe(at + 4);
     expect(findChalkLeeImage(state.doc, "a-img")!.pos).toBe(pos);
+  });
+
+  it("keeps the section's wrapping in later column measurements until a page break", () => {
+    const free = schema.nodes.image.create({ ...img().attrs, layout: "wrap-left", freeFloat: true });
+    const page = { ...createEmptyChalkLeeDocument("看图").appearance.page, columnCount: 2 };
+    const doc = schema.nodes.doc.create({ runtimePage: page }, [free, p(), q("a"), schema.nodes.pageBreak.create(), q("b")]);
+    const range = paperRange(doc, 2, 5);
+    const marks = chalkLeeImageFlowDecorations(range.doc).find();
+    expect(marks.map(m => [m.from, m.to])).toEqual([[0, q("a").nodeSize]]);
+    expect(chalkLeeImageFlowDecorations(paperRange(doc, 4, 5).doc).find()).toHaveLength(0);
   });
 
   it("falls back to the original question only when a distant solution is hidden", () => {

@@ -11,6 +11,7 @@ import { chalkLeeAutomaticImageRows } from "./imageRows";
 import { pictureLinePlugin } from "./pictureLines";
 import { chalkLeeImageFlowPlugin, chalkLeeLiftedPictures } from "./imageFlow";
 import { chalkLeeImageHolderAttributes } from "./imagePlacement";
+import { chalkLeeColumnLayout } from "./pagination";
 
 export const CHALKLEE_IMAGE_LAYOUT_EVENT = "chalklee:image-layout";
 /** Asks the paper to choose a new picture for the figure in `detail.nodeId`. */
@@ -103,7 +104,10 @@ export function chalkLeeImagePairPlugin() {
           const cached = decorationsByDocument.get(state.doc);
           if (cached) return cached;
           const kinds = blockContentKinds(state.doc);
-          const pairs = kinds & PAIRED ? chalkLeeImagePairs(state.doc) : [];
+          // In columns each picture stays with its question. Creating the row
+          // only to suspend it later briefly moves images out of measured blocks.
+          const page = state.doc.attrs.runtimePage;
+          const pairs = kinds & PAIRED && (!page || chalkLeeColumnLayout(page).count === 1) ? chalkLeeImagePairs(state.doc) : [];
           const decorations = pairs.map(pair => Decoration.widget(pair.rowAt, () => {
             const row = document.createElement("div");
             row.className = "chalklee-image-pair-row";

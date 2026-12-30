@@ -32,6 +32,9 @@ import { ChalkLeeFigureRedrawsContext } from "./figureRedraws";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext } from "./imageDisplayUrls";
 
 const noSubscription = () => () => {};
+// The hidden editor lays out a width and ratio using one shared image.
+// Even a separate empty SVG per size would keep a document per picture.
+const sizingImage = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
 const NO_STEPS: readonly FigureStep[] = [];
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
@@ -173,18 +176,21 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
     const figure = followsCss ? imageRef.current?.closest<HTMLElement>("[data-chalklee-image]") : null;
     setShown(figure ? shownImageAlign(figure, chalkLeeElementScale(figure)) : null);
   }, [followsCss, placement, layout, editor.state.doc.attrs.runtimeDesign]);
+  const resource = !redrawn && !source && assetId;
+  const sizingRatio = resource && node.attrs.widthPt > 0 ? displayUrls?.paginationRatio(editor, resource, getPos) : undefined;
   const releaseMeasurement = useRef<(() => void) | undefined>();
   const attachImage = useCallback((image: HTMLImageElement | null) => {
     releaseMeasurement.current?.();
     releaseMeasurement.current = undefined;
     imageRef.current = image;
     if (!image) return;
+    if (sizingRatio) { image.src = sizingImage; return; }
     const measured = !redrawn && !source && assetId ? displayUrls?.measureAsset(editor, assetId, getPos) : undefined;
     releaseMeasurement.current = measured?.release;
     const url = measured?.url ?? redrawn ?? (source ? displayUrls?.get(source) ?? source : assetId ? displayUrls?.getAsset(assetId) : undefined);
     if (url) image.src = url;
     else image.removeAttribute("src");
-  }, [editor, getPos, redrawn, source, assetId, displayUrls]);
+  }, [editor, getPos, redrawn, source, assetId, displayUrls, sizingRatio]);
   const toolsRef = useRef<HTMLDivElement>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const width = chalkLeeImageWidthPreset(node.attrs.widthPt);
@@ -250,13 +256,12 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
     editor.view.focus();
   };
   const dimensions = node.attrs;
-  const resource = !redrawn && !source && assetId;
   // A previously displayed asset can move to a new DOM image on drop.
   // Keep the toolbar at its final width while that image finishes loading.
   const showAssetTools = loaded || changedTo !== null || Boolean(editable && resource && displayUrls?.ratio(resource));
   // Explicit dimensions retain their ratio when the paper/cell becomes narrower.
   const aspectRatio = dimensions.widthPt > 0 && dimensions.heightPt > 0 ? `${dimensions.widthPt} / ${dimensions.heightPt}`
-    : dimensions.widthPt > 0 && resource ? displayUrls?.ratio(resource) : undefined;
+    : dimensions.widthPt > 0 && resource ? sizingRatio ?? displayUrls?.ratio(resource) : undefined;
 
   const measure = (): ChalkLeeImageResizeGeometry | null => {
     const image = imageRef.current;
@@ -531,6 +536,7 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
             setTextTarget({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
           } : redraws && redraw && assetId && picturesEditable ? event => { event.stopPropagation(); redraws.edit(imageId); } : undefined}
           onLoad={event => {
+            if (sizingRatio) return;
             if (resource) displayUrls?.rememberRatio(resource, event.currentTarget);
             if (editable) setLoaded(true);
             // Its own size is known now. The pages may have been measured with it already.

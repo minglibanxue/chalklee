@@ -787,6 +787,20 @@ describe("ChalkLee pagination", () => {
     expect(chalkLeeNodeStartPositionAt(doc, positions.paragraph + 1)).toBe(positions.paragraph);
   });
 
+  it("breaks a long illustrated answer at the overflowing picture, keeping earlier lines in place", () => {
+    const schema = new Schema({ nodes: {
+      doc: { content: "paragraph+" }, paragraph: { content: "(text | imageInline)*" },
+      text: {}, imageInline: { inline: true, atom: true }
+    } });
+    const image = schema.nodes.imageInline.create();
+    const doc = schema.nodes.doc.create(null, schema.nodes.paragraph.create(null, [image, schema.text(" "), image]));
+    const lines = mergeChalkLeeFlowLines([
+      { pos: chalkLeeNodeStartPositionAt(doc, 1), top: 0, bottom: 200, image: true },
+      { pos: chalkLeeNodeStartPositionAt(doc, 3), top: 200, bottom: 420, image: true }
+    ]);
+    expect(paginateChalkLeeFlow(lines, 400)).toMatchObject([{ pos: 3, startPx: 200 }]);
+  });
+
   it("locates a page in a long document without reading every sheet", () => {
     const gapMidpoint = vi.fn((page: number) => (page - 1) * 800 - 10);
     expect(currentChalkLeeViewportPage(0, 700, 1, gapMidpoint)).toBe(1);

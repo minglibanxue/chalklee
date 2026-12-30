@@ -360,6 +360,9 @@ export function chalkLeeNodeStartPositionAt(document: ProseMirrorNode, position:
   const node = document.nodeAt(position);
   if (node && blocks.includes(node.type.name)) return position;
   const resolved = document.resolve(position);
+  // Pictures in the same paragraph can occupy separate lines. Moving a
+  // later line's break to the paragraph start also moves the earlier pictures.
+  if (!type && node?.type.name === "imageInline" && resolved.parentOffset > 0) return position;
   for (let depth = resolved.depth; depth > 0; depth -= 1) {
     if (blocks.includes(resolved.node(depth).type.name)) return resolved.before(depth);
   }

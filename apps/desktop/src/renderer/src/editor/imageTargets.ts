@@ -111,14 +111,14 @@ function regionHidden(doc: PMNode, block: Block, hidden: Set<string>) {
   return false;
 }
 
-type Visibility = { hidden: Set<string>; heights?: WeakMap<PMNode, number> };
+type Visibility = { hidden: Set<string>; heights?: WeakMap<PMNode, number>; columns?: boolean };
 const studentHeights = new WeakMap<Element, WeakMap<PMNode, number>>();
 
 export function pictureVisibility(paper: Element | null): Visibility {
   const hidden = new Set<string>();
   if (paper?.matches(".hide-analysis, .solutions-at-end")) hidden.add("questionAnalysis");
   if (paper?.matches(".hide-answers, .solutions-at-end")) hidden.add("questionAnswer");
-  return { hidden, heights: paper ? studentHeights.get(paper) : undefined };
+  return { hidden, heights: paper ? studentHeights.get(paper) : undefined, columns: Number(paper?.getAttribute("data-column-count")) > 1 };
 }
 
 function wholeQuestion(anchor: Anchor, target: Block, owner: Owner) {
@@ -157,6 +157,8 @@ function visibleReference(doc: PMNode, { owner, node }: Picture, { hidden, heigh
 
 /** The visible page of a picture can be far from the selected node's page. */
 export function picturePagePosition(doc: PMNode, pos: number, visibility: Visibility) {
+  // A saved single-column reference is dormant while the picture is in its own column.
+  if (visibility.columns) return pos;
   const list = pictures(doc);
   const picture = list[lowerBound(list, pos)];
   if (picture?.pos !== pos) return pos;
