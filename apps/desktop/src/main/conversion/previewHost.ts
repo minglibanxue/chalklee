@@ -137,9 +137,9 @@ export class ImportPreviewHost {
     finally { signal.removeEventListener("abort", abort); }
   }
   /** Prints a paper: `asked` pages of it at least, and all of it when that is little to print or none are asked for. */
-  async print(bytes: Uint8Array, signal: AbortSignal, asked?: number[]): Promise<PrintedPages> {
+  async print(bytes: Uint8Array, signal: AbortSignal, asked?: number[], view: PreviewView = {}): Promise<PrintedPages> {
     // A window prints what it laid out once, letting the editor go; a paper laid out before is laid out again.
-    if (this.laidOut !== bytes || !this.window || this.window.isDestroyed()) await this.check(bytes, signal);
+    if (this.laidOut !== bytes || !this.window || this.window.isDestroyed()) await this.check(bytes, signal, view);
     this.laidOut = undefined;
     const window = this.window!, abort = () => this.close(); signal.addEventListener("abort", abort, { once: true });
     try {
@@ -152,7 +152,7 @@ export class ImportPreviewHost {
   }
   /** Lays out, checks and prints all of a paper. */
   async render(bytes: Uint8Array, signal: AbortSignal, view: PreviewView = {}): Promise<AutonomousPreview> {
-    const paper = await this.check(bytes, signal, view), { pdf, count } = await this.print(bytes, signal);
+    const paper = await this.check(bytes, signal, view), { pdf, count } = await this.print(bytes, signal, undefined, view);
     return { ...paper, pdf, pageCount: count };
   }
   /** Images of `pages` of a PDF drawn for a preview, each with where everything on it is when asked to `measure`, in the window that drew it or, for one drawn before, a window of its own. */

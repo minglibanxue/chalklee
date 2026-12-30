@@ -6,6 +6,7 @@ import type { ConversionBatchAction, ConversionPartRequest, ConversionTask } fro
 import type { QuestionBankSearchRequest, QuestionBankSearchResponse } from "../../../shared/questionBank/search";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse } from "../../../shared/questionBank/knowledge";
 import type { QuestionTagTree } from "../../../shared/questionBank/tagTree";
+import type { PaperVersion } from "../../../shared/document/output";
 import type { AgentWorkspaceService } from "../workspace";
 import type { AssistantMemory } from "../assistant/memory";
 import type { ExternalImportService } from "../../conversion/externalSession";
@@ -74,6 +75,8 @@ export interface ToolHost {
   external?: { service: ExternalImportService; agent: string; remote?: boolean };
   /** The built-in assistant conversation making the call. */
   conversationId?: string;
+  /** Papers laid out in this assistant request only. Ordinary reads and later requests have no implicit version. */
+  layouts?: Map<string, { version: PaperVersion; shown: boolean }>;
   /** Pictures sent in that conversation, numbered from 1 as the messages list them. */
   attachment?(index: number): { data: string; mimeType: string } | undefined;
   /** API model credentials for background helpers such as batch answer filling. */

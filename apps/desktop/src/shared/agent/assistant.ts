@@ -1,3 +1,4 @@
+import type { PaperVersion } from "../document/output";
 import type { FigureAgentRequest } from "../redraw/figureAgent";
 import type { PluginReview } from "../plugins/manifest";
 import type { WorkspaceSplitPart } from "../contracts";
@@ -250,7 +251,7 @@ export interface AssistantStatus {
 
 /** Interface actions the assistant performs through the window, keeping tabs and editors in step. */
 export type AssistantUiAction =
-  | { action: "open"; path: string; questionId?: string; page?: number }
+  | { action: "open"; path: string; questionId?: string; page?: number; version?: PaperVersion }
   | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string; keepQuestions?: boolean }
   | { action: "combine"; operation: "merge"; paths: string[]; name: string }
   | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }

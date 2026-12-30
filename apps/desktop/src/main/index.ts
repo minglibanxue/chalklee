@@ -469,7 +469,7 @@ const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string)
     editorUrl: file => localAgentServer?.editorUrl(file) ?? "",
     changed: publishWorkspaceChange,
     editors: agentEditors,
-    renderPreview: (bytes, pages, signal, measure) => renderChalkLeePreview(bytes, pages, assistantPreviews.signal, signal, measure),
+    renderPreview: (bytes, pages, signal, measure, version) => renderChalkLeePreview(bytes, pages, assistantPreviews.signal, signal, measure, version),
     renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, assistantPreviews.signal),
     renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
     renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),

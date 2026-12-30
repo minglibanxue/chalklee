@@ -1,5 +1,5 @@
 import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
-import { WSD_EXPORT_ENABLED, parseOutputPageSelection } from "../../../shared/document/output";
+import { WSD_EXPORT_ENABLED, parseOutputPageSelection, type PaperVersion } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
@@ -180,8 +180,20 @@ const RunningLine = Type.Object({
   style: Type.Optional(Type.Union([RunningLineStyle, Type.String({ minLength: 1, maxLength: 20, description: "也可以是预设名称，如“双线”“上下线”，见 guide.paperElements" })],
     { description: "这一行的外观：字号、颜色、字重、字距和横线，不改文字；没写的项沿用 headerFooter 的共用设置" }))
 }, strict);
+const Version = Type.Optional(Type.Union([Type.Literal("student"), Type.Literal("teacher")], {
+  description: "仅用于 ChalkLee。排试卷、练习默认用 student（学生版，隐藏答案、解析和备注，保留作答留白）。老师指定教师版、要讲评或检查答案解析时用 teacher。排版、预览和打开传同一个版本。"
+}));
+
+/** Keep the file and local access fragment intact when opening the same paper in a browser. */
+function versionedPreview(url: string | undefined, version?: PaperVersion) {
+  if (!url || !version || !URL.canParse(url)) return {};
+  const link = new URL(url);
+  link.searchParams.set("version", version);
+  return { previewUrl: link.href };
+}
+
 const StyleUpdate = Type.Object({
-  path: PathParam, expectedRevision: RevisionParam,
+  path: PathParam, expectedRevision: RevisionParam, version: Version,
   design: Type.Optional(Type.Union([Type.Object({ name: Type.Optional(Type.String({ maxLength: 180 })), css: Type.String({ maxLength: 100_000 }) }, strict), Type.Null()])),
   cssEdits: Type.Optional(Type.Array(Type.Object({ find: Type.String({ minLength: 1, maxLength: 20_000 }), replace: Type.String({ maxLength: 20_000 }) }, strict), { minItems: 1, maxItems: 30 })),
   appendCss: Type.Optional(Type.String({ minLength: 1, maxLength: 20_000 })),
@@ -798,19 +810,25 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_style_update", label: "调整排版", surfaces: BOTH, kind: "write",
-    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。要改说明中写着“写法见 parts”的项，先用 document_style_read 的 parts 读这几项的写法。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；面板上有的一律写成设置，老师才看得到、改得了（见 guide.settingsFirst），CSS 只画设置里没有的图形和装饰。CSS 的小改动用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。能按名称挑的先挑：标题 headingLook、答案解析 solutionLook、装饰 decorations、每种知识 kinds、每种题 classes 的 look，没有合适的再写 paragraphStyles、tableStyle 等设置，设置说不了的图形才写 CSS。选项排列全文用 optionLayout，某一种题写在 classes 里，一道题用 question_update。只改一道题、一块知识、一个标题的样子分别用 question_update 的 look 和 content_update 的 style、look。CSS 自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用 document_preview 查看效果并迭代。约束：${AGENT_DESIGN_GUIDE.constraints}`,
+    description: `修改 ChalkLee 的视觉样式、正文（字体、字号、行距、段后）、纸张设置、框样式、页眉页脚、封面、目录、页面装饰（卷头、密封线、水印）、标题编号、题号样式或文档属性中的年份、年级、地区和学科，或整体套用模板、换配色，并保存。metadata:{year,grade} 设置年份（如 2025）和年级（1–12，7 为初一、9 为初三、12 为高三），题库按它筛选，null 恢复自动识别；metadata.subject 设置学科（语文、数学、英语、物理、化学、生物学、历史、地理、道德与法治、思想政治、科学），题目的题型按学科和年级的学段列出，null 恢复自动识别；metadata.note 写文档属性中的备注（如哪所学校、什么时候考的、考得怎样），整段替换，null 删除，搜文件和搜题都能按备注找到；metadata.citation 是这份文档的题目出处（如“2018 蛟川二模”），不印在本文档的题上，题目插入或合并到别的文档时带上，null 恢复自动识别（从文件名和文档标题识别）；hideCitations:true 让卷面、打印和导出都不显示题号后的出处，false 恢复显示；showDifficulty:true 在题号后印难度（易一颗★到难五颗★，印在出处前），false 不印（默认）。先 document_style_read 并传入 expectedRevision。要改说明中写着“写法见 parts”的项，先用 document_style_read 的 parts 读这几项的写法。调整整篇正文的字体、字号、行距和段后用 body（见 guide.body，会随模板保存并导出到 Word，不要写成 CSS :root）；面板上有的一律写成设置，老师才看得到、改得了（见 guide.settingsFirst），CSS 只画设置里没有的图形和装饰。CSS 的小改动用 cssEdits:[{find,replace}] 替换当前 CSS 中唯一出现的片段，或用 appendCss 在末尾追加规则（后写的覆盖前面的）；整体重新设计才用 design:{name?,css} 完整替换，design:null 恢复应用默认样式；page 只合并提供的纸张参数（pt），未提供的保留。能按名称挑的先挑：标题 headingLook、答案解析 solutionLook、装饰 decorations、每种知识 kinds、每种题 classes 的 look，没有合适的再写 paragraphStyles、tableStyle 等设置，设置说不了的图形才写 CSS。选项排列全文用 optionLayout，某一种题写在 classes 里，一道题用 question_update。只改一道题、一块知识、一个标题的样子分别用 question_update 的 look 和 content_update 的 style、look。CSS 自动限制在当前卷面；正文、题目、素材和编辑能力保持不变。已打开时实时同步且可撤销，失败不写入。随后用返回的 version 调用 document_preview 检查分页，完成后用同一 version 调用 document_show。约束：${AGENT_DESIGN_GUIDE.constraints}`,
     parameters: StyleUpdate, brief: StyleUpdateBrief,
-    execute: async ({ path: candidate, expectedRevision, page: pageInput, layout, saveLayoutAs, ...changes }, host) => {
+    execute: async ({ path: candidate, expectedRevision, page: pageInput, layout, saveLayoutAs, version, ...changes }, host) => {
       const page = pageInput && chalkLeeAgentPagePatch(pageInput as Record<string, unknown>), { design, cssEdits, appendCss } = changes;
       const patch = Object.fromEntries(Object.entries({ ...changes, page }).filter(([, value]) => value !== undefined)) as AgentDesignPatch;
       const updated = layout || saveLayoutAs
         ? await host.documents.updateStyle(candidate, expectedRevision, patch, layout, saveLayoutAs)
         : await host.documents.updateStyle(candidate, expectedRevision, patch);
       const savedLayout = "savedLayout" in updated ? updated.savedLayout : undefined;
+      const fields = Object.keys(patch).filter(key => key !== "metadata");
+      const solutionsOnly = !layout && fields.every(key => ["answersInStem", "subquestionSolutions", "solutionLabels", "solutionLook"].includes(key));
+      const target = (layout || fields.length) && "hasQuestions" in updated && updated.hasQuestions
+        ? version ?? host.layouts?.get(updated.path)?.version ?? (solutionsOnly ? "teacher" : "student") : undefined;
+      if (target) host.layouts?.set(updated.path, { version: target, shown: false });
       // Only what this change wrote: earlier CSS was warned about when it was written.
       const internal = agentDesignInternalSelectors([design?.css, appendCss, ...(cssEdits ?? []).map(edit => edit.replace)].filter(Boolean).join("\n"));
       const selectorWarning = internal.length ? `已保存。${internal.join("、")} 是应用内部的类名，升级后可能失效；请改用 document_style_read 的 guide.selectors 中的选择器（如 [data-chalklee-question]、[data-chalklee-option-label]）。` : undefined;
-      return output(written(host, updated, { ...(savedLayout ? { savedLayout } : {}), ...(selectorWarning ? { selectorWarning } : {}) }),
+      const result = written(host, updated, { ...(savedLayout ? { savedLayout } : {}), ...(selectorWarning ? { selectorWarning } : {}) });
+      return output(target ? { ...result, version: target, ...versionedPreview(result.previewUrl, target) } : result,
         { documents: [documentRef(updated.path)], ...(savedLayout ? { summary: `已保存为“${savedLayout}”，以后可以直接说用这个样式` } : {}) });
     }
   }),
@@ -819,7 +837,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回所看几页的实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
-      path: PathParam, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
+      path: PathParam, version: Version, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
       html: Type.Optional(Type.Boolean({ default: false })),
       compareWith: Type.Optional(Type.Array(ReferencePage, { minItems: 1, maxItems: 3, description: "只用于 ChalkLee：与页面并排的参考，{path, page} 是 PDF 原稿的一页，{path} 是工作区中的 PNG、JPG 图片，{attachment} 是对话中附带的图片；按顺序与 pages 一一对应，参考比页面少时，其余页面都与最后一项并排" })),
       measure: Type.Optional(Type.Boolean({ description: "PDF 原稿和 ChalkLee：量出每页的尺寸 measured：各种文字的字号、字体、颜色、行距，每一行的基线和左右位置，色块、线条、图片的位置和颜色；单位磅，从页面左上角算起。照一份 PDF 排版前先量它，直接按读数设置，不要估" })),
@@ -832,7 +850,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         Type.Object({ wait: Type.Integer({ minimum: 0, maximum: 5000, description: "等待毫秒数" }) }, strict)
       ]), { minItems: 1, maxItems: HTML_PAGE_MAX_STEPS }))
     }, strict),
-    execute: async ({ path: candidate, pages, expectedRevision, html, compareWith, measure, sourceOffset, steps }, host, signal) => {
+    execute: async ({ path: candidate, pages, expectedRevision, html, compareWith, measure, sourceOffset, steps, version }, host, signal) => {
       const info = await host.documents.info(candidate);
       if (compareWith && (isHtmlKind(info.kind) || isConvertibleKind(info.kind))) throw new Error("compareWith 只用于 ChalkLee 文档：把这份文档的页面和参考并排。");
       if (isHtmlKind(info.kind)) {
@@ -863,7 +881,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
           ...("revision" in source ? { revision: source.revision } : {})
         }, { documents: [documentRef(source.path)] }, shots.flatMap(shot => dataImage(shot.dataUrl)));
       }
-      const preview = await host.documents.previewDocument(candidate, pages, expectedRevision, signal, measure === true || !!compareWith) as unknown as {
+      const target = version ?? host.layouts?.get(info.path)?.version;
+      const preview = await host.documents.previewDocument(candidate, pages, expectedRevision, signal, measure === true || !!compareWith, target) as unknown as {
         path: string; revision: string; pageCount: number; audit?: unknown; layout?: unknown; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean; previewUrl?: string; images?: Array<{ page: number; dataUrl: string; measure?: PageMeasure }>;
       };
       signal?.throwIfAborted();
@@ -876,12 +895,12 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
       const besides = (index: number) => Math.min(index, references.length - 1);
       const images = shown.flatMap((image, index) => dataImage(references.length ? picturesSideBySide(references[besides(index)].dataUrl, image.dataUrl) : image.dataUrl));
       return output({
-        path: relative(host.root, preview.path), revision: preview.revision, pageCount: preview.pageCount, pages: shown.map(image => image.page), audit: preview.audit,
+        path: relative(host.root, preview.path), revision: preview.revision, ...(target ? { version: target } : {}), pageCount: preview.pageCount, pages: shown.map(image => image.page), audit: preview.audit,
         ...(compareWith ? { compared: shown.map((image, index) => `第 ${image.page} 页（右）对照 ${referenceName(compareWith[besides(index)])}（左）`) } : {}),
         ...(compareWith || measure ? { measured: shown.map((image, index) => measuredBeside(image, compareWith && references[besides(index)])) } : {}),
         ...(skill ? { text: skill.text, ...(skill.truncated ? { textTruncated: true } : {}) } : {}),
         ...(preview.layout ? { layout: preview.layout } : {}), ...(preview.unmatchedCss?.length ? { unmatchedCss: preview.unmatchedCss } : {}),
-        ...(html ? { renderedHtml: preview.renderedHtml, htmlTruncated: preview.htmlTruncated } : {}), ...(host.surface === "mcp" && preview.previewUrl ? { previewUrl: preview.previewUrl } : {})
+        ...(html ? { renderedHtml: preview.renderedHtml, htmlTruncated: preview.htmlTruncated } : {}), ...(host.surface === "mcp" && preview.previewUrl ? { previewUrl: preview.previewUrl, ...versionedPreview(preview.previewUrl, target) } : {})
       }, { documents: [documentRef(preview.path)] }, images);
     }
   }),
@@ -945,25 +964,31 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_show", label: "打开文档", surfaces: WITH_PLUGINS, kind: "read",
-    description: "在 ChalkLee 中间区域打开文档给用户看；传 questionId 时定位并选中该题，传 page 时跳到 PDF 页码。修改文档本身不需要先打开。",
+    description: "在 ChalkLee 中间区域打开文档给用户看；传 questionId 时定位并选中该题，传 page 时跳到 PDF 页码。排版完成后用与 document_preview 相同的 version 打开文档，省略时普通打开。修改文档本身不需要先打开。",
     notes: { mcp: "ChalkLee 窗口打开时直接在应用中打开并同时返回浏览器地址 previewUrl；窗口未开或传 browser:true 时返回浏览器地址（不传 path 且 browser:true 打开完整工作区）。" },
     parameters: Type.Object({
-      path: Type.Optional(PathParam),
+      path: Type.Optional(PathParam), version: Version,
       questionId: Type.Optional(Type.String()),
       page: Type.Optional(Type.Integer({ minimum: 1 })),
       browser: Type.Optional(Type.Boolean({ description: "仅返回可在浏览器中打开的 URL，不切换桌面窗口" }))
     }, strict),
-    execute: async ({ path: candidate, questionId, page, browser }, host) => {
+    execute: async ({ path: candidate, questionId, page, browser, version }, host) => {
       if (browser) {
         if (!host.external) throw new Error("browser 仅用于外部 AI 应用获取浏览器地址。");
-        return output(await host.external.service.editorUrl(candidate));
+        const link = await host.external.service.editorUrl(candidate);
+        return output({ ...link, ...versionedPreview(link.previewUrl, candidate ? version : undefined) });
       }
       if (!candidate) throw new Error("请提供要打开的文档路径 path。");
-      const file = (await host.documents.info(candidate)).path;
+      const { path: file, kind } = await host.documents.info(candidate);
+      const layout = host.layouts?.get(file);
+      const target = kind === "chalklee" ? version ?? layout?.version : undefined;
+      const choice = target ? { version: target } : {};
       const preview = host.external ? await host.external.service.editorUrl(candidate) : undefined;
-      if (!host.app && preview) return output({ opened: relative(host.root, file), ...preview, note: "ChalkLee 桌面窗口未打开，可用 previewUrl 在浏览器中打开。" });
-      await requireApp(host).ui({ action: "open", path: file, questionId, page });
-      return output({ opened: relative(host.root, file), questionId, ...preview }, { documents: [documentRef(file, questionId)] });
+      const result = { opened: relative(host.root, file), ...choice, ...preview, ...versionedPreview(preview?.previewUrl, target) };
+      if (!host.app && preview) return output({ ...result, note: "ChalkLee 桌面窗口未打开，可用 previewUrl 在浏览器中打开。" });
+      await requireApp(host).ui({ action: "open", path: file, questionId, page, ...choice });
+      if (layout && target) host.layouts?.set(file, { version: target, shown: true });
+      return output({ ...result, questionId }, { documents: [documentRef(file, questionId)] });
     }
   }),
   defineTool({

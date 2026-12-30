@@ -2,6 +2,7 @@ import { isQuestionContextTag } from "../../shared/questionBank/search";
 import { agentQuestionInventory } from "../../shared/agent/editing";
 import { conversionTaggingRequest, taggingNames, type ExternalConversionTags } from "./tagging";
 import { conversionRequirements } from "../settings/ai";
+import { paperVersionOptions, type PaperVersion } from "../../shared/document/output";
 import { sourceFormat } from "../../shared/document/kinds";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -272,14 +273,15 @@ function ownChecks(document: ChalkLeeDocument, checks: ExternalCheck[]): { follo
  * few pages at a time, and delivers what it last looked at: the same document is laid out once while it reads the same,
  * for some minutes, so that a font or setting changed meanwhile is soon drawn with.
  */
-interface DrawnPaper { key: string; at: number; paper: LaidOutPaper; prints: PrintedPages[] }
+interface DrawnPaper { key: string; at: number; view: PreviewView; paper: LaidOutPaper; prints: PrintedPages[] }
 const drawnPapers: DrawnPaper[] = [];
 const DRAWN_PAPERS = 2, DRAWN_PRINT_BYTES = 32 * 1024 * 1024, DRAWN_PAPER_MS = 10 * 60_000;
-async function drawnPaper(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal): Promise<DrawnPaper> {
-  const key = createHash("sha256").update(bytes).digest("hex");
+async function drawnPaper(host: ImportPreviewHost, bytes: Uint8Array, signal: AbortSignal, version?: PaperVersion): Promise<DrawnPaper> {
+  const key = (version ?? "original") + ":" + createHash("sha256").update(bytes).digest("hex");
   const before = drawnPapers.find(item => item.key === key && Date.now() - item.at < DRAWN_PAPER_MS);
   if (before) return before;
-  const drawn: DrawnPaper = { key, paper: await host.check(bytes, signal), at: Date.now(), prints: [] };
+  const view = version ? paperVersionOptions(version) : {};
+  const drawn: DrawnPaper = { key, view, paper: await host.check(bytes, signal, view), at: Date.now(), prints: [] };
   drawnPapers.splice(0, Infinity, drawn, ...drawnPapers.filter(item => item.key !== key));
   drawnPapers.splice(DRAWN_PAPERS);
   return drawn;
@@ -288,7 +290,7 @@ async function drawnPaper(host: ImportPreviewHost, bytes: Uint8Array, signal: Ab
 async function printedPages(host: ImportPreviewHost, bytes: Uint8Array, drawn: DrawnPaper, pages: number[], signal: AbortSignal): Promise<PrintedPages> {
   const before = drawn.prints.find(print => !print.pages || pages.every(page => print.pages!.includes(page)));
   if (before) return before;
-  const print = await host.print(bytes, signal, pages);
+  const print = await host.print(bytes, signal, pages, drawn.view);
   drawn.prints.unshift(print);
   // The editor's pages print as the same pages; should they ever differ, the printed count stands.
   if (!print.pages) drawn.paper.pageCount = print.count;
@@ -299,10 +301,10 @@ async function printedPages(host: ImportPreviewHost, bytes: Uint8Array, drawn: D
 }
 
 /** Render a ChalkLee through the real editor and print path; at most three page images. `stop` is the request's own stop, such as ChalkLee AI's stop button. */
-export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal, measure = false) {
+export async function renderChalkLeePreview(bytes: Uint8Array, pages: number[] | undefined, shutdown: AbortSignal, stop?: AbortSignal, measure = false, version?: PaperVersion) {
   const host = new ImportPreviewHost(), signal = stop ? AbortSignal.any([shutdown, stop]) : shutdown;
   try {
-    const drawn = await drawnPaper(host, bytes, signal), { paper } = drawn;
+    const drawn = await drawnPaper(host, bytes, signal, version), { paper } = drawn;
     const select = () => {
       if (pages?.some(page => page > paper.pageCount)) throw new Error(`文档共 ${paper.pageCount} 页，请选择有效页码；首次预览可省略 pages。`);
       return pages ?? Array.from({ length: Math.min(3, paper.pageCount) }, (_, i) => i + 1);
@@ -350,7 +352,7 @@ export class ExternalImportService {
   readonly workspaceService: AgentWorkspaceService;
   constructor(private readonly options: ExternalImportOptions) {
     this.workspaceService = new AgentWorkspaceService({
-      ...options, renderPreview: (bytes, pages, signal, measure) => renderChalkLeePreview(bytes, pages, this.controller.signal, signal, measure),
+      ...options, renderPreview: (bytes, pages, signal, measure, version) => renderChalkLeePreview(bytes, pages, this.controller.signal, signal, measure, version),
       renderPdf: (bytes, view) => renderChalkLeePdf(bytes, view, this.controller.signal),
       renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
       renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),

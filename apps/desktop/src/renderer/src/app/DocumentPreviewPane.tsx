@@ -1,3 +1,4 @@
+import { paperVersionOptions } from "../../../shared/document/output";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import type { ChalkLeeArchive, ChalkLeeDocument } from "@chalklee/format";
 import { isHtmlKind, isLatexKind, isMarkdownKind, usesPagedTextViewer } from "../../../shared/document/kinds";
@@ -86,6 +87,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
   onOpenAiSettings?(): void;
   onOpenConnectionSettings?(): void;
 }) {
+  const initialOutput = useMemo(() => tab.initialPaperVersion && paperVersionOptions(tab.initialPaperVersion), [tab.initialPaperVersion]);
   const [sleeping, setSleeping] = useState(false);
   const dormantView = useRef<DormantPaperView>();
   const connection = useMemo(() => createPaperAgentConnection(crypto.randomUUID(), () => setSleeping(false)), [tab.file.path]);
@@ -200,6 +202,7 @@ export const DocumentPreviewPane = memo(function DocumentPreviewPane({ tab, acti
           <ChalkLeeEditor
             editableArchive={content.archive}
             initialDormantView={dormantView.current}
+            initialSolutionVisibility={initialOutput}
             agentConnection={connection}
             filePath={tab.file.path}
             modifiedAt={tab.loadedModifiedAt}

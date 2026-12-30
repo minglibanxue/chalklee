@@ -91,6 +91,7 @@ import { createEmptyChalkLeeDocument, yieldToEditorInput } from "../editor/editi
 import { createChalkLeeDocumentFromLayout } from "../../../shared/document/newDocument";
 import { ChalkLeeNewDocumentDialog } from "../workspace/ChalkLeeNewDocumentDialog";
 import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
+import { paperVersionOptions, type PaperVersion } from "../../../shared/document/output";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
@@ -1028,7 +1029,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         name: requestedPath.split(/[\\/]/).pop()!, extension: sourceExtension,
         size: 0, modifiedAt: 0, status: "unparsed" as const
       } : undefined);
-      setTabs(file ? [createTab(file)] : []);
+      const version = new URLSearchParams(window.location.search).get("version");
+      const initialPaperVersion = file?.extension === "chalklee" && (version === "student" || version === "teacher") ? version : undefined;
+      setTabs(file ? [{ ...createTab(file), initialPaperVersion }] : []);
       setActiveTabId(file?.fileId ?? null);
       if (file) void readTab(file);
       else setWorkspaceError("未找到指定文档，请确认文件仍在当前工作区中，或重新获取文档链接。");
@@ -2883,7 +2886,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }, [documentOnly, startTreeCreation]);
 
   /** Opens a file on a side, the one last pressed when none is given. */
-  function openFile(file: WorkspaceFileNode, on?: SplitSide) {
+  function openFile(file: WorkspaceFileNode, on?: SplitSide, initialPaperVersion?: PaperVersion) {
     // On a phone the file list covers the paper: opening a file shows it.
     if (phone) setSidebarOpen(false);
     setTreeSelectedPath(file.path);
@@ -2896,7 +2899,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (existing.side !== side && view.shown[existing.side ?? "main"] !== file.fileId) moveTab(file.fileId, side);
       activateTab(file.fileId);
     } else {
-      const tab: OpenTab = { ...createTab(file), side };
+      const tab: OpenTab = { ...createTab(file), side, initialPaperVersion };
       setTabs(current => [...current, tab]);
       setActiveTabId(file.fileId);
       void readTab(file);
@@ -4555,12 +4558,18 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return file;
   }
 
-  async function revealAssistantFile(filePath: string, questionId?: string, page?: number) {
+  async function revealAssistantFile(filePath: string, questionId?: string, page?: number, version?: PaperVersion) {
     const file = await findWorkspaceFile(filePath);
     const root = workspaceRootRef.current;
     if (workspace && root) setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(workspace.root, file.path) ?? [])]));
-    openFile(file);
+    const existing = version && tabsRef.current.some(tab => tab.file.fileId === file.fileId);
+    openFile(file, undefined, version);
     showPlaceRef.current("documents");
+    if (existing && version && file.extension === "chalklee") {
+      await waitUntil(() => activeTabIdRef.current === file.fileId && viewerOwnerIdRef.current === file.fileId && Boolean(viewerControllerRef.current?.showOutput),
+        20_000, "文档未能及时打开，请稍后重试。");
+      viewerControllerRef.current!.showOutput!(paperVersionOptions(version));
+    }
     if (questionId) setQuestionRevealRequest({ fileId: file.fileId, questionId });
     if (page) setSourcePageRequest({ fileId: file.fileId, page });
     return file;
@@ -4584,7 +4593,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       await waitUntil(() => Boolean(workspaceSnapshotRef.current), 20_000, "工作区还没有载入完成，请稍后重试。");
     }
     if (action.action === "open") {
-      const file = await revealAssistantFile(action.path, action.questionId, action.page);
+      const file = await revealAssistantFile(action.path, action.questionId, action.page, action.version);
       return { path: file.path };
     }
     if (action.action === "file") {

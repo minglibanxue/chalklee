@@ -97,6 +97,22 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     expect((await call("document_style_read", { path: "期中.chalklee" })).page.marginsPt).toMatchObject({ top: 40, left: 50 });
   });
 
+  it("offers the student layout for exercises and carries the requested version to the browser", async () => {
+    const { created: file } = await call("document_create", { name: "练习", blocks: [{ type: "question", stem: ["求和。"], answer: ["8"], analysis: ["相加。"] }] });
+    const style = await call("document_style_update", { path: file, body: { fontSizePt: 13 } });
+    expect(style.version).toBe("student");
+    expect(new URL(style.previewUrl).searchParams.get("version")).toBe("student");
+    const read = await call("document_questions", { path: file, includeContent: true });
+    expect(JSON.stringify(read.questions)).toContain("相加。");
+    const show = await call("document_show", { path: file, version: style.version });
+    expect(new URL(show.previewUrl).searchParams.get("version")).toBe("student");
+    const teacher = await call("document_show", { path: file, browser: true, version: "teacher" });
+    expect(new URL(teacher.previewUrl).searchParams.get("version")).toBe("teacher");
+    expect(new URL((await call("document_show", { path: file })).previewUrl).searchParams.has("version")).toBe(false);
+    expect(await call("document_style_update", { path: file, solutionLabels: { answer: "答：" } })).toMatchObject({ version: "teacher" });
+    expect(await call("document_style_update", { path: file, metadata: { year: 2026 } })).not.toHaveProperty("version");
+  });
+
   it("writes a document's note and finds the document by it", async () => {
     await call("document_create", { name: "期中", blocks: [{ type: "question", stem: ["第一题"] }] });
     const style = await call("document_style_read", { path: "期中.chalklee" });

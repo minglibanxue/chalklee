@@ -27,6 +27,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
   const toolContext = (_root: string, client?: string) => (clients.push(client), {
     documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), insertContent: insert,
       readOutline: readPaper, readQuestions: readPaper,
+      updateStyle: async (candidate: string) => ({ path: path.resolve(root, candidate), hasQuestions: true, revision: `sha256:${"a".repeat(64)}` }),
       previewDocument: async (candidate: string) => ({ path: path.resolve(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: `data:image/png;base64,${PIXEL}` }] }),
       editedDocuments: () => edited,
       undoneDocuments: () => undone,
@@ -159,6 +160,37 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(followUp).toMatchObject({ model: "k3.2-flash", stream: true });
     expect(followUp).not.toHaveProperty("reasoning_effort");
     expect(followUp.messages.at(-2)).toMatchObject({ role: "assistant", reasoning_content: "检查试卷" });
+  });
+
+  it("checks and opens a student's layout when the reply finishes, without carrying it to the next request", async () => {
+    const file = "期中试卷.chalklee";
+    const step = (name: string, args = {}) => fauxAssistantMessage(fauxToolCall(name, { path: file, ...args }, { id: name }), { stopReason: "toolUse" });
+    let checked = "";
+    faux.setResponses([step("document_style_update", { body: { fontSizePt: 11 } }), step("document_preview"),
+      request => { checked = JSON.stringify(request.messages.at(-1)); return fauxAssistantMessage("已经排好。"); }]);
+    const { conversationId } = await service.send({ text: "排一下这份试卷", context });
+    expect((await settled(conversationId)).error).toBeNull();
+    expect(checked).toContain("student");
+    expect(ui).toHaveBeenCalledWith({ action: "open", path: path.join(root, file), version: "student" });
+
+    const after = events.length;
+    ui.mockClear();
+    faux.setResponses([step("document_style_update", { metadata: { year: 2025 } }), step("document_show"), fauxAssistantMessage("已设置年份。")]);
+    await service.send({ conversationId, text: "填好年份并打开", context });
+    expect((await settled(conversationId, after)).error).toBeNull();
+    expect(ui.mock.calls.filter(([action]) => action.action === "open").map(([action]) => action.version)).toEqual([undefined]);
+  });
+
+  it("shows an explicitly requested teacher layout only once", async () => {
+    const file = "期中试卷.chalklee";
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("document_style_update", { path: file, version: "teacher", body: { fontSizePt: 11 } }, { id: "layout" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxToolCall("document_show", { path: file }, { id: "open" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("教师版已排好。")
+    ]);
+    const { conversationId } = await service.send({ text: "排一下教师版", context });
+    expect((await settled(conversationId)).error).toBeNull();
+    expect(ui.mock.calls.filter(([action]) => action.action === "open").map(([action]) => action.version)).toEqual(["teacher"]);
   });
 
   it("shows page previews to the reply that took them and leaves them out of the saved conversation", async () => {

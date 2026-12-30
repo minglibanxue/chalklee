@@ -39,6 +39,8 @@ export interface OpenTab {
   loadRevision: number;
   /** A layout's sample paper: in memory only, saved back into the layout. */
   layoutSample?: ChalkLeeLayoutSample;
+  /** Initial view for a layout result. Session restore and ordinary opens use the editor default. */
+  initialPaperVersion?: import("../../../shared/document/output").PaperVersion;
   /** The side of the split that holds the tab; given when it joins the open tabs. */
   side?: SplitSide;
   /** Opened to compare a document with: a Markdown is laid out in pages and read only, as a Word original is. */

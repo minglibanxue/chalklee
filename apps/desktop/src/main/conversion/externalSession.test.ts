@@ -5,6 +5,7 @@ import path from "node:path";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { importAppearance, importText } from "../../shared/conversion/importDocument";
 import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
+import type { DocumentOutputOptions } from "../../shared/document/output";
 import type { ImportResult, PreparedImport } from "../../shared/conversion/types";
 import { readImportHistory, saveImportDocument } from "./documentImport";
 import { makeDocument } from "./replyBlocks";
@@ -22,10 +23,13 @@ vi.mock("./model", () => ({ IMPORT_PROMPT_VERSION: "test", runImportAgent: vi.fn
 // `long`: a paper of 40 pages, too much to print whole. An image tells which page of which print it is.
 const drawn = vi.hoisted(() => ({ count: 0, prints: [] as number[][], long: false, issues: [] as string[] }));
 vi.mock("./previewHost", () => ({ ImportPreviewHost: class {
-  async check() { drawn.count++; return { pageCount: drawn.long ? 40 : 2, audit: { issues: [...drawn.issues] } }; }
-  async print(_bytes: Uint8Array, _signal: AbortSignal, pages: number[]) {
+  async check(_bytes: Uint8Array, _signal: AbortSignal, view: DocumentOutputOptions = {}) {
+    drawn.count++;
+    const student = view.answers === false && view.analysis === false && view.notes === false && view.answerSpace;
+    return { pageCount: student ? 32 : drawn.long ? 40 : 2, audit: { issues: [...drawn.issues] } }; }
+  async print(_bytes: Uint8Array, _signal: AbortSignal, pages: number[], view: DocumentOutputOptions = {}) {
     drawn.prints.push(pages);
-    return drawn.long ? { pdf: Buffer.from(`print of ${pages}`), count: pages.length, pages } : { pdf: Buffer.from("%PDF-test"), count: 2 };
+    return drawn.long ? { pdf: Buffer.from(`${view.version ? view.version + " " : ""}print of ${pages}`), count: pages.length, pages } : { pdf: Buffer.from("%PDF-test"), count: 2 };
   }
   async pages(pdf: Buffer, pages: number[]) { return { count: 2, images: pages.map(page => ({ page, dataUrl: drawn.long ? `${pdf}: ${page}` : "data:image/png;base64,aW1hZ2U=" })) }; }
   close() {}
@@ -88,6 +92,20 @@ describe("external-agent conversion sessions", () => {
     expect(drawn.prints).toHaveLength(1);
     await renderChalkLeePreview(changed, [1], shutdown);
     expect(drawn.count - before).toBe(2);
+  });
+  it("keeps layout counts and partial prints separate for both versions of the same archive", async () => {
+    drawn.long = true;
+    const signal = new AbortController().signal, bytes = Buffer.from("one paper, two versions");
+    const look = async (version: "student" | "teacher", page: number) => {
+      const { pageCount, images } = await renderChalkLeePreview(bytes, [page], signal, undefined, false, version);
+      return [pageCount, images[0].dataUrl];
+    };
+    expect(await look("teacher", 1)).toEqual([40, "teacher print of 1: 1"]);
+    expect(await look("student", 1)).toEqual([32, "student print of 1: 1"]);
+    expect(await look("student", 31)).toEqual([32, "student print of 31: 1"]);
+    await expect(look("student", 33)).rejects.toThrow("文档共 32 页");
+    expect(await look("teacher", 1)).toEqual([40, "teacher print of 1: 1"]);
+    expect(drawn.prints).toEqual([[1], [1], [31]]);
   });
   it("prints only the pages looked at of a long document, under their own numbers", async () => {
     drawn.long = true;

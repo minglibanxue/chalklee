@@ -9,6 +9,8 @@ export function assertExportFormatEnabled(format: string) {
   if (format === "wsd" && !WSD_EXPORT_ENABLED) throw new Error("暂不支持导出 EE 文档，请选择其他格式。");
 }
 
+export type PaperVersion = "student" | "teacher";
+
 export interface DocumentOutputOptions {
   answers?: boolean;
   analysis?: boolean;
@@ -20,13 +22,20 @@ export interface DocumentOutputOptions {
   /** Answers and analyses ChalkLee AI wrote and the teacher has not checked are labelled “答案（AI）”, unless false. */
   aiMarks?: boolean;
   /** The paper chosen in the output dialog, which an exported file's default name tells. */
-  version?: "student" | "teacher";
+  version?: PaperVersion;
   /** Exporting only: a student version without answers and analysis, with room to write in, is saved beside this one. */
   studentCopy?: boolean;
   /** Exporting only: whether the student version saved beside this one leaves room to write in; it does unless false. */
   studentAnswerSpace?: boolean;
   /** Printing and PDF only: 1-based page numbers to include, ascending; omitted for all pages. */
   pages?: number[];
+}
+
+/** The same choice for the layout report, print copy and paper opened from an AI preview. */
+export function paperVersionOptions(version: PaperVersion): DocumentOutputOptions {
+  return version === "student"
+    ? { version, answers: false, analysis: false, notes: false, answerSpace: true }
+    : { version, answers: true, analysis: true, notes: true, aiMarks: true };
 }
 
 export type OutputPageSelectionResult =

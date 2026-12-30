@@ -2,6 +2,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantUiRequest } from "../../../shared/agent/assistant";
 import type { DesktopDocumentOpenRequest, WorkspaceChange, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceSnapshot } from "../../../shared/contracts";
 import type { EditableChalkLeeArchive } from "@chalklee/format";
 import { App } from "./App";
@@ -17,14 +18,14 @@ vi.mock("@chalklee/format", async importOriginal => ({
 }));
 
 let reportSaved: Parameters<typeof import("../editor/ChalkLeeEditor").LoadedChalkLeeEditor>[0]["onSaved"];
-vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, active, split, libraryBeside, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
+vi.mock("../editor/ChalkLeeEditor", () => ({ LoadedChalkLeeEditor: ({ filePath, initialSolutionVisibility, active, split, libraryBeside, showToolbar = true, onDirtyChange, onSaved, onState, onController }: any) => {
   const inspector = useChalkLeeInspector();
   useEffect(() => { if (active) { reportSaved = onSaved; reportMockPagination = onState; onState({ zoom: 100, zoomMode: "fit-width", currentPage: 1, pageCount: deferChalkLeePagination ? 0 : 2 }); } }, [active, onState]);
-  useEffect(() => { if (active) { onController({ goToPage }); return () => onController(null); } }, [active, onController]);
-  return <div data-editor-path={filePath}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button>
+  useEffect(() => { if (active) { onController({ goToPage, showOutput }); return () => onController(null); } }, [active, onController]);
+  return <div data-editor-path={filePath} data-version={initialSolutionVisibility?.version}>{showToolbar ? <div role="toolbar" aria-label="ChalkLee 编辑工具栏" /> : null}<button onClick={() => onDirtyChange(true)}>编辑</button><button onClick={() => onSaved({ size: 100, modifiedAt: 2 }, false)}>保存</button><button aria-label="打开题目属性" onClick={() => inspector.showProperties("question")}>题目属性</button>
     {split ? <button aria-label={split.shown ? "关闭分屏" : "分屏"} onClick={split.onToggle} /> : null}{libraryBeside ? <button aria-label={libraryBeside.shown ? "关闭分屏搜索" : "分屏搜索"} onClick={libraryBeside.onToggle} /> : null}</div>;
 } }));
-vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn() }));
+vi.mock("../editor/editing", () => ({ createEmptyChalkLeeDocument: vi.fn(), yieldToEditorInput: vi.fn() }));
 vi.mock("../inspector/Inspector", () => ({ Inspector: ({ hidden, width, page }: any) => <aside data-testid="inspector" data-page={page} style={{ width, display: hidden ? "none" : undefined }} /> }));
 let treeProps: import("react").ComponentProps<typeof import("../workspace/WorkspaceTree").WorkspaceTree>;
 vi.mock("../workspace/WorkspaceTree", () => ({ WorkspaceTree: (props: any) => { treeProps = props; return <div data-testid="tree" />; } }));
@@ -47,7 +48,7 @@ let storage: Map<string, string>;
 let desktopOpenListener: ((request: DesktopDocumentOpenRequest) => void) | undefined;
 let deferChalkLeePagination = false;
 let reportMockPagination: (state: { pageCount?: number; currentPage?: number; zoom?: number }) => void;
-const goToPage = vi.fn();
+const goToPage = vi.fn(), showOutput = vi.fn();
 const openDocumentInApp = vi.fn(async () => {});
 const reportDocumentOpened = vi.fn();
 const activateDocumentWorkspace = vi.fn<() => Promise<WorkspaceSnapshot>>();
@@ -157,7 +158,29 @@ it("stops using a closed preview even when its toolbar commands are retained", a
   expect(goToPage.mock.calls).toEqual([[2], [4]]);
 });
 
+it("shows the requested paper version in the active editor without reopening it", async () => {
+  let request!: (value: AssistantUiRequest) => void;
+  const replyUiRequest = vi.fn();
+  Object.assign(window.chalkLee, { assistant: { onEvent: () => () => {}, replyUiRequest,
+    onUiRequest: (listener: typeof request) => { request = listener; return () => {}; } } });
+  await mount(false);
+  const before = readDocument.mock.calls.length;
+  await act(async () => request({ requestId: "layout", action: "open", path: target.path, version: "student" }));
+  expect(replyUiRequest).toHaveBeenCalledWith({ requestId: "layout", value: { path: target.path } });
+  expect(showOutput).toHaveBeenCalledWith(expect.objectContaining({ version: "student", answers: false, analysis: false, notes: false, answerSpace: true }));
+  expect(readDocument).toHaveBeenCalledTimes(before);
+  await act(async () => request({ requestId: "ordinary", action: "open", path: target.path }));
+  expect(showOutput).toHaveBeenCalledOnce();
+});
+
 describe("independent browser document view", () => {
+  it("opens a student layout link on its requested version without storing it in the session", async () => {
+    window.location.search += "&version=student";
+    await mount();
+    expect(document.querySelector("[data-editor-path]")?.getAttribute("data-version")).toBe("student");
+    expect(storage.get(sessionKey)).toBe(originalSession);
+  });
+
   it("opens only the requested document and preserves workspace preferences after edits and saves", async () => {
     const originalWidths = storage.get("chalklee.sidebar-widths");
     await mount();

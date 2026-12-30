@@ -47,7 +47,7 @@ import type { PageMeasure } from "../../shared/document/pageMeasure";
 import { pictureOnWhite } from "../conversion/visionImage";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
-import { assertExportFormatEnabled, outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
+import { assertExportFormatEnabled, outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions, type PaperVersion } from "../../shared/document/output";
 import { questionAttributeValues, questionAttributesOf, questionCategoryByName, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
@@ -73,7 +73,7 @@ export interface AgentWorkspaceOptions {
   changed(path: string, kind?: "added" | "changed"): void;
   editors?: AgentEditorBridge;
   /** `measure` adds to each page where everything on it is. */
-  renderPreview?(bytes: Uint8Array, pages?: number[], signal?: AbortSignal, measure?: boolean): Promise<unknown>;
+  renderPreview?(bytes: Uint8Array, pages?: number[], signal?: AbortSignal, measure?: boolean, version?: PaperVersion): Promise<unknown>;
   /** The real print path, as the toolbar's 导出 with answers or analysis shown or hidden. */
   renderPdf?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
   renderWsd?(bytes: Uint8Array, view: PreviewView): Promise<Uint8Array>;
@@ -1198,9 +1198,16 @@ export class AgentWorkspaceService {
     const classes = Object.values(patch.classes ?? {});
     const content = Boolean(resolved || patch.questionStyles || patch.optionLayout || patch.kinds || patch.headingLook || patch.headingNumbering || patch.pictureAlign || patch.tableAlign || classes.some(change => change?.remove || change?.optionLayout));
     const template = !resolved && (patch.kinds || patch.tableOfContents || classes.some(change => change?.look !== undefined)) ? await this.templateOn(candidate) : undefined;
-    const changed = Object.keys(patch).length || resolved
-      ? await this.updateDocument(candidate, expectedRevision, document => patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}), ...(template ? { template } : {}) }), [], content ? "document" : "appearance")
+    let hasQuestions = false;
+    const change = Object.keys(patch).length || resolved
+      ? await this.updateDocument(candidate, expectedRevision, document => {
+        const styled = patchAgentDesign(document, { ...patch, ...(resolved ? { layout: resolved } : {}), ...(previous ? { previousLayout: previous } : {}), ...(template ? { template } : {}) });
+        hasQuestions = !isLayoutSamplePath(candidate) && styled.content.content.some(block => block.type === "question" || block.type === "questionGroup"
+          || block.type === "box" && block.content.some(child => child.type === "question" || child.type === "questionGroup"));
+        return styled;
+      }, [], content ? "document" : "appearance")
       : null;
+    const changed = change && { ...change, hasQuestions };
     if (!saveLayoutAs) {
       if (!changed) throw new Error("请提供要修改的样式，或用 saveLayoutAs 保存当前样式。");
       return changed;
@@ -1211,7 +1218,7 @@ export class AgentWorkspaceService {
     await this.options.layouts.save(chalkLeeLayoutFromDocument(current.document, saveLayoutAs, await this.templateOf(current.document)));
     return { ...(changed ?? { path: current.info.path, revision: current.revision, saved: false, changed: false, updatedQuestionIds: [] }), savedLayout: saveLayoutAs.trim() };
   }
-  previewDocument(candidate: string, pages?: number[], expectedRevision?: string, signal?: AbortSignal, measure = false) {
+  previewDocument(candidate: string, pages?: number[], expectedRevision?: string, signal?: AbortSignal, measure = false, version?: PaperVersion) {
     return this.run(async () => {
       if (pages && (pages.length < 1 || pages.length > 3 || pages.some(p => !Number.isInteger(p) || p < 1))) throw new Error("每次预览 1–3 页，页码从 1 开始。");
       const current = await this.currentDocument(candidate, undefined, true);
@@ -1220,7 +1227,7 @@ export class AgentWorkspaceService {
       const assets = current.assets?.map(asset => ({ id: asset.id, path: asset.path, mediaType: asset.mediaType, data: new Uint8Array(Buffer.from(asset.dataBase64, "base64")) }))
         ?? current.archive.manifest.assets.map(asset => ({ ...asset, data: current.archive.assets[asset.id] }));
       const bytes = await createChalkLeeArchive(current.document, assets);
-      const result = await (measure ? this.options.renderPreview(bytes, pages, signal, true) : this.options.renderPreview(bytes, pages, signal));
+      const result = await this.options.renderPreview(bytes, pages, signal, measure, version);
       return { ...(result as object), path: current.info.path, revision: current.revision, source: current.source, previewUrl: this.options.editorUrl(current.info.path) };
     });
   }
