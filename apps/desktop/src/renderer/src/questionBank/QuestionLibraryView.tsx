@@ -1,3 +1,4 @@
+import { tagName } from "../ui/tagName";
 import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
@@ -697,7 +698,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
               {tagConditions.map((ref, index) => (
                 <span key={nodeKey(ref)} className="question-library-condition-item">
                   {index ? <span className="question-library-joint">{strict ? "且" : "或"}</span> : null}
-                  <ConditionChip icon={ref.kind === "group" ? <Folder size={11} aria-hidden="true" /> : <Tag size={11} aria-hidden="true" />} label={tagNodeName(tree, ref)} title={[...tagNodePath(tree, ref), tagNodeName(tree, ref)].join(" › ") + (ref.kind === "group" ? "：带有其下任一标签的题" : "")}
+                  <ConditionChip icon={ref.kind === "group" ? <Folder size={11} aria-hidden="true" /> : <Tag size={11} aria-hidden="true" />} label={tagNodeName(tree, ref)} tag={ref.kind === "tag"} title={[...tagNodePath(tree, ref), tagNodeName(tree, ref)].join(" › ") + (ref.kind === "group" ? "：带有其下任一标签的题" : "")}
                     onRemove={() => setSelection(current => {
                       const nodes = current.nodes.filter(other => nodeKey(other) !== nodeKey(ref));
                       return nodes.length ? { scope: "tags", nodes } : { scope: "all", nodes: [] };
@@ -830,10 +831,10 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   );
 }
 
-function ConditionChip({ icon, label, title, onRemove }: { icon?: ReactNode; label: string; title?: string; onRemove(): void }) {
+function ConditionChip({ icon, label, tag, title, onRemove }: { icon?: ReactNode; label: string; tag?: boolean; title?: string; onRemove(): void }) {
   return (
     <button type="button" className="question-filter-chip" title={`${title ?? label}，点击移除`} aria-label={`移除条件 ${label}`} onClick={onRemove}>
-      {icon}<span>{label}</span><X size={11} strokeWidth={2.4} />
+      {icon}<span>{tag ? tagName(label) : label}</span><X size={11} strokeWidth={2.4} />
     </button>
   );
 }
@@ -1301,7 +1302,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
           from the foot, under the question they belong to; a question without them says so, quietly, in the same place. */}
       {cardTags.length || !editing ? <footer className="question-card-foot">
         {cardTags.map(({ tag, numbers }) => (
-          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{numbers ? <span className="question-card-tag-number">{numbers}</span> : null}{tag}</button>
+          <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{numbers ? <span className="question-card-tag-number">{numbers}</span> : null}<span className="question-card-tag-label">{tagName(tag)}</span></button>
         ))}
         {editing ? null : hasSolutions ? (
           <button type="button" className="question-card-solutions" aria-expanded={solutionsOpen} onClick={() => setSolutionsChoice({ context: solutionsContext, open: !solutionsOpen })}>

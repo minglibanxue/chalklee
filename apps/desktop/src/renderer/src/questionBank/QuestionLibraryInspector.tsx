@@ -1,3 +1,4 @@
+import { tagName } from "../ui/tagName";
 import { ArrowUpRight, Award, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
@@ -7,7 +8,7 @@ import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, qu
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
 import { ChalkLeeQuestionTags } from "../editor/ChalkLeeQuestionTags";
-import { chalkLeeContextTags, normalizeChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
+import { chalkLeeContextTags, changedChalkLeeTags, type ChalkLeeTagChange } from "../editor/tags";
 import { AppSelect } from "../ui/AppSelect";
 import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
@@ -128,7 +129,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
     void save({ title: next || null }, () => setTitle(item.title));
   };
   const changeTags = (change: ChalkLeeTagChange) => {
-    const next = normalizeChalkLeeTags("add" in change ? [...tags, ...change.add.split(/[,，;；\n]+/)] : tags.filter(tag => tag !== change.remove));
+    const next = changedChalkLeeTags(tags, change);
     if (JSON.stringify(next) === JSON.stringify(tags)) return;
     const previous = tags;
     setTags(next);
@@ -165,7 +166,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
             onChange={(_kind, value) => changeGrade(value)} />
           {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
             : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
-              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value">{item.tags.length ? item.tags.join("、") : "未标"}</small>
+              <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value" data-overflow-tooltip={item.tags.join("、")}>{item.tags.length ? tagName(item.tags.join("、")) : "未标"}</small>
             </div>}
           {item.trail.length ? <div className="chalklee-property-row chalklee-property-count" title={item.trail.join(" › ")}>
             <ListTree size={16} strokeWidth={1.75} aria-hidden="true" /><span>位置</span><small className="question-library-knowledge-value">{item.trail.join(" › ")}</small>
@@ -234,7 +235,7 @@ function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, 
       : `${outcome.undone.restored ? "已撤销，" : ""}${paperNames(outcome.undone.kept)}之后又改过，保留了新的修改`)
     : [`已保存到 ${outcome.papers} 份文档`, outcome.failed.length ? `${paperNames(outcome.failed)}未能同步：${outcome.error ?? ""}` : ""].filter(Boolean).join("，");
   const changeTags = (change: ChalkLeeTagChange) => {
-    const next = normalizeChalkLeeTags("add" in change ? [...tags, ...change.add.split(/[,，;；\n]+/)] : tags.filter(tag => tag !== change.remove));
+    const next = changedChalkLeeTags(tags, change);
     if (JSON.stringify(next) === JSON.stringify(tags)) return;
     const previous = tags;
     setTags(next);

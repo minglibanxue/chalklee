@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("document", dom.document);
   vi.stubGlobal("Node", dom.window.Node);
   vi.stubGlobal("Element", dom.window.Element);
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.getElementById("root")!);
@@ -40,15 +40,25 @@ function transfer() {
   };
 }
 
-function render(collapsed: string[] = []) {
-  const toggleCollapsed = vi.fn(), onTagQuestions = vi.fn(), editTagTree = vi.fn();
+function render(collapsed: string[] = [], tags = ["牛顿第二定律", "易错题"]) {
+  const toggleCollapsed = vi.fn(), onTagQuestions = vi.fn(), editTagTree = vi.fn(), setSelection = vi.fn();
   const library = {
-    workspaceRoot: "/w", tagTree, tree: displayTagTree(tagTree, ["牛顿第二定律", "易错题"]), selection: { scope: "all", nodes: [] }, setSelection: vi.fn(),
+    workspaceRoot: "/w", tagTree, tree: displayTagTree(tagTree, tags), selection: { scope: "all", nodes: [] }, setSelection,
     collapsed: new Set(collapsed), toggleCollapsed, setCollapsed: vi.fn(), editTagTree, response: null, facets: null, kind: "questions"
   } as unknown as QuestionLibrary;
   act(() => root.render(<QuestionTagTreePanel library={library} onTagQuestions={onTagQuestions} />));
-  return { toggleCollapsed, onTagQuestions, editTagTree };
+  return { toggleCollapsed, onTagQuestions, editTagTree, setSelection };
 }
+
+it("shows inline math but still filters by the complete original name", () => {
+  const name = String.raw`比较 $a^2$ 与 $\frac{1}{a}$`;
+  const { setSelection } = render([], [name, "价格 $5 和 $10"]);
+  const button = [...document.querySelectorAll<HTMLButtonElement>(".question-tag-name")].find(item => item.getAttribute("aria-label") === name)!;
+  expect([...button.querySelectorAll('[role="math"]')].map(item => item.getAttribute("aria-label"))).toEqual(["a^2", "\\frac{1}{a}"]);
+  expect(document.body.textContent).toContain("价格 $5 和 $10");
+  act(() => button.click());
+  expect(setSelection).toHaveBeenCalledWith({ scope: "tags", nodes: [{ kind: "tag", name }] });
+});
 
 const row = (name: string) => [...document.querySelectorAll<HTMLElement>(".question-tag-row")].find(item => item.textContent?.startsWith(name))!;
 function drag(type: string, element: HTMLElement, dataTransfer: ReturnType<typeof transfer>) {

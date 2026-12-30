@@ -29,6 +29,15 @@ describe("per-question tags", () => {
     expect(tags(next, "first")).toEqual(["二元一次方程", "计算题", "易错点"]);
   });
 
+  it("keeps separators inside formulas and undoes a pasted list in one step", () => {
+    const state = setup();
+    const first = "坐标 $P(x,y)$ 和 $Q(1，2)$";
+    const second = String.raw`直线 $\{x;y\}$`;
+    const next = state.apply(chalkLeeQuestionTagsTransaction(state, "first", { add: [first, second, "图象", first].join("；") })!);
+    expect(tags(next, "first")).toEqual([first, second, "图象"]);
+    expect(undo(next, tr => expect(next.apply(tr).doc.eq(state.doc)).toBe(true))).toBe(true);
+  });
+
   it("edits only the named question while preserving the caret, regions and other attributes", () => {
     let state = setup();
     state = state.apply(chalkLeeQuestionRegionTransaction(state, "second", "optionGroup")!);
@@ -94,12 +103,13 @@ describe("per-question tags", () => {
     document.metadata = { ...document.metadata, subject: "数学", tags: ["原有文档标签"] };
     const metadata = structuredClone(document.metadata);
     const state = setup();
-    document.content = sanitizeChalkLeeEditorJson(state.apply(chalkLeeQuestionTagsTransaction(state, "first", { add: "二元一次方程" })!).doc.toJSON()) as ChalkLeeRootNode;
+    const tag = String.raw`分式 $\frac{x}{y}$ 在 $P(1,2)$ 处的值`;
+    document.content = sanitizeChalkLeeEditorJson(state.apply(chalkLeeQuestionTagsTransaction(state, "first", { add: "二元一次方程；" + tag })!).doc.toJSON()) as ChalkLeeRootNode;
     const archive = await readChalkLeeArchive(await createChalkLeeArchive(document, []));
     expect(archive.document.metadata).toEqual(metadata);
     expect(archive.document.appearance).toEqual(document.appearance);
     const reopened = setup(archive.document.content.content as JSONContent[]);
-    expect(tags(reopened, "first")).toEqual(["二元一次方程"]);
+    expect(tags(reopened, "first")).toEqual(["二元一次方程", tag]);
     expect(tags(reopened, "second")).toBeNull();
     expect(validateChalkLeeSemantics(archive.document, archive.manifest)).toEqual([]);
   });

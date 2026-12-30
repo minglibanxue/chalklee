@@ -21,6 +21,8 @@ import {
 import { ImportDialog } from "../conversion/SingleImport";
 import { AppContextMenu, type AppContextMenuItem } from "../ui/AppContextMenu";
 import { highlightText } from "../ui/highlightText";
+import { mayHaveTagMath } from "../ui/tagName";
+import { createTagObserver, TreeFormulaName } from "./TreeFormulaName";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import type { PickedQuestion } from "./questionPicks";
 import { isQuestionTagDrag, readQuestionTagDrag } from "./questionTagDrag";
@@ -92,6 +94,7 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
   const { tree, tagTree, selection, setSelection, collapsed, toggleCollapsed, setCollapsed, editTagTree, response } = library;
   const counts = library.facets?.tagTree;
   const usedTags = useMemo(() => new Set(counts?.used ?? []), [counts]);
+  const observeName = useMemo(createTagObserver, []);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [menu, setMenu] = useState<{ id: number; row: Row | null; x: number; y: number } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<QuestionTagGroup | null>(null);
@@ -608,9 +611,10 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
           </div>
         ) : null}
         {naming?.kind === "group" && naming.parentId === null ? <NamingRow key="new-top" depth={0} group label="新建分组名称" initial="" onSubmit={submitNaming} onCancel={() => setNaming(null)} /> : null}
-        {rows.map(row => {
+        {rows.map((row, index) => {
           const state = states.get(row.key);
           const group = row.ref.kind === "group";
+          const formula = !group && mayHaveTagMath(row.name);
           const highlighted = state === "checked" && (row.parentId === null || states.get(`g:${row.parentId}`) !== "checked");
           if (naming?.kind === "rename" && group && naming.groupId === (row.ref as { id: string }).id) {
             return <NamingRow key={`rename:${row.key}`} depth={row.depth} group open={row.open} label="分组名称" initial={row.name} onSubmit={submitNaming} onCancel={() => setNaming(null)} />;
@@ -645,11 +649,13 @@ export function QuestionTagTreePanel({ library, notify, workspaceSwitcher, onAsk
                   aria-label={`同时选择“${row.name}”`} title="勾选可同时选多个" onClick={() => setSelection(current => toggleTagNode(tree, current, row.ref))}>
                   {state === "checked" ? <Check size={10} strokeWidth={3.4} /> : state === "mixed" ? <Minus size={10} strokeWidth={3.4} /> : null}
                 </button>
-                <button type="button" className="question-tag-name" aria-pressed={highlighted}
+                <button type="button" className="question-tag-name" aria-pressed={highlighted} aria-label={formula ? row.name : undefined}
                   title={solo === row.key ? "再点一次显示全部题目" : group ? `只看“${row.name}”下的全部题目` : `只看“${row.name}”`}
                   onClick={() => setSelection(solo === row.key ? ALL_QUESTIONS : { scope: "tags", nodes: [row.ref] })}
                   onDoubleClick={picker ? undefined : () => { if (group) startNaming({ kind: "rename", groupId: (row.ref as { id: string }).id }); }}>
-                  <span data-overflow-tooltip={row.name}>{highlightText(row.name, highlightWords)}</span>
+                  {formula
+                    ? <TreeFormulaName text={row.name} query={query} initiallyNear={index < 32} observe={observeName} />
+                    : <span data-overflow-tooltip={row.name}>{highlightText(row.name, highlightWords)}</span>}
                 </button>
                 <em>{counts ? row.count : ""}</em>
               </div>

@@ -644,6 +644,9 @@
   max-width: min(520px, calc(100vw - 32px));
 }
 
+.complete-icon-tooltip[data-variant="tag"] { max-width: calc(100vw - 32px); }
+.tag-tooltip-label { display: block; }
+
 .tree-empty {
   padding: 22px 16px;
   color: var(--cm-ui-subtle);

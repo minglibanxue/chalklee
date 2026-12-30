@@ -40,7 +40,7 @@
 /* Either pane header turns into its name filter in place, sharing the search box look. */
 .workspace-tree-filter { flex: 1; min-width: 0; height: 30px; padding-right: 4px; }
 .question-filter-chip {
-  max-width: 100%; height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 9px; box-sizing: border-box;
+  max-width: 100%; min-height: 24px; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 9px; box-sizing: border-box;
   border: 1px solid transparent; border-radius: 999px; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow);
   font: inherit; font-size: var(--cm-font-size-small); font-weight: 500; cursor: pointer;
 }
@@ -138,7 +138,7 @@
 .question-tag-row.active > em { color: var(--cm-theme-accent-ink); }
 .question-tag-divider { height: 0.5px; margin: 6px 7px; background: var(--cm-ui-divider); }
 .question-tag-row {
-  position: relative; height: 26px; display: flex; align-items: center; gap: 5px; padding: 0 8px 0 calc(2px + var(--tag-depth, 0) * 14px); box-sizing: border-box;
+  position: relative; min-height: 26px; display: flex; align-items: center; gap: 5px; padding: 0 8px 0 calc(2px + var(--tag-depth, 0) * 14px); box-sizing: border-box;
   border: 1px solid transparent; border-radius: 7px; transition: color .12s ease, background-color .12s ease, border-color .12s ease;
 }
 .question-tag-row.top { margin-top: 2px; }
@@ -158,9 +158,17 @@
 .question-tag-check:hover { border-color: var(--cm-theme-accent); }
 .question-tag-check:is(.checked, .mixed) { border-color: transparent; background: var(--cm-theme-accent-strong); }
 .question-tag-name {
-  flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 3px; border: 0;
+  flex: 1; min-width: 0; min-height: 24px; display: flex; align-items: center; gap: 5px; padding: 0 3px; border: 0;
   color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer;
 }
+.tag-formula { display: inline-block; padding-block: 2px; line-height: 1; white-space: nowrap; }
+.tag-formula .ML__latex { font-size: 1em; }
+.tag-math-line { position: relative; display: block; }
+.tag-math-line > span { display: block; }
+.tag-math-content { display: block; width: max-content; white-space: nowrap; }
+.tag-math-content mark:has(.tag-formula) { display: inline-block; }
+.tag-math-line[data-clipped] > span { mask-image: linear-gradient(to right, var(--cm-ui-text) calc(100% - 1.6em), transparent calc(100% - 1em)); }
+.tag-math-line[data-clipped]::after { content: "…"; position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 .question-tag-name > svg { flex: none; }
 .question-tag-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .question-tag-row.group > .question-tag-name { color: var(--cm-ui-heading); font-weight: 500; }
@@ -591,9 +599,10 @@
 .question-card-edit-note.is-error { color: var(--cm-ui-danger, var(--cm-ui-text)); }
 .question-card-edit-note button { padding: 0; border: 0; color: var(--cm-theme-accent-strong); background: transparent; font: inherit; cursor: pointer; }
 .question-card-tag {
-  height: 22px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; box-sizing: border-box;
+  min-height: 22px; max-width: 100%; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; box-sizing: border-box;
   border: 0; border-radius: 6px; color: var(--cm-ui-muted); background: transparent; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
 }
+.question-card-tag-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .question-card-tag-icon { flex: none; color: var(--cm-ui-subtle); }
 .question-card-tag:hover > .question-card-tag-icon { color: inherit; }
 .question-card-tag-number { flex: none; color: var(--cm-ui-subtle); font-variant-numeric: tabular-nums; }

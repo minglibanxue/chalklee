@@ -1,8 +1,10 @@
+import { tagName } from "../ui/tagName";
 import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { appSelectMenuPosition } from "../ui/appSelectBehavior";
 import { chalkLeeTagSuggestions, type ChalkLeeTagChange } from "./tags";
+import { scanInlineMath } from "../../../shared/markdown/math";
 import { tagGroupNames } from "../../../shared/questionBank/tagTree";
 
 export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, name = "标签", label: named }: {
@@ -56,6 +58,9 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open, suggestions]);
+  useLayoutEffect(() => {
+    if (open && activeIndex >= 0) menuRef.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex]);
   const updateDraft = (value: string) => {
     draftRef.current = value;
     setDraft(value);
@@ -77,7 +82,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
     <header>{icon}<strong>{name}</strong></header>
     <div className="chalklee-tag-editor">
       {tags.map((tag, index) => <span className="chalklee-tag" key={`${tag}-${index}`}>
-        <span title={tag}>{tag}</span>
+        <span data-overflow-tooltip={tag}>{tagName(tag)}</span>
         <button type="button" aria-label={`移除标签：${tag}`} title={`移除 ${tag}`} onMouseDown={event => event.preventDefault()}
           onClick={() => { onChange({ remove: tag }); inputRef.current?.focus({ preventScroll: true }); }}><X size={11} /></button>
       </span>)}
@@ -97,6 +102,8 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
             return;
           }
           if (event.key === "Enter" || event.key === "," || event.key === "，") {
+            const input = event.currentTarget;
+            if (event.key !== "Enter" && scanInlineMath(input.value.slice(0, input.selectionStart ?? input.value.length)).openAtEnd) return;
             event.preventDefault(); event.stopPropagation();
             // Enter adds exactly what was typed unless a suggestion was picked with the arrow keys.
             commitTags(event.key === "Enter" && open && activeIndex >= 0 ? suggestions[activeIndex].tag : undefined);
@@ -113,7 +120,7 @@ export function ChalkLeeQuestionTags({ tags, isGroup = false, onChange, icon, na
         {suggestions.map((suggestion, index) => <button key={suggestion.tag} type="button" role="option" id={`${id}-option-${index}`} tabIndex={-1}
           className="app-select-option" aria-selected={index === activeIndex} data-highlighted={index === activeIndex} data-overflow-tooltip={suggestion.tag}
           onPointerMove={() => setActiveIndex(index)} onClick={() => { commitTags(suggestion.tag); inputRef.current?.focus({ preventScroll: true }); }}>
-          <span>{suggestion.tag}</span><small className="app-select-meta">{suggestion.meta}</small>
+          <span>{tagName(suggestion.tag)}</span><small className="app-select-meta">{suggestion.meta}</small>
         </button>)}
       </span> : null}
     </div>

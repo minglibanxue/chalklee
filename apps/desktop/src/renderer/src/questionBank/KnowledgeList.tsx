@@ -1,3 +1,4 @@
+import { tagName } from "../ui/tagName";
 import { ArchiveX, ArrowUpRight, Check, ChevronRight, CornerDownLeft, FilePlus2, PenLine, Replace, ShoppingBasket, Tag } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { knowledgeTitleWords, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
@@ -405,7 +406,7 @@ function KnowledgeCard({ item, selected, picked, picking, onPick, highlight, act
       {editing ? null : (
         <footer className="question-card-foot">
           {item.tags.map(tag => (
-            <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" />{tag}</button>
+            <button key={tag} type="button" className="question-card-tag" title={`只看“${tag}”`} onClick={() => onPickTag(tag)}><Tag className="question-card-tag-icon" size={11} aria-hidden="true" /><span className="question-card-tag-label">{near ? tagName(tag) : tag}</span></button>
           ))}
           <button type="button" className="question-card-solutions knowledge-card-find" onClick={onFindQuestions}
             title={item.tags.length ? `找带有“${item.tags.join("”“")}”的题` : `搜索“${knowledgeTitleWords(item.title)}”相关的题`}>

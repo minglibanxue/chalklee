@@ -1,4 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
+import { inlineMath } from "../../../shared/markdown/math";
 import { questionGradeLabel, questionTagContext } from "../../../shared/questionBank/search";
 import { findChalkLeeQuestionContext } from "./editorContext";
 
@@ -30,14 +31,31 @@ export function normalizeChalkLeeTags(tags: readonly string[]) {
   return [...new Set(tags.map(tag => tag.trim()).filter(Boolean))];
 }
 
+/** Split a pasted list only between formulas. Keep the original spelling as the tag key. */
+export function changedChalkLeeTags(current: readonly string[], change: ChalkLeeTagChange) {
+  if ("remove" in change) return normalizeChalkLeeTags(current.filter(tag => tag !== change.remove));
+  const tags = [...current];
+  for (const line of change.add.split("\n")) {
+    let start = 0;
+    const formulas = inlineMath(line);
+    let index = 0;
+    for (const match of line.matchAll(/[,，;；]+/g)) {
+      while (index < formulas.length && formulas[index].to <= match.index) index++;
+      if (index < formulas.length && formulas[index].from <= match.index) continue;
+      tags.push(line.slice(start, match.index));
+      start = match.index + match[0].length;
+    }
+    tags.push(line.slice(start));
+  }
+  return normalizeChalkLeeTags(tags);
+}
+
 /** Resolve the owner again at commit time, including after a draft loses focus. */
 export function chalkLeeQuestionTagsTransaction(state: EditorState, questionId: string, change: ChalkLeeTagChange) {
   const context = findChalkLeeQuestionContext(state.doc, questionId);
   if (!context) return null;
   const current: string[] = Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [];
-  const tags = normalizeChalkLeeTags("add" in change
-    ? [...current, ...change.add.split(/[,，;；\n]+/)]
-    : current.filter(tag => tag !== change.remove));
+  const tags = changedChalkLeeTags(current, change);
   if (JSON.stringify(current) === JSON.stringify(tags) && (tags.length || context.node.attrs.tags == null)) return null;
   return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, tags: tags.length ? tags : null });
 }

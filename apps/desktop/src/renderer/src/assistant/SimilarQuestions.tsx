@@ -7,6 +7,7 @@ import {
 } from "../../../shared/questionBank/search";
 import { DifficultyStars, QuestionSnapshotView, QuestionTypeTag } from "../questionBank/QuestionBankContent";
 import { AppSelect } from "../ui/AppSelect";
+import { tagName } from "../ui/tagName";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import type { AssistantTurn } from "./assistantTurns";
 import { EXTERNAL, ExternalHandOffButton, type useExternalHandOff } from "../conversion/ExternalHandOff";
@@ -551,7 +552,7 @@ function SimilarCandidateItem({
       {topics.length ? (
         <div className="assistant-similar-item-tags">
           {topics.map(tag => (
-            <span key={tag} className="assistant-similar-tag"><Tag size={10} aria-hidden="true" />{tag}</span>
+            <span key={tag} className="assistant-similar-tag"><Tag size={10} aria-hidden="true" /><span data-overflow-tooltip={tag}>{tagName(tag)}</span></span>
           ))}
         </div>
       ) : null}

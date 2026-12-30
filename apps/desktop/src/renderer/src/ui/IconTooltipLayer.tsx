@@ -1,3 +1,4 @@
+import { TagNameContent } from "./tagName";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type TooltipPlacement = "top" | "right" | "bottom" | "left";
@@ -7,7 +8,20 @@ interface TooltipState {
   left: number;
   top: number;
   placement: TooltipPlacement;
-  variant: "default" | "filename";
+  variant: "default" | "filename" | "tag";
+}
+
+/** Let text wrap between formulas. Scale only a formula wider than the entire tooltip. */
+function fitTagFormulas(tooltip: HTMLElement) {
+  const label = tooltip.querySelector<HTMLElement>(".tag-tooltip-label");
+  if (!label) return;
+  const formulas = [...label.querySelectorAll<HTMLElement>(".tag-formula")];
+  for (const formula of formulas) formula.style.zoom = "";
+  const available = label.getBoundingClientRect().width;
+  const widths = formulas.map(formula => formula.getBoundingClientRect().width);
+  formulas.forEach((formula, index) => {
+    if (available > 0 && widths[index] > available) formula.style.zoom = String((available - 1) / widths[index]);
+  });
 }
 
 export function IconTooltipLayer() {
@@ -36,6 +50,7 @@ export function IconTooltipLayer() {
     if (!element || !tooltip) return;
     element.style.marginLeft = "0px";
     element.style.marginTop = "0px";
+    if (tooltip.variant === "tag") fitTagFormulas(element);
     const rect = element.getBoundingClientRect();
     // macOS draws its window buttons over the title bar, above anything the page shows there, so a tooltip that
     // would rise into the title bar opens below its control instead.
@@ -82,7 +97,7 @@ export function IconTooltipLayer() {
       const rect = target.getBoundingClientRect();
       const filename = target.dataset.overflowTooltip;
       const label = filename ?? (target.title || target.dataset.chalkLeeTooltip || "");
-      const variant = filename !== undefined || target.matches(".conversion-task-file") ? "filename" : "default";
+      const variant = target.querySelector(".tag-formula") ? "tag" : filename !== undefined || target.matches(".conversion-task-file") ? "filename" : "default";
       const menu = target.closest<HTMLElement>(".app-select-menu");
       if (menu) {
         const menuRect = menu.getBoundingClientRect();
@@ -115,7 +130,11 @@ export function IconTooltipLayer() {
       const overflowLabel = target.dataset.overflowTooltip;
       // A menu's row answers anywhere along it for its name, which is what gets cut short.
       const text = target.matches(".app-select-option") ? target.querySelector("span") ?? target : target;
-      if (overflowLabel !== undefined && text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1) return;
+      if (overflowLabel !== undefined) {
+        // Math glyphs can extend past their layout box even when the full name fits.
+        const line = text.querySelector(".tag-math-line");
+        if (line ? !line.hasAttribute("data-clipped") : text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight + 1) return;
+      }
       const label = overflowLabel ?? target.title;
       if (!label) return;
       activeTargetRef.current = target;
@@ -197,5 +216,7 @@ export function IconTooltipLayer() {
   }, []);
 
   if (!tooltip) return null;
-  return <div ref={tooltipElementRef} className="complete-icon-tooltip" data-placement={tooltip.placement} data-variant={tooltip.variant} role="tooltip" style={{ left: tooltip.left, top: tooltip.top }}>{tooltip.label}</div>;
+  return <div ref={tooltipElementRef} className="complete-icon-tooltip" data-placement={tooltip.placement} data-variant={tooltip.variant} role="tooltip" style={{ left: tooltip.left, top: tooltip.top }}>
+    {tooltip.variant === "tag" ? <span className="tag-tooltip-label"><TagNameContent text={tooltip.label} /></span> : tooltip.label}
+  </div>;
 }
