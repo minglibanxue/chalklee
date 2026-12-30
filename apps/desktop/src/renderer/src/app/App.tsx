@@ -5411,6 +5411,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                 workspaceRoot={workspace?.root.path ?? null}
                 skillFolders={skillFolders}
                 context={assistantContext}
+                paper={paperInView ? inspectorTarget?.owner : undefined}
                 describeSelection={describeAssistantSelection}
                 focusRequest={assistantFocus}
                 request={assistantRequest}

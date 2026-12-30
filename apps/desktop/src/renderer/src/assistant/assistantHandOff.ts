@@ -22,6 +22,7 @@ export function assistantHandOffText(turn: AssistantTurn, reason = "模型余额
   return [
     `请通过已连接的 ChalkLee MCP，接着完成我在 ChalkLee 里交给 ChalkLee AI 的事，它因${reason}没做完：「${user.text.trim()}」。`,
     where ? `${where}。` : "",
+    context?.folders?.length ? `当时附带的文件夹（相对于工作区）是${context.folders.map(folder => `“${folder}”`).join("、")}。` : "",
     context?.images ? `我当时附了 ${context.images} 张图片，需要的话我再发给你。` : "",
     done.length ? `ChalkLee AI 已经做了：${done.slice(0, STEPS_LISTED).join("；")}${done.length > STEPS_LISTED ? " 等" : ""}，不要重复做。` : "",
     "先用 workspace_list 看我现在在 ChalkLee 中看什么（inView），再接着做。"

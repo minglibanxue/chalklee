@@ -1,13 +1,13 @@
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
+  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folder, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
   FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquareCheck, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
 import "./assistant.css";
-import { ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantChatMessage, type AssistantConversationSummary, type AssistantDocumentRef, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
+import { ASSISTANT_ATTACHMENT_LIMIT, ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantAttachmentRef, type AssistantChatMessage, type AssistantConversationSummary, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelLabel, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
@@ -22,7 +22,7 @@ import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, windowConnectionAc
 import { useAssistant, type AssistantConversationActivity } from "./useAssistant";
 import { assistantSuggestions, type AssistantSuggestion, type AssistantSuggestionHints } from "./assistantSuggestions";
 import { assistantDragKind, assistantImageFiles, prepareAssistantImage, type AssistantImageAttachment } from "./assistantImages";
-import { readWorkspaceFileDrag, WORKSPACE_FILE_DRAG_TYPE } from "../workspace/drag";
+import { readWorkspaceEntryDrag, WORKSPACE_ENTRY_DRAG_TYPE, WORKSPACE_FILE_DRAG_TYPE } from "../workspace/drag";
 import { assistantRunFollower, type AssistantRunFollow } from "./assistantRunFollower";
 import {
   NEW_ASSISTANT_TAB_TITLE, activeAssistantTab, bindAssistantTabConversation, closeAssistantTab, ensureAssistantTab,
@@ -60,6 +60,8 @@ export interface AssistantPanelProps {
   /** Workspace-relative folders with a SKILL.md: their other files are the skill's samples, not skills. */
   skillFolders?: readonly string[];
   context: AssistantUiContext;
+  /** The active editor can be clicked again without changing the selected question or box. */
+  paper?: HTMLElement;
   /** Increment to focus the message box. */
   focusRequest: number;
   /**
@@ -108,9 +110,13 @@ export function historyGroups<T extends { updatedAt: number }>(items: T[], now =
 const NO_SKILL_FOLDERS: readonly string[] = [];
 
 /** A file's path inside the workspace, with forward slashes, as tools and messages name it. */
-function workspaceRelative(root: string | null, file: string) {
+function workspaceChildPath(root: string | null, file: string) {
   const normalized = file.replace(/\\/g, "/"), base = root?.replace(/\\/g, "/").replace(/\/+$/, "");
-  return base && normalized.startsWith(`${base}/`) ? normalized.slice(base.length + 1) : normalized;
+  return root && base !== undefined && normalized.startsWith(`${base}/`) ? normalized.slice(base.length + 1) : null;
+}
+
+function workspaceRelative(root: string | null, file: string) {
+  return workspaceChildPath(root, file) ?? file.replace(/\\/g, "/");
 }
 
 function joinWorkspaceFile(root: string, relativePath: string) {
@@ -118,7 +124,7 @@ function joinWorkspaceFile(root: string, relativePath: string) {
   return `${root.replace(/[\\/]+$/, "")}${separator}${relativePath.split("/").join(separator)}`;
 }
 
-export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, similarCallbacks, suggestionHints }: AssistantPanelProps) {
+export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_FOLDERS, context, paper, focusRequest, request, settingsRevision, describeSelection, onOpenSettings, onOpenDocument, onShowSearch, similarCallbacks, suggestionHints }: AssistantPanelProps) {
   const assistant = useAssistant(workspaceRoot, active, settingsRevision);
   // Another model added in settings, to try again with when the balance of this one runs out: not one whose balance ran
   // out here already, until settings change.
@@ -211,7 +217,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       const next = updater(previous);
       if (next === previous) return current;
       const updated = new Map(current);
-      if (!next.text && !next.attachments.files.length && !next.attachments.images.length && !next.excludedDocument && !next.excludedQuestion) {
+      if (!next.text && !next.attachments.files.length && !next.attachments.images.length && !next.excludedDocument && !next.excludedQuestion && !next.excludedPicks) {
         updated.delete(tabId);
       } else {
         updated.set(tabId, next);
@@ -219,6 +225,44 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       return updated;
     });
   }, []);
+
+  // A removal lasts for one continuous selection. Clear it when the selection leaves, including
+  // in background tabs, so returning to the same target starts a new selection.
+  useEffect(() => {
+    for (const [id, draft] of draftsRef.current) {
+      if (!draft.excludedDocument && !draft.excludedQuestion && !draft.excludedPicks) continue;
+      const { include } = composerTargets(draft, draftContext(context, draft.scope));
+      if (draft.excludedDocument && include.document || draft.excludedQuestion && include.question || draft.excludedPicks && include.picked) {
+        updateDraft(id, current => ({
+          ...current,
+          excludedDocument: include.document ? undefined : current.excludedDocument,
+          excludedQuestion: include.question ? undefined : current.excludedQuestion,
+          excludedPicks: include.picked ? undefined : current.excludedPicks
+        }));
+      }
+    }
+  }, [context, updateDraft]);
+
+  // Pressing the same question again, or selecting new text in one gesture, can leave
+  // the editor's published target unchanged. A draft pinned by a menu keeps its own target.
+  const hasRemovedSelection = Array.from(drafts.values()).some(draft => draft.excludedQuestion && !draft.scope);
+  useEffect(() => {
+    if (!paper || !hasRemovedSelection) return;
+    const reselect = (event: PointerEvent | globalThis.KeyboardEvent) => {
+      if ("button" in event && event.button !== 0) return;
+      if ("key" in event && !(event.shiftKey && /^(Arrow|Home|End|Page)/.test(event.key)) && !((event.metaKey || event.ctrlKey) && event.key === "a")) return;
+      if ((event.target as Element | null)?.closest("button, input, textarea, [role=button]")) return;
+      for (const [id, draft] of draftsRef.current) {
+        if (draft.excludedQuestion && !draft.scope) updateDraft(id, current => ({ ...current, excludedQuestion: undefined }));
+      }
+    };
+    paper.addEventListener("pointerup", reselect, true);
+    paper.addEventListener("keyup", reselect, true);
+    return () => {
+      paper.removeEventListener("pointerup", reselect, true);
+      paper.removeEventListener("keyup", reselect, true);
+    };
+  }, [paper, hasRemovedSelection, updateDraft]);
 
   // Reopen a closed conversation waiting for approval when the teacher opens the panel.
   useEffect(() => {
@@ -260,19 +304,13 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   /** What goes along with a message: what the chips leave in, and where a request from elsewhere pointed, if it did. */
   const scopedContext = useCallback((includeContext: ComposerInclude, attachments: ComposerAttachments, scope?: DraftScope): AssistantUiContext => {
     const base = draftContext(context, scope);
-    const library = base.questionLibrary;
     const pointing = includeContext.document && includeContext.question;
     return {
-      ...base,
-      pickedQuestions: includeContext.picked ? base.pickedQuestions : [],
-      pickedTotal: includeContext.picked ? base.pickedTotal : undefined,
+      ...includedContext(base, includeContext),
       attachedFiles: attachments.files,
-      activeDocument: includeContext.document ? base.activeDocument : null,
-      selectedQuestion: pointing ? base.selectedQuestion : null,
       // Removing the selection's chip leaves out the caret too; a bare caret has no chip and always goes along.
       selection: !pointing ? null : scope ? scope.selection ?? null
-        : base.place !== "library" && base.activeDocument?.kind === "chalklee" ? describeSelection?.() ?? null : null,
-      questionLibrary: library && includeContext.document ? { ...library, selected: includeContext.question ? library.selected : null } : null
+        : base.place !== "library" && base.activeDocument?.kind === "chalklee" ? describeSelection?.() ?? null : null
     };
   }, [context, describeSelection]);
 
@@ -373,9 +411,9 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }, [assistant.conversations, assistant.loaded]);
 
-  // Dropped onto the conversation: workspace files and pictures join the message; other files are imported in the tree first.
+  // Workspace files and folders travel as references. Only pictures can be added from outside.
   const [dropHint, setDropHint] = useState<"add" | "import" | null>(null);
-  const dropKind = (event: DragEvent) => event.dataTransfer.types.includes(WORKSPACE_FILE_DRAG_TYPE) ? "add"
+  const dropKind = (event: DragEvent) => event.dataTransfer.types.some(type => type === WORKSPACE_ENTRY_DRAG_TYPE || type === WORKSPACE_FILE_DRAG_TYPE) ? "add"
     : assistantDragKind(event.dataTransfer) === "images" ? "add" : assistantDragKind(event.dataTransfer) ? "import" : null;
   const onDragOver = (event: DragEvent) => {
     const kind = dropKind(event);
@@ -391,8 +429,14 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     setDropHint(null);
     if (kind === "import") { assistant.showNotice("PDF、Word 等文件请先拖到左侧目录导入，再从目录拖进对话。"); return; }
     if (disabledReason) return;
-    const files = readWorkspaceFileDrag(event.dataTransfer);
-    composerRef.current?.attach(files, files.length ? [] : Array.from(event.dataTransfer.files));
+    const entries = readWorkspaceEntryDrag(event.dataTransfer);
+    if (!entries.length) { composerRef.current?.attach([], Array.from(event.dataTransfer.files)); return; }
+    const files = entries.filter(entry => {
+      const relative = workspaceChildPath(workspaceRoot, entry.path);
+      return relative && !/[\r\n]/.test(relative) && relative.split("/").every(part => part && !part.startsWith("."));
+    });
+    if (files.length !== entries.length) assistant.showNotice("只能添加当前工作区里的文件和文件夹。");
+    composerRef.current?.attach(files, []);
   };
 
   // The request names its own question: the paper's selection may not have reached the context yet.
@@ -541,7 +585,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       const sent = scopedContext(composerTargets(draft, draftContext(context, draft.scope)).include, draft.attachments, draft.scope);
       await window.chalkLee.copyText(externalRequestText(draft.text, sent, file => workspaceRelative(workspaceRoot, file), draft.attachments.images.length));
       // Handed over like a message sent: the box is ready for the next one.
-      updateDraft(tabId, current => ({ ...current, text: "", attachments: NO_ATTACHMENTS, scope: undefined }));
+      updateDraft(tabId, () => EMPTY_DRAFT);
     },
     onSetUpAgent: () => onOpenSettings("mcp")
   }, setHandOffFailure);
@@ -572,13 +616,18 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     if (!(activeDraft.text && activeDraft.text !== before.text) && !(activeSimilarConfig && activeSimilarConfig !== before.similar)) return;
     setComposerHandedOff(false); setSimilarHandedOff(false); setHandOffFailure("");
   }, [activeDraft.text, activeSimilarConfig, setComposerHandedOff, setSimilarHandedOff]);
-  // A suggestion becomes the words to hand off, for the teacher to look over first.
+  const composerContext = useMemo(() => draftContext(context, activeDraft.scope), [context, activeDraft.scope]);
+  const { include } = composerTargets(activeDraft, composerContext);
+  // Suggestions use the same chips as typing a message, without replacing an unsent draft's words.
   const pickSuggestion = useCallback((text: string) => {
-    if (configured) { send(text, { document: true, question: true, picked: true }); return; }
+    if (configured) {
+      send(text, include, activeDraft.attachments, activeDraft.scope);
+      updateDraft(activeTab.tabId, current => ({ ...EMPTY_DRAFT, text: current.text }));
+      return;
+    }
     updateDraft(activeTab.tabId, current => ({ ...current, text }));
     requestAnimationFrame(() => composerRef.current?.focusEnd(text.length));
-  }, [activeTab.tabId, configured, send, updateDraft]);
-  const composerContext = useMemo(() => draftContext(context, activeDraft.scope), [context, activeDraft.scope]);
+  }, [activeTab.tabId, configured, send, updateDraft, include, activeDraft]);
 
   return (
     <section className="assistant-panel" aria-label="ChalkLee AI" onDragOver={onDragOver} onDrop={onDrop}
@@ -657,7 +706,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
             onSubmit={submitActiveSimilarConfig}
             onCancel={clearActiveSimilarConfig}
           />
-        ) : <AssistantEmpty suggestions={assistantSuggestions(context, suggestionHints)} disabled={Boolean(disabledReason)} onPick={pickSuggestion} />}
+        ) : <AssistantEmpty suggestions={assistantSuggestions(includedContext(composerContext, include), suggestionHints)} disabled={Boolean(disabledReason)} onPick={pickSuggestion} />}
         onApprove={(id, allow) => assistant.approve(activeTab.conversationId, id, allow)} onRetry={() => assistant.retry(activeTab.conversationId)}
         retryWith={fallback && { name: fallback.name, retry: () => {
           const from = assistant.models?.current?.serviceId;
@@ -1073,18 +1122,19 @@ function TurnError({ message, onRetry, latest, retryWith, onOpenSettings }: {
 /** The message, and under it what went along with it, side by side while they fit. */
 function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role: "user" }> }) {
   const context = message.context;
-  const items: Array<{ key: string; icon: LucideIcon; text: string }> = [
+  const items: Array<{ key: string; icon: LucideIcon; text: string; title?: string }> = [
     ...context?.library !== undefined ? [{ key: "library", icon: List, text: `题库${context.library ? ` · ${context.library}` : ""}${context.question ? ` · ${context.question}` : ""}` }]
       : context?.document ? [{ key: "document", icon: FileText, text: `${context.document}${context.question ? ` · ${context.question}` : ""}` }] : [],
     ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题` }] : [],
     ...context?.files?.length ? [{ key: "files", icon: FileText, text: context.files.join("、") }] : [],
+    ...context?.folders?.length ? [{ key: "folders", icon: Folder, text: context.folders.map(folder => folder.split("/").pop()).join("、"), title: context.folders.join("\n") }] : [],
     ...context?.images ? [{ key: "images", icon: ImageIcon, text: `${context.images} 张图片` }] : []
   ];
   return (
     <div className="assistant-user">
       <div className="assistant-user-bubble">{message.text}</div>
       {items.length ? <div className="assistant-user-context">
-        {items.map(item => <span key={item.key} title={item.text}><item.icon size={11} aria-hidden="true" /><span>{item.text}</span></span>)}
+        {items.map(item => <span key={item.key} title={item.title ?? item.text}><item.icon size={11} aria-hidden="true" /><span>{item.text}</span></span>)}
       </div> : null}
     </div>
   );
@@ -1332,13 +1382,26 @@ function AssistantHistory({ conversations, currentId, activity, anchor, onSelect
 
 /* ---------- composer ---------- */
 
-interface ComposerHandle { focus(): void; focusEnd(position: number): void; attach(files: AssistantDocumentRef[], images: File[]): void }
-interface ComposerAttachments { files: AssistantDocumentRef[]; images: AssistantImageAttachment[] }
+interface ComposerHandle { focus(): void; focusEnd(position: number): void; attach(files: AssistantAttachmentRef[], images: File[]): void }
+interface ComposerAttachments { files: AssistantAttachmentRef[]; images: AssistantImageAttachment[] }
 /** What a request from elsewhere (a question's menu, a picture's 识别题目) named, kept with its words in the message box. */
 type DraftScope = Pick<AssistantUiContext, "activeDocument" | "selectedQuestion" | "selection" | "pointedAt">;
 /** The context the message box shows and sends: a request's own document and question, in place of what is in view now. */
 function draftContext(context: AssistantUiContext, scope: DraftScope | undefined): AssistantUiContext {
   return scope ? { ...context, place: "documents", questionLibrary: null, ...scope } : context;
+}
+function includedContext(base: AssistantUiContext, include: ComposerInclude): AssistantUiContext {
+  const library = base.questionLibrary;
+  const pointing = include.document && include.question;
+  return {
+    ...base,
+    pickedQuestions: include.picked ? base.pickedQuestions : [],
+    pickedTotal: include.picked ? base.pickedTotal : undefined,
+    activeDocument: include.document ? base.activeDocument : null,
+    selectedQuestion: pointing ? base.selectedQuestion : null,
+    pointedAt: pointing ? base.pointedAt : null,
+    questionLibrary: library && include.document ? { ...library, selected: include.question ? library.selected : null } : null
+  };
 }
 /** The open document a request names, as the context describes documents. */
 function requestDocument(context: AssistantUiContext, path: string): AssistantUiContext["activeDocument"] {
@@ -1349,11 +1412,13 @@ function requestDocument(context: AssistantUiContext, path: string): AssistantUi
 /** What the chips stand for, each by a key that changes when the teacher looks at something else, and which are left in. */
 function composerTargets(draft: ComposerDraft, context: AssistantUiContext) {
   const library = context.place === "library" ? context.questionLibrary ?? null : null;
-  const documentPath = library ? "\u0000library" : context.activeDocument?.path;
+  const documentPath = library ? `\u0000library\u0000${library.conditions.join("\u0000")}` : context.activeDocument?.path;
   const pointed = context.pointedAt?.kind === "box" ? `box\u0000${context.pointedAt.id}` : context.pointedAt?.kind;
-  const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}` : context.selectedQuestion?.id ?? pointed;
+  const selection = context.selectedQuestion ? `question\u0000${context.selectedQuestion.id}` : pointed;
+  const questionId = library ? library.selected && `${library.selected.path}\u0000${library.selected.questionId}`
+    : selection && `${documentPath}\u0000${selection}`;
   const picked = context.pickedQuestions ?? [];
-  const pickedSignature = picked.length ? picked.map(item => `${item.kind ?? "q"}\u0000${item.path}\u0000${item.questionId}`).join("\u0001") : undefined;
+  const pickedSignature = picked.length ? [context.pickedTotal ?? picked.length, ...picked.map(item => `${item.kind ?? "q"}\u0000${item.path}\u0000${item.questionId}`)].join("\u0001") : undefined;
   const include: ComposerInclude = {
     document: !documentPath || draft.excludedDocument !== documentPath,
     question: !questionId || draft.excludedQuestion !== questionId,
@@ -1477,18 +1542,24 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
     ? library.selected && item.path === library.selected.path && item.questionId === library.selected.questionId
     : context.selectedQuestion && item.path === context.activeDocument?.path && item.questionId === context.selectedQuestion.id);
   const activePath = context.activeDocument?.path;
-  const attach = useCallback((dropped: AssistantDocumentRef[], images: File[]) => {
+  const attach = useCallback((dropped: AssistantAttachmentRef[], images: File[]) => {
     // The open document already has its own chip: dropping it again just attaches that chip.
     if (dropped.some(file => file.path === activePath)) {
       onDraftChange(current => current.excludedDocument ? { ...current, excludedDocument: undefined } : current);
     }
-    const files = dropped.filter(file => file.path !== activePath);
+    const seen = new Set(attachments.files.map(file => file.path));
+    const files = dropped.filter(file => {
+      if (file.path === activePath || seen.has(file.path)) return false;
+      seen.add(file.path);
+      return true;
+    });
+    if (seen.size > ASSISTANT_ATTACHMENT_LIMIT) onNotice(`每条消息最多附带 ${ASSISTANT_ATTACHMENT_LIMIT} 个文件或文件夹。`);
     if (files.length) {
       onDraftChange(current => ({
         ...current,
         attachments: {
           ...current.attachments,
-          files: [...current.attachments.files, ...files.filter(file => !current.attachments.files.some(item => item.path === file.path))]
+          files: [...current.attachments.files, ...files].slice(0, ASSISTANT_ATTACHMENT_LIMIT)
         }
       }));
     }
@@ -1501,7 +1572,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         .catch(error => onNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
     }
     inputRef.current?.focus();
-  }, [onDraftChange, onNotice, activePath]);
+  }, [onDraftChange, onNotice, activePath, attachments.files]);
   useImperativeHandle(ref, () => ({
     focus: () => inputRef.current?.focus(),
     focusEnd: position => {
@@ -1563,7 +1634,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
     if (handOff) { if (canHandOff) void handOff.handOff(); return; }
     if (!canSend) return;
     onSend(text.trim(), include, attachments, draft.scope);
-    onDraftChange(current => ({ ...current, text: "", attachments: NO_ATTACHMENTS, scope: undefined }));
+    onDraftChange(() => EMPTY_DRAFT);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1615,8 +1686,9 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         </span> : null}</> : null}
         {pickedChip}
         {attachments.files.map(file => <span key={file.path} className="assistant-context-chip" title={file.path}>
-          <FileText size={12} aria-hidden="true" /><span>{file.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
-          <button type="button" aria-label={`不附带${file.name}`} title="不附带这个文件" onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, files: current.attachments.files.filter(item => item.path !== file.path) } }))}><X size={11} /></button>
+          {file.kind === "directory" ? <Folder size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
+          <span>{file.kind === "directory" ? file.name : file.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
+          <button type="button" aria-label={`不附带${file.name}`} title={file.kind === "directory" ? "不附带这个文件夹" : "不附带这个文件"} onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, files: current.attachments.files.filter(item => item.path !== file.path) } }))}><X size={11} /></button>
         </span>)}
       </div> : null}
       {attachments.images.length ? <div className="assistant-context-chips">

@@ -303,18 +303,24 @@ describe("AssistantService on the Pi coding-agent session", () => {
     reloaded.close();
   });
 
-  it("sends dropped pictures and workspace files with the message, leaving out files outside the workspace", async () => {
+  it("sends pictures, files and folder references, leaving out private and external paths", async () => {
     let request: TranscriptContext | undefined;
     faux.setResponses([requestContext => { request = requestContext; return fauxAssistantMessage("这是一道二次函数题。"); }]);
-    const attachedFiles = [{ path: path.join(root, "八年级", "月考.chalklee"), name: "月考.chalklee", kind: "chalklee" as const }, { path: path.join(state, "外面.pdf"), name: "外面.pdf", kind: "pdf" as const }];
+    const attachedFiles = [
+      { path: path.join(root, "八年级", "月考.chalklee"), name: "月考.chalklee", kind: "chalklee" as const },
+      { path: path.join(state, "外面.pdf"), name: "外面.pdf", kind: "pdf" as const },
+      ...[path.join(root, "八年级", "练习.pdf"), root, path.join(state, "外部目录"), path.join(root, ".chalklee", "assistant")]
+        .map(folder => ({ path: folder, name: path.basename(folder), kind: "directory" as const }))
+    ];
     const { conversationId } = await service.send({ text: "", context: { ...context, attachedFiles }, images: [{ data: PIXEL, mimeType: "image/png" }] });
     const conversation = await settled(conversationId);
     const user = request!.messages.find(message => message.role === "user")!;
     expect(user.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image", mimeType: "image/png" })]));
     expect(userTexts(request!)[0]).toContain("附带文件：八年级/月考.chalklee");
+    expect(userTexts(request!)[0].split("\n").filter(line => line.startsWith("附带文件夹："))).toEqual(["附带文件夹：八年级/练习.pdf"]);
     expect(userTexts(request!)[0]).toContain("附带图片：1 张");
     expect(userTexts(request!)[0]).not.toContain("外面.pdf");
-    expect(conversation.messages[0]).toMatchObject({ role: "user", text: "请看图片。", context: { files: ["月考"], images: 1 } });
+    expect(conversation.messages[0]).toMatchObject({ role: "user", text: "请看图片。", context: { files: ["月考"], folders: ["八年级/练习.pdf"], images: 1 } });
   });
 
   it("asks before destructive tools and reports a refusal to the model", async () => {

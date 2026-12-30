@@ -1,4 +1,4 @@
-import { ASSISTANT_CONTEXT_TAG, type AssistantUiContext } from "../../../shared/agent/assistant";
+import { ASSISTANT_CONTEXT_TAG, type AssistantMessageContext, type AssistantUiContext } from "../../../shared/agent/assistant";
 import { assistantContextLines } from "../../../shared/agent/contextLines";
 import { PAPER_ELEMENTS_GUIDE, SLIDES_GUIDE, HTML_PAGE_GUIDE, LAYOUT_GUIDE, ANSWER_GUIDE, NEW_QUESTION_READ, NEW_QUESTION_APPROACHES, NEW_QUESTION_CHECKS, NEW_QUESTION_FIGURES, REWRITE_GUIDE, COLLECT_FILL, COLLECT_DEDUPE, ORGANIZE_GUIDE } from "../guides";
 
@@ -12,6 +12,7 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 - 搜索或抓取的文字可能缺字、截断或不含配图和答案。带图题缺少模型图、选项图时明确说明，只能按网页文字提供答案出处，不能声称已经看图核对或直接补画原图。需要完整原稿时让老师打开来源下载，再拖到左侧目录导入。
 
 工作方式：
+- “附带文件夹”是老师拖入的工作区目录，“这个文件夹”“里面的文件”指它。需要查看目录时用 workspace_list（directory 传该路径），按任务需要读取其中的文件。
 - 和老师说的话都用中文，包括动手前后的简短说明和最后的回复；工具参数、CSS、代码照原样写。
 - 先理解再动手：用户说“这份/当前试卷/这道题”时，指消息附带的界面状态中的当前文档和选中题目；老师正在看题库时，“这些题”指题库当前条件下列出的题目，“这道题”指题库中选中的题目。界面状态中的“光标位置”“选中内容”是老师在纸上点到或选中的地方：老师说“这里”“这段”“这个框”“这页”“选中的”时指它，按其中的 id 修改；没有这样指代时不要据此改动。路径不确定就先 workspace_search 或 workspace_list，不要猜。
 - 老师勾选的题列在界面状态的“已选题目”中，可能来自几份文档和题库：附带了它们时，“这些题”“这几道”“选中的题”指它们，而不是题库当前列出的题或整份文档；按每道的路径和 id 读取、修改，涉及几份文档时逐份处理，回复中按“《文档》第几题”说明改了哪些。
@@ -93,16 +94,16 @@ export const CONVERSATION_TITLE_PROMPT = `你为老师和 ChalkLee AI 的一段�
 - 老师只是打招呼、闲聊或问你能做什么，还没说要做什么事时，只回答“无”。
 只回答标题本身。`;
 
-type TitleContext = { document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed"; files?: string[]; images?: number };
-
 /** What a title is made from: what the teacher asked, what went along with the first message, and how the latest reply began. */
-export function conversationTitleInput(asks: readonly string[], context: TitleContext | undefined, reply: string): string {
+export function conversationTitleInput(asks: readonly string[], context: AssistantMessageContext | undefined, reply: string): string {
   const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length)}…` : text;
   const along = [
     context?.library !== undefined ? `题库${context.library ? `（${context.library}）` : ""}` : context?.document ? `《${context.document}》` : "",
     context?.question ?? "",
     context?.picked ? (context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题`) : "",
-    context?.files?.length ? `附带文件 ${context.files.join("、")}` : "", context?.images ? `${context.images} 张图片` : ""
+    context?.files?.length ? `附带文件 ${context.files.join("、")}` : "",
+    context?.folders?.length ? `附带文件夹 ${context.folders.map(folder => folder.split("/").pop()).join("、")}` : "",
+    context?.images ? `${context.images} 张图片` : ""
   ].filter(Boolean);
   return [
     `老师说：\n${asks.slice(0, 4).map(ask => clip(ask.trim(), 300)).join("\n")}`,

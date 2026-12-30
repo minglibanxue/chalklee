@@ -577,9 +577,10 @@
 .assistant-similar-item-body .question-bank-options { gap: 2px 14px; }
 .assistant-similar-item-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .assistant-similar-tag {
-  display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px;
+  display: inline-flex; align-items: center; gap: 3px; min-height: 20px; max-width: 100%; box-sizing: border-box; padding: 0 6px;
   border-radius: 5px; color: var(--cm-ui-muted); background: var(--cm-ui-surface-soft); font-size: var(--cm-font-size-small);
 }
+.assistant-similar-tag > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .assistant-similar-item-actions {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px;
   border-top: .5px solid var(--cm-ui-divider);

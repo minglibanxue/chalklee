@@ -131,6 +131,7 @@ describe("handing a request to an app outside ChalkLee", async () => {
       activeDocument: { path: "/w/数学/期中.chalklee", name: "期中.chalklee", kind: "chalklee", dirty: true },
       selectedQuestion: { id: "q3", label: "第 3 题" },
       openDocuments: [{ path: "/w/其他.chalklee", name: "其他.chalklee", kind: "chalklee" }],
+      attachedFiles: [{ path: "/w/数学/单元练习", name: "单元练习", kind: "directory" }],
       pickedQuestions: [{ path: "/w/数学/期中.chalklee", questionId: "q5", label: "第 5 题", document: "期中" }]
     }, relative, 2);
     expect(text.split("\n")).toEqual([
@@ -140,6 +141,7 @@ describe("handing a request to an app outside ChalkLee", async () => {
       "选中题目：第 3 题，id q3",
       "已选题目：共 1 道（老师勾选的，“这些题”“选中的题”指它们）",
       "- 《期中》第 5 题，数学/期中.chalklee，id q5",
+      "附带文件夹：数学/单元练习",
       "我还附了 2 张图片，复制不过来，需要的话我再发给你。"
     ]);
   });

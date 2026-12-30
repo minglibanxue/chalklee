@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
-import { WORKSPACE_ENTRY_DRAG_TYPE, WORKSPACE_FILE_DRAG_TYPE } from "./drag";
+import { readWorkspaceEntryDrag, WORKSPACE_FILE_DRAG_TYPE } from "./drag";
 import { WorkspaceTree } from "./WorkspaceTree";
 
 let root: Root, container: HTMLElement, win: Window & typeof globalThis;
@@ -67,7 +67,9 @@ describe("moving entries by dragging them in the tree", () => {
     const onMove = mount();
     const data = transfer();
     drag("dragstart", row("/workspace/高一"), data);
-    expect(data.data.get(WORKSPACE_ENTRY_DRAG_TYPE)).toBe("/workspace/高一");
+    expect(readWorkspaceEntryDrag({ getData: (type: string) => data.data.get(type) ?? "" } as DataTransfer))
+      .toEqual([{ path: "/workspace/高一", name: "高一", kind: "directory" }]);
+    expect(data.effectAllowed).toBe("copyMove");
     expect(data.data.has(WORKSPACE_FILE_DRAG_TYPE)).toBe(false);
     expect(drag("dragover", row("/workspace/高一/期中"), data)).toBe(false);
     expect(drag("dragover", row("/workspace/高一/讲义.chalklee"), data)).toBe(false);

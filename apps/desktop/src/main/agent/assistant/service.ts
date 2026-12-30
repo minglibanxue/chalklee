@@ -14,6 +14,7 @@ import { importModel, importStream, type ImportCredentials } from "../../convers
 import { pictureOnWhite } from "../../conversion/visionImage";
 import { createPiModelRuntime, type PiProviderStream } from "../piModel";
 import { workspaceStorageDirectory } from "../../workspace/storage";
+import { isIgnoredName } from "../../workspace/treeEntries";
 import type { AssistantMemory } from "./memory";
 import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, conversationTitle, conversationTitleInput, skillsPrompt, splitAssistantContext } from "./prompt";
 import { readSkills } from "../../workspace/skills";
@@ -231,9 +232,10 @@ export function assistantChatMessage(id: string, message: AgentMessage): Assista
     const picked = Number(pickedMatch?.[2] ?? 0);
     const pickedKind = pickedMatch?.[1] === "知识" ? "knowledge" as const : pickedMatch?.[1] === "内容" ? "mixed" as const : undefined;
     const files = [...context?.matchAll(/^附带文件：(.+)$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, ""));
+    const folders = [...context?.matchAll(/^附带文件夹：(.+)$/gm) ?? []].map(match => match[1]);
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
     const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
-      ...(files.length ? { files } : {}), ...(images ? { images } : {}) };
+      ...(files.length ? { files } : {}), ...(folders.length ? { folders } : {}), ...(images ? { images } : {}) };
     return { role: "user", id, text, timestamp: message.timestamp, ...(Object.keys(shown).length ? { context: shown } : {}) };
   }
   if (message.role === "assistant") {
@@ -455,8 +457,11 @@ export class AssistantService {
     claimConversation(conversation, client);
     const root = conversation.root;
     const relative = (file: string) => path.relative(root, file).split(path.sep).join("/") || file;
-    // Attached files are named relative to the workspace; anything outside it is not the assistant's to read.
-    const attachedFiles = request.context.attachedFiles?.filter(file => { const name = path.relative(root, file.path); return name && !name.startsWith("..") && !path.isAbsolute(name); });
+    // Only name visible workspace entries. Listing a folder is left to workspace_list when needed.
+    const attachedFiles = request.context.attachedFiles?.filter(file => {
+      const name = path.relative(root, file.path);
+      return name && !path.isAbsolute(name) && !/[\r\n]/.test(name) && !name.split(path.sep).some(isIgnoredName);
+    });
     const context = { ...request.context, attachedFiles };
     // Pictures are numbered across the conversation, so a later message can still say "图片 1".
     const first = this.conversationPictures(conversation).length + 1;

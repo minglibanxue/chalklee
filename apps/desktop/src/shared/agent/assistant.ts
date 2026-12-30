@@ -7,6 +7,8 @@ import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficult
 import type { WebSearchSource } from "../settings/webSearch";
 
 export interface AssistantDocumentRef { path: string; name: string; kind: DocumentKind }
+export type AssistantAttachmentRef = AssistantDocumentRef | { path: string; name: string; kind: "directory" };
+export const ASSISTANT_ATTACHMENT_LIMIT = 20;
 
 export type AssistantBlockKind = "paragraph" | "heading" | "image" | "graphic" | "formula" | "table" | "answerLines";
 /** Where the caret or selection is in the open paper, so “这里”“这段”“这个框”“这页” need no description. */
@@ -38,8 +40,8 @@ export interface AssistantUiContext {
   place?: "documents" | "library";
   /** In the library: its conditions and the question picked there, unless the teacher detached them. */
   questionLibrary?: AssistantLibraryContext | null;
-  /** Workspace files the teacher dragged onto the conversation for this message. */
-  attachedFiles?: AssistantDocumentRef[];
+  /** Workspace entries named for this message. A folder is one reference, regardless of its contents. */
+  attachedFiles?: AssistantAttachmentRef[];
   /** Questions the teacher ticked in papers or the library, in the order picked: “这些题” for them. */
   pickedQuestions?: AssistantPickedQuestion[];
   /** How many are ticked when there are more than one message names. */
@@ -110,8 +112,13 @@ export type AssistantContentPart =
   | { type: "thinking"; thinking: string }
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 
+export interface AssistantMessageContext {
+  document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed";
+  files?: string[]; folders?: string[]; images?: number;
+}
+
 export type AssistantChatMessage =
-  | { role: "user"; id: string; text: string; context?: { document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed"; files?: string[]; images?: number }; timestamp: number }
+  | { role: "user"; id: string; text: string; context?: AssistantMessageContext; timestamp: number }
   | {
     role: "assistant"; id: string; content: AssistantContentPart[]; stopReason?: string; errorMessage?: string; timestamp: number;
     /** When the message ended, and for the first reply after a retry, when the retry asked again. */
@@ -270,10 +277,16 @@ const image = (value: unknown): AssistantImage | null => {
   return data && /^[A-Za-z0-9+/]+=*$/.test(data) && IMAGE_TYPES.includes(item!.mimeType as AssistantImage["mimeType"]) ? { data, mimeType: item!.mimeType as AssistantImage["mimeType"] } : null;
 };
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max ? value : null;
-const documentRef = (value: unknown): AssistantDocumentRef | null => {
+export const assistantAttachmentRef = (value: unknown): AssistantAttachmentRef | null => {
   const item = value && typeof value === "object" ? value as Record<string, unknown> : null;
   const file = text(item?.path, 4096), name = text(item?.name, 400);
-  return file && name && KINDS.includes(item!.kind as typeof KINDS[number]) ? { path: file, name, kind: item!.kind as AssistantDocumentRef["kind"] } : null;
+  if (!file || !name) return null;
+  if (item?.kind === "directory") return { path: file, name, kind: "directory" };
+  return KINDS.includes(item?.kind as DocumentKind) ? { path: file, name, kind: item?.kind as DocumentKind } : null;
+};
+const documentRef = (value: unknown): AssistantDocumentRef | null => {
+  const entry = assistantAttachmentRef(value);
+  return entry?.kind === "directory" ? null : entry;
 };
 
 const library = (value: unknown): AssistantLibraryContext | null => {
@@ -344,7 +357,7 @@ export function normalizeAssistantSendRequest(input: unknown): AssistantSendRequ
       selectedQuestion: selectedId ? { id: selectedId, label: text(selected?.label, 80) } : null,
       selection: selection(context.selection),
       openDocuments: Array.isArray(context.openDocuments) ? context.openDocuments.slice(0, 50).flatMap(item => documentRef(item) ?? []) : [],
-      attachedFiles: Array.isArray(context.attachedFiles) ? context.attachedFiles.slice(0, 20).flatMap(item => documentRef(item) ?? []) : [],
+      attachedFiles: Array.isArray(context.attachedFiles) ? context.attachedFiles.slice(0, ASSISTANT_ATTACHMENT_LIMIT).flatMap(item => assistantAttachmentRef(item) ?? []) : [],
       basketCount: Number.isInteger(context.basketCount) && (context.basketCount as number) >= 0 ? context.basketCount as number : 0,
       place: context.place === "library" ? "library" : "documents",
       questionLibrary: library(context.questionLibrary),
