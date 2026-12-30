@@ -170,6 +170,26 @@ describe("editing a question's content from the library", () => {
     }
   });
 
+  it("keeps a blank that changed shape after opening an edit or before undoing it", async () => {
+    const make = (shape: "box" | "circle", stem = "原题干") => {
+      const node = question("a", { stem });
+      const first = node.content[0].content[0];
+      if (first.type === "paragraph") first.content!.push({ type: "blank", attrs: { id: "gap", shape } });
+      return node;
+    };
+    await write("甲", make("box"));
+    const { node } = await service.readQuestionForEdit(fileOf("甲"), "a");
+    const edit = { ...at("甲", "a"), before: node, after: make("box", "改后的题干") };
+    await write("甲", make("circle"));
+    await expect(service.saveQuestionContent(edit, [])).rejects.toThrow("已在别处修改");
+    expect(await saved("甲", "a")).toEqual(make("circle"));
+    await write("甲", make("box"));
+    const result = await service.saveQuestionContent(edit, []);
+    await write("甲", make("circle", "改后的题干"));
+    expect((await service.restoreQuestionContent(result.changes[0])).kept).toBe(true);
+    expect(await saved("甲", "a")).toEqual(make("circle", "改后的题干"));
+  });
+
   it("refuses to overwrite a question changed since it was opened", async () => {
     await write("甲", question("a"));
     const loaded = await service.readQuestionForEdit(fileOf("甲"), "a");
@@ -230,11 +250,11 @@ describe("editing a question's content from the library", () => {
 describe("redrawn pictures", () => {
   const redrawn = (mark: string) => ({ tikz: `\\draw (0,0)--(${mark},1);`, svg: `<svg viewBox="0 0 2 1" width="20" height="10"><path d="M0 0h${mark}"/></svg>` });
   const picture = { id: "original", path: "assets/original.png", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) };
-  async function writeFigure(name: string, id: string, redraw?: ReturnType<typeof redrawn>) {
+  async function writeFigure(name: string, id: string, redraw?: ReturnType<typeof redrawn>, data = picture.data) {
     const document: ChalkLeeDocument = createEmptyChalkLeeDocument(name), node = question(id);
     node.content[0].content!.push({ type: "image", attrs: { id: `${id}_figure`, assetId: "original", ...(redraw ? { redraw } : {}) } } as never);
     document.content.content = [node];
-    await writeFile(fileOf(name), await createChalkLeeArchive(document, [picture]));
+    await writeFile(fileOf(name), await createChalkLeeArchive(document, [{ ...picture, data }]));
   }
   const figureOf = (node: QuestionContentNode) => node.content!.find(child => child.type === "questionStem")!.content!.find(child => child.type === "image")!;
   const redrawOf = async (name: string, id: string) => figureOf(await saved(name, id) as QuestionContentNode).attrs!.redraw;
@@ -245,16 +265,32 @@ describe("redrawn pictures", () => {
   };
   const open = (name: string, id: string, ...copies: Array<[string, string]>) => service.readQuestionForEdit(fileOf(name), id, [at(name, id), ...copies.map(copy => at(...copy))]);
 
-  it("still counts copies as one question, and each keeps its own redrawing when the words change", async () => {
+  it("does not sync across different displayed drawings, even with a shared underlying picture", async () => {
     await writeFigure("甲", "a"); await writeFigure("乙", "b", redrawn("1"));
     const loaded = await open("甲", "a", ["乙", "b"]);
-    expect(loaded.syncPapers).toBe(2);
+    expect(loaded.syncPapers).toBe(1);
+    const before = await readFile(fileOf("乙"));
     const result = await service.saveQuestionContent({ ...at("甲", "a"), before: loaded.node, after: withStem(loaded.node, "改好的题干") }, [at("甲", "a"), at("乙", "b")]);
-    expect(result).toMatchObject({ different: [], failed: [], error: null });
-    expect(part(await saved("乙", "b"), "questionStem")).toBe("改好的题干");
+    expect(result).toMatchObject({ different: ["乙"], failed: [], error: null });
+    expect(await readFile(fileOf("乙"))).toEqual(before);
     expect(await redrawOf("乙", "b")).toEqual(redrawn("1"));
     expect(await redrawOf("甲", "a")).toBeUndefined();
-    expect((await readChalkLeeArchive(await readFile(fileOf("乙")))).assets.original).toEqual(picture.data);
+  });
+
+  it("syncs wording under the same drawing without replacing either original picture", async () => {
+    const second = new Uint8Array([4, 5, 6]);
+    await writeFigure("甲", "a", redrawn("1"));
+    await writeFigure("乙", "b", redrawn("1"), second);
+    const { node, syncPapers } = await open("甲", "a", ["乙", "b"]);
+    expect(syncPapers).toBe(2);
+    const result = await service.saveQuestionContent({ ...at("甲", "a"), before: node, after: withStem(node, "新的题干") }, [at("甲", "a"), at("乙", "b")]);
+    expect(result).toMatchObject({ different: [], failed: [], error: null });
+    expect(part(await saved("乙", "b"), "questionStem")).toBe("新的题干");
+    for (const [name, bytes] of [["甲", picture.data], ["乙", second]] as const) {
+      const archive = await readChalkLeeArchive(await readFile(fileOf(name)));
+      expect(archive.assets.original).toEqual(bytes);
+      expect(archive.manifest.assets).toHaveLength(1);
+    }
   });
 
   it("gives copies a redrawing that changed, and takes it away again on undo", async () => {

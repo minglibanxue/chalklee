@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, validateChalkLeeSemantics, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "./newDocument";
+import { extractQuestionBankEntries } from "../questionBank/search";
 import { mergeChalkLeeDocuments, mergedName, mergeOrder, splitChalkLeeDocument, type CombineSource } from "./combine";
 
 type Block = { type: string; attrs: Record<string, unknown>; content?: Block[] };
@@ -52,6 +53,67 @@ describe("merging ChalkLee", () => {
     const second = await source("b.chalklee", [question("q3", "三"), question("q4", "四", { mode: "fixed", label: "例" })]);
     const merged = mergeChalkLeeDocuments([first, second], "合并");
     expect(numbers(merged.document)).toEqual([{ mode: "auto" }, { mode: "auto" }, { mode: "fixed", label: "1" }, { mode: "fixed", label: "例" }]);
+  });
+
+  it("retains each paper's region in a mixed collection, respecting individual sources", async () => {
+    const first = await source("a.chalklee", [question("q1", "一")], {}, document => { document.metadata.region = "浙江/杭州"; });
+    const second = await source("b.chalklee", [question("q2", "二"), question("q3", "三", { mode: "auto" }, { citation: "上海中考" })],
+      {}, document => { document.metadata.region = "北京"; });
+    const merged = mergeChalkLeeDocuments([first, second], "练习");
+    expect(merged.document.metadata.region).toBeUndefined();
+    const entries = extractQuestionBankEntries((await reopened(merged)).document, {
+      path: "/w/练习.chalklee", relativePath: "练习.chalklee", documentTitle: "练习"
+    });
+    expect(entries.map(entry => entry.region)).toEqual(["浙江/杭州", "北京", "上海"]);
+    expect(entries.every(entry => !entry.ownRegion)).toBe(true);
+  });
+
+  it("keeps a national title without a year through merging, splitting and saving in a local folder", async () => {
+    const national = await source("原题.chalklee", [question("q", "求面积")], {}, doc => { doc.metadata.title = "新高考Ⅰ卷"; });
+    const local = await source("宁波中考.chalklee", [question("q", "求体积")]);
+    const merged = await reopened(mergeChalkLeeDocuments([local, national], "周测"));
+    const regions = (document: ChalkLeeDocument) => extractQuestionBankEntries(document, {
+      path: "/w/杭州/周测.chalklee", relativePath: "杭州/周测.chalklee", documentTitle: "周测"
+    }).map(entry => entry.region);
+    expect(regions(merged.document)).toEqual(["浙江/宁波", undefined]);
+    const [part] = splitChalkLeeDocument(national, [{ firstId: "q", name: "练习" }]);
+    expect(regions((await reopened(part)).document)).toEqual([undefined]);
+    expect(questionsOf(national.document)[0].attrs).toEqual({ id: "q", number: { mode: "auto" } });
+  });
+
+  it("keeps a corrected paper region when the old file name alone suggests a national exam", async () => {
+    const paper = await source("新高考Ⅰ.chalklee", [question("q", "求周长")], {}, doc => { doc.metadata.region = "浙江/杭州"; });
+    const second = await source("月考.chalklee", [question("q2", "求面积")], {}, doc => { doc.metadata.region = "浙江/杭州"; });
+    const [part] = splitChalkLeeDocument(paper, [{ firstId: "q", name: "练习" }]);
+    for (const result of [part, mergeChalkLeeDocuments([paper, second], "练习")]) {
+      const { document } = await reopened(result);
+      expect(document.metadata.region).toBe("浙江/杭州");
+      const entries = () => extractQuestionBankEntries(document, {
+        path: "/w/练习.chalklee", relativePath: "练习.chalklee", documentTitle: "练习"
+      });
+      const [item] = entries();
+      expect(item.region).toBe("浙江/杭州");
+      expect(item.ownRegion).toBeUndefined();
+      document.metadata.region = "上海";
+      expect(entries().map(entry => entry.region)).toEqual(result === part ? ["上海"] : ["上海", "上海"]);
+    }
+  });
+
+  it("preserves an inferred city on a part, allowing automatic recognition after a temporary override", async () => {
+    const original = await source("宁波/练习.chalklee", [question("q", "求周长")], {}, doc => { doc.metadata.title = "练习"; });
+    const [part] = splitChalkLeeDocument(original, [{ firstId: "q", name: "单元测验" }]);
+    const { document } = await reopened(part);
+    const region = () => extractQuestionBankEntries(document, {
+      path: "/w/杭州/单元测验.chalklee", relativePath: "杭州/单元测验.chalklee", documentTitle: "单元测验"
+    })[0].region;
+    expect(document.metadata.region).toBeUndefined();
+    expect(region()).toBe("浙江/宁波");
+    document.metadata.region = "上海";
+    expect(region()).toBe("上海");
+    delete document.metadata.region;
+    expect(region()).toBe("浙江/宁波");
+    document.metadata.citation = "2025 新高考Ⅱ";
+    expect(region()).toBeUndefined();
   });
 
   it("prints each paper's citation on its questions once papers with different citations are merged", async () => {
@@ -166,6 +228,15 @@ describe("splitting ChalkLee", () => {
   it("keeps where the paper comes from in each part, whatever the part is called", async () => {
     const paper = await source("2024年杭州市中考数学试卷.chalklee", [question("q1", "一"), { type: "divider", attrs: { id: "cut" } }, question("q2", "二")]);
     const parts = splitChalkLeeDocument(paper, [{ name: "选择题", firstId: "q1", lastId: "cut" }, { name: "解答题", firstId: "q2" }]);
+    for (const part of parts) {
+      const { document } = await reopened(part);
+      expect(document.metadata.region).toBeUndefined();
+      const [item] = extractQuestionBankEntries(document, {
+        path: "/w/上海/试卷.chalklee", relativePath: "上海/试卷.chalklee", documentTitle: "试卷"
+      });
+      expect(item.region).toBe("浙江/杭州");
+      expect(item.ownRegion).toBeUndefined();
+    }
     expect(parts.map(part => part.document.metadata.citation)).toEqual(["2024 杭州中考", "2024 杭州中考"]);
     const book = splitChalkLeeDocument(await source("书.chalklee", [question("q1", "一")]), [{ name: "第一讲", firstId: "q1" }]);
     expect(book[0].document.metadata.citation).toBeUndefined();

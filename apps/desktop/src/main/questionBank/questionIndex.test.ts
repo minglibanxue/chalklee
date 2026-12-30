@@ -10,6 +10,7 @@ import { createChalkLeeArchive, pruneChalkLeeProvenance, readChalkLeeArchive, va
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { mergeChalkLeeDocuments, splitChalkLeeDocument } from "../../shared/document/combine";
 import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
+import { indexQuestionBankEntry } from "../../shared/questionBank/search";
 import { QuestionBankIndex } from "./questionIndex";
 import { PaperReader } from "./paperIndexData";
 import { scanWorkspace } from "../workspace/files";
@@ -339,10 +340,27 @@ describe("workspace question bank index", () => {
     } finally { clone?.close(); await rm(copied, { recursive: true, force: true }); }
   });
 
+  it("keeps per-question regions through cache restore and refreshes after a correction", async () => {
+    const file = path.join(root, "宁波", "练习.chalklee");
+    const first = question("local", "计算三角形的面积。");
+    const other = question("other", "北京到杭州的路程是多少？");
+    await writePaper(file, [first, { ...other, attrs: { ...other.attrs, region: "上海" } }]);
+    const fresh = await openIndex();
+    expect(fresh.search({ query: "", region: "浙江" }).items.map(q => q.questionId)).toEqual(["local"]);
+    fresh.close();
+    const reopened = await openIndex();
+    expect(reopened.search({ query: "", region: "上海" }).items).toMatchObject([{ ownRegion: "上海", autoRegion: "浙江/宁波" }]);
+    await writePaper(file, [first, other]);
+    await reopened.update(file);
+    await reopened.flush();
+    expect(reopened.search({ query: "", region: "浙江/宁波" }).total).toBe(2);
+    expect(reopened.search({ query: "", region: "上海" }).total).toBe(0);
+  });
+
   it("rebuilds an outdated cache without touching papers, basket or tag groups", async () => {
     const directory = path.join(root, ".chalklee", "question-bank");
     await mkdir(directory, { recursive: true });
-    const outdated = JSON.stringify({ version: 6, documents: [] });
+    const outdated = JSON.stringify({ version: 35, documents: [] });
     const basket = JSON.stringify({ version: 1, items: [{ relativePath: "高三/数列卷.chalklee", questionId: "q3", contentHash: "old-hash", addedAt: 1, insertedInto: ["组卷.chalklee"] }] });
     const tags = JSON.stringify({ version: 1, groups: [{ id: "k", name: "知识点", children: ["等比"] }], tags: ["待整理"] });
     const paper = path.join(root, "高三", "数列卷.chalklee"), before = await readFile(paper);
@@ -355,7 +373,7 @@ describe("workspace question bank index", () => {
     expect((await index.readTagTree()).groups[0].name).toBe("知识点");
     expect(await readFile(paper)).toEqual(before);
     const cache = JSON.parse(await readFile(path.join(directory, "index.json"), "utf8"));
-    expect(cache.version).toBe(27);
+    expect(cache.version).toBe(36);
     expect(cache.documents).toHaveLength(2);
     expect(await readFile(path.join(directory, "basket.json"), "utf8")).toBe(basket);
     expect(await readFile(path.join(directory, "tags.json"), "utf8")).toBe(tags);
@@ -370,7 +388,7 @@ describe("workspace question bank index", () => {
     const index = await openIndex();
     expect(index.search({ query: "函数" }).total).toBe(2);
     expect(index.search({ query: "" }).status).toMatchObject({ state: "ready", failedDocuments: 1 });
-    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(27);
+    expect(JSON.parse(await readFile(path.join(directory, "index.json"), "utf8")).version).toBe(36);
     await writePaper(broken, [question("fixed", "修复后的题目")]);
     await index.update(broken);
     await index.flush();
@@ -434,7 +452,7 @@ describe("workspace question bank index", () => {
     expect((await repaired.entry(paper, "large80"))?.stem).toBe("长卷练习80");
   });
 
-  it.each([false, true])("groups figures cropped from other printings with scan cache=%s", async cached => {
+  it.each([false, true])("protects separate crops even of similar drawings with scan cache=%s", async cached => {
     const stem = "如图所示，用弹簧测力计拉着木块在水平桌面上做匀速直线运动，下列说法正确的是";
     const figure = (drawing: typeof ring, width: number, height: number, margin: number) => [{ id: "fig", data: encodePng(renderDrawing(drawing, width, height, margin)) }];
     await writePaper(path.join(root, "物理", "原卷.chalklee"), [question("o1", stem, "fig")], figure(ring, 120, 90, 6));
@@ -442,11 +460,12 @@ describe("workspace question bank index", () => {
     await writePaper(path.join(root, "物理", "另一卷.chalklee"), [question("x1", stem, "fig")], figure(triangle, 120, 90, 6));
     const index = await openIndex({}, cached ? path.join(root, ".archive-validation") : undefined);
     const groups = index.search({ query: "弹簧测力计" }).items.map(item => [item.questionId, ...item.duplicates.map(copy => copy.questionId)].sort().join(" "));
-    expect(groups.sort()).toEqual(["o1 r1", "x1"]);
-    // How the figures look is kept with the index for the next opening.
-    const cache = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index.json"), "utf8"));
-    expect(Object.values(cache.figures)).toHaveLength(3);
-    expect(Object.values(cache.figures).every(print => typeof print === "string")).toBe(true);
+    expect(groups.sort()).toEqual(["o1", "r1", "x1"]);
+    const original = indexQuestionBankEntry((await index.entry(path.join(root, "物理", "原卷.chalklee"), "o1"))!);
+    const different = indexQuestionBankEntry((await index.entry(path.join(root, "物理", "另一卷.chalklee"), "x1"))!);
+    expect(await index.isLastCopy(original)).toBe(true);
+    expect(await index.isLastCopy(different)).toBe(true);
+    expect((await index.orphans([original.path], true)).questions.map(q => q.questionId)).toEqual(["o1"]);
   });
 
   it("follows saves, additions and removals", async () => {
@@ -547,20 +566,20 @@ describe("workspace question bank index", () => {
     expect(rows(reopened).every(q => !q.duplicates.length)).toBe(true);
   });
 
-  it("regroups a recognition slip when the neighbouring question changes in another numeric partition", async () => {
+  it("keeps differing words apart as neighbouring questions change", async () => {
     const a = path.join(root, "甲.chalklee"), b = path.join(root, "乙.chalklee");
     const stem = "下列关于光合作用和呼吸作用的说法中，正确的是哪一项，请根据所学知识作出判断";
     const neighbour = "同一套试卷的第123道题，请根据已知条件列出计算过程";
     await writePaper(a, [question("a0", neighbour), question("a1", stem)]);
     await writePaper(b, [question("b0", neighbour), question("b1", stem.replace("光合作用", "光台作用"))]);
     const index = await openIndex();
-    expect(index.search({ query: "呼吸作用" }).total).toBe(1);
+    expect(index.search({ query: "呼吸作用" }).total).toBe(2);
     await writePaper(b, [question("b0", neighbour.replace("123", "456")), question("b1", stem.replace("光合作用", "光台作用"))]);
     await index.update(b); await index.flush();
     expect(index.search({ query: "呼吸作用" }).total).toBe(2);
     await writePaper(b, [question("b0", neighbour), question("b1", stem.replace("光合作用", "光台作用"))]);
     await index.update(b); await index.flush();
-    expect(index.search({ query: "呼吸作用" }).total).toBe(1);
+    expect(index.search({ query: "呼吸作用" }).total).toBe(2);
   });
 
   it("settles a burst of updates and does not bring a removed paper back into the index", async () => {
@@ -962,6 +981,87 @@ describe("documents a question was put into", () => {
     return prepared.questionIds;
   };
   const uses = (index: QuestionBankIndex, file: string, id = ORIGINAL) => (index.whereabouts(file, id)?.uses ?? []).map(use => `${use.documentTitle}${use.changed ? " 改过" : use.part ? " 部分" : ""}`).sort();
+
+  it("keeps a national question out of the destination city's results after insertion", async () => {
+    const national = path.join(root, "2025年新高考Ⅰ卷.chalklee");
+    await writePaper(national, [question(ORIGINAL, "求函数在闭区间上的最大值。")]);
+    const index = await openIndex();
+    const [copy] = await putInto(index, test(), [[national, ORIGINAL]], document => { document.metadata.region = "浙江/杭州"; });
+    await index.flush();
+    const request = { query: "", documents: ["组卷/周测.chalklee"] };
+    expect(index.search(request).items).toMatchObject([{ questionId: copy, citation: expect.stringContaining("新高考") }]);
+    expect(index.search({ ...request, region: "浙江/杭州" }).total).toBe(0);
+    expect(index.search({ ...request, region: "浙江" }).total).toBe(0);
+  });
+
+  it("recomputes regions after a move and rename, preserving independent sources through two transfers and reopening", async () => {
+    const original = path.join(root, "练习.chalklee");
+    const local = path.join(root, "杭州", "练习.chalklee");
+    const national = path.join(root, "杭州", "2025年高考数学真题（新高考Ⅰ）.chalklee");
+    const cited = question("c", "求球的表面积。"), manual = question("m", "求圆柱体积。");
+    await writePaper(original, [
+      question("a", "求梯形的面积。"),
+      { ...cited, attrs: { ...cited.attrs, citation: "2025 新高考II" } },
+      { ...manual, attrs: { ...manual.attrs, region: "上海", citation: "2025 新高考I卷" } }
+    ]);
+    const before = await readFile(original);
+    const index = await openIndex();
+    const read = (bank: QuestionBankIndex, file: string, region?: string) => bank.search({
+      query: "", region, documents: [path.relative(root, file).split(path.sep).join("/")], sort: "document"
+    }).items.map(q => [q.region, q.ownRegion]);
+    const none = [undefined, undefined], chosen = ["上海", "上海"], city = ["浙江/杭州", undefined];
+    expect(read(index, original)).toEqual([none, none, chosen]);
+    const move = async (from: string, to: string) => {
+      await mkdir(path.dirname(to), { recursive: true });
+      await rename(from, to);
+      await index.remove(from);
+      await index.update(to);
+      await index.flush();
+    };
+    await move(original, local);
+    expect(read(index, local)).toEqual([city, none, chosen]);
+    const kept = path.join(root, "收录题目", "2026年1月.chalklee");
+    const [saved] = await putInto(index, kept, [[local, "a"]]);
+    await move(local, national);
+    expect(read(index, national)).toEqual([none, none, chosen]);
+    const ids = await putInto(index, test(), [[national, "a"], [national, "c"], [national, "m"], [kept, saved]],
+      doc => { doc.metadata.region = "浙江/宁波"; });
+    await index.flush();
+    // The first and last are the same question, kept before and after renaming.
+    // A regional filter must pick the matching copy even when only one card is shown.
+    expect(read(index, test(), "浙江")).toEqual([city]);
+    expect(read(index, test(), "浙江/宁波")).toEqual([]);
+    await putInto(index, exam(), ids.map(id => [test(), id]), doc => { doc.metadata.region = "北京"; });
+    await index.flush();
+    index.close();
+    const reopened = await openIndex();
+    expect(read(reopened, exam(), "北京")).toEqual([]);
+    expect(read(reopened, exam(), "浙江")).toEqual([city]);
+    expect(read(reopened, exam(), "上海")).toEqual([chosen]);
+    expect(read(reopened, kept)).toEqual([city]);
+    expect(await readFile(national)).toEqual(before);
+  });
+
+  it("keeps undated national and joint papers separate from an unknown source across two insertions", async () => {
+    const national = path.join(root, "全国甲卷.chalklee");
+    const joint = path.join(root, "江浙沪联考.chalklee");
+    await writePaper(national, [question("n", "写出椭圆的标准方程。")]);
+    await writePaper(joint, [question("j", "求数列的前十项和。")]);
+    await writePaper(original(), [question("u", "计算两点之间的距离。")]);
+    const index = await openIndex();
+    const local = path.join(root, "2025年杭州中考.chalklee");
+    const [n, j, u] = await putInto(index, local, [[national, "n"], [joint, "j"], [original(), "u"]]);
+    await index.flush();
+    const listed = (file: string, region?: string) => index.search({ query: "", region, documents: [path.relative(root, file).split(path.sep).join("/")] }).items;
+    expect(listed(local, "浙江/杭州").map(q => q.questionId)).toEqual([u]);
+    const saved = (await readChalkLeeArchive(await readFile(local))).document;
+    expect(saved.content.content.filter(node => node.type === "question").map(node => node.attrs.citation)).toEqual([undefined, undefined, undefined]);
+    await putInto(index, exam(), [[local, n], [local, j]], doc => { doc.metadata.region = "上海"; });
+    await index.flush();
+    expect(listed(exam())).toHaveLength(2);
+    expect(listed(exam(), "上海")).toHaveLength(0);
+    expect(listed(exam(), "浙江")).toHaveLength(0);
+  });
 
   it("counts saves, edits, deletions and renames as they happen, and the same after reopening", async () => {
     const sub = (id: string, stem: string) => ({ ...question(id, stem), attrs: { id, number: { mode: "fixed", label: "(1)" } } });

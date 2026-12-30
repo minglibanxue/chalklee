@@ -575,11 +575,17 @@ export class AgentWorkspaceService {
   /** This month's document under 收录题目/, made (folder too) the first time something is kept. */
   async collectionDocument(now = new Date()) {
     const name = questionCollectionDocumentName(now), file = `${QUESTION_COLLECTION_FOLDER}/${name}.chalklee`;
-    const existing = await this.info(file).catch(() => null);
-    if (existing) return existing.path;
-    const folder = await this.info(QUESTION_COLLECTION_FOLDER).catch(() => null);
-    if (folder && folder.kind !== "directory") throw new Error(`工作区里已有名为“${QUESTION_COLLECTION_FOLDER}”的文件，无法建立收录题目文件夹。`);
+    // The folder name can be taken by an extensionless file that document lookup ignores.
+    const folder = await lstat(path.join(await this.root(), QUESTION_COLLECTION_FOLDER)).catch(error => {
+      if (error.code === "ENOENT") return null;
+      throw new Error(`无法访问“${QUESTION_COLLECTION_FOLDER}”文件夹，请检查访问权限。`);
+    });
+    if (folder && !folder.isDirectory()) throw new Error(`请将同名文件“${QUESTION_COLLECTION_FOLDER}”改名后重试。`);
     if (!folder) await this.createFolder(".", QUESTION_COLLECTION_FOLDER);
+    else {
+      const existing = await this.info(file).catch(() => null);
+      if (existing) return existing.path;
+    }
     return (await this.createDocument(QUESTION_COLLECTION_FOLDER, name)).path;
   }
   /**
@@ -601,7 +607,7 @@ export class AgentWorkspaceService {
     return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, ""), questionId };
   }
   /**
-   * Keeps questions that are about to go with their documents, copied as they are to the end of this month's
+   * Keeps questions before replacing them or deleting their documents, copied to the end of this month's
    * collection document: pictures, answers, citation and type go along, with the tags given here. One edit, undoable
    * where the document is open; the document before it stays a version.
    */
@@ -869,7 +875,7 @@ export class AgentWorkspaceService {
           const other = await this.currentDocument(copy.path);
           const otherNode = agentQuestionInventory(other.document).find(question => question.id === copy.questionId)?.node;
           const otherHashes = new Map(other.archive.manifest.assets.map(asset => [asset.id, asset.sha256]));
-          if (otherNode && questionFaceKey(otherNode as QuestionContentNode, otherHashes) === face) syncPapers++;
+          if (face && otherNode && questionFaceKey(otherNode as QuestionContentNode, otherHashes) === face) syncPapers++;
         } catch { /* A copy that cannot be read is reported when saving. */ }
       }
       const { provenance: _provenance, ...shell } = current.document;

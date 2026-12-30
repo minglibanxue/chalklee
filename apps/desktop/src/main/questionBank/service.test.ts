@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { indexQuestionBankEntry } from "../../shared/questionBank/search";
 import { QuestionBankService } from "./service";
 import { scanWorkspace } from "../workspace/files";
 
@@ -36,6 +37,15 @@ afterEach(async () => {
 });
 
 describe("question bank background service", () => {
+  it("checks a replacement and returns a copy of the revision chosen for collection", async () => {
+    const root = await workspace("等差数列的前十项之和");
+    const index = service(), file = path.join(root, "试卷.chalklee");
+    await index.open(root, (await scanWorkspace(root)).root);
+    const question = indexQuestionBankEntry((await index.entry(file, "q1"))!);
+    expect(await index.isLastCopy(question)).toBe(true);
+    const { snapshot } = await index.questionToKeep(file, "q1", (await stat(file)).mtimeMs);
+    expect(snapshot.contentHash).toBe(question.contentHash);
+  });
   it("does not start a thread for an unused service or while disposing it", async () => {
     const create = vi.fn<() => Worker>(() => { throw new Error("should stay idle"); });
     const index = new QuestionBankService(create, () => undefined);
@@ -62,7 +72,8 @@ describe("question bank background service", () => {
     await index.update(path.join(root, "试卷.chalklee"));
     await index.dispose();
     const cache = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index-changes.json"), "utf8"));
-    expect(cache).toMatchObject({ version: 27, documents: [{ entries: [{ questionId: "q1", stem: "等差数列的新内容" }] }] });
+    const base = JSON.parse(await readFile(path.join(root, ".chalklee", "question-bank", "index.json"), "utf8"));
+    expect(cache).toMatchObject({ version: base.version, baseId: base.cacheId, documents: [{ entries: [{ questionId: "q1", stem: "等差数列的新内容" }] }] });
     services.splice(services.indexOf(index), 1);
     const reopened = service();
     await reopened.open(root, (await scanWorkspace(root)).root);

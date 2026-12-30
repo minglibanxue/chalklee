@@ -1,6 +1,7 @@
-import type { ChalkLeeDocument, ChalkLeeProvenance, ChalkLeeSvgLabel } from "@chalklee/format";
+import type { ChalkLeeDocument, ChalkLeeProvenance, ChalkLeeRegionSource, ChalkLeeSvgLabel } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
+import type { QuestionContentNode as JsonNode } from "./contentEdit";
 import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, chalkLeeCategoryNamed, chalkLeeCategoryPlace, chalkLeeGroupContinuesNumbers, isChalkLeeCategory, isChalkLeeCategoryName, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory, type ChalkLeeQuestionOwnLook } from "@chalklee/format";
 import { compareQuestionTypes, enterSection, isChoiceTypeName, isOpenChoiceType, nearestSections, questionRoleOf, questionShapeOf, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, readSectionLine, subQuestionRoleOf, toldQuestionType, type QuestionTypeInput, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
@@ -8,8 +9,10 @@ import { createEmptyChalkLeeDocument } from "../document/newDocument";
 import { chalkLeeQuestionKindEnsured } from "../document/classLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { documentNote, questionNote } from "../document/note";
+import { inQuestionRegion, isQuestionRegion, paperRegionSource, parseExamName, questionRegionFromSource, regionProvince } from "./regions";
 import { questionCitation } from "../document/citation";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
+import { questionIdentity, type QuestionIdentity } from "./questionFace";
 import { chalkLeeMarkMeanings } from "../document/textMarks";
 
 /**
@@ -133,7 +136,7 @@ export interface QuestionBankSubQuestion {
 }
 
 /** One top-level question or question group. Text keeps formulas as `$latex$`. */
-export interface QuestionBankEntry {
+export interface QuestionBankEntry extends QuestionIdentity {
   path: string;
   relativePath: string;
   documentTitle: string;
@@ -143,6 +146,10 @@ export interface QuestionBankEntry {
   note?: string;
   /** Where the question comes from, as 2018 蛟川二模: its own citation, else its document's; searched with it. */
   citation?: string;
+  /** The effective region of this copy, plus what it would inherit without a manual setting. */
+  region?: string;
+  autoRegion?: string;
+  ownRegion?: string;
   questionId: string;
   number: string;
   section: string;
@@ -185,11 +192,6 @@ export interface QuestionBankEntry {
    * were merged or split (`combined`). `part`: only one subquestion of the group it names was taken.
    */
   copiedFrom: { relativePath: string; questionId: string; combined?: true; part?: true } | null;
-  /**
-   * The figures of the question itself, answers and analysis left out, in order: `sha256:` names a
-   * picture by its bytes, `svg:` a drawn graphic by its drawing.
-   */
-  figures: string[];
   /** Position within its document, used for stable ordering. */
   order: number;
   /**
@@ -208,6 +210,7 @@ export interface QuestionBankLocations {
 export interface QuestionBankFilters extends QuestionBankLocations {
   year?: number | null;
   grade?: number | null;
+  region?: string | null;
   /** A type, or `QUESTION_FILTER_UNSET` for questions whose type nobody has given. */
   type?: QuestionBankType | null;
   difficulty?: QuestionDifficultyFilter | null;
@@ -277,6 +280,8 @@ export interface QuestionBankCount<T extends string | number = string> { value: 
 export interface QuestionBankFacets {
   years: QuestionBankCount<number>[];
   grades: QuestionBankCount<number>[];
+  /** Province counts include all their cities, each city has its own qualified value. */
+  regions?: QuestionBankCount[];
   /** First `QUESTION_FILTER_UNSET` when some questions have a type given and some do not. */
   types: QuestionBankCount<QuestionBankType>[];
   /** Always every level, so the dimension stays visible before any question is rated; first `QUESTION_FILTER_UNSET` once some are. */
@@ -350,6 +355,16 @@ export interface QuestionBankChange { revision: number; status: QuestionBankInde
  * `ready` is false while the index is still being built.
  */
 export interface QuestionBankOrphans { ready: boolean; total: number; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
+
+type QuestionFace = Pick<QuestionBankEntry, "group" | "stem" | "options" | "subQuestions"> & QuestionIdentity;
+/** The question on the open paper can be newer than the library, including one just inserted. */
+export type ReplacementQuestion = Pick<QuestionBankEntry, "path" | "relativePath" | "questionId" | "copiedFrom" | "group"> & QuestionIdentity & {
+  /** Saved copies in these papers need a final check against the live editor. */
+  openPaths?: string[];
+};
+
+/** Only true confirms uniqueness. Open copies must still match before skipping the choice. */
+export type LastQuestionCopy = boolean | "unknown" | { openCopies: QuestionTarget[] };
 
 /** What keeping them did: how many went into which 收录题目 document. */
 export interface KeptQuestions { kept: number; path?: string; relativePath?: string; documentTitle?: string }
@@ -453,6 +468,7 @@ export interface QuestionAttributePatch {
   tags?: string[] | null;
   difficulty?: QuestionDifficulty | null;
   score?: number | null;
+  region?: string | null;
   /** The teacher's note on the copy shown; null removes it. */
   note?: string | null;
   /** The 题类 (第几种) of the copy shown; null clears it. */
@@ -481,6 +497,10 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
   if ("score" in value) {
     if (value.score !== null && (typeof value.score !== "number" || !Number.isFinite(value.score) || value.score < 0 || value.score > 1000)) throw new Error("分值需在 0 到 1000 之间。");
     patch.score = value.score as number | null;
+  }
+  if ("region" in value) {
+    if (value.region !== null && !isQuestionRegion(value.region)) throw new Error("地区无效。");
+    patch.region = value.region;
   }
   if ("note" in value) {
     if (value.note !== null && typeof value.note !== "string") throw new Error("备注格式无效。");
@@ -571,6 +591,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     query: (text(value.query, 2000) ?? "").slice(0, 300),
     year: Number.isInteger(value.year) && (value.year as number) >= 1990 && (value.year as number) <= 2100 ? value.year as number : null,
     grade: Number.isInteger(value.grade) && (value.grade as number) >= 1 && (value.grade as number) <= 12 ? value.grade as number : null,
+    ...(isQuestionRegion(value.region) ? { region: value.region } : {}),
     type: questionBankTypeFilter(value.type),
     difficulty: isQuestionDifficultyFilter(value.difficulty) ? value.difficulty : null,
     solution: QUESTION_SOLUTION_FILTERS.some(item => item.value === value.solution) ? value.solution as QuestionSolutionFilter : null,
@@ -640,8 +661,6 @@ export function normalizeQuestionQuery(query: string): string[] {
 }
 
 /* ---------- extraction ---------- */
-
-type JsonNode = { type?: string; text?: string; attrs?: Record<string, any>; content?: JsonNode[] };
 
 export function nodeText(node: JsonNode | undefined): string {
   if (!node) return "";
@@ -752,7 +771,7 @@ const FINGERPRINT_ATTRS = new Set(["latex", "assetId", "label", "number", "score
 
 function questionFingerprint(node: unknown): unknown {
   if (!node || typeof node !== "object") return null;
-  const value = node as JsonNode & { text?: string; marks?: Array<{ type?: string; attrs?: Record<string, unknown> }> };
+  const value = node as JsonNode;
   const attrs = Object.entries(value.attrs ?? {})
     .filter(([key, attr]) => FINGERPRINT_ATTRS.has(key) && attr != null && attr !== "" && !(Array.isArray(attr) && !attr.length))
     .sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
@@ -850,15 +869,32 @@ export function questionPaperYears(text: string, latestYear = new Date().getFull
   return [...years].sort((left, right) => right - left);
 }
 
-/** Title and opening lines before the first question, where papers name their year and grade. */
-export function questionPaperLead(document: ChalkLeeDocument): string {
-  const lead: string[] = [document.metadata?.title ?? ""];
-  for (const node of document.content.content as JsonNode[]) {
-    if (node.type === "question" || node.type === "questionGroup" || lead.length > 8) break;
-    const text = tidy(nodeText(node)).slice(0, 200);
+/** Frames and column runs can contain both the paper heading and its first question.
+ * Stop the entire scan at that question, including when reading an open editor. */
+export function paperLeadFromBlocks<T>(title: string, blocks: readonly T[], read: {
+  type(node: T): string | undefined;
+  children(node: T): readonly T[];
+  text(node: T): string;
+}) {
+  const lead = [title];
+  const visit = (node: T): boolean => {
+    const type = read.type(node);
+    if (type === "question" || type === "questionGroup") return false;
+    if (type === "box") return read.children(node).every(visit);
+    const text = read.text(node).slice(0, 200);
     if (text) lead.push(text);
-  }
+    return lead.length <= 8;
+  };
+  blocks.every(visit);
   return lead.join("\n");
+}
+
+export function questionPaperLead(document: ChalkLeeDocument): string {
+  return paperLeadFromBlocks(document.metadata?.title ?? "", document.content.content as JsonNode[], {
+    type: node => node.type,
+    children: node => node.content ?? [],
+    text: node => tidy(nodeText(node))
+  });
 }
 
 /**
@@ -890,7 +926,6 @@ export function isQuestionCollectionPath(relativePath: string) {
   return relativePath.replace(/\\/g, "/").split("/")[0] === QUESTION_COLLECTION_FOLDER;
 }
 
-/** The teacher's setting in document properties wins over what the paper names itself. */
 export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): QuestionContext {
   return questionPaperSettled(questionPaperDetected(questionPaperLead(document), relativePath, document.metadata?.tags), document.metadata);
 }
@@ -953,8 +988,6 @@ const EXAM_NAMES: Array<[RegExp, string]> = [
   [/开学(?!考)/g, "开学考"]
 ];
 const EXAM = /第[一二三四五六七八九十\d]+次月考|[一二三四]模|期中|期末|月考|开学考|(?<!学)期初|摸底|联考|(?<!期)中考|高考|春考|秋考|学考|会考|质量检测|质检|教学质量监测|调研|统考|模拟|分班考|入学考|周测/g;
-// A whole national paper names the exam itself: 2022 全国乙卷, 2024 新课标Ⅰ卷.
-const NATIONAL_PAPER = /(?:全国|新课标|新高考)\s*[一二三甲乙丙IV\d]*\s*卷/;
 // A file of many papers' questions, or for practice: its questions come from no one exam.
 const NOT_ONE_EXAM = /专项|专题|汇编|复习|预测|背诵|默写|背默|手册|词汇|讲义|精讲|清单|教程|合集|集锦|汇总|必刷|押题|错题|考点|知识点|[一二三]轮|突破|冲刺|模板|样例|示例|仿写|话题|热点|作文|范文|课时|同步|导学|学案|教案|课件|语法填空|完形填空|阅读理解/;
 // Brackets round the file's version or copy, as （解析版）、(1)、（第二页）, go; a place or paper, as （全国甲卷）, （黑吉辽蒙）, is read.
@@ -1040,17 +1073,16 @@ function shortCitationPlace(place: string): string {
  * one exam with its year and where it was sat: a file of practice or of many papers' questions has no one source.
  */
 export function questionPaperCitation(text: string, options: { year?: number; latestYear?: number } = {}): string | null {
-  // NFKC makes （） and full-width digits plain, and Ⅱ into II.
-  let value = text.normalize("NFKC").replace(/[“”"'‘’]/g, "");
+  const examName = parseExamName(text);
+  let value = examName.text;
   if (NOT_ONE_EXAM.test(value)) return null;
   for (const [pattern, short] of EXAM_NAMES) value = value.replace(pattern, short);
-  value = value.replace(/新高考\s*([12I]{1,2}|[一二])(?![\d年])\s*卷?/g, " 新高考$1卷 ").replace(/[(]\s*([上下])\s*[)]\s*(学期|册)/g, "$1$2");
+  value = value.replace(/[(]\s*([上下])\s*[)]\s*(学期|册)/g, "$1$2");
   // A bracket round the file's version goes; one round a place or paper, as （全国甲卷）, is read as words.
   value = value.replace(/[([【〔《<]\s*([^()[\]【】〔〕《》<>]*?)\s*[)\]】〕》>]/g, (_, inner: string) =>
     /^[上下]$/.test(inner) || !VERSION_WORDS.test(inner) && PLACE_IN_BRACKETS.test(inner) && !/^[A-Za-z]\s*卷$/.test(inner) ? ` ${inner} ` : " ");
   // A national paper is its own name, and says it is 高考: its 高考 is not read out of 新高考.
-  const national = NATIONAL_PAPER.exec(value)?.[0].replace(/\s+/g, "");
-  if (national) value = value.replace(NATIONAL_PAPER, "|");
+  const national = examName.national;
   const exams = [...value.replace(/新高考/g, "高考").matchAll(EXAM)].map(match => match[0]);
   if (national && !exams.includes("高考")) exams.push("高考");
   if (!exams.length) return null;
@@ -1114,9 +1146,29 @@ export function detectedPaperCitation(lead: string, relativePath: string): strin
   return null;
 }
 
-/** The citation a paper's questions take with them where they have none: the teacher's, else what the paper says. */
+/** Shared by the editor, index and transfers. Keep both automatic values for
+ * the properties panel, even when the teacher has chosen a different value. */
+export function resolvePaperSource(lead: string, relativePath: string, settings: {
+  citation?: string | null; region?: string | null; regionSource?: ChalkLeeRegionSource;
+}) {
+  const explicit = questionCitation(settings.citation);
+  const autoCitation = detectedPaperCitation(lead, relativePath);
+  const inferred = paperRegionSource(lead, relativePath, explicit, settings.regionSource);
+  const regionSource: ChalkLeeRegionSource | undefined = isQuestionRegion(settings.region)
+    ? { from: "setting", region: settings.region } : inferred;
+  return { citation: explicit ?? autoCitation, autoCitation, regionSource, region: regionSource?.region, autoRegion: inferred?.region };
+}
+
+export function questionPaperSource(document: ChalkLeeDocument, relativePath: string) {
+  return resolvePaperSource(questionPaperLead(document), relativePath, document.metadata);
+}
+
+export function questionPaperRegionOf(document: ChalkLeeDocument, relativePath: string) {
+  return questionPaperSource(document, relativePath).region;
+}
+
 export function questionPaperCitationOf(document: ChalkLeeDocument, relativePath: string): string | null {
-  return questionCitation(document.metadata?.citation) ?? detectedPaperCitation(questionPaperLead(document), relativePath);
+  return questionPaperSource(document, relativePath).citation;
 }
 
 const SUBJECTS: Array<[string, RegExp]> = [
@@ -1284,6 +1336,28 @@ export function questionOrigins(provenance: ChalkLeeProvenance | undefined): Map
   return origins;
 }
 
+function questionStem(node: JsonNode) {
+  const group = node.type === "questionGroup";
+  if (!group) return tidy(nodeText(region(node, "questionStem")));
+  const supplements = (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "questionMaterial");
+  return tidy([region(node, "questionMaterial"), ...supplements].map(nodeText).join(" "));
+}
+
+/** Display and searchable text are separate from the complete structure used to compare copies. */
+function questionFace(node: JsonNode, hashes: ReadonlyMap<string, string> | undefined, subs: JsonNode[],
+  placeOf: (sub: JsonNode) => number): QuestionFace {
+  const subQuestions = subs.map(sub => {
+    const options = optionsOf(sub).map(option => `${option.label}. ${option.text}`).join("　");
+    const tags = subQuestionTags(sub);
+    return {
+      number: questionNumber(sub.attrs, placeOf(sub)),
+      text: tidy([nodeText(region(sub, "questionStem")), options].filter(Boolean).join(" ")),
+      ...(tags.length ? { tags } : {})
+    };
+  });
+  return { group: node.type === "questionGroup", stem: questionStem(node), options: optionsOf(node), subQuestions, ...questionIdentity(node, hashes ?? new Map()) };
+}
+
 /** `assetHashes` gives each picture's sha256 by asset id, so the same picture in another paper is known as such; `assetAspects` its height over width where the document does not say. */
 export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { path: string; relativePath: string; documentTitle: string; assetHashes?: ReadonlyMap<string, string>; assetAspects?: ReadonlyMap<string, number> }): QuestionBankEntry[] {
   const entries: QuestionBankEntry[] = [];
@@ -1292,17 +1366,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
   const copies = questionOrigins(document.provenance);
   const paper = questionPaperContext(document, file.relativePath);
   const note = documentNote(document.metadata?.note);
-  const paperCitation = questionPaperCitationOf(document, file.relativePath);
-  const figuresIn = (node: JsonNode | undefined, figures: string[] = []): string[] => {
-    if (!node) return figures;
-    if (node.type === "image" || node.type === "imageInline") {
-      const assetId = String(node.attrs?.assetId ?? "");
-      const sha256 = file.assetHashes?.get(assetId);
-      figures.push(sha256 ? `sha256:${sha256}` : `asset:${assetId}`);
-    } else if (node.type === "graphic") figures.push(`svg:${cyrb53(String(node.attrs?.svg ?? "").replace(/\s+/g, " ").trim())}`);
-    for (const child of node.content ?? []) figuresIn(child, figures);
-    return figures;
-  };
+  const { citation: paperCitation, region: paperRegion } = questionPaperSource(document, file.relativePath);
   let section = "";
   // Section headings by level; a question takes its type from the nearest one that names one.
   const sections: string[] = [];
@@ -1325,18 +1389,12 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         continue;
       }
       ordinal++;
-      const group = node.type === "questionGroup";
-      const subs = group ? subQuestionsOf(node) : [];
-      const stem = tidy(nodeText(region(node, group ? "questionMaterial" : "questionStem")));
-      const subQuestions = subs.map(sub => {
-        const options = optionsOf(sub).map(option => `${option.label}. ${option.text}`).join("　");
-        const tags = subQuestionTags(sub);
-        return { number: questionNumber(sub.attrs, placeOf(sub)), text: tidy([nodeText(region(sub, "questionStem")), options].filter(Boolean).join(" ")), ...(tags.length ? { tags } : {}) };
-      });
+      const subs = subQuestionsOf(node);
+      const face = questionFace(node, file.assetHashes, subs, placeOf);
       const number = printedQuestionNumber(node, numbers);
       const solutions = (type: string) => tidy([nodeText(region(node, type)), ...subs.map((sub, index) => {
         const text = tidy(nodeText(region(sub, type)));
-        const number = subQuestions[index].number || String(index + 1);
+        const number = face.subQuestions[index].number || String(index + 1);
         return text ? `${/^[(（].*[)）]$/.test(number) ? number : `${number})`} ${text}` : "";
       })].filter(Boolean).join("\n"));
       const attrs = node.attrs ?? {};
@@ -1348,6 +1406,10 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const context = questionContextOf(tags, attrs.citation, paper);
       const ownNote = questionNote(attrs.note);
       const citation = questionCitation(attrs.citation) ?? paperCitation;
+      const copiedFrom = copies.get(String(attrs.id ?? "")) ?? null;
+      const autoRegion = questionRegionFromSource(attrs, paperRegion, copiedFrom?.relativePath);
+      const ownRegion = isQuestionRegion(attrs.region) ? attrs.region : undefined;
+      const examRegion = ownRegion ?? autoRegion;
       entries.push({
         path: file.path,
         relativePath: file.relativePath,
@@ -1355,17 +1417,17 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         ...(note ? { documentNote: note } : {}),
         ...(ownNote ? { note: ownNote } : {}),
         ...(citation ? { citation } : {}),
+        ...(examRegion ? { region: examRegion } : {}),
+        ...(autoRegion ? { autoRegion } : {}),
+        ...(ownRegion ? { ownRegion } : {}),
         questionId: String(attrs.id ?? ""),
         number,
         section,
         type: questionTypeOf(typed, nearest, course),
         typeGiven: told !== null && !isOpenChoiceType(told, course),
         writing: role === "writing",
-        group,
-        stem,
-        options: optionsOf(node),
-        subQuestions,
-        subQuestionCount: subQuestions.length,
+        ...face,
+        subQuestionCount: face.subQuestions.length,
         answer: solutions("questionAnswer"),
         analysis: solutions("questionAnalysis"),
         solutionState: questionNodeSolutionState(node, role),
@@ -1380,9 +1442,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         // A card prints the citation the question takes out of its paper.
         renderHash: cyrb53(`${look}${citation ?? ""}${JSON.stringify(node)}`),
         paper: estimateQuestionPaperSize(node, document.appearance, file.assetAspects),
-        copiedFrom: copies.get(String(attrs.id ?? "")) ?? null,
-        figures: [region(node, group ? "questionMaterial" : "questionStem"), region(node, "optionGroup"), ...subs.flatMap(sub => [region(sub, "questionStem"), region(sub, "optionGroup")])]
-          .flatMap(part => figuresIn(part)),
+        copiedFrom,
         order: ordinal
       });
     }
@@ -1404,8 +1464,6 @@ export interface IndexedQuestion extends QuestionBankEntry {
   /** Distinct tags other than year and grade tags, in their original order: the question's own, then its subquestions'. */
   topics: string[];
   search: { stem: string; options: string; subQuestions: string; solution: string; meta: string };
-  /** What copies of one question share: `text` is the letters outside formulas, `values` the digits and formulas in order. */
-  core: { text: string; values: string };
   /** Shared by copies of the same question in different documents. */
   duplicateGroup: string;
 }
@@ -1423,7 +1481,6 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
     key,
     topics,
     duplicateGroup: key,
-    core: questionCore(entry),
     search: {
       stem: normalizeQuestionText(entry.stem),
       options: normalizeQuestionText(entry.options.map(option => option.text).join(" ")),
@@ -1468,250 +1525,74 @@ export function createDocumentQuestionIndexer() {
     if (!question.options.length) question.options = emptyOptions;
     if (!question.subQuestions.length) question.subQuestions = emptySubs;
     question.search.meta = strings(question.search.meta);
-    question.core.text = strings(question.core.text);
     return question;
   };
 }
 
-/**
- * Letters outside formulas, apart from the digits and canonical formulas: a recognition
- * slip in the wording can be tolerated, a changed number or formula makes another question.
- */
-function questionCore(question: QuestionBankEntry): IndexedQuestion["core"] {
-  const source = [question.stem, ...question.options.map(option => option.text), ...question.subQuestions.map(sub => sub.text)].join("\n");
-  let text = "";
-  const values: string[] = [];
-  for (const segment of source.split(/(\$[^$]*\$)/)) {
-    if (segment.length > 1 && segment.startsWith("$") && segment.endsWith("$")) {
-      const latex = normalizeQuestionLatex(fullWidthToHalfWidth(segment.slice(1, -1)));
-      if (latex) values.push(latex);
-      continue;
-    }
-    const plain = fullWidthToHalfWidth(segment).toLowerCase().replace(/图象/g, "图像");
-    text += plain.replace(/[^\p{L}]+/gu, "");
-    values.push(...plain.match(/\p{N}+/gu) ?? []);
-  }
-  return { text, values: values.join(" ") };
+/** Numeric buckets only narrow the candidates. A collision cannot establish equality. */
+export function questionDuplicateBucket(question: Pick<IndexedQuestion, "faceKey" | "duplicateBucket" | "questionId">) {
+  return question.duplicateBucket ?? numericHash(question.faceKey ?? question.questionId);
 }
 
-const coreSize = (core: IndexedQuestion["core"]) => core.text.length + core.values.replace(/ /g, "").length;
+/** An ID made for one question, unlike the q1 a conversion may have written, says which question it is in any document. */
+const OWN_ID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
-function bigrams(text: string) {
-  const result = new Set<string>();
-  for (let index = 0; index < text.length - 1; index++) result.add(text.slice(index, index + 2));
-  return result;
+function sourceKey({ relativePath, questionId }: Pick<QuestionBankEntry, "relativePath" | "questionId">) {
+  return OWN_ID.test(questionId) ? questionId : questionBankKey(relativePath, questionId);
 }
 
-function similarity(left: Set<string>, right: Set<string>) {
-  let shared = 0;
-  for (const value of left) if (right.has(value)) shared++;
-  return shared / (left.size + right.size - shared || 1);
+/** A short prompt alone is insufficient to join unrelated papers. Links to the
+ * original survive a move, but never override a change in the actual question. */
+export function matchingQuestionCopy(live: ReplacementQuestion, saved: IndexedQuestion, grouped = false) {
+  if (!live.faceKey || live.group !== saved.group || live.faceKey !== saved.faceKey) return false;
+  if (grouped || !live.shortFace || live.path === saved.path && live.questionId === saved.questionId) return true;
+  const from = live.copiedFrom && sourceKey(live.copiedFrom);
+  const other = saved.copiedFrom && sourceKey(saved.copiedFrom);
+  return from === sourceKey(saved) || other === sourceKey(live) || (from != null && from === other);
 }
 
-const DUPLICATE_SIMILARITY = 0.85;
-const DUPLICATE_BUCKET_LIMIT = 200;
-/** Words that make another question when only one copy has them, as in 正确 and 不正确. */
-const MEANING_WORDS = [
-  "不", "非", "否", "无", "没", "未", "勿", "错", "正确", "最大", "最小", "最多", "最少", "最高", "最低",
-  "增大", "减小", "增加", "减少", "升高", "降低", "上升", "下降", "大于", "小于", "高于", "低于", "多于", "少于",
-  "以上", "以下", "之前", "之后", "左", "右", "甲", "乙", "丙", "丁", "not", "except", "never", "true", "false", "incorrect"
-];
-const occurrences = (text: string, word: string) => text.split(word).length - 1;
-const sameMeaningWords = (left: string, right: string) => MEANING_WORDS.every(word => occurrences(left, word) === occurrences(right, word));
-const coreKey = (core: IndexedQuestion["core"]) => coreSize(core) < 8 ? null : `${core.values}\u0000${core.text}`;
-
-/** The questions just before and after each one in its document. */
-type QuestionSurrounding = { previous: string | null; next: string | null };
-export function questionSurroundings(questions: readonly IndexedQuestion[]) {
-  const surroundings = new Map<string, QuestionSurrounding>();
-  const latest = new Map<string, IndexedQuestion>();
-  for (const question of [...questions].sort((left, right) => left.order - right.order)) {
-    const before = latest.get(question.path);
-    surroundings.set(question.key, { previous: before ? coreKey(before.core) : null, next: null });
-    if (before) surroundings.get(before.key)!.next = coreKey(question.core);
-    latest.set(question.path, question);
-  }
-  return surroundings;
-}
-
-/**
- * Whether two different figure ids show one figure, e.g. the same drawing cropped from two
- * printings of a paper. Identical ids always count as the same figure.
- */
-export type SameFigure = (left: string, right: string) => boolean;
-
-/** Every possible duplicate edge requires the same numbers/formulas and
- * figure count, including an explicit copy inserted from the library. */
-export const questionDuplicatePartition = (question: IndexedQuestion) => question.figures.length
-  ? `${question.core.values}\u0000${question.figures.length}` : question.core.values;
-
-/** A compact first pass. Candidates still compare the full partition and question content. */
-export function questionDuplicateBucket(question: IndexedQuestion) {
-  return question.duplicateBucket ?? numericHash(questionDuplicatePartition(question));
-}
-
-/** A visual match must share a candidate key. Exact byte matches always have
- * their own key. Unread figures may be queued only in a text-matched bucket. */
-export type FigureCandidates = { keys(figure: string): readonly string[]; consider(figure: string): void };
-
-/**
- * Group copies of one question across documents. Copies inside the same document stay
- * separate. Digits and formulas must agree exactly, and so must the figures, one for one.
- * The wording may differ by recognition slips only between two versions of one document,
- * shown by a matching question just before or after, and never in a word that changes the
- * meaning. Copies inserted from the question bank get no such allowance: their wording came
- * over unchanged, so a teacher's edit there makes a question of its own.
- */
-export function assignDuplicateGroups(questions: IndexedQuestion[], sameFigure: SameFigure = () => false,
-  surroundingOf?: (question: IndexedQuestion) => QuestionSurrounding | undefined, figureCandidates?: FigureCandidates): void {
-  const parent = new Map<string, string>();
-  const find = (key: string): string => {
-    let root = key;
-    while (parent.get(root) !== root) root = parent.get(root)!;
-    parent.set(key, root);
+function groupShortCopies(members: IndexedQuestion[]) {
+  // Prefer the named paper: a combined document can keep the original's id.
+  const byLocation = new Map(members.map(q => [questionBankKey(q.relativePath, q.questionId), q]));
+  const sources = new Map(members.filter(q => OWN_ID.test(q.questionId)).map(q => [q.questionId, q]));
+  const parents = new Map<IndexedQuestion, IndexedQuestion>();
+  const find = (q: IndexedQuestion) => {
+    let root = q;
+    while (parents.has(root)) root = parents.get(root)!;
+    if (q !== root) parents.set(q, root);
     return root;
   };
-  const union = (left: IndexedQuestion, right: IndexedQuestion) => {
-    const a = find(left.key), b = find(right.key);
-    if (a !== b) parent.set(b, a);
-  };
-  const separate = (a: IndexedQuestion, b: IndexedQuestion) => a.path === b.path || a.group !== b.group || find(a.key) === find(b.key);
-  const sameCore = (a: IndexedQuestion, b: IndexedQuestion) => a.core.text === b.core.text && a.core.values === b.core.values;
-  // Checked last, after the wording matches, so only real candidates have their figures compared.
-  const sameFigures = (a: IndexedQuestion, b: IndexedQuestion) => a.figures.length === b.figures.length
-    && a.figures.every((figure, index) => figure === b.figures[index] || sameFigure(figure, b.figures[index]));
-  for (const question of questions) parent.set(question.key, question.key);
-  const distinctKeys = parent.size === questions.length;
-  // An unchanged bank copy joins its original even when the question is too short to match on content. The original is
-  // known by its ID, wherever its document has been moved; when it is gone, its copies still join each other.
-  const kin = new Map<string, IndexedQuestion>();
-  if (questions.some(question => question.copiedFrom)) {
-    for (const question of questions) if (!kin.has(question.questionId)) kin.set(question.questionId, question);
-    const located = new Map(questions.map(question => [`${question.relativePath}\u0000${question.questionId}`, question]));
-    for (const question of questions) {
-      if (!question.copiedFrom) continue;
-      const { relativePath, questionId } = question.copiedFrom;
-      const original = located.get(`${relativePath}\u0000${questionId}`) ?? kin.get(questionId);
-      if (!original) { kin.set(questionId, question); continue; }
-      if (!separate(original, question) && sameCore(original, question) && sameFigures(original, question)) union(original, question);
+  for (const q of members) {
+    if (!q.copiedFrom) continue;
+    const origin = sourceKey(q.copiedFrom);
+    const other = byLocation.get(questionBankKey(q.copiedFrom.relativePath, q.copiedFrom.questionId)) ?? sources.get(origin);
+    if (!other) sources.set(origin, q);
+    else if (other.path !== q.path) {
+      const left = find(q), right = find(other);
+      if (left !== right) parents.set(left, right);
     }
   }
-  const buckets = new Map<string, IndexedQuestion[]>();
+  for (const q of members) q.duplicateGroup = find(q).key;
+}
+
+/** Search words, surrounding questions and visual resemblance are insufficient
+ * to treat two questions as interchangeable for edits or removal. */
+export function assignDuplicateGroups(questions: Iterable<IndexedQuestion>): void {
+  const groups = new Map<string, IndexedQuestion[]>();
   for (const question of questions) {
-    const { text, values } = question.core;
-    if (coreSize(question.core) < 8) continue;
-    const shared = `${values}\u0000${question.figures.length}\u0000`;
-    for (const bucket of [`=${shared}${text}`, `<${shared}${text.slice(0, 16)}`, `>${shared}${text.slice(-16)}`]) {
-      const members = buckets.get(bucket) ?? [];
-      members.push(question);
-      buckets.set(bucket, members);
-    }
+    question.duplicateGroup = question.key;
+    const key = question.faceKey;
+    if (!key) continue;
+    const members = groups.get(key);
+    if (members) members.push(question);
+    else groups.set(key, [question]);
   }
-  const shapes = new Map<string, Set<string>>();
-  const shape = (question: IndexedQuestion) => {
-    let value = shapes.get(question.key);
-    if (!value) { value = bigrams(question.core.text); shapes.set(question.key, value); }
-    return value;
-  };
-  const joinExactWithoutFigures = (members: IndexedQuestion[]) => {
-    for (const group of [false, true]) {
-      const first = members.find(question => question.group === group);
-      if (!first) continue;
-      const other = members.findIndex(question => question.group === group && question.path !== first.path);
-      if (other === -1) continue;
-      // The first question joins every other paper. The earliest of those
-      // connects the remaining questions from the first paper. Keep the same
-      // left-to-right union order as the pairwise comparisons.
-      for (const question of members) {
-        if (question.group === group && question.path !== first.path) union(first, question);
-      }
-      for (let index = members.indexOf(first) + 1; index < members.length; index++) {
-        const question = members[index];
-        if (question.group !== group || question.path !== first.path) continue;
-        if (index < other) union(question, members[other]);
-        else union(members[other], question);
-      }
-    }
-  };
-  const joinExactFigures = (members: IndexedQuestion[], candidates: FigureCandidates) => {
-    for (const group of [false, true]) {
-      const signatures = new Map<string, IndexedQuestion[]>();
-      let firstPath: string | undefined, crossPaper = false;
-      for (const question of members) {
-        if (question.group !== group) continue;
-        if (firstPath === undefined) firstPath = question.path;
-        else if (question.path !== firstPath) crossPaper = true;
-        const key = JSON.stringify(question.figures);
-        const copies = signatures.get(key);
-        if (copies) copies.push(question); else signatures.set(key, [question]);
-      }
-      if (!crossPaper) continue;
-      const distinct = [...signatures.values()];
-      for (const copies of distinct) if (copies.length > 1) joinExactWithoutFigures(copies);
-      if (distinct.length < 2) continue;
-      // Use the most discriminating figure position. Any duplicate must match
-      // at every position, so this cannot exclude a valid visual match.
-      const positions = Array.from({ length: distinct[0][0].figures.length }, (_, index) => new Set(distinct.map(copies => copies[0].figures[index])).size);
-      const position = positions.indexOf(Math.max(...positions));
-      for (const copies of distinct) copies[0].figures.forEach((figure, index) => {
-        if (positions[index] > 1) candidates.consider(figure);
-      });
-      const buckets = new Map<string, number[]>();
-      distinct.forEach((copies, index) => {
-        const first = copies[0], figure = first.figures[position];
-        const keys = [`bytes:${figure}`, ...candidates.keys(figure)];
-        const neighbours = new Set<number>();
-        for (const key of keys) for (const other of buckets.get(key) ?? []) neighbours.add(other);
-        for (const other of neighbours) {
-          const previous = distinct[other];
-          if (!sameFigures(first, previous[0])) continue;
-          // Exact signatures already join within themselves across different
-          // documents. One cross-document edge connects those components;
-          // same-document repetitions also each need a cross-document edge.
-          const a = first.path !== previous[0].path ? first : copies.find(copy => copy.path !== previous[0].path);
-          const b = a ? previous[0] : previous.find(copy => copy.path !== first.path);
-          if (!b) continue;
-          const left = a ?? first;
-          for (const copy of copies) if (copy.path !== b.path) union(copy, b);
-          for (const copy of previous) if (copy.path !== left.path) union(left, copy);
-        }
-        for (const key of keys) {
-          const bucket = buckets.get(key);
-          if (bucket) bucket.push(index); else buckets.set(key, [index]);
-        }
-      });
-    }
-  };
-  let surroundings: ReturnType<typeof questionSurroundings> | undefined;
-  const sameDocumentVersion = (a: IndexedQuestion, b: IndexedQuestion) => {
-    const own = surroundingOf ?? (question => (surroundings ??= questionSurroundings(questions)).get(question.key));
-    const left = own(a), right = own(b);
-    return Boolean(left && right && ((left.previous && left.previous === right.previous) || (left.next && left.next === right.next)));
-  };
-  const onlySlips = (a: IndexedQuestion, b: IndexedQuestion) => !a.copiedFrom && !b.copiedFrom
-    && similarity(shape(a), shape(b)) >= DUPLICATE_SIMILARITY
-    && sameDocumentVersion(a, b) && sameMeaningWords(a.core.text, b.core.text);
-  for (const [bucket, members] of buckets) {
-    if (members.length < 2) continue;
-    const exact = bucket.startsWith("=");
-    if (!exact && members.length > DUPLICATE_BUCKET_LIMIT) continue;
-    if (exact && distinctKeys && !members[0].figures.length) {
-      joinExactWithoutFigures(members);
-      continue;
-    }
-    if (exact && distinctKeys && figureCandidates && members[0].figures.length) {
-      joinExactFigures(members, figureCandidates);
-      continue;
-    }
-    for (let left = 0; left < members.length; left++) {
-      for (let right = left + 1; right < members.length; right++) {
-        const a = members[left], b = members[right];
-        if (separate(a, b)) continue;
-        if ((exact || onlySlips(a, b)) && sameFigures(a, b)) union(a, b);
-      }
-    }
+  for (const members of groups.values()) {
+    const first = members[0];
+    if (!members.some(q => q.path !== first.path)) continue;
+    if (first.shortFace) groupShortCopies(members);
+    else for (const q of members) q.duplicateGroup = first.key;
   }
-  for (const question of questions) question.duplicateGroup = find(question.key);
 }
 
 export const questionSearchWeights = { stem: 5, options: 3, subQuestions: 3, meta: 2, solution: 1 } as const;
@@ -1804,7 +1685,7 @@ const questionPutIn = (question: Pick<QuestionBankEntry, "copiedFrom" | "relativ
 /** The persisted fields of a single indexed record. Index storage treats these values as read-only. */
 export function storedQuestionBankEntry(question: IndexedQuestion): QuestionBankEntry {
   if (question.readEntry) return question.readEntry();
-  const { key: _key, topics: _topics, search: _search, duplicateGroup: _group, core: _core, ...entry } = question;
+  const { key: _key, topics: _topics, search: _search, duplicateGroup: _group, ...entry } = question;
   return entry;
 }
 
@@ -1860,8 +1741,6 @@ interface QuestionLineage {
   originals: ReadonlyMap<string, IndexedQuestion>;
 }
 const lineageCache = new WeakMap<readonly IndexedQuestion[], QuestionLineage>();
-/** An ID made for one question, unlike the q1 a conversion may have written, says which question it is in any document. */
-const OWN_ID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 const fileNameIn = (relativePath: string) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
 
 function questionLineage(questions: readonly IndexedQuestion[]): QuestionLineage {
@@ -2009,6 +1888,9 @@ function questionGroups(questions: readonly IndexedQuestion[]) {
 /** The copy a card shows, carrying what the whole group says about the question. */
 function shownCopy(group: GroupedQuestion, copy: IndexedQuestion): QuestionBankEntry {
   const entry = publicQuestionBankEntry(copy);
+  // Keep the full comparison tree in the index, off the wire for search cards.
+  delete entry.faceKey;
+  delete entry.shortFace;
   if ("copies" in group) {
     entry.tags = [...new Set([...copy.tags, ...group.tags])];
     entry.years = group.years;
@@ -2065,7 +1947,7 @@ export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: Qu
 
 /**
  * A library edit to one question across its copies (the first is the one edited), so the
- * question reads as set. Score and note belong to each paper and stay with the edited copy.
+ * question reads as set. Score, region and note belong to each paper and stay with the edited copy.
  */
 export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, "path" | "questionId" | "tags">>, patch: QuestionAttributePatch): QuestionCopyEdit[] {
   const [edited, ...others] = copies;
@@ -2107,7 +1989,7 @@ export function questionCategoryByName(document: ChalkLeeDocument, patch: Questi
 }
 
 /** The library attributes a question holds; an absent one is null. */
-export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; category: ChalkLeeQuestionCategory | null }
+export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; region: string | null; category: ChalkLeeQuestionCategory | null }
 
 export function questionAttributeValues(attrs: Record<string, unknown> | undefined): QuestionAttributeValues {
   const tags = nodeTags(attrs);
@@ -2117,6 +1999,7 @@ export function questionAttributeValues(attrs: Record<string, unknown> | undefin
     difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
     score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
     note: questionNote(attrs?.note),
+    region: isQuestionRegion(attrs?.region) ? attrs.region : null,
     category: isChalkLeeCategory(category) ? category : null
   };
 }
@@ -2189,7 +2072,7 @@ export async function saveQuestionCopies(
 // Facet values depend only on the indexed questions, which change only when the index is rebuilt.
 const universeCache = new WeakMap<readonly IndexedQuestion[], {
   documentRanks: Map<string, number>;
-  years: number[]; grades: Set<number>; types: Set<QuestionBankType>; tags: string[]; folders: string[]; rated: boolean; showSolutions: boolean;
+  years: number[]; grades: Set<number>; regions: Set<string>; types: Set<QuestionBankType>; tags: string[]; folders: string[]; rated: boolean; showSolutions: boolean;
   /** Whether some question has no difficulty, some a type given and some none. */
   unrated: boolean; typed: boolean; untyped: boolean;
 }>();
@@ -2216,7 +2099,7 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
   let universe = universeCache.get(questions);
   if (!universe) {
     const years = new Set<number>(), grades = new Set<number>(), types = new Set<QuestionBankType>(), tags = new Map<string, number>(), folders = new Set<string>();
-    const documents = new Set<string>();
+    const documents = new Set<string>(), regions = new Set<string>();
     let rated = false, unrated = false, typed = false, untyped = false, showSolutions = false;
     for (const question of questions) {
       rated ||= question.difficulty != null;
@@ -2226,6 +2109,10 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       showSolutions ||= state.missingAnswer || state.missingAnalysis || state.ai;
       question.years.forEach(year => years.add(year));
       question.grades.forEach(grade => grades.add(grade));
+      if (question.region) {
+        regions.add(regionProvince(question.region));
+        regions.add(question.region);
+      }
       types.add(question.type);
       for (const tag of question.topics) tags.set(tag, (tags.get(tag) ?? 0) + 1);
       if (!documents.has(question.relativePath)) {
@@ -2243,7 +2130,7 @@ function facetUniverse(questions: readonly IndexedQuestion[]) {
       previousPath = path;
     }
     universe = {
-      documentRanks, years: [...years], grades, types, rated, unrated, typed, untyped, showSolutions,
+      documentRanks, years: [...years], grades, regions, types, rated, unrated, typed, untyped, showSolutions,
       // Most used tags first; the filter panel shows the top ones and finds the rest by name.
       tags: [...tags].sort((left, right) => right[1] - left[1] || collator.compare(left[0], right[0])).slice(0, 2000).map(([tag]) => tag),
       folders: [...folders].sort(compareFolderPaths)
@@ -2352,6 +2239,7 @@ export function prepareQuestionBankSearch(
   const yearCounts = new Map<number, number>(), gradeCounts = new Map<number, number>();
   const typeCounts = new Map<QuestionBankType, number>(), difficultyCounts = new Map<QuestionDifficulty | null, number>();
   const solutionCounts = new Map<QuestionSolutionFilter, number>();
+  const regionCounts = new Map<string, number>();
   const tagCounts = new Map<string, number>(), folderCounts = new Map<string, number>();
   const documentCounts = new Map<string, number>();
   const foldersByDocument = new Map<string, string[]>();
@@ -2365,6 +2253,7 @@ export function prepareQuestionBankSearch(
     ? !copy.typeGiven : matchesQuestionTypeFilter(copy.type, request.type));
   const matchesDifficulty = (difficulty: QuestionDifficulty | null) => !request.difficulty
     || (request.difficulty === QUESTION_FILTER_UNSET ? difficulty == null : difficulty === request.difficulty);
+  const matchesRegion = (copy: IndexedQuestion) => !request.region || inQuestionRegion(copy.region, request.region);
   let removedCount = 0;
   const removedOf = context.removed;
   let facetWeight = 1;
@@ -2391,7 +2280,7 @@ export function prepareQuestionBankSearch(
     candidate = ranked.add(candidate);
   }
   const groups = questionGroups(questions).groups;
-  const unrestricted = !request.year && !request.grade && !request.type && !request.difficulty && !request.solution
+  const unrestricted = !request.region && !request.year && !request.grade && !request.type && !request.difficulty && !request.solution
     && !request.tags?.length && !request.tagUnits?.length && !request.untagged && !request.removed && !request.document && !inScope;
   for (let position = 0; position < groups.length; position++) {
     const group = groups[position];
@@ -2431,6 +2320,7 @@ export function prepareQuestionBankSearch(
       const value = !identity && hasTokens ? score(copy, tokens) : 1;
       if (value > 0) {
         if (copies.length > 1) matchedCopies.push(copy);
+        if (copies.length > 1 && !documentCopy && !matchesRegion(copy)) continue;
         if (!copyToShow) copyToShow = copy;
         const isAi = questionSolutionStateOf(copy).ai;
         if (!aiCopy && isAi) aiCopy = copy;
@@ -2442,8 +2332,9 @@ export function prepareQuestionBankSearch(
       }
       best = Math.max(best, value);
     }
-    if (!copyToShow) continue;
-    const shownBase = documentCopy ?? scopeCopy ?? copyToShow;
+    if (!copyToShow && (copies.length === 1 || !matchedCopies.length)) continue;
+    const regionMatches = documentCopy ? matchesRegion(documentCopy) : Boolean(copyToShow && matchesRegion(copyToShow));
+    const shownBase = documentCopy ?? scopeCopy ?? copyToShow ?? matchedCopies[0];
     const shownAi = documentCopy ? (questionSolutionStateOf(documentCopy).ai ? documentCopy : null) : scopeCopy ? scopeAiCopy : aiCopy;
     const locationMatches = !inScope || (documentCopy ? inScope(documentCopy.relativePath) : Boolean(scopeCopy));
     const shownScore = scopeBest || best;
@@ -2459,7 +2350,7 @@ export function prepareQuestionBankSearch(
     const difficultyMatches = matchesDifficulty(difficulty);
     const solutionMatches = !request.solution
       || (request.solution === "ai" ? Boolean(shownAi) : matchesQuestionSolutionFilter(solutionState, request.solution));
-    const misses = Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches) + Number(!locationMatches);
+    const misses = Number(!regionMatches) + Number(!yearMatches) + Number(!gradeMatches) + Number(!typeMatches) + Number(!difficultyMatches) + Number(!solutionMatches) + Number(!locationMatches);
     if (groupRemoved && !misses) removedCount++;
     // A question taken out of the library shows only where they are listed, and then nothing else does.
     if (groupRemoved !== Boolean(request.removed)) continue;
@@ -2467,12 +2358,22 @@ export function prepareQuestionBankSearch(
     // location would show, even when the current selection misses more than one of those filters.
     const tagsMatch = copies.length > 1 ? matchesTags(group, request) : undefined;
     if (tagsMatch && yearMatches && gradeMatches) {
-      const seen = new Set<string>();
+      const seen = new Set<string>(), seenRegions = new Set<string>();
       for (const copy of documentCopy ? [documentCopy] : matchedCopies) {
         const state = questionSolutionStateOf(copy);
         if (request.solution === "ai" && !state.ai) continue;
         const eligible = matchesType(copy) && matchesDifficulty(copy.difficulty ?? group.difficulty)
           && (!request.solution || matchesQuestionSolutionFilter(state, request.solution));
+        // A regional selection must show a matching copy in the selected directory. Count each
+        // candidate province and city against the copy it would show, irrespective of the current region.
+        if (copy.region && (!inScope || inScope(copy.relativePath))) {
+          for (const value of [regionProvince(copy.region), copy.region]) {
+            if (seenRegions.has(value)) continue;
+            seenRegions.add(value);
+            if (eligible) count(regionCounts, value);
+          }
+        }
+        if (!matchesRegion(copy)) continue;
         for (const path of [copy.relativePath, ...foldersOf(copy.relativePath)]) {
           if (seen.has(path)) continue;
           seen.add(path);
@@ -2501,6 +2402,11 @@ export function prepareQuestionBankSearch(
       if (solutionState.missingAnalysis) count(solutionCounts, "missing-analysis");
       if (shownAi) count(solutionCounts, "ai");
     }
+    if (copies.length === 1 && (!misses || !regionMatches) && shownBase.region) {
+      count(regionCounts, shownBase.region);
+      const province = regionProvince(shownBase.region);
+      if (province !== shownBase.region) count(regionCounts, province);
+    }
     if (copies.length === 1 && (!misses || !locationMatches)) {
       count(documentCounts, shownBase.relativePath);
       for (const folder of foldersOf(shownBase.relativePath)) count(folderCounts, folder);
@@ -2525,6 +2431,8 @@ export function prepareQuestionBankSearch(
     .map(value => ({ value, count: yearCounts.get(value) ?? 0 }));
   const grades = QUESTION_GRADES.filter(grade => universe.grades.has(grade.value) || grade.value === request.grade)
     .map(grade => ({ value: grade.value, count: gradeCounts.get(grade.value) ?? 0 }));
+  const regions = [...new Set([...universe.regions, ...(request.region ? [regionProvince(request.region), request.region] : [])])]
+    .sort(collator.compare).map(value => ({ value, count: regionCounts.get(value) ?? 0 }));
   // 未标 stays out where it would list what 全部 does, or nothing.
   const unset = (shown: boolean) => shown ? [QUESTION_FILTER_UNSET] as const : [];
   const types = [
@@ -2542,7 +2450,7 @@ export function prepareQuestionBankSearch(
   const documents = [...new Set([...universe.documentRanks.keys(), ...(request.documents ?? [])])]
     .map(value => ({ value, count: documentCounts.get(value) ?? 0 }));
   const facets = {
-    documents, years, grades, types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, folders, rated: universe.rated,
+    documents, years, grades, ...(regions.length ? { regions } : {}), types, difficulties, solutions, showSolutions: universe.showSolutions || Boolean(request.solution), tags, folders, rated: universe.rated,
     ...(tagTreeCounter ? { tagTree: tagTreeCounter.counts(universe.tags) } : {}),
     ...(removedOf ? { removed: removedCount } : {})
   };

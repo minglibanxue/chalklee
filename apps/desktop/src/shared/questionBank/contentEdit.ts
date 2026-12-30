@@ -1,4 +1,5 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
+import { questionIdentity } from "./questionFace";
 import { lonePicture, type CardAnchorChange } from "./cardSources";
 import { subQuestionRoleOf } from "./questionTypes";
 import { chalkLeeMarkMeanings } from "../document/textMarks";
@@ -63,13 +64,12 @@ export function questionPicturePath(id: string, mediaType: string): string {
 /** A content edit saved: documents changed, its undo, copies left alone because they read differently, and any failure. */
 export interface QuestionContentSaveResult { papers: number; undoId: string | null; different: string[]; failed: string[]; error: string | null }
 
-const CONTENT_ATTRS = ["latex", "label", "answer", "colspan", "rowspan", "svg", "origin"];
-const FACE_REGIONS = ["questionMaterial", "questionStem", "optionGroup"];
+const CONTENT_ATTRS = ["latex", "label", "answer", "shape", "colspan", "rowspan", "svg", "printSvg", "origin"];
 const SOLUTION_REGIONS = ["questionAnswer", "questionAnalysis"];
 const REGION_ORDER = ["questionMaterial", "questionStem", "optionGroup", "answerLines", "subQuestionList", ...SOLUTION_REGIONS];
 const VISIBLE_ATOMS = new Set(["mathInline", "blockMath", "image", "imageInline", "graphic", "blank", "table"]);
 /** Attributes that belong to a question's place in its document rather than to what it says. */
-const PLACE_ATTRS = ["number", "score", "difficulty", "typeName", "tags", "note", "citation"];
+const PLACE_ATTRS = ["number", "score", "difficulty", "typeName", "tags", "note", "citation", "region", "regionSource", "nonRegional"];
 
 const regionOf = (node: QuestionContentNode | undefined, type: string) => node?.content?.find(child => child.type === type);
 const subQuestions = (node: QuestionContentNode) => (regionOf(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");
@@ -77,11 +77,8 @@ const hasContent = (node: QuestionContentNode | undefined): boolean => !node ? f
   : node.type === "text" ? Boolean(node.text?.trim())
   : VISIBLE_ATOMS.has(String(node.type)) || (node.content ?? []).some(hasContent);
 
-/**
- * `redraws` also compares redrawn pictures, for telling whether one question was changed. Without it two documents'
- * copies count as the same question even when only one of them has its picture redrawn.
- */
-function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, redraws: boolean): unknown {
+/** The content of independent blocks for knowledge edits and picture layout checks. */
+function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes): unknown {
   const attrs: Array<[string, unknown]> = [];
   for (const name of CONTENT_ATTRS) {
     const value = node.attrs?.[name];
@@ -91,7 +88,7 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, re
   const assetId = node.attrs?.assetId;
   if (assetId) attrs.push(["asset", hashes.get(String(assetId)) ?? `id:${assetId}`]);
   if (node.attrs?.svgText) attrs.push(["svgText", node.attrs.svgText]);
-  if (redraws && node.attrs?.redraw) attrs.push(["redraw", node.attrs.redraw.svg]);
+  if (node.attrs?.redraw) attrs.push(["redraw", node.attrs.redraw.svg]);
   const marks = chalkLeeMarkMeanings(node.marks);
   // Empty answer lines are page layout; only words written on them are content.
   const children = (node.type === "answerLines" ? (node.content ?? []).filter(hasContent) : node.content ?? []);
@@ -102,23 +99,22 @@ function contentShape(node: QuestionContentNode, hashes: QuestionAssetHashes, re
       const childMarks = chalkLeeMarkMeanings(child.marks).join(" ");
       if (run?.marks === childMarks) run.text += child.text ?? "";
       else { run = { text: child.text ?? "", marks: childMarks }; shaped.push(run); }
-    } else { run = null; shaped.push(contentShape(child, hashes, redraws)); }
+    } else { run = null; shaped.push(contentShape(child, hashes)); }
   }
   return [node.type ?? "", node.text ?? "", attrs, marks, shaped];
 }
 
-const regionKey = (node: QuestionContentNode | undefined, hashes: QuestionAssetHashes, redraws = false) => hasContent(node) ? JSON.stringify(contentShape(node!, hashes, redraws)) : "";
-const regionKeys = (node: QuestionContentNode, hashes: QuestionAssetHashes, types: string[], redraws: boolean): unknown =>
-  [types.map(type => regionKey(regionOf(node, type), hashes, redraws)), subQuestions(node).map(sub => regionKeys(sub, hashes, types, redraws))];
+const regionKey = (node: QuestionContentNode | undefined, hashes: QuestionAssetHashes) =>
+  hasContent(node) ? questionContentKey(node!, hashes) : "";
 
-/** What students read: stem or material, options and subquestions, without answers and analysis. The same for a copy with a redrawn picture. */
-export function questionFaceKey(node: QuestionContentNode, hashes: QuestionAssetHashes): string {
-  return JSON.stringify(regionKeys(node, hashes, FACE_REGIONS, false));
+/** The same structural comparison as the index, applied to the latest open document. */
+export function questionFaceKey(node: QuestionContentNode, hashes: QuestionAssetHashes) {
+  return questionIdentity(node, hashes).faceKey;
 }
 
 /** The whole question's content, redrawn pictures included; alignment, fonts, spacing, ids and its number are not part of it. */
 export function questionContentKey(node: QuestionContentNode, hashes: QuestionAssetHashes): string {
-  return JSON.stringify([FACE_REGIONS, SOLUTION_REGIONS].map(types => regionKeys(node, hashes, types, true)));
+  return questionIdentity(node, hashes, "edit").faceKey!;
 }
 
 /** The edited question for its own document: its number, score, difficulty and tags stay as the document holds them. */
@@ -162,6 +158,7 @@ function editCarrier(before: QuestionContentNode, sourceHashes: QuestionAssetHas
     const next: QuestionContentNode = { ...node };
     if (node.attrs) {
       const target = node.attrs.id ? targets.get(String(node.attrs.id)) : undefined;
+      let keepAsset = false;
       if (target && target.type === node.type) {
         // A part that stays keeps this document's look and takes only the new content.
         const attrs: Record<string, any> = { ...target.attrs };
@@ -169,9 +166,10 @@ function editCarrier(before: QuestionContentNode, sourceHashes: QuestionAssetHas
           if (node.attrs[name] != null) attrs[name] = node.attrs[name];
           else delete attrs[name];
         }
-        if (node.attrs.assetId) attrs.assetId = node.attrs.assetId;
-        // A copy keeps its own redrawing, or none, unless this edit changed the redrawing or the picture itself.
+        // A shared drawing may cover different originals. Keep each source unless the image itself changed.
         const original = originals.get(String(node.attrs.id))?.attrs;
+        keepAsset = !!attrs.assetId && !!node.attrs.redraw?.svg && original?.assetId === node.attrs.assetId && original?.redraw?.svg === node.attrs.redraw.svg;
+        if (node.attrs.assetId && !keepAsset) attrs.assetId = node.attrs.assetId;
         if (original?.assetId !== node.attrs.assetId || JSON.stringify(original?.svgText) !== JSON.stringify(node.attrs.svgText)) {
           if (node.attrs.svgText) attrs.svgText = node.attrs.svgText.slice();
           else delete attrs.svgText;
@@ -188,7 +186,7 @@ function editCarrier(before: QuestionContentNode, sourceHashes: QuestionAssetHas
         }
         next.attrs = attrs;
       } else next.attrs = { ...node.attrs, ...(node.attrs.id ? { id: createId() } : {}) };
-      if (next.attrs.assetId) {
+      if (next.attrs.assetId && !keepAsset) {
         const source = String(next.attrs.assetId), hash = sourceHashes.get(source);
         const local = hash ? assetsByHash.get(hash) : undefined;
         if (local) next.attrs.assetId = local;
@@ -221,7 +219,8 @@ export function questionCopyWithEdit(
   copyHashes: QuestionAssetHashes,
   createId: () => string = () => `node_${crypto.randomUUID()}`
 ): { node: QuestionContentNode; partial: boolean; pictures: Array<{ source: string; id: string }> } | null {
-  if (questionFaceKey(before, sourceHashes) !== questionFaceKey(copy, copyHashes)) return null;
+  const face = questionFaceKey(before, sourceHashes);
+  if (!face || face !== questionFaceKey(copy, copyHashes)) return null;
   const { pairIds, carry, pictures } = editCarrier(before, sourceHashes, copyHashes, createId);
   let partial = false;
   const merge = (left: QuestionContentNode, edited: QuestionContentNode, target: QuestionContentNode): QuestionContentNode => ({
@@ -234,10 +233,12 @@ export function questionCopyWithEdit(
         const places = new Map((was.content ?? []).map((sub, index) => [String(sub.attrs?.id), index]));
         return [{ ...own, content: (now.content ?? []).map(sub => {
           const index = places.get(String(sub.attrs?.id));
-          return index === undefined ? carry(sub, new Map()) : merge(was.content![index], sub, own.content![index]);
+          if (index === undefined) return carry(sub, new Map());
+          if (sub.type === "questionMaterial") return carry(sub, pairIds(was.content![index], own.content![index]));
+          return merge(was.content![index], sub, own.content![index]);
         }) }];
       }
-      if (regionKey(was, sourceHashes, true) === regionKey(now, sourceHashes, true)) return keep;
+      if (regionKey(was, sourceHashes) === regionKey(now, sourceHashes)) return keep;
       // Room to write in is each paper's own layout: a copy keeps its own.
       if (type === "answerLines") return keep;
       if (SOLUTION_REGIONS.includes(type) && regionKey(was, sourceHashes) !== regionKey(own, copyHashes)) { partial = true; return keep; }
@@ -251,7 +252,7 @@ export function questionCopyWithEdit(
 
 /** What a run of top-level blocks says, as {@link questionContentKey} reads a question: ids, look and spacing aside. */
 export function blocksContentKey(blocks: readonly QuestionContentNode[], hashes: QuestionAssetHashes): string {
-  return JSON.stringify(blocks.filter(hasContent).map(block => contentShape(block, hashes, true)));
+  return JSON.stringify(blocks.filter(hasContent).map(block => contentShape(block, hashes)));
 }
 
 /** For deciding whether to sync an edit, compare independent pictures within their own region
@@ -322,7 +323,8 @@ export function reuseExistingSolutions(
   part: "answer" | "analysis" | "both",
   createId: () => string = () => `node_${crypto.randomUUID()}`
 ): { node: QuestionContentNode; reusedItems: number } | null {
-  if (questionFaceKey(target, targetHashes) !== questionFaceKey(donor, donorHashes)) return null;
+  const face = questionFaceKey(target, targetHashes);
+  if (!face || face !== questionFaceKey(donor, donorHashes)) return null;
   const assetsByHash = new Map([...targetHashes].map(([id, hash]) => [hash, id]));
   const wantAnswer = part === "answer" || part === "both";
   const wantAnalysis = part === "analysis" || part === "both";

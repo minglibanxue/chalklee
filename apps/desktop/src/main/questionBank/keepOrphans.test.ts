@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
-import { QUESTION_COLLECTION_FOLDER, keptQuestionTags, questionCollectionDocumentName } from "../../shared/questionBank/search";
+import { QUESTION_COLLECTION_FOLDER, indexQuestionBankEntry, keptQuestionTags, questionCollectionDocumentName } from "../../shared/questionBank/search";
+import { questionIdentity } from "../../shared/questionBank/questionFace";
 import { scanWorkspace } from "../workspace/files";
 import { AgentWorkspaceService } from "../agent/workspace";
 import { QuestionBankIndex } from "./questionIndex";
@@ -86,10 +87,47 @@ describe("questions only trashed documents hold", () => {
     expect((await index.orphans([path.join(root, QUESTION_COLLECTION_FOLDER), a])).questions).toEqual([]);
   });
 
-  it("are read from what was saved just now when asked fresh", async () => {
+  it.each([false, true])("checks the latest selected paper even before a watcher event (fresh: %s)", async fresh => {
     const index = await openIndex();
     await writePaper(a, [question("a1", SHARED), question("a5", "刚保存进讲义A的新题，索引还没跟上时也要算进去")]);
-    expect((await index.orphans([a], true)).questions.map(item => item.questionId)).toEqual(["a5"]);
+    expect((await index.orphans([a], fresh)).questions.map(item => item.questionId)).toEqual(["a5"]);
+  });
+
+  it("protects distinct faces in search, replacement and trash, including after restoring packed pages", async () => {
+    const pairs = (first: boolean) => {
+      const blank = { ...text("　　"), marks: [{ type: "underline" }] };
+      const items = [
+        [text("填一个数字，使这个两位数是7的倍数："), ...(first ? [blank, text("3。")] : [text("3"), blank, text("。")])],
+        [text("请计算下面算式的结果：" + (first ? "2×(3+4)" : "2×3+4"))],
+        [text("已知函数 h(x)=x+1，求下列函数的导数："), { type: "mathInline", attrs: { latex: first ? "y=\\sin h(x)" : "y=\\sinh(x)" } }],
+        [text("请比较左右两边的温度：" + (first ? "x ＋ 5" : "x+5"))]
+      ];
+      return items.map((content, i) => {
+        const id = (first ? "a" : "b") + i;
+        return { ...question(id, ""), content: [{ type: "questionStem", attrs: { id: id + "_s" }, content: [
+          { type: "paragraph", attrs: { id: id + "_p" }, content }
+        ] }] };
+      });
+    };
+    await writePaper(a, pairs(true));
+    await writePaper(b, [...pairs(false), ...Array.from({ length: 65 }, (_, i) => question("n" + i, "另一份试卷中的第" + i + "题"))]);
+    for (let pass = 0; pass < 2; pass++) {
+      const index = await openIndex();
+      expect(["两位数", "算式", "导数", "温度"].map(query => index.search({ query }).total)).toEqual([2, 2, 2, 1]);
+      for (const id of ["a0", "a1", "a2", "a3"]) {
+        expect(await index.isLastCopy(indexQuestionBankEntry((await index.entry(a, id))!))).toBe(id !== "a3");
+      }
+      for (const fresh of [false, true]) {
+        expect((await index.orphans([a], fresh)).questions.map(item => item.questionId)).toEqual(["a0", "a1", "a2"]);
+      }
+      index.close();
+    }
+  });
+
+  it.each([false, true])("rechecks a surviving paper that changed ahead of its watcher (fresh: %s)", async fresh => {
+    const index = await openIndex();
+    await writePaper(b, [question("b1", "已经换成了另一个问题，请给出理由。")]);
+    expect((await index.orphans([a], fresh)).questions.map(q => q.questionId)).toContain("a1");
   });
 
   it("are kept in 收录题目 as they were, so the library loses none when their document goes", async () => {
@@ -122,6 +160,230 @@ describe("questions only trashed documents hold", () => {
     expect(after.total).toBe(before);
     expect(index.search({ query: "反比例函数 解析式" }).items.map(item => item.relativePath)).toEqual([saved.relativePath]);
     expect(index.search({ query: "", grade: 9, tags: ["反比例函数"] }).total).toBe(1);
+  });
+});
+
+describe("keeping a question before replacement", () => {
+  it("asks the editor to verify open copies unless a different saved paper still holds the question", async () => {
+    await writePaper(b, [question("b1", SHARED), question("b2", SHARED)]);
+    const index = await openIndex();
+    const original = indexQuestionBankEntry((await index.entry(a, "a1"))!);
+    const live = { ...original, openPaths: [a, b] };
+    const openCopies = [{ path: b, questionId: "b1" }, { path: b, questionId: "b2" }];
+    expect(await index.isLastCopy(live)).toEqual({ openCopies });
+
+    await writePaper(c, [question("c1", SHARED)]);
+    await index.update(c);
+    expect(await index.isLastCopy(live)).toBe(false);
+    // Both files change on disk before their watcher events arrive.
+    await writePaper(c, [question("c1", ALSO_IN_C)]);
+    await writePaper(b, [question("b1", SHARED), question("b2", ALSO_IN_C)]);
+    expect(await index.isLastCopy(live)).toEqual({ openCopies: openCopies.slice(0, 1) });
+  });
+
+  it("asks without claiming uniqueness while the workspace is still being indexed", async () => {
+    const index = await openIndex();
+    const live = indexQuestionBankEntry((await index.entry(a, "a2"))!);
+    const opening = index.open(root, (await scanWorkspace(root)).root);
+    expect(await index.isLastCopy(live)).toBe("unknown");
+    await opening;
+    expect(await index.isLastCopy(live)).toBe(true);
+  });
+
+  it("does not claim a short question is unique, but recognizes a known source", async () => {
+    await writePaper(a, [question("a", "计算：2＋3。")]);
+    await writePaper(b, [question("b", "计算：2＋3。")]);
+    const index = await openIndex();
+    const live = indexQuestionBankEntry((await index.entry(a, "a"))!);
+    expect(await index.isLastCopy(live)).toBe("unknown");
+    const inserted = { ...live, questionId: "new", copiedFrom: { relativePath: "初三/讲义B.chalklee", questionId: "b" } };
+    expect(await index.isLastCopy(inserted)).toBe(false);
+    const differentSource = { ...inserted, copiedFrom: { relativePath: "别的卷.chalklee", questionId: "b" } };
+    expect(await index.isLastCopy(differentSource)).toBe("unknown");
+  });
+
+  it("still checks known copies when a paper could not be indexed", async () => {
+    await writeFile(c, "unreadable");
+    const index = await openIndex();
+    expect(await index.isLastCopy(indexQuestionBankEntry((await index.entry(a, "a1"))!))).toBe(false);
+    expect(await index.isLastCopy(indexQuestionBankEntry((await index.entry(a, "a2"))!))).toBe("unknown");
+  });
+
+  it("leaves a file occupying the collection folder name intact and explains how to retry", async () => {
+    const conflict = path.join(root, QUESTION_COLLECTION_FOLDER);
+    await writeFile(conflict, "已有文件");
+    const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    await expect(documents.collectionDocument()).rejects.toThrow("改名");
+    expect(await readFile(conflict, "utf8")).toBe("已有文件");
+  });
+
+  it("distinguishes plain-text equations before and after an unsaved edit, including after reopening the index", async () => {
+    const stem = (equation: string) => `请写出方程 ${equation} 的解，并检验结果。`;
+    await writePaper(a, [question("plus", stem("x＋5＝12"))]);
+    await writePaper(b, [question("minus", stem("x－5＝12"))]);
+    const index = await openIndex();
+    expect(index.search({ query: "请写出方程" }).total).toBe(2);
+    const plus = indexQuestionBankEntry((await index.entry(a, "plus"))!);
+    const minus = indexQuestionBankEntry((await index.entry(b, "minus"))!);
+    expect(await index.isLastCopy(plus)).toBe(true);
+    expect(await index.isLastCopy({ ...minus, path: a, questionId: "plus" })).toBe(false);
+    index.close();
+
+    const reopened = await openIndex();
+    expect(await reopened.isLastCopy(plus)).toBe(true);
+    await writePaper(b, [question("other", stem("x + 5 = 12"))]);
+    await reopened.update(b);
+    expect(await reopened.isLastCopy(plus)).toBe(false);
+    expect(await reopened.isLastCopy({ ...minus, path: a, questionId: "plus" })).toBe(true);
+  });
+
+  it("shows both equations and protects the original when the order of operands differs", async () => {
+    await writePaper(a, [question("a", "解下列方程并写出过程：x－5＝12。")]);
+    await writePaper(b, [question("b", "解下列方程并写出过程：－5x＝12。")]);
+    const index = await openIndex();
+    const live = indexQuestionBankEntry((await index.entry(a, "a"))!);
+    expect(await index.isLastCopy(live)).toBe(true);
+    expect(index.search({ query: "解下列方程" }).total).toBe(2);
+  });
+
+  it("keeps the position of an inline picture and an empty table cell through replacement and a cache reload", async () => {
+    const pair = (prefix: string, first: boolean) => {
+      const withStem = (id: string, ...content: unknown[]) => ({
+        type: "question", attrs: { id, number: { mode: "auto" } },
+        content: [{ type: "questionStem", attrs: { id: id + "_stem" }, content }]
+      });
+      const paragraph = (id: string, ...content: unknown[]) => ({ type: "paragraph", attrs: { id }, content });
+      const box = { type: "imageInline", attrs: { id: prefix + "_box", assetId: prefix, widthPt: 12 } };
+      const row = (id: string, values: string[]) => ({
+        type: "tableRow", attrs: { id }, content: values.map((value, i) => ({
+          type: "tableCell", attrs: { id: id + i }, content: [paragraph(id + i + "_p", ...(value ? [text(value)] : []))]
+        }))
+      });
+      return [
+        withStem(prefix + "1", paragraph(prefix + "_number", text("在方框里填一个数字，使这个两位数是七的倍数："),
+          ...(first ? [box, text("3")] : [text("3"), box]))),
+        withStem(prefix + "2", paragraph(prefix + "_people", text("两组共有十二人，请填写表格中空缺的人数。")),
+          { type: "table", attrs: { id: prefix + "_table" }, content: [
+            row(prefix + "_header", ["甲组", "乙组"]), row(prefix + "_values", first ? ["5", ""] : ["", "5"])
+          ] })
+      ];
+    };
+    await writePaper(a, pair("a", true), [{ id: "a", data: png }]);
+    await writePaper(b, pair("b", false), [{ id: "b", data: png }]);
+    const index = await openIndex();
+    const originals = await Promise.all(["a1", "a2"].map(async id => indexQuestionBankEntry((await index.entry(a, id))!)));
+    const queries = ["七的倍数", "两组共有"];
+    for (const [i, original] of originals.entries()) {
+      expect(await index.isLastCopy(original)).toBe(true);
+      expect(index.search({ query: queries[i] }).total).toBe(2);
+    }
+    index.close();
+    const reopened = await openIndex();
+    for (const original of originals) expect(await reopened.isLastCopy(original)).toBe(true);
+    const modified = (await stat(a)).mtimeMs;
+    const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    const saved = await documents.keepQuestions(await Promise.all(originals.map(item => reopened.questionToKeep(a, item.questionId, modified))));
+    await writePaper(a, [question("new", "换入另一道题")]);
+    await reopened.update(a);
+    await reopened.update(saved.path);
+    await reopened.flush();
+    for (const [i, original] of originals.entries()) {
+      expect(await reopened.isLastCopy(original)).toBe(false);
+      expect(reopened.search({ query: queries[i] }).items.map(item => item.path).sort()).toEqual([b, saved.path].sort());
+    }
+  });
+
+  it("keeps the two readings of a repeated word distinct across papers and after reopening", async () => {
+    const reading = (id: string, first: boolean) => {
+      const word = (marked: boolean) => ({ ...text("重"), ...(marked ? { marks: [{ type: "underline" }] } : {}) });
+      const content = [text("写出画线字的读音："), word(first), text("新核对货物的"), word(!first), text("量。")];
+      return { type: "question", attrs: { id, number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: id + "_stem" }, content: [{ type: "paragraph", attrs: { id: id + "_p" }, content }] }
+      ] };
+    };
+    await writePaper(a, [reading("a", true)]);
+    await writePaper(b, [reading("b", false)]);
+    const index = await openIndex();
+    const live = indexQuestionBankEntry((await index.entry(a, "a"))!);
+    const other = indexQuestionBankEntry((await index.entry(b, "b"))!);
+    expect(index.search({ query: "画线字" }).total).toBe(2);
+    expect(await index.isLastCopy(live)).toBe(true);
+    // Moving the underline in the editor can make the other paper a match before saving.
+    expect(await index.isLastCopy({ ...other, path: a, questionId: "a" })).toBe(false);
+    index.close();
+    const reopened = await openIndex();
+    expect(await reopened.isLastCopy(live)).toBe(true);
+    await writePaper(b, [reading("b", true)]);
+    await reopened.update(b);
+    await reopened.flush();
+    expect(await reopened.isLastCopy(live)).toBe(false);
+    expect(reopened.search({ query: "画线字" }).total).toBe(1);
+  });
+
+  it("preserves a group when the same condition applies to different subquestions", async () => {
+    const group = (id: string, after: number) => {
+      const material = (key: string, value: string) => ({ type: "questionMaterial", attrs: { id: key },
+        content: [{ type: "paragraph", attrs: { id: key + "_p" }, content: [text(value)] }] });
+      const parts: unknown[] = ["一", "两", "三"].map((count, i) => question(id + i, `此时${count}筐共有几个苹果？`));
+      parts.splice(after, 0, material(id + "_more", "每筐再放入两个苹果。"));
+      return { type: "questionGroup", attrs: { id, number: { mode: "auto" } }, content: [
+        material(id + "_intro", "有三筐苹果，每筐原来有八个。"), { type: "subQuestionList", attrs: { id: id + "_list" }, content: parts }
+      ] };
+    };
+    await writePaper(a, [group("a", 1)]);
+    await writePaper(b, [group("b", 2)]);
+    const index = await openIndex();
+    const live = indexQuestionBankEntry((await index.entry(a, "a"))!);
+    expect(index.search({ query: "每筐再放入" }).total).toBe(2);
+    expect(await index.isLastCopy(live)).toBe(true);
+    await writePaper(b, [group("b", 1)]);
+    await index.update(b);
+    await index.flush();
+    expect(await index.isLastCopy(live)).toBe(false);
+    expect(index.search({ query: "每筐再放入" }).total).toBe(1);
+  });
+
+  it("checks the current question against saved copies, even when trying several replacements before saving", async () => {
+    const index = await openIndex();
+    const shared = indexQuestionBankEntry((await index.entry(a, "a1"))!);
+    const only = indexQuestionBankEntry((await index.entry(a, "a2"))!);
+    expect(await index.isLastCopy(shared)).toBe(false);
+    expect(await index.isLastCopy(only)).toBe(true);
+    const changed = questionIdentity(question("a1", SHARED.replace("2", "7")), new Map());
+    expect(await index.isLastCopy({ ...shared, ...changed })).toBe(true);
+    expect(await index.isLastCopy({ ...only, path: b, questionId: "just-inserted" })).toBe(false);
+    const edited = questionIdentity(question("edited", only.stem, {}, "img"), new Map([["img", "new"]]));
+    expect(await index.isLastCopy({ ...only, path: b, questionId: "edited", ...edited })).toBe(true);
+    // The other paper was deleted before the watcher could notify the library.
+    await rm(b);
+    expect(await index.isLastCopy(shared)).toBe(true);
+    await index.setRemoved([{ path: a, questionId: "a2" }], true);
+    expect(await index.isLastCopy(only)).toBe(false);
+  });
+
+  it("keeps only the selected question and its picture, solutions and tags after the paper changes", async () => {
+    const index = await openIndex();
+    const q = question("a2", "修改后的反比例函数题，求函数的解析式", { tags: ["函数"], citation: "2025 期中" }, "img");
+    const solution = (type: string, value: string) => ({ type, attrs: { id: type }, content: [
+      { type: "paragraph", attrs: { id: type + "_p" }, content: [text(value)] }
+    ] });
+    await writePaper(a, [question("a1", "这一题不用保留"), { ...q, content: [...q.content,
+      solution("questionAnswer", "原题答案"), solution("questionAnalysis", "原题解析")] }], [{ id: "img", data: png }]);
+    const modified = (await stat(a)).mtimeMs;
+    await expect(index.questionToKeep(a, "a2", modified - 1)).rejects.toThrow("变动");
+    await expect(index.questionToKeep(a, "missing", modified)).rejects.toThrow("变动");
+    const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    const saved = await documents.keepQuestions([await index.questionToKeep(a, "a2", modified)]);
+    const archive = await readChalkLeeArchive(await readFile(saved.path));
+    expect(archive.document.content.content.filter(node => node.type === "question")).toHaveLength(1);
+    expect(archive.assets[archive.manifest.assets[0].id]).toEqual(png);
+    await writePaper(a, [question("a1", "这一题不用保留"), question("a5", "新换上去的题")]);
+    await index.update(a);
+    await index.update(saved.path);
+    await index.flush();
+    expect(index.search({ query: "修改后的反比例函数题" }).items).toMatchObject([{
+      path: saved.path, answer: "原题答案", analysis: "原题解析", tags: ["函数", "2025年", "九年级"]
+    }]);
   });
 });
 

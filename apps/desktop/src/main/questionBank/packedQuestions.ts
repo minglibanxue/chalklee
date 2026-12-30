@@ -12,7 +12,7 @@ const RECENT_CARD_BYTES = 4 * 1024 * 1024;
 
 type PaperLocation = Pick<QuestionBankEntry, "path" | "relativePath" | "documentNote">;
 type StoredEntry = Omit<QuestionBankEntry, keyof PaperLocation>;
-type PageData = { entries: StoredEntry[]; cores: IndexedQuestion["core"][] };
+type PageData = { entries: StoredEntry[] };
 
 // These pages live for the lifetime of the workspace. A pooled copy can
 // retain the temporary compression buffers allocated alongside it.
@@ -119,8 +119,7 @@ class QuestionPage {
   static index(entries: QuestionBankEntry[], indexed: IndexedQuestion[], storage: DocumentQuestionStorage, encoded?: Buffer) {
     const columns = columnsOf(field => SearchColumn.fromValues(indexed.map(q => q.search[field])));
     const data = encoded ?? compressPage({
-      entries: entries.map(({ path: _path, relativePath: _relative, documentNote: _note, ...entry }) => entry),
-      cores: indexed.map(q => q.core)
+      entries: entries.map(({ path: _path, relativePath: _relative, documentNote: _note, ...entry }) => entry)
     });
     return new QuestionPage(entries.length, columns, data, storage);
   }
@@ -132,8 +131,6 @@ class QuestionPage {
 
   entry(row: number) { return this.storage.read(this.data).entries[row]; }
   card(question: PackedQuestion, row: number) { return this.storage.card(question, this.data, row); }
-
-  core(row: number) { return this.storage.read(this.data).cores[row]; }
 
   text(row: number): IndexedQuestion["search"] {
     return { stem: this.columns.stem.value(row), options: this.columns.options.value(row),
@@ -188,13 +185,13 @@ class QuestionPage {
 }
 
 type QuestionAttributes = Pick<IndexedQuestion, "path" | "relativePath" | "documentTitle" | "documentNote" | "type" | "typeGiven"
-  | "writing" | "group" | "difficulty" | "tags" | "topics" | "years" | "grades" | "autoContext" | "solutionState" | "figures">;
+  | "writing" | "group" | "difficulty" | "tags" | "topics" | "years" | "grades" | "region" | "autoContext" | "solutionState" | "figures">;
 
 function sharedAttributes(q: IndexedQuestion, pool: Map<string, QuestionAttributes>) {
   const attributes: QuestionAttributes = {
     path: q.path, relativePath: q.relativePath, documentTitle: q.documentTitle, documentNote: q.documentNote,
     type: q.type, typeGiven: q.typeGiven, writing: q.writing, group: q.group, difficulty: q.difficulty,
-    tags: q.tags, topics: q.topics, years: q.years, grades: q.grades, autoContext: q.autoContext,
+    tags: q.tags, topics: q.topics, years: q.years, grades: q.grades, region: q.region, autoContext: q.autoContext,
     solutionState: q.solutionState, figures: q.figures
   };
   const key = JSON.stringify(attributes);
@@ -212,7 +209,6 @@ class PackedQuestion implements IndexedQuestion {
   // would reserve storage for every row of every paper.
   declare private identity?: string;
   declare private duplicate?: string;
-  declare private comparedCore?: IndexedQuestion["core"];
   declare private readonly source?: NonNullable<QuestionBankEntry["copiedFrom"]>;
   readonly questionId: string;
   readonly order: number;
@@ -233,7 +229,8 @@ class PackedQuestion implements IndexedQuestion {
   get copiedFrom() { return this.source ?? null; }
   get duplicateBucket() { return this.page.fingerprints[2 * this.row]; }
   get contentHash() { return this.legacyHash ?? this.page.fingerprints[2 * this.row + 1].toString(16); }
-  get core() { return this.comparedCore ??= this.page.core(this.row); }
+  get faceKey() { return this.page.entry(this.row).faceKey; }
+  get shortFace() { return this.page.entry(this.row).shortFace; }
   get key() { return this.identity ??= questionBankKey(this.path, this.questionId); }
   get duplicateGroup() { return this.duplicate ?? this.key; }
   set duplicateGroup(value: string) { this.duplicate = value === this.key ? undefined : value; }
@@ -249,6 +246,7 @@ class PackedQuestion implements IndexedQuestion {
   get tags() { return this.attrs.tags; }
   get topics() { return this.attrs.topics; }
   get years() { return this.attrs.years; }
+  get region() { return this.attrs.region; }
   get grades() { return this.attrs.grades; }
   get autoContext() { return this.attrs.autoContext; }
   get solutionState() { return this.attrs.solutionState; }
@@ -387,8 +385,7 @@ export class DocumentQuestionStorage {
     return this.indexPages(buffers.length, n => {
       const data = buffers[n];
       const page = this.read(data);
-      if (!Array.isArray(page.entries) || !page.entries.length || page.entries.length > PAGE_SIZE ||
-        !Array.isArray(page.cores) || page.cores.length !== page.entries.length) throw new Error("Invalid cached questions");
+      if (!Array.isArray(page.entries) || !page.entries.length || page.entries.length > PAGE_SIZE) throw new Error("Invalid cached questions");
       return { entries: page.entries.map(entry => ({ ...entry, ...location })), data };
     });
   }

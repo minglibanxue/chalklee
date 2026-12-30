@@ -67,6 +67,8 @@ export class QuestionBankService {
   copies(...args: QuestionBankArguments<"copies">) { return this.call("copies", ...args); }
   whereabouts(...args: QuestionBankArguments<"whereabouts">) { return this.call("whereabouts", ...args); }
   orphans(...args: QuestionBankArguments<"orphans">) { return this.call("orphans", ...args); }
+  isLastCopy(...args: QuestionBankArguments<"isLastCopy">) { return this.call("isLastCopy", ...args); }
+  questionToKeep(...args: QuestionBankArguments<"questionToKeep">) { return this.call("questionToKeep", ...args); }
   readBasket() { return this.call("readBasket"); }
   writeBasket(...args: QuestionBankArguments<"writeBasket">) { return this.call("writeBasket", ...args); }
   documentNotes() { return this.call("documentNotes"); }

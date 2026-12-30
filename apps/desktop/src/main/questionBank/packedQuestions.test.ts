@@ -14,7 +14,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
     answer: "A", analysis: i % 2 ? "圆锥" : "", imageCount: 0, score: 2, difficulty: null,
     tags: i % 2 ? ["立体几何"] : [], years: [2026], grades: [8], order: i,
     contentHash: ["0", "0000001", "1fffffffffffff", "20000000000000", "aba4", "AB1", "1x"][i] ?? "content" + i, renderHash: "render" + i, paper: { widthPx: 300, heightPx: 100, solutionsPx: 15 },
-    copiedFrom: null, figures: []
+    copiedFrom: null, figures: [], faceKey: "question-" + i, shortFace: true
   }));
   const storage = new DocumentQuestionStorage();
   const copies = entries.map(q => ({ ...q, path: "/w/另一卷.chalklee", relativePath: "另一卷.chalklee",
@@ -23,6 +23,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const packed = [...storage.index(entries), ...storage.index(copies)];
   assignDuplicateGroups(expected);
   assignDuplicateGroups(packed);
+  expect(prepareQuestionBankSearch(packed, { query: "" }, {}).total).toBe(entries.length);
   for (const query of ["", "圆锥", "圆锥 面积", "圆锥 没有此词 面积", "圆锥 立体几何", "圆锥", "面积 面积", "面积 圆锥", "圆锥 面积 立体几何 圆锥 面积", "后相", "相连", "立体几何", "x^2", "没有此词"]) {
     const request = { query };
     const tokens = normalizeQuestionQuery(query);
@@ -33,14 +34,14 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
     }
     expect(prepareQuestionBankSearch(packed, request, {}).page(100)).toEqual(prepareQuestionBankSearch(expected, request, {}).page(100));
   }
-  const singleEntries = entries.map((q, i) => ({ ...q, tags: i < 90 ? ["几何", "图形"] : ["代数"],
+  const singleEntries = entries.map((q, i) => ({ ...q, region: i % 3 ? "浙江/杭州" : "上海", tags: i < 90 ? ["几何", "图形"] : ["代数"],
     solutionState: { complete: true, missingAnswer: false, missingAnalysis: false, ai: false } }));
   const singles = storage.index(singleEntries), plain = singleEntries.map(indexQuestionBankEntry);
   const context = {
     removed: (q: IndexedQuestion) => q.order % 7 === 0,
     tagTree: { groups: [{ id: "group", name: "数学", children: ["几何", "图形"] }], tags: ["代数"] }
   };
-  for (const request of [{ query: "" }, { query: "圆锥" }, { query: "没有此词" }, { query: "圆锥", removed: true },
+  for (const request of [{ query: "" }, { query: "", region: "浙江" }, { query: "圆锥" }, { query: "没有此词" }, { query: "圆锥", removed: true },
     { query: "面积", tags: ["图形"] }, { query: "面积", sort: "recent" as const }]) {
     expect(prepareQuestionBankSearch(singles, request, context).page(100)).toEqual(prepareQuestionBankSearch(plain, request, context).page(100));
   }
@@ -48,6 +49,7 @@ it("preserves text hits, ranking, duplicate copies, facets and editable card con
   const location = { path: "/新位置/测试.chalklee", relativePath: "新目录/测试.chalklee", documentNote: "新文档备注" };
   const warm = new DocumentQuestionStorage().restore(pages, { path: singleEntries[0].path, relativePath: singleEntries[0].relativePath }, searchData);
   expect(warm.map(publicQuestionBankEntry)).toEqual(singleEntries);
+  expect(prepareQuestionBankSearch(warm, { query: "", region: "浙江/杭州" }, {}).total).toBe(86);
   for (const questions of [singles, warm]) {
     expect(questions.map(q => q.contentHash)).toEqual(singleEntries.map(q => q.contentHash));
     expect(questions.map(questionDuplicateBucket)).toEqual(plain.map(questionDuplicateBucket));

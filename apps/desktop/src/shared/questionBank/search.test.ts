@@ -9,6 +9,7 @@ import {
   publicQuestionBankEntry,
   extractQuestionBankEntries,
   indexQuestionBankEntry,
+  matchingQuestionCopy,
   normalizeQuestionBankRequest,
   QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET,
   normalizeQuestionLatex,
@@ -32,6 +33,7 @@ import {
   type IndexedQuestion,
   questionWhereabouts
 } from "./search";
+import { standaloneQuestion } from "./settleTypes";
 import { structuralQuestionType } from "./questionTypes";
 
 const text = (value: string) => ({ type: "text", text: value });
@@ -55,10 +57,125 @@ function documentWith(content: unknown[]): ChalkLeeDocument {
   return document;
 }
 
-const index = (document: ChalkLeeDocument, relativePath: string): IndexedQuestion[] =>
-  extractQuestionBankEntries(document, { path: `/w/${relativePath}`, relativePath, documentTitle: relativePath.replace(/\.chalklee$/, "") }).map(indexQuestionBankEntry);
+const index = (document: ChalkLeeDocument, relativePath: string, assetHashes?: Map<string, string>): IndexedQuestion[] =>
+  extractQuestionBankEntries(document, { assetHashes, path: `/w/${relativePath}`, relativePath, documentTitle: relativePath.replace(/\.chalklee$/, "") }).map(indexQuestionBankEntry);
 const status = { state: "ready" as const, indexedDocuments: 1, totalDocuments: 1, questionCount: 0, failedDocuments: 0 };
 const search = (questions: IndexedQuestion[], request: Parameters<typeof searchQuestionBank>[1]) => searchQuestionBank(questions, request, { root: "/w", revision: 1, status });
+
+describe("exam region", () => {
+  it("keeps the paper's region when the first question is framed or set in columns", () => {
+    const first = choice("a", [text("北京位于我国的（　）平原")], ["华北", "东北"]);
+    const second = choice("b", [text("我国地势的总体特征是（　）")], ["东高西低", "西高东低"]);
+    for (const attrs of [{ label: "例题" }, { kind: "分栏", columns: { count: 2 } }]) {
+      const doc = documentWith([
+        { type: "box", attrs: { id: "box", ...attrs }, content: [first] },
+        paragraph("after", text("上海")), second
+      ]);
+      const bank = index(doc, "宁波/练习.chalklee");
+      expect(search(bank, { query: "", region: "浙江/宁波" }).total).toBe(2);
+      expect(search(bank, { query: "", region: "北京" }).total).toBe(0);
+    }
+  });
+
+  it("uses the paper, then each citation and manual correction, never places in a stem", () => {
+    const doc = documentWith([
+      choice("a", [text("小明从杭州乘车前往宁波。")], []),
+      choice("b", [text("求面积")], [], { citation: "2024 杭州中考" }),
+      choice("c", [text("求周长")], [], { citation: "2023 宁波中考" }),
+      choice("d", [text("解方程")], [], { citation: "上海中考", region: "浙江" }),
+      choice("e", [text("求体积")], [], { citation: "2025 全国甲卷" })
+    ]);
+    doc.metadata.region = "北京";
+    const bank = index(doc, "南京/期中.chalklee");
+    expect(bank.map(q => q.region)).toEqual(["北京", "浙江/杭州", "浙江/宁波", "浙江", undefined]);
+    expect(bank[3]).toMatchObject({ ownRegion: "浙江", autoRegion: "上海" });
+    const province = search(bank, { query: "", region: "浙江" });
+    expect(province.total).toBe(3);
+    expect(province.facets.regions).toEqual(expect.arrayContaining([
+      { value: "浙江", count: 3 }, { value: "北京", count: 1 }, { value: "浙江/杭州", count: 1 }
+    ]));
+    expect(search(bank, { query: "", region: "浙江/杭州" }).items.map(q => q.questionId)).toEqual(["b"]);
+    expect(search(bank, { query: "", region: "浙江", year: 2023 }).items.map(q => q.questionId)).toEqual(["c"]);
+    const copy = standaloneQuestion(doc, "南京/期中.chalklee", "a")!;
+    expect(copy.attrs?.region).toBeUndefined();
+    expect(index(documentWith([copy]), "上海/练习.chalklee")[0]).toMatchObject({ region: "北京", autoRegion: "北京" });
+    expect(standaloneQuestion(doc, "南京/期中.chalklee", "d")?.attrs?.region).toBe("浙江");
+    expect(normalizeQuestionBankRequest({ region: "浙江/杭州" }).region).toBe("浙江/杭州");
+    expect(normalizeQuestionAttributePatch({ region: null })).toEqual({ region: null });
+    expect(() => normalizeQuestionAttributePatch({ region: "浙江/南京" })).toThrow("地区");
+  });
+
+  it.each([
+    ["2025年高考数学真题（新高考Ⅰ）", "2025 新高考I卷"],
+    ["2025年新高考Ⅱ数学真题", "2025 新高考II卷"],
+    ["2025年新课标 1", "2025 新课标1卷"]
+  ])("uses the same exam for the label and the location of %s", (name, citation) => {
+    const doc = documentWith([choice("q", [text("求面积")], [])]);
+    const path = "杭州/" + name + ".chalklee";
+    const [entry] = index(doc, path);
+    expect(entry.citation).toBe(citation);
+    expect(entry.region).toBeUndefined();
+    const copy = standaloneQuestion(doc, path, "q")!;
+    expect(copy.attrs?.citation).toBe(citation);
+    expect(index(documentWith([copy]), "宁波/练习.chalklee")[0].region).toBeUndefined();
+  });
+
+  it("retains a city's full meaning when its citation is shortened, then follows an edited citation", () => {
+    const doc = documentWith([choice("q", [text("求面积")], [])]);
+    const path = "2025年吉林省吉林市中考.chalklee";
+    const copy = standaloneQuestion(doc, path, "q")!;
+    expect(copy.attrs?.citation).toBe("2025 吉林中考");
+    const read = () => index(documentWith([copy]), "上海/练习.chalklee")[0];
+    expect(read().region).toBe("吉林/吉林");
+    expect(read().ownRegion).toBeUndefined();
+    copy.attrs!.region = "北京";
+    expect(read()).toMatchObject({ region: "北京", autoRegion: "吉林/吉林" });
+    delete copy.attrs!.region;
+    copy.attrs!.citation = "宁波中考";
+    expect(read().region).toBe("浙江/宁波");
+    copy.attrs!.citation = "2025 新高考I";
+    expect(read().region).toBeUndefined();
+  });
+
+  it("uses saved source links for older copies without rewriting the paper or overriding corrections", () => {
+    const doc = documentWith([
+      choice("a", [text("求面积")], []),
+      choice("b", [text("求周长")], [], { region: "北京" }),
+      choice("c", [text("求体积")], [], { citation: "宁波中考" }),
+      choice("d", [text("求半径")], [])
+    ]);
+    doc.provenance = {
+      method: "manual", sources: [{ id: "national", type: "chalklee", fileName: "新高考Ⅰ.chalklee", relativePath: "原题/新高考Ⅰ.chalklee" }],
+      anchors: ["a", "b", "c"].map(nodeId => ({ nodeId, sourceId: "national", locator: { kind: "chalklee", nodeId: "old-" + nodeId } }))
+    };
+    const before = structuredClone(doc);
+    const path = "杭州/周测.chalklee";
+    const bank = index(doc, path);
+    expect(bank.map(q => q.region)).toEqual([undefined, "北京", "浙江/宁波", "浙江/杭州"]);
+    expect(bank[1].autoRegion).toBeUndefined();
+    const copied = standaloneQuestion(doc, path, "a")!;
+    expect(index(documentWith([copied]), "上海/练习.chalklee")[0].region).toBeUndefined();
+    expect(doc).toEqual(before);
+  });
+
+  it("counts each matching copy once per province and displays the one in the selected city and directory", () => {
+    const bank = ["杭州", "宁波", "苏州"].flatMap((city, i) => index(documentWith([
+      choice("q" + i, [text("某班有学生三十人，按下列条件分组共有多少种方法？")], ["六种", "八种"])
+    ]), city + "/试卷.chalklee"));
+    assignDuplicateGroups(bank);
+    const result = search(bank, { query: "", region: "浙江/宁波" });
+    expect(result.items.map(q => q.relativePath)).toEqual(["宁波/试卷.chalklee"]);
+    expect(result.facets.regions).toEqual(expect.arrayContaining([
+      { value: "浙江", count: 1 }, { value: "浙江/杭州", count: 1 }, { value: "江苏", count: 1 }
+    ]));
+    expect(result.facets.folders?.find(row => row.value === "杭州")?.count).toBe(0);
+    const other = search(bank, { query: "", folders: ["苏州"], region: "浙江" });
+    expect(other.total).toBe(0);
+    expect(other.facets.regions?.find(row => row.value === "江苏")?.count).toBe(1);
+    expect(search(bank, { query: "苏州", region: "浙江" }).total).toBe(0);
+    expect(questionCopyEdits(bank, { region: "上海" })).toHaveLength(1);
+  });
+});
 
 describe("question bank extraction", () => {
   it("indexes the visible text of each placement of a diagram separately", () => {
@@ -261,10 +378,9 @@ describe("question bank search", () => {
     const copy = (id: string) => choice(id, [text("完全相同且没有配图的一道题目")], ["1"]);
     const [first, second, last] = index(documentWith([copy("a1"), copy("a2"), copy("a3")]), "甲.chalklee");
     const [other] = index(documentWith([copy("b1")]), "乙.chalklee");
-    const group = { ...other, group: true, key: other.key + "-group" };
-    const questions = [first, group, second, other, last];
+    const questions = [first, second, other, last];
     assignDuplicateGroups(questions);
-    expect(questions.map(question => question.duplicateGroup)).toEqual([second.key, group.key, second.key, second.key, second.key]);
+    expect(questionCopies(questions, first.path, first.questionId).map(q => q.questionId).sort()).toEqual(["a1", "a2", "a3", "b1"]);
   });
 
   it("counts a question as new only when no older paper already holds it", () => {
@@ -344,6 +460,23 @@ describe("question bank search", () => {
       // Too short to be known by its words, a copy still joins its original wherever that was moved.
       const short = grouped(paper("新名.chalklee", ORIGINAL, [text("计算")]), paper("周测.chalklee", "u1", [text("计算")], { from: "原卷.chalklee" }));
       expect(usesOf(short, "新名.chalklee").uses).toEqual(["周测.chalklee"]);
+      const combined = grouped(paper("原卷.chalklee", ORIGINAL, [text("计算")]),
+        paper("合卷.chalklee", ORIGINAL, [text("计算")], { from: "原卷.chalklee", combined: true }));
+      expect(search(combined, { query: "" }).total).toBe(1);
+    });
+
+    it("requires the source path when different short questions reuse a local id", () => {
+      const prompt = [text("计算")];
+      const [other, fromA, fromB, again] = grouped(
+        paper("别卷.chalklee", "q1", prompt),
+        paper("周测.chalklee", "u1", prompt, { from: "甲.chalklee", id: "q1" }),
+        paper("月考.chalklee", "u2", prompt, { from: "乙.chalklee", id: "q1" }),
+        paper("练习.chalklee", "u3", prompt, { from: "甲.chalklee", id: "q1" })
+      );
+      expect(new Set([other, fromA, fromB, again].map(q => q.duplicateGroup)).size).toBe(3);
+      expect(matchingQuestionCopy(fromA, other)).toBe(false);
+      expect(matchingQuestionCopy(fromA, fromB)).toBe(false);
+      expect(matchingQuestionCopy(fromA, again)).toBe(true);
     });
 
     it("counts a document once, follows a copy taken on from another, and marks a subquestion taken by itself", () => {
@@ -376,6 +509,146 @@ describe("question bank search", () => {
     expect(items.map(item => [item.questionId, ...item.duplicates.map(copy => copy.questionId)]).sort()).toEqual([["p1"], ["p2", "q3"], ["q1"], ["q2"]]);
   });
 
+  it("keeps new nodes, attributes and marks by default but ignores a font change splitting a word", () => {
+    const card = (id: string, content: unknown[], extra = {}) =>
+      index(documentWith([choice(id, content, [], extra)]), id + ".chalklee")[0];
+    const start = text("请判断下列各项的"), end = text("读音是否正确。");
+    const plain = card("a", [text(start.text + end.text)]);
+    const styled = card("b", [start, { ...end, marks: [{ type: "textStyle", attrs: { color: "red", fontSizePt: 15 } }] }]);
+    const marked = card("c", [start, { ...end, marks: [{ type: "pronunciation" }] }]);
+    const attribute = card("d", [start, end], { reading: "声调" });
+    const atom = card("e", [start, end, { type: "tone", attrs: { pitch: 2, sound: "a" } }]);
+    const sameAtom = card("f", [start, end, { type: "tone", attrs: { sound: "a", pitch: 2 } }]);
+    const changed = card("g", [start, end, { type: "tone", attrs: { pitch: 3, sound: "a" } }]);
+    const questions = [plain, styled, marked, attribute, atom, sameAtom, changed];
+    assignDuplicateGroups(questions);
+    expect(search(questions, { query: "" }).total).toBe(5);
+    expect(matchingQuestionCopy(plain, styled)).toBe(true);
+    expect(matchingQuestionCopy(atom, sameAtom)).toBe(true);
+    for (const other of [marked, attribute, atom]) expect(matchingQuestionCopy(plain, other, true)).toBe(false);
+    expect(matchingQuestionCopy(atom, changed, true)).toBe(false);
+  });
+
+  it("distinguishes operators in plain-text options and normalizes their width", () => {
+    const card = (id: string, option: string) => index(documentWith([
+      choice(id, [text("下列关于实数的判断，正确的是")], [option, "x＝2"])
+    ]), id + ".chalklee")[0];
+    const questions = [card("a", "x＜－5"), card("b", "x＞－5"), card("c", "x < −5")];
+    assignDuplicateGroups(questions);
+    expect(search(questions, { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(questions[0], questions[1])).toBe(false);
+    expect(matchingQuestionCopy(questions[0], questions[2])).toBe(true);
+  });
+
+  it("checks individual options and subquestions before treating a search match as a surviving copy", () => {
+    const make = (id: string, formula: string, group: boolean) => {
+      const item = choice(id, [text("选择下列各项中正确的算式")], [formula, "x＋5"]);
+      return index(documentWith([group ? { type: "questionGroup", attrs: { id: id + "_group" }, content: [
+        { type: "questionMaterial", content: [paragraph(id + "_p", text("根据题意作答"))] },
+        { type: "subQuestionList", content: [item] }
+      ] } : item]), id + ".chalklee")[0];
+    };
+    for (const group of [false, true]) {
+      expect(matchingQuestionCopy(make("a", "x－5", group), make("b", "－5x", group), true)).toBe(false);
+    }
+  });
+
+  it("keeps each picture with its option even when the other option is empty", () => {
+    const picture = { type: "imageInline", attrs: { assetId: "fig" } };
+    const card = (id: string, options: unknown[][]) => index(documentWith([
+      formulaChoice(id, [text("请选择正确的图形补全下列图案")], options)
+    ]), id + ".chalklee", new Map([["fig", "same"]]))[0];
+    const a = card("a", [[picture], []]), b = card("b", [[], [picture]]), c = card("c", [[picture], []]);
+    assignDuplicateGroups([a, b, c]);
+    expect(search([a, b, c], { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(a, b, true)).toBe(false);
+    expect(matchingQuestionCopy(a, c)).toBe(true);
+  });
+
+  it("checks the labels and the drawing displayed by each use of the same source picture", () => {
+    const card = (id: string, svgText: string[], digit?: string) => {
+      const redraw = digit ? { svg: `<svg><text>${digit}</text></svg>` } : undefined;
+      const image = { type: "imageInline", attrs: { assetId: "same", svgText, redraw } };
+      return index(documentWith([choice(id, [text("请在图中空缺的位置填数。"), image], [])]), id + ".chalklee", new Map([["same", "same"]]))[0];
+    };
+    const left = card("a", ["5", ""]), right = card("b", ["", "5"]);
+    const one = card("c", ["", "5"], "1"), two = card("d", ["", "5"], "2"), copy = card("e", ["5", ""], "1");
+    const questions = [left, right, one, two, copy];
+    assignDuplicateGroups(questions);
+    expect(search(questions, { query: "" }).total).toBe(4);
+    expect(matchingQuestionCopy(left, right)).toBe(false);
+    expect(matchingQuestionCopy(one, two)).toBe(false);
+    expect(matchingQuestionCopy(one, copy)).toBe(true);
+  });
+
+  it("follows a subquestion's blank by position even when the copy has new ids", () => {
+    const group = (id: string, reversed: boolean) => {
+      const blank = (n: number) => ({ type: "blank", attrs: { id: id + n } });
+      const part = (n: number) => choice(id + "_q" + n, [text("选择合适的字")], n ? ["的", "得"] : ["地", "的"],
+        { sourceBlankId: id + (reversed ? 1 - n : n) });
+      return index(documentWith([{ type: "questionGroup", attrs: { id }, content: [
+        { type: "questionMaterial", content: [paragraph(id + "_p", text("认真"), blank(0), text("写，写"), blank(1), text("好。"))] },
+        { type: "subQuestionList", content: [part(0), part(1)] }
+      ] }]), id + ".chalklee")[0];
+    };
+    const a = group("a", false), b = group("b", true), c = group("c", false);
+    assignDuplicateGroups([a, b, c]);
+    expect(search([a, b, c], { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(a, b)).toBe(false);
+    expect(matchingQuestionCopy(a, c)).toBe(true);
+  });
+
+  it("distinguishes merged cells and treats default spans and resized columns alike", () => {
+    const card = (id: string, spans: number[], width: number) => {
+      const cells = spans.map((span, i) => ({ type: "tableCell", attrs: span ? { colspan: span } : {},
+        content: [paragraph(id + i, text(i ? "乙组" : "甲组"))] }));
+      const table = { type: "table", attrs: { widthPt: width }, content: [{ type: "tableRow", content: cells }] };
+      const question = { type: "question", attrs: { id }, content: [{ type: "questionStem", content: [
+        paragraph(id + "_p", text("根据表格计算各组人数。")), table
+      ] }] };
+      return index(documentWith([question]), id + ".chalklee")[0];
+    };
+    const a = card("a", [2, 1], 120), b = card("b", [1, 2], 120), c = card("c", [2, 0], 200);
+    assignDuplicateGroups([a, b, c]);
+    expect(search([a, b, c], { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(a, b, true)).toBe(false);
+    expect(matchingQuestionCopy(a, c)).toBe(true);
+  });
+
+  it("does not assume a search group proves that figures or word boundaries match", () => {
+    const card = (id: string, word: string, assetId: string) => index(documentWith([
+      choice(id, [text("选择图中对应的英文表达：" + word), { type: "imageInline", attrs: { assetId } }], [])
+    ]), id + ".chalklee", new Map([[assetId, assetId]]))[0];
+    const a = card("a", "a part", "a"), b = card("b", "apart", "a"), c = card("c", "a part", "c");
+    assignDuplicateGroups([a, b]);
+    expect(search([a, b], { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(a, b, true)).toBe(false);
+    expect(matchingQuestionCopy(a, c, true)).toBe(false);
+  });
+
+  it("compares meaningful marks in options, ignoring typeface, run boundaries and solution marks", () => {
+    const dotted = { type: "textStyle", attrs: { emphasis: "dot" } };
+    const wavy = { type: "underline", attrs: { style: "wavy" } };
+    const card = (id: string, words: unknown[], answer: string) => {
+      const node = formulaChoice(id, [text("选出标记词语使用正确的一项")], [words, [text("从容不迫")]]);
+      const solution = { type: "questionAnswer", content: [paragraph(id + "_answer", { ...text(answer), marks: [dotted] })] };
+      const doc = documentWith([{ ...node, content: [...node.content, solution] }]);
+      if (id !== "a") bankCopy(doc, [[id, "a"]], "甲.chalklee");
+      return index(doc, id === "a" ? "甲.chalklee" : id + ".chalklee")[0];
+    };
+    const original = card("a", [{ ...text("井然"), marks: [dotted] }, text("有序")], "A");
+    const restyled = card("b", [
+      { ...text("井"), marks: [{ type: "textStyle", attrs: { emphasis: "dot", color: "#333", fontFamily: "宋体" } }] },
+      { ...text("然"), marks: [dotted] }, text("有序")
+    ], "另一份答案");
+    const changed = card("c", [{ ...text("井然"), marks: [wavy] }, text("有序")], "A");
+    const cards = [original, restyled, changed];
+    assignDuplicateGroups(cards);
+    expect(search(cards, { query: "井然" }).total).toBe(2);
+    expect(matchingQuestionCopy(original, restyled)).toBe(true);
+    expect(matchingQuestionCopy(original, changed, true)).toBe(false);
+  });
+
   it("notices a changed image size for the card without calling it a changed question", () => {
     const withImage = (widthPt: number) => index(documentWith([{ ...choice("q", [text("如图，求阴影部分的面积")], ["1", "2"]), content: [
       { type: "questionStem", attrs: { id: "q_stem" }, content: [paragraph("q_p", text("如图，求阴影部分的面积")), { type: "image", attrs: { id: "q_i", assetId: "a", widthPt } }] }
@@ -393,7 +666,7 @@ describe("question bank search", () => {
     expect(after.renderHash).not.toBe(before.renderHash);
   });
 
-  it("forgives a slip only between versions of one document, and never in a word that changes the meaning", () => {
+  it("keeps wording differences separate even with identical neighbouring questions", () => {
     const options = ["光合作用只在白天进行", "呼吸作用只在夜间进行", "两者都需要酶参与", "两者都释放氧气"];
     const before = () => choice("", [text("细胞是生物体结构和功能的基本单位，下列叙述符合这一观点的是")], ["病毒没有细胞结构", "草履虫能独立生活", "血液属于组织", "种子能够萌发"]);
     const stem = (wording: string, topic = "光合作用") => [text(`下列关于${topic}和呼吸作用的说法中，${wording}的是哪一项，请根据所学知识作出判断`)];
@@ -408,7 +681,7 @@ describe("question bank search", () => {
       return new Set(target.map(question => question.duplicateGroup)).size === 1;
     };
 
-    expect(grouped(index(paper("a", "正确"), "原卷版.chalklee"), index(paper("b", "正确", "光台作用"), "解析版.chalklee"))).toBe(true);
+    expect(grouped(index(paper("a", "正确"), "原卷版.chalklee"), index(paper("b", "正确", "光台作用"), "解析版.chalklee"))).toBe(false);
     expect(grouped(index(paper("a", "正确"), "原卷版.chalklee"), index(paper("b", "不正确"), "解析版.chalklee"))).toBe(false);
     expect(grouped(
       index(documentWith([choice("a", stem("正确"), options)]), "甲.chalklee"),
@@ -512,7 +785,7 @@ describe("question bank search", () => {
     expect(limited.facets).toEqual(full.facets);
   });
 
-  it("compares the question's own figures, by bytes or by how they look", () => {
+  it("matches only identical pictures regardless of asset ids or solution figures", () => {
     const picture = (id: string, assetId: string) => ({ type: "imageInline", attrs: { id, assetId } });
     const friction = (id: string, prefix: string) =>
       formulaChoice(id, [text("如图所示的四个实例中，目的是为了减小摩擦的是（　）")], ["A", "B", "C", "D"].map(letter => [picture(`${id}${letter}`, `${prefix}${letter}`)]));
@@ -532,33 +805,20 @@ describe("question bank search", () => {
       ...paper("重印.chalklee", friction("r1", "r"), hashes("r", "recrop"))
     ];
     expect(questions[0].figures).toEqual(["sha256:same0", "sha256:same1", "sha256:same2", "sha256:same3"]);
-    // The index regroups into a new list each time, as here.
-    const groups = (sameFigure?: Parameters<typeof assignDuplicateGroups>[1]) => {
-      const regrouped = [...questions];
-      assignDuplicateGroups(regrouped, sameFigure);
-      return search(regrouped, { query: "" }).items.map(item => [item.questionId, ...item.duplicates.map(copy => copy.questionId)].sort().join(" ")).sort();
-    };
-    expect(groups()).toEqual(["o1", "p1 s1", "r1"]);
-    const looked: string[] = [];
-    expect(groups((left, right) => { looked.push(`${left}~${right}`); return left.replace("recrop", "same") === right.replace("recrop", "same"); })).toEqual(["o1", "p1 r1 s1"]);
-    // Only questions whose wording matches have their figures compared.
-    expect(looked.every(pair => /^sha256:(same|other|recrop)\d~sha256:(same|other|recrop)\d$/.test(pair))).toBe(true);
+    assignDuplicateGroups(questions);
+    const groups = search(questions, { query: "" }).items.map(item =>
+      [item.questionId, ...item.duplicates.map(copy => copy.questionId)].sort().join(" ")).sort();
+    expect(groups).toEqual(["o1", "p1 s1", "r1"]);
   });
 
-  it("groups repeated figure signatures the same way as pairwise matching, including repeats within a paper", () => {
-    const base = index(documentWith([choice("q", [text("下列关于图像的说法正确的是，请指出其中的对应关系")], ["甲", "乙"])]), "甲.chalklee")[0];
-    const inputs = [
-      ["a", "1", "a"], ["a", "2", "a"], ["b", "3", "a"], ["a", "4", "b"],
-      ["c", "5", "b"], ["d", "6", "c"], ["d", "7", "c"], ["c", "8", "d"], ["d", "9", "e"]
-    ];
-    const make = () => inputs.map(([paper, id, figure]) => indexQuestionBankEntry({ ...base,
-      path: `/w/${paper}`, relativePath: paper, questionId: id, figures: [figure] }));
-    const same = (a: string, b: string) => (a === "a" || a === "b") && (b === "a" || b === "b") || (a === "d" && b === "e") || (a === "e" && b === "d");
-    const pairwise = make(), indexed = make();
-    assignDuplicateGroups(pairwise, same);
-    assignDuplicateGroups(indexed, same, undefined, { consider() {}, keys: figure => [figure === "a" || figure === "b" ? "ab" : figure === "d" || figure === "e" ? "de" : figure] });
-    const groups = (questions: IndexedQuestion[]) => questions.map(question => questions.filter(other => other.duplicateGroup === question.duplicateGroup).map(other => other.questionId).sort().join(","));
-    expect(groups(indexed)).toEqual(groups(pairwise));
+  it("does not assume matching local asset ids are the same picture across documents", () => {
+    const card = (id: string) => index(documentWith([choice(id, [
+      text("请写出图中标注的植物名称。"), { type: "imageInline", attrs: { assetId: "picture" } }
+    ], [])]), id + ".chalklee")[0];
+    const cards = [card("a"), card("b")];
+    assignDuplicateGroups(cards);
+    expect(search(cards, { query: "" }).total).toBe(2);
+    expect(matchingQuestionCopy(cards[0], cards[1])).toBe(false);
   });
 
   it("edits a question on every copy that disagrees, keeping each paper's score", async () => {
@@ -574,14 +834,14 @@ describe("question bank search", () => {
       { path: "/w/丙.chalklee", questionId: "c", removeTags: ["压轴"], difficulty: "medium" }
     ]);
     // Each copy is brought in line from what it holds when written, unsaved changes in an open paper included.
-    expect(questionCopyPatch(edits[1], { tags: ["函数", "压轴", "刚加的"], difficulty: "hard", score: 4, note: null, category: null })).toEqual({ tags: ["函数", "刚加的"], difficulty: "medium" });
-    expect(questionCopyPatch(edits[2], { tags: null, difficulty: null, score: null, note: null, category: null })).toEqual({});
-    expect(questionCopyPatch(questionCopyEdits(copies, { tags: null })[1], { tags: ["压轴"], difficulty: null, score: null, note: null, category: null })).toEqual({ tags: null });
+    expect(questionCopyPatch(edits[1], { tags: ["函数", "压轴", "刚加的"], difficulty: "hard", score: 4, note: null, region: null, category: null })).toEqual({ tags: ["函数", "刚加的"], difficulty: "medium" });
+    expect(questionCopyPatch(edits[2], { tags: null, difficulty: null, score: null, note: null, region: null, category: null })).toEqual({});
+    expect(questionCopyPatch(questionCopyEdits(copies, { tags: null })[1], { tags: ["压轴"], difficulty: null, score: null, note: null, region: null, category: null })).toEqual({ tags: null });
     // Adding a tag, changing the score or the note touches only the edited paper.
     expect(questionCopyEdits(copies, { tags: ["函数", "易错", "压轴", "新"] })).toHaveLength(1);
     expect(questionCopyEdits(copies, { score: 3 })).toHaveLength(1);
     expect(questionCopyEdits(copies, { note: "3 班错得多" })).toEqual([{ path: "/w/甲.chalklee", questionId: "a", set: { note: "3 班错得多" } }]);
-    expect(questionAttributeValues({ tags: ["函数", ""], difficulty: "extreme", score: 3, note: "  讲过 " })).toEqual({ tags: ["函数"], difficulty: null, score: 3, note: "讲过", category: null });
+    expect(questionAttributeValues({ tags: ["函数", ""], difficulty: "extreme", score: 3, note: "  讲过 " })).toEqual({ tags: ["函数"], difficulty: null, score: 3, note: "讲过", region: null, category: null });
     // 题类 is one of the three a paper counts, and anything else reads as not set.
     expect(questionAttributeValues({ category: 2 }).category).toBe(2);
     expect(questionAttributeValues({ category: "练习" }).category).toBeNull();

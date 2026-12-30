@@ -13,6 +13,8 @@ import {
   extractQuestionBankEntries,
   isQuestionCollectionPath,
   joinWorkspacePath,
+  keptQuestionTags,
+  matchingQuestionCopy,
   normalizeQuestionBankRequest,
   prepareQuestionBankSearch,
   publicQuestionBankEntry,
@@ -21,13 +23,12 @@ import {
   questionCollectionDocumentName,
   questionCopies,
   questionWhereabouts,
-  questionDuplicatePartition,
   questionDuplicateBucket,
-  questionSurroundings,
   summarizeQuestionBank,
   rememberQuestionCandidates,
   invalidateQuestionGroups,
   type IndexedQuestion,
+  type LastQuestionCopy,
   type PreparedQuestionBankSearch,
   type QuestionBankChange,
   type QuestionBankEntry,
@@ -41,8 +42,10 @@ import {
   type QuestionBasketItem,
   type QuestionBasketReference,
   type QuestionSnapshot,
+  type QuestionTarget,
   type QuestionThumbnail,
   type QuestionWhereabouts,
+  type ReplacementQuestion,
   questionLocationMatcher
 } from "../../shared/questionBank/search";
 import { paperIndexData, type PaperData, type PaperReader } from "./paperIndexData";
@@ -60,15 +63,14 @@ import { workspacePapers, type WorkspacePaper } from "./workspacePapers";
 import { DuplicatePartitions } from "./duplicatePartitions";
 import { DocumentQuestionStorage, type CachedSearchData } from "./packedQuestions";
 import { readQuestionCache, writeQuestionCache } from "./cacheFile";
-import { figurePrintCandidateKeys, pictureFigurePrint, sameFigurePrint } from "./figurePrints";
 import {
   REMOVED_QUESTIONS_VERSION, addRemovedQuestions, followRemovedQuestions, removedQuestionMatcher, restoreRemovedQuestions, sanitizeRemovedQuestions,
   type RemovedQuestionCopy, type RemovedQuestionRecord
 } from "./removedQuestions";
 
 // Bump when QuestionBankEntry changes shape or meaning so stale caches are re-indexed.
-// Earlier indexes can omit whole questions previously embedded in a solution.
-const CACHE_VERSION = 27;
+// Structural identities replace flattened duplicate keys, including those in packed pages.
+const CACHE_VERSION = 36;
 /** Bump when what is found as knowledge by headings, or which documents are left to go through, changes. */
 const KNOWLEDGE_RULE = 4;
 const BASKET_VERSION = 1;
@@ -99,7 +101,6 @@ interface IndexedDocument {
   knowledge: IndexedKnowledge[];
   /** Its knowledge marked by ChalkLee AI or the teacher, or not yet and worth having ChalkLee AI go through. */
   knowledgeState?: KnowledgeState;
-  surroundings?: ReturnType<typeof questionSurroundings>;
   repeatedQuestionIds?: boolean;
 }
 type IndexUpdate = { path: string; root: string; generation: number; cancelled: boolean; done: Array<() => void> };
@@ -107,8 +108,6 @@ interface IndexCache {
   version: number;
   /** Identifies the base snapshot so an old overlay is ignored after compaction. */
   cacheId?: string;
-  /** Figure prints by figure id; null for a picture that cannot be compared by its look. */
-  figures?: Record<string, string | null>;
   /** Height over width of pictures whose documents do not say, by sha256; null when the file could not be read. */
   aspects?: Record<string, number | null>;
 }
@@ -119,19 +118,17 @@ type CachedDocument = { relativePath: string; size: number; modifiedAt: number; 
 type IndexOverlay = {
   version: number; baseId: string;
   removed: string[];
-  figures: Record<string, string | null>; aspects: Record<string, number | null>;
+  aspects: Record<string, number | null>;
 };
 type CacheState = {
   baseId: string | null;
   changes: Set<string>;
-  figures: Map<string, string | null>;
   aspects: Map<string, number | null>;
   dirtyDocuments: Set<string>;
-  dirtyFigures: Set<string>;
   dirtyAspects: Set<string>;
 };
-const emptyCacheState = (): CacheState => ({ baseId: null, changes: new Set(), figures: new Map(), aspects: new Map(),
-  dirtyDocuments: new Set(), dirtyFigures: new Set(), dirtyAspects: new Set() });
+const emptyCacheState = (): CacheState => ({ baseId: null, changes: new Set(), aspects: new Map(),
+  dirtyDocuments: new Set(), dirtyAspects: new Set() });
 const CACHE_OVERLAY_DOCUMENTS = 128;
 const CACHE_OVERLAY_FIGURES = 2_000;
 
@@ -150,7 +147,6 @@ export class QuestionBankIndex {
   private readonly partitions = new DuplicatePartitions();
   private readonly candidates = new WeakSet<IndexedQuestion>();
   private dirtyPartitions = new Set<number>();
-  private waitingFigurePartitions = new Set<number>();
   private questions: IndexedQuestion[] = [];
   private appendFrom?: number;
   private readonly questionStorage = new DocumentQuestionStorage();
@@ -179,10 +175,7 @@ export class QuestionBankIndex {
   private pendingUpdates = new Map<string, IndexUpdate>();
   private activeUpdates = new Map<string, IndexUpdate>();
   private verifiedArchives?: Pick<WorkspaceArchiveValidationCache, "has">;
-  /** How figures look, read only for questions whose wording already matches another paper's. */
-  private figurePrints = new Map<string, string | null>();
   private figureAspects = new Map<string, number | null>();
-  private printing: Promise<void> | null = null;
 
   constructor(private readonly options: { largePaperReader?: PaperReader; changed?(change: QuestionBankChange): void; rebuildDelayMs?: number; persistDelayMs?: number } = {}) {}
 
@@ -201,7 +194,6 @@ export class QuestionBankIndex {
     this.documents.clear();
     this.partitions.clear();
     this.dirtyPartitions.clear();
-    this.waitingFigurePartitions.clear();
     this.questions = [];
     this.appendFrom = undefined;
     this.questionStorage.clear();
@@ -210,21 +202,19 @@ export class QuestionBankIndex {
     this.searches.clear();
     this.archives.clear();
     this.verifiedArchives = undefined;
-    this.figurePrints.clear();
     this.figureAspects.clear();
     this.tagTree = EMPTY_QUESTION_TAG_TREE;
     this.tagTreeLoad = this.loadTagTree(root).then(tagTree => this.updateTagTree(tagTree, generation));
     this.setRemovedRecords([]);
     this.removedLoad = readWorkspaceRemovedQuestions(root).then(records => { if (generation === this.generation) this.setRemovedRecords(records); });
     this.status = { state: "indexing", indexedDocuments: 0, totalDocuments: files.length, questionCount: 0, failedDocuments: 0 };
-    const [{ documents: cache, figures, aspects, state }, , , verifiedArchives] = await Promise.all([
+    const [{ documents: cache, aspects, state }, , , verifiedArchives] = await Promise.all([
       this.readCache(root, files), this.tagTreeLoad, this.removedLoad,
       validationCacheDirectory ? openWorkspaceArchiveValidationCache(validationCacheDirectory, root) : undefined
     ]);
     if (generation !== this.generation) return;
     this.verifiedArchives = verifiedArchives;
     this.cacheState = state;
-    this.figurePrints = figures;
     this.figureAspects = aspects;
     let cachedRows = 0;
     for (const document of cache.values()) cachedRows += document?.questions.length ?? 0;
@@ -281,7 +271,6 @@ export class QuestionBankIndex {
     this.documents.clear();
     this.partitions.clear();
     this.dirtyPartitions.clear();
-    this.waitingFigurePartitions.clear();
     this.questions = [];
     this.appendFrom = undefined;
     this.questionStorage.clear();
@@ -290,7 +279,6 @@ export class QuestionBankIndex {
     this.searches.clear();
     this.archives.clear();
     this.verifiedArchives = undefined;
-    this.figurePrints.clear();
     this.figureAspects.clear();
     this.tagTree = EMPTY_QUESTION_TAG_TREE;
     this.setRemovedRecords([]);
@@ -553,6 +541,60 @@ export class QuestionBankIndex {
     return this.savedCopies(filePath, questionId).map(publicQuestionBankEntry);
   }
 
+  /** Only a verified copy outside the open editors can settle the question on disk alone. */
+  async isLastCopy(live: ReplacementQuestion): Promise<LastQuestionCopy> {
+    this.requireRoot();
+    const generation = this.generation;
+    const { path: file, questionId } = live;
+    // A full scan may take minutes. Let the teacher decide without waiting for it.
+    if (this.status.state !== "ready") return "unknown";
+    if (this.rebuildTimer) this.rebuild();
+    const saved = this.findEntry(file, questionId);
+    if (this.removedMatch(saved ?? { relativePath: this.relative(file), questionId })) return false;
+    // Older editors cannot prove the original still exists.
+    if (!live.faceKey) return "unknown";
+    const indexed = saved && matchingQuestionCopy(live, saved);
+    const bucket = this.partitions.get(questionDuplicateBucket(live));
+    const candidates = indexed ? this.savedCopies(file, questionId, saved) : bucket instanceof Set ? bucket : bucket ? [bucket] : [];
+    const open = new Set(live.openPaths);
+    const openCopies: QuestionTarget[] = [];
+    const refreshed = new Set<string>();
+    for (const copy of candidates) {
+      if (copy.path === file || this.removedMatch(copy) || !matchingQuestionCopy(live, copy, indexed)) continue;
+      // A file may have just disappeared or changed, ahead of its watcher event.
+      if (!refreshed.has(copy.path)) {
+        await this.update(copy.path);
+        if (generation !== this.generation) throw new Error("工作区已切换，请重新选择题目。");
+        refreshed.add(copy.path);
+      }
+      const current = this.findEntry(copy.path, copy.questionId);
+      if (!current || this.removedMatch(current) || (current !== copy && !matchingQuestionCopy(live, current))) continue;
+      if (!open.has(copy.path)) return false;
+      openCopies.push({ path: copy.path, questionId: copy.questionId });
+    }
+    if (openCopies.length) return { openCopies };
+    // Rechecking a candidate may have removed a deleted file or found one we cannot read.
+    if (this.rebuildTimer) this.rebuild();
+    // Short questions may have unlinked copies outside the group.
+    if (live.shortFace || this.status.state !== "ready" || this.status.failedDocuments
+      || this.pendingUpdates.size || this.activeUpdates.size) return "unknown";
+    return true;
+  }
+
+  /** Read only the selected whole question from the revision saved before replacement. */
+  async questionToKeep(file: string, questionId: string, modifiedAt: number) {
+    const root = this.requireRoot(), generation = this.generation;
+    await this.update(file);
+    const question = this.findEntry(file, questionId);
+    if (generation !== this.generation || !question || this.documents.get(file)?.modifiedAt !== modifiedAt || this.removedMatch(question)) {
+      throw new Error("文档或题目已变动，请重新选择题目。");
+    }
+    const archive = await this.readArchive(root, file, modifiedAt);
+    const snapshot = await snapshotFromArchive(archive, question);
+    if (generation !== this.generation || snapshot.contentHash !== question.contentHash) throw new Error("原题已变动，请重新选择题目。");
+    return { snapshot, tags: keptQuestionTags(question.tags, question.years, question.grades) };
+  }
+
   /** The documents a saved question belongs to and those it was put into; null when it is not indexed. */
   whereabouts(filePath: string, questionId: string): QuestionWhereabouts | null {
     this.requireRoot();
@@ -564,7 +606,8 @@ export class QuestionBankIndex {
    * The questions that leave the library with these files or folders: in no document outside them and not taken out of
    * the library, one copy of each, in the order of the documents' paths. What 收录题目 holds was kept already and stays
    * out, and nothing is offered when the collection itself would go. `fresh`, after the documents were saved, waits
-   * for the whole index and re-reads them first; otherwise an index still being built answers `ready: false`.
+   * for the whole index. Preview can answer `ready: false` while indexing. Both refresh the selected papers
+   * and any other papers whose copies would let us skip collecting a question.
    */
   async orphans(entries: string[], fresh = false): Promise<QuestionBankOrphans> {
     const root = this.requireRoot(), generation = this.generation;
@@ -575,21 +618,33 @@ export class QuestionBankIndex {
       await this.opening;
       await this.removedLoad;
       if (generation !== this.generation) throw new Error("工作区已切换。");
-      await Promise.all([...this.documents.keys()].filter(inside).map(file => this.update(file)));
-      if (generation !== this.generation) throw new Error("工作区已切换。");
     } else if (this.status.state !== "ready") return { ready: false, total: 0, questions: [] };
-    if (this.rebuildTimer) this.rebuild();
-    const documents = [...this.documents.entries()].filter(([file, document]) => inside(file) && !isQuestionCollectionPath(document.relativePath))
-      .sort(([, left], [, right]) => left.relativePath.localeCompare(right.relativePath, "zh-Hans-CN", { numeric: true }));
+    const refresh = async (files: string[]) => {
+      await Promise.all(files.map(file => this.update(file)));
+      if (generation !== this.generation) throw new Error("工作区已切换。");
+      if (this.rebuildTimer) this.rebuild();
+    };
+    await refresh([...this.documents.keys()].filter(inside));
+    // A surviving copy may have changed ahead of the watcher. Check each
+    // candidate paper once, then use the groups rebuilt from its latest revision.
+    const originals = () => [...this.documents.entries()].filter(([file, document]) => inside(file) && !isQuestionCollectionPath(document.relativePath));
+    const outside = (copy: IndexedQuestion) => !inside(copy.path) && !this.removedMatch(copy);
+    const check = new Set<string>();
     const seen = new Set<string>();
-    const taken = new Set<string>();
+    for (const [, document] of originals()) for (const question of document.questions) {
+      if (this.removedMatch(question) || seen.has(question.duplicateGroup)) continue;
+      seen.add(question.duplicateGroup);
+      for (const copy of this.savedCopies(question.path, question.questionId, question)) if (outside(copy)) check.add(copy.path);
+    }
+    if (check.size) await refresh([...check]);
+    const documents = originals()
+      .sort(([, left], [, right]) => left.relativePath.localeCompare(right.relativePath, "zh-Hans-CN", { numeric: true }));
+    seen.clear();
     const questions: QuestionBankOrphans["questions"] = [];
     for (const [, document] of documents) for (const question of document.questions) {
-      if (this.removedMatch(question)) continue;
+      if (this.removedMatch(question) || seen.has(question.duplicateGroup)) continue;
       seen.add(question.duplicateGroup);
-      if (taken.has(question.duplicateGroup)) continue;
-      if (this.savedCopies(question.path, question.questionId, question).some(copy => !inside(copy.path))) continue;
-      taken.add(question.duplicateGroup);
+      if (this.savedCopies(question.path, question.questionId, question).some(outside)) continue;
       questions.push({ path: question.path, questionId: question.questionId, tags: [...question.tags], years: [...question.years], grades: [...question.grades] });
     }
     return { ready: true, total: seen.size, questions };
@@ -881,9 +936,10 @@ export class QuestionBankIndex {
   }
 
   /** Verify the path and file fingerprint before reusing a parsed paper. Callers copy what they return. */
-  private async readArchive(root: string, filePath: string) {
+  private async readArchive(root: string, filePath: string, expectedModifiedAt?: number) {
     const verifiedArchives = this.verifiedArchives;
     const { canonicalFile, fileStats } = await inspectWorkspaceDocument(root, filePath);
+    if (expectedModifiedAt !== undefined && fileStats.mtimeMs !== expectedModifiedAt) throw new Error("文档已变动，请重新选择题目。");
     const { size } = fileStats;
     const fingerprint = documentFingerprint(fileStats);
     const cached = this.archives.get(canonicalFile);
@@ -1042,9 +1098,6 @@ export class QuestionBankIndex {
       for (const document of documents) for (const question of document.questions) questions[position++] = question;
     }
     this.appendFrom = this.status.state === "indexing" ? documents.length : undefined;
-    // Figures that differ in bytes are compared by look once read; until then the questions stay apart.
-    const unread = new Set<string>();
-    const figureKeys = new Map<string, string[]>();
     for (const key of this.dirtyPartitions) {
       const partition = this.partitions.get(key);
       if (!partition) continue;
@@ -1053,42 +1106,8 @@ export class QuestionBankIndex {
         partition.duplicateGroup = partition.key;
         continue;
       }
-      const consider = (figure: string) => {
-        if (!this.figurePrints.has(figure) && figure.startsWith("sha256:")) {
-          unread.add(figure);
-          this.waitingFigurePartitions.add(key);
-        }
-      };
-      // A hash collision is only a candidate. Compare exact partitions before applying
-      // the size limits and figure matching rules within each genuine partition.
-      const exact = new Map<string, IndexedQuestion[]>();
-      for (const question of partition) {
-        this.candidates.add(question);
-        const signature = questionDuplicatePartition(question);
-        const matches = exact.get(signature);
-        if (matches) matches.push(question);
-        else exact.set(signature, [question]);
-      }
-      for (const candidates of exact.values()) {
-        assignDuplicateGroups(candidates, (left, right) => {
-          consider(left); consider(right);
-          const a = this.figurePrints.get(left), b = this.figurePrints.get(right);
-          return a != null && b != null && sameFigurePrint(a, b);
-        }, question => {
-          const document = this.documents.get(question.path);
-          if (!document) return undefined;
-          document.surroundings ??= questionSurroundings(document.questions);
-          return document.surroundings.get(question.key);
-        }, { consider, keys: figure => {
-          let keys = figureKeys.get(figure);
-          if (!keys) {
-            const print = this.figurePrints.get(figure);
-            keys = print == null ? [] : figurePrintCandidateKeys(print);
-            figureKeys.set(figure, keys);
-          }
-          return keys;
-        } });
-      }
+      for (const question of partition) this.candidates.add(question);
+      assignDuplicateGroups(partition);
     }
     this.dirtyPartitions.clear();
     if (!documents.some(document => document.repeatedQuestionIds)) {
@@ -1104,48 +1123,10 @@ export class QuestionBankIndex {
       this.setRemovedRecords(followed);
       void this.saveRemoved(this.root, followed).catch(() => undefined);
     }
-    if (unread.size) this.printFigures(unread, questions);
     this.revision++;
     const failedDocuments = documents.filter(document => document.failed).length;
     this.status = { ...this.status, questionCount: questions.length, failedDocuments };
     this.options.changed?.({ revision: this.revision, status: this.status });
-  }
-
-  /** Reads how these figures look from a paper holding each, then regroups; one batch at a time. */
-  private printFigures(figures: ReadonlySet<string>, questions: readonly IndexedQuestion[]) {
-    const root = this.root, generation = this.generation;
-    if (this.printing || !root) return;
-    const papers = new Map<string, Set<string>>(), assigned = new Set<string>();
-    for (const question of questions) for (const figure of question.figures) {
-      if (!figures.has(figure) || assigned.has(figure)) continue;
-      assigned.add(figure);
-      papers.set(question.path, (papers.get(question.path) ?? new Set()).add(figure));
-    }
-    this.printing = (async () => {
-      for (const [filePath, needed] of papers) {
-        const archive = await this.readArchive(root, filePath).catch(() => null);
-        if (generation !== this.generation) return;
-        if (archive) for (const asset of archive.manifest.assets) {
-          const figure = `sha256:${asset.sha256}`;
-          if (!needed.has(figure)) continue;
-          const data = await archive.readAsset(asset.id).catch(() => undefined);
-          if (generation !== this.generation) return;
-          this.figurePrints.set(figure, pictureFigurePrint(asset.mediaType, data));
-          this.cacheState.dirtyFigures.add(figure);
-        }
-        // A paper that cannot be read leaves its figures apart from every other.
-        for (const figure of needed) if (!this.figurePrints.has(figure)) {
-          this.figurePrints.set(figure, null);
-          this.cacheState.dirtyFigures.add(figure);
-        }
-      }
-    })().finally(() => {
-      this.printing = null;
-      for (const key of this.waitingFigurePartitions) this.dirtyPartitions.add(key);
-      this.waitingFigurePartitions.clear();
-      if (this.root && this.dirtyPartitions.size) this.scheduleRebuild();
-      if (generation === this.generation) this.schedulePersist();
-    });
   }
 
   private scheduleRebuild() {
@@ -1158,9 +1139,7 @@ export class QuestionBankIndex {
     const root = this.root, generation = this.generation;
     this.persistTimer = setTimeout(() => {
       this.persistTimer = null;
-      // The initial cache, or a delta, should contain the completed indexing
-      // batch rather than be rewritten again as its figures finish.
-      if (this.status.state === "indexing" || this.printing) return;
+      if (this.status.state === "indexing") return;
       if (root && generation === this.generation) void this.persist(root, generation).catch(() => undefined);
     }, this.options.persistDelayMs ?? 1500);
   }
@@ -1169,11 +1148,7 @@ export class QuestionBankIndex {
   async flush() {
     await Promise.all([...this.activeUpdates.values(), ...this.pendingUpdates.values()].map(job => new Promise<void>(resolve => job.done.push(resolve))));
     if (this.rebuildTimer) this.rebuild();
-    while (this.printing) {
-      await this.printing;
-      if (this.rebuildTimer) this.rebuild();
-    }
-    if (this.root && (this.persistTimer || this.cacheState.dirtyDocuments.size || this.cacheState.dirtyFigures.size || this.cacheState.dirtyAspects.size)) {
+    if (this.root && (this.persistTimer || this.cacheState.dirtyDocuments.size || this.cacheState.dirtyAspects.size)) {
       if (this.persistTimer) clearTimeout(this.persistTimer);
       this.persistTimer = null;
       await this.persist(this.root, this.generation);
@@ -1185,13 +1160,13 @@ export class QuestionBankIndex {
   }
 
   /** User-authored basket and tag changes must finish. An unfinished search index
-   * or image comparison is disposable: rebuilding it next time is safe. */
+   * is disposable: rebuilding it next time is safe. */
   async shutdown() {
     this.clearTimers();
     try {
       // Keep the useful completed batch when this costs no further indexing.
-      if (this.root && this.status.state === "ready" && !this.activeUpdates.size && !this.pendingUpdates.size && !this.printing
-        && (this.cacheState.dirtyDocuments.size || this.cacheState.dirtyFigures.size || this.cacheState.dirtyAspects.size)) {
+      if (this.root && this.status.state === "ready" && !this.activeUpdates.size && !this.pendingUpdates.size
+        && (this.cacheState.dirtyDocuments.size || this.cacheState.dirtyAspects.size)) {
         await this.persist(this.root, this.generation);
       }
     } finally {
@@ -1201,9 +1176,9 @@ export class QuestionBankIndex {
   }
 
   private async readCache(root: string, files: WorkspacePaper[]) {
-    const documents = new Map<string, IndexedDocument | null>(), figures = new Map<string, string | null>(), aspects = new Map<string, number | null>();
+    const documents = new Map<string, IndexedDocument | null>(), aspects = new Map<string, number | null>();
     const state = emptyCacheState();
-    const empty = () => ({ documents: new Map<string, IndexedDocument | null>(), figures: new Map<string, string | null>(),
+    const empty = () => ({ documents: new Map<string, IndexedDocument | null>(),
       aspects: new Map<string, number | null>(), state: emptyCacheState() });
     const byPath = new Map(files.map(file => [this.relative(file.path), file]));
     const readDocument = (cached: CachedDocument) => {
@@ -1234,7 +1209,6 @@ export class QuestionBankIndex {
         header => header?.version === CACHE_VERSION, readDocument);
       if (!cache) return empty();
       state.baseId = typeof cache.cacheId === "string" ? cache.cacheId : "";
-      for (const [figure, print] of Object.entries(cache.figures ?? {})) if (typeof print === "string" || print === null) figures.set(figure, print);
       for (const [sha256, aspect] of Object.entries(cache.aspects ?? {})) if (typeof aspect === "number" || aspect === null) aspects.set(sha256, aspect);
       // Only overlays written against this base can supersede it. A damaged
       // overlay is not a reason to trust potentially older cached entries.
@@ -1253,14 +1227,11 @@ export class QuestionBankIndex {
           documents.delete(relativePath);
           state.changes.add(relativePath);
         }
-        for (const [figure, print] of Object.entries(overlay.figures ?? {})) if (typeof print === "string" || print === null) {
-          figures.set(figure, print); state.figures.set(figure, print);
-        }
         for (const [sha256, aspect] of Object.entries(overlay.aspects ?? {})) if (typeof aspect === "number" || aspect === null) {
           aspects.set(sha256, aspect); state.aspects.set(sha256, aspect);
         }
       }
-      return { documents, figures, aspects, state };
+      return { documents, aspects, state };
     } catch { return empty(); }
   }
 
@@ -1304,14 +1275,14 @@ export class QuestionBankIndex {
 
   private async writeCache(root: string) {
     const state = this.cacheState;
-    const { dirtyDocuments, dirtyFigures, dirtyAspects } = state;
-    if (!dirtyDocuments.size && !dirtyFigures.size && !dirtyAspects.size && state.baseId !== null) return;
+    const { dirtyDocuments, dirtyAspects } = state;
+    if (!dirtyDocuments.size && !dirtyAspects.size && state.baseId !== null) return;
     // New updates may arrive while this atomic write is in flight.
-    state.dirtyDocuments = new Set(); state.dirtyFigures = new Set(); state.dirtyAspects = new Set();
+    state.dirtyDocuments = new Set(); state.dirtyAspects = new Set();
     try {
       const compact = state.baseId === null
         || new Set([...state.changes.keys(), ...dirtyDocuments]).size > CACHE_OVERLAY_DOCUMENTS
-        || new Set([...state.figures.keys(), ...dirtyFigures, ...state.aspects.keys(), ...dirtyAspects]).size > CACHE_OVERLAY_FIGURES;
+        || new Set([...state.aspects.keys(), ...dirtyAspects]).size > CACHE_OVERLAY_FIGURES;
       const directory = await workspaceStorageDirectory(root, ["question-bank"], true);
       if (state !== this.cacheState) return;
       if (compact) {
@@ -1319,36 +1290,33 @@ export class QuestionBankIndex {
         for (const document of this.documents.values()) for (const question of document.questions) for (const figure of question.figures) used.add(figure);
         const cache = {
           version: CACHE_VERSION, cacheId: randomUUID(),
-          figures: Object.fromEntries([...this.figurePrints].filter(([figure]) => used.has(figure))),
           aspects: Object.fromEntries([...this.figureAspects].filter(([sha256]) => used.has(`sha256:${sha256}`)))
         };
         const documents = [...this.documents.values()].filter(document => document.size >= 0);
         await writeQuestionCache(path.join(directory, "index.json"), cache, this.cachedDocuments(documents));
         // Even if interrupted here, the former overlay has another base id.
         state.baseId = cache.cacheId;
-        state.changes.clear(); state.figures.clear(); state.aspects.clear();
+        state.changes.clear(); state.aspects.clear();
         await unlink(path.join(directory, "index-changes.json")).catch(() => undefined);
       } else {
-        const changes = new Set([...state.changes, ...dirtyDocuments]), figures = new Map(state.figures), aspects = new Map(state.aspects);
+        const changes = new Set([...state.changes, ...dirtyDocuments]), aspects = new Map(state.aspects);
         const changed: IndexedDocument[] = [], removed: string[] = [];
         for (const relativePath of changes) {
           const document = this.documents.get(joinWorkspacePath(root, relativePath));
           if (document && document.size >= 0) changed.push(document);
           else removed.push(relativePath);
         }
-        for (const figure of dirtyFigures) if (this.figurePrints.has(figure)) figures.set(figure, this.figurePrints.get(figure)!);
         for (const hash of dirtyAspects) if (this.figureAspects.has(hash)) aspects.set(hash, this.figureAspects.get(hash)!);
         const overlay = {
           version: CACHE_VERSION, baseId: state.baseId!,
           removed,
-          figures: Object.fromEntries(figures), aspects: Object.fromEntries(aspects)
+          aspects: Object.fromEntries(aspects)
         };
         await writeQuestionCache(path.join(directory, "index-changes.json"), overlay, this.cachedDocuments(changed));
-        state.changes = changes; state.figures = figures; state.aspects = aspects;
+        state.changes = changes; state.aspects = aspects;
       }
     } catch (error) {
       for (const relativePath of dirtyDocuments) state.dirtyDocuments.add(relativePath);
-      for (const figure of dirtyFigures) state.dirtyFigures.add(figure);
       for (const hash of dirtyAspects) state.dirtyAspects.add(hash);
       throw error;
     }

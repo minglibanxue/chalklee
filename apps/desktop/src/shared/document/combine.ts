@@ -1,8 +1,8 @@
 import { remapPictureAnchors } from "./pictureAnchor";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
-import { questionCitation } from "./citation";
-import { questionPaperCitationOf } from "../questionBank/search";
+import { carryQuestionSource, inheritedRegion, sourceForPaperPart } from "../questionBank/regions";
+import { questionOrigins, questionPaperSource } from "../questionBank/search";
 
 /** A saved ChalkLee read from the workspace, with where it lives. */
 export interface CombineSource {
@@ -257,24 +257,39 @@ export function mergeChalkLeeDocuments(
   const content: Node[] = [];
   const before = new Map<Node, Printed>();
   // Where each paper comes from: the teacher's citation, else what its file's name or title says.
-  const citations = sources.map(source => questionPaperCitationOf(source.document, source.relativePath));
-  const mixed = citations.some(citation => citation !== citations[0]);
+  const papers = sources.map(source => questionPaperSource(source.document, source.relativePath));
+  const mixedRegions = papers.some(paper => paper.region !== papers[0].region);
+  const mixed = papers.some(paper => paper.citation !== papers[0].citation);
   // One paper in parts keeps where it comes from, though the merged file's name may no longer say it.
   if (mixed) delete document.metadata.citation;
-  else if (citations[0]) document.metadata.citation = citations[0];
+  else if (papers[0].citation) document.metadata.citation = papers[0].citation;
+  // Only keep an explicit choice if all the documents actually had that setting.
+  if (!sources.every(source => source.document.metadata.region === document.metadata.region)) delete document.metadata.region;
+  if (!document.metadata.region) {
+    delete document.metadata.regionSource;
+    const inherited = !mixedRegions && inheritedRegion(papers[0].regionSource, document.metadata.citation);
+    if (inherited) document.metadata.regionSource = inherited;
+  }
   sources.forEach((source, index) => {
     const original = source.document.content.content as Node[];
     const kept = trimmed(original);
     const blocks = structuredClone(kept);
     printedOfCopies(original, kept, blocks, source.document.appearance).forEach((printed, node) => before.set(node, printed));
+    // Read the old anchors before renaming IDs that collide with a preceding paper.
+    const origins = questionOrigins(source.document.provenance);
+    const { regionSource, citation } = papers[index];
+    const carried = {
+      regionSource: mixedRegions || mixed ? regionSource : sourceForPaperPart(source.relativePath),
+      citation: mixed ? citation : null
+    };
+    for (const question of paperQuestions(blocks)) {
+      const attrs = question.attrs ??= {};
+      carryQuestionSource(attrs, carried, origins.get(String(attrs.id))?.relativePath);
+    }
     const ids = claimIds(blocks, used, usedPairs, createId);
     remapAssets(blocks, collector.add(source, usedAssetIds(blocks, index === 0 ? source.document : undefined)));
     if (index > 0) carryStyles(document, source.document, blocks);
     provenance.add(source.relativePath, blocks, reversed(ids));
-    const citation = mixed ? citations[index] : null;
-    if (citation) for (const question of paperQuestions(blocks)) {
-      if (!questionCitation(question.attrs?.citation)) question.attrs = { ...question.attrs, citation };
-    }
     if (index > 0 && blocks.length) {
       const id = createId();
       used.add(id);
@@ -305,7 +320,9 @@ export function splitChalkLeeDocument(
   if (!parts.length) throw new Error("请至少选择一部分。");
   const starts = parts.map(part => indexOf(part.firstId));
   // Each part still comes from the paper, whatever its own name says.
-  const citation = questionPaperCitationOf(source.document, source.relativePath);
+  const { citation, regionSource } = questionPaperSource(source.document, source.relativePath);
+  const origins = questionOrigins(source.document.provenance);
+  const carried = { regionSource: sourceForPaperPart(source.relativePath) };
   return parts.map(part => {
     const first = indexOf(part.firstId);
     const next = Math.min(...starts.filter(start => start > first), blocks.length);
@@ -316,6 +333,15 @@ export function splitChalkLeeDocument(
     const copies = structuredClone(kept);
     const document = retitled(source.document, part.name, now);
     if (citation) document.metadata.citation = citation;
+    if (!document.metadata.region) {
+      const inherited = inheritedRegion(regionSource, citation);
+      if (inherited) document.metadata.regionSource = inherited;
+      else delete document.metadata.regionSource;
+    }
+    for (const question of paperQuestions(copies)) {
+      const attrs = question.attrs ??= {};
+      carryQuestionSource(attrs, carried, origins.get(String(attrs.id))?.relativePath);
+    }
     const collector = new AssetCollector(() => `asset_${crypto.randomUUID()}`);
     remapAssets(copies, collector.add(source, usedAssetIds(copies, source.document)));
     keepPrintedNumbers(copies, document.appearance, printedOfCopies(blocks, kept, copies, source.document.appearance));
