@@ -13,6 +13,7 @@ import { mergeAdjacentBlanks, sliceInlineContent, tidyWordInlines, wordPrefixLen
 import { importAnswerBracket, importQuestionAnchors, importQuestionLabel, printedBlankNumbers } from "../../shared/conversion/questionAnchors";
 import { answerEntryPlan } from "./answers";
 import { dropLeadingText, leadingText } from "./importNumbers";
+import { removePrintedSolutionLabel } from "./solutionLabels";
 import { importImageAsset } from "./importImageBytes";
 import { chalkLeeMarksWithoutFont } from "../../shared/document/textMarks";
 
@@ -69,6 +70,8 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       if (!original) throw new Error(`模型引用了不存在的原稿片段：${String(node.ref).slice(0, 100)}`);
       const { stripPrefix: prefix, as, level, align, join, omit, blanks } = node;
       node = structuredClone(original);
+      // Discard source fonts before distinguishing a separator space from an underlined answer line.
+      sourceFormatOnly(node);
       let answered: string | undefined;
       if (typeof prefix === "string" && prefix) {
         // A line break opening the paragraph (an OCR line split before "A. …") is not in front of the printed prefix.
@@ -101,7 +104,6 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
         node.content = node.content.filter((child: { type: string; text?: string }) => child.type !== "text" || child.text);
         if (node.content.every((child: { type: string; text?: string }) => child.type === "text" && !child.text?.trim())) node.content = [];
       }
-      sourceFormatOnly(node);
       if (unit.nativeReferences) {
         if (omit) return { type: OMITTED };
         node = applyRefLayout(node, { as, level, align, blanks }, String(value && (value as { ref: string }).ref));
@@ -135,14 +137,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       }
       node.content = blocks;
     }
-    if (node.type === "questionAnswer" || node.type === "questionAnalysis") {
-      const first = node.content?.[0]?.content?.[0];
-      if (first?.type === "text") {
-        const label = node.type === "questionAnswer" ? "答案" : "解析";
-        first.text = first.text.replace(new RegExp(`^\\s*(?:【${label}】|${label}[：:])\\s*`), "");
-        if (!first.text) node.content[0].content.shift();
-      }
-    }
+    removePrintedSolutionLabel(node);
     if (["option", "questionAnswer", "questionAnalysis"].includes(node.type) && Array.isArray(node.content)) {
       // A label printed on its own line, such as 【解析】 above 【分析】 or C． above
       // its figure, leaves an empty paragraph once removed; it would show as a blank first line.

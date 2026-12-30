@@ -64,7 +64,7 @@ export const PAGE_AGENT_PROMPT = `你是把扫描的教辅、练习册、试卷�
 write_page 的 blocks 是一个数组，元素是下面几种之一：
 - {"heading": "第二单元练习", "level": 1}　level 取 1 到 3。
 - {"question": 题目}
-- {"group": {"number": "2", "material": [内容...], "questions": [题目, ...]}}　有小题的题。material 放小题前共用的题干和图，没有就写 []。
+- {"group": {"number": "2", "material": [内容...], "questions": [题目, ...]}}　有小题的题。material 放小题前共用的题干和图，没有就写 []。小题之间另起的条件、材料或图在 questions 原位放 {"type":"questionMaterial","body":[内容...]}，不编号。
 - {"continued": {"stem": [内容...], "questions": [题目, ...]}}　只能放在最前面：上一页最后一道题在本页的后续。stem 是续写的题干或图，questions 是接着的小题，没有的写 []。
 - 一段内容（写法见下面的“内容”）：不属于任何题目、也不是标题的文字或图，如标题下的说明。
 题目的写法：{"number": "1"，小题写 "(1)"，原稿没有题号写 null, "kind": "fill-blank" | "choice" | "free-response", "stem": [内容...], "options": {"style": "checkbox" | "letter", "items": [{"label": "A", "content": [内容...]}]}, "analysis": [内容...]}　题号只写在 number 里，stem 开头不再重复。options 只用于选择题：印有 A、B、C 字母的用 "letter"；没有字母、每个选项后面或下面印一个方框让学生打“√”的用 "checkbox"，方框不再写进选项内容。analysis 只放原稿印好的分析、解答。两者都可以省略。
@@ -79,8 +79,9 @@ write_page 的 blocks 是一个数组，元素是下面几种之一：
 
 export type PageContent = string | { p: string; align?: string } | { img: string } | { table: unknown[][]; border?: boolean };
 export interface PageQuestion { number?: string | null; kind?: string; stem?: PageContent[]; options?: { style?: string; items: { label?: string; content?: PageContent[] }[] }; analysis?: PageContent[] }
+type PagePart = PageQuestion | { type: "questionMaterial"; body: PageContent[] };
 export type PageBlock = { heading: string; level: number } | { question: PageQuestion } | PageContent
-  | { group: { number?: string | null; material?: PageContent[]; questions: PageQuestion[] } } | { continued: { stem?: PageContent[]; questions?: PageQuestion[] } };
+  | { group: { number?: string | null; material?: PageContent[]; questions: PagePart[] } } | { continued: { stem?: PageContent[]; questions?: PagePart[] } };
 /** A crop of the page: `box` and `erase` as [x, y, width, height] in page 0..1000, its size on paper in points. */
 export interface PageFigure { id: string; box: ImportBox; erase: ImportBox[]; widthPt: number; heightPt: number }
 
@@ -170,20 +171,21 @@ export function pageBlockIssues(blocks: unknown, figures: ReadonlySet<string>): 
         else value.options.items.forEach((option: any, index: number) => content(option?.content ?? [], `${at}.options.items[${index}].content`));
       }
     };
+    const part = (value: any, at: string) => value?.type === "questionMaterial" ? content(value.body, at + ".body") : question(value, at);
     if (!Array.isArray(blocks) || !blocks.length) return ["blocks 不能为空"];
     blocks.forEach((block: any, index) => {
       const at = `blocks[${index}]`;
       if (block?.continued) {
         if (index) issues.push(`${at} continued 只能放在最前面`);
         content(block.continued.stem ?? [], `${at}.continued.stem`);
-        (block.continued.questions ?? []).forEach((value: unknown, child: number) => question(value, `${at}.continued.questions[${child}]`));
+        (block.continued.questions ?? []).forEach((value: unknown, child: number) => part(value, `${at}.continued.questions[${child}]`));
       } else if (block?.heading !== undefined) {
         if (typeof block.heading !== "string" || block.level !== undefined && ![1, 2, 3].includes(Number(block.level))) issues.push(`${at} 标题要有文字，level 取 1 到 3，收到的是 ${JSON.stringify(block).slice(0, 120)}`);
       } else if (block?.question) question(block.question, `${at}.question`);
       else if (block?.group) {
         content(block.group.material ?? [], `${at}.group.material`);
-        if (!Array.isArray(block.group.questions) || !block.group.questions.length) issues.push(`${at}.group.questions 不能为空`);
-        else block.group.questions.forEach((value: unknown, child: number) => question(value, `${at}.group.questions[${child}]`));
+        if (!Array.isArray(block.group.questions) || !block.group.questions.some((child: any) => child?.type !== "questionMaterial")) issues.push(`${at}.group.questions 不能为空`);
+        else block.group.questions.forEach((value: unknown, child: number) => part(value, `${at}.group.questions[${child}]`));
       } else if (typeof block === "string" && jsonText(block)) issues.push(`${at} ${jsonTextIssue(block)}`);
       else if (typeof block === "string" || typeof block?.p === "string" || block?.table) content([block], at);
       else issues.push(`${at} 只能是 heading、question、group、continued 或一段内容，收到的是 ${JSON.stringify(block)?.slice(0, 120)}`);
@@ -259,13 +261,16 @@ export function pageAgentDocumentBlocks(pages: { unitId: string; blocks: PageBlo
       const kind = value.kind && QUESTION_KINDS.has(value.kind) ? value.kind : options ? "choice" : "fill-blank";
       return { type: "question", attrs: { id: createId(), kind, number: value.number ? { mode: "fixed", label: String(value.number).trim() } : { mode: "none" } }, content: regions };
     };
+    const part = (value: PagePart) => "type" in value && value.type === "questionMaterial"
+      ? { type: "questionMaterial", attrs: { id: createId() }, content: filled(content(value.body)) }
+      : question(value as PageQuestion);
     const group = (number: string | null | undefined, material: any[], questions: any[]): any => ({
       type: "questionGroup", attrs: { id: createId(), kind: "composite", number: number ? { mode: "fixed", label: String(number).trim() } : { mode: "none" } },
       content: [{ type: "questionMaterial", attrs: { id: createId() }, content: filled(material) }, { type: "subQuestionList", attrs: { id: createId() }, content: questions }]
     });
     for (const block of page.blocks as any[]) {
       if (block.continued) {
-        const stem = content(block.continued.stem), subs = (block.continued.questions ?? []).map(question);
+        const stem = content(block.continued.stem), subs = (block.continued.questions ?? []).map(part);
         const owner = [...result].reverse().find(entry => entry.node.type === "question" || entry.node.type === "questionGroup");
         // The original starts partway through a question: what is left of it stands on its own.
         if (!owner) {
@@ -282,7 +287,8 @@ export function pageAgentDocumentBlocks(pages: { unitId: string; blocks: PageBlo
         }
         if (node.type === "questionGroup") {
           const list = node.content.find((region: any) => region.type === "subQuestionList");
-          const target = stem.length && list.content.length ? list.content.at(-1).content[0] : node.content[0];
+          const last = list.content.at(-1);
+          const target = !last ? node.content[0] : last.type === "questionMaterial" ? last : last.content[0];
           if (stem.length) target.content.push(...stem);
           list.content.push(...subs);
         } else node.content[0].content.push(...stem);
@@ -290,7 +296,7 @@ export function pageAgentDocumentBlocks(pages: { unitId: string; blocks: PageBlo
         const text = inline(String(block.heading)).filter(node => node.type === "text" || node.type === "mathInline");
         result.push({ node: { type: "heading", attrs: { id: createId(), level: Math.min(3, Math.max(1, Number(block.level) || 2)) }, ...(text.length ? { content: text } : {}) } as any, unitIds: [page.unitId] });
       } else if (block.question) result.push({ node: question(block.question), unitIds: [page.unitId] });
-      else if (block.group) result.push({ node: group(block.group.number, content(withoutNumber(block.group.material, block.group.number)), block.group.questions.map(question)), unitIds: [page.unitId] });
+      else if (block.group) result.push({ node: group(block.group.number, content(withoutNumber(block.group.material, block.group.number)), block.group.questions.map(part)), unitIds: [page.unitId] });
       // A line of its own outside any question, such as a note under a heading, stays as it is printed.
       else result.push(...content([block]).map(node => ({ node, unitIds: [page.unitId] })));
     }

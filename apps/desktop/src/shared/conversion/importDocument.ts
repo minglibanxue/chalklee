@@ -2,6 +2,7 @@ import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeSchemaErrors, createChalkLeeArchi
 import type { ChalkLeeAppearance, ChalkLeeArchiveAssetInput, ChalkLeeBlockNode, ChalkLeeDocument, ChalkLeeManifest, ChalkLeePageAppearance } from "@chalklee/format";
 import { settleQuestionKinds } from "../questionBank/settleTypes";
 import { questionNote } from "../document/note";
+import { CHALKLEE_SOLUTION_LABELS } from "../document/solutionLabels";
 
 export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppearance {
   return {
@@ -17,8 +18,8 @@ export function importAppearance(page?: ChalkLeePageAppearance): ChalkLeeAppeara
       "option.checkbox": { marker: "square-after", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 6 },
       "option.plain": { marker: "none", layout: "auto", columnGapPt: 16, rowGapPt: 2, labelGapPt: 4 }
     },
-    answerStyles: { "answer.standard": { label: "答案", paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } },
-    analysisStyles: { "analysis.standard": { label: "解析", paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } }
+    answerStyles: { "answer.standard": { label: CHALKLEE_SOLUTION_LABELS.answer, paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } },
+    analysisStyles: { "analysis.standard": { label: CHALKLEE_SOLUTION_LABELS.analysis, paddingPt: { top: 18, right: 0, bottom: 4, left: 0 } } }
   };
 }
 
@@ -250,11 +251,13 @@ export function appendImportBlocks(target: ChalkLeeBlockNode[], next: ChalkLeeBl
               else existing.content.push(option);
             }
           } else if (existing.type === "subQuestionList" && region.type === "subQuestionList") {
-            const children = existing.content as ChalkLeeBlockNode[];
+            // A passage separates questions even across a source page boundary.
+            const children = existing.content;
             const pending = region.content.filter(child => {
+              if (child.type === "questionMaterial") return true;
               const number = child.attrs.number;
               if (number.mode !== "fixed") return true;
-              const placeholder = existing.content.find(old => old.attrs.number.mode === "fixed" && old.attrs.number.label === number.label && old.content.length === 1 && old.content[0].type === "questionStem" && old.content[0].content.every(block => block.type === "paragraph" && !block.content?.length));
+              const placeholder = existing.content.find(old => old.type === "question" && old.attrs.number.mode === "fixed" && old.attrs.number.label === number.label && old.content.length === 1 && old.content[0].type === "questionStem" && old.content[0].content.every(block => block.type === "paragraph" && !block.content?.length));
               if (!placeholder) return true;
               // A printed blank can precede its question's text/options on the
               // next page. Fill that source-backed child instead of duplicating
@@ -263,7 +266,9 @@ export function appendImportBlocks(target: ChalkLeeBlockNode[], next: ChalkLeeBl
               placeholder.content = child.content;
               return false;
             });
-            appendImportBlocks(children, pending, true);
+            const last = children.at(-1), opening = pending[0];
+            if (last?.type === "question" && opening?.type === "question" && appendImportBlocks([last], [opening], true)) pending.shift();
+            children.push(...pending);
           } else {
             (existing.content as unknown[]).push(...region.content ?? []);
           }

@@ -1,6 +1,6 @@
 import type { ImportImage } from "../../shared/conversion/types";
 import type { ChalkLeeInlineNode } from "@chalklee/format";
-import { canonicalChalkLeeKind } from "@chalklee/format";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, chalkLeeTitleText, canonicalChalkLeeKind } from "@chalklee/format";
 import { normalizeNumberedBlanks } from "../../shared/conversion/wordSource";
 import { conciseInline } from "../../shared/conversion/inlineText";
 import { chalkLeeProportionalColumnWidths } from "../../shared/document/tableColumns";
@@ -38,6 +38,7 @@ export function expandPdfImportBlocks(blocks: unknown[], images: ImportImage[], 
   const block = (value: any): any => {
     if (!value || typeof value !== "object") throw new Error("页面识别内容格式不正确。");
     if (value.attrs || value.ref || Array.isArray(value.content)) return value;
+    if (value.type === "questionMaterial") return { type: "questionMaterial", content: content(value.body) };
     if (value.type === "paragraph" || value.type === "heading") {
       const result = paragraph(String(value.text ?? ""));
       return { ...result, type: value.type, attrs: { ...result.attrs,
@@ -69,7 +70,7 @@ export function expandPdfImportBlocks(blocks: unknown[], images: ImportImage[], 
     }
     if (value.type === "box" && !value.attrs) {
       const body = content(value.body);
-      return { type: "box", attrs: { ...(typeof value.label === "string" ? { label: value.label.slice(0, 120) } : {}), ...(typeof value.style === "string" && value.style ? { styleRef: value.style } : {}) },
+      return { type: "box", attrs: { ...(typeof value.label === "string" ? { label: chalkLeeTitleText(value.label, CHALKLEE_BOX_LABEL_MAX_LENGTH) } : {}), ...(typeof value.style === "string" && value.style ? { styleRef: value.style } : {}) },
         content: body.length ? body : [{ type: "paragraph", content: [] }] };
     }
     if (value.type === "answerLines" && !value.attrs) {

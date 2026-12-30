@@ -15,6 +15,7 @@ vi.mock("@earendil-works/pi-agent-core", () => ({ Agent: class {
   async prompt() { await exercise(this.options); }
 } }));
 const { pageAgentDocumentBlocks, pageBlockIssues, pageBlocksFromText, runPageAgent, UNCHECKED_PAGE_REASON } = await import("./pageAgent");
+
 import type { PageBlock, PageFigure } from "./pageAgent";
 import { compileAutonomousDraft, newAutonomousDraft } from "./autonomous/state";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
@@ -24,6 +25,17 @@ const ids = () => { let next = 0; return () => `n${++next}`; };
 const figure = (id: string, widthPt = 120, heightPt = 60): PageFigure => ({ id, box: [100, 100, 200, 100], erase: [], widthPt, heightPt });
 
 describe("a page laid out by looking at it", () => {
+  it("retains an unnumbered condition between questions across pages", () => {
+    const material = { type: "questionMaterial" as const, body: ["再取一根木条。"] };
+    const first = [{ group: { number: "12", material: ["制作风筝"], questions: [{ number: "(1)", stem: ["求长度"] }, material] } }];
+    const second = [{ continued: { stem: ["长为两米。"], questions: [{ number: "(2)", stem: ["求面积"] }] } }];
+    for (const page of [first, second]) expect(pageBlockIssues(page, new Set())).toEqual([]);
+    const [result] = pageAgentDocumentBlocks([first, second].map((blocks, i) => ({ unitId: String(i), blocks, figures: [] })));
+    const items = (result.node as any).content[1].content;
+    expect(items.map((item: any) => item.type)).toEqual(["question", "questionMaterial", "question"]);
+    expect(items[1].content.map((line: any) => line.content[0].text)).toEqual(["再取一根木条。", "长为两米。"]);
+  });
+
   it("names each mistake in the page's blocks where it is", () => {
     const known = new Set(["fig_1"]);
     expect(pageBlockIssues([{ question: { number: "1", stem: ["{fig_1} [□]+[□]=[□]"] } }], known)).toEqual([]);

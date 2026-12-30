@@ -15,6 +15,8 @@ import { arrangePictureRows, type PictureRowSource } from "./pictureRows";
 import { applyImportScores } from "./scores";
 import { settleRepeatedAnswers } from "./answers";
 import { reconcileRepeatedQuestions } from "./repeatedQuestions";
+import { walk } from "./replyBlocks";
+import { normalizeImportSolutionLabels, removePrintedSolutionLabel } from "./solutionLabels";
 
 export type OrganizationSource = PictureRowSource & Pick<PreparedImport, "frameLooks">;
 type Block = ChalkLeeDocument["content"]["content"][number];
@@ -53,6 +55,8 @@ export function settleOrganizedDocument(document: ChalkLeeDocument, input: Organ
  * copies that may be the same as a question before them but could not be joined, which the agent is asked about.
  */
 export function settleDeliveredDocument(document: ChalkLeeDocument, assets: ChalkLeeArchiveAssetInput[], input: OrganizationSource) {
+  normalizeImportSolutionLabels(document.appearance);
+  walk(document.content, removePrintedSolutionLabel);
   numbersFromStems(document);
   const repeated = reconcileRepeatedQuestions(document, assets);
   const answers = settleRepeatedAnswers(document);

@@ -167,6 +167,31 @@ describe("external-agent conversion sessions", () => {
     } finally { await rm(outside, { recursive: true, force: true }); }
   });
 
+  it("uses the standard solution headings once and keeps the working and its formatting", async () => {
+    const { sessionId } = await service.openDocument(input.sourcePath);
+    const file = path.join(starts, "solutions.chalklee");
+    const own = makeDocument("练习", input, "paper.pdf");
+    own.appearance.answerStyles[own.appearance.defaults.answerStyleRef].label = "【答案】";
+    own.appearance.analysisStyles.detail = { label: "【解答】", text: { color: "#374151" } };
+    own.content.content = [{ type: "question", attrs: { id: "q1", kind: "free-response", number: { mode: "fixed", label: "1" } }, content: [
+      { type: "questionStem", attrs: { id: "s" }, content: [{ type: "paragraph", attrs: { id: "p" }, content: [{ type: "text", text: "原文" }] }] },
+      { type: "questionAnswer", attrs: { id: "a" }, content: [{ type: "paragraph", attrs: { id: "ap" }, content: [{ type: "text", text: "【参考答案】7" }] }] },
+      { type: "questionAnalysis", attrs: { id: "d", styleRef: "detail" }, content: [{ type: "paragraph", attrs: { id: "dp" }, content: [
+        { type: "text", text: "【解", marks: [{ type: "bold" }] }, { type: "text", text: "答】解：见【答案】。", marks: [{ type: "italic" }] }
+      ] }] }
+    ] }];
+    await writeFile(file, await createChalkLeeArchive(own));
+    const result = await service.finishOwn(sessionId, "Codex", { document: file }, false, { questions: {} }) as ImportResult;
+    const { document } = await readChalkLeeArchive(await readFile(result.file.path));
+    expect(document.appearance.answerStyles[document.appearance.defaults.answerStyleRef].label).toBe("答案");
+    expect(document.appearance.analysisStyles.detail).toEqual({ label: "解析", text: { color: "#374151" } });
+    expect(document.content.content[0]).toMatchObject({ content: [
+      { type: "questionStem" }, { type: "questionAnswer", content: [{ content: [{ text: "7" }] }] },
+      { type: "questionAnalysis", attrs: { styleRef: "detail" }, content: [{ content: [{ text: "解：见【答案】。", marks: [{ type: "italic" }] }] }] }
+    ] });
+    expect((await readChalkLeeArchive(await readFile(file))).document.appearance.analysisStyles.detail.label).toBe("【解答】");
+  });
+
   it("rejects an unresolved picture in the submission but keeps the original if only the repair breaks it", async () => {
     const { sessionId } = await service.openDocument(input.sourcePath);
     const file = path.join(starts, "paper.chalklee");

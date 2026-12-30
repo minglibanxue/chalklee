@@ -1,7 +1,11 @@
-import { chalkLeeCssFamilies, chalkLeeDesignSolutionLabels, type ChalkLeeAppearance, type ChalkLeeSolutionLabelWords } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeCssFamilies, chalkLeeDesignSolutionLabels, type ChalkLeeAppearance, type ChalkLeeSolutionLabelWords } from "@chalklee/format";
 
 /** What answers and analyses are marked with where the document says nothing of it. */
-export const CHALKLEE_SOLUTION_LABELS = { answer: "答案", analysis: "解析" } as const;
+const standard = CHALKLEE_STANDARD_APPEARANCE;
+export const CHALKLEE_SOLUTION_LABELS = {
+  answer: standard.answerStyles[standard.defaults.answerStyleRef].label,
+  analysis: standard.analysisStyles[standard.defaults.analysisStyleRef].label
+} as const;
 export type ChalkLeeSolutionLabels = NonNullable<ChalkLeeAppearance["solutionLabels"]>;
 export const CHALKLEE_SOLUTION_LABEL_LIMIT = 8;
 

@@ -91,7 +91,7 @@ ChalkLee AI 转了一部分就停下（如模型余额不足）、原稿旁留�
 - **文字、公式和表格保持可编辑**。除长原稿底稿里已有的清晰公式截图外，不用截图代替题目、公式或普通表格。行内公式用 `mathInline`，独立公式用 `blockMath`，公式写 LaTeX，表格用 `table`。
 - **题图**可从原稿裁取放入 `assets/`，也可重画成一致的 SVG 图形（`type:"graphic"`，设 `viewBox` 和 `widthPercent`）；图形归属到对应的题干、材料或选项中，不把无关题号、图注或相邻文字裁进去。
 - **层级与结构**：试卷名用 `heading` level 1，大题标题 level 2，小节标题 level 3；卷首考试时间、满分等信息用居中段落，不做标题。题号写在题目的 `number` 中，不再写进题干；选项用 `optionGroup` 和 `option` 分开，不把“A. … B. …”写成一段。卷首说明、注意事项等编号列表是普通段落，不是题目。带小问 `(1)(2)`、阅读理解、完形填空、七选五、信息匹配等共用材料或选项的题用 `questionGroup`，不要在 `question` 内嵌套 `question`。
-- **答案与解析**：题目后的答案解析及卷末集中答案都归入对应题目或小题的 `questionAnswer` / `questionAnalysis`。老师明确要求补答案时，补出的答案和解析写 `attrs.origin:"ai"`。
+- **答案与解析**：题目后的答案解析及卷末集中答案都归入对应题目或小题的 `questionAnswer` / `questionAnalysis`。卷面默认显示“答案”“解析”，原稿的“【答案】”“【解析】”“【解答】”等标记不重复写进正文或样式。保留正文开头的“解：”“证明：”。老师明确要求补答案时，补出的答案和解析写 `attrs.origin:"ai"`。
 - **对比原稿双向定位**（可选）：在 `provenance.anchors` 中写 `{"nodeId":"段落id","sourceId":"original","locator":{"kind":"pdf","page":3,"box":[左,上,宽,高]}}`（box 按页面宽、高的千分之一计）。底稿里已经写好，保留即可；原稿来源由 ChalkLee 自动填写。
 
 ## 交付时的检查

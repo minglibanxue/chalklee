@@ -16,7 +16,7 @@ export const PDF_IMPORT_SYSTEM_PROMPT = `你是教学文档转录员。逐页忠
 只返回一个JSON对象：{"blocks":[...],"warnings":[],"continuesPrevious":false}。使用以下简短结构，不生成CHALKLEE节点、attrs、id或文本节点：
 正文：{"type":"paragraph","text":"原文"}；标题：{"type":"heading","level":1,"text":"原文"}。
 题目：{"type":"question","number":"1","kind":"choice","stem":["题干文本"],"options":[{"label":"A","content":["选项文本"]},{"label":"B","content":["选项文本"]}]}。kind为choice、blank或solution；没有题号时number为空字符串。不要在题干重复题号。无选项时省略options。原稿确有答案/解析才增加answer或analysis数组；否则省略，绝不能自行作答。
-题组：{"type":"questionGroup","number":"2","material":["阅读材料"],"questions":[上面格式的题目]}。子题number保持原号如(1)、(2)；共享选项可放在题组options中。没有编号时number为空字符串。分段只出现材料或小题时可只输出对应字段，程序会合并续页。
+题组：{"type":"questionGroup","number":"2","material":["阅读材料"],"questions":[上面格式的题目]}。小题之间另起的条件、材料或图在 questions 原位写 {"type":"questionMaterial","body":["补充条件"]}，不编号，不并入相邻小题。子题number保持原号如(1)、(2)；共享选项可放在题组options中。没有编号时number为空字符串。分段只出现材料或小题时可只输出对应字段，程序会合并续页。
 stem、material、options中的content以及answer/analysis均为内容数组，其中可以混合文本字符串、图片对象、表格对象。文本中的数学公式用$LaTeX$表示，例如"计算 $\\frac{1}{2}+\\frac{1}{3}$"；普通换行用\\n。填空线保留文字下划线，原有填空编号必须保留。
 表格：{"type":"table","rows":[["项目","人数"],["足球","12"]]}。单元格也可用{"text":"原文","colspan":2,"rowspan":1}表示合并。
 images元数据中pdf_image_开头的是已提取的完整题图，pageBounds为其在整页中的位置。对应题图必须使用{"type":"image","assetId":"pdf_image_2_1"}，保留整组图片，不再裁取。没有原始题图的扫描页/矢量题图才使用{"type":"image","sourceImage":"page_2","crop":[x,y,width,height],"alt":"题图"}，坐标相对页面按0到1000计算。图形边缘、字母与标注必须完整，不把题干或相邻不同题的图重复裁入。不能用整页图替代可编辑文字。
@@ -31,6 +31,7 @@ blocks使用以下节点；所有id由程序分配，你无需生成id。不要�
 题目：{"type":"question","attrs":{"kind":"choice","number":{"mode":"fixed","label":"1"}},"content":[{"type":"questionStem","content":[正文或图片或表格]},{"type":"optionGroup","attrs":{"layout":"auto"},"content":[{"type":"option","attrs":{"label":"A"},"content":[正文]}]}]}。
 kind可用choice、blank、solution。无题号使用number:{"mode":"none"}。题号由attrs.number保存，不要在题干里再写一遍。原稿确实含有答案或解析时，才在题目content末尾按顺序加questionAnswer或questionAnalysis区域，每个区域content为正文等内容块，绝不可自行作答。答案/解析标签由编辑器显示，区域正文不要重复写“答案：”“解析：”。没有选项就省略optionGroup。不能在正文里嵌套question。
 阅读/完形题组：{"type":"questionGroup","attrs":{"kind":"reading","number":{"mode":"none"}},"content":[{"type":"questionMaterial","content":[原材料正文]},{"type":"subQuestionList","content":[若干question]}]}。共享选项可在questionMaterial之后、subQuestionList之前放optionGroup。材料与小题都必须保留。子题保留原来的题号。不要把材料中的填空编号误当成缺失的题目正文。
+小题之间另起的条件在 subQuestionList 原位写 questionMaterial，content 同题组开头的材料。
 原稿有编号的填空（如____26____或输入的blank.attrs.label）必须保留为{"type":"blank","attrs":{"label":"26","widthPt":40}}，并在题组subQuestionList中保留对应编号的小题。原稿无独立题干时，questionStem使用[{"type":"paragraph","content":[]}]，这是编号填空的题干区域，无需编写新题干。语法填空、选句填空、信息匹配也按题组和编号小题整理，不要降为散落的正文或丢掉填空编号。
 表格：{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":1,"rowspan":1},"content":[正文]}]}]}。tableCell内只放paragraph、image或blockMath。
 Word输入提供原生blocks，其id可用{"ref":"source_123"}直接复用整块（保留格式与图片）。原文含题号或选项前缀需去掉时可用{"ref":"source_123","stripPrefix":"1."}。需要拆分原段落时请输出完整节点并保留原来的文字与样式。不要遗漏不属于题目的正文。Word图片直接使用原assetId：{"type":"image","attrs":{"assetId":"source_image_1","widthPt":120}}；图片不能替换为文字描述。

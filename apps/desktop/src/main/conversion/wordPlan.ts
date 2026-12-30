@@ -1,6 +1,6 @@
 import type { ImportUnit } from "../../shared/conversion/types";
 import { canonicalChalkLeeKind, type ChalkLeeBlockNode } from "@chalklee/format";
-import { wordSourceEntries, wordSourceText, wordPrefixLength, wordAnswerLabel, wordAnalysisLabel, wordAnalysisRegionLabel } from "../../shared/conversion/wordSource";
+import { wordSourceEntries, wordSourceText, wordPrefixLength, wordAnswerLabel, wordAnalysisLabel, wordAnalysisRegionLabel, type WordSourceEntry } from "../../shared/conversion/wordSource";
 import { isImportSampleHeading, normalizeImportNumber } from "../../shared/conversion/answerSource";
 
 /** A worked solution's own title: one restating a part ("(1) 求离心率。", "(2)(i) 求轨迹方程。") or a short bracketed
@@ -92,6 +92,7 @@ stem/material/content/answer/analysis只能放ref对象。stripPrefix只允许�
 只有role为answer/analysis的原稿片段才可放answer/analysis。没有已有答案就省略这两个字段；role为heading的片段绝不能放答案。答案区域的标签也用stripPrefix去掉。
 卷末集中答案或当前部分只有答案、没有题干时，单独输出{"type":"answerEntry","number":"1","answer":[{"ref":"source_50","stripPrefix":"1."}],"analysis":[{"ref":"source_51","stripPrefix":"【解析】"}]}。没有的字段省略。每道题一个answerEntry，原有标题仍独立保留；由程序在全文完成后关联前面的题目，不复制前面的题干，不凭上一部分结尾猜答案归属。小题可按原稿明确的父题号增加parentNumbers:["20"]；不明确时省略。sources中的questionNumber是该片段原稿题号，答案和解析也必须遵守。题干与答案都在当前部分时仍可放同一question。
 题卷后有重复题干的解析版时，最终只保留一套题。仍完整引用解析版题目及答案解析，在其顶层question/questionGroup上加answerFor:"原题题干ref"，由程序核对并合并。须先确认题干、公式、选项、小问及两处题图一致，不按题号猜测、不省略重复来源引用。
+同一题小问之间的补充题干或图在 questions 原位放 {"type":"questionMaterial","body":[{"ref":"source_15"}]}，不编号。
 编号填空____26____必须保留原稿ref，并在同一题组questions中建立number:"26"的小题；原稿没有独立题干时stem:[]即可，不编写新题干。原生公式、公式图片都通过ref原样保留。
 收到previousEnd时只整理当前部分的新片段；开头续接上一题/题组则保持相同类型和题号，continuesPrevious:true。跨段材料尚无小题时可省略questions，不能编造小题。必须输出当前部分全部片段。`;
 
@@ -104,6 +105,29 @@ function subquestionOrdinal(number: string): number {
 /** Two or more children numbered (1), (2)… in order, as a paper prints a problem's parts. */
 const printedSubquestions = (questions: any[]) => questions.length >= 2
   && questions.every((child, index) => /^\s*[（(]/.test(String(child?.number ?? "")) && subquestionOrdinal(String(child.number)) === index + 1);
+
+/** An unlabelled change belongs to the following parts only after the current part has asked its
+ * question. A further request, even on the next line, keeps the condition with that request. */
+function partMaterialStart(stem: { ref: string }[], entries: ReadonlyMap<string, WordSourceEntry>) {
+  if (stem.length < 2) return -1;
+  let asked = false, start = -1;
+  for (const [index, ref] of stem.entries()) {
+    const entry = entries.get(ref?.ref);
+    if (!entry) continue;
+    const text = entry.text.normalize("NFKC").replace(/\s/g, "");
+    const heading = text.match(/^(?:【([^】]+)】|([^:]+):)/);
+    if (index && heading && /^(?:(?:补充|新增|附加|另给)(?:条件|材料|信息|题干)|材料[一二三四五六七八九十\d]+)(?:如下)?$/.test(heading[1] ?? heading[2])) return index;
+    if (entry.type !== "paragraph" || entry.role !== "body") continue;
+    if (/\?|_{2,}|\(\)|请|求|计算|证明|说明|判断|写出|画出|回答|填入|保留|精确到|多少|如何|能否|是否/.test(text)) {
+      asked = !/[,、:]$/.test(text);
+      start = -1;
+    } else if (asked && start < 0 && (/^(?:又知|又已知|另给出)/.test(text)
+      || /^(?:若|如果|现(?:在)?|再|将|把)[^,。;:]*(?:增加|减少|增大|减小|缩短|延长|扩大|缩小|变为|改为|改用)/.test(text))) {
+      start = index;
+    }
+  }
+  return start;
+}
 
 /** "(1)" numbers a part of a question; "①", "(i)" and "(a)" what is asked in a part. */
 const PART = /^\s*[（(]\s*\d{1,2}\s*[）)]\s*$/, IN_PART = /^\s*(?:[①-⑳]|[（(]\s*(?:[ivx]{1,4}|[ⅰ-ⅻ]|[a-h])\s*[）)])\s*$/;
@@ -675,6 +699,15 @@ export function normalizeWordImportPlan(value: any, unit?: ImportUnit, misprinte
           node.material.splice(index);
           targets[0].stem.unshift({ ...ref, stripPrefix: printed[1] }, ...moving.slice(1));
         }
+        // Detach the whole passage, including its tables and figures, before assigning floating figures.
+        if (printedSubquestions(node.questions)) {
+          node.questions = node.questions.flatMap((question: any, index: number) => {
+            if (index === node.questions.length - 1 || !Array.isArray(question.stem)) return [question];
+            const start = partMaterialStart(question.stem, entries);
+            if (start < 0) return [question];
+            return [question, { type: "questionMaterial", body: question.stem.splice(start) }];
+          });
+        }
         // A floated figure can be extracted beside the preceding choice child.
         // When exactly one child explicitly refers to a figure and the shared
         // material does not, keep a lone standalone figure with that child.
@@ -903,6 +936,11 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
       }
       return;
     }
+    if (value.type === "questionMaterial" && Array.isArray(value.body) && value.body.length
+      && blocks.some((block: any) => block?.type === "questionGroup" && block.questions?.includes(value))) {
+      visit(value.body, region, questionNumber, optionLabel, parents, printedRoot);
+      return;
+    }
     if (!["question", "questionGroup", "answerEntry"].includes(value.type) && !(value.label && Array.isArray(value.content))) throw new Error(`Word整理只允许题目、题组、独立答案、选项和原稿ref。请将 ${JSON.stringify(value).slice(0, 180)} 改为原稿ref对象。`);
     if (value.type === "answerEntry" && !blocks.includes(value)) throw new Error("独立答案必须在blocks顶层，不能嵌进另一道题。");
     if (value.answerFor !== undefined && (!blocks.includes(value) || !["question", "questionGroup"].includes(value.type))) throw new Error("answerFor 只能标在解析版的顶层 question/questionGroup，小问随完整题组关联。");
@@ -913,7 +951,7 @@ export function assertWordImportPlan(blocks: unknown[], unit: ImportUnit, contin
     const sourcedOptions = optionRefs.some(ref => source.get(ref.ref)?.questionNumber === String(value.number));
     const firstContinuedGroup = blocks[0] as any;
     const continuedChild = firstContinuedGroup?.type === "questionGroup" && continuation?.type === "questionGroup" && firstContinuedGroup.questions?.includes(value)
-      && continuation.content.some(region => region.type === "subQuestionList" && region.content.some(q => q.attrs.number.mode === "fixed" && q.attrs.number.label === String(value.number)));
+      && continuation.content.some(region => region.type === "subQuestionList" && region.content.some(q => q.type === "question" && q.attrs.number.mode === "fixed" && q.attrs.number.label === String(value.number)));
     if (value.type === "question" && Array.isArray(value.stem) && !value.stem.length && !blanks.has(String(value.number)) && !keyedBlank(String(value.number)) && !continuesQuestion && !sourcedOptions && !continuedChild) throw new Error(`空白小题 ${value.number} 没有原稿编号填空来源，不能自行添加题目。若材料中印有这个题号（如“${value.number}.____”“…room.${value.number}. Let's”），在该段的引用上写 blanks:["${value.number}"] 把题号换成编号填空；原稿没有这个空时只去掉这一道小题后重新写入，同一批的其他题保持题目结构，不要改成普通段落。`);
     const owner = ["question", "questionGroup", "answerEntry"].includes(value.type) ? String(value.number ?? "") || questionNumber : questionNumber;
     const option = value.label && Array.isArray(value.content) ? String(value.label) : optionLabel;

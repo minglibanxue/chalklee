@@ -1,7 +1,37 @@
 import { describe, expect, it } from "vitest";
+import { prepareReply } from "./replyBlocks";
 import { assertWordImportPlan, attachGroupSolutions, normalizeWordImportPlan, plainTitlesInQuestions, wordPaperContext } from "./wordPlan";
 import { importAnswerBracket, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { chunkWordSourceBlocks, joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks, tidyWordInlines, wordAnswerLineCount, wordAnswerLineSuffix, wordPrefixLength, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
+
+it("takes only the printed heading off the opening line of a transcribed solution", () => {
+  const blocks = [{ type: "question", number: "1", stem: ["判断正误。"], answer: ["【答案】", "正确。"],
+    analysis: ["【解答】证明：由题意可得。", "另见【解析】。"] }];
+  const [question] = prepareReply({ blocks, warnings: [], continuesPrevious: false },
+    { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [] }, undefined, 0).blocks;
+  expect(question).toMatchObject({ content: [
+    { type: "questionStem" }, { type: "questionAnswer", content: [{ content: [{ text: "正确。" }] }] },
+    { type: "questionAnalysis", content: [{ content: [{ text: "证明：由题意可得。" }] }, { content: [{ text: "另见【解析】。" }] }] }
+  ] });
+});
+
+it("retains a source paragraph introducing the second part of a question", () => {
+  const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks:
+    ["12. 制作风筝", "（1）求长度。", "步骤二：增加一根木条。", "（2）求面积。"].map((text, index) => ({
+      type: "paragraph", attrs: { id: "p" + index }, content: [{ type: "text", text }]
+    })) };
+  const plan = normalizeWordImportPlan([{ type: "questionGroup", number: "12", kind: "composite", material: [{ ref: "p0" }], questions: [
+    { type: "question", number: "(1)", stem: [{ ref: "p1" }] },
+    { type: "questionMaterial", body: [{ ref: "p2" }] },
+    { type: "question", number: "(2)", stem: [{ ref: "p3" }] }
+  ] }], source);
+  expect(plan[0].questions[1]).toMatchObject({ type: "questionMaterial", body: [{ ref: "p2" }] });
+  expect(() => assertWordImportPlan(plan, source)).not.toThrow();
+  const [group] = prepareReply({ blocks: plan, warnings: [], continuesPrevious: false }, source, undefined, 0).blocks;
+  expect(group).toMatchObject({ type: "questionGroup", content: [{ type: "questionMaterial" }, { type: "subQuestionList", content: [
+    { type: "question" }, { type: "questionMaterial", content: [{ type: "paragraph", content: [{ text: "步骤二：增加一根木条。" }] }] }, { type: "question" }
+  ] }] });
+});
 
 it("keeps a numbered child introduction and its figure with the child's circled steps", () => {
   const source: any = { id: "part", label: "原稿", images: [], nativeReferences: true, blocks: [
@@ -437,6 +467,25 @@ describe("lossless Word source plans", () => {
     expect(() => wordPrefixLength("41.5 is a value", "41")).toThrow();
     expect(() => wordPrefixLength("41中文正文", "41")).toThrow();
   });
+  it("removes a font-styled space after the group number but preserves an underlined answer space", () => {
+    const font = { type: "textStyle", attrs: { fontFamily: "宋体", fontSizePt: 10.5 } } as const;
+    const source = unit([
+      { type: "paragraph", attrs: { id: "q" }, content: [{ type: "text", text: "7. 计算。", marks: [font] }] },
+      { type: "paragraph", attrs: { id: "s1" }, content: [
+        { type: "text", text: "(1)", marks: [font] }, { type: "text", text: "    ", marks: [font, { type: "underline" }] },
+        { type: "text", text: "+2=5" }] },
+      paragraph("extra", "补充条件：改用乘法。"), paragraph("s2", "(2) 求积。")
+    ]);
+    const blocks = [{ type: "question", number: "7", kind: "solution", stem: source.blocks.map(block => ({ ref: block.attrs.id })) }];
+    const [group] = prepareReply({ blocks, warnings: [], continuesPrevious: false }, source, undefined, 0).blocks;
+    expect(group).toMatchObject({ type: "questionGroup", content: [
+      { type: "questionMaterial", content: [{ content: [{ text: "计算。" }] }] },
+      { type: "subQuestionList", content: [
+        { type: "question", content: [{ type: "questionStem", content: [{ content: [{ text: "    ", marks: [{ type: "underline" }] }, { text: "+2=5" }] }] }] },
+        { type: "questionMaterial" }, { type: "question" }
+      ] }
+    ] });
+  });
   it("keeps a shared figure with the common stem instead of an unrelated final child", () => {
     const source = unit([paragraph("q", "7. 如图，研究运动。"), paragraph("s1", "(1) 求速度。"), paragraph("s2", "(2) 求距离。"), { type: "image", attrs: { id: "figure", assetId: "plot", widthPt: 90, heightPt: 80 } }]);
     const draft = [{ type: "questionGroup", number: "7", kind: "composite", material: [{ ref: "q" }], questions: [
@@ -579,6 +628,58 @@ describe("lossless Word source plans", () => {
       stem: ["body", "s1", "s2", "a", "b"].map(ref => ({ ref })) }], source);
     expect(flattened[0].type).toBe("questionGroup");
     expect(flattened[0].questions).toHaveLength(2);
+  });
+  it("separates new conditions between printed parts while keeping instructions with their own part", () => {
+    const source = unit([paragraph("body", "15. 已知长方形的宽为2米，周长为12米。"),
+      paragraph("s1", "（1）求这个长方形的长。"), paragraph("tail", "并说明依据。"),
+      paragraph("extra", "补充条件：将长增加3米，宽保持不变。"), paragraph("note", "示意图如下。"),
+      { type: "paragraph", attrs: { id: "figure" }, content: [{ type: "imageInline", attrs: { id: "picture", assetId: "plot" } }] },
+      paragraph("s2", "（2）求现在的面积。"), paragraph("more", "【补充材料】"), paragraph("change", "将宽增加1米。"),
+      paragraph("s3", "（3）求最后的周长。"), paragraph("end", "补充条件：结果保留一位小数。")]);
+    const plan = normalizeWordImportPlan([{ type: "question", number: "15", kind: "free-response",
+      stem: source.blocks.map(block => ({ ref: block.attrs.id })) }], source);
+    expect(plan[0].questions).toMatchObject([
+      { number: "(1)", stem: [{ ref: "s1" }, { ref: "tail" }] },
+      { type: "questionMaterial", body: [{ ref: "extra" }, { ref: "note" }, { ref: "figure" }] },
+      { number: "(2)", stem: [{ ref: "s2" }] },
+      { type: "questionMaterial", body: [{ ref: "more" }, { ref: "change" }] },
+      { number: "(3)", stem: [{ ref: "s3" }, { ref: "end" }] }
+    ]);
+    expect(() => assertWordImportPlan(plan, source)).not.toThrow();
+  });
+  it("keeps unlabelled changes and their figures between the parts that use different conditions", () => {
+    const source = unit([paragraph("body", "2. 已知长方形花坛长16米，宽12米。"),
+      paragraph("s1", "（1）求花坛原来的面积。"), paragraph("tail", "并写出计算过程。"),
+      paragraph("change", "现将花坛的长增加4米，宽保持不变。"),
+      { type: "image", attrs: { id: "figure", assetId: "plot", widthPt: 90, heightPt: 80 } },
+      paragraph("s2", "（2）求扩建后的面积。"), paragraph("more", "若把花坛的宽再增加2米，长保持不变。"),
+      paragraph("s3", "（3）求最终的周长。")]);
+    const plan = normalizeWordImportPlan([{ type: "question", number: "2", kind: "free-response",
+      stem: source.blocks.map(block => ({ ref: block.attrs.id })) }], source);
+    expect(plan[0].questions).toMatchObject([
+      { number: "(1)", stem: [{ ref: "s1" }, { ref: "tail" }] },
+      { type: "questionMaterial", body: [{ ref: "change" }, { ref: "figure" }] },
+      { number: "(2)", stem: [{ ref: "s2" }] },
+      { type: "questionMaterial", body: [{ ref: "more" }] },
+      { number: "(3)", stem: [{ ref: "s3" }] }
+    ]);
+    expect(() => assertWordImportPlan(plan, source)).not.toThrow();
+    expect(normalizeWordImportPlan(plan, source)).toEqual(plan);
+  });
+  it.each([
+    ["（1）", "现将花坛的长增加4米，宽保持不变。"],
+    ["（1）求证：", "若将长增加4米，面积增加48平方米。"],
+    ["（1）求花坛原来的面积。", "若将长增加4米，面积增加多少？"],
+    ["（1）求花坛原来的面积。", "现将长增加4米。", "请说明面积如何变化。"],
+    ["（1）求花坛原来的面积。", "现将所得数据记录在表中。"],
+    ["（1）求花坛原来的面积。", "将结果保留两位小数。"]
+  ])("keeps a part's own instructions with it: %s %s", (...lines) => {
+    const source = unit([paragraph("body", "2. 研究花坛的面积。"), ...lines.map((line, i) => paragraph("p" + i, line)), paragraph("s2", "（2）求周长。")]);
+    const plan = normalizeWordImportPlan([{ type: "question", number: "2", kind: "free-response",
+      stem: source.blocks.map(block => ({ ref: block.attrs.id })) }], source);
+    expect(plan[0].questions).toMatchObject([
+      { number: "(1)", stem: lines.map((_, i) => ({ ref: "p" + i })) }, { number: "(2)", stem: [{ ref: "s2" }] }
+    ]);
   });
   it("keeps unnumbered continuation lines with their printed subquestion and rejects moving them to its sibling", () => {
     const source = unit([paragraph("body", "15. 共享条件"), paragraph("s1", "(1) 求值"), paragraph("tail", "并说明依据"), paragraph("s2", "(2) 证明")]);
