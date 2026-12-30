@@ -137,6 +137,7 @@
     .source-beside-link-trigger[aria-pressed="true"],
     .chalklee-image-tools button.active,
     .chalklee-image-tools .app-select > .app-select-trigger[aria-expanded="true"],
+    .question-pick-bar .app-select > .app-select-trigger[aria-expanded="true"],
     .chalklee-table-select-all.active,
     .chalklee-table-tools button.active,
     .pane-sort-select > .app-select-trigger[aria-expanded="true"],

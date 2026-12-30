@@ -3,6 +3,7 @@ import type { SourceScrollBlock } from "../app/sourceScrollSync";
 import type { DocumentTextBlock, WordSourceBlock } from "../editor/wordSourceLinks";
 import type { SourceFrameReplaced } from "../editor/sourceFraming";
 import type { ChalkLeePickedColumns } from "../editor/columnOptions";
+import type { PickedNumberMode, PickedNumbers } from "../editor/pickedNumbers";
 
 /** A place in a block of a Word original: the block, and that share of the way through it. */
 export interface WordBlockPlace { block: string; at: number }
@@ -381,6 +382,9 @@ export interface PreviewController {
   questionCategories?(): Array<{ category: number; name: string }>;
   /** ChalkLee editors only: set these questions to a 题类 (第几种), or to 题目 with `null`, as one undoable step; how many changed. */
   setQuestionCategory?(ids: readonly string[], category: number | null): number;
+  /** Whole questions on this paper whose automatic numbers can be shown or hidden together. */
+  questionNumberSelection?(ids: readonly string[]): PickedNumbers | null;
+  setQuestionNumbers?(ids: readonly string[], mode: PickedNumberMode): number;
   /** The checked questions eligible for local columns, or null when the paper has no such choice. */
   questionColumnSelection?(ids: readonly string[]): ChalkLeePickedColumns | null;
   /**

@@ -9,6 +9,7 @@ import { ChalkLeeBoxNode } from "./extensions/boxNodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeClearManualNumbersTransaction } from "./clearManualNumbers";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
+import { chalkLeePickedNumbers, chalkLeeSetPickedNumbersTransaction } from "./pickedNumbers";
 import { chalkLeeSetQuestionsCategoryTransaction } from "./questionCategories";
 import { chalkLeeMergeQuestionsPlan, chalkLeeSplitQuestionGroupTransaction } from "./questionMerging";
 import { chalkLeeQuestionShownLabels } from "./questionNames";
@@ -55,6 +56,42 @@ function paper(...content: ProseMirrorNode[]) {
   };
   return page;
 }
+
+describe("多选题号", () => {
+  it("shows missing numbers in paper order, keeping section starts and undoing the whole change at once", () => {
+    const hidden = { mode: "none" };
+    const page = paper(question("a"), question("b", hidden), question("c", hidden), heading("第二节"),
+      question("d", { ...hidden, start: 1 }), question("e", hidden), question("f"));
+    const before = page.state.doc, ids = ["e", "b", "a", "d"];
+    expect(chalkLeePickedNumbers(before, ids)).toEqual({ auto: 1, none: 3 });
+    const show = chalkLeeSetPickedNumbersTransaction(page.state, ids, "auto")!;
+    expect(show.changed).toBe(3);
+    page.dispatch(show.transaction);
+    expect(page.numbers).toBe("a1 b2 d1 e2 f3");
+    expect(chalkLeeSetPickedNumbersTransaction(page.state, ids, "auto")).toBeNull();
+    page.undo();
+    expect(page.state.doc.eq(before)).toBe(true);
+  });
+
+  it("hides only automatic numbers and preserves written labels, frames, and subquestion numbering", () => {
+    const box = schema.nodes.box.create({ id: "box", runtimeFrame: { label: "例", numbered: true } }, question("boxed"));
+    const page = paper(question("a"), question("b", fixed("A1")), box, group("g", one, question("s")),
+      group("passage", { mode: "continue" }, question("t")));
+    const keep = ["b", "boxed", "passage"];
+    const before = page.state.doc;
+    expect(chalkLeePickedNumbers(before, keep)).toBeNull();
+    const hide = chalkLeeSetPickedNumbersTransaction(page.state, [...keep, "a", "g"], "none")!;
+    expect(hide.changed).toBe(2);
+    page.dispatch(hide.transaction);
+    expect(page.node("g").attrs.number).toEqual({ mode: "none", start: 1 });
+    expect(page.node("a").attrs.number).toEqual({ mode: "none" });
+    expect(page.node("b").attrs.number).toEqual(fixed("A1"));
+    expect(page.node("passage").attrs.number).toEqual({ mode: "continue" });
+    for (const id of ["boxed", "s", "t"]) expect(page.node(id).attrs.number).toEqual(auto);
+    page.undo();
+    expect(page.state.doc.eq(before)).toBe(true);
+  });
+});
 
 describe("从 1 重新编号", () => {
   it("numbers a section from 1 up to the next that begins again, one undo taking it back", () => {

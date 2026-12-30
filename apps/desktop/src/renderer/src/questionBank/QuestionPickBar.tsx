@@ -1,9 +1,10 @@
-import { ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePlus2, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePlus2, Hash, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
 import { TextColumns } from "../ui/lucideBackports";
 import { CHALKLEE_LOCAL_COLUMN_LABELS, chalkLeePickedColumnHint, type ChalkLeePickedColumns } from "../editor/columnOptions";
+import type { PickedNumberMode, PickedNumbers } from "../editor/pickedNumbers";
 
 export interface QuestionPickBarProps {
   count: number;
@@ -31,6 +32,7 @@ export interface QuestionPickBarProps {
   onCategory: ((choice: { category: ChalkLeeQuestionCategory | null; name: string } | null) => void) | null;
   /** The kinds offered: the open document's, each with its first number (例1); the common ones where there is none to go by. */
   categories?: ReadonlyArray<{ category: ChalkLeeQuestionCategory; name: string; meta?: string }>;
+  numbers?: (PickedNumbers & { onChange(mode: PickedNumberMode): void }) | null;
   /** 分栏 for the ticked questions of the open paper, 1 taking it off; absent where they are not on it or it is in columns as a whole. */
   onColumns?: ((count: number) => void) | null;
   columnSelection?: ChalkLeePickedColumns | null;
@@ -42,40 +44,32 @@ export interface QuestionPickBarProps {
   onClear(): void;
 }
 
-/** Room the bar keeps from the edges of the middle. */
-const MARGIN = 32;
-
 /** What to do with the ticked questions or knowledge, floating over the middle wherever they are being picked. */
-export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, onColumns = null, columnSelection, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
+export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, numbers, onColumns = null, columnSelection, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
   const ref = useRef<HTMLDivElement>(null);
-  // Where the middle is too narrow for every label, the other actions keep only their icons, named in their
-  // tooltips; the main one keeps its words. The width with every label is measured, not guessed.
-  const [compact, setCompact] = useState(false);
-  const [, setRoom] = useState(0);
-  const fullWidth = useRef(0);
   const questionCount = Math.max(0, count - knowledgeCount);
+  const numberHint = numbers && numbers.auto + numbers.none < questionCount ? `仅调整其中 ${numbers.auto + numbers.none} 道题的题号` : undefined;
   const columnHint = columnSelection ? chalkLeePickedColumnHint(columnSelection) : undefined;
   const onlyKnowledge = knowledgeCount > 0 && questionCount === 0;
   const hasKnowledge = knowledgeCount > 0;
   const countText = onlyKnowledge ? `已选 ${knowledgeCount} 条知识`
     : hasKnowledge ? `已选 ${knowledgeCount} 条知识和 ${questionCount} 题`
     : `已选 ${questionCount} 题`;
-  const content = `${questionCount}\u0000${knowledgeCount}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${invertible > 0 ? 1 : 0}\u0000${onCategory ? 1 : 0}\u0000${onColumns ? 1 : 0}\u0000${insertInto ?? ""}\u0000${removal ?? ""}`;
-  useLayoutEffect(() => { setCompact(false); }, [content]);
+  const content = `${questionCount}\u0000${knowledgeCount}\u0000${documents}\u0000${pickAll ? 1 : 0}\u0000${invertible > 0 ? 1 : 0}\u0000${onCategory ? 1 : 0}\u0000${numbers ? 1 : 0}\u0000${onColumns ? 1 : 0}\u0000${insertInto ?? ""}\u0000${removal ?? ""}`;
+  // Keep the dropdown names as long as they fit. Measure the actual actions again when the picks or the pane change.
   useLayoutEffect(() => {
     const bar = ref.current, host = bar?.parentElement;
     if (!bar || !host) return;
-    if (!bar.classList.contains("compact")) fullWidth.current = bar.scrollWidth;
-    const next = host.clientWidth - MARGIN < fullWidth.current;
-    if (next !== compact) setCompact(next);
-  });
-  useLayoutEffect(() => {
-    const host = ref.current?.parentElement;
-    if (!host) return;
-    const observer = new ResizeObserver(() => setRoom(host.clientWidth));
+    const fit = () => {
+      bar.classList.remove("compact", "icons-only");
+      if (bar.scrollWidth > bar.clientWidth) bar.classList.add("compact");
+      if (bar.scrollWidth > bar.clientWidth) bar.classList.add("icons-only");
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
     observer.observe(host);
     return () => observer.disconnect();
-  }, []);
+  }, [content]);
   const composeTitle = onlyKnowledge ? "新建一份文档，按选择的先后放入这些知识"
     : hasKnowledge ? "新建一份文档，按选择的先后放入这些内容"
     : "新建一份文档，按选择的先后放入这些题";
@@ -88,7 +82,7 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
     </button>
   );
   return (
-    <div ref={ref} className={`question-pick-bar${compact ? " compact" : ""}`} role="toolbar" aria-label={onlyKnowledge ? "已选知识" : hasKnowledge ? "已选内容" : "已选题目"}
+    <div ref={ref} className="question-pick-bar" role="toolbar" aria-label={onlyKnowledge ? "已选知识" : hasKnowledge ? "已选内容" : "已选题目"}
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); onClear(); } }}>
       <span className="question-pick-count" aria-live="polite">
         <SquareCheck size={15} aria-hidden="true" />{countText}{documents > 1 ? <small>来自 {documents} 份文档</small> : null}
@@ -108,6 +102,11 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
           if (!isChalkLeeNumberedCategory(category)) { onCategory(null); return; }
           onCategory({ category, name: item?.name ?? chalkLeeCategoryName(undefined, category) });
         }} /> : null}
+      {numbers ? <AppSelect className="question-pick-category" label="题号" title="设置已选题目的题号" menuWidth="fit" menuAlign="end" disabled={busy}
+        value={numbers.none === 0 ? "auto" : numbers.auto === 0 ? "none" : ""}
+        triggerIcon={<><Hash size={15} aria-hidden="true" /><span>题号</span><ChevronDown size={12} aria-hidden="true" /></>}
+        options={[{ value: "auto", label: "自动编号", group: numberHint }, { value: "none", label: "不显示题号", group: numberHint }]}
+        onChange={value => numbers.onChange(value === "auto" ? "auto" : "none")} /> : null}
       {onColumns ? <AppSelect className="question-pick-category" label="分栏" value="" placeholder="分栏" title="把已选的、挨在一起的题排成几栏"
         menuWidth="fit" menuAlign="end" disabled={busy}
         triggerIcon={<><TextColumns size={15} aria-hidden="true" /><span>分栏</span><ChevronDown size={12} aria-hidden="true" /></>}

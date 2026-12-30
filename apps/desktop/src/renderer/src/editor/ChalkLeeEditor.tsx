@@ -125,6 +125,7 @@ import { ChalkLeeQuestionBasketBindingContext, QuestionBasketContext, type Chalk
 import { ChalkLeeQuestionPickBindingContext, QuestionPickContext, pickRange, type ChalkLeeQuestionPickBinding, type PickedQuestion } from "../questionBank/questionPicks";
 import { ChalkLeeQuestionRemovalBindingContext, QuestionRemovalContext, type ChalkLeeQuestionRemovalBinding } from "../questionBank/questionRemoval";
 import { chalkLeeIsPickPress, chalkLeePickClickQuestion, chalkLeePickableQuestionIds, chalkLeePickableQuestions } from "./questionPicking";
+import { chalkLeePickedNumbers, chalkLeeSetPickedNumbersTransaction } from "./pickedNumbers";
 import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, errorText, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
@@ -4670,6 +4671,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     setQuestionCategory: (ids, category) => {
       if (!editor || editor.isDestroyed) return 0;
       const set = chalkLeeSetQuestionsCategoryTransaction(editor.state, new Set(ids), category);
+      if (!set) return 0;
+      editor.view.dispatch(set.transaction);
+      editor.view.dispatch(closeHistory(editor.state.tr));
+      return set.changed;
+    },
+    questionNumberSelection: ids => editor?.isEditable && !editor.isDestroyed ? chalkLeePickedNumbers(editor.state.doc, ids) : null,
+    setQuestionNumbers: (ids, mode) => {
+      if (!editor || editor.isDestroyed || !editor.isEditable) return 0;
+      const set = chalkLeeSetPickedNumbersTransaction(editor.state, ids, mode);
       if (!set) return 0;
       editor.view.dispatch(set.transaction);
       editor.view.dispatch(closeHistory(editor.state.tr));

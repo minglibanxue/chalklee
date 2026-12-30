@@ -140,9 +140,35 @@
 .question-pick-bar button.question-pick-primary em { display: inline-block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-style: normal; }
 .question-pick-bar button.question-pick-close { width: 32px; padding: 0; justify-content: center; }
 .question-pick-bar button:focus-visible { outline: 2px solid rgb(var(--cm-theme-accent-rgb) / .5); outline-offset: -2px; }
-/* A narrow middle keeps every action: the others as icons named in their tooltips, the main one with its words. */
+/* Keep each menu intact when measuring the bar, including its arrow. */
+.question-pick-bar > .app-select { flex: none; width: auto; }
+.question-pick-bar .app-select > .app-select-trigger {
+  height: 32px;
+  gap: 5px;
+  border: none;
+  border-radius: 999px;
+  color: var(--cm-ui-text);
+  background: transparent;
+  font: inherit;
+}
+.question-pick-bar .app-select > .app-select-trigger[aria-expanded="true"] {
+  color: var(--cm-ui-selected-fg);
+  background: var(--cm-ui-selected-bg);
+  box-shadow: var(--cm-ui-selected-shadow);
+}
+.question-pick-bar .app-select > .app-select-trigger[aria-expanded="true"] > svg { color: inherit; }
 .question-pick-bar.compact .question-pick-count small { display: none; }
-.question-pick-bar.compact button:not(.question-pick-text, .question-pick-close, .question-pick-primary) { padding: 0 9px; }
-.question-pick-bar.compact button:not(.question-pick-text, .question-pick-close, .question-pick-primary) > span { display: none; }
+.question-pick-bar.compact > button:not(.question-pick-text, .question-pick-close, .question-pick-primary) { padding: 0 9px; }
+.question-pick-bar.compact > button:not(.question-pick-text, .question-pick-close, .question-pick-primary) > span,
+.question-pick-bar.icons-only .app-select-trigger > span,
+.question-pick-bar.icons-only .app-select-trigger > svg:last-child { display: none; }
 .question-pick-bar.compact button.question-pick-primary em { max-width: 6em; }
+/* At the minimum paper width both sidebars may still be open. */
+.question-pick-bar.icons-only { gap: 0; max-width: calc(100% - 8px); }
+.question-pick-bar.icons-only .question-pick-count { padding: 0 5px; }
+.question-pick-bar.icons-only .question-pick-count > svg { display: none; }
+.question-pick-bar.icons-only > button.question-pick-text { padding: 0 4px; }
+.question-pick-bar.icons-only > button.question-pick-primary { padding: 0 7px; }
+.question-pick-bar.icons-only > .app-select > .app-select-trigger,
+.question-pick-bar.icons-only > button:not(.question-pick-text, .question-pick-close, .question-pick-primary) { padding: 0 7px; }
 @media print { .question-pick-bar { display: none !important; } }

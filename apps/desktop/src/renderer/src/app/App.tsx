@@ -13,6 +13,7 @@ import { assistantSearchConditions, EMPTY_LIBRARY_FILTERS, knowledgeItemKey, lib
 import { hasConditions, loadLibrarySearches, saveLibrarySearches, type LibrarySearchConditions } from "../questionBank/librarySearches";
 import { ALL_QUESTIONS } from "../questionBank/tagSelection";
 import { CHALKLEE_COLUMN_LABELS } from "../editor/columnOptions";
+import type { PickedNumberMode } from "../editor/pickedNumbers";
 import { QuestionReplaceContext, type QuestionReplaceControls, type QuestionReplaceRequest } from "../editor/questionReplace";
 import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspector";
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
@@ -4277,10 +4278,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The outline changes whenever questions are added, removed or renumbered.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [picksShown, documentsSection, activeTab?.file.fileId, viewerOwnerId, viewerController, outline]);
-  const columnSelection = useMemo(() => picksShown && !libraryInSight && activeTab && !pickedKnowledgeCount && questionPicks.length > 1
-    && questionPicks.every(pick => pick.path === activeTab.file.path)
-    ? viewerController?.questionColumnSelection?.(questionPicks.map(pick => pick.questionId)) : null,
-  [picksShown, libraryInSight, activeTab?.file.path, pickedKnowledgeCount, questionPicks, viewerController, outline, inspectorTarget?.page.columnCount]);
+  const pickedPaperIds = useMemo(() => picksShown && !libraryInSight && activeTab && viewerOwnerId === activeTab.file.fileId
+    && !pickedKnowledgeCount && questionPicks.every(pick => pick.path === activeTab.file.path)
+    ? questionPicks.map(pick => pick.questionId) : null,
+  [picksShown, libraryInSight, activeTab?.file.fileId, activeTab?.file.path, viewerOwnerId, pickedKnowledgeCount, questionPicks]);
+  const numberSelection = useMemo(() => pickedPaperIds ? viewerController?.questionNumberSelection?.(pickedPaperIds) : null,
+    [pickedPaperIds, viewerController, outline]);
+  const columnSelection = useMemo(() => pickedPaperIds && pickedPaperIds.length > 1
+    ? viewerController?.questionColumnSelection?.(pickedPaperIds) : null,
+  [pickedPaperIds, viewerController, outline, inspectorTarget?.page.columnCount]);
   const pickAll = !picksShown ? null : libraryInSight
     ? library.kind === "knowledge"
       ? (() => {
@@ -4388,6 +4394,11 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         changed ? `已把 ${changed} 题设为${shown}` : `这 ${picks.length} 题已经是${shown}`);
     } finally { setPickBusy(false); }
   }
+  function setPickedNumbers(mode: PickedNumberMode) {
+    if (!pickedPaperIds || !viewerController?.setQuestionNumbers) return;
+    const count = viewerController.setQuestionNumbers(pickedPaperIds, mode);
+    if (count) notify(mode === "auto" ? `已为 ${count} 道题自动编号，可撤销` : `已隐藏 ${count} 道题的题号，可撤销`);
+  }
   /** 分栏 for the ticked questions of the open paper: those standing together go into one run, and one by itself is named as left. */
   function setPickedColumns(count: number) {
     const picks = questionPicks.filter(pick => pick.kind !== "knowledge");
@@ -4467,6 +4478,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onInvert={invertPicks}
       onCategory={pickedKnowledgeCount < questionPicks.length ? category => void setPickedCategory(category) : null}
       categories={!libraryInSight && viewerController?.questionCategories ? viewerController.questionCategories() : undefined}
+      numbers={numberSelection ? { ...numberSelection, onChange: setPickedNumbers } : null}
       onColumns={columnSelection ? setPickedColumns : null}
       columnSelection={columnSelection}
       onPickAll={() => {
