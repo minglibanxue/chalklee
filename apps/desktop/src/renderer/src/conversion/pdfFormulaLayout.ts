@@ -20,6 +20,29 @@ const right = (run: PdfRun) => run.x + run.width;
 const center = (run: PdfRun) => run.x + run.width / 2;
 export const printedRunParts = (run: PdfRun): PdfRun[] => run.parts ?? [run];
 
+/** Even when columns cross in the reading order, the glyphs over and under an individual bar stay together.
+ * Only attest to ordinary products when their type size, positions and literal characters agree. */
+export function baselineFractions(runs: readonly PdfRun[]): string[] {
+  const found: string[] = [], uncertain = new Set<string>();
+  for (const { equation, math, parts } of runs) {
+    if (!equation || !math || !parts?.length) continue;
+    const fraction = /^\\[dt]?frac\{([^{}]+)\}\{([^{}]+)\}$/.exec(math.latex.replace(/\^\{([A-Za-z])\}/g, "^$1"));
+    if (!fraction) continue;
+    const sides = fraction.slice(1).map(side => side.replace(/[\s^]/g, ""));
+    if (!sides.every(side => /\d[A-Za-z(]/.test(side))) continue;
+    const key = sides.join("/"), size = parts[0].height;
+    const first = Math.min(...parts.map(part => part.y)), last = Math.max(...parts.map(part => part.y));
+    const row = (y: number) => parts.filter(part => Math.abs(part.y - y) <= size * .08).sort((a, b) => a.x - b.x);
+    const upper = row(first), lower = row(last);
+    const text = (line: PdfRun[]) => line.map(part => part.item.str).join("").replace(/\s/g, "").replace(/−/g, "-");
+    if (last - first < size * .8 || upper.length + lower.length !== parts.length
+      || parts.some(part => Math.abs(part.height - size) > size * .1)
+      || math.latex.includes("^") || text(upper) + "/" + text(lower) !== key) uncertain.add(key);
+    else found.push(key);
+  }
+  return found.filter(key => !uncertain.has(key));
+}
+
 /** Mathematical alphanumerics (𝑥, 𝐀, ℎ) as the letters they style: italic ones are what math letters are anyway. */
 const MATH_ALPHANUMERIC = /[\u{1D400}-\u{1D7FF}ℎ]/u;
 const DOUBLE_STRUCK = /[\u{1D538}-\u{1D56B}ℂℕℚℝℤ]/u;

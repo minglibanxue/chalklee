@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
-import { drawnRootBar, joinPdfEquations, layoutLatex, rebuildPdfFormulas, type PdfRule, type PdfRun } from "./pdfFormulaLayout";
+import { baselineFractions, drawnRootBar, joinPdfEquations, layoutLatex, rebuildPdfFormulas, type PdfRule, type PdfRun } from "./pdfFormulaLayout";
 
 /** A printed run in page points, `y` its baseline from the top. */
 const run = (str: string, x: number, y: number, width: number, height = 10.4): PdfRun => ({
@@ -11,6 +11,16 @@ const rebuild = (runs: PdfRun[], rules: PdfRule[], drawn: PdfRule[] = []) => reb
 const formulas = (runs: PdfRun[]) => runs.filter(found => found.math).map(found => found.math!.latex);
 
 describe("formulas rebuilt from what a PDF prints", () => {
+  it("distinguishes level factors from raised type, including the same symbols in two different fractions", () => {
+    const plain = [run("5", 100, 50, 5), run("a", 105, 50, 5), run("7", 100, 62, 5), run("a", 105, 62, 5)];
+    const { runs } = rebuild(plain, [[99, 53, 12, 0]]);
+    expect(baselineFractions(runs)).toEqual(["5a/7a"]);
+    const raised = { ...runs[0], parts: [plain[0], run("a", 105, 46, 5, 7), ...plain.slice(2)] };
+    expect(baselineFractions([raised])).toEqual([]);
+    expect(baselineFractions([...runs, raised])).toEqual([]);
+    expect(baselineFractions([...runs, { ...raised, math: { prefix: "", latex: "\\frac{5^{a}}{7^{a}}" } }])).toEqual([]);
+  });
+
   it("reads a narrow numerator over the bar of a wider denominator as a fraction", () => {
     const { runs } = rebuild([run("k", 131.5, 725.7, 4.6), run("2", 127.5, 738.7, 5.2), run("m", 132.9, 738.7, 7.5)], [[127.5, 728.2, 12.6, 0]]);
     expect(formulas(runs)).toEqual(["\\dfrac{k}{2m}"]);

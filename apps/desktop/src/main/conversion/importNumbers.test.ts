@@ -5,7 +5,7 @@ import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importPrintedExampleLabel } from "../../shared/conversion/questionAnchors";
 import { numberImportPrintedLabels } from "./importNumbers";
 
-type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
+type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string; marks?: { type: string }[] };
 let ids = 0;
 const text = (value: string) => ({ type: "paragraph", attrs: { id: `p${++ids}` }, content: [{ type: "text", text: value }] });
 const question = (number: unknown, ...stem: Node[]) => ({ type: "question", attrs: { id: `q${++ids}`, kind: "free-response", number },
@@ -24,6 +24,24 @@ const numbered = (document: ReturnType<typeof paper>) => (document.content.conte
     node.attrs!.number.mode === "fixed" ? node.attrs!.number.label : node.attrs!.number.mode, plain(node.content![0])]);
 
 describe("printed labels as question numbers", () => {
+  it("takes a repeated bold number off consecutive PDF stems and group materials only when the words start a question", () => {
+    const fixed = (label: string, words: string, shown = label) => question({ mode: "fixed", label }, {
+      ...text(""), content: [{ type: "text", text: shown, marks: [{ type: "bold" }] }, { type: "text", text: " " + words }]
+    });
+    const group = fixed("12", "（多选）如图");
+    const document = paper(fixed("11", "已知集合"), { ...group, type: "questionGroup", content: [{ ...group.content[0], type: "questionMaterial" }] },
+      fixed("13", "个点"), fixed("14", "千米"), fixed("15", "已知集合"), fixed("16", "设直线", "17"), fixed("18", "函数的图像"));
+    const words = () => (document.content.content as Node[]).map(plain);
+    const original = words();
+    numberImportPrintedLabels(document);
+    expect(words()).toEqual(original);
+    document.provenance = { method: "import", sources: [{ id: "original", type: "pdf", fileName: "题.pdf" }], anchors: [] };
+    numberImportPrintedLabels(document);
+    numberImportPrintedLabels(document);
+    expect(words()).toEqual(["已知集合", "（多选）如图", "13 个点", "14 千米", "15 已知集合", "17 设直线", "18 函数的图像"]);
+    expect((document.content.content as Node[]).slice(0, 2).map(n => n.attrs?.number)).toEqual([{ mode: "fixed", label: "11" }, { mode: "fixed", label: "12" }]);
+  });
+
   it("reads the labels examples and practice are printed with, not plain exercise numbers", () => {
     expect(importPrintedExampleLabel("【例1】")).toEqual({ name: "例", number: 1, brackets: true });
     expect(importPrintedExampleLabel("例 2．")).toEqual({ name: "例", number: 2, brackets: false });

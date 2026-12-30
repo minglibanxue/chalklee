@@ -1,5 +1,32 @@
 import type { ChalkLeeBlockNode, ChalkLeeInlineNode } from "@chalklee/format";
 
+/** A visual reading can raise the factor after a coefficient on both sides of a fraction.
+ * Require the same characters and the same number of copies on this page, including those already read correctly. */
+export function restorePrintedProducts(blocks: ChalkLeeBlockNode[], printed: readonly string[] = []) {
+  if (!printed.length) return;
+  const formulas: { latex: string }[] = [];
+  const visit = (node: any) => {
+    if (node.type === "mathInline" || node.type === "blockMath") formulas.push(node.attrs);
+    else node.content?.forEach(visit);
+  };
+  blocks.forEach(visit);
+  const fraction = /\\[dt]?frac\s*\{((?:[^{}]|\{[^{}]*\})*)\}\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g;
+  const factor = /(\d)\s*\^\s*(?:\{([A-Za-z]|\([A-Za-z0-9+\s-]+\))\}|([A-Za-z]))/g;
+  const key = (upper: string, lower: string) => [upper, lower].map(side =>
+    side.replace(factor, "$1$2$3").replace(/\\(?:left|right)\b|\s/g, "").replace(/−/g, "-")).join("/");
+  const remaining = new Map<string, number>();
+  for (const text of printed) remaining.set(text, (remaining.get(text) ?? 0) + 1);
+  for (const { latex } of formulas) for (const [, upper, lower] of latex.matchAll(fraction)) {
+    const text = key(upper, lower);
+    if (remaining.has(text)) remaining.set(text, remaining.get(text)! - 1);
+  }
+  for (const formula of formulas) {
+    formula.latex = formula.latex.replace(fraction, (whole, upper: string, lower: string) =>
+      upper.includes("^") && lower.includes("^") && remaining.get(key(upper, lower)) === 0
+        ? whole.replace(factor, "$1$2$3") : whole);
+  }
+}
+
 type Paragraph = { content?: ChalkLeeInlineNode[] };
 function paragraphs(blocks: ChalkLeeBlockNode[]): Paragraph[] {
   const result: Paragraph[] = [];

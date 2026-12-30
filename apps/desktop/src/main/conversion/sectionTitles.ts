@@ -1,5 +1,6 @@
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { importText } from "../../shared/conversion/importDocument";
+import type { ImportUnit } from "../../shared/conversion/types";
 import { chineseNumber, importSectionLabel } from "../../shared/conversion/answerSource";
 import { importPrintedExampleLabel, importQuestionLabel } from "../../shared/conversion/questionAnchors";
 import { questionTypeFromHeading } from "../../shared/questionBank/questionTypes";
@@ -52,6 +53,30 @@ export function openingTitle(lines: { text: string; question?: boolean }[]): str
 }
 export const isOpeningTitle = (title: string | undefined, text: string) => !!title && wordsOf(text) === title;
 
+/** A book's running title may be different from the cover. Confirm the same short line in the top margin
+ * on at least three pages. A reading with no coordinates can then match it, but only as its first line. */
+export function runningPdfTitles(units: readonly ImportUnit[]): Map<string, string> {
+  const pages = new Map<string, Set<number>>(), lines = new Map<string, string>();
+  if (units.length < 3) return lines;
+  const key = (text: string) => text.normalize("NFKC").replace(/\s/g, "").replace(/[∙⋅]/g, "·");
+  for (const unit of units) {
+    if (!unit.page || unit.page === 1 || unit.sourceRegion) continue;
+    const first = unit.blocks[0];
+    if (!first || (first.type !== "heading" && first.type !== "paragraph") || !first.content?.every(part => part.type === "text")) continue;
+    const ref = first.attrs.id, text = importText(first), title = key(text), box = unit.sourceBoxes?.[ref];
+    if (title.length > 48 || wordsOf(title).length < 6 || !/\p{L}/u.test(title)) continue;
+    if (box) {
+      if (box[1] < 0 || box[3] <= 0 || box[1] + box[3] > 60) continue;
+      const seen = pages.get(title) ?? new Set<number>();
+      seen.add(unit.page);
+      pages.set(title, seen);
+    }
+    lines.set(ref, text);
+  }
+  for (const [ref, text] of lines) if ((pages.get(key(text))?.size ?? 0) < 3) lines.delete(ref);
+  return lines;
+}
+
 /** Nothing but words. */
 const onlyWords = (block: ChalkLeeBlockNode) => ["heading", "paragraph"].includes(block.type)
   && ((block as { content?: { type: string }[] }).content ?? []).every(node => node.type === "text" || node.type === "mathInline" || node.type === "hardBreak");
@@ -84,7 +109,7 @@ function separatePaperHeading(blocks: ChalkLeeBlockNode[]) {
  * are, where parts of a long paper organized apart made some of them titles and others not. A title printed again in a
  * document of no pages, as a Word document's sections of the same name, stays.
  */
-export function settleSectionTitles(document: ChalkLeeDocument): void {
+export function settleSectionTitles(document: ChalkLeeDocument, running?: ReadonlyMap<string, string>): void {
   let blocks = document.content.content as ChalkLeeBlockNode[];
   // Where each block was printed: its page and, where known, how far down it. The top line of a page is the highest
   // there and its foot the lowest; without that, a block on a page the blocks before it were not on, as an answer key
@@ -102,7 +127,8 @@ export function settleSectionTitles(document: ChalkLeeDocument): void {
   }
   const atTop = (id: string, before?: number) => {
     const at = pageOf.get(id);
-    return !!at && (at.top !== undefined ? at.top <= highest.get(at.page)! + 1 : before !== undefined && at.page !== before);
+    // The highest *located* line may still be well inside the body if the other lines have no coordinates.
+    return !!at && (at.top !== undefined ? at.top <= 100 && at.top <= highest.get(at.page)! + 1 : before !== undefined && at.page !== before);
   };
   // A page's number is a line at the top or foot of its page; one elsewhere, as an answer of "1/3", stays.
   const atEdge = (id: string, text: string) => {
@@ -117,18 +143,19 @@ export function settleSectionTitles(document: ChalkLeeDocument): void {
   });
   const title = openingTitle(blocks.map(block => ({ text: onlyWords(block) ? importText(block) : "", question: block.type === "question" || block.type === "questionGroup" })));
   const opening = blocks.findIndex(block => onlyWords(block) && isOpeningTitle(title, importText(block)));
+  const isRunning = (block: ChalkLeeBlockNode) => running?.has(block.attrs.id) && running.get(block.attrs.id) === importText(block);
   const gone = new Set(blocks.filter((block, at) => onlyWords(block)
-    && (at > opening && pageTop[at] && isOpeningTitle(title, importText(block)) || isPageNumberLine(importText(block)) && atEdge(block.attrs.id, importText(block)))).map(block => block.attrs.id));
+    && (isRunning(block) || at > opening && pageTop[at] && isOpeningTitle(title, importText(block)) || isPageNumberLine(importText(block)) && atEdge(block.attrs.id, importText(block)))).map(block => block.attrs.id));
   // The title printed again where a passage or a question runs onto the next page is in the question; an answer or an
   // analysis of nothing but it, from the top of a page of the answers, goes with it.
-  if (title) {
+  if (title || running?.size) {
     const within = (node: { type?: string; content?: unknown[] }): boolean => {
       const content = node.content as ChalkLeeBlockNode[] | undefined;
       if (!Array.isArray(content)) return false;
       let before: number | undefined;
       const titles = new Set(content.filter(child => {
         const printed = child?.attrs?.id ? pageOf.get(child.attrs.id) : undefined;
-        const drop = onlyWords(child) && isOpeningTitle(title, importText(child)) && atTop(child.attrs.id, before);
+        const drop = onlyWords(child) && (isRunning(child) || isOpeningTitle(title, importText(child)) && atTop(child.attrs.id, before));
         if (printed) before = printed.page;
         return drop;
       }));

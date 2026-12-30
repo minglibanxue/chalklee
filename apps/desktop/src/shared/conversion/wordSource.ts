@@ -74,8 +74,13 @@ export function sliceInlineContent(content: ChalkLeeInlineNode[], start: number,
  * underlined spaces) becomes a blank too. */
 export function normalizeNumberedBlanks(content: ChalkLeeInlineNode[], createId: () => string, unlabeled = false): ChalkLeeInlineNode[] {
   content = content.map(node => {
+    // A filled-in zero between two strokes is an answer. A transcript (also
+    // one read from the page cache) may already have turned it into a blank.
+    if (node.type === "blank" && node.attrs.label && /^0+$/.test(node.attrs.label)) {
+      return { type: "text", text: node.attrs.label, marks: [{ type: "underline" }] };
+    }
     const label = node.type === "mathInline" ? node.attrs.latex.match(/^\\underline\{\s*\\(?:q?quad)\s*(\d{1,3})\s*\\(?:q?quad)\s*\}$/)?.[1] : undefined;
-    return label ? { type: "blank", attrs: { id: createId(), label, widthPt: 60 } } : node;
+    return label && Number(label) > 0 ? { type: "blank", attrs: { id: createId(), label, widthPt: 60 } } : node;
   });
   const plain = content.map(blankPlain).join("");
   const exerciseStarts = new Set(blankExerciseCuts(plain));

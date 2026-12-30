@@ -24,7 +24,7 @@ import { BOOK_PAGES, drawnChoices } from "./bookStructure";
 import { aboveChoices, delimitBareFormulas, formatTranscript, lockTranscript, parseTranscript, TRANSCRIBE_PROMPT, type ImportTranscript } from "./transcript";
 import { assignPdfSourceRoles, pdfTranscriptReferences } from "./pdfReferenceSource";
 import { ImportPageFailure, pageFailure, preserveImportPage, serviceFailure } from "./draft";
-import { restorePdfTextUnderlines } from "./pdfTextFormatting";
+import { restorePdfTextUnderlines, restorePrintedProducts } from "./pdfTextFormatting";
 import { nativeImage } from "electron";
 import { readBook, readingLines, readPageFile, type BookReadings } from "./bookReadings";
 import { DeepSeekPageRecognizer, ocrBlockText, readBeforeLoop } from "./deepseekOcr";
@@ -226,6 +226,7 @@ export async function preparePdfReferences(options: {
     const { drawings: _drawings, ...rest } = original;
     const unit: ImportUnit = { ...rest, nativeReferences: true, blocks, images: [page, ...images], ...(answerStartRef ? { answerStartRef } : {}) };
     if (visual) {
+      if (!unit.scanned && !unit.sourceRegion) restorePrintedProducts(unit.blocks, original.pdfText?.local?.baselineFractions);
       restorePdfTextUnderlines(unit.blocks, original.pdfText?.blocks ?? []);
       restoreScannedWritingLines(unit);
     }

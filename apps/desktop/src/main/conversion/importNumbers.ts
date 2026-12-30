@@ -2,7 +2,7 @@ import { chalkLeeCategoryEnsured, chalkLeeCategoryName, chalkLeeCategoryNumberTe
 import { importLetteredLabel, importPrintedCategory, importPrintedExampleLabel, importQuestionLabel, importWrittenExampleLabel, type ImportPrintedLabel } from "../../shared/conversion/questionAnchors";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
 
-type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string };
+type Node = { type: string; attrs?: Record<string, any>; content?: Node[]; text?: string; marks?: { type: string }[] };
 
 /** Line breaks a paragraph begins with, as a Word paragraph can: they come before its words, not among them. */
 const leadingBreaks = (paragraph: Node) => {
@@ -60,6 +60,28 @@ const sameLabel = (left: string, right: string) => {
   return plain(left) === plain(right);
 };
 
+/** A PDF can print a bold number without a stop. Require consecutive matching labels and a question opening:
+ * a bold quantity ("3 千米", "4 个点") or a coefficient in the words must stay, even in a numbered exercise. */
+function removeRepeatedPdfNumbers(document: ChalkLeeDocument) {
+  const sources = document.provenance?.sources;
+  if (sources?.length !== 1 || sources[0].type !== "pdf") return;
+  const entries = (document.content.content as Node[]).map(node => {
+    if (node.type !== "question" && node.type !== "questionGroup") return;
+    const number = node.attrs?.number;
+    if (number?.mode !== "fixed" || !/^[1-9]\d{0,2}$/.test(number.label)) return;
+    const paragraph = openingParagraph(node)?.paragraph;
+    if (!paragraph) return;
+    const [first, next] = paragraph.content ?? [];
+    if (first?.type !== "text" || first.text !== number.label || first.marks?.length !== 1 || first.marks[0].type !== "bold") return;
+    if (next?.type !== "text" || next.marks?.length || !/^\s+(?:已知|若|设|如图|下列|函数|方程|定义|对于|由命题|化简|将函数|[（(](?:多选|单选|(?:19|20)\d{2}[年·]))/.test(next.text ?? "")) return;
+    return { paragraph, value: Number(number.label), length: number.label.length };
+  });
+  entries.forEach((entry, i) => {
+    if (entry && (entries[i - 1]?.value === entry.value - 1 || entries[i + 1]?.value === entry.value + 1))
+      dropLeadingText(entry.paragraph, entry.length);
+  });
+}
+
 /**
  * Questions numbered with a label the original prints take it out of their words. A worked example or the practice
  * after it (例1, 【变式1-1】, 跟踪训练2, 练1, a handout's 辨1 and 拓2) is a question of that 题类, numbered by it apart
@@ -71,6 +93,7 @@ const sameLabel = (left: string, right: string) => {
  * paper's own numbering, and keep the numbers they printed with.
  */
 export function numberImportPrintedLabels(document: ChalkLeeDocument) {
+  removeRepeatedPdfNumbers(document);
   type Found = { node: Node; region: Node; paragraph: Node; length: number; label: string; letter?: { letter: string; number: number }; example?: ImportPrintedLabel };
   const found: Found[] = [];
   const runs = new Map<string, Set<number>>();

@@ -28,6 +28,39 @@ function taken(...blocks: any[]) {
 }
 
 describe("choices left after their question", () => {
+  it("makes trailing choices in a stem editable while retaining the printed answer, formulas and source locations", () => {
+    const item = question("5", "");
+    const lines = [line(text("正确的是（"), math("B"), text("）")), line(text("A. 甲")), line(text("B．"), math("x^2")), line(text("C、丙")), line(text("D. 丁"))];
+    const { document, blocks } = taken({ ...item, content: [{ ...item.content[0], content: [...lines] }, { type: "questionAnalysis", attrs: { id: id() }, content: [line(text("解析内容"))] }] });
+    expect(blocks).toEqual([["A:甲", "B:x^2", "C:丙", "D:丁"]]);
+    const regions = (document.content.content[0] as any).content;
+    expect(regions.map((region: any) => region.type)).toEqual(["questionStem", "optionGroup", "questionAnalysis"]);
+    expect(regions[0].content).toEqual([lines[0]]);
+    expect(importText(regions[2])).toBe("解析内容");
+    for (const [i, option] of regions[1].content.entries()) {
+      expect(option.content[0].attrs.id).toBe(lines[i + 1].attrs.id);
+      expect(document.provenance!.anchors!.find(anchor => anchor.nodeId === option.attrs.id)?.locator).toEqual({ kind: "pdf", page: 1 });
+    }
+    const before = structuredClone(document);
+    takeBackChoices(document);
+    expect(document).toEqual(before);
+    assertImportDocument(document);
+  });
+
+  it("leaves incomplete options, prose lists and existing options alone", () => {
+    const read = (start: string, labels: string, own = "") => {
+      const item = question("1", own);
+      const lines = [line(text(start)), ...[...labels].map(label => line(text(label + ". 内容")))];
+      const { document } = taken({ ...item, content: [{ ...item.content[0], content: lines }, ...item.content.slice(1)] });
+      return (document.content.content[0] as any).content[0].content.length;
+    };
+    expect(read("请分别说明以下各项", "ABCD")).toBe(5);
+    expect(read("正确的是（ ）", "ABC")).toBe(4);
+    expect(read("正确的是（ ）", "ABDC")).toBe(5);
+    expect(read("正确的是（ ）", "ABCD", "ABCD")).toBe(5);
+    expect(read("正确的是（ ）", "ABCD")).toBe(1);
+  });
+
   it("go back to it where the letters go straight on, formulas and all, with the pages they were printed on", () => {
     const { document, blocks } = taken(question("13", "AB"), line(text("C. 在 "), math("400"), text(" 范围内")), line(text("D．"), math("x^2")), line(text("二、非选择题")), question("14", ""));
     expect(blocks).toEqual([["A:选项A", "B:选项B", "C:在  400  范围内", "D:x^2"], "二、非选择题", []]);

@@ -5,7 +5,7 @@ import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalk
 import { pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
 import type { ImportImage, ImportUnit } from "../../../shared/conversion/types";
 import { joinWrappedLines, mergeAdjacentBlanks, normalizeNumberedBlanks, paragraphEndsAt, splitWordSourceBlocks, tidyWordInlines, wordSourceText } from "../../../shared/conversion/wordSource";
-import { drawnRootBar, joinPdfEquations, rebuildPdfFormulas, runLatex, settleRaisedEquations, type PdfRun, type UprightTest } from "./pdfFormulaLayout";
+import { baselineFractions, drawnRootBar, joinPdfEquations, rebuildPdfFormulas, runLatex, settleRaisedEquations, type PdfRun, type UprightTest } from "./pdfFormulaLayout";
 import { pdfFigureAreas, pdfFrameAreas, pdfTableAreas, type PdfFigureArea } from "./pdfFigureAreas";
 
 type Matrix = number[];
@@ -689,7 +689,8 @@ function positionPdfPage(content: Pick<TextContent, "items">, geometry: PdfNativ
   const runs = joinPdfEquations(attachPdfArrowConditions(settleRaisedEquations(attachPdfScripts(readable, geometry), body), geometry, body), run => geometry.fonts?.[run.item.fontName]?.name ?? "", upright);
   // A root sign drawn whose formula was not rebuilt is recognized with its row, as an unrebuilt "√" is.
   const roots = rebuilt.unsettled.map(root => [root[1], root[1] + root[3]] as [number, number]);
-  return { result, local, geometry, pageNumber, images, body, positioned, runs, roots, settled, figures,
+  const fractions = local ? baselineFractions(readable) : [];
+  return { result, local, geometry, pageNumber, images, body, positioned, runs, roots, settled, figures, fractions,
     frameEdge, pageFrames, inlineDrawn, symbolic, bars, inRoot, usedBars };
 }
 
@@ -1063,6 +1064,7 @@ function readPdfLines(page: PositionedPdfPage, options: PdfNativeReadingOptions)
     const strips = regions.filter(region => !region.figure).length;
     const tables = figures.filter(figure => figure.table).length;
     result.local = { reason: `按规则读出，${strips} 处公式、${figures.length - tables} 幅图${tables ? `和 ${tables} 张表格` : ""}保留原样`, blocks: result.blocks, lines: result.lines, ...(regions.length ? { regions } : {}),
+      ...(page.fractions.length ? { baselineFractions: page.fractions } : {}),
       ...(runsOver && result.blocks.at(-1)?.attrs?.id === runsOver ? { runsOver: true } : {}), ...(opensFlush && result.blocks[0]?.attrs?.id === opensFlush ? { opensFlush: true } : {}),
       ...(frames.length ? { frames } : {}) };
   }

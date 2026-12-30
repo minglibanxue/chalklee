@@ -23,6 +23,7 @@ import { auditImportContent, captureImportContent, importQuestionInventory } fro
 import { workingReferenceInput } from "../referenceSources";
 import { reconcileRepeatedQuestions, type ImportQuestionSource } from "../repeatedQuestions";
 import { settleOrganizedDocument } from "../organizedDocument";
+import { runningPdfTitles } from "../sectionTitles";
 
 export const AUTONOMOUS_IMPORT_VERSION = "chalklee-autonomous-5";
 export interface AutonomousFragment {
@@ -130,16 +131,25 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   const paperEntries = input.units.flatMap(unit => wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers));
   const misprinted = misprintedAnswerKeys(paperEntries), paper = wordPaperContext(paperEntries);
   const sourceTables = new Set(input.units.flatMap(unit => unit.blocks.filter(block => block.type === "table").map(block => block.attrs.id)));
+  const headers = runningPdfTitles(input.units);
   // A source table written inside a one-cell table, {"type":"table","rows":[[[{"ref":"t"}]]]}, is that table itself.
-  const unwrapSourceTable = (value: any): any => {
-    if (Array.isArray(value)) return value.map(unwrapSourceTable);
+  const prepareReferences = (value: any): any => {
+    if (Array.isArray(value)) return value.map((item, i) => {
+      const part = prepareReferences(item);
+      // Keep a running title separate from both its neighbours until coverage is checked.
+      if (part?.join && (headers.has(part.ref) || headers.has(value[i - 1]?.ref))) {
+        const { join: _join, ...separate } = part;
+        return separate;
+      }
+      return part;
+    });
     if (!value || typeof value !== "object") return value;
     const cell = value.type === "table" && Object.keys(value).every(key => ["type", "rows"].includes(key)) && value.rows?.length === 1 && value.rows[0]?.length === 1 && value.rows[0][0]?.length === 1 ? value.rows[0][0][0] : undefined;
     if (typeof cell?.ref === "string" && sourceTables.has(cell.ref)) return cell;
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrapSourceTable(child)]));
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, prepareReferences(child)]));
   };
   for (const [index, written] of [...draft.fragments].sort((a, b) => a.order - b.order || a.key.localeCompare(b.key)).entries()) try {
-    const fragment = { ...written, blocks: unwrapSourceTable(written.blocks) };
+    const fragment = { ...written, blocks: prepareReferences(written.blocks) };
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(fragment.key) || keys.has(fragment.key) || !Number.isFinite(fragment.order)) throw new Error("文档片段编号或顺序无效。");
     keys.add(fragment.key);
     // Wrapping a source table in another table otherwise fails schema validation
@@ -250,7 +260,12 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   doubts.push(...repeatedAnswers.doubts);
   const contentAudit = auditImportContent(transcription, document.content);
   // Nothing is missing: what is printed under a question for each of its parts goes to them, whoever organized the paper.
-  const settled = settleOrganizedDocument(document, input, paper => applyAutonomousLayout(paper, draft.layout));
+  const running = new Map<string, string>();
+  for (const [ref, text] of headers) {
+    const id = sourceNodes.get(ref);
+    if (id) running.set(id, text);
+  }
+  const settled = settleOrganizedDocument(document, input, paper => applyAutonomousLayout(paper, draft.layout), running);
   for (const [latex, count] of settled.removedFormulas) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
   notices.push(...answerResult.notices, ...settled.notices);
   const ids = new Set<string>(), usedAssets = new Set<string>();

@@ -46,6 +46,18 @@ it("keeps a formula that ends at a printed blank as a formula, and money as text
   expect(nodes("It costs $5 and $10.").join("")).toBe("It costs $5 and $10.");
   expect(nodes("Change $5 = $10 today.").join("")).toBe("Change $5 = $10 today.");
 });
+it("keeps a printed zero as an underlined answer and positive cloze numbers as blanks", () => {
+  const source = pdfTranscriptReferences(unit(1), transcript("1. 温差为 ____0____ 度。\n\nFill in ____2____."));
+  const [answer, passage] = source.blocks;
+  expect(answer).toMatchObject({ content: expect.arrayContaining([{ type: "text", text: "0", marks: [{ type: "underline" }] }]) });
+  expect(passage).toMatchObject({ content: expect.arrayContaining([expect.objectContaining({ type: "blank", attrs: expect.objectContaining({ label: "2" }) })]) });
+  const cached = unit(2);
+  cached.blocks = [{ type: "paragraph", attrs: { id: "p" }, content: [
+    { type: "text", text: "结果为 " }, { type: "blank", attrs: { id: "line", label: "0", widthPt: 60 } }
+  ] }];
+  assignPdfSourceRoles([cached]);
+  expect(cached.blocks.map(wordSourceText)).toEqual(["结果为 0"]);
+});
 it("reads printed boxes and circles to fill in as blanks of that shape, one choice per box", () => {
   const prepared = pdfTranscriptReferences(unit(1), transcript("(1)[□]+3=7\n\n7+2 [○] 9−1\n\n5个[□]  7个[□]  10个[□]\n\n在□里画√。"));
   expect(prepared.blocks.map(wordSourceText)).toEqual(["(1)[□]+3=7", "7+2 [○] 9−1", "5个[□]", "7个[□]", "10个[□]", "在□里画√。"]);
@@ -112,6 +124,22 @@ const ocrPage = (text: string): OcrReference => ({ unitId: "page_1", provider: "
   layouts: [{ id: "t", type: "text", box: [100, 100, 600, 20], text }, { id: "i", type: "image", box: [100, 140, 200, 100] }], tables: [], imageCandidates: [] });
 
 describe("PDF content references", () => {
+  it("uses visible baselines on cached visual pages without reinterpreting scans", async () => {
+    const original = unit(1);
+    original.pdfText = { candidate: false, reason: "需要识别", blocks: [], lines: [], omittedMargins: [] };
+    vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify(transcript("1. 计算 $\\frac{5^a+3}{7^a-2}$。")));
+    const read = async (page: ImportUnit, cached = true) => {
+      const result = (await prepare([page], cached))!;
+      if (cached) expect(result.cachedUnits).toBe(1);
+      return result.input.units[0].blocks.map(wordSourceText).join("");
+    };
+    expect(await read(original, false)).toContain("5^a");
+    original.pdfText.local = { reason: "", lines: [], blocks: [], baselineFractions: ["5a+3/7a-2"] };
+    expect(await read(original)).toContain("\\frac{5a+3}{7a-2}");
+    expect(await read({ ...original, scanned: true })).toContain("5^a");
+    expect(runImportAgent).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps completed pages for continuation when a service outage interrupts recognition", async () => {
     vi.mocked(runImportAgent).mockResolvedValueOnce(JSON.stringify(transcript("1. 原文保留")));
     await prepare([unit(1)]);

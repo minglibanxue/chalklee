@@ -30,11 +30,11 @@ type Block = ChalkLeeDocument["content"]["content"][number];
  * pictures printed in a row are put together. `layout` is the paper's own layout, set before the layout is normalized. Returns what is to
  * be told of the paper and the formulas taken out on purpose, which are not missing from it.
  */
-export function settleOrganizedDocument(document: ChalkLeeDocument, input: OrganizationSource, layout?: (document: ChalkLeeDocument) => void) {
+export function settleOrganizedDocument(document: ChalkLeeDocument, input: OrganizationSource, layout?: (document: ChalkLeeDocument) => void, runningTitles?: ReadonlyMap<string, string>) {
   placePartSolutions(document);
   moveNamedFiguresToStems(document);
   const removedFormulas = dropRepeatedEndings(document);
-  settleSectionTitles(document);
+  settleSectionTitles(document, runningTitles);
   document.content.content = document.content.content.flatMap(ungroupBareQuestions);
   takeBackChoices(document);
   // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.

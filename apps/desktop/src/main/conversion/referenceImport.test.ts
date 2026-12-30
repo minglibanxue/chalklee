@@ -94,6 +94,30 @@ const section = { key: "section", blocks: [
 ] };
 
 describe("shared reference conversion", () => {
+  it("removes verified running titles without joining them to the proof or dropping the same words in the body", () => {
+    const title = "代数专题练习册";
+    const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
+    input.units = [1, 2, 3, 4, 5, 6].map(page => ({
+      id: "p" + page, label: String(page), page, nativeReferences: true, images: [],
+      blocks: [paragraph("h" + page, page === 1 ? "第一册" : title), paragraph("t" + page, "正文" + page)],
+      sourceBoxes: page === 5 ? undefined : { ["h" + page]: [20, page === 6 ? 220 : 24, 230, 20] }
+    }));
+    const draft = { ...newAutonomousDraft(), fragments: input.units.map(({ id, page }, index) => ({
+      key: id, order: index + 1, unitIds: [id], warnings: [], continuesPrevious: false,
+      blocks: [{ ref: "h" + page }, { ref: "t" + page, ...(page === 3 ? { join: true } : {}) }]
+    })) };
+    const original = structuredClone(draft);
+    const compile = () => compileAutonomousDraft(input, makeDocument("讲义", input, "test.pdf"), draft).document;
+    const document = compile();
+    expect(document.content.content.map(importText)).toEqual(["第一册", "正文1", "正文2", "正文3", "正文4", "正文5", title, "正文6"]);
+    expect(document.provenance?.anchors?.find(anchor => anchor.nodeId === document.content.content[3].attrs.id)?.locator).toMatchObject({ page: 3 });
+    expect(draft).toEqual(original);
+    input.units[3].sourceBoxes = undefined;
+    expect(importText(compile().content).split(title)).toHaveLength(6);
+    input.units[0].blocks[0] = paragraph("h1", title);
+    expect(compile().content.content.slice(-2).map(importText)).toEqual([title, "正文6"]);
+  });
+
   it.each(["doc", "docx", "pdf", "markdown"])("combines a solved copy through the shared %s compiler while accounting for every source", extension => {
     const paragraph = (id: string, text: string, latex?: string): any => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text }, ...(latex ? [{ type: "mathInline", attrs: { latex } }] : [])] });
     input.sourcePath = `paper.${extension}`;
