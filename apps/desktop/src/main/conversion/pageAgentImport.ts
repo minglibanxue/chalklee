@@ -9,7 +9,7 @@ import { pdfTextLayerThin } from "../../shared/conversion/pdfPage";
 import { printedDocumentBodySize } from "../../shared/conversion/printedText";
 import { textWithName } from "../../shared/settings/aiProviders";
 import { chalkLeeColumnLayout } from "../../shared/document/columnLayout";
-import { BALANCE_PROBLEM, conversionServiceProblem, conversionServiceReason, isTransientImportFailure } from "../../shared/conversion/failure";
+import { BALANCE_PROBLEM, doubaoResumeHint, conversionServiceProblem, conversionServiceReason, isTransientImportFailure } from "../../shared/conversion/failure";
 import { runImportAgent, type ImportCredentials } from "./model";
 import { compileAutonomousDraft, newAutonomousDraft, type AutonomousDraft, type AutonomousFigure, type AutonomousFragment } from "./autonomous/state";
 import { unsavedFragments } from "./referenceDraft";
@@ -77,8 +77,9 @@ export async function illustratedScan(input: PreparedImport, credentials: Import
       const raw = await runImportAgent({ ...credentials, answerTimeoutMs: ROUTE_TIME_MS }, `样张共 ${samples.length} 页，取自全书 ${pages.length} 页。`, samples, signal, PAGE_ROUTE_PROMPT, call => calls.push(call), "page-route", "json");
       const layout = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")).layout;
       return layout === "illustrated" || layout === "exam" ? layout as string : undefined;
-    } catch {
+    } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof Error && doubaoResumeHint(error.message)) throw error;
       return undefined;
     }
   };
@@ -219,9 +220,12 @@ export async function importIllustratedPages(options: {
 
   const queue = units.filter(unit => !records.has(unit.id));
   const done = new Set<string>();
+  let paused: string | undefined;
   const convert = async (unit: ImportUnit, written?: () => void) => {
     try {
+      if (paused) { failed.set(unit.id, paused); return; }
       const reading = await read(unit), prepared = reading?.prepared;
+      if (paused) { failed.set(unit.id, paused); return; }
       const fallback = !!options.ocr && !prepared;
       report(fallback ? `正在用转换模型识别${unit.label}` : `正在整理${unit.label}`);
       const result = await runPageAgent({ unit, credentials, signal, observe: call => calls.push({ ...call, unit: unit.id }), preview: preview(unit), progress: report, written, ...(prepared ? { prepared } : {}) });
@@ -233,7 +237,9 @@ export async function importIllustratedPages(options: {
       await writeCache(cacheFile(unit), record);
     } catch (error) {
       signal.throwIfAborted();
-      failed.set(unit.id, error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      if (doubaoResumeHint(reason)) paused = reason;
+      failed.set(unit.id, reason);
     }
   };
   try {

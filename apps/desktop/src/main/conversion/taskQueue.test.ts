@@ -787,6 +787,33 @@ describe("conversions driven by external agents", () => {
     expect(queue.list()[0]).toMatchObject({ id: task.id, into: handed.file.path });
     expect(queue.list()[0].unfinishedRuns).toBeUndefined();
   });
+  it.each([["豆包 CLI 请求过于频繁", "稍后"], ["豆包 CLI 连接已断开", "连接恢复后"]])("holds the batch for %s without switching models and resumes from the saved result", async (service, when) => {
+    const { options, jobs, convert } = await setup(1);
+    const root = path.dirname(options.filePath);
+    const model = { serviceId: "doubao", name: "豆包 CLI", baseUrl: "cli:doubao-cli", model: "auto" };
+    const balanceFallback = vi.fn(async () => ({ name: "备用" }));
+    const queue = new ConversionTaskQueue({ ...options, filePath: options.filePath + ".pause", modelInUse: async () => model, balanceFallback });
+    resources.unshift({ queue, directory: root });
+    await queue.ready;
+    await queue.enqueue(source("first", root), false, false, "batch");
+    await vi.waitFor(() => expect(jobs.has("first")).toBe(true));
+    await queue.enqueue(source("second", root), false, false, "batch");
+    const first = jobs.get("first")!;
+    const handed = result(first.task);
+    handed.record.conversion!.followUp = { questions: [], pages: [3], service };
+    await saveResult(handed, first.task);
+    first.resolve(handed);
+    await vi.waitFor(() => expect(queue.list().find(item => item.sourceHash === "second")).toMatchObject({
+      status: "stopped", error: service + "，还没开始转换；" + when + "继续"
+    }));
+    expect(balanceFallback).not.toHaveBeenCalled();
+    expect(convert).toHaveBeenCalledTimes(1);
+    await queue.batch("batch", "resume");
+    await vi.waitFor(() => expect(jobs.get("first")!.settled).toBe(false));
+    expect(jobs.get("first")!.task.into).toBe(handed.file.path);
+    jobs.get("first")!.resolve(result(jobs.get("first")!.task));
+    await vi.waitFor(() => expect(jobs.has("second")).toBe(true));
+  });
   it("holds the conversions waiting behind one the model stopped for its balance, and continues them all once topped up", async () => {
     const { queue, jobs, options, wait, convert } = await setup(1);
     const root = path.dirname(options.filePath);

@@ -9,14 +9,15 @@ import { askDoubao, DOUBAO_QUESTIONS_PER_HOUR, forgetDoubaoQuestions, keepDoubao
 afterEach(() => forgetDoubaoQuestions());
 
 describe("Doubao questions", () => {
-  it("pauses once an hour's questions are asked, as a spent allowance, and goes on as they age", () => {
+  it("identifies the app's hourly limit and resumes as questions age", () => {
     const start = new Date(2026, 11, 15, 10, 0).getTime();
     for (let n = 0; n < DOUBAO_QUESTIONS_PER_HOUR; n++) expect(askDoubao(start + n * 1000)).toBeUndefined();
     const paused = askDoubao(start + 30 * 60_000)!;
     expect(paused).toContain("预计 11:00 恢复");
     expect(cliErrorMessage("doubao-cli", paused)).toBe(paused);
-    expect(conversionServiceProblem(paused)).toBe(BALANCE_PROBLEM);
-    expect(conversionServiceReason(paused)).toBe("豆包 CLI 这一小时的额度已用完，预计 11:00 恢复");
+    expect(conversionServiceProblem(paused)).not.toBe(BALANCE_PROBLEM);
+    expect(conversionServiceReason(paused)).toMatch(/ChalkLee.*豆包 CLI.*100 次.*预计 11:00 恢复/);
+    expect(paused).not.toMatch(/额度|余额/);
     // The first question is an hour old.
     expect(askDoubao(start + 60 * 60_000)).toBeUndefined();
     expect(askDoubao(start + 60 * 60_000 + 500)).toBeDefined();

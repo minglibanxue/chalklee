@@ -46,6 +46,11 @@ const use = async (name, args) => {
   send({id,method:"session/request_permission",params:{sessionId,toolCall:{kind:"other",toolCallId:"c" + id,title:server.name + " / " + name,rawInput:args},
     options:[{kind:"allow_once",optionId:"ok"},{kind:"reject_once",optionId:"no"}]}});
   assert.equal((await answer).outcome.optionId, "ok");
+  if (process.env.FAKE_CLI_SCENARIO === "connector" && !fs.existsSync(log + ".lost")) {
+    fs.writeFileSync(log + ".lost", "");
+    update({sessionUpdate:"tool_call_update",toolCallId:"c" + id,status:"failed",rawOutput:{isError:true,content:[{type:"text",text:"连接器暂时不可用"}]}});
+    return { content: [{type:"text",text:"没有任务了"}] };
+  }
   const result = (await mcp("tools/call", {name, arguments: args})).result;
   update({sessionUpdate:"tool_call_update",toolCallId:"c" + id,status:result.isError ? "failed" : "completed",rawOutput:result});
   update({sessionUpdate:"tool_call_update",toolCallId:"notice" + id,kind:"read",status:"completed",locations:[{path:"mcp__acp_ab12__" + name}]});
@@ -63,6 +68,12 @@ async function work(prompt) {
     if (task.includes("没有任务了")) break;
     if (task.includes("暂时没有新任务")) { result = await use("next_task", {}); continue; }
     fs.appendFileSync(log, "task " + JSON.stringify(task) + "\n");
+    const interrupted = log + ".lost" + (task.match(/待恢复(\d+)/)?.[1] || "");
+    if (task.includes("待恢复") && !fs.existsSync(interrupted)) {
+      fs.writeFileSync(interrupted, "");
+      relay.stdin.end();
+      return send({id:3,error:{code:-32000,message:"auth_unavailable: 运行时与共享服务断开连接"}});
+    }
     const pictures = result.content.filter(part => part.type === "image").map(part => part.data);
     if (pictures.length) {
       update({sessionUpdate:"tool_call",toolCallId:"picture",kind:"read",status:"in_progress",title:"读取图片文件"});
@@ -102,6 +113,13 @@ createInterface({ input: process.stdin }).on("line", async line => {
     fs.appendFileSync(log, "asked " + params.cwd + "\n");
     send({id,result:{sessionId,modes:{currentModeId:"default"},configOptions:[{id:"_permissions",currentValue:"ask_always"}]}});
   } else if (method === "session/prompt") {
+    const scenario = process.env.FAKE_CLI_SCENARIO;
+    const busy = scenario === "busy";
+    if (busy || scenario === "disconnected" || (scenario === "startup" && !fs.existsSync(log + ".lost"))) {
+      fs.writeFileSync(log + ".lost", "");
+      relay.stdin.end();
+      return send({id:3,error:busy ? {code:-32001,message:"Too many requests"} : {code:-32000,message:"auth_unavailable: 运行时与共享服务断开连接"}});
+    }
     if (process.env.FAKE_CLI_SCENARIO === "no-list") {
       fs.appendFileSync(log, "unexpected prompt");
       return send({id,result:{stopReason:"end_turn"}});
@@ -119,6 +137,10 @@ createInterface({ input: process.stdin }).on("line", async line => {
 describe.skipIf(process.platform === "win32")("Doubao answering a conversion's requests as tasks", () => {
   let state: string, log: string, command: string, server: LocalAgentServer;
   const selected = { id: "4", api: "openai-completions", provider: "chalklee" };
+  const convert = (content: string, signal?: AbortSignal) => cliRequestStream({ provider: "doubao-cli", command, model: "4", levels: ["low", "medium", "high"], searchPath: path.dirname(process.execPath) })(
+    selected, { messages: [{ role: "user", timestamp: 1, content }] }, { signal }
+  ).result();
+  const events = async (kind: string) => (await readFile(log, "utf8")).split("\n").filter(line => line.startsWith(kind + " "));
 
   beforeEach(async () => {
     state = await mkdtemp(path.join(tmpdir(), "chalklee-doubao-tasks-"));
@@ -127,7 +149,7 @@ describe.skipIf(process.platform === "win32")("Doubao answering a conversion's r
     command = path.join(state, "doubao");
     await writeFile(command, FAKE_DOUBAO, { mode: 0o700 });
     process.env.FAKE_CLI_LOG = log;
-    setDoubaoTaskTimings({ waitMs: 200, idleMs: 600 });
+    setDoubaoTaskTimings({ waitMs: 200, idleMs: 600, reconnectMs: 50 });
     server = new LocalAgentServer({ port: 0, rendererDirectory: state, createMcp: () => { throw new Error("unused"); }, invoke: async () => undefined });
     await server.start();
     setCliRunHost(create => server.registerRun(create));
@@ -137,7 +159,7 @@ describe.skipIf(process.platform === "win32")("Doubao answering a conversion's r
     await server.close();
     await doubaoSessionsForgotten();
     delete process.env.FAKE_CLI_LOG; delete process.env.FAKE_CLI_SCENARIO;
-    setDoubaoTaskTimings({ waitMs: 25_000, idleMs: 60_000 });
+    setDoubaoTaskTimings({ waitMs: 25_000, idleMs: 60_000, reconnectMs: 2000 });
     forgetDoubaoQuestions();
     await rm(state, { recursive: true, force: true });
   });
@@ -169,6 +191,77 @@ describe.skipIf(process.platform === "win32")("Doubao answering a conversion's r
     expect(lines.filter(line => line.startsWith("asked "))).toHaveLength(1);
     expect(lines.filter(line => line.startsWith("task "))).toHaveLength(3);
     expect(lines.some(line => line.startsWith("failed "))).toBe(false);
+  });
+
+  it("handles a burst in order in one session and returns each answer to its caller", async () => {
+    const tasks = Array.from({ length: 12 }, (_, index) => "页面" + index);
+    const replies = await Promise.all(tasks.map(text => convert(text)));
+    expect(replies.map(reply => reply.content)).toEqual(tasks.map(text => [{ type: "text", text: "答：" + text }]));
+    await vi.waitFor(async () => expect((await events("delete")).length).toEqual((await events("asked")).length), { timeout: 5000 });
+    expect(await events("asked")).toHaveLength(1);
+    expect((await events("task")).map(line => line.match(/页面\d+/)?.[0])).toEqual(tasks);
+  });
+
+  it.each(["startup", "connector"])("reconnects once when the first task cannot be picked up (%s)", async scenario => {
+    process.env.FAKE_CLI_SCENARIO = scenario;
+    expect((await convert("卷首")).content).toEqual([{ type: "text", text: "答：卷首" }]);
+    await vi.waitFor(async () => expect(await events("delete")).toHaveLength(2), { timeout: 5000 });
+    expect(await events("task")).toHaveLength(1);
+  });
+
+  it("keeps queued pages in order across repeated disconnects", async () => {
+    const tasks = ["待恢复1", "待恢复2", "待恢复3"];
+    const replies = await Promise.all(tasks.map(text => convert(text)));
+    expect(replies.map(reply => reply.content)).toEqual(tasks.map(text => [{ type: "text", text: "答：" + text }]));
+    expect((await events("task")).map(line => line.match(/待恢复\d+/)?.[0])).toEqual(tasks.flatMap(task => [task, task]));
+    await vi.waitFor(async () => expect((await events("delete")).length).toEqual((await events("asked")).length), { timeout: 5000 });
+  });
+
+  it("pauses queued conversions across models and reasoning levels on the first refusal", async () => {
+    process.env.FAKE_CLI_SCENARIO = "busy";
+    const other = cliRequestStream({ provider: "doubao-cli", command, model: "5", reasoning: "high", levels: ["low", "high"], searchPath: path.dirname(process.execPath) });
+    const replies = await Promise.all([
+      convert("第一页"),
+      other({ ...selected, id: "5" }, { messages: [{ role: "user", timestamp: 2, content: "核对" }] }).result(),
+      convert("第二页")
+    ]);
+    expect(replies.every(reply => reply.errorMessage?.includes("请求过于频繁"))).toBe(true);
+    expect(await events("asked")).toHaveLength(1);
+    delete process.env.FAKE_CLI_SCENARIO;
+    expect((await convert("恢复后")).stopReason).toBe("stop");
+    await vi.waitFor(async () => expect((await events("delete")).length).toEqual((await events("asked")).length), { timeout: 5000 });
+  });
+
+  it("replays only an unanswered task after disconnection", async () => {
+    expect((await convert("已完成")).stopReason).toBe("stop");
+    expect((await convert("待恢复")).content).toEqual([{ type: "text", text: "答：待恢复" }]);
+    await vi.waitFor(async () => expect(await events("delete")).toHaveLength(2), { timeout: 5000 });
+    const logged = await events("task");
+    expect(logged.filter(line => line.includes("已完成"))).toHaveLength(1);
+    expect(logged.filter(line => line.includes("待恢复"))).toHaveLength(2);
+  });
+
+  it("pauses after one unsuccessful reconnect and never reopens a rate-limited session", async () => {
+    process.env.FAKE_CLI_SCENARIO = "disconnected";
+    const failed = await convert("未领取");
+    expect(failed.errorMessage).toMatch(/连接已断开.*恢复/);
+    expect(await events("asked")).toHaveLength(2);
+    process.env.FAKE_CLI_SCENARIO = "busy";
+    const busy = await convert("请求过多");
+    expect(busy.errorMessage).toMatch(/请求过于频繁/);
+    expect(await events("asked")).toHaveLength(3);
+  });
+
+  it("does not reconnect a conversion the teacher stopped during the wait", async () => {
+    process.env.FAKE_CLI_SCENARIO = "disconnected";
+    setDoubaoTaskTimings({ reconnectMs: 400 });
+    const stop = new AbortController();
+    const reply = convert("取消", stop.signal);
+    await vi.waitFor(async () => expect(await readFile(log + ".lost", "utf8")).toBe(""), { timeout: 3000 });
+    stop.abort();
+    expect((await reply).stopReason).toBe("aborted");
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(await events("asked")).toHaveLength(1);
   });
 
   it("stops before sending a conversion prompt if the session did not read its tools", async () => {

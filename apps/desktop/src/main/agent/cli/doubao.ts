@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { appLog } from "../../diagnostics/log";
+import { DOUBAO_DISCONNECTED } from "../../../shared/conversion/failure";
 import { AI_CLI_DEFAULT_MODEL } from "../../../shared/settings/aiProviders";
 import { commandLineSafe, windowsShortPath } from "../mcpLaunchPath";
 import type { CliRunInput } from "./agents";
@@ -144,12 +145,19 @@ function doubaoSessionProblem(result: { sessionId?: unknown; modes?: { currentMo
   return undefined;
 }
 
+/** The shared runtime can disappear during authentication as well as during a tool call. */
+export const doubaoDisconnected = (message: string) => message === DOUBAO_DISCONNECTED ||
+  /共享服务.{0,12}(?:断开|失去连接)|连接器暂时不可用|豆包连接意外中断|connector (?:is )?temporarily unavailable|shared[ _-](?:service|daemon).{0,24}disconnect|disconnected from (?:the )?shared (?:service|daemon)/i.test(message);
+
 /** What a failed ACP request says, for the teacher. */
 export function doubaoFailure(error: { code?: unknown; message?: unknown; data?: { reason?: unknown } }) {
   const reason = error.data?.reason;
+  const message = String(error.message || "豆包请求失败。");
+  if (doubaoDisconnected(message)) return DOUBAO_DISCONNECTED;
   if (reason === "mcp_server_start_failed") return "未能连接 ChalkLee AI 工具。";
-  if (reason === "login_required" || error.code === -32000 && /auth/i.test(String(error.message))) return "当前未登录。";
-  return String(error.message || "豆包请求失败。");
+  if (reason === "login_required" || reason === "auth_required" || /\b(?:login|auth)_required\b/i.test(message)) return "当前未登录。";
+  if (String(error.code) === "710022004") return "Too many requests";
+  return message;
 }
 
 /** Keep each launch separate. A late process from a failed session must not consume the next session's file. */

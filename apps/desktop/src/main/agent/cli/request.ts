@@ -5,13 +5,14 @@ import path from "node:path";
 import type { AssistantMessage, ImageContent, Message, TextContent, Tool, ToolCall } from "@earendil-works/pi-ai";
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { conversionServiceProblem } from "../../../shared/conversion/failure";
 import { AI_THINKING_ORDER, aiProviderPreset, type AiCliProviderId, type AiThinkingLevel } from "../../../shared/settings/aiProviders";
 import { effectiveThinking } from "../modelThinking";
 import { serviceTurns } from "../../conversion/serviceTurns";
 import { appLog } from "../../diagnostics/log";
 import { cliErrorMessage, cliLaunch, readCodexServers, type CliBlock, type CliImage } from "./agents";
 import { runAntigravity } from "./antigravity";
-import { askDoubaoTask } from "./doubaoTasks";
+import { askDoubaoTask, DOUBAO_CONCURRENCY } from "./doubaoTasks";
 import { createCliParser, type CliEvent } from "./events";
 import { cliSearchPath, resolveCliProgram, runCliProcess } from "./process";
 import { createCliMcp, openCliRun } from "./runHost";
@@ -56,6 +57,8 @@ const CALLS_SETTLE_MS = 150;
 /** A run that prints nothing for this long is waiting for something no one will do, such as a sign-in. */
 const SILENT_MS = 10 * 60_000;
 const turnAt = serviceTurns(AT_ONCE);
+// Across models and levels of thought, before starting the answer timeout.
+const doubaoTurn = serviceTurns(DOUBAO_CONCURRENCY, error => !!conversionServiceProblem(error.message));
 
 /**
  * Match each step to the model as for API calls: a step that asks for no thought, as most checks do, goes without it
@@ -199,7 +202,8 @@ async function answer(setup: CliRequestSetup, selected: Selected, messages: read
 
   let directory: string | undefined, run: ReturnType<typeof openCliRun> | undefined;
   try {
-    await turnAt(setup.provider, outer, async () => {
+    const takeTurn = setup.provider === "doubao-cli" ? doubaoTurn : turnAt;
+    await takeTurn(setup.provider, outer, async () => {
       const late = setup.answerTimeoutMs ? AbortSignal.timeout(setup.answerTimeoutMs) : undefined;
       stream.push({ type: "start", partial });
       const request = cliRequest(messages);

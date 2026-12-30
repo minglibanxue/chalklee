@@ -33,6 +33,11 @@ describe("which originals are laid out page by page", () => {
     expect(runImportAgent).not.toHaveBeenCalled();
   });
 
+  it("stops at the layout check when Doubao is disconnected", async () => {
+    vi.mocked(runImportAgent).mockRejectedValue(new Error("豆包 CLI 连接已断开"));
+    await expect(illustratedScan(paper([page(1)]), credentials, cache, new AbortController().signal, [])).rejects.toThrow("连接已断开");
+  });
+
   it("asks about a scan that carries only a tracking code in its text layer", async () => {
     vi.mocked(runImportAgent).mockResolvedValue('{"layout":"exam","reason":"文字公式为主"}');
     const units = [1, 2].map(index => page(index, "{#{QQABZw4kggQoQBAAAgRCAQWQCkAQkAEACKgGgEAAMAAAyQNABAA=}#}"));
@@ -101,6 +106,18 @@ describe("an illustrated scan converted page by page", () => {
     const second = saved((await run(pages(4))).save);
     expect(vi.mocked(runPageAgent).mock.calls.map(([options]) => options.unit.id)).toEqual(["page_3"]);
     expect(second.record).toMatchObject({ status: "converted", cachedUnits: 3 });
+    expect(second.record.followUp).toBeUndefined();
+  });
+
+  it("pauses unstarted pages on a shared disconnect and resumes only the missing pages", async () => {
+    const agent = vi.mocked(runPageAgent).mockResolvedValueOnce(laidOut("1")).mockRejectedValue(new Error("豆包 CLI 连接已断开"));
+    const first = saved((await run(pages(15))).save);
+    expect(first.record.followUp).toMatchObject({ service: "豆包 CLI 连接已断开", pages: Array.from({ length: 14 }, (_, i) => i + 2) });
+    expect(agent.mock.calls.length).toBeLessThan(15);
+    agent.mockClear().mockImplementation(async ({ unit }) => laidOut(String(unit.page)));
+    const second = saved((await run(pages(15))).save);
+    expect(agent.mock.calls.map(([{ unit }]) => unit.page)).toEqual(first.record.followUp.pages);
+    expect(second.record.cachedUnits).toBe(1);
     expect(second.record.followUp).toBeUndefined();
   });
 

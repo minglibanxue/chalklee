@@ -1,7 +1,7 @@
 import type { ImportFollowUp, ImportFollowUpItem, ImportPart, ImportProgress, ImportRecord, ImportResult, PreparedImport } from "./types";
 import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
-import { allowanceSpent, conversionFailureText, conversionServiceProblem, USAGE_PROBLEM } from "./failure";
+import { allowanceSpent, conversionFailureText, conversionServiceProblem, doubaoResumeHint, DOUBAO_DISCONNECTED, USAGE_PROBLEM } from "./failure";
 import { countPages, pageRangesText, remainingPages, type PageRange } from "./parts";
 import { textWithName } from "../settings/aiProviders";
 
@@ -197,12 +197,14 @@ function numberRuns(numbers: string[]): string[] {
  * needs. Its questions to check are only what it did not get to, and continuing redoes none of what is done.
  */
 export function conversionServiceText(followUp: Pick<ImportFollowUp, "service" | "pages">): string {
+  if (!followUp.pages.length && followUp.service === DOUBAO_DISCONNECTED) return conversionFailureText(followUp.service);
   const left = !followUp.pages.length ? "还没转完" : followUp.pages.length > PAGES_NAMED ? `还有 ${followUp.pages.length} 页没转好` : `第 ${followUp.pages.join("、")} 页还没转好`;
   return `${followUp.service}，${left}；${serviceFix(followUp.service ?? "")}继续转换，已转好的部分不重做`;
 }
 /** A conversion that waited behind one the model stopped, and was not started: it would only have stopped the same way. */
 export const conversionHeldText = (service: string) => `${service}，还没开始转换；${serviceFix(service)}继续`;
-const serviceFix = (service: string) => service === USAGE_PROBLEM ? "需要时" : allowanceSpent(service) ? "额度恢复后" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后";
+const serviceFix = (service: string) => doubaoResumeHint(service) ??
+  (service === USAGE_PROBLEM ? "需要时" : allowanceSpent(service) ? "额度恢复后" : /余额|额度/.test(service) ? "充值后" : /Key/.test(service) ? "改好 Key 后" : "换个模型后");
 
 export function conversionFollowUpText(followUp: ImportFollowUp): string {
   if (followUp.service) return conversionServiceText(followUp);

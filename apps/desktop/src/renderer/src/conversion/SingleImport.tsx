@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, Check, ChevronRight, FileClock, FileText, Info, ListOrdered, LoaderCircle, X, ListChecks } from "lucide-react";
 import type { ImportHistory } from "../../../shared/conversion/types";
+import { doubaoResumeHint } from "../../../shared/conversion/failure";
 import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { conversionMethodText, conversionOcrUse, type StartConversionRequest } from "../../../shared/conversion/tasks";
 import { sourceFormat } from "../../../shared/document/kinds";
@@ -122,7 +123,7 @@ export function SingleImportControls({ host, file, disabled, history, historyErr
     {historyOpen && history ? <ImportDialog title="转换记录" onClose={() => setHistoryOpen(false)}>
       <p>{history.record.sourceName}{history.record.joined?.length ? `和答案《${history.record.joined.map(entry => entry.sourceName).join("》《")}》` : ""}</p>
       {history.record.conversion?.status === "draft" ? <><p>{history.record.conversion.strategy === "autonomous-v1" ? "转换还没完成，进度已保留。继续转换的结果会写回这份文档，你改过的内容保留。" : `有 ${history.record.conversion.units?.filter(unit => unit.status === "source-preserved").length ?? 0} 页保留为原稿图像，还没转好。继续转换会复用已完成的部分，结果写回这份文档。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></>
-        : service ? <><p>{`${service}，转换没有完成。在设置中改好后继续转换，结果写回这份文档，你改过的内容保留。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></> : null}
+        : service ? <><p>{`${service}，转换没有完成。${doubaoResumeHint(service) ?? "在设置中改好后"}继续转换，结果写回这份文档，你改过的内容保留。`}</p><button type="button" disabled={busy || disabled} onClick={() => { setHistoryOpen(false); void convert(); }}>继续转换</button></> : null}
       {history.record.conversion ? <p>本次转换请求 {history.record.conversion.calls.length} 次 · 接口报告用量 {history.record.conversion.calls.reduce((sum, call) => sum + call.totalTokens, 0).toLocaleString()} token{history.record.conversion.cachedUnits ? ` · 复用了 ${history.record.conversion.cachedUnits} 个已完成部分` : ""}</p> : null}
       {history.record.conversion?.agent ? <p>已生成 {history.record.conversion.agent.previewPages} 页排版预览{history.record.conversion.agent.resumed ? " · 从保存的整理进度继续" : ""}</p> : null}
       {history.record.conversion?.plainMath ? <p>{`已统一 ${history.record.conversion.plainMath} 处字母、算式和单位的写法：按普通文字输入的写成公式，公式里的单位用正体`}</p> : null}

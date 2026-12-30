@@ -515,7 +515,7 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     };
     await expect(test("connected")).resolves.toBe("连接成功");
     await vi.waitFor(async () => expect(await readFile(`${log}.doubao`, "utf8")).toContain("delete 900 --yes"));
-    await expect(test("quota")).rejects.toThrow("额度已用完");
+    await expect(test("quota")).rejects.toThrow("请求过于频繁");
     await expect(test("login")).rejects.toThrow("doubao login");
   });
 

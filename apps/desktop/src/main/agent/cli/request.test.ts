@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BALANCE_PROBLEM, conversionServiceProblem, isRateLimitFailure } from "../../../shared/conversion/failure";
+import { BALANCE_PROBLEM, conversionServiceProblem, conversionServiceReason, isRateLimitFailure } from "../../../shared/conversion/failure";
+import { conversionHeldText } from "../../../shared/conversion/tasks";
 import { LocalAgentServer } from "../localServer";
 import { cliErrorMessage, numberedBlocks } from "./agents";
 import { cliReasoning, cliRequest, cliRequestStream } from "./request";
@@ -84,12 +85,25 @@ describe("a conversion's request as one message to a command-line tool", () => {
     expect(conversionServiceProblem(spent)).toBe(BALANCE_PROBLEM);
     expect(conversionServiceProblem(cliErrorMessage("codex", "You've hit your usage limit. Try again in 2 hours."))).toBe(BALANCE_PROBLEM);
     expect(conversionServiceProblem(cliErrorMessage("codebuddy", "429 额度已用尽，请访问以下链接，购买加量包以获取更多额度：https://www.codebuddy.cn/profile/usage"))).toBe(BALANCE_PROBLEM);
-    const doubao = cliErrorMessage("doubao-cli", "Too many requests. Please try again later. (error code 710022004)");
-    expect(conversionServiceProblem(doubao)).toBe(BALANCE_PROBLEM);
-    expect(isRateLimitFailure(doubao)).toBe(false);
+    expect(conversionServiceProblem(cliErrorMessage("doubao-cli", "429 近 7 天免费额度已用完"))).toBe(BALANCE_PROBLEM);
     const limited = cliErrorMessage("claude-code", "API Error: 429 rate_limit_error: Number of requests has exceeded your rate limit");
     expect(conversionServiceProblem(limited)).toBeUndefined();
     expect(isRateLimitFailure(limited)).toBe(true);
+  });
+  it("pauses a Doubao burst without suggesting a top-up, switching for balance or retrying immediately", () => {
+    for (const raw of ["Too many requests. Please try again later.", "error code 710022004", "429 rate limit", "请求过于频繁"]) {
+      const message = cliErrorMessage("doubao-cli", raw);
+      expect(message).toContain("请求过于频繁");
+      expect(conversionServiceProblem(message)).not.toBe(BALANCE_PROBLEM);
+      expect(isRateLimitFailure(message)).toBe(false);
+      expect(conversionHeldText(conversionServiceReason(message)!)).toBe("豆包 CLI 请求过于频繁，还没开始转换；稍后继续");
+    }
+    expect(cliErrorMessage("doubao-cli", "第 429 页的图片读取失败")).not.toContain("请求过于频繁");
+  });
+
+  it("asks for a Doubao sign-in only when the tool reports a login problem", () => {
+    expect(conversionServiceReason(cliErrorMessage("doubao-cli", "auth_unavailable"))).toBe("豆包 CLI 没有返回转换结果");
+    expect(conversionServiceReason(cliErrorMessage("doubao-cli", "login_required"))).toBe("豆包 CLI 尚未登录或登录已过期");
   });
 });
 

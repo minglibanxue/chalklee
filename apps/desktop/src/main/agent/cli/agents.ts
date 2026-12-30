@@ -5,7 +5,8 @@ import type { AiCliProviderId, AiThinkingLevel } from "../../../shared/settings/
 import { AI_CLI_DEFAULT_MODEL, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliDialect } from "./events";
 import { allowanceResetAt, resetTimeText } from "./allowance";
-import { isDoubaoPause } from "./doubaoQuestions";
+import { doubaoBusy, isDoubaoPause } from "./doubaoQuestions";
+import { DOUBAO_BUSY, DOUBAO_DISCONNECTED, DOUBAO_LOGIN } from "../../../shared/conversion/failure";
 
 /** The MCP server name the tools see; tool names arrive with it as a prefix (`mcp__chalklee__…`, `chalklee_…`). */
 export const CLI_MCP_SERVER = "chalklee";
@@ -210,17 +211,18 @@ export function cliErrorMessage(provider: AiCliProviderId, raw: string, missing 
   const label = preset.label;
   if (missing) return `没有找到 ${label}。请先安装 ${label}，或在 ChalkLee AI 设置中填写它的程序位置。`;
   if (isDoubaoPause(raw.trim())) return raw.trim();
+  if (provider === "doubao-cli" && doubaoBusy(raw)) return DOUBAO_BUSY + "，请稍后再试。";
+  if (provider === "doubao-cli" && raw === DOUBAO_DISCONNECTED) return DOUBAO_DISCONNECTED + "，请在连接恢复后重试。";
   const detail = raw.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 400);
   // A plan's allowance used up, which another model's may not be: said in the words a conversion knows a spent balance by.
-  // Doubao says "Too many requests" once an account has asked a couple of hundred times, and goes on saying it for about
-  // half an hour (2.40.2): an allowance, not a pace that waiting a few seconds gets past.
-  if ((provider === "doubao-cli" && /too many requests/i.test(raw)) || (/usage.?limit|hit your (?:usage )?limit|(?:5-hour|weekly|daily|monthly) limit|limit (?:reached|exceeded)|out of (?:credits|quota)|insufficient.{0,10}(?:credits|quota|balance)|credits? (?:exhausted|used up)|额度|余额/i.test(raw)
-    && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw)))) {
+  if (/usage.?limit|hit your (?:usage )?limit|(?:5-hour|weekly|daily|monthly) limit|limit (?:reached|exceeded)|out of (?:credits|quota)|insufficient.{0,10}(?:credits|quota|balance)|credits? (?:exhausted|used up)|额度|余额/i.test(raw)
+    && !(/rate.?limit|too many requests|\b429\b/i.test(raw) && !/usage.?limit|hit your|额度已?用(?:尽|完)|余额不足|加量包|out of (?:credits|quota)|insufficient/i.test(raw))) {
     const back = allowanceResetAt(raw, now);
     return `${label} 的使用额度已用完，${back === undefined ? "额度恢复后可以继续" : `预计 ${resetTimeText(back, now)} 恢复`}。${detail ? `（${detail}）` : ""}`;
   }
   if (/not (?:logged|signed) in|please (?:log|sign) ?in|login[ _]required|未登录|登录已过期|run .{0,20}login|authenticat(?:e|ion) (?:required|failed)|unauthori[sz]ed|\b401\b|invalid api key|oauth token/i.test(raw)) {
-    return `${label} 尚未登录或登录已过期。请在终端运行 ${preset.cli?.login ?? label} 登录后再试。${detail ? `（${detail}）` : ""}`;
+    const reason = provider === "doubao-cli" ? DOUBAO_LOGIN : `${label} 尚未登录或登录已过期`;
+    return `${reason}。请在终端运行 ${preset.cli?.login ?? label} 登录后再试。${detail ? `（${detail}）` : ""}`;
   }
   return `${label} 运行失败${detail ? `：${detail}` : "。"}`;
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { USAGE_PROBLEM } from "../../../shared/conversion/failure";
+import { doubaoResumeHint, USAGE_PROBLEM } from "../../../shared/conversion/failure";
 import { textWithName } from "../../../shared/settings/aiProviders";
 import { outOfBalance, type TopUpPlace } from "./topUp";
 
@@ -26,6 +26,11 @@ export function ServiceSteps({ reason, topUp, fallback, external, busy, continue
   onChooseModel(): void;
 }) {
   const [toppingUp, setToppingUp] = useState(false);
+  if (doubaoResumeHint(reason)) return <>
+    <button type="button" className="primary" disabled={busy} onClick={onContinue}>{continueLabel}</button>
+    <button type="button" onClick={onChooseModel}>换个模型转换</button>
+    {external}
+  </>;
   // Paused for using far more than conversions do: nothing in settings is wrong; the teacher looks, and goes on if they want.
   if (reason.includes(USAGE_PROBLEM)) return <button type="button" className="primary" disabled={busy} onClick={onContinue}>{continueLabel}</button>;
   if (outOfBalance(reason)) {

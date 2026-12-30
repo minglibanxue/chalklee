@@ -5,17 +5,18 @@ import path from "node:path";
 import type { ImageContent, Tool } from "@earendil-works/pi-ai";
 import type { CallToolResult, Tool as McpTool } from "@modelcontextprotocol/sdk/types.js";
 import { appLog } from "../../diagnostics/log";
+import { DOUBAO_DISCONNECTED } from "../../../shared/conversion/failure";
 import {
-  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, DoubaoToolCalls, forgetDoubaoSession, prepareDoubaoRelay
+  DOUBAO_INITIALIZE, DOUBAO_NATIVE_STOPPED, doubaoDisconnected, doubaoFailure, doubaoRequest, doubaoRpc, doubaoServeArgs, DoubaoToolCalls, forgetDoubaoSession, prepareDoubaoRelay
 } from "./doubao";
-import { askDoubao, isDoubaoPause } from "./doubaoQuestions";
+import { askDoubao, doubaoBusy, isDoubaoPause } from "./doubaoQuestions";
 import { runCliProcess } from "./process";
 import { createCliMcp, openCliRun } from "./runHost";
 
 /**
  * A conversion's model requests, answered by Doubao without asking it once for each. Doubao turns an account away after
  * about a hundred and fifty questions, however many model and tool calls each takes, and a conversion makes hundreds of
- * requests. A few standing sessions each take one question to work through requests one after another: a request is
+ * requests. A standing session takes one question to work through requests one after another: a request is
  * handed over whole, in the result of a tool, and its answer comes back as the next call, which brings the next
  * request. Each request is what it would be as a question of its own, with its pictures; a session ends after a few so
  * that earlier ones do not crowd its context, or once no request has come for a while.
@@ -37,9 +38,9 @@ export interface DoubaoTaskSetup { program: string; env: NodeJS.ProcessEnv; mode
  * Doubao gives up on a tool call after 60 seconds (2.40.2), and then on the whole question, so a session waits for the
  * next request in shorter turns.
  */
-const timings = { waitMs: 25_000, idleMs: 60_000 };
-/** Sessions at once for one model and level of thought: as many as requests are run at once for a tool. */
-const MOST_SESSIONS = 6;
+const timings = { waitMs: 25_000, idleMs: 60_000, reconnectMs: 2000 };
+/** Serialize conversions across models and reasoning levels before starting each request's answer timeout. */
+export const DOUBAO_CONCURRENCY = 1;
 /** Requests a session takes, and about how many tokens of them, before a fresh one goes on. */
 const MOST_TASKS = 12;
 const MOST_SIZE = 60_000;
@@ -161,7 +162,17 @@ function answerOf(task: DoubaoTask, args: Record<string, unknown>): { reply: Dou
 }
 
 /** Doubao or the teacher's account will not take questions now: the requests waiting would fare the same. */
-const turnedAway = (message: string) => isDoubaoPause(message) || /too many requests|710022004|未登录|login|额度/i.test(message);
+const turnedAway = (message: string) => isDoubaoPause(message) || doubaoBusy(message) || /未登录|login|额度|余额|quota/i.test(message);
+
+/** Inspect only a failed call's error text, never the task's pictures or arguments. */
+function lostConnector(output: unknown): boolean {
+  const content = isObject(output) ? output.content ?? output.text ?? output.message : output;
+  if (typeof content === "string") return doubaoDisconnected(content);
+  return Array.isArray(content) && content.some(part => {
+    const block = isObject(part) && isObject(part.content) ? part.content : part;
+    return isObject(block) && typeof block.text === "string" && doubaoDisconnected(block.text);
+  });
+}
 
 const pools = new Map<string, Pool>();
 
@@ -172,20 +183,21 @@ class Pool {
   readonly waiting: ((pending: Pending) => void)[] = [];
   /** Sessions started that have not yet asked for a request: each will take one. */
   starting = 0;
+  private reconnect?: ReturnType<typeof setTimeout>;
+  failure?: Error;
 
   constructor(readonly key: string, readonly setup: DoubaoTaskSetup) {}
 
   add(pending: Pending) {
-    const hand = this.waiting.shift();
-    if (hand) return hand(pending);
     this.queue.push(pending);
     this.grow();
   }
 
   /** The next request for a session, or none if none comes within the wait. */
   take(signal: AbortSignal): Promise<Pending | undefined> {
+    if (signal.aborted) return Promise.resolve(undefined);
     this.drop();
-    const next = this.queue.shift();
+    const next = this.reconnect ? undefined : this.queue.shift();
     if (next) return Promise.resolve(next);
     return new Promise(resolve => {
       const done = (pending?: Pending) => {
@@ -207,15 +219,17 @@ class Pool {
     for (let at = this.queue.length - 1; at >= 0; at--) if (this.queue[at].settled) this.queue.splice(at, 1);
   }
 
-  grow() {
+  grow(recovering = false) {
     this.drop();
-    while (this.queue.length > this.starting && this.sessions.size < MOST_SESSIONS) {
+    if (this.reconnect) return;
+    while (this.waiting.length && this.queue.length) this.waiting.shift()!(this.queue.shift()!);
+    while (this.queue.length > this.starting && this.sessions.size < DOUBAO_CONCURRENCY) {
       const paused = askDoubao();
       if (paused) {
         if (!this.sessions.size) this.fail(new Error(paused));
         return;
       }
-      const session = new Session(this);
+      const session = new Session(this, recovering);
       this.sessions.add(session);
       this.starting++;
       void session.run();
@@ -223,20 +237,48 @@ class Pool {
   }
 
   fail(error: Error) {
+    // Retire the entire pool before settling callers. A late refusal from another starting session
+    // must never stop work submitted after the teacher clicks Continue.
+    this.failure = error;
+    clearTimeout(this.reconnect);
+    if (pools.get(this.key) === this) pools.delete(this.key);
+    for (const session of this.sessions) session.stopIfIdle();
     for (const pending of this.queue.splice(0)) settle(pending, { error });
   }
 
   ended(session: Session, error: Error | undefined) {
     this.sessions.delete(session);
     if (session.fresh) this.starting--;
+    if (this.failure) {
+      if (session.current) settle(session.current, { error: this.failure });
+      return;
+    }
+    this.drop();
+    const lost = error && doubaoDisconnected(error.message);
+    const refused = error && !lost && turnedAway(error.message);
+    if (lost) error = new Error(DOUBAO_DISCONNECTED);
     const current = session.current;
     if (current && !current.settled) {
-      if (++current.tries < MOST_TRIES && !(error && turnedAway(error.message))) this.queue.unshift(current);
+      if (++current.tries < MOST_TRIES && !refused && error?.message !== DOUBAO_NATIVE_STOPPED) this.queue.unshift(current);
       else settle(current, { error: error ?? new Error("豆包没有交回这项任务的答案。") });
     }
-    // A session that could not start, or was turned away, says what the next would.
-    if (error && (session.served === 0 || turnedAway(error.message))) this.fail(error);
+    // A shared disconnect can hit several sessions before any of them receives work. Wait once as a group.
+    // After a task is picked up its own attempt limit follows it, even between sessions.
+    if (lost && error) {
+      if ((session.served === 0 && session.recovering) || (current && current.tries >= MOST_TRIES)) this.fail(error);
+      else if (this.queue.length && !this.reconnect) {
+        this.reconnect = setTimeout(() => {
+          this.reconnect = undefined;
+          this.grow(true);
+          this.releaseIfIdle();
+        }, timings.reconnectMs);
+      }
+    } else if (error && (session.served === 0 || refused)) this.fail(error);
     else this.grow();
+    this.releaseIfIdle();
+  }
+
+  private releaseIfIdle() {
     if (!this.sessions.size && !this.queue.length && pools.get(this.key) === this) pools.delete(this.key);
   }
 }
@@ -254,7 +296,11 @@ class Session {
   private readonly stop = new AbortController();
   private readonly server = "chalklee_" + randomBytes(6).toString("hex");
 
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, readonly recovering: boolean) {}
+
+  stopIfIdle() {
+    if (!this.current || this.current.settled) this.stop.abort();
+  }
 
   async run() {
     let error: Error | undefined, directory: string | undefined, run: ReturnType<typeof openCliRun> | undefined;
@@ -269,6 +315,8 @@ class Session {
     } catch (caught) {
       error = caught instanceof Error ? caught : new Error(String(caught));
     } finally {
+      // A dead relay may still be waiting in take(). It must not receive the next request.
+      this.stop.abort();
       run?.dispose();
       if (directory) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -279,6 +327,7 @@ class Session {
   }
 
   private async call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<CallToolResult> {
+    if (this.stop.signal.aborted) return text(NO_MORE);
     if (name === "submit_answer") {
       const pending = this.current;
       if (pending && !pending.settled) {
@@ -300,7 +349,7 @@ class Session {
       this.current = undefined;
       this.idleSince = Date.now();
     }
-    if (this.ending || this.served >= MOST_TASKS || this.size >= MOST_SIZE) return this.end();
+    if (this.pool.failure || this.ending || this.served >= MOST_TASKS || this.size >= MOST_SIZE) return this.end();
     if (this.fresh) {
       this.fresh = false;
       this.pool.starting--;
@@ -323,7 +372,7 @@ class Session {
   private async converse(cwd: string, relay: Awaited<ReturnType<typeof prepareDoubaoRelay>>): Promise<string | undefined> {
     const { program, env, model, reasoning } = this.pool.setup;
     const calls = new DoubaoToolCalls(this.server, TOOL_NAMES);
-    let session = "", pending = 1, asked = false, failure: string | undefined, said = "";
+    let session = "", pending = 1, asked = false, failure: string | undefined, said = "", incomplete = false;
     const exit = await runCliProcess({
       program, env, cwd, signal: this.stop.signal, args: doubaoServeArgs(model, reasoning),
       stdin: doubaoRequest(1, "initialize", DOUBAO_INITIALIZE), keepStdinOpen: true,
@@ -346,8 +395,12 @@ class Session {
           if (msg.id != null) stdin.write(doubaoRpc({ id: msg.id, error: { code: -32601, message: "Method not found" } }));
           else if (msg.method === "session/update" && asked && msg.params?.sessionId === session) {
             const update = msg.params.update;
-            if (calls.update(update) === "native") {
+            const completed = calls.update(update);
+            if (completed === "native") {
               finish(DOUBAO_NATIVE_STOPPED);
+              this.stop.abort();
+            } else if (completed?.isError && (lostConnector(update.rawOutput) || lostConnector(update.content))) {
+              finish("连接器暂时不可用");
               this.stop.abort();
             } else if (update?.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string" && said.length < 2000) said += update.content.text;
           }
@@ -369,16 +422,18 @@ class Session {
           asked = true;
           stdin.write(doubaoRequest(++pending, "session/prompt", { sessionId: session, prompt: [{ type: "text", text: question(this.server) }] }));
         } else {
-          finish(msg.result?.stopReason === "end_turn" ? undefined : "豆包未完成本次回答。");
+          incomplete = msg.result?.stopReason !== "end_turn";
+          finish();
         }
       }
     });
     if (asked) forgetDoubaoSession(program, env, cwd);
     if (failure) return failure;
-    // A spent allowance comes as Doubao's answer, "近 7 天免费额度已用完，预计12月22日 15:54 恢复。", with a link to subscribe.
-    if (/额度已?用(?:完|尽)|quota/i.test(said)) return said.replace(/\[[^\]]*\]\([^)]*\)/g, "").trim();
+    // Doubao can report a refusal as its answer rather than an RPC error.
+    if (doubaoBusy(said) || doubaoDisconnected(said) || /额度已?用(?:完|尽)|quota/i.test(said)) return said.replace(/\[[^\]]*\]\([^)]*\)/g, "").trim();
     if (pending && !exit.aborted) return exit.code === 0 ? "豆包连接意外中断。" : exit.stderr.trim().split("\n").slice(-3).join(" ") || `程序意外退出（${exit.code}）`;
-    return undefined;
+    if (incomplete) return "豆包未完成本次回答。";
+    return this.fresh ? "豆包未能领取转换任务，请稍后重试。" : undefined;
   }
 }
 

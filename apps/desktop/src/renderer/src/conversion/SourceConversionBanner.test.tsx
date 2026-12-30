@@ -611,6 +611,16 @@ describe("source conversion banner", () => {
       render(task({ status: "failed", error: "401 Unauthorized" }), callbacks);
       expect(labels()).toEqual(["交给外部 AI 应用", "继续转换", "打开模型设置"]);
     });
+    it("lets the teacher resume a temporary Doubao pause without payment or setup", async () => {
+      for (const error of ["豆包 CLI 请求过于频繁", "豆包 CLI 连接已断开", "豆包 CLI 没有返回转换结果", "豆包 CLI 尚未登录或登录已过期"]) {
+        const callbacks = render(task({ status: "failed", error }), handlers(), file, { topUp: { label: "去充值", url: "https://example.org" } });
+        expect(detail()).toContain(error);
+        expect(labels().join(" ")).not.toMatch(/充值|设置/);
+        expect(container.querySelector("button.primary")!.textContent).toBe("继续转换");
+        await press("继续转换");
+        expect(callbacks.onResume).toHaveBeenCalled();
+      }
+    });
     it("says when a command-line tool's allowance is back rather than to top it up", () => {
       const error = "豆包 CLI 的使用额度已用完，预计 12月22日 15:54 恢复。（近 7 天免费额度已用完，预计12月22日 15:54 恢复。）";
       render(task({ status: "failed", error }));

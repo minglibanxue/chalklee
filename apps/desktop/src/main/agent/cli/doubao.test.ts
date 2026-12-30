@@ -4,7 +4,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appLog } from "../../diagnostics/log";
-import { doubaoSessionsForgotten, DoubaoToolCalls, runDoubao } from "./doubao";
+import { doubaoFailure, doubaoSessionsForgotten, DoubaoToolCalls, runDoubao } from "./doubao";
 import { runCliProcess } from "./process";
 
 vi.mock("./process", () => ({
@@ -15,6 +15,12 @@ vi.mock("../mcpLaunchPath", async importOriginal => ({
   ...await importOriginal<typeof import("../mcpLaunchPath")>(),
   windowsShortPath: async (file: string) => file.endsWith("node.exe") ? "C:\\PROGRA~1\\nodejs\\node.exe" : null
 }));
+
+it("distinguishes a lost runtime and unavailable authentication from a required sign-in", () => {
+  expect(doubaoFailure({ code: -32000, message: "auth_unavailable: 运行时与共享服务断开连接" })).toContain("连接已断开");
+  expect(doubaoFailure({ code: -32000, message: "auth_unavailable" })).not.toContain("未登录");
+  expect(doubaoFailure({ code: -32000, data: { reason: "login_required" } })).toContain("未登录");
+});
 
 describe("Doubao task and result notifications", () => {
   const request = {
