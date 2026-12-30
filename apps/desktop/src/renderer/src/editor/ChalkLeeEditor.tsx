@@ -1,3 +1,7 @@
+import { chalkLeeInlineMathEditingKey } from "./inlineMathEditing";
+import { splitChalkLeeQuestionRegionMarkerPaste } from "./extensions/regionMarkers";
+import { paperPasteSource, pastePaperSource } from "./paperPaste";
+import { withSourceFormulas } from "./formulaSource";
 import { keptPageHeading } from "../../../shared/conversion/tasks";
 import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "./blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
@@ -61,7 +65,7 @@ import { ChalkLeeMathEditingHost } from "./ChalkLeeMathEditor";
 import { requestChalkLeeMathEdit } from "./mathEditing";
 import { followSelectedPicture } from "./imageAnchors";
 import { blockContentKinds, FREE } from "./blockContent";
-import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, isChalkLeePlainTextClipboard, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
+import { chalkLeeDirectQuestionPasteTarget, chalkLeePristineBodySelectionPosition, chalkLeeSelectionControlsChanged, createChalkLeeFrameTaskScheduler, createChalkLeeReflowScheduler, isChalkLeeSafeDirectQuestionPaste, mergeChalkLeeSessionResources, recognitionReplacementWithOriginalParagraphs, setChalkLeeCaretAfterInsertedContent, setChalkLeeInsertedContentSelection, setChalkLeeInsertedQuestionRegionSelection } from "./editorWorkflow";
 import { alignChalkLeePageGaps, chalkLeeColumnLayout, chalkLeeEditedInlineImageStem, chalkLeeEditedTopLevelStem, chalkLeeEditedTopLevelText, chalkLeeLayoutAssetsLoading, chalkLeePageContentClipPath, createChalkLeePaginationSettler, currentChalkLeeViewportPage, measureWithoutChalkLeePageGaps } from "./pagination";
 import { CHALKLEE_FONT_SIZE_PRESETS, chalkLeeFontChoice, chalkLeeFontFamilyOptions, chalkLeeTextFontScript, normalizeChalkLeeFontSize, type ChalkLeeToolbarFlatItem, type ChalkLeeToolbarOverflowItem } from "./toolbar";
 import { useLocalFontFamilies } from "./localFonts";
@@ -989,18 +993,26 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           imageFilesRef.current(images);
           return true;
         }
-        const clipboard = event.clipboardData;
-        if (!clipboard || !isChalkLeePlainTextClipboard(Array.from(clipboard.types), clipboard.files.length, clipboard.getData("text/html"))) return false;
-        const text = clipboard.getData("text/plain").trim();
-        if (!text) return false;
+        const source = event.clipboardData && paperPasteSource(event.clipboardData);
+        if (!source) return false;
+        const text = source.trim();
         const result = parseQuestionTextBatchDetailed(text);
-        if (!result.drafts.length) return false;
         const target = chalkLeeDirectQuestionPasteTarget(
           view.state.doc,
           view.state.selection.from,
           view.state.selection.to
         );
-        if (!target) {
+        if (!target || !result.drafts.length) {
+          // A single marked answer or analysis still belongs to the question above it.
+          if (splitChalkLeeQuestionRegionMarkerPaste(source)) return false;
+          const paste = pastePaperSource(view.state, source, target);
+          if (paste) {
+            event.preventDefault();
+            view.dispatch(paste);
+            view.dispatch(closeHistory(view.state.tr));
+            return true;
+          }
+          if (!result.drafts.length) return false;
           window.setTimeout(() => {
             setEditorNotice("当前位置已有内容，已按原文粘贴；在空白段落粘贴可自动整理为题目");
           }, 0);
@@ -1013,7 +1025,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           archiveRef.current.document
         );
         if (isChalkLeeSafeDirectQuestionPaste(result)) {
-          const replacement = recognizedContent.map((node) => view.state.schema.nodeFromJSON(node));
+          const replacement = recognizedContent.map(node => withSourceFormulas(view.state.schema.nodeFromJSON(node)));
           let offset = 0;
           let lastQuestionAt: number | null = null;
           for (const node of replacement) {
@@ -3346,7 +3358,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       return;
     }
     const replacement = recognitionSuggestion.replacement
-      .map((node) => editor.schema.nodeFromJSON(node));
+      .map(node => withSourceFormulas(editor.schema.nodeFromJSON(node)));
     const selectedIndex = Math.max(0, replacement.findIndex((node) => node.type.name === "question" || node.type.name === "questionGroup"));
     const selectedAt = recognitionSuggestion.from + replacement.slice(0, selectedIndex).reduce((size, node) => size + node.nodeSize, 0);
     const transaction = closeHistory(editor.state.tr.replaceWith(recognitionSuggestion.from, recognitionSuggestion.to, replacement));
@@ -5251,7 +5263,21 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   );
   const noticeHasError = Boolean(editorNotice && /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice));
   return (
-    <section className="chalklee-editor-pane">
+    <section className="chalklee-editor-pane" onPasteCapture={event => {
+      // A whole question pasted into a just-inserted empty field belongs on the paper.
+      // Never redirect a single expression, a draft, or a paste over an existing formula.
+      if (!editor || isSample || typesetting || !(event.target instanceof Element) || !event.target.matches("math-field")) return;
+      const session = chalkLeeInlineMathEditingKey.getState(editor.state);
+      if (!session || session.editing || session.replaced || session.element.dataset.latex || !session.element.contains(event.target)) return;
+      const { doc, selection } = editor.state;
+      if (!chalkLeeDirectQuestionPasteTarget(doc, selection.from, selection.to)) return;
+      const source = paperPasteSource(event.clipboardData);
+      if (!source || !isChalkLeeSafeDirectQuestionPaste(parseQuestionTextBatchDetailed(source))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      flushChalkLeePendingEditorDrafts(editor);
+      editor.view.pasteText(source, event.nativeEvent);
+    }}>
       {outputAction ? <DocumentOutputDialog action={outputAction}
         view={outputDialogOpenedRef.current ?? paperView}
         paired={outputPairedRef.current}
@@ -6159,7 +6185,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         {editor && !isSample ? <ChalkLeeLineInsertMenu editor={editor} active={active} imageBusy={insertingImage} onInsert={executeInsertCommand}
           onInsertTable={(rows, columns, target) => insertTable(rows, columns, target)} onInsertKnowledge={insertKnowledgeBlock} /> : null}
         {editor && !isSample && !typesetting ? <ChalkLeePartDeleteButton editor={editor} active={active} /> : null}
-        {editor && !isSample ? <ChalkLeeQuestionMergeButton editor={editor} active={active} /> : null}
+        {editor && !isSample && !typesetting ? <ChalkLeeQuestionMergeButton editor={editor} active={active} onNotice={setEditorNotice} /> : null}
         <div key="scrollbar-y" ref={scrollbarYRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-y" aria-hidden="true" />
         <div key="scrollbar-x" ref={scrollbarXRef} className="chalklee-overlay-scrollbar chalklee-overlay-scrollbar-x" aria-hidden="true" />
       </div>

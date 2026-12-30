@@ -8,6 +8,7 @@ import {
 import { wordAnalysisLabel, wordAnalysisRegionLabel, wordAnswerLabel } from "../../../shared/conversion/wordSource";
 import { waitingAnswerPart, waitingAnswerPath } from "../../../shared/conversion/waitingAnswer";
 import { liftLeadingCitations, printedCitation, questionCitation } from "../../../shared/document/citation";
+import { withSourceFormulas } from "./formulaSource";
 import { parseChalkLeeInlineOptionSequence } from "./editing";
 import { makeChalkLeeSequentialNumbersAuto } from "./extensions/questionCommands";
 import { CHALKLEE_PRINTED_NUMBERS_KEPT } from "./fixedNumberRuns";
@@ -549,13 +550,32 @@ function joinReading(state: EditorState, target: NonNullable<ReturnType<typeof j
 /** Words of a run and the questions they are read as. */
 interface Reread { run: Run; lines: Line[]; plan: Plan }
 
+/** A web code block can have its stem, options and answer in one paragraph. Only
+ * split it for marking when it actually has consecutive option lines. */
+function linesForMarking(node: ProseMirrorNode) {
+  if (node.type.name !== "paragraph" || node.attrs.listType || !node.children.some(child => child.type.name === "hardBreak")) return [node];
+  const lines: ProseMirrorNode[] = [];
+  let start = 0, options = 0;
+  const add = (end: number) => {
+    const line = node.cut(start, end);
+    const label = OPTION_START.exec(chalkLeeLineText(line))?.[1].normalize("NFKC");
+    if (label && label === LETTERS[options]) options++;
+    lines.push(line);
+    start = end + 1;
+  };
+  node.forEach((child, offset) => { if (child.type.name === "hardBreak") add(offset); });
+  add(node.content.size);
+  if (options < 2) return [node];
+  return lines.map((line, i) => i === 0 ? line : line.type.create({ ...line.attrs, id: newId() }, line.content, line.marks));
+}
+
 /**
  * What 设为题目 reads in a run: its words, or, where it holds questions already, the ones printed as questions among
  * the words between them. The questions there stay as they are.
  */
 function rereadRun(state: EditorState, run: Run): Reread[] {
   const read = (part: Run, among?: { before?: Before }): Reread[] => {
-    const lines = readLines(part.blocks.map(({ node }) => node), part.listed), plan = planQuestions(lines, among);
+    const lines = readLines(part.blocks.flatMap(({ node }) => linesForMarking(node)), part.listed), plan = planQuestions(lines, among);
     return plan ? [{ run: part, lines, plan }] : [];
   };
   if (run.blocks.every(({ node }) => isPlain(node))) return read(run);
@@ -636,7 +656,7 @@ function buildQuestion(schema: Schema, reading: Reading, number: Number, build: 
   // "（2018 蛟川二模）" at the start of its words is the question's source, printed after its number, as converting reads it.
   const json = question.toJSON() as JSONContent;
   liftLeadingCitations({ content: { type: "doc", content: [json] } } as never);
-  const lifted = schema.nodeFromJSON(json);
+  const lifted = withSourceFormulas(schema.nodeFromJSON(json));
   lifted.check();
   return lifted;
 }

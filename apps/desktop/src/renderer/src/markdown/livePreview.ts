@@ -5,6 +5,8 @@ import { searchPanelOpen } from "@codemirror/search";
 import { renderMarkdownBlock, renderMath } from "./render";
 import { markdownPicture, showMarkdownImages, type MarkdownImages } from "./images";
 import { localImagePaths } from "../../../shared/markdown/localImages";
+import { inlineMath } from "../../../shared/markdown/math";
+export { inlineMath };
 
 type SyntaxNode = ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]>;
 export type PreviewBlock = { from: number; to: number; kind: "properties" | "table" | "math" };
@@ -272,28 +274,6 @@ class Formula extends WidgetType {
   eq(other: Formula) { return other.latex === this.latex; }
   toDOM() { const formula = document.createElement("span"); formula.className = "cm-md-formula"; formula.innerHTML = renderMath(this.latex, false); return formula; }
   ignoreEvent() { return false; }
-}
-
-/** Inline formulas in one line, by the rules of shared/markdown/math.ts: `$…$`, `$$…$$`, `\(…\)` and `\[…\]`. */
-export function inlineMath(text: string) {
-  const found: Array<{ from: number; to: number; latex: string }> = [];
-  for (let at = 0; at < text.length; at++) {
-    let open = "", close = "";
-    if (text.startsWith("$$", at)) open = close = "$$";
-    else if (text[at] === "$") open = close = "$";
-    else if (text.startsWith("\\(", at)) { open = "\\("; close = "\\)"; }
-    else if (text.startsWith("\\[", at)) { open = "\\["; close = "\\]"; }
-    else { if (text[at] === "\\") at++; continue; }
-    let end = at + open.length;
-    while ((end = text.indexOf(close, end)) !== -1 && text[end - 1] === "\\" && close === "$") end++;
-    if (end === -1) continue;
-    const latex = text.slice(at + open.length, end);
-    // "$5 和 $10" is money, not a formula: an inline $ needs non-space edges.
-    if (!latex.trim() || open === "$" && /^\s|[\s，、。！？：；]$/.test(latex)) continue;
-    found.push({ from: at, to: end + close.length, latex: latex.trim() });
-    at = end + close.length - 1;
-  }
-  return found;
 }
 
 const hidden = Decoration.replace({});

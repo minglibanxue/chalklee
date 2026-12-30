@@ -7,7 +7,7 @@ import { EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm
 import type { EditorView } from "@tiptap/pm/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, matchChalkLeeQuestionRegionMarkerInput } from "./extensions/authoringShared";
-import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeBlankNode, ChalkLeeInlineMathNode, ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeQuestionRegionAuthoringExtension } from "./extensions/regionAuthoring";
 import { ChalkLeeStableIdExtension, chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
@@ -18,6 +18,8 @@ const schema = getSchema([
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
   ChalkLeeBlankNode,
+  ChalkLeeInlineMathNode,
+  ChalkLeeBlockMathNode,
   ChalkLeeTableNode,
   ChalkLeeTableRowNode,
   ChalkLeeTableCellNode,
@@ -507,6 +509,19 @@ describe("ChalkLee answer and analysis region autoformat", () => {
     expect(retainedAnswer?.textContent).toBe("");
     expect(questionChildTypes(harness.state().doc).filter((type) => type === "questionAnswer")).toHaveLength(1);
     expect(selectedRegion(harness.state())).toBe("questionAnswer");
+  });
+
+  it("pastes an answer with editable formulas in one undoable edit", () => {
+    const answer = region("questionAnswer", "formula_answer", [paragraph("answer_line")]);
+    const initial = questionDocument([answer]);
+    const harness = answerEnterHarness(initial.copy(initial.content.addToEnd(paragraph("tail"))), "answer_line");
+    const before = harness.state().doc;
+    expect(pastePlainText(harness, "答案：得 $a=2$")).toBe(true);
+    const body = questionRegion(harness.state().doc, "questionAnswer")!.firstChild!;
+    expect(body.textContent).toBe("得 ");
+    expect(body.lastChild?.attrs.latex).toBe("a=2");
+    expect(harness.undo()).toBe(true);
+    expect(harness.state().doc.eq(before)).toBe(true);
   });
 
   it("leaves a pasted `答案：` line with a formula to the ordinary paste, which keeps the formula", () => {

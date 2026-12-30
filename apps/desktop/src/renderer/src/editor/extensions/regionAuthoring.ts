@@ -1,5 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+import { pastePaperSource } from "../paperPaste";
 import { chalkLeeRegionExitKey } from "../regionExit";
 import { chalkLeeNodeIdOccursOnce, chalkLeeStableNodeId } from "./authoringShared";
 import { type ChalkLeeQuestionRegionNavigationSeparatorEvidence, type ChalkLeeQuestionRegionNavigationSeparatorMatcher, splitChalkLeeQuestionRegionMarkerPaste, handleChalkLeeQuestionRegionMarkerTextInput } from "./regionMarkers";
@@ -59,7 +61,7 @@ export const ChalkLeeQuestionRegionAuthoringExtension = Extension.create({
           const text = event.clipboardData?.getData("text/plain") ?? "";
           const pasted = splitChalkLeeQuestionRegionMarkerPaste(text);
           if (!pasted) return false;
-          return handleChalkLeeQuestionRegionMarkerTextInput(
+          const entered = handleChalkLeeQuestionRegionMarkerTextInput(
             view,
             view.state.selection.from,
             view.state.selection.to,
@@ -70,6 +72,12 @@ export const ChalkLeeQuestionRegionAuthoringExtension = Extension.create({
               matchesRuntimeNavigationSeparator
             }
           );
+          if (entered || event.clipboardData?.getData("text/html") || !view.state.schema.nodes.mathInline) return entered;
+          const paste = pastePaperSource(view.state, text, null);
+          if (!paste) return false;
+          view.dispatch(paste);
+          view.dispatch(closeHistory(view.state.tr));
+          return true;
         }
       }
     })];

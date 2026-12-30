@@ -1,7 +1,8 @@
 import { closeHistory } from "@tiptap/pm/history";
-import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { withSourceFormulas } from "../formulaSource";
 import { chalkLeeQuestionWithSolutions } from "../groupSolutions";
 import { matchChalkLeeQuestionStemNumberPrefix, isChalkLeeNonQuestionAuthoringParagraph, chalkLeeExactMarkerParagraph, chalkLeeSelectedExactParagraphRange, chalkLeeIsPlainEmptySeparatorParagraph, chalkLeeExpectedTopLevelQuestionNumber, chalkLeeNodePositionById, chalkLeeNodeIdOccursOnce, chalkLeeOptionAuthoringContextIdentity, dispatchChalkLeeFreeAuthoringStatus, CHALKLEE_REVEAL_QUESTION_REGION_META, type ChalkLeeQuestionRegionMarkerMatch, matchChalkLeeQuestionRegionMarkerInput, chalkLeeAdjacentRootQuestion, chalkLeeSelectedQuestionRegionMarker, revealChalkLeeQuestionRegion, chalkLeeStableNodeId, chalkLeeUniqueNodeIdFactory, chalkLeeOptionHasRenderableContent } from "./authoringShared";
 
@@ -417,7 +418,16 @@ export function handleChalkLeeQuestionRegionMarkerTextInput(
   if (atomicHistory) closeHistory(rawTransaction);
   view.dispatch(rawTransaction);
   const finish = () => {
-    if (body) view.dispatch(view.state.tr.insertText(body).scrollIntoView());
+    if (body) {
+      const { schema, tr, selection, storedMarks } = view.state;
+      const line = options.body && schema.nodes.mathInline
+        ? withSourceFormulas(schema.nodes.paragraph.create(null, schema.text(body, storedMarks ?? selection.$from.marks())))
+        : null;
+      if (line && line.type === schema.nodes.blockMath) tr.replaceSelectionWith(line);
+      else if (line?.children.some(child => child.type === schema.nodes.mathInline)) tr.replaceSelection(new Slice(line.content, 0, 0));
+      else tr.insertText(body);
+      view.dispatch(tr.scrollIntoView());
+    }
     if (atomicHistory) view.dispatch(closeHistory(view.state.tr));
   };
   const actual = chalkLeeSelectedQuestionRegionMarker(view.state, sourceParagraphId);

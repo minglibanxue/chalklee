@@ -1,3 +1,4 @@
+import { withSourceFormulas } from "./formulaSource";
 import { splitBlockAs } from "@tiptap/pm/commands";
 import { closeHistory, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -293,7 +294,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
       runtimeAuthoringSource: match ? {
         kind: "question-number", paragraph: paragraph.copy(node.content.cut(0, match[0].length)).toJSON()
       } : { kind: "block-conversion" }
-    }, state.schema.nodes.questionStem.create({ id: `node_${crypto.randomUUID()}` }, paragraph));
+    }, state.schema.nodes.questionStem.create({ id: `node_${crypto.randomUUID()}` }, withSourceFormulas(paragraph)));
     transaction.replaceWith(position, position + node.nodeSize, question);
     preserveTextSelection(state, transaction, -(match?.[0].length ?? 0), node.attrs.id);
   } else {

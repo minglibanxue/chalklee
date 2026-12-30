@@ -1,3 +1,4 @@
+import { extendFormulaDrag } from "./formulaDrag";
 import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
@@ -428,7 +429,11 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     const undoable = () => setHistory({ canUndo: field.canUndo(), canRedo: field.canRedo() });
     const outside = (event: PointerEvent) => {
       const path = event.composedPath();
-      if (!path.includes(wrapper) && !path.includes(bar) && !names.contains(path)) current.current.onCommit(current.current.readDraft(), false);
+      if (path.includes(field) && event.button === 0 && event.pointerType === "mouse" && !event.shiftKey) {
+        // The active field captures the pointer and may suppress the synthetic mouse events.
+        dragging = null;
+        watchDrag(true);
+      } else if (!path.includes(wrapper) && !path.includes(bar) && !names.contains(path)) current.current.onCommit(current.current.readDraft(), false);
     };
     wrapper.addEventListener("keydown", keys, true);
     wrapper.addEventListener("keydown", isolate);
@@ -439,7 +444,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     document.addEventListener("pointerdown", outside, true);
     // Opened by a drag on the formula: what is dragged over is selected once the field is drawn, the selection
     // following the pointer until it is let go, as a drag in the field does.
-    const dragging = typeof caret === "object" && caret.from ? { from: caret.from, to: { x: caret.x, y: caret.y }, anchor: -1, drawn: false } : null;
+    let dragging = typeof caret === "object" && caret.from ? { from: caret.from, to: { x: caret.x, y: caret.y }, anchor: -1, drawn: false } : null;
     const followDrag = () => {
       if (!dragging?.drawn) return;
       const { from, to } = dragging;
@@ -447,27 +452,52 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       const focus = field.getOffsetFromPoint(to.x, to.y, { bias: to.x < from.x ? -1 : to.x > from.x ? 1 : 0 });
       if (dragging.anchor >= 0 && focus >= 0) selectChalkLeeMathRange(field, dragging.anchor, focus);
     };
-    const stopDrag = () => {
-      window.removeEventListener("mousemove", drag, true);
-      window.removeEventListener("mouseup", drag, true);
-    };
+    let watching: AbortController | undefined;
+    const stopDrag = () => watching?.abort();
     const drag = (event: MouseEvent) => {
-      if (!dragging) return;
+      const released = event.type === "mouseup" || event.type === "pointerup" || !(event.buttons & 1);
+      const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      if (now?.key === sessionKey && now.editing) {
+        const bounds = (now.shown ? field : shownFormula())?.getBoundingClientRect();
+        // Tolerate a little vertical drift when selecting a numerator or superscript.
+        if (bounds?.width && (event.clientX < bounds.left - 4 || event.clientX > bounds.right + 4
+          || event.clientY < bounds.top - 6 || event.clientY > bounds.bottom + 6)) {
+          stopDrag();
+          // End the field's own pointer tracking before unmounting it. Otherwise its
+          // outstanding move/up listener can run against an already detached field.
+          if (event instanceof PointerEvent) {
+            const captured = event.composedPath().find(el => el instanceof Element && el.hasPointerCapture(event.pointerId));
+            captured?.dispatchEvent(new PointerEvent("pointercancel", { pointerId: event.pointerId, bubbles: true }));
+          }
+          current.current.onCommit(current.current.readDraft(), false);
+          extendFormulaDrag(editor, now.position, event);
+          return;
+        }
+      }
+      if (!dragging) {
+        if (released) stopDrag();
+        return;
+      }
       dragging.to = { x: event.clientX, y: event.clientY };
       followDrag();
-      if (event.type !== "mouseup" && event.buttons & 1) return;
+      if (!released) return;
       stopDrag();
-      // The paper's own selection, drawn on by the drag past the formula, is the formula again, as after a click.
-      const now = chalkLeeInlineMathEditingKey.getState(editor.state);
+      // A drag confined to the field leaves its selection in the formula.
       const { selection, doc } = editor.state;
       if (now?.key === sessionKey && now.editing && !(selection instanceof NodeSelection && selection.from === now.position)) {
         editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(doc, now.position)));
       }
     };
-    if (dragging) {
-      window.addEventListener("mousemove", drag, true);
-      window.addEventListener("mouseup", drag, true);
+    function watchDrag(captured: boolean) {
+      stopDrag();
+      watching = new AbortController();
+      const options = { capture: true, signal: watching.signal };
+      window.addEventListener(captured ? "pointermove" : "mousemove", drag, options);
+      window.addEventListener(captured ? "pointerup" : "mouseup", drag, options);
+      window.addEventListener("blur", stopDrag, { signal: watching.signal });
+      window.addEventListener("pointercancel", stopDrag, options);
     }
+    if (dragging) watchDrag(false);
     // The field draws the formula in the next frame, before this: it then takes the formula's place in one step.
     const frame = window.requestAnimationFrame(() => {
       const now = chalkLeeInlineMathEditingKey.getState(editor.state);
@@ -534,7 +564,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
       });
       return;
     }
-    field.insert(latex, { format: "latex", selectionMode: "placeholder", focus: true, feedback: false });
+    field.insert(latex, { mode: "math", format: "latex", selectionMode: "placeholder", focus: true, feedback: false });
     change(readDraft());
   }
   function write(entry: MathToolEntry) {

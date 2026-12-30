@@ -3,14 +3,16 @@ import { CHALKLEE_ARC_CLASS } from "../../../shared/document/mathLatex";
 import arcCss from "../styles/app/math-arc.css?raw";
 import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxEnding, mathNumberBoxToLeave, mathRowEndsWithComma, mathSpaceStep, mathTimesSign, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
 
-/** What the rules read of the field's model: the atoms around the caret and the offsets between them. */
+/** The input mode, the atoms around the caret and the offsets between them. */
 interface MathTypingModel {
+  mode: MathfieldElement["mode"];
   position: number;
   anchor: number;
   readonly selectionIsCollapsed: boolean;
   readonly parentEnvironment?: MathTypingRows;
   at(offset: number): MathTypingAtom;
   offsetOf(atom: MathTypingAtom): number;
+  deleteAtoms?(range: [number, number]): void;
 }
 
 /** The field's model, which the public API does not show; null if a later version keeps it elsewhere. */
@@ -203,6 +205,19 @@ export function typeMathInLetters(element: typeof MathfieldElement) {
   element.createHTML = (html: string) => create(html.replace(KEYBOARD_SINK, "<input type=password $1>"));
 }
 
+/** A text box is a placeholder too, but its LaTeX includes the surrounding \text. */
+function selectedBoxMode(field: MathfieldElement, model = typingModel(field)) {
+  const { ranges } = field.selection;
+  if (ranges.length !== 1 || ranges[0][1] - ranges[0][0] !== 1) return null;
+  if (model) {
+    const atom = model.at(ranges[0][1]);
+    if (atom?.type !== "placeholder") return null;
+    return atom.mode === "text" ? "text" : "math";
+  }
+  const latex = field.getValue(field.selection, "latex");
+  return latex === "\\text{\\placeholder{}}" ? "text" : latex === "\\placeholder{}" ? "math" : null;
+}
+
 /**
  * Keeps a field's password input in step: words written in a formula are typed with the input method again, what
  * the field has read is cleared, and copying, which a password input refuses, is let through for the field to give
@@ -211,36 +226,64 @@ export function typeMathInLetters(element: typeof MathfieldElement) {
 export function attachLetterKeyboard(field: MathfieldElement, host: HTMLElement): () => void {
   const sink = field.shadowRoot?.querySelector<HTMLInputElement>("input.ML__keyboard-sink");
   if (!sink) return () => {};
-  const follow = () => { sink.type = field.mode === "text" ? "text" : "password"; };
-  // MathLive selects the sink's DOM contents when it clears a placeholder on keydown. Restore the input's
-  // own caret before Chromium inserts that same key, or the first character in the box is lost.
-  const restoreCaret = () => {
-    if (sink.type === "password" && !sink.value && field.selectionIsCollapsed && field.shadowRoot?.activeElement === sink) {
+  let composingText = false, replacingTextBox = false;
+  const follow = (event?: Event) => {
+    // Removing the box and updating the composition both briefly put the caret on the preceding math atom.
+    if (event && field.mode === "math" && (composingText || replacingTextBox)) { event.preventDefault(); return; }
+    const type = field.mode === "text" ? "text" : "password";
+    if (sink.type !== type) sink.type = type;
+  };
+  const selectionChanged = () => {
+    const model = typingModel(field);
+    const box = selectedBoxMode(field, model);
+    // MathLive follows a collapsed caret's mode only. Its public mode setter converts a selection into
+    // literal text and adds an undo step. Keep the box selected for the first character to replace.
+    if (box && model) model.mode = box;
+    follow();
+    // Clearing a placeholder selects the sink's DOM contents. Restore its own caret before the first key.
+    if (!composingText && (sink.type === "password" || replacingTextBox) && !sink.value && field.selectionIsCollapsed && field.shadowRoot?.activeElement === sink) {
       sink.setSelectionRange(0, 0);
     }
+    replacingTextBox = false;
   };
   const clear = (event: Event) => { if (!(event as InputEvent).isComposing) sink.value = ""; };
-  const composed = () => window.setTimeout(() => { sink.value = ""; });
-  const copy = (event: KeyboardEvent) => {
+  const composing = () => {
+    composingText = field.mode === "text";
+    const model = typingModel(field);
+    if (!composingText || !model?.deleteAtoms || selectedBoxMode(field, model) !== "text") return;
+    // Composition normally deletes the whole structure if its only content is selected. Replace just
+    // the placeholder, as MathLive does for a printable key, so the fraction or root around it survives.
+    sink.textContent = "";
+    model.deleteAtoms(field.selection.ranges[0]);
+  };
+  const composed = () => {
+    composingText = false;
+    window.setTimeout(() => { if (!composingText) sink.value = ""; });
+  };
+  const keydown = (event: KeyboardEvent) => {
+    if (!event.composedPath().includes(field)) return;
+    replacingTextBox = event.key.length === 1 && plain(event) && field.mode === "text" && selectedBoxMode(field) === "text";
     if (!(event.metaKey || event.ctrlKey) || event.altKey || !["c", "x"].includes(event.key.toLowerCase())) return;
-    if (sink.type !== "password" || !event.composedPath().includes(field)) return;
+    if (sink.type !== "password") return;
     sink.type = "text";
     sink.value = " ";
     sink.select();
     window.setTimeout(() => { sink.value = ""; follow(); });
   };
-  follow();
+  selectionChanged();
   sink.addEventListener("input", clear);
+  field.addEventListener("compositionstart", composing, true);
   sink.addEventListener("compositionend", composed);
   field.addEventListener("mode-change", follow);
-  field.addEventListener("selection-change", restoreCaret);
-  host.addEventListener("keydown", copy, true);
+  field.addEventListener("selection-change", selectionChanged);
+  host.addEventListener("keydown", keydown, true);
   return () => {
     sink.removeEventListener("input", clear);
+    field.removeEventListener("compositionstart", composing, true);
     sink.removeEventListener("compositionend", composed);
     field.removeEventListener("mode-change", follow);
-    field.removeEventListener("selection-change", restoreCaret);
-    host.removeEventListener("keydown", copy, true);
+    field.removeEventListener("selection-change", selectionChanged);
+    host.removeEventListener("keydown", keydown, true);
   };
 }
 
@@ -260,7 +303,7 @@ export function showCaretInEmptyBox(field: MathfieldElement): () => void {
       emptyBoxSheet.replaceSync(`
         :is(.ML__caret, .ML__text-caret, .ML__latex-caret)::after { --_caret-width: 1px; border-radius: 0; }
         :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id] { position: relative; color: var(--caret-color); opacity: 1; }
-        :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id]::after {
+        :host(.chalklee-in-empty-box) .ML__focused .ML__selected[data-atom-id]:not(:empty)::after {
           content: ""; position: absolute; left: 50%; top: 50%; height: .6em; transform: translate(-50%, -50%);
           border-left: 1px solid var(--caret-color);
           animation: ML__caret-blink 1.05s step-end forwards infinite;
@@ -270,9 +313,7 @@ export function showCaretInEmptyBox(field: MathfieldElement): () => void {
     if (root && emptyBoxSheet && !root.adoptedStyleSheets.includes(emptyBoxSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, emptyBoxSheet];
   } catch { emptyBoxSheet = null; }
   const follow = () => {
-    const ranges = field.selection.ranges;
-    const empty = ranges.length === 1 && ranges[0][1] - ranges[0][0] === 1 && field.getValue(field.selection, "latex") === "\\placeholder{}";
-    field.classList.toggle("chalklee-in-empty-box", empty);
+    field.classList.toggle("chalklee-in-empty-box", selectedBoxMode(field) !== null);
   };
   follow();
   field.addEventListener("selection-change", follow);
@@ -331,7 +372,7 @@ export function writeOverLetters(field: MathfieldElement, mark: MathOverMark) {
     if (letters) field.selection = { ranges: [[model.position - letters, model.position]], direction: "forward" };
   }
   const latex = OVER_MARKS[mark](model?.selectionIsCollapsed === false && !letters ? 2 : letters || 1);
-  field.insert(letters || model?.selectionIsCollapsed === false ? latex : latex.replace("#@", "#?"), { format: "latex", selectionMode: letters ? "after" : "placeholder", focus: true, feedback: false });
+  field.insert(letters || model?.selectionIsCollapsed === false ? latex : latex.replace("#@", "#?"), { mode: "math", format: "latex", selectionMode: letters ? "after" : "placeholder", focus: true, feedback: false });
 }
 
 /** After a mark written up, such as a degree sign, the caret goes on beside it rather than up in it. */

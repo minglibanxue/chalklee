@@ -39,6 +39,39 @@ function readOptional(text: string, start: number): { content: string; end: numb
   return null;
 }
 
+/** A renderer can draw a fraction bar or radical even when its arguments are missing.
+ * Check each command, including nested ones, before replacing source text with a formula.
+ * A single token is also a valid argument, as in \frac12, \frac\pi2 or \sqrt x. */
+export function hasIncompleteFractionOrRoot(text: string): boolean {
+  const token = /\\(?:[A-Za-z]+|.)|[^\s\\{}^_&]/uy;
+  for (const match of text.matchAll(/\\(?:[A-Za-z]+|.)/gu)) {
+    const command = match[0];
+    if (command !== "\\sqrt" && !/^\\[cdt]?frac$/.test(command)) continue;
+    let at = match.index + command.length;
+    if (command === "\\sqrt" || command === "\\cfrac") {
+      while (/\s/.test(text[at] ?? "")) at++;
+      if (text[at] === "[") {
+        const option = readOptional(text, at);
+        if (!option) return true;
+        at = option.end;
+      }
+    }
+    for (let remaining = command === "\\sqrt" ? 1 : 2; remaining > 0; remaining--) {
+      while (/\s/.test(text[at] ?? "")) at++;
+      if (text[at] === "{") {
+        const group = readGroup(text, at);
+        if (!group?.content.trim()) return true;
+        at = group.end;
+      } else {
+        token.lastIndex = at;
+        if (!token.test(text)) return true;
+        at = token.lastIndex;
+      }
+    }
+  }
+  return false;
+}
+
 /** siunitx units, either as macros (\kilo\metre\per\second) or literally (km/s, m.s^{-1}). */
 export function siunitxUnit(unit: string): string {
   const source = unit.trim();
