@@ -9,4 +9,5 @@
 ## 确认
 
 - [ ] 已阅读[参与贡献](https://github.com/seven0x16/chalklee/blob/main/CONTRIBUTING.md)，没有提交真实教学资料、凭据和个人配置
-- [ ] 首次贡献：开 PR 后在下面回复[贡献者许可协议第 8 条](https://github.com/seven0x16/chalklee/blob/main/CLA.md#8-签署方式)中的那句话，签一次即可
+
+首次贡献者请按 CLA 机器人的提示完成签署，已签署的贡献者无需重复操作。
