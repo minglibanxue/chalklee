@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Crop, LoaderCircle, PencilLine, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_IMAGE_BACKGROUND_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot, type ChalkLeeImageBackgroundRequest } from "./imagePairs";
 import { chalkLeePictureBackground } from "./imageFiles";
@@ -632,11 +632,17 @@ export function ChalkLeeImageView({ editor, node, selected, decorations, getPos,
           ? <button type="button" disabled={!loaded} title="对照原图，让 ChalkLee AI 改或手动修改；双击图片直接手动修改" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />对照修改</button>
           : redraws && drawnStatus === "review" ? <button type="button" disabled={!loaded} title="对照原图，决定是否采用" onClick={() => redraws.open(imageId)}><Sparkles size={15} strokeWidth={1.9} />核对重画图</button>
           : redraws && drawnStatus === "original" ? <button type="button" disabled={!loaded} title="显示之前重画的图，不用重新画" onClick={() => void redraws.bringBack(imageId)}><Sparkles size={15} strokeWidth={1.9} />换回重画图</button>
-          : redraws && !redraw ? <button type="button" disabled={!loaded || working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
-            // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
-            editor.view.focus();
-            void redraws.redraw(imageId);
-          }}><Sparkles size={15} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
+          : redraws && !redraw ? <>
+            <button type="button" disabled={!loaded || working !== null || waiting} title={declined ? "这张图不容易画准，仍然照原图重画" : "用 ChalkLee AI 照原图重画成清晰的线条图，画好后对照原图决定是否采用"} onClick={() => {
+              // The button is disabled while it draws; the paper keeps the focus, so the picture's tools stay, with "仍然重画" if the model would not draw it.
+              editor.view.focus();
+              void redraws.redraw(imageId);
+            }}><Sparkles size={15} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button>
+            <button type="button" disabled={!loaded || working !== null || waiting} title="不靠 AI，照着原图自己画线、标字母，画完直接采用；离线也能用" onClick={() => {
+              editor.view.focus();
+              void redraws.drawByHand(imageId);
+            }}><PencilLine size={15} strokeWidth={1.9} />手动绘制</button>
+          </> : null : null}
         {showAssetTools && redraws?.batches && assetId && picturesEditable ? <button type="button" disabled={!loaded} title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
         {recognizable ? <button type="button" disabled={recognizing || working !== null || waiting} title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => {
           // As with redrawing, the paper keeps the focus while the button is disabled.

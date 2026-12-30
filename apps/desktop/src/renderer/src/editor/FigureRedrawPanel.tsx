@@ -84,7 +84,8 @@ function Panel({ imageId, editor, redraws, original, editing, expanded, onExpand
   const attrs = useMemo(() => findFigure(doc, imageId)?.node.attrs, [doc, imageId]);
   // Both what is on the page and what was done to it say which drawing this is.
   const compared = useMemo(() => redraws.compared(imageId), [redraws, imageId, doc, state]);
-  const redraw = compared?.redraw ?? null, status = compared?.status ?? null, waits = status === "review";
+  const draft = useSyncExternalStore(redraws.subscribe, () => redraws.draft(imageId));
+  const redraw = compared?.redraw ?? draft ?? null, status = compared?.status ?? null, waits = status === "review";
   const session = useMemo(() => reviewList.filter(id => Boolean(redraws.compared(id))), [reviewList, redraws, doc, state]);
   const index = session.indexOf(imageId), inReview = index >= 0, showNav = inReview && session.length > 1;
   const previous = showNav && index > 0 ? session[index - 1] : null;

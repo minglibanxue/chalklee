@@ -696,6 +696,28 @@ describe("what an AI does with the pictures", () => {
     await vi.waitFor(() => expect(redraws.batch()?.running).toBe(false));
     expect(["b", "c"].map(id => redraws.status(id))).toEqual(["none", "none"]);
   });
+
+  it("opens a blank drawing to work on by hand without a model, and uses what was drawn at once", async () => {
+    const { redraws, current, saved, api, view } = setup(), before = view.state.doc;
+    await redraws.drawByHand("figure");
+    const blank = redraws.draft("figure")!;
+    expect([redraws.editing(), redraws.openId, current(), api.redraw.mock.calls.length, chalkLeeRedrawIssues(blank)]).toEqual([true, "figure", null, 0, []]);
+    expect(blank.tikz).toContain("\\path (0,0) rectangle (12,-9);");
+    expect([blank.fontSizePt, blank.lineScale! > 1, blank.spacingScale! > 1]).toEqual([13.7, true, true]);
+    const written = blank.tikz.replace("\\end{tikzpicture}", "\\draw (1,-8) -- (10,-8);\n\\end{tikzpicture}");
+    await redraws.change("figure", blank, written, "画一条线");
+    expect([current()?.tikz, redraws.draft("figure"), redraws.status("figure"), saved.map(step => [step.kind, step.waits]), view.state.doc.eq(before)]).toEqual([written, null, "used", [["draw", undefined]], false]);
+    redraws.endEdit();
+    expect([redraws.editing(), redraws.openId, redraws.status("figure")]).toEqual([false, "figure", "used"]);
+  });
+
+  it("closes a blank drawing left untouched without writing anything down", async () => {
+    const { redraws, current, saved, view } = setup(), before = view.state.doc;
+    await redraws.drawByHand("figure");
+    expect(redraws.draft("figure")).not.toBeNull();
+    redraws.endEdit();
+    expect([redraws.draft("figure"), redraws.editing(), redraws.openId, view.state.doc.eq(before), saved.length, current()]).toEqual([null, false, null, true, 0, null]);
+  });
 });
 
 const tikz = (body: string) => `\\begin{tikzpicture}${body}\\end{tikzpicture}`;

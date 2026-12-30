@@ -131,6 +131,27 @@ function questionStart(doc: ProseMirrorNode, imageId: string): string {
 
 /** The text size of a drawing that has none of its own. */
 const BODY_PT = 10.5;
+/** A blank drawing's labels are grown to this size on the page, at most as much as figureLook grows them. */
+const READABLE_PT = 8, MOST_GROWTH = 1.4;
+
+/**
+ * A blank drawing as wide for its height as the original, with the frame its picture shows on the page, so the teacher
+ * can draw over the original without any AI. Its lines default to the width main lines have in redrawn pictures, and
+ * its labels to a size readable on the page.
+ */
+export async function blankRedraw(size: { width: number; height: number }, widthPt: number): Promise<ChalkLeeImageRedraw> {
+  const { renderTikz, MAIN_LINE_PT } = await import("@chalklee/tikz");
+  const [least, most] = CHALKLEE_REDRAW_SCALES, scale = (value: number) => Math.min(most, Math.max(least, Math.round(value * 100) / 100));
+  const wide = 12, high = Math.max(1, Math.round(wide * size.height / size.width * 1000) / 1000);
+  // y grows downwards here as on the page, so the frame goes down from the origin.
+  const tikz = `\\begin{tikzpicture}\n\\path (0,0) rectangle (${wide},${-high});\n\\end{tikzpicture}`;
+  const plain = renderTikz(tikz, { fontSizePt: BODY_PT }), shown = widthPt / Math.max(plain.widthPt, plain.heightPt * size.width / size.height);
+  const label = (plain.textPt || BODY_PT) * shown;
+  const fontSizePt = label >= READABLE_PT ? BODY_PT : Math.round(BODY_PT * Math.min(READABLE_PT / label, MOST_GROWTH) * 10) / 10;
+  const lineScale = scale(Math.min(MAIN_LINE_PT, widthPt * 0.015) / (0.4 * shown)), spacingScale = scale(1 / shown);
+  const look = { fontSizePt, lineScale, spacingScale };
+  return chalkLeeRedrawFields({ ...look, tikz, svg: chalkLeeRedrawSvg(renderTikz(tikz, look).svg, size) });
+}
 
 /** The drawing with lines and text as much larger as they can be without lines running together or text touching more. */
 function restyled(engine: typeof import("@chalklee/tikz"), base: ChalkLeeImageRedraw, lines: number, text: number): { redraw: ChalkLeeImageRedraw | null; crowded: boolean } {
@@ -295,6 +316,8 @@ export class FigureRedraws {
   private reading = new Map<string, Promise<void>>();
   /** The step each picture was last given, as several may have drawn the same. */
   private given = new Map<string, string>();
+  /** Blank drawings opened by hand, before anything has been put on them and written down. */
+  private drafts = new Map<string, ChalkLeeImageRedraw>();
   private listeners = new Set<() => void>();
   private disposed = false;
   private queue: string[] = [];
@@ -388,6 +411,8 @@ export class FigureRedraws {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   state = (imageId: string): FigureRedrawState => this.states.get(imageId) ?? IDLE;
   opened = () => this.openId;
+  /** The blank drawing being worked on by hand, before it is saved. */
+  draft = (imageId: string): ChalkLeeImageRedraw | null => this.drafts.get(imageId) ?? null;
   /** The pictures in the open review pass, or empty outside a review pass. */
   reviewList = (): readonly string[] => this.review;
   batch = (): FigureBatch | null => this.progress ?? this.behind().find(other => other.progress?.running)?.progress ?? null;
@@ -601,9 +626,23 @@ export class FigureRedraws {
     const { renderTikz, tikzChanges } = await import("@chalklee/tikz");
     const size = chalkLeeRedrawAtWidth(before.svg), frame = (svg: string) => chalkLeeRedrawSvg(svg, size);
     const redraw = chalkLeeRedrawFields({ ...before, tikz, svg: frame(renderTikz(tikz, before).svg) }), changed = tikzChanges(before.tikz, tikz, before);
-    const look = this.look(imageId, true);
+    const look = this.look(imageId, true), draft = this.drafts.get(imageId);
+    const fresh = Boolean(draft && draft.tikz === before.tikz && !this.compared(imageId));
     if (!look || chalkLeeRedrawIssues(redraw).length) throw new Error("这张图没有改成，请稍后再试");
-    if (!changed) return;
+    if (!changed) {
+      if (fresh) { this.drafts.delete(imageId); this.handEdit = null; this.openId = null; this.review = NO_IDS; this.changed(); }
+      return;
+    }
+    // What was drawn on a blank drawing from scratch goes on the page at once, as the teacher drew it.
+    if (fresh) {
+      if (!this.free(imageId) || this.state(imageId).waiting) throw new Error("这张题图正在重画，或文档暂时不能修改，请稍后再试。");
+      if (look.redraw) throw new Error("这张题图在这期间改过了，请重新查看后再提交。");
+      this.drafts.delete(imageId);
+      this.put(look.position, redraw);
+      this.given.set(imageId, this.record(imageId, { assetId: String(look.node.attrs.assetId), kind: "draw", from: null, redraw }).id);
+      this.update(imageId, { problem: null, declined: null, change: null });
+      return;
+    }
     this.keepDrawing({ operation: "keep", imageId, assetId: String(look.node.attrs.assetId), redraw, before: before.tikz, said, changed: frame(changed) }, true);
   }
 
@@ -750,14 +789,46 @@ export class FigureRedraws {
     this.handEdit = panel ? "panel" : "page";
     this.changed();
   }
+
+  /**
+   * Opens a blank drawing of the picture in the editor, over the original and without calling any AI, so the teacher can
+   * draw it by hand. A picture with a drawing already opens that one instead.
+   */
+  async drawByHand(imageId: string): Promise<void> {
+    await this.load(imageId);
+    if (this.disposed) return;
+    if (this.compared(imageId) || this.drawing(imageId)) { this.edit(imageId); return; }
+    const look = this.look(imageId, true), source = look && this.original(String(look.node.attrs.assetId ?? ""));
+    if (!look || !source) { this.notify("找不到这张图片，请重新选择后再试。"); return; }
+    if (!this.free(imageId) || this.state(imageId).waiting) return;
+    try {
+      const picture = await this.pictures.png(source, 800, 2000);
+      if (this.disposed) return;
+      if (this.compared(imageId) || this.drawing(imageId)) { this.edit(imageId); return; }
+      const redraw = await blankRedraw({ width: picture.width, height: picture.height }, shownWidth(look.node, picture.width));
+      if (this.disposed) return;
+      this.drafts.set(imageId, redraw);
+      this.review = NO_IDS;
+      this.list = false;
+      this.openId = imageId;
+      this.handEdit = "panel";
+      this.changed();
+    } catch (error) {
+      this.notify(`手动画布没有打开：${errorText(error)}`);
+    }
+  }
+
   endEdit(): void {
     const from = this.handEdit;
     this.handEdit = null;
+    // Nothing was drawn on a blank drawing: it leaves without a trace.
+    if (this.openId !== null && this.drafts.delete(this.openId)) { this.openId = null; this.review = NO_IDS; this.changed(); return; }
     if (from === "page") this.close(); else this.changed();
   }
   readonly editing = () => this.handEdit !== null;
 
   close(): void {
+    if (this.openId !== null) this.drafts.delete(this.openId);
     if (this.openId !== null || this.review.length) {
       this.openId = null;
       this.handEdit = null;
@@ -816,7 +887,7 @@ export class FigureRedraws {
     const before = (start?.attrs.redraw ?? null) as ChalkLeeImageRedraw | null;
     const base = before ?? (kind === "revise" || this.openId === imageId ? this.compared(imageId)?.redraw : this.drawing(imageId)?.redraw) ?? null;
     let place = use || before !== null;
-    if (!start || !source || kind === "revise" && !base) { this.notify("找不到这张图片，请重新选择后再试"); return "failed"; }
+    if (!start || !source || kind === "revise" && !base) { this.notify(kind === "revise" && this.drafts.has(imageId) ? "先点“完成”保存手动画的图，再让 ChalkLee AI 修改" : "找不到这张图片，请重新选择后再试"); return "failed"; }
     const run = { id: crypto.randomUUID(), stopped: false };
     this.runs.set(imageId, run);
     this.update(imageId, { running: kind, problem: null, change: null, handOff: null });
