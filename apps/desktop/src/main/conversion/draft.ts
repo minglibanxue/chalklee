@@ -31,7 +31,7 @@ export function preserveImportFragment(node: ChalkLeeBlockNode): ChalkLeeBlockNo
   for (const region of node.content) {
     if (region.type === "optionGroup") {
       for (const option of region.content) result.push(draftParagraph(`${option.attrs.label}.`, option.attrs.id), ...option.content);
-    } else if (region.type === "subQuestionList") result.push(...region.content.flatMap(preserveImportFragment));
+    } else if (region.type === "subQuestionList") result.push(...region.content.flatMap(child => child.type === "question" ? preserveImportFragment(child) : child.content));
     else if (region.type === "answerLines") result.push(region);
     else {
       if (region.type === "questionAnswer" || region.type === "questionAnalysis") result.push(draftParagraph(region.type === "questionAnswer" ? "答案" : "解析", region.attrs.id));

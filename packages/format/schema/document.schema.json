@@ -15,12 +15,23 @@
   },
   "$defs": {
     "id": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "titleSource": { "type": "string", "pattern": "[$]|\\\\[([]" },
     "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?$" },
     "nonNegative": { "type": "number", "minimum": 0 },
     "positive": { "type": "number", "exclusiveMinimum": 0 },
     "textAlign": { "enum": ["left", "center", "right", "justify"] },
     "shortAlign": { "enum": ["left", "center", "right"] },
     "optionLayout": { "enum": ["auto", "inline", "one-column", "two-column", "four-column"] },
+    "regionSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "region"],
+      "properties": {
+        "from": { "enum": ["setting", "citation", "heading", "file", "folder"] },
+        "region": { "type": ["string", "null"], "minLength": 2, "maxLength": 32 },
+        "citation": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
     "metadata": {
       "type": "object",
       "additionalProperties": false,
@@ -33,6 +44,8 @@
         "year": { "type": "integer", "minimum": 1990, "maximum": 2100 },
         "grade": { "type": "integer", "minimum": 1, "maximum": 12 },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "regionSource": { "$ref": "#/$defs/regionSource" },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
         "knowledgeMarked": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -604,7 +617,7 @@
           "properties": {
             "id": { "$ref": "#/$defs/id" },
             "styleRef": { "$ref": "#/$defs/id" },
-            "label": { "type": "string", "maxLength": 120 },
+            "label": { "type": "string", "anyOf": [{ "maxLength": 120 }, { "$ref": "#/$defs/titleSource" }] },
             "kind": { "description": "What kind of block it is (知识要点, 方法), whatever title it prints; absent, its title says.", "$ref": "#/$defs/kindName" },
             "ownStyle": { "description": "Its style is this block's alone; the others of its kind have another.", "const": true },
             "knowledge": { "$ref": "#/$defs/knowledgeMark" },
@@ -668,8 +681,11 @@
         "tags": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "styleRef": { "$ref": "#/$defs/id" },
         "note": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "region": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "regionSource": { "oneOf": [{ "$ref": "#/$defs/regionSource" }, { "const": "document" }] },
+        "nonRegional": { "const": true },
         "citation": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "title": { "description": "A heading of the question's own, printed after its number on the frame its class draws, as 整体代入求值 in 例1 整体代入求值.", "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "description": "A heading of the question's own, printed after its number on the frame its class draws, as 整体代入求值 in 例1 整体代入求值.", "type": "string", "minLength": 1, "anyOf": [{ "maxLength": 40 }, { "$ref": "#/$defs/titleSource" }] },
         "answerSpace": { "enum": ["none"] },
         "roomPt": { "description": "Blank room left under the question where the paper prints no answers under it.", "type": "number", "minimum": 0, "maximum": 1500 },
         "solvedRoomPt": { "description": "Blank room left under the question where the paper prints the answers under it.", "type": "number", "minimum": 0, "maximum": 1500 },
@@ -835,7 +851,11 @@
             "besideStem": { "const": true }
           }
         },
-        "content": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/question" } }
+        "content": {
+          "type": "array", "minItems": 1,
+          "items": { "oneOf": [{ "$ref": "#/$defs/question" }, { "$ref": "#/$defs/questionMaterial" }] },
+          "contains": { "$ref": "#/$defs/question" }, "minContains": 1
+        }
       }
     },
     "questionGroup": {
@@ -1502,8 +1522,8 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "title": { "type": "string", "maxLength": 60 },
-            "subtitle": { "type": "string", "maxLength": 60 },
+            "title": { "type": "string", "anyOf": [{ "maxLength": 60 }, { "$ref": "#/$defs/titleSource" }] },
+            "subtitle": { "type": "string", "anyOf": [{ "maxLength": 60 }, { "$ref": "#/$defs/titleSource" }] },
             "subject": { "type": "string", "maxLength": 40 },
             "author": { "type": "string", "maxLength": 40 },
             "date": { "type": "string", "maxLength": 40 },
@@ -1528,7 +1548,7 @@
           "additionalProperties": false,
           "properties": {
             "levels": { "enum": [1, 2, 3] },
-            "title": { "type": "string", "maxLength": 20 },
+            "title": { "type": "string", "anyOf": [{ "maxLength": 20 }, { "$ref": "#/$defs/titleSource" }] },
             "style": {
               "type": "object",
               "additionalProperties": false,

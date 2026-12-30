@@ -11,7 +11,7 @@ import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, 
 import { questionNote } from "./note";
 import { studentAnswerSpace } from "./answerSpace";
 import { outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
-import { SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, subquestionLayoutWithin, subquestionRows } from "./subquestionColumns";
+import { SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, subquestionLayoutWithin, subquestionRuns, subquestionRows } from "./subquestionColumns";
 import { chalkLeeAnswerBracketFilled, chalkLeeAnswerBracketPrinted, chalkLeeAnswerBracketRoom, chalkLeeAnswerBracketText, chalkLeeAnsweredInBracket, isChalkLeeAnswerBracketPlace } from "./answerBracket";
 import { CHALKLEE_ANSWER_IN_STEM_COLOR, chalkLeeBlankAnswers, chalkLeeBlanksWithOwnAnswers, chalkLeeBracketAnswer, chalkLeeStemBlanks } from "./answersInStem";
 import { toldQuestionTypes } from "../questionBank/settleTypes";
@@ -579,7 +579,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       placements.push({ ownerId: root.attrs.id, attrs: root.attrs });
     }
     if (root.type !== "question" && root.type !== "questionGroup") continue;
-    const questions = [root, ...root.content.flatMap(part => part.type === "subQuestionList" ? part.content : [])];
+    const questions = [root, ...root.content.flatMap(part => part.type === "subQuestionList" ? part.content.filter(child => child.type === "question") : [])];
     for (const item of questions) {
       shown.add(item.attrs.id);
       for (const part of item.content) {
@@ -1184,7 +1184,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   const solutionsUnderEach = document.appearance.subquestionSolutions === "each" && options.solutionPlacement !== "end";
   const solutions = async (node: Question, leftPt: number, width: number, number?: Lead, category: unknown = node.attrs.category, ownLook: ChalkLeeQuestionOwnLook | undefined = node.attrs.ownLook): Promise<string> => {
     const parts: string[] = [];
-    const children = node.type === "questionGroup" && !solutionsUnderEach ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content : []) : [];
+    const children = node.type === "questionGroup" && !solutionsUnderEach ? node.content.flatMap(part => part.type === "subQuestionList" ? part.content.filter(child => child.type === "question") : []) : [];
     const continued = chalkLeeGroupContinuesNumbers(node);
     // The question's number, in the summary at the end, opens the first paragraph.
     let pending = number;
@@ -1353,6 +1353,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     if (solutionsUnderEach && solutionsAfter && list.content.some(child => child.content.some(part => part.type === "questionAnswer" || part.type === "questionAnalysis"))) return null;
     const items: { lead?: Lead; content: ChalkLeeInlineNode[]; roomPt: number }[] = [];
     for (const child of list.content) {
+      if (child.type !== "question") return null;
       const [words, ...rest] = child.content.filter(part => part.type !== "questionAnswer" && part.type !== "questionAnalysis");
       if (rest.length || words?.type !== "questionStem" || !oneLine(words.content) || anchoredAt.has(child.attrs.id) || afterQuestion.has(child.attrs.id)) return null;
       const paragraph = words.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>, content = trimmedStart(paragraph.content), own = numberOf(child);
@@ -1424,7 +1425,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     // 小题排列: the columns of a row, and how wide the stem is that the first row goes on after (“计算：（1）…”).
     const continuedParts = chalkLeeGroupContinuesNumbers(node);
     const partsLook = node.type === "questionGroup" && !continuedParts && !choiceGroups.length
-      && !node.content.some(part => part.type === "subQuestionList" && part.content.some(child => child.attrs.sourceBlankId))
+      && !node.content.some(part => part.type === "subQuestionList" && part.content.some(child => child.type === "question" && child.attrs.sourceBlankId))
       ? document.appearance.questionNumbering : undefined;
     const surface = partsLook?.subFrame, gapPt = partsLook?.subGapPt;
     const framed = surface === "line" || surface === "tint";
@@ -1467,29 +1468,39 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         const group = { type: (node.attrs as { typeName?: string }).typeName || types?.get(node.attrs.id), options: choiceGroups.length > 0 };
         const own = (child: Question, room: number, fromPt = 0) => question(child, room, { group, fromPt, inGroup: true, continued: chalkLeeGroupContinuesNumbers(node), category, ownLook });
         const columns = widthsPt.length;
-        if (framed) {
-          const ink = partsLook?.subColor ?? numbering.color;
-          parts.push(await framedSubquestions(part.content, widthsPt, { stemCell, beside, indent: stemCell ? 0 : indent, surface, ink, gap: gapPt ?? 0 },
-            (child, room) => cellContent(() => own(child, room))));
-        } else if (columns === 1) for (const [index, child] of part.content.entries()) {
-          if (index && gapPt != null) upcoming = { ...upcoming, beforePt: gapPt };
-          parts.push(await own(child, width, document.appearance.questionNumbering?.subIndent && !continuedParts ? groupLeftPt : 0));
-        }
-        else {
-          // Side by side in cells without lines, so each keeps its lines, pictures and room to write in under it.
-          const last = columns - 1;
-          const cellWidth = (column: number) => twips(widthsPt[column] + (column < last ? SUBQUESTION_GAP_PT : 0));
-          const rows: string[] = [];
-          for (const row of subquestionRows(part.content, columns)) {
-            const cells: string[] = [];
-            for (let column = 0; column < columns; column++) {
-              if (rows.length && gapPt != null && row[column]) upcoming = { ...upcoming, beforePt: gapPt };
-              const words = row[column] ? await own(row[column], widthsPt[column]) : "";
-              cells.push(`<w:tc><w:tcPr><w:tcW w:w="${cellWidth(column)}" w:type="dxa"/>${column < last ? `<w:tcMar><w:right w:w="${twips(SUBQUESTION_GAP_PT)}" w:type="dxa"/></w:tcMar>` : ""}</w:tcPr>${words}${!words || words.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`);
-            }
-            rows.push(`<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.join("")}</w:tr>`);
+        for (const run of subquestionRuns(part.content, item => item.type === "questionMaterial")) {
+          if (!Array.isArray(run)) {
+            if (run.type === "questionMaterial") parts.push(await blocks(run.content, {
+              leftPt: groupLeftPt, width, style: partStyle(category, "stem", ownLook), inQuestion: true,
+              region: "questionMaterial", keep: [Math.max(0, run.content.length - 1), run.content.length]
+            }));
+            continue;
           }
-          parts.push(`<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({ length: columns }, (_, column) => `<w:gridCol w:w="${cellWidth(column)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`);
+          const questions = run.filter(child => child.type === "question");
+          if (framed) {
+            const ink = partsLook?.subColor ?? numbering.color;
+            parts.push(await framedSubquestions(questions, widthsPt, { stemCell, beside, indent: stemCell ? 0 : indent, surface, ink, gap: gapPt ?? 0 },
+              (child, room) => cellContent(() => own(child, room))));
+          } else if (columns === 1) for (const [index, child] of questions.entries()) {
+            if (index && gapPt != null) upcoming = { ...upcoming, beforePt: gapPt };
+            parts.push(await own(child, width, document.appearance.questionNumbering?.subIndent && !continuedParts ? groupLeftPt : 0));
+          }
+          else {
+            // Side by side in cells without lines, so each keeps its lines, pictures and room to write in under it.
+            const last = columns - 1;
+            const cellWidth = (column: number) => twips(widthsPt[column] + (column < last ? SUBQUESTION_GAP_PT : 0));
+            const rows: string[] = [];
+            for (const row of subquestionRows(questions, columns)) {
+              const cells: string[] = [];
+              for (let column = 0; column < columns; column++) {
+                if (rows.length && gapPt != null && row[column]) upcoming = { ...upcoming, beforePt: gapPt };
+                const words = row[column] ? await own(row[column], widthsPt[column]) : "";
+                cells.push(`<w:tc><w:tcPr><w:tcW w:w="${cellWidth(column)}" w:type="dxa"/>${column < last ? `<w:tcMar><w:right w:w="${twips(SUBQUESTION_GAP_PT)}" w:type="dxa"/></w:tcMar>` : ""}</w:tcPr>${words}${!words || words.endsWith("</w:tbl>") ? "<w:p/>" : ""}</w:tc>`);
+              }
+              rows.push(`<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells.join("")}</w:tr>`);
+            }
+            parts.push(`<w:tbl><w:tblPr><w:tblW w:w="${twips(width)}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${Array.from({ length: columns }, (_, column) => `<w:gridCol w:w="${cellWidth(column)}"/>`).join("")}</w:tblGrid>${rows.join("")}</w:tbl>`);
+          }
         }
       }
     }
@@ -1528,7 +1539,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
       const node = entry.question;
       if (node.type === "questionGroup" && chalkLeeGroupContinuesNumbers(node)) {
         // A group numbered with the paper lists its subquestions by their own numbers, as 33. 【答案】….
-        for (const child of node.content.flatMap(part => part.type === "subQuestionList" ? part.content : [])) {
+        for (const child of node.content.flatMap(part => part.type === "subQuestionList" ? part.content.filter(child => child.type === "question") : [])) {
           const numbered = subNumbers(true, node.attrs), slot = slotOf(numbered, slotPt), lead = questionLead(child, true, true, slot, numbered);
           content += await solutions(child, Math.max(slot, lead?.number ? lead.slot : 0), contentWidth, lead?.number ? { number: lead.number, slot: lead.slot } : undefined, node.attrs.category, node.attrs.ownLook);
         }

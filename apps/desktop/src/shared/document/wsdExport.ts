@@ -238,6 +238,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
     for (const part of q.content) {
       if (part.type === "subQuestionList" && atEnd) {
         for (const child of part.content) {
+          if (child.type !== "question") continue;
           const solved = await solutions(child), name = label(child);
           if (solved.length && name) solved[0].parts.unshift(words(/^\d+$/.test(name) ? "（" + name + "）" : name + " ", true));
           rows.push(...solved);
@@ -288,7 +289,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
         });
       } else if (part.type === "answerLines") rows.push(...await blocks([part]));
       else if (part.type === "subQuestionList") {
-        for (const child of part.content) rows.push(...await question(child, !chalkLeeGroupContinuesNumbers(q)));
+        for (const child of part.content) rows.push(...await (child.type === "questionMaterial" ? blocks(child.content) : question(child, !chalkLeeGroupContinuesNumbers(q))));
       }
     }
     if (!atEnd) rows.push(...await solutions(q));

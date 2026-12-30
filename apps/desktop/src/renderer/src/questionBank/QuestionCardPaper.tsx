@@ -69,7 +69,7 @@ function cardContent(document: ChalkLeeDocument, questionId: string, number: str
   else if (chalkLeeGroupContinuesNumbers(question as never)) {
     const first = Number(/^\d+/.exec(number)?.[0] ?? 1);
     const list = question.content?.find(part => part.type === "subQuestionList");
-    list?.content?.forEach((sub, index) => { sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } }; });
+    list?.content?.filter(child => child.type === "question").forEach((sub, index) => { sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } }; });
   }
   return { ...content, content: [question] };
 }

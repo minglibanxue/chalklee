@@ -112,7 +112,7 @@ export function singleQuestionContent(document: ChalkLeeDocument, questionId: st
   if (chalkLeeGroupContinuesNumbers(cloned as never)) {
     const first = Number(/^\d+/.exec(questionNumber ?? "")?.[0] ?? 1);
     const list = cloned.content?.find(part => part.type === "subQuestionList");
-    list?.content?.forEach((sub, index) => {
+    list?.content?.filter(child => child.type === "question").forEach((sub, index) => {
       sub.attrs = { ...sub.attrs, number: { mode: "fixed", label: String(first + index) } };
     });
   } else {

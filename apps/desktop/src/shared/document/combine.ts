@@ -38,7 +38,7 @@ function paperQuestions(blocks: readonly Node[]): Node[] {
   return blocks.flatMap(block => block.type === "box" ? (block.content ?? []).filter(isQuestion) : isQuestion(block) ? [block] : []);
 }
 
-const subQuestions = (group: Node): Node[] => group.content?.find(child => child.type === "subQuestionList")?.content ?? [];
+const subQuestions = (group: Node): Node[] => group.content?.find(child => child.type === "subQuestionList")?.content?.filter(part => part.type === "question") ?? [];
 
 /** What every question and box prints, as the paper counts them: its number and, for boxes numbered by their title, as 例1, that. */
 function printedNumbers(blocks: readonly Node[], styles: ChalkLeeFrameNumberSource): Map<Node, Printed> {

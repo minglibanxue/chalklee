@@ -1,5 +1,6 @@
 import { chalkLeePageSize } from "./decorations";
 import { chalkLeeSvgIssues } from "./graphic";
+import { chalkLeeTitleText } from "./title";
 import type { ChalkLeeAppearance, ChalkLeeCover, ChalkLeeCoverStyle } from "./types";
 
 /** The cover's text fields in the order they appear, the title first. */
@@ -50,7 +51,10 @@ export function chalkLeeCoverIssues(cover: ChalkLeeCover | undefined): string[] 
   const issues: string[] = [];
   for (const field of CHALKLEE_COVER_FIELDS) {
     const value = cover[field];
-    if (value !== undefined && value.length > CHALKLEE_COVER_FIELD_MAX_LENGTH[field]) issues.push(`封面的${FIELD_NAMES[field]}最多 ${CHALKLEE_COVER_FIELD_MAX_LENGTH[field]} 个字。`);
+    if (value === undefined) continue;
+    const limit = CHALKLEE_COVER_FIELD_MAX_LENGTH[field];
+    const tooLong = field === "title" || field === "subtitle" ? chalkLeeTitleText(value, limit) !== value : value.length > limit;
+    if (tooLong) issues.push(`封面的${FIELD_NAMES[field]}最多 ${limit} 个字。`);
   }
   const style = cover.style;
   if (style?.titleTop !== undefined && !(style.titleTop >= .08 && style.titleTop <= .8)) issues.push("封面标题的位置在页面高度的 0.08–0.8 之间。");

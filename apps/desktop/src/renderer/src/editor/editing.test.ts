@@ -348,7 +348,7 @@ describe("ChalkLee editing templates", () => {
     const group = document.content.content[0];
     if (group?.type !== "questionGroup") return;
     const list = group.content.find((region) => region.type === "subQuestionList");
-    if (!list) return;
+    if (!list || list.content[0].type !== "question") throw new Error("Expected a subquestion");
     list.content[0].attrs.sourceBlankId = "material_paragraph";
     expect(validateChalkLeeSemantics(document)).toContainEqual(expect.objectContaining({ code: "missing-source-blank" }));
   });

@@ -165,7 +165,7 @@ export function outputSolutionEntries(document: ChalkLeeDocument, options: Docum
   const hasSolution = (question: Question): boolean => question.content.some(part =>
     part.type === "questionAnswer" ? options.answers !== false && outputSolutionHasContent(part)
       : part.type === "questionAnalysis" ? options.analysis !== false && outputSolutionHasContent(part)
-        : part.type === "subQuestionList" && part.content.some(hasSolution));
+        : part.type === "subQuestionList" && part.content.some(child => child.type === "question" && hasSolution(child)));
   // Questions in a box count where they stand.
   for (const block of document.content.content.flatMap(node => node.type === "box" ? node.content : [node])) {
     if (block.type === "heading" && block.attrs.level > 1) {

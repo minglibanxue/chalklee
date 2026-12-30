@@ -52,7 +52,7 @@ export function splitBlocks(document: ChalkLeeDocument): SplitBlock[] {
     const frame = counter.frame(question);
     // 题类 count their own questions, which a box around one prints the number of.
     counter.category(question);
-    if (question.type === "questionGroup") { const next = counter.group(question); (question.content?.find(child => child.type === "subQuestionList")?.content ?? []).forEach(() => next()); }
+    if (question.type === "questionGroup") { const next = counter.group(question); (question.content?.find(child => child.type === "subQuestionList")?.content ?? []).forEach(part => { if (part.type === "question") next(); }); }
     if (frame) return frame.name;
     const number = question.attrs?.number as { mode?: string; label?: string } | undefined;
     if (number?.mode === "none") return "";

@@ -57,7 +57,7 @@ export function applyImportScores(document: ChalkLeeDocument): void {
     const named = node.attrs.number?.mode === "fixed" ? section.numbered.get(normalizeImportNumber(node.attrs.number.label)) : undefined;
     const score = printed(body as Node) ?? named ?? (passage ? undefined : fallback);
     if (score !== undefined && node.attrs.score == null) node.attrs.score = score;
-    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.forEach(child => set(child, passage ? fallback : undefined));
+    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.filter(item => item.type === "question").forEach(child => set(child, passage ? fallback : undefined));
   };
   const close = () => {
     const { perBlank, total } = section;

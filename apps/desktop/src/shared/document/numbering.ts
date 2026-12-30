@@ -483,10 +483,14 @@ function isAutomatic(value: unknown) {
   return number == null || number.mode === "auto";
 }
 
-/** A fixed number that can run on: 4, or 4 after a letter or words, as A4 and 例4 are, 【例4】 in brackets too. */
+/** Keep the printed wrapper when continuing fixed numbers such as (4), （4）, A4, 例4 and 【例4】. */
 function fixedRunNumber(value: unknown): { before: string; number: number; after: string } | null {
   const number = value as { mode?: string; label?: unknown } | null | undefined;
-  const found = number?.mode === "fixed" ? String(number.label ?? "").trim().match(/^(【?[A-Za-z\p{Script=Han}]*)(\d{1,4})(】?)$/u) : null;
+  if (number?.mode !== "fixed") return null;
+  const label = String(number.label ?? "").trim();
+  const part = label.match(/^([（(]\s*)(\d{1,4})(\s*[）)])$/);
+  if (part) return { before: part[1], number: Number(part[2]), after: part[3] };
+  const found = label.match(/^(【?[A-Za-z\p{Script=Han}]*)(\d{1,4})(】?)$/u);
   if (!found || found[1].startsWith("【") !== Boolean(found[3])) return null;
   return { before: found[1], number: Number(found[2]), after: found[3] };
 }

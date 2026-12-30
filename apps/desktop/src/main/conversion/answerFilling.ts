@@ -100,12 +100,22 @@ export function unansweredQuestions(document: ChalkLeeDocument, analysisOrMode: 
         const material = region(node, "questionMaterial"), options = region(node, "optionGroup");
         const subs = (node.content ?? []).find(part => part.type === "subQuestionList")?.content ?? [];
         const groupType = questionTypeOf(typed(node), nearest, course);
-        const targets = subs
-          .filter(sub => includeWholeGroup || questionIds!.has(String(sub.attrs?.id ?? "")))
-          .map((sub, index) => target(sub, groupId, number(sub, `(${index + 1})`), answered,
+        const targets: Target[] = [], preceding: Node[] = [];
+        let ordinal = 0;
+        for (const sub of subs) {
+          if (sub.type === "questionMaterial") { preceding.push(sub); continue; }
+          ordinal++;
+          if (!includeWholeGroup && !questionIds!.has(String(sub.attrs?.id ?? ""))) continue;
+          const item = target(sub, groupId, number(sub, `(${ordinal})`), answered,
             typeof sub.attrs?.typeName === "string" && sub.attrs.typeName.trim() ? sub.attrs.typeName.trim() : groupType,
-            subQuestionRoleOf(sub.attrs)))
-          .filter((item): item is Target => !!item);
+            subQuestionRoleOf(sub.attrs));
+          if (!item) continue;
+          if (preceding.length) {
+            item.text = [...preceding.map(part => textOf(part)), item.text].join("\n");
+            item.images = [...preceding.flatMap(part => imagesOf(part)), ...item.images];
+          }
+          targets.push(item);
+        }
         if (targets.length) units.push({
           material: [material ? textOf(material) : "", options ? (options.content ?? []).map(option => `${option.attrs?.label ?? ""}. ${textOf(option)}`).join("\n") : ""].filter(Boolean).join("\n").slice(0, 6000),
           images: [...(material ? imagesOf(material) : []), ...(options ? imagesOf(options) : [])], targets

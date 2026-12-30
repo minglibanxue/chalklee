@@ -122,7 +122,7 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     for (const part of node.content) {
       if (part.type === "optionGroup") for (const option of part.content) output.push(`${escapeText(option.attrs.label)}. ${blocks(option.content as ChalkLeeBlockNode[], depth).join(" ")}`.trim());
       else if (part.type === "answerLines") output.push(...blocks([part], depth));
-      else if (part.type === "subQuestionList") for (const child of part.content) output.push(...question(child as Question, depth + 1));
+      else if (part.type === "subQuestionList") for (const child of part.content) output.push(...(child.type === "questionMaterial" ? blocks(child.content, depth) : question(child, depth + 1)));
     }
     if (!atEnd) output.push(...solutions(node, depth));
     // The teacher's note on a whole question, set apart as a quotation.
@@ -137,7 +137,8 @@ export function createChalkLeeMarkdown(archive: ChalkLeeArchive, options: MdExpo
     const solved = (node: Question, depth: number): string[] => [
       ...solutions(node, depth),
       ...node.content.flatMap(part => part.type === "subQuestionList" ? part.content.flatMap(child => {
-        const own = solved(child as Question, depth + 1);
+        if (child.type !== "question") return [];
+        const own = solved(child, depth + 1);
         return own.length ? [`${label(child as Question, depth + 1).trim()}`, ...own].filter(Boolean) : [];
       }) : [])
     ];

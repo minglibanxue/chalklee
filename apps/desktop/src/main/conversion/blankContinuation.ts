@@ -13,7 +13,7 @@ export function continueImportBlankGroup(previous: ChalkLeeBlockNode | undefined
   const material = previous.content.find(region => region.type === "questionMaterial");
   if (material) visit(material);
   if (!labels.length || new Set(labels).size !== labels.length) return false;
-  const existing = previous.content.find(region => region.type === "subQuestionList")?.content ?? [];
+  const existing = previous.content.find(region => region.type === "subQuestionList")?.content.filter(item => item.type === "question") ?? [];
   const occupied = new Set(existing.filter(question => question.attrs.number.mode === "fixed").map(question => question.attrs.number.mode === "fixed" ? question.attrs.number.label : ""));
   const pending = labels.filter(label => !occupied.has(label));
   let count = 0;

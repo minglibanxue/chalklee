@@ -25,8 +25,16 @@ export const CHALKLEE_NOTE_MAX_LENGTH = 2000;
 
 /** Longest citation a document or question keeps, in characters, such as 2018 蛟川二模. */
 export const CHALKLEE_CITATION_MAX_LENGTH = 40;
-/** Longest heading a question's frame prints after its number, in characters. */
+/** Plain text limit for the heading a question's frame prints after its number. */
 export const CHALKLEE_QUESTION_TITLE_MAX_LENGTH = 40;
+
+/** An inherited exam location. A null region rules out a local fallback. The optional
+ * citation identifies a shortened label that lost information from the original. */
+export type ChalkLeeRegionSource = {
+  from: "setting" | "citation" | "heading" | "file" | "folder";
+  region: string | null;
+  citation?: string;
+};
 
 export type ChalkLeeMetadata = {
   title: string;
@@ -44,6 +52,9 @@ export type ChalkLeeMetadata = {
    * copied into another document takes it as its `citation` when it has none of its own.
    */
   citation?: string;
+  /** Explicit exam region, as 浙江 or 浙江/杭州. */
+  region?: string;
+  regionSource?: ChalkLeeRegionSource;
   /**
    * The document's knowledge is marked on its blocks (`knowledge`), by ChalkLee AI or the teacher: only those are
    * reusable knowledge. Omitted, ChalkLee finds it by the headings and questions, as in an older document.
@@ -509,6 +520,12 @@ export type ChalkLeeQuestionAttrs = {
    * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
    */
   citation?: string;
+  /** Explicit exam region, as 浙江 or 浙江/杭州. */
+  region?: string;
+  /** "document" follows the current paper even if an old file name suggests a national exam. */
+  regionSource?: ChalkLeeRegionSource | "document";
+  /** Older copies of national and cross-province papers. */
+  nonRegional?: true;
   /**
    * A heading of the question's own, as 整体代入求值: printed after its number on the frame its class draws (例1
    * 整体代入求值), and not shown where the class draws none. Plain text; it stays with the question wherever it goes.
@@ -625,7 +642,8 @@ export type ChalkLeeSubQuestionListNode = {
     /** In columns, the first row stands on the line of a short stem, as “计算：（1）…（2）…”, and the rows under it line up with it. */
     besideStem?: true;
   };
-  content: ChalkLeeQuestionNode[];
+  /** Unnumbered material may introduce the next part(s) without ending this group. */
+  content: (ChalkLeeQuestionNode | ChalkLeeQuestionMaterialNode)[];
 };
 
 /**

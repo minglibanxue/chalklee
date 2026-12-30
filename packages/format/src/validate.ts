@@ -115,7 +115,14 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
       } else if (region.type === "optionGroup") {
         visitOptionGroup(region, `${path}.content[${regionIndex}]`);
       } else if (region.type === "subQuestionList") {
-        region.content.forEach((question, index) => visitQuestion(question, `${path}.content[${regionIndex}].content[${index}]`));
+        region.content.forEach((part, index) => {
+          const here = `${path}.content[${regionIndex}].content[${index}]`;
+          if (part.type === "question") visitQuestion(part, here);
+          else {
+            recordId(part.attrs.id, `${here}.attrs.id`);
+            part.content.forEach((block, i) => visitQuestionContent(block, `${here}.content[${i}]`));
+          }
+        });
       } else if (region.type === "questionAnswer") {
         checkRegionStyle(region.attrs.styleRef, document.appearance.answerStyles, `${path}.content[${regionIndex}].attrs.styleRef`);
         region.content.forEach((block, index) => visitQuestionContent(block, `${path}.content[${regionIndex}].content[${index}]`));

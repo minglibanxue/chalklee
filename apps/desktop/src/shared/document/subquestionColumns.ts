@@ -229,7 +229,7 @@ export function splitQuestionParts(question: unknown, columns: SubquestionColumn
  */
 export function groupSubquestionColumns(group: unknown): SubquestionColumns | null {
   const node = group as Block, list = node?.type === "questionGroup" ? partOf(node, "subQuestionList") : undefined;
-  if (!list || (list.content?.length ?? 0) < 2 || partOf(node, "optionGroup")?.content?.length || list.content!.some(part => part.attrs?.sourceBlankId)) return null;
+  if (!list || (list.content?.filter(child => child.type === "question").length ?? 0) < 2 || partOf(node, "optionGroup")?.content?.length || list.content!.some(part => part.attrs?.sourceBlankId)) return null;
   return isSubquestionColumns(list.attrs?.columns) ? list.attrs!.columns : 1;
 }
 
@@ -239,7 +239,7 @@ export function groupSubquestionColumns(group: unknown): SubquestionColumns | nu
  */
 export function groupSubquestionsBesideStem(group: unknown): boolean | null {
   const columns = groupSubquestionColumns(group);
-  if (columns === null || columns === 1 || !stemIsShort(group as Block)) return null;
+  if (columns === null || columns === 1 || !stemIsShort(group as Block) || partOf(group as Block, "subQuestionList")?.content?.some(item => item.type === "questionMaterial")) return null;
   return partOf(group as Block, "subQuestionList")!.attrs?.besideStem === true;
 }
 
@@ -272,7 +272,7 @@ export const subquestionLineFits = (line: number, room: number) => line <= room 
  * What a subquestion takes: its widest formula or picture, and how long each of its paragraphs would be on one line;
  * `fills` where it holds a table or options, which take the width they are given.
  */
-export type SubquestionWidths = { whole: number; lines: readonly number[]; fills?: boolean };
+export type SubquestionWidths = { whole: number; lines: readonly number[]; fills?: boolean; startsRow?: boolean };
 
 /** The least a column may be of what each would have in columns of one width: under a narrower one there is no room to work. */
 const NARROWEST_SHARE = .6;
@@ -288,7 +288,13 @@ export function subquestionColumnWidths(items: readonly SubquestionWidths[], col
   const runsOn = (line: number, index: number) => below !== undefined && Math.ceil(line / room) > Math.ceil(line / (below[index % columns] - beside));
   if (items.every(({ whole, lines }, index) => whole <= room && lines.every(line => (columns <= 2 || subquestionLineFits(line, room)) && !runsOn(line, index)))) return { widths: Array(columns).fill(share), even: true };
   if (items.some(({ fills }) => fills)) return null;
-  const own = Array.from({ length: columns }, (_, column) => beside + Math.max(0, ...items.filter((_item, index) => index % columns === column).flatMap(({ whole, lines }) => [whole, ...lines])));
+  const own = Array<number>(columns).fill(beside);
+  let column = 0;
+  for (const { whole, lines, startsRow } of items) {
+    if (startsRow) column = 0;
+    own[column] = Math.max(own[column], beside + Math.max(whole, ...lines));
+    column = (column + 1) % columns;
+  }
   const over = free - own.reduce((sum, each) => sum + each, 0), widths = own.map(each => each + over / columns);
   return over >= 0 && Math.min(...widths) >= share * NARROWEST_SHARE ? { widths, even: false } : null;
 }
@@ -303,7 +309,8 @@ type SubquestionMeasure = { text(words: string): number; math(latex: string): nu
  */
 export function subquestionLayoutWithin(group: unknown, widthPt: number, besidePt: number, numberPt: number, measure: SubquestionMeasure): { widthsPt: number[]; stemPt: number } {
   const node = group as Block, list = partOf(node, "subQuestionList");
-  const items = (list?.content ?? []).map(part => subquestionWidths(part, measure));
+  const items = (list?.content ?? []).flatMap((part, index, parts) => part.type === "question"
+    ? [{ ...subquestionWidths(part, measure), startsRow: parts[index - 1]?.type === "questionMaterial" }] : []);
   let columns = isSubquestionColumns(list?.attrs?.columns) ? list!.attrs!.columns as number : 1;
   let layout: { widths: number[] } | null = null;
   for (; columns > 1; columns--) if ((layout = subquestionColumnWidths(items, columns, widthPt, SUBQUESTION_GAP_PT, besidePt))) break;
@@ -339,4 +346,20 @@ function subquestionWidths(node: Block, measure: SubquestionMeasure): Subquestio
 /** `items` of a list set `columns` to a row, row by row. */
 export function subquestionRows<T>(items: readonly T[], columns: number): T[][] {
   return Array.from({ length: Math.ceil(items.length / columns) }, (_, row) => items.slice(row * columns, (row + 1) * columns));
+}
+
+/** A full-width passage ends a row, even when the last column was empty. */
+export function subquestionRuns<T>(items: readonly T[], material: (item: T) => boolean): (T[] | T)[] {
+  const runs: (T[] | T)[] = [];
+  let questions: T[] = [];
+  for (const item of items) {
+    if (!material(item)) questions.push(item);
+    else {
+      if (questions.length) runs.push(questions);
+      runs.push(item);
+      questions = [];
+    }
+  }
+  if (questions.length) runs.push(questions);
+  return runs;
 }

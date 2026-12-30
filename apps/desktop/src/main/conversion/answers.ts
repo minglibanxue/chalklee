@@ -220,7 +220,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     if (byId.has(node.attrs.id)) { keyStarts(); scopes.set(node.attrs.id, section); scopeNames.set(node.attrs.id, sectionName); keysBefore.set(node.attrs.id, keys); return; }
     asked = true;
     index.push({ node, path, root, section, sectionName, keys });
-    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.forEach(child => visit(child, path, root));
+    if (node.type === "questionGroup") for (const region of node.content) if (region.type === "subQuestionList") region.content.filter(item => item.type === "question").forEach(child => visit(child, path, root));
   };
   for (const node of document.content.content) {
     if (node.type === "heading" || node.type === "paragraph") {
@@ -264,7 +264,7 @@ export function reconcileImportAnswers(document: ChalkLeeDocument, entries: Impo
     start = at;
     const owners = run.length > 1 && head ? index.filter(candidate => candidate.path.length === 1 && candidate.path[0] === head) : [];
     const parts = owners.length === 1 && owners[0].node.type === "questionGroup"
-      ? owners[0].node.content.flatMap(region => region.type === "subQuestionList" ? region.content : []).map(child => number(child as Question)) : [];
+      ? owners[0].node.content.flatMap(region => region.type === "subQuestionList" ? region.content.filter(item => item.type === "question") : []).map(child => number(child as Question)) : [];
     if (parts.length === run.length && parts.every(Boolean)) run.forEach((node, at) => ofParts.set(node.attrs.id, [head, parts[at]]));
   }
   let last: { target: string; path: string; unitIndex: number } | undefined;

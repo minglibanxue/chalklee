@@ -3,6 +3,7 @@ import { XMLValidator } from "fast-xml-parser";
 import { describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument, type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { parseDocx, type WordBlock, type WordDocument } from "@chalklee/word";
+import { createChalkLeeMarkdown } from "./mdExport";
 import { createEmptyChalkLeeDocument } from "./newDocument";
 import { createChalkLeeDocx, DOCX_SOLUTIONS_ID, type DocxExportOptions } from "./docxExport";
 import { chalkLeeDesignWithHeadingLevelLook } from "./headingPresets";
@@ -28,6 +29,27 @@ function text(model: WordDocument): string {
 }
 
 describe("editable Word export", () => {
+  it("resumes subquestion columns after a full-width condition and keeps it out of the key", async () => {
+    const document = createEmptyChalkLeeDocument("分步问题");
+    const part = (id: string, words: string): ChalkLeeQuestionNode => ({ ...question(id), content: [
+      { type: "questionStem", attrs: { id: id + "stem" }, content: [paragraph(id + "p", words)] }, question(id).content[2]] });
+    document.content.content = [{ type: "questionGroup", attrs: { id: "g", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [paragraph("p", "已知长方形")] },
+      { type: "subQuestionList", attrs: { id: "list", columns: 2 }, content: [
+        part("a", "求宽"), { type: "questionMaterial", attrs: { id: "m2" }, content: [paragraph("p2", "若长增加一米")] },
+        part("b", "求面积"), part("c", "求周长")] }
+    ] }];
+    const saved = await archive(document);
+    const options = { solutionPlacement: "end" as const };
+    const xml = await (await JSZip.loadAsync(await createChalkLeeDocx(saved, options, reader))).file("word/document.xml")!.async("string");
+    expect(XMLValidator.validate(xml)).toBe(true);
+    expect(xml).toMatch(/求宽.*?<\/w:tbl>.*?若长增加一米.*?<w:tbl>.*?求面积.*?求周长/s);
+    for (const out of [xml, createChalkLeeMarkdown(saved, options).markdown]) {
+      expect(out).toMatch(/求宽.*若长增加一米.*求面积.*求周长/s);
+      expect(out.split("若长增加一米")).toHaveLength(2);
+    }
+  });
+
   it("keeps a calculation in separate editable paragraphs sharing an equals tab stop", async () => {
     const document = createEmptyChalkLeeDocument("步骤");
     document.content.content = [

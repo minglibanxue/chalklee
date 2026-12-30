@@ -5,11 +5,15 @@ import { validateChalkLeeBoxStyleCss, validateChalkLeeDesign } from "./design";
 import { CHALKLEE_READABLE_SCHEMA_VERSIONS, chalkLeeBoxedQuestionsByClass, chalkLeeClassBadgesAsNumbers, chalkLeeCategoriesByClass, chalkLeeCategoriesByKind, chalkLeeQuestionFramesAsBoxes, chalkLeeUpgradedAppearance, restoreQuestionsInSolutions } from "./legacy";
 import { normalizeChalkLeeDocument } from "./normalize";
 import { chalkLeeNumberStart } from "./questionNumbering";
+import { CHALKLEE_COVER_FIELD_MAX_LENGTH } from "./cover";
+import { CHALKLEE_TOC_TITLE_MAX_LENGTH } from "./tableOfContents";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, needsLongTitle } from "./title";
 import { chalkLeeSvgText, isChalkLeeSvgText, sameSvgLabelKinds } from "./svgText";
 import { chalkLeeUnknownTypes } from "./vocabulary";
 import {
   CHALKLEE_FORMAT_VERSION,
   CHALKLEE_MEDIA_TYPE,
+  CHALKLEE_QUESTION_TITLE_MAX_LENGTH,
   CHALKLEE_SCHEMA_VERSION,
   type ChalkLeeArchive,
   type ChalkLeeArchiveAssetInput,
@@ -30,6 +34,9 @@ export const CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS = "answer-space-after-options";
 /** Question numbers that begin again, as in a section numbered from 1: readers without it would print others. */
 export const CHALKLEE_QUESTION_NUMBER_START = "question-number-start";
 
+/** Older readers count every child of a subquestion list as a numbered question. */
+export const CHALKLEE_INTERLEAVED_MATERIAL = "interleaved-material";
+
 /** A reader must apply the text of each placement instead of showing the SVG's original labels. */
 export const CHALKLEE_IMAGE_TEXT = "image-text";
 
@@ -42,10 +49,13 @@ export const CHALKLEE_COLUMN_START = "column-start";
 /** Older readers would print decorations that were switched off. */
 export const CHALKLEE_HIDDEN_PAGE_DECORATIONS = "hidden-page-decorations";
 
+/** Formula source that exceeds the plain text length of a title field. */
+export const CHALKLEE_LONG_TITLES = "long-titles";
+
 /** Capabilities this version understands, as a file's manifest may require them. */
 const UNDERSTOOD_CAPABILITIES: ReadonlySet<string> = new Set([
   CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS, CHALKLEE_QUESTION_NUMBER_START, CHALKLEE_IMAGE_TEXT, CHALKLEE_NESTED_TABLES,
-  CHALKLEE_COLUMN_START, CHALKLEE_HIDDEN_PAGE_DECORATIONS
+  CHALKLEE_COLUMN_START, CHALKLEE_HIDDEN_PAGE_DECORATIONS, CHALKLEE_INTERLEAVED_MATERIAL, CHALKLEE_LONG_TITLES
 ]);
 
 /** The capabilities a document uses, which its manifest requires of a reader. */
@@ -55,6 +65,10 @@ export function chalkLeeRequiredCapabilities(document: ChalkLeeDocument): string
 
 function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, ChalkLeeSvgLabel[]>): string[] {
   const used = new Set<string>();
+  const cover = document.appearance?.cover;
+  if (needsLongTitle(cover?.title, CHALKLEE_COVER_FIELD_MAX_LENGTH.title)
+    || needsLongTitle(cover?.subtitle, CHALKLEE_COVER_FIELD_MAX_LENGTH.subtitle)
+    || needsLongTitle(document.appearance?.tableOfContents?.title, CHALKLEE_TOC_TITLE_MAX_LENGTH)) used.add(CHALKLEE_LONG_TITLES);
   if (document.appearance?.hidePageDecorations && document.appearance.pageDecorations?.length) used.add(CHALKLEE_HIDDEN_PAGE_DECORATIONS);
   type Part = { type?: unknown; attrs?: unknown; content?: unknown } | null | undefined;
   const visit = (node: Part) => {
@@ -69,11 +83,17 @@ function collectCapabilities(document: ChalkLeeDocument, drawings?: Map<string, 
         }
       }
     }
-    if ((node?.type === "question" || node?.type === "questionGroup") && chalkLeeNumberStart((node.attrs as { number?: unknown } | undefined)?.number) !== null) used.add(CHALKLEE_QUESTION_NUMBER_START);
+    if (node?.type === "question" || node?.type === "questionGroup") {
+      const attrs = node.attrs as { number?: unknown; title?: unknown } | undefined;
+      if (chalkLeeNumberStart(attrs?.number) !== null) used.add(CHALKLEE_QUESTION_NUMBER_START);
+      if (needsLongTitle(attrs?.title, CHALKLEE_QUESTION_TITLE_MAX_LENGTH)) used.add(CHALKLEE_LONG_TITLES);
+    }
+    if (node?.type === "box" && needsLongTitle((node.attrs as { label?: unknown } | undefined)?.label, CHALKLEE_BOX_LABEL_MAX_LENGTH)) used.add(CHALKLEE_LONG_TITLES);
     if (node?.type === "pageBreak" && (node.attrs as { column?: unknown } | undefined)?.column != null) used.add(CHALKLEE_COLUMN_START);
     if (!Array.isArray(node?.content)) return;
     const parts = node.content as Part[];
     if (node.type === "question" && parts.some(part => part?.type === "answerLines")) used.add(CHALKLEE_ANSWER_SPACE_AFTER_OPTIONS);
+    if (node.type === "subQuestionList" && parts.some(part => part?.type === "questionMaterial")) used.add(CHALKLEE_INTERLEAVED_MATERIAL);
     if (node.type === "tableCell" && parts.some(part => part?.type === "table")) used.add(CHALKLEE_NESTED_TABLES);
     for (const child of parts) visit(child);
   };

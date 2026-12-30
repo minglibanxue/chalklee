@@ -45,6 +45,7 @@ export function createChalkLeeFragmentSchema() {
     for (const rule of content.allOf) rule.minContains = 0;
   }
   for (const type of ["questionStem", "questionMaterial", "subQuestionList"] as const) fragment.$defs[type].properties.content.minItems = 0;
+  fragment.$defs.subQuestionList.properties.content.minContains = 0;
   return fragment;
 }
 

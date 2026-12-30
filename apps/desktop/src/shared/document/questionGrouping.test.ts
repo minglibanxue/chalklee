@@ -25,6 +25,15 @@ const merged = (blocks: ChalkLeeGroupingBlock[]) => {
 };
 
 describe("合成一道题", () => {
+  it("leaves intervening material before the next part's number", () => {
+    const result = merged([paragraph("intro", "17. 制作风筝"), question("one", "(1)"), paragraph("step", "步骤二"), question("two", "(2)")]);
+    expect(result.attrs?.number).toEqual({ mode: "fixed", label: "17" });
+    const list = part(result, "subQuestionList").content!;
+    expect(list.map(item => item.type)).toEqual(["question", "questionMaterial", "question"]);
+    expect(ids(list[1].content)).toEqual(["step"]);
+    expect(ids(part(list[2], "questionStem").content)).toEqual(["two-p"]);
+  });
+
   it("makes the material and the questions after it one question that keeps their numbers and answers", () => {
     const group = merged([paragraph("flow", "流程如下图所示"), paragraph("chart"), paragraph("known", "已知 Ksp"), question("q7", "7"), question("q8", "8")]);
     expect(group.type).toBe("questionGroup");

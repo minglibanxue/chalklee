@@ -353,7 +353,7 @@ describe("single-document import", () => {
     expect(archive.document.content.content.filter(node => node.type === "question")).toHaveLength(0);
     const questions = group.content.find(region => region.type === "subQuestionList")!.content;
     expect(questions).toHaveLength(2);
-    expect(questions.every(question => question.attrs.sourceBlankId)).toBe(true);
+    expect(questions.every(question => question.type === "question" && question.attrs.sourceBlankId)).toBe(true);
   });
 
   it("joins a native option continuation to the matching group from a visual page", async () => {
@@ -369,7 +369,7 @@ describe("single-document import", () => {
     const archive = await readChalkLeeArchive(await readFile(result.file.path));
     const groups = archive.document.content.content.filter(node => node.type === "questionGroup");
     expect(groups).toHaveLength(1);
-    expect(groups[0].content.find(region => region.type === "subQuestionList")?.content.map(q => q.attrs.number)).toEqual([{ mode: "fixed", label: "1" }, { mode: "fixed", label: "2" }]);
+    expect(groups[0].content.find(region => region.type === "subQuestionList")?.content.map(q => q.type === "question" && q.attrs.number)).toEqual([{ mode: "fixed", label: "1" }, { mode: "fixed", label: "2" }]);
   });
 
   it("keeps a verified native PDF figure's original bytes and source reference without re-transcribing the page", async () => {
@@ -1102,7 +1102,7 @@ describe("single-document import", () => {
     const material = group.content.find(region => region.type === "questionMaterial")!;
     const children = group.content.find(region => region.type === "subQuestionList")!;
     const blankId = material.content[0].type === "paragraph" ? material.content[0].content?.find(node => node.type === "blank")?.attrs.id : undefined;
-    expect(children.content[0].attrs.sourceBlankId).toBe(blankId);
+    expect(children.content[0].type === "question" && children.content[0].attrs.sourceBlankId).toBe(blankId);
     expect(blankId).toBeTruthy();
   });
 

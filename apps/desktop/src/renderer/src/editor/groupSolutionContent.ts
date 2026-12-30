@@ -102,8 +102,9 @@ export function projectChalkLeeGroupSolutions(node: JSONContent, usedIds = autho
   // Common explanations and each child's detail share a single heading per
   // region. Ownership remains separate when editing or restoring the archive.
   const group = projectRegions({ ...node, content: children });
+  let ordinal = 0;
   const content = group.content!.map(child => each || child.type !== "subQuestionList" ? child : {
-    ...child, content: child.content?.map((question, index) => projectRegions(question, index))
+    ...child, content: child.content?.map(question => question.type === "question" ? projectRegions(question, ordinal++) : question)
   });
   const sections = ["questionAnswer", "questionAnalysis"].flatMap(type => {
     const items = solutions.filter(solution => solution.content?.[0]?.type === type);

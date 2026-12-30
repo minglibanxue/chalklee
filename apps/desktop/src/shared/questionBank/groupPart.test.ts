@@ -28,6 +28,18 @@ const worksheet = () => group([
 ]);
 
 describe("a subquestion taken by itself", () => {
+  it("takes preceding conditions only and shares them once when parts are put together", () => {
+    const [a, b, c] = subsOf(worksheet());
+    const paper = group([a, region("questionMaterial", "m1", paragraph("p1", text("条件甲"))), b,
+      region("questionMaterial", "m2", paragraph("p2", text("条件乙"))), c]);
+    const first = questionGroupPart(paper, "s1")!, second = questionGroupPart(paper, "s2")!, third = questionGroupPart(paper, "s3")!;
+    const ids = (node: Node) => subsOf(node).map(item => item.attrs?.id);
+    expect(ids(first)).toEqual(["s1"]);
+    expect(ids(second)).toEqual(["m1", "s2"]);
+    expect(ids(third)).toEqual(["m1", "m2", "s3"]);
+    expect(ids(mergeQuestionGroupParts([first, second, third]))).toEqual(["s1", "m1", "s2", "m2", "s3"]);
+  });
+
   it("keeps its group's material and look with only itself, numbered as the first", () => {
     const part = questionGroupPart(worksheet(), "s2")!;
     expect(regionText(part, "questionMaterial")).toBe("选一选。画“√”。");

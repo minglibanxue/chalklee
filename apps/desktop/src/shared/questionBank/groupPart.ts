@@ -208,7 +208,10 @@ export function questionGroupPart(group: PartNode, subId: string): PartNode | nu
     ...group,
     attrs: { ...attrs, id: `${String(group.attrs?.id ?? "group")}~${subId}` },
     content: (group.content ?? []).flatMap(child => {
-      if (child.type === "subQuestionList") return [{ ...list, content: [sub] }];
+      if (child.type === "subQuestionList") {
+        const preceding = (list.content ?? []).slice(0, list.content!.indexOf(subs[index])).filter(item => item.type === "questionMaterial");
+        return [{ ...list, content: [...structuredClone(preceding), sub] }];
+      }
       if (child.type === "questionAnswer" || child.type === "questionAnalysis") return kept.filter(region => region.type === child.type);
       return [structuredClone(child)];
     })
@@ -223,11 +226,17 @@ export function mergeQuestionGroupParts(parts: readonly PartNode[]): PartNode {
   const [first, ...rest] = parts;
   if (!rest.length) return first;
   const list = partOf(first, "subQuestionList")!;
-  const subs = parts.flatMap(part => subquestionsOf(part));
+  const seen = new Set<string>();
+  let number = 0;
+  const items: PartNode[] = [];
+  for (const part of parts) for (const item of partOf(part, "subQuestionList")?.content ?? []) {
+    if (item.type === "question") items.push(numberedSub(first, item, ++number));
+    else if (!seen.has(String(item.attrs?.id))) { seen.add(String(item.attrs?.id)); items.push(item); }
+  }
   return {
     ...first,
     content: (first.content ?? []).map(child => child.type === "subQuestionList"
-      ? { ...list, content: subs.map((sub, index) => numberedSub(first, sub, index + 1)) }
+      ? { ...list, content: items }
       : child)
   };
 }

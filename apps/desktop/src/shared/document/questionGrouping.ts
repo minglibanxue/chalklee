@@ -80,7 +80,7 @@ export type ChalkLeeMergeResult = { group: ChalkLeeGroupingBlock } | { reason: s
 /**
  * 合成一道题: blocks that follow one another in the body or a box, ending with a question, become one group.
  * What comes before the first question is the group's material; whatever lies between two questions goes at the
- * start of the later one's stem, so nothing changes its order. The questions become subquestions with the numbers
+ * start of the later one's stem for paper-wide numbering, or stands on its own between numbered parts. The questions become subquestions with the numbers
  * they had; a note of theirs passes to the group after their name, as a subquestion has none. Questions numbered
  * (1)(2)(3) are the parts of one question, which takes a number of its own: the one its material opens with, or the next.
  *
@@ -115,6 +115,7 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
     if (!continuesNumbers(question)) return { reason: `${label(question)}有自己的小题，不能再并进一道题` };
     if (sharesOptions(question)) return { reason: `${label(question)}的小题共用选项，不能再并进一道题` };
   }
+  const numberedParts = areParts(questions);
   const base = blocks[first].type === "questionGroup" ? structuredClone(blocks[first]) : null;
   const subquestions: ChalkLeeGroupingBlock[] = [];
   const notes: string[] = [];
@@ -132,7 +133,8 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
     if (block.type === "question") {
       const question = structuredClone(block);
       const stem = partOf(question, "questionStem");
-      if (stem) prepend(stem, loose);
+      if (numberedParts && loose.length) subquestions.push({ type: "questionMaterial", attrs: { id: options.createId() }, content: loose });
+      else if (stem) prepend(stem, loose);
       const note = noteOf(question);
       if (note) notes.push(`${label(block)}：${note}`);
       question.attrs = withNote(question.attrs ?? {}, []);
@@ -142,7 +144,9 @@ export function chalkLeeMergeQuestions(blocks: readonly ChalkLeeGroupingBlock[],
     const group = structuredClone(block);
     const own = partOf(group, "subQuestionList")?.content ?? [];
     const firstStem = own[0] && partOf(own[0], "questionStem");
-    if (firstStem) prepend(firstStem, [...loose, ...trimmed(partOf(group, "questionMaterial")?.content ?? [])]);
+    const introduction = [...loose, ...trimmed(partOf(group, "questionMaterial")?.content ?? [])];
+    if (firstStem) prepend(firstStem, introduction);
+    else if (introduction.length) subquestions.push({ type: "questionMaterial", attrs: { id: options.createId() }, content: introduction });
     answers.push(...(partOf(group, "questionAnswer")?.content ?? []));
     analyses.push(...(partOf(group, "questionAnalysis")?.content ?? []));
     const note = noteOf(group);
@@ -201,7 +205,7 @@ function makeGroup(questions: ChalkLeeGroupingBlock[], material: ChalkLeeGroupin
   });
   return {
     type: "questionGroup",
-    attrs: withNote({ id: createId(), number: areParts(questions) ? takeNumber(material) : { mode: "continue" } }, notes),
+    attrs: withNote({ id: createId(), number: areParts(questions.filter(isQuestion)) ? takeNumber(material) : { mode: "continue" } }, notes),
     content: [
       { type: "questionMaterial", attrs: { id: createId() }, content: material.length ? material : [{ type: "paragraph", attrs: { id: createId() } }] },
       { type: "subQuestionList", attrs: { id: createId() }, content: subquestions }
@@ -230,7 +234,8 @@ export function chalkLeeSplitQuestionGroup(group: ChalkLeeGroupingBlock, options
   if (group.type !== "questionGroup") return { reason: "这不是题组" };
   if (sharesOptions(group)) return { reason: "这道题的小题共用选项，不能拆开" };
   if (!continuesNumbers(group)) return { reason: "这道题的小题按 (1)(2) 编号，是一道题的几问，不能拆开" };
-  const subquestions = structuredClone(partOf(group, "subQuestionList")?.content ?? []);
+  const items = structuredClone(partOf(group, "subQuestionList")?.content ?? []);
+  const subquestions = items.filter(isQuestion);
   if (!subquestions.length) return { reason: "这道题组没有小题" };
   const groupTags = Array.isArray(group.attrs?.tags) ? group.attrs!.tags as string[] : [];
   const difficulty = group.attrs?.difficulty;
@@ -246,5 +251,5 @@ export function chalkLeeSplitQuestionGroup(group: ChalkLeeGroupingBlock, options
   appendRegion(first, "questionAnalysis", structuredClone(partOf(group, "questionAnalysis")?.content ?? []), options.createId, true);
   const note = noteOf(group);
   if (note) first.attrs = withNote(first.attrs ?? {}, [note, ...(noteOf(first) ? [noteOf(first)!] : [])]);
-  return { blocks: [...trimmed(structuredClone(partOf(group, "questionMaterial")?.content ?? [])), ...subquestions] };
+  return { blocks: [...trimmed(structuredClone(partOf(group, "questionMaterial")?.content ?? [])), ...items.flatMap(item => item.type === "questionMaterial" ? item.content ?? [] : [item])] };
 }

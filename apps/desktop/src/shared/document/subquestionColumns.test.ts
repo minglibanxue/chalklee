@@ -125,6 +125,12 @@ describe("arrangedSubquestions", () => {
     expect(three(text("字".repeat(50)))).toBe(2);
   });
 
+  it("starts measuring at the first column again after a full-width condition", () => {
+    const group = lined("计算：", 4, [text("字字")], [text("字".repeat(11))], [text("字字")], [text("字字")], [text("字字字字")]);
+    list(group).content.splice(1, 0, { type: "questionMaterial", content: [p("condition", text("再计算下列各式。"))] });
+    expect(layout(group)).toEqual({ widths: [176, 86, 86, 106], stemPt: 0 });
+  });
+
   it("gives a long one the room the short ones leave, with the same space after each", () => {
     const four = ["字".repeat(11), "字字", "字字", "字字字字"].map(words => [text(words)]);
     // One width would be 113 pt; what they take, their numbers with them, leaves 182 pt to share.

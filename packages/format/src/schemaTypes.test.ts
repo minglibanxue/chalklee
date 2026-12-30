@@ -43,6 +43,7 @@ it("allows in the schema exactly the values the types name", () => {
     [allowed("questionNumber", "mode"), every<Format.ChalkLeeQuestionNumber["mode"]>()(["auto", "fixed", "none", "continue"])],
     [allowed("questionAttrs", "answerSpace"), every<Defined<Format.ChalkLeeQuestionAttrs["answerSpace"]>>()(["none"])],
     [allowed("questionAttrs", "difficulty"), every<Defined<Format.ChalkLeeQuestionAttrs["difficulty"]>>()(["easy", "fairly-easy", "medium", "hard", "very-hard"])],
+    [allowed("regionSource", "from"), every<Format.ChalkLeeRegionSource["from"]>()(["setting", "citation", "heading", "file", "folder"])],
     [allowed("questionAnswer", "attrs", "origin"), every<Attr<Format.ChalkLeeQuestionAnswerNode, "origin">>()(["ai"])],
     [allowed("questionAnalysis", "attrs", "origin"), every<Attr<Format.ChalkLeeQuestionAnalysisNode, "origin">>()(["ai"])],
     [allowed("pageAppearance", "size"), every<Format.ChalkLeePageAppearance["size"]>()(["A4", "A3", "Letter", "slide", "custom"])],

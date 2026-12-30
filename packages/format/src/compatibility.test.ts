@@ -205,6 +205,27 @@ describe("files from later versions", () => {
     expect(chalkLeeSchemaErrors(paper([question("q1", { mode: "auto", start: 0 })]))).not.toEqual([]);
   });
 
+  it("requires a newer reader only for titles longer than their original fields", async () => {
+    const doc = paper([paragraph("p")]);
+    doc.appearance.tableOfContents = { title: "化简 $x^2$" };
+    expect((await createChalkLeeManifest(doc, [])).requires).toBeUndefined();
+    doc.appearance.tableOfContents.title = "字".repeat(21);
+    expect(chalkLeeSchemaErrors(doc)).not.toEqual([]);
+    doc.appearance.tableOfContents.title = "分式化简$\\frac{x+1}{x-1}$";
+    expect((await createChalkLeeManifest(doc, [])).requires).toEqual(["long-titles"]);
+    const title = "\\[\\frac{1}{2}+\\frac{1}{3}+\\frac{1}{4}+\\frac{1}{5}\\]";
+    const label = "观察 " + title.repeat(3);
+    const framed = paper([{ type: "box", attrs: { id: "b", label }, content: [
+      { type: "question", attrs: { id: "q", title, number: { mode: "auto" } }, content: [
+        { type: "questionStem", attrs: { id: "stem" }, content: [paragraph("p")] }
+      ] }
+    ] }]);
+    expect(chalkLeeSchemaErrors(framed)).toEqual([]);
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(framed));
+    expect(archive.manifest.requires).toEqual(["long-titles"]);
+    expect(archive.document.content).toEqual(framed.content);
+  });
+
   it("says a file needs text that starts in a later column, which an earlier version would put on a new page", async () => {
     const start = (column?: unknown) => ({ type: "pageBreak", attrs: { id: "b", ...(column === undefined ? {} : { column }) } });
     const document = paper([paragraph("p1"), start(2), paragraph("p2")]);

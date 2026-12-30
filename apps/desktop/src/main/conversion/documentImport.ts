@@ -270,7 +270,7 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
     let unit: ImportUnit = { ...formulaResult.unit, ...(context && (context.type === "question" || context.type === "questionGroup") ? { continuation: { type: context.type, number: context.attrs.number.mode === "fixed" ? context.attrs.number.label : "", ...(previousAnswer?.parents.length ? { parentNumbers: previousAnswer.parents } : {}) } } : {}) };
     const questionCatalog = document.content.content.filter(node => (node.type === "question" || node.type === "questionGroup") && !answerEntries.some(entry => entry.nodeId === node.attrs.id)).map(node => ({
       number: (node as any).attrs.number, type: node.type,
-      subquestions: node.type === "questionGroup" ? node.content.find(region => region.type === "subQuestionList")?.content.map(child => child.attrs.number) : undefined
+      subquestions: node.type === "questionGroup" ? node.content.find(region => region.type === "subQuestionList")?.content.filter(item => item.type === "question").map(child => child.attrs.number) : undefined
     }));
     formulas.recognized += formulaResult.recognized;
     formulas.unresolved += formulaResult.unresolved;
@@ -441,7 +441,7 @@ export async function importStagedSingleDocument(rootPath: string, input: Prepar
           if (unit.page) assertQuestionFigures(combined.slice(segmentStart), index < input.units.length - 1 ? importContinuationTarget(combined) : undefined);
           walk(combined, node => {
             if (node.type !== "questionGroup") return;
-            const labels = node.content.find((r: any) => r.type === "subQuestionList")?.content.filter((q: any) => q.attrs.number.mode === "fixed").map((q: any) => q.attrs.number.label) ?? [];
+            const labels = node.content.find((r: any) => r.type === "subQuestionList")?.content.filter((q: any) => q.type === "question" && q.attrs.number.mode === "fixed").map((q: any) => q.attrs.number.label) ?? [];
             if (new Set(labels).size !== labels.length) throw new Error("同一题组出现重复小题编号。请将续页的题干或选项接入已有编号小题，不要重新添加整组题号。");
           });
           if (index < input.units.length - 1) {

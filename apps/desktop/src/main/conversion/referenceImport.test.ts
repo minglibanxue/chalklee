@@ -391,8 +391,8 @@ describe("shared reference conversion", () => {
     const document = (await readChalkLeeArchive(await readFile(result.file.path))).document;
     const group = document.content.content.find(node => node.type === "questionGroup")!;
     const children = group.content!.find(node => node.type === "subQuestionList")!.content!;
-    expect(children.map(node => node.attrs.number)).toEqual([{ mode: "fixed", label: "3" }, { mode: "fixed", label: "4" }]);
-    expect(children.every(node => node.attrs.sourceBlankId)).toBe(true);
+    expect(children.map(node => node.type === "question" && node.attrs.number)).toEqual([{ mode: "fixed", label: "3" }, { mode: "fixed", label: "4" }]);
+    expect(children.every(node => node.type === "question" && node.attrs.sourceBlankId)).toBe(true);
   });
   it("does not mistake a phone number before a labelled blank for another question", async () => {
     input.units[0].pdfText!.blocks.push({ type: "paragraph", attrs: { id: "pdf_passage" }, content: [

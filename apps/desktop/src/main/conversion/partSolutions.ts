@@ -108,10 +108,10 @@ export function placePartSolutions(document: ChalkLeeDocument): void {
   let changed = false;
   const place = (group: ChalkLeeQuestionGroupNode) => {
     const list = group.content.find(region => region.type === "subQuestionList");
-    const parts = list?.type === "subQuestionList" ? list.content as ChalkLeeBlockNode[] : [];
+    const parts = list?.type === "subQuestionList" ? list.content.filter(item => item.type === "question") : [];
     const numbers = parts.map(part => part.type === "question" && part.attrs.number.mode === "fixed" ? Number(part.attrs.number.label.match(/^\s*[（(]?\s*(\d{1,2})\s*[）)]?\s*$/)?.[1] ?? NaN) : NaN);
     if (parts.length < 2 || !numbers.every((number, index) => number === index + 1)) return;
-    const questions = parts as ChalkLeeQuestionNode[];
+    const questions = parts;
     const anchors = document.provenance?.anchors;
     // Where each was printed goes with it.
     const copyAnchors = (from: string, to: string) => anchors?.push(...anchors.filter(anchor => anchor.nodeId === from).map(anchor => ({ ...anchor, nodeId: to })));

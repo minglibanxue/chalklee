@@ -135,42 +135,11 @@ function tableColumns(table: Node) {
   return <colgroup>{widths.map((width, index) => <col key={index} style={{ width: `${width / total * 100}%` }} />)}</colgroup>;
 }
 
-/** Read-only rendering of a saved question: the paper's type, formats, figures, tables and option layout, without its page layout. */
-export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutions }: { snapshot: QuestionSnapshot; highlight: QuestionBankHighlight; showSolutions: QuestionSolutionVisibility }) {
-  const [loaded, setLoaded] = useState<{ preview: QuestionSnapshot; full: QuestionSnapshot | null }>();
-  const requested = useRef<{ preview: QuestionSnapshot; promise: Promise<QuestionSnapshot | null> }>();
-  const latinFont = useChalkLeeLatinFont();
-  const chineseFont = useChalkLeeChineseFont();
-  const deferred = Boolean(preview.deferredAssetIds?.length && (showSolutions.answer || showSolutions.analysis));
-  useEffect(() => {
-    if (!deferred) return;
-    const { path, questionId } = preview.location;
-    if (requested.current?.preview !== preview) {
-      requested.current = { preview, promise: window.chalkLee.readQuestionSnapshot(path, questionId).catch(() => null) };
-    }
-    const request = requested.current;
-    let live = true;
-    void request.promise.then(full => {
-      if (!full && requested.current === request) requested.current = undefined;
-      if (live) setLoaded(current => current?.preview === preview && current.full === full ? current : { preview, full });
-    });
-    return () => { live = false; };
-  }, [deferred, preview]);
-  const snapshot = (loaded?.preview === preview ? loaded.full : null) ?? preview;
-  const pendingAssets = loaded?.preview === preview ? undefined : preview.deferredAssetIds;
-
-  // Encode only rendered images. Folded answers and analysis can contain large figures.
-  const assets = useMemo(() => new Map(snapshot.assets.map(asset => [asset.id, asset])), [snapshot]);
-  const urls = useMemo(() => new Map<string, string>(), [preview]);
-
-  // As on the paper, the text after a tab lines up with the paragraph's stops, where the card is wide enough for them.
-  const richRef = useRef<HTMLDivElement>(null);
-  useCardLayoutEffect(() => {
-    if (!richRef.current) return;
-    fitChalkLeeEquals(richRef.current, 1);
-    fitChalkLeeTabStops(richRef.current, 1);
-  });
-
+/** Read-only blocks shared by saved questions and the current editor's unsaved solutions. */
+export function questionBlockRenderer(imageUrl: (node: Node) => string | undefined,
+  { highlight = { words: [], tokens: [] }, fontSizePt, pendingAssets }: {
+    highlight?: QuestionBankHighlight; fontSizePt?: number; pendingAssets?: readonly string[];
+  } = {}) {
   const inline = (nodes: Node[] | undefined, tabStops = false): ReactNode => (nodes ?? []).map((node, index) => {
     switch (node.type) {
       case "text": {
@@ -184,7 +153,7 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
           else if (mark.type === "strike") content = <s>{content}</s>;
           else if (mark.type === "superscript") content = <sup>{content}</sup>;
           else if (mark.type === "subscript") content = <sub>{content}</sub>;
-          else if (mark.type === "textStyle") content = <span style={textRunStyle(mark.attrs, snapshot.paper?.fontSizePt)}>{content}</span>;
+          else if (mark.type === "textStyle") content = <span style={textRunStyle(mark.attrs, fontSizePt)}>{content}</span>;
           // Reads as a link, as on the paper, without leaving the app from a list of questions.
           else if (mark.type === "link") content = <span className="question-bank-link-text" title={String(mark.attrs?.href ?? "")}>{content}</span>;
         }
@@ -202,21 +171,9 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
 
   function image(node: Node, key: number, inlineImage = false) {
     const id = String(node.attrs?.assetId ?? "");
-    const asset = assets.get(id), redraw = node.attrs?.redraw?.svg as string | undefined;
-    if (!asset && !redraw) return <span key={key} className="question-bank-figure-missing">{pendingAssets?.includes(id) ? "正在读取图片…" : "图片缺失"}</span>;
-    const urlKey = asset ? `${asset.mediaType}/${asset.sha256}` : "";
-    let url = redraw ? chalkLeeGraphicPicture(redraw) : urls.get(urlKey);
-    if (!redraw && asset?.mediaType === "image/svg+xml" && node.attrs?.svgText) {
-      const source = new TextDecoder().decode(asset.data);
-      try {
-        const svg = imageSvgWithText(source, node.attrs.svgText);
-        if (svg !== source) url = chalkLeeGraphicPicture(svg);
-      } catch { /* Show the original when the text cannot be applied. */ }
-    }
-    if (!url) {
-      url = assetDataUrl(asset!);
-      urls.set(urlKey, url);
-    }
+    const redraw = node.attrs?.redraw?.svg;
+    const url = redraw ? chalkLeeGraphicPicture(redraw) : imageUrl(node);
+    if (!url) return <span key={key} className="question-bank-figure-missing">{pendingAssets?.includes(id) ? "正在读取图片…" : "图片缺失"}</span>;
     const widthPt = Number(node.attrs?.widthPt);
     const sized = Number.isFinite(widthPt) && widthPt > 0;
     const style = (sized ? { "--question-image-width": `${Math.round(widthPt * 4 / 3)}px`, width: `${Math.round(widthPt * 4 / 3)}px`, ...(inlineImage ? { maxHeight: "none" } : {}) } : {}) as CSSProperties;
@@ -258,6 +215,64 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
     }
     });
   };
+  return blocks;
+}
+
+/** Read-only rendering of a saved question: the paper's type, formats, figures, tables and option layout, without its page layout. */
+export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutions }: { snapshot: QuestionSnapshot; highlight: QuestionBankHighlight; showSolutions: QuestionSolutionVisibility }) {
+  const [loaded, setLoaded] = useState<{ preview: QuestionSnapshot; full: QuestionSnapshot | null }>();
+  const requested = useRef<{ preview: QuestionSnapshot; promise: Promise<QuestionSnapshot | null> }>();
+  const latinFont = useChalkLeeLatinFont();
+  const chineseFont = useChalkLeeChineseFont();
+  const deferred = Boolean(preview.deferredAssetIds?.length && (showSolutions.answer || showSolutions.analysis));
+  useEffect(() => {
+    if (!deferred) return;
+    const { path, questionId } = preview.location;
+    if (requested.current?.preview !== preview) {
+      requested.current = { preview, promise: window.chalkLee.readQuestionSnapshot(path, questionId).catch(() => null) };
+    }
+    const request = requested.current;
+    let live = true;
+    void request.promise.then(full => {
+      if (!full && requested.current === request) requested.current = undefined;
+      if (live) setLoaded(current => current?.preview === preview && current.full === full ? current : { preview, full });
+    });
+    return () => { live = false; };
+  }, [deferred, preview]);
+  const snapshot = (loaded?.preview === preview ? loaded.full : null) ?? preview;
+  const pendingAssets = loaded?.preview === preview ? undefined : preview.deferredAssetIds;
+
+  // Encode only rendered images. Folded answers and analysis can contain large figures.
+  const assets = useMemo(() => new Map(snapshot.assets.map(asset => [asset.id, asset])), [snapshot]);
+  const urls = useMemo(() => new Map<string, string>(), [preview]);
+
+  // As on the paper, the text after a tab lines up with the paragraph's stops, where the card is wide enough for them.
+  const richRef = useRef<HTMLDivElement>(null);
+  useCardLayoutEffect(() => {
+    if (!richRef.current) return;
+    fitChalkLeeEquals(richRef.current, 1);
+    fitChalkLeeTabStops(richRef.current, 1);
+  });
+
+  const blocks = questionBlockRenderer(node => {
+    const id = String(node.attrs?.assetId ?? "");
+    const asset = assets.get(id);
+    if (!asset) return;
+    const urlKey = `${asset.mediaType}/${asset.sha256}`;
+    let url = urls.get(urlKey);
+    if (asset.mediaType === "image/svg+xml" && node.attrs?.svgText) {
+      const source = new TextDecoder().decode(asset.data);
+      try {
+        const svg = imageSvgWithText(source, node.attrs.svgText);
+        if (svg !== source) url = chalkLeeGraphicPicture(svg);
+      } catch { /* Show the original when the text cannot be applied. */ }
+    }
+    if (!url) {
+      url = assetDataUrl(asset);
+      urls.set(urlKey, url);
+    }
+    return url;
+  }, { highlight, fontSizePt: snapshot.paper?.fontSizePt, pendingAssets });
 
   const options = (group: Node | undefined) => {
     const items = group?.content ?? [];
@@ -282,14 +297,15 @@ export function QuestionSnapshotView({ snapshot: preview, highlight, showSolutio
 
   const question = (node: Node): ReactNode => {
     const group = node.type === "questionGroup";
-    const subs = (region(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");
+    const subs = region(node, "subQuestionList")?.content ?? [];
     // A group whose subquestions take the paper's numbers was indexed by them, as 33–36, and counts on from the first.
     const first = chalkLeeGroupContinuesNumbers(node) ? Number(/^\d+/.exec(snapshot.location.number)?.[0] ?? 1) : 1;
+    let number = first;
     return <>
       {blocks(region(node, group ? "questionMaterial" : "questionStem")?.content)}
       {options(region(node, "optionGroup"))}
-      {subs.length ? <ol className="question-bank-subquestions">{subs.map((sub, index) => (
-        <li key={index}><span className="question-bank-sub-number">{questionNumber(sub, first + index)}</span><div>{question(sub)}</div></li>
+      {subs.length ? <ol className="question-bank-subquestions">{subs.map((sub, index) => sub.type === "questionMaterial" ? <li key={index}><div>{blocks(sub.content)}</div></li> : (
+        <li key={index}><span className="question-bank-sub-number">{questionNumber(sub, number++)}</span><div>{question(sub)}</div></li>
       ))}</ol> : null}
       {solutions(node)}
     </>;

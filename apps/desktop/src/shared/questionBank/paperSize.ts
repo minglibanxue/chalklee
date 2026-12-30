@@ -1,4 +1,4 @@
-import { groupSubquestionsBesideStem, SUBQUESTION_GAP_PT, subquestionRows } from "../document/subquestionColumns";
+import { groupSubquestionsBesideStem, SUBQUESTION_GAP_PT, subquestionRuns, subquestionRows } from "../document/subquestionColumns";
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { chalkLeeColumnLayout } from "../document/columnLayout";
 
@@ -151,10 +151,13 @@ function questionHeights(node: PaperNode, width: number, type: PaperType): { bod
       // Side by side, a row is as high as the highest in it.
       const columns = Number(part.attrs?.columns) || 1, stem = besideStem ? NUMBER_COLUMN_PT + inlineEm(node.content!.find(item => item.type === "questionMaterial")!, type) * type.font : 0;
       const room = (width - stem - SUBQUESTION_GAP_PT * (columns - 1)) / columns;
-      for (const row of subquestionRows(part.content ?? [], columns)) {
-        const heights = row.map(sub => questionHeights(sub, room - NUMBER_COLUMN_PT, type));
-        total.body += Math.max(...heights.map(height => height.body));
-        total.solutions += heights.reduce((sum, height) => sum + height.solutions, 0);
+      for (const run of subquestionRuns(part.content ?? [], item => item.type === "questionMaterial")) {
+        if (!Array.isArray(run)) { total.body += blocksHeight(run.content ?? [], width, type); continue; }
+        for (const row of subquestionRows(run, columns)) {
+          const heights = row.map(sub => questionHeights(sub, room - NUMBER_COLUMN_PT, type));
+          total.body += Math.max(...heights.map(height => height.body));
+          total.solutions += heights.reduce((sum, height) => sum + height.solutions, 0);
+        }
       }
     } else total.body += blockHeight(part, width, type);
   }
