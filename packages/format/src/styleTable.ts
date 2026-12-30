@@ -630,7 +630,7 @@ function numberBeforeSelectors(question: string, ownNumbers: boolean): string[] 
     // Its own: a group's subquestions print theirs, (1) and (2), inside it.
     `${question}${fixed} > .chalklee-question-object-head .chalklee-question-number::before`,
     `${question}${drawn} ${content} > [data-chalklee-region="stem"] > p:first-child::before`,
-    `${question}.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) ${content} > [data-chalklee-region="material"] > p:first-of-type::before`
+    `${question}.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) ${content} > [data-chalklee-region="material"] > p:first-of-type::before`
   ];
 }
 

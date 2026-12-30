@@ -304,6 +304,55 @@ describe("editable Word export", () => {
     for (const grid of [byContent, byWidth]) expect(Math.abs(grid.reduce((sum, width) => sum + width, 0) - (595.28 - 108) * 20)).toBeLessThan(3);
   });
 
+  it("puts the number beside the opening table of a stem or group and leaves later tables full width", async () => {
+    const document = createEmptyChalkLeeDocument("题干表格");
+    const table = (id: string) => ({ type: "table" as const, attrs: { id }, content: [
+      { type: "tableRow" as const, attrs: { id: id + "-r" }, content: [
+        { type: "tableCell" as const, attrs: { id: id + "-c" }, content: [paragraph(id + "-p", "甲")] }
+      ] }
+    ] });
+    document.content.content.push(table("body"), {
+      ...question("q"), content: [{ type: "questionStem", attrs: { id: "stem" }, content: [
+        table("first"), paragraph("intro", "再看下表"), table("next")
+      ] }]
+    }, {
+      type: "question", attrs: { id: "plain", number: { mode: "none" } },
+      content: [{ type: "questionStem", attrs: { id: "plain-stem" }, content: [table("unnumbered")] }]
+    }, {
+      type: "questionGroup", attrs: { id: "group", number: { mode: "fixed", label: "8" } }, content: [
+        { type: "questionMaterial", attrs: { id: "material" }, content: [
+          table("start"), paragraph("more", "另见下表"), table("later")
+        ] },
+        { type: "subQuestionList", attrs: { id: "parts" }, content: [question("part")] }
+      ]
+    }, {
+      type: "question", attrs: { id: "source", number: { mode: "auto" }, citation: "期末测试" },
+      content: [{ type: "questionStem", attrs: { id: "source-stem" }, content: [table("cited")] }]
+    });
+    const body = await (await JSZip.loadAsync(await createChalkLeeDocx(await archive(document), {}, reader))).file("word/document.xml")!.async("string");
+    const [outside, first, next, unnumbered, start, later, cited] = [...body.matchAll(/<w:tblPr>(.*?)<\/w:tblPr>/g)].map(([, properties]) => ({
+      width: Number(/<w:tblW w:w="(\d+)"/.exec(properties)?.[1]),
+      indent: Number(/<w:tblInd w:w="(\d+)"/.exec(properties)?.[1] ?? 0)
+    }));
+    expect(first.indent).toBeGreaterThan(0);
+    expect(first.width + first.indent).toBeCloseTo(outside.width, -1);
+    expect(start).toEqual(first);
+    for (const full of [next, unnumbered, later, cited]) expect(full).toEqual({ width: outside.width, indent: 0 });
+    const paragraphs = [...body.matchAll(/<w:p>(.*?)<\/w:p>/g)].map(match => match[1]);
+    const numbers = paragraphs.filter(p => p.includes("<w:framePr"));
+    expect(numbers.map(p => p.replace(/<[^>]+>/g, ""))).toEqual(["1.", "8."]);
+    for (const number of numbers) {
+      const frame = /<w:framePr [^>]+/.exec(number)![0];
+      expect(Number(/w:w="(\d+)"/.exec(frame)?.[1])).toBe(first.indent);
+      expect(frame).toContain('w:vAnchor="text"');
+      const anchor = paragraphs[paragraphs.indexOf(number) + 1];
+      expect(anchor).toContain("<w:keepNext/>");
+      expect(anchor).not.toContain("<w:t ");
+    }
+    expect(body.match(/>8\.<\/w:t>/g)).toHaveLength(1);
+    expect(body).toContain("（期末测试）");
+  });
+
   it("places a narrower table as on the paper: by Word's alignment on the page, by its indent within a question", async () => {
     const document = createEmptyChalkLeeDocument("表格位置");
     const row = (id: string) => ({ type: "tableRow" as const, attrs: { id }, content: [{ type: "tableCell" as const, attrs: { id: `${id}-c` }, content: [paragraph(`${id}-p`, "甲")] }] });

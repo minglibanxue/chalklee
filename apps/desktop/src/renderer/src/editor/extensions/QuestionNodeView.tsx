@@ -264,7 +264,6 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
     stemEmpty,
     linkedPlaceholder
   } = chalkLeeQuestionStemPresentation(node);
-  const showsHeadNumber = !isGroup && numberMode !== "none" && !ownsSourceBlank;
   // A teacher's own number, typed as "3", "(3)" or "③", is written in the paper's style; "例1" as it is. On a question
   // of a class numbered apart, as its class writes its numbers (例3).
   const fixedValue = numberMode === "fixed" ? chalkLeeQuestionLabelValue(fixedNumber) : null;
@@ -274,14 +273,20 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       "--chalklee-number-own-words": JSON.stringify(categoryFixed.words), "--chalklee-number-own-rest": JSON.stringify(categoryFixed.rest) }
     : fixedValue !== null ? { "--chalklee-number-value": String(fixedValue) }
       : { "--chalklee-number-text": JSON.stringify(fixedNumber.trim()), "--chalklee-number-own-words": '""', "--chalklee-number-own-rest": JSON.stringify(fixedNumber.trim()) };
-  const materialStart = isGroup ? node.content.content.find(child => child.type.name === "questionMaterial")?.firstChild?.textContent.trimStart() ?? "" : "";
-  const materialHasNumber = isGroup && !!fixedNumber && [".", "．", "、"].some(mark => materialStart.startsWith(`${fixedNumber}${mark}`));
+  const openingBlock = node.firstChild?.firstChild;
+  // A table has no paragraph to carry the group number. Keep it in the head,
+  // even if the table is followed by text or its first cell begins with a number.
+  const opensWithTable = openingBlock?.type.name === "table";
+  const firstWords = isGroup && fixedNumber && !opensWithTable ? openingBlock?.textContent.trimStart() : null;
+  const materialHasNumber = firstWords && [".", "．", "、"].some(mark => firstWords.startsWith(`${fixedNumber}${mark}`));
   const [actionsOpen, setActionsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [arrangeOpen, setArrangeOpen] = useState<"subquestions" | "options" | null>(null);
   const [editing, setEditing] = useState(false);
   const outsideImages = useQuestionPictures(node.attrs.id, editing);
   const inCard = Boolean(editor.view.dom.closest(".question-card-paper"));
+  const showsHeadNumber = (numberMode === "auto" || numberMode === "fixed") && !ownsSourceBlank
+    && (!isGroup || (opensWithTable && !inCard));
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
   const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen !== null || replaceTarget;
   const deletesPart = barShown && !wholeQuestion && position !== false && deletesOnlySubquestion(editor.state.doc.resolve(position));
@@ -657,6 +662,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-source-blank={hasSourceBlank ? "true" : "false"}
       data-inline-number={ownsSourceBlank ? "true" : "false"}
       data-material-number={materialHasNumber ? "true" : "false"}
+      data-opens-with-table={opensWithTable ? "" : undefined}
       data-linked-placeholder={linkedPlaceholder ? "true" : "false"}
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}

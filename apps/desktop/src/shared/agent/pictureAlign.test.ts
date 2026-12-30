@@ -143,6 +143,22 @@ describe("placing pictures for ChalkLee AI", () => {
     expect(() => updateAgentBlocks(document, [{ id: "row", align: "left" }])).toThrow("不是表格");
   });
 
+  it("restores a stem table to the full line without changing its columns, contents or other tables", () => {
+    const before = paper();
+    const table = { type: "table", attrs: { id: "t", columnWidthsPt: [60, 120] }, content: [
+      { type: "tableRow", attrs: { id: "tr" }, content: ["甲", "乙"].map(id => ({
+        type: "tableCell", attrs: { id }, content: [line("p" + id, [{ type: "text", text: id }])]
+      })) }
+    ] };
+    before.content.content[1].content[0].content.push(table);
+    before.content.content.push({ type: "table", attrs: { id: "other", widthPt: 200 }, content: [] });
+    const narrow = updateAgentBlocks(before, [{ id: "t", widthPt: 180, align: "center" }]).document;
+    expect(attrs(narrow, "t")).toEqual({ ...table.attrs, widthPt: 180, align: "center" });
+    const full = updateAgentBlocks(narrow, [{ id: "t", widthPt: null, align: "left" }]).document;
+    expect(full).toEqual(before);
+    expect(attrs(narrow, "t").widthPt).toBe(180);
+  });
+
   it("puts the pictures and tables an edit brings in where the paper's settings say, leaving the others", () => {
     const before = paper();
     before.appearance = { ...before.appearance, pictureAlign: "right", tableAlign: "center" };

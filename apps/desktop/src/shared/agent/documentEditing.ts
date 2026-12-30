@@ -1,4 +1,4 @@
-import { CHALKLEE_BOX_LABEL_MAX_LENGTH, chalkLeeTitleText, chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeQuestionMaterialNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableStyle } from "@chalklee/format";
+import { CHALKLEE_BOX_LABEL_MAX_LENGTH, chalkLeeTitleText, chalkLeeCategoryName, chalkLeeDesignTableRules, chalkLeeParagraphLook, chalkLeeStyleKeyFor, chalkLeeGroupContinuesNumbers, isChalkLeeNumberedCategory, type ChalkLeeBlockNode, type ChalkLeeQuestionMaterialNode, type ChalkLeeColumns, type ChalkLeeDocument, type ChalkLeeTableNode, type ChalkLeeTableStyle } from "@chalklee/format";
 import { chalkLeeBoxGroup, chalkLeeBoxKindWord, chalkLeeBoxTitleWord, chalkLeeKindAttrsIn, chalkLeeKindName } from "../document/blockKinds";
 import { chalkLeeTableOwnStyle, chalkLeeTableStylePatched } from "../document/tableLooks";
 import { chalkLeeDocumentBoxStyle } from "../document/layouts";
@@ -289,6 +289,12 @@ export function moveAgentNodes(document: ChalkLeeDocument, ids: readonly string[
   return next;
 }
 
+export type AgentBlockSettings = {
+  id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null;
+  tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign;
+  look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null;
+};
+
 /**
  * Replace a heading, paragraph or table, or change words inside any block (a question too, or the whole document without an id).
  * Boxes: wrap blocks that follow one another into a box, change a box's title or style, or unwrap it and keep its content.
@@ -302,7 +308,7 @@ export type AgentBlockEdit = { id: string; block: ChalkLeeBlockNode } | { id?: s
       /** With `background`: the pictures made for it, by the asset each takes the place of. */ remade?: ReadonlyMap<string, string> }
   | { merge: string[] }
   | { id: string; split: true }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }
+  | AgentBlockSettings
   | { id: string; inContents: boolean }
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> }
   | { columns: { count: number; gapPt?: number; rule?: ChalkLeeColumns["rule"] | null } | null; id?: string; from?: string; to?: string };
@@ -756,38 +762,40 @@ function splitAgentQuestion(document: ChalkLeeDocument, id: string) {
   container.nodes.splice(index, 1, ...result.blocks);
 }
 
-function editAgentBox(document: ChalkLeeDocument, edit: { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null; tableStyle?: ChalkLeeTableStyle | null; borderless?: boolean; align?: ChalkLeePictureAlign; look?: AgentBlockLook | null; beside?: "left" | "right" | null; widthPt?: number | null }) {
-  if (edit.borderless !== undefined) {
-    // A table without lines, setting a few items out in columns, or drawn again.
-    let table: any;
-    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
-    visit(document.content);
-    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 borderless；请重新读取文档结构。`);
-    if (edit.borderless) table.attrs.borderless = true;
-    else delete table.attrs.borderless;
-    if (edit.align === undefined && edit.tableStyle === undefined && edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap && edit.look === undefined && edit.kind === undefined) return;
+/** A table can be inside a question, a box or another table. Its id identifies just that grid. */
+function findAgentTable(node: any, id: string): ChalkLeeTableNode | undefined {
+  for (const child of node.content ?? []) {
+    if (child.type === "table" && child.attrs.id === id) return child;
+    if (child.content) {
+      const found = findAgentTable(child, id);
+      if (found) return found;
+    }
   }
-  if (edit.align !== undefined) {
-    // Where one table narrower than the line stands.
-    let table: any;
-    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
-    visit(document.content);
-    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 align；图片用 {pictures:[id], align}。`);
-    if (edit.align === "left") delete table.attrs.align;
-    else table.attrs.align = edit.align;
-    if (edit.tableStyle === undefined && edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap && edit.look === undefined && edit.kind === undefined) return;
-  }
-  if (edit.tableStyle !== undefined) {
-    // One table drawn its own way, wherever it is: in the body, a box, a question. What is not written stays as it is
-    // drawn now; the document's look itself leaves the table following the document.
-    let table: any;
-    const visit = (node: any) => { for (const child of node.content ?? []) { if (table) return; if (child.type === "table" && child.attrs?.id === edit.id) table = child; else if (child.content) visit(child); } };
-    visit(document.content);
-    if (!table) throw new Error(`${edit.id} 不是表格，不能设置 tableStyle；请重新读取文档结构。`);
-    const own = edit.tableStyle && chalkLeeTableOwnStyle(chalkLeeTableStylePatched(table.attrs.style ?? document.appearance.tableStyle, edit.tableStyle), document.appearance.tableStyle, Boolean(chalkLeeDesignTableRules(document.appearance.design?.css).own));
-    if (own) table.attrs.style = own;
-    else delete table.attrs.style;
-    if (edit.role === undefined && edit.label === undefined && edit.style === undefined && !edit.unwrap) return;
+}
+
+function editAgentBox(document: ChalkLeeDocument, edit: AgentBlockSettings) {
+  const tableOnly = edit.borderless !== undefined || edit.align !== undefined || edit.tableStyle !== undefined;
+  if (tableOnly || edit.widthPt !== undefined) {
+    // Width is also used by boxes beside text. Leave those to the box settings below.
+    const table = findAgentTable(document.content, edit.id);
+    if (table) {
+      if (edit.beside !== undefined || edit.role !== undefined || edit.label !== undefined || edit.style !== undefined || edit.unwrap || edit.look !== undefined || edit.kind !== undefined) {
+        throw new Error(`${edit.id} 是表格，请只设置 widthPt、align、borderless 或 tableStyle。`);
+      }
+      if (edit.widthPt === null) delete table.attrs.widthPt;
+      else if (edit.widthPt !== undefined) table.attrs.widthPt = edit.widthPt;
+      if (edit.borderless === false) delete table.attrs.borderless;
+      else if (edit.borderless) table.attrs.borderless = true;
+      if (edit.align === "left") delete table.attrs.align;
+      else if (edit.align) table.attrs.align = edit.align;
+      if (edit.tableStyle !== undefined) {
+        const own = edit.tableStyle && chalkLeeTableOwnStyle(chalkLeeTableStylePatched(table.attrs.style ?? document.appearance.tableStyle, edit.tableStyle), document.appearance.tableStyle, Boolean(chalkLeeDesignTableRules(document.appearance.design?.css).own));
+        if (own) table.attrs.style = own;
+        else delete table.attrs.style;
+      }
+      return;
+    }
+    if (tableOnly) throw new Error(`${edit.id} 不是表格，图片对齐用 {pictures:[id], align}，请重新读取文档结构。`);
   }
   if (edit.look !== undefined) {
     // One heading or paragraph formatted by itself, wherever it is: in the body, a box, a question.

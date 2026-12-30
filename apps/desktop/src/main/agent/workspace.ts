@@ -36,7 +36,7 @@ import type { HtmlPageShots } from "../workspace/htmlPageShots";
 import type { HtmlPageStep } from "../workspace/htmlPages";
 import { EXPORT_SUFFIX } from "../workspace/pdfExport";
 import { saveWsdExport } from "../workspace/wsdExport";
-import { agentBackgroundPictures, agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentContentPosition } from "../../shared/agent/documentEditing";
+import { agentBackgroundPictures, agentDocumentOutline, agentDocumentText, alignNewAgentBlocks, insertAgentBlocks, moveAgentNodes, removeAgentNodes, updateAgentBlocks, type AgentBlockEdit, type AgentBlockSettings, type AgentContentPosition } from "../../shared/agent/documentEditing";
 import { agentContentBlocks } from "./content";
 import { AGENT_IMAGE_FILE, agentPictureBackground, hasAgentImages, resolveAgentImages, type AgentImageSources } from "./images";
 import type { ImportHistory } from "../../shared/conversion/types";
@@ -63,7 +63,7 @@ export interface TagChange { questionId: string; before: string[]; after: string
 export type AgentBlockEditInput = { id: string; block: unknown } | { id?: string; find: string; replace: string }
   | { wrap: string[]; kind?: string; label?: string; style?: string } | { merge: string[] } | { id: string; split: true }
   | { pictures: "all" | string[]; align?: "left" | "center" | "right"; background?: "clear" | "white" }
-  | { id: string; kind?: string; label?: string | null; style?: string | null; unwrap?: boolean; role?: string | null }
+  | AgentBlockSettings
   | { knowledge: Array<{ start: string; end?: string; title?: string; points?: string[] }> };
 export interface AgentExportOptions extends DocumentOutputOptions { answers: boolean; analysis: boolean; name?: string; format?: "pdf" | "docx" | "wsd" }
 

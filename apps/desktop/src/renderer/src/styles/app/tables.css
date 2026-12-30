@@ -18,6 +18,7 @@
 
 /* Each table starts from the paper's defaults, including tables inside a styled cell. */
 .chalklee-paper {
+  --chalklee-table-space-before: 6pt;
   --chalklee-paper-table-color: var(--chalklee-table-color);
   --chalklee-paper-table-weight: var(--chalklee-table-weight);
   --chalklee-paper-table-fill: var(--chalklee-table-fill);
@@ -187,7 +188,7 @@
 /* A table sits close to the line that introduces it; the column handles shown on hover fit in the 8px above. */
 .chalklee-table-node {
   position: relative;
-  margin: 6pt 0 7.5pt;
+  margin: var(--chalklee-table-space-before, 6pt) 0 7.5pt;
 }
 
 /* Moved down by the table view (top) to follow a long table; the paper is scaled, so sticky would drift onto the rows. */
@@ -204,9 +205,23 @@
   width: 100%;
 }
 
-.chalklee-table-grid > table {
-  width: 100%;
-  margin: 0;
+.chalklee-table-grid > table { margin: 0; }
+
+/* The grid owns placement and width. Keep the cells on the same coordinates as the
+   controls even when a saved document style moved or widened the table with !important. */
+@layer tableGeometry {
+  .chalklee-table-grid > [data-chalklee-table] {
+    margin-inline: 0 !important;
+    inset-inline: auto !important;
+    translate: none !important;
+    scale: none !important;
+    rotate: none !important;
+    transform: none !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+  }
 }
 
 .chalklee-table-select-all {

@@ -213,7 +213,7 @@ export const AGENT_DESIGN_GUIDE = {
     "[data-chalklee-box]": "框（带标题的框，如学习目标、定义、注意、方法；各种题目的外框也是它，由那一种定）；边框、底色、圆角和标题用 boxStyles 设置，只属于某个框样式的装饰写在该样式的 css 里（见 guide.boxStyle），文档 CSS 只调整框里的文字",
     '[data-box-style="box.note"]': "使用某个框样式的所有框（box），如给“注意”里的加粗文字换色",
     "[data-chalklee-frame-label]": "框的标题，即知识等印出的名称（不填色的标题可用 CSS 调整文字）",
-    "[data-chalklee-table]": "表格；线、颜色、表头底色和线粗用 tableStyle，CSS 只写它没有的，如个别列的底色（单元格都是 td，没有 th）",
+    "[data-chalklee-table]": "表格左右顶格用 content_update 的 {id:表格id, widthPt:null}，题干开头自动避开题号。表宽和对齐用 widthPt 和 align，不用 CSS 改宽度或移动表格。线、颜色、表头底色和线粗用 tableStyle，CSS 只写它没有的，如个别列的底色（单元格都是 td，没有 th）",
     "[data-chalklee-table] tr[data-repeat-header]": "表格的列标题行（插入时写了 \"header\":true），跨页时续页重复的那一行也会选中",
     "[data-chalklee-image], [data-chalklee-image-caption]": "配图和图注。图片居左、居中、居右用 content_update 的 pictures，不写 CSS；只有编辑模板时才用 CSS 定默认位置（要加 !important），单独对齐过的图不跟随它",
     "[data-chalklee-inline-math], [data-chalklee-block-math]": "公式外围样式；保留数学字体",

@@ -56,6 +56,7 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   } | null>(null);
   const rowCount = node.childCount;
   const columnCount = tableLogicalColumnCount(node);
+  const tableAlign = chalkLeeTableAlign(node);
   const savedColumnWidths = readChalkLeeTableColumnWidths(node.attrs.columnWidthsPt, columnCount);
   const renderedColumnWidths = previewColumnWidths ?? savedColumnWidths ?? chalkLeeAutoTableColumnWeights(node);
   const columnPercentages = tableColumnPercentages(renderedColumnWidths);
@@ -235,7 +236,8 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     resizeCleanupRef.current = null;
     resizeStateRef.current = null;
     setResizingBoundary(null);
-    if (commit) updateAttributes({ columnWidthsPt: next });
+    const at = commit ? getPos() : undefined;
+    if (typeof at === "number") setTableSize(editor, at, { columnWidthsPt: next }, null);
     setPreviewColumnWidths(null);
   };
   const startColumnResize = (boundaryIndex: number) => (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -298,7 +300,9 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
     const startHeights = corner ? Array.from({ length: rowCount }, (_, index) => measuredRowHeightPt(index)) : [];
     // Either way the corner is dragged, the other only follows once it is meant to: a level drag leaves the heights alone.
     const moved = (delta: number) => !corner || Math.abs(delta) >= CHALKLEE_TABLE_CLICK_SLOP_PX;
-    const widthAt = (clientX: number) => moved(clientX - startX) ? startPt + (clientX - startX) / scale * 72 / 96 : null;
+    // A centred table grows equally on both sides. Its right edge follows the pointer.
+    const widthPerPixel = (tableAlign === "center" ? 2 : 1) * 72 / 96 / scale;
+    const widthAt = (clientX: number) => moved(clientX - startX) ? startPt + (clientX - startX) * widthPerPixel : null;
     const heightsAt = (clientY: number) => corner && moved(clientY - startY)
       ? resizeChalkLeeTableRowHeights(startHeights, (clientY - startY) / scale * 72 / 96) : null;
     const previewHeights = (heights: number[] | null) => startHeights.forEach((_, index) =>
@@ -525,7 +529,6 @@ export function TableNodeView({ editor, node, getPos, selected, updateAttributes
   const hasTableSelection = Boolean(activeCell && cellSelection);
   // A table narrower than the line stands at its left, centre or right; aligning it offers the same for the others,
   // beside the buttons, until the table is left.
-  const tableAlign = chalkLeeTableAlign(node);
   const [alignedTables, countAlignedTables] = useState(0);
   useEffect(() => { if (!toolsShown) countAlignedTables(0); }, [toolsShown]);
   const allTables = alignedTables ? chalkLeeAlignTablesTransaction(editor.state, tableAlign) : null;

@@ -1,5 +1,6 @@
 import { Extension, type Editor } from "@tiptap/core";
 import type { NodeViewProps } from "@tiptap/react";
+import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseMirrorNode, type Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CellSelection, TableMap, __pastedCells, addColumnAfter, addColumnBefore, addRowAfter, addRowBefore, deleteColumn, deleteRow, fixTables, goToNextCell, isInTable, mergeCells, selectedRect, splitCell, tableEditing, type Rect } from "@tiptap/pm/tables";
@@ -562,11 +563,15 @@ export function setTableRowHeight(editor: Editor, tablePosition: number, rowInde
 export function setTableSize(editor: Editor, tablePosition: number, attrs: Record<string, unknown>, heightsPt: Array<number | null> | null) {
   const table = editor.state.doc.nodeAt(tablePosition);
   if (table?.type.name !== "table") return;
-  const transaction = editor.state.tr.setNodeMarkup(tablePosition, undefined, { ...table.attrs, ...attrs }, table.marks);
+  const transaction = editor.state.tr, next = { ...table.attrs, ...attrs };
+  if (!table.hasMarkup(table.type, next, table.marks)) transaction.setNodeMarkup(tablePosition, undefined, next, table.marks);
   if (heightsPt?.length === table.childCount) table.forEach((row, offset, index) => {
     if ((row.attrs.heightPt ?? null) !== heightsPt[index]) transaction.setNodeAttribute(tablePosition + 1 + offset, "heightPt", heightsPt[index]);
   });
-  editor.view.dispatch(transaction);
+  if (!transaction.docChanged) return;
+  // Successive drags of a column line and the outer edge are separate edits, even within the history delay.
+  editor.view.dispatch(closeHistory(transaction));
+  editor.view.dispatch(closeHistory(editor.state.tr));
 }
 
 export function resetTableRowHeights(editor: Editor, tablePosition: number, top: number, bottom: number) {

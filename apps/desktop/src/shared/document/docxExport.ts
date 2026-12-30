@@ -104,6 +104,7 @@ const runProperties = (parts: string[]) => {
 /** A paragraph's own properties; anything left out comes from its style, and the body text's from Normal. */
 type Paragraph = {
   style?: string; keepNext?: boolean; keepLines?: boolean; pageBreakBefore?: boolean; borders?: string; shading?: string;
+  frame?: { leftPt: number; topPt: number; widthPt: number };
   tabs?: { val: "left" | "center" | "right"; pos: number }[];
   beforePt?: number; afterPt?: number; lineHeight?: number; lineExactPt?: number;
   leftPt?: number; rightPt?: number; hangingPt?: number; firstLinePt?: number; align?: string;
@@ -121,6 +122,7 @@ function paragraphProperties(p: Paragraph): string {
   if (p.keepNext) out += "<w:keepNext/>";
   if (p.keepLines) out += "<w:keepLines/>";
   if (p.pageBreakBefore) out += "<w:pageBreakBefore/>";
+  if (p.frame) out += `<w:framePr w:w="${twips(p.frame.widthPt)}" w:wrap="none" w:hAnchor="text" w:vAnchor="text" w:x="${twips(p.frame.leftPt)}" w:y="${twips(p.frame.topPt)}"/>`;
   if (p.borders) out += `<w:pBdr>${p.borders}</w:pBdr>`;
   if (p.shading) out += p.shading;
   if (p.tabs?.length) out += `<w:tabs>${p.tabs.map(tab => `<w:tab w:val="${tab.val}" w:pos="${twips(tab.pos)}"/>`).join("")}</w:tabs>`;
@@ -699,7 +701,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         } else beside.remaining = 0;
       }
       const keepNext = at.keep !== undefined && index >= at.keep[0] && index < at.keep[1] || undefined;
-      const open = opening(lead, at);
+      const currentLead = lead;
+      const open = opening(currentLead, at);
       const calculation = aligned.get(index);
       lead = undefined;
       // The paragraph that holds a numbered lead hangs the number in its column.
@@ -846,12 +849,21 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           }
           break;
         }
-        case "table":
-          if (open.runs) parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt })));
-          parts.push(await table(node, at.width, at.leftPt));
+        case "table": {
+          const inStem = at.region === "questionStem" || at.region === "questionMaterial";
+          let indent = inStem ? at.zeroPt ?? at.leftPt : at.leftPt;
+          if (inStem && currentLead?.number && !currentLead.words) {
+            parts.push(tableNumber(node, currentLead.number, indent, currentLead.slot, at.style));
+            indent += currentLead.slot;
+          } else if (open.runs) {
+            // A citation or difficulty label shares the number's line above the table.
+            parts.push(p(open.runs, leading({ style: at.style, leftPt: at.leftPt, keepNext: true })));
+          }
+          parts.push(await table(node, at.width, indent));
           // The words after a table keep a little apart from its last rule, as on the paper.
           upcoming = { ...upcoming, beforePt: Math.max(upcoming.beforePt ?? 0, 6) };
           break;
+        }
         case "box": {
           const first = node.content[0];
           const breakBefore = index > 0 && !startsAnew(nodes[index - 1])
@@ -898,6 +910,17 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return { ...look, edge: style.color || look.bold ? color(look.line) : "000000", markedHeader: (look.bold || look.filled) && (look.headerRow || look.headerColumn) };
   };
   type TableLook = ReturnType<typeof tableLookOf>;
+  // Keep the number editable beside the first row, outside the table's grid and repeating headers.
+  // Word anchors a frame to the next paragraph. Give that paragraph only the space before the
+  // question (at least one twip), and keep it with the table even across a page or column break.
+  const tableNumber = (node: ChalkLeeTableNode, number: string, leftPt: number, widthPt: number, style?: string) => {
+    const gap = Math.max(1 / 20, upcoming.beforePt ?? 0);
+    const anchor = p("", { keepNext: true, beforePt: 0, afterPt: 0, lineExactPt: gap });
+    const padding = node.attrs.borderless ? 0 : tableLookOf(node).room?.[0] ?? 0;
+    const topPt = gap + padding + Math.max(0, bodyLineHeight - 1) * fontPt * .6;
+    return p(number, { style, frame: { leftPt, topPt, widthPt }, beforePt: 0, afterPt: 0,
+      ownLeft: true, ownFirst: true, align: "left", alignLeft: true }) + anchor;
+  };
   /** A line's width in Word's eighths of a point, as many times as wide as the look's usual as the style has it. */
   const tableWeight = (tableLook: TableLook, size: number) => Math.min(96, Math.max(2, Math.round((size === 4 && tableLook.weight !== 1 ? 6 : size) * tableLook.weight)));
   const tableEdge = (tableLook: TableLook, size: number) => `w:val="single" w:sz="${tableWeight(tableLook, size)}" w:space="0" w:color="${tableLook.edge}"`;

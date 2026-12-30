@@ -188,13 +188,13 @@
 .chalklee-group-solution:not([data-label=""]) > [data-chalklee-region] > p:first-of-type::before,
 .chalklee-group-solution:not([data-label=""]) > [data-chalklee-region]:not(:has(> p))::before,
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
-.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
   content: var(--chalklee-number-text, var(--chalklee-number-before, "") counter(chalklee-question-number, var(--chalklee-number-counter, decimal)) var(--chalklee-number-after, "."));
 }
 
 .chalklee-question-number,
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
-.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
   display: inline-block;
   box-sizing: border-box;
   width: var(--design-number-box, var(--chalklee-number-box, var(--chalklee-number-slot, 18pt)));
@@ -217,7 +217,7 @@
    the lines below where every question's do. */
 .chalklee-question-object[data-number-written="true"] > .chalklee-question-object-head .chalklee-question-number,
 .chalklee-question-object[data-number-written="true"]:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
-.chalklee-question-object[data-number-written="true"].group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+.chalklee-question-object[data-number-written="true"].group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
   width: auto;
   min-width: var(--design-number-box, var(--chalklee-number-box, var(--chalklee-number-slot, 18pt)));
   padding-right: .3em;
@@ -225,7 +225,7 @@
 
 /* Numbers drawn on a first line sit in the space the line leaves for them, and never make that line taller. */
 .chalklee-question-object:not(.group):not([data-inline-number="true"]):not([data-question-number-mode="none"]):not([data-stem-empty="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="stem"] > p:first-child::before,
-.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
+.chalklee-question-object.group:is([data-question-number-mode="fixed"], [data-question-number-mode="auto"]):not([data-material-number="true"], [data-opens-with-table]) > .chalklee-question-object-content > [data-node-view-content-react] > [data-chalklee-region="material"] > p:first-of-type::before {
   margin-block: -.5em;
   margin-left: calc(-1 * var(--chalklee-number-slot, 18pt));
 }

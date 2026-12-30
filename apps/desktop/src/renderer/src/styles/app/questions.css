@@ -68,7 +68,11 @@
   opacity: 0;
 }
 
-.chalklee-question-object.group > .chalklee-question-object-head > span,
+.chalklee-question-object[data-opens-with-table] > .chalklee-question-object-head > [data-number-mode] {
+  top: calc(var(--chalklee-table-space-before) + var(--chalklee-table-room, 5px));
+}
+
+.chalklee-question-object.group:not([data-opens-with-table]) > .chalklee-question-object-head > span,
 .chalklee-question-object[data-inline-number="true"] > .chalklee-question-object-head > span { display: none; }
 
 .chalklee-question-object[data-linked-placeholder="true"] { display: none; }

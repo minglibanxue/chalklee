@@ -199,6 +199,7 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 知识、题目种类和图形
 
+- **表格宽度** 用 `content_update` 的 `{id: 表格id, widthPt: null}` 恢复占满整行。指定宽度时用磅数，窄表用 `align` 设置为 `left`、`center` 或 `right`。各列比例保持不变。题目里的表格可从 `document_questions` 的 `includeContent: true` 结果中取得 id。题干或材料开头的表格自动避开题号，后续表格可左右顶格。
 - **图片对齐**：`content_update` 的 `{pictures: "all", align: "left" | "center" | "right"}` 把单独成行的图片统一居左、居中或居右；文字绕排、并排、拖动过位置的和选项、表格中的图片不变。`pictures` 写图片 id 的数组时只改这几张。对齐记在图片上，优先于文档 CSS，不需要用 CSS 对齐图片。
 - **段落用途**：`content_update` 的 `{id, role}` 标明段落或标题的用途，供 CSS 按 `[data-role]` 设计样式。
 - **知识和带框的正文**：知识要点、方法、注意、易错提醒等知识是一个带 `kind` 的框，能在题库的“知识”中搜到；学习目标、说明同样可以有框，但属于正文，不进题库。`content_insert` 插入 `{"type": "box", "kind": "方法", "label?": "…", "body": […]}`；`content_update` 用 `{wrap: [ids], kind?, label?, style?}` 把正文中相连的段落、公式、表格或图片原样设为一块，用 `{id, kind?, label?, style?}` 改种类、印出的名称或样子，用 `{id, unwrap: true}` 变回正文并保留内容。`label` 省略时印种类的名称，`""` 不印；样子省略时跟着文档里同种类的，文档还没有这一种时按模板配。标题和题目留在外面，框不能嵌套。框样式设 `frame.numbered: true` 时，同一标题的框编为“方法1”“方法2”。

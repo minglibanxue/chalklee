@@ -1,12 +1,13 @@
 import { getSchema, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
+import { history, undo } from "@tiptap/pm/history";
 import { EditorState, NodeSelection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { CellSelection, TableMap, addColumnAfter, addRowAfter, tableEditing } from "@tiptap/pm/tables";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeBlockMathNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { ChalkLeeTableCellNode, ChalkLeeTableNode, ChalkLeeTableRowNode } from "./extensions/tableNodes";
-import { ChalkLeeTableKeyboardExtension, alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, deleteChalkLeeSelectedTableParts, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
+import { ChalkLeeTableKeyboardExtension, alignBlankChalkLeeTableCells, chalkLeeTableLineRuns, clearChalkLeeSelectedCells, deleteChalkLeeSelectedTableParts, distributeChalkLeeTablePaste, insertChalkLeeTableRows, mergeChalkLeeCells, normalizeChalkLeeTableRepeatHeaders, runTableColumnCommand, setTableSize, tableCanRepeatHeaderRows } from "./extensions/tableCommands";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { setQuestionNumbers } from "./questionNumberStep";
 import { createTableTemplate } from "./editing";
@@ -133,6 +134,19 @@ function paragraphs(doc: ProseMirrorNode) {
   doc.descendants(node => { if (node.type.name === "paragraph") found.push(node); });
   return found;
 }
+
+it("undoes fitting the table to the line separately from the preceding column resize", () => {
+  const doc = numberTable();
+  const editor = fakeEditor(EditorState.create({ schema: fullSchema, doc, plugins: [history()] }));
+  setTableSize(editor, 0, { widthPt: 240, columnWidthsPt: [60, 80, 100] }, null);
+  const resized = editor.state.doc;
+  setTableSize(editor, 0, { widthPt: null, columnWidthsPt: [90, 120, 150] }, null);
+  expect(editor.state.doc.firstChild!.attrs.widthPt).toBeNull();
+  undo(editor.state, editor.view.dispatch);
+  expect(editor.state.doc.eq(resized)).toBe(true);
+  undo(editor.state, editor.view.dispatch);
+  expect(editor.state.doc.eq(doc)).toBe(true);
+});
 
 describe("selected table cells", () => {
   it("take a Chinese face for the digits alone in them", () => {
