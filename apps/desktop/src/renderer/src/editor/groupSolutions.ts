@@ -1,8 +1,12 @@
 import { Extension, Node } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { ReplaceStep, StepMap } from "@tiptap/pm/transform";
 import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState } from "@tiptap/pm/state";
 import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { blockContentKinds, SOLUTION } from "./blockContent";
+import { CHALKLEE_TRANSIENT_ROOMS_META } from "./transientAnswerSpace";
+import type { PaperView } from "./outputChoice";
 
 type Solution = { node: PMNode; position: number };
 const solutionsByOwner = new WeakMap<PMNode, Map<string, Solution[]>>();
@@ -118,18 +122,80 @@ export function chalkLeeSolutionTextSlice(slice: Slice): Slice {
 /** Groups found in the form normalizeChalkLeeGroupSolutions gives them. A group an edit leaves alone is the same node
  * in the next version of the document, and rebuilding every group on each key typed took a while in a book. */
 const projectedBlocks = { each: new WeakSet<PMNode>(), together: new WeakSet<PMNode>() };
-const projectedBlocksOf = (doc: PMNode) => projectedBlocks[chalkLeeSolutionsUnderEach(doc.attrs.runtimeLayout) ? "each" : "together"];
+type Placement = PaperView["subquestionSolutions"];
+const placementKey = new PluginKey<Placement>("chalkLeeGroupSolutions");
+const underEach = (doc: PMNode, placement: Placement) =>
+  placement ? placement === "each" : chalkLeeSolutionsUnderEach(doc.attrs.runtimeLayout);
 
 /** Only for documents built by prepareEditorContent or checked by the layout
  * plugin. Editing any descendant replaces its immutable top-level block. */
-export function rememberProjectedSolutions(doc: PMNode) {
-  const projected = projectedBlocksOf(doc);
+export function rememberProjectedSolutions(doc: PMNode, each = chalkLeeSolutionsUnderEach(doc.attrs.runtimeLayout)) {
+  const projected = each ? projectedBlocks.each : projectedBlocks.together;
   doc.forEach(block => projected.add(block));
 }
 
+/** A display change moves intact regions. A regular replacement map would mark
+ * earlier edits inside the group as deleted and undo would silently skip them.
+ * Keep just the offsets of the moved content, without retaining either tree. */
+class SolutionMoveMap extends StepMap {
+  private readonly moved: { start: number; end: number; target: number }[] = [];
+
+  constructor(from: number, before: PMNode, after: PMNode) {
+    super([from, before.nodeSize, after.nodeSize]);
+    const targets = new Map<string, { start: number; size: number }>();
+    const container = (node: PMNode) => ["subQuestionList", "question", "questionSolution"].includes(node.type.name);
+    // Keep both boundaries of a container, whose contents can change size.
+    const boundaries = (start: number, size: number, target: number, newSize: number) => {
+      this.moved.push({ start, end: start + 1, target },
+        { start: start + size - 1, end: start + size, target: target + newSize - 1 });
+    };
+    boundaries(from, before.nodeSize, from, after.nodeSize);
+    after.descendants((node, pos) => {
+      if (node.attrs.id) targets.set(node.attrs.id, { start: from + 1 + pos, size: node.nodeSize });
+      return container(node);
+    });
+    before.descendants((node, pos) => {
+      const target = targets.get(node.attrs.id);
+      const start = from + 1 + pos;
+      if (target && container(node)) boundaries(start, node.nodeSize, target.start, target.size);
+      else if (target) this.moved.push({ start, end: start + node.nodeSize, target: target.start });
+      return container(node);
+    });
+  }
+
+  mapResult(pos: number, assoc = 1) {
+    const region = this.moved.find(({ start, end }) => (pos > start || pos === start && assoc > 0) && (pos < end || pos === end && assoc < 0));
+    return region ? StepMap.empty.mapResult(region.target + pos - region.start) : super.mapResult(pos, assoc);
+  }
+
+  map(pos: number, assoc = 1) { return this.mapResult(pos, assoc).pos; }
+}
+
+class MoveGroupSolutions extends ReplaceStep {
+  private readonly move: SolutionMoveMap;
+
+  constructor(from: number, before: PMNode, after: PMNode) {
+    super(from, from + before.nodeSize, new Slice(Fragment.from(after), 0, 0));
+    this.move = new SolutionMoveMap(from, before, after);
+  }
+
+  getMap() { return this.move; }
+}
+
+/** Project the paper without changing runtimeLayout, which belongs to the saved document. */
+export function showSubquestionSolutions(state: EditorState, placement: Placement) {
+  if (placementKey.getState(state) === placement) return null;
+  const tr = projectSolutions(state, underEach(state.doc, placement), true) ?? state.tr;
+  return closeHistory(tr).setMeta(placementKey, placement ?? null).setMeta(CHALKLEE_TRANSIENT_ROOMS_META, true).setMeta("addToHistory", false);
+}
+
 export function normalizeChalkLeeGroupSolutions(state: EditorState) {
+  return projectSolutions(state, underEach(state.doc, placementKey.getState(state)), false);
+}
+
+function projectSolutions(state: EditorState, each: boolean, preview: boolean) {
   const replacements: { node: PMNode; position: number; next: PMNode }[] = [];
-  const projected = projectedBlocksOf(state.doc), each = chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout);
+  const projected = each ? projectedBlocks.each : projectedBlocks.together;
   state.doc.descendants((node, position) => {
     if (projected.has(node)) return false;
     if (node.type.name !== "questionGroup") return !node.isTextblock;
@@ -139,11 +205,15 @@ export function normalizeChalkLeeGroupSolutions(state: EditorState) {
     return false;
   });
   if (!replacements.length) {
-    rememberProjectedSolutions(state.doc);
+    rememberProjectedSolutions(state.doc, each);
     return null;
   }
   const tr = state.tr;
-  for (const {node, position, next} of replacements.reverse()) tr.replaceWith(position, position + node.nodeSize, next);
+  for (const {node, position, next} of replacements.reverse()) {
+    if (preview) tr.step(new MoveGroupSolutions(position, node, next));
+    else tr.replaceWith(position, position + node.nodeSize, next);
+  }
+  rememberProjectedSolutions(tr.doc, each);
   // A region can move from a child's tail to its group's summary. Keep both
   // endpoints on their stable text block, including a caret in a new region.
   const positions = new Map<string, { node: PMNode; pos: number }>();
@@ -223,8 +293,15 @@ export const ChalkLeeQuestionSolutionNode = Node.create({
 export const ChalkLeeGroupSolutionsExtension = Extension.create({
   name: "chalkLeeGroupSolutions",
   addProseMirrorPlugins() {
-    return [new Plugin({
-      key: new PluginKey("chalkLeeGroupSolutions"),
+    return [new Plugin<Placement>({
+      key: placementKey,
+      state: {
+        init: () => undefined,
+        apply(tr, current) {
+          const placement = tr.getMeta(placementKey) as Placement | null;
+          return placement === undefined ? current : placement ?? undefined;
+        }
+      },
       props: {
         transformCopied(slice, view) {
           // A copied whole subquestion includes its answer even though the

@@ -3,10 +3,11 @@ import { createPortal } from "react-dom";
 import { parseOutputPageSelection, type DocumentOutputOptions } from "../../../shared/document/output";
 import { ImportDialog } from "../conversion/SingleImport";
 import { AppSelect } from "../ui/AppSelect";
-import { changePaperView, chooseOutputVersion, initialOutputChoice, outputChoiceOptions, outputChoiceVersion, outputSolutionsShown, paperViewOffersAnswerSpace, type OutputChoice, type OutputVersion, type PaperView } from "./outputChoice";
+import { SolutionLayoutChoice } from "./SolutionLayoutChoice";
+import { changePaperView, chooseOutputVersion, initialOutputChoice, outputChoiceOptions, outputChoiceVersion, outputSolutionsShown, paperViewOffersAnswerSpace, type OutputChoice, type OutputVersion, type PaperView, type TeacherContentPresent } from "./outputChoice";
 
 export type DocumentOutputAction = "pdf" | "docx" | "wsd" | "md" | "print";
-type OutputPageMode = "all" | "current" | "custom";
+type OutputPageMode = "all" | "current" | "solutions" | "custom";
 
 const VERSIONS: { value: OutputVersion; label: string }[] = [
   { value: "teacher", label: "教师版" }, { value: "student", label: "学生版" }, { value: "both", label: "两版同时" }
@@ -18,14 +19,14 @@ const VERSIONS: { value: OutputVersion; label: string }[] = [
  * goes out. With answers or analysis in it, the teacher first picks whose paper it is; a PDF or Word file can bring the
  * student's version with the teacher's. Only what the picked paper can vary is offered under it.
  */
-export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAiMarks = false, withAnswerSpace = true, pageCount, currentPage, note, onView, onConfirm, onClose }: {
+export function DocumentOutputDialog({ action, view, paired, solutionsPresent, withNotes = false, withAiMarks = false, withAnswerSpace = true, pageCount, currentPage, appendixPage, note, onView, onConfirm, onClose }: {
   action: DocumentOutputAction;
   /** The paper as shown when the dialog opens. */
   view: PaperView;
   /** The last file put out from this paper also brought the student's version. */
   paired: boolean;
   /** What the document holds: a paper without answers or analysis has no versions to pick. */
-  solutionsPresent?: { answers: boolean; analysis: boolean };
+  solutionsPresent?: TeacherContentPresent;
   /** Some question has the teacher's note, which can go with the teacher's paper. */
   withNotes?: boolean;
   /** Some answer or analysis ChalkLee AI wrote waits to be checked, labelled “答案（AI）” unless the teacher's paper leaves it out. */
@@ -36,11 +37,13 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   pageCount?: number;
   /** Current 1-based page shown on screen, offered as a quick choice when printing or exporting PDF. */
   currentPage?: number;
+  /** First sheet of the collected solutions after pagination. */
+  appendixPage?: number;
   /** A line above the buttons, such as what Word leaves out. */
   note?: string | null;
   /** Shows a change on the paper behind the dialog. */
   onView(view: PaperView): void;
-  onConfirm(options: DocumentOutputOptions, choice: OutputChoice): void;
+  onConfirm(options: DocumentOutputOptions, choice: OutputChoice, onlySolutions?: boolean): void;
   onClose(): void;
 }) {
   const present = { ...(solutionsPresent ?? { answers: true, analysis: true }), notes: withNotes, aiMarks: withAiMarks };
@@ -54,6 +57,7 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
   const [pageErrorShown, setPageErrorShown] = useState(false);
   const pageInputRef = useRef<HTMLInputElement>(null);
   const update = (next: OutputChoice) => {
+    if (pageMode === "solutions" && (next.view.placement !== "end" || next.view.version !== "teacher" || next.pair)) setPageMode("all");
     setChoice(next);
     if (next.view !== choice.view) onView(next.view);
   };
@@ -82,17 +86,26 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
     ? <label key="aiMarks" title="AI 写的答案和解析还没核对时，标签写作“答案（AI）”"><input type="checkbox" checked={shown.aiMarks}
       onChange={event => change({ aiMarks: event.target.checked })} />AI 标记</label> : null;
   const contents = (legend: string, items: ReactNode[], className?: string) => items.some(Boolean) ? <fieldset className={className}><legend>{legend}</legend>{items}</fieldset> : null;
-  const placement = teacher && hasSolutions ? <label className="chalklee-output-placement"><span>答案与解析位置</span>
+  const placement = teacher && hasSolutions ? <><label className="chalklee-output-placement"><span>答案与解析位置</span>
     <AppSelect value={shown.placement} label="答案与解析位置"
       options={[{ value: "after-question", label: "每道题后" }, { value: "end", label: "文档末尾" }]}
       onChange={value => change({ placement: value as PaperView["placement"] })} />
-  </label> : null;
+  </label>
+    {printing || action === "pdf" ? <SolutionLayoutChoice dialog view={shown} present={present} onChange={change} /> : null}
+  </> : null;
   // Single-paper print and PDF output follow the laid-out sheets on screen; both versions paginate differently.
   const canPickPages = (action === "print" || (action === "pdf" && version !== "both")) && Boolean(pageCount && pageCount > 1);
   const safeCurrentPage = pageCount ? Math.max(1, Math.min(pageCount, currentPage ?? 1)) : 1;
   const customParsed = canPickPages && pageMode === "custom" ? parseOutputPageSelection(pageRangeText, pageCount) : null;
   const displayedPageError = customParsed && !customParsed.ok && (customParsed.reason === "range" || pageErrorShown) ? customParsed.error : null;
+  const appendixPages = canPickPages && version === "teacher" && shown.placement === "end"
+    && appendixPage !== undefined && pageCount !== undefined && appendixPage > 1 && appendixPage <= pageCount
+    ? Array.from({ length: pageCount - appendixPage + 1 }, (_, i) => appendixPage + i) : undefined;
+  const waitingForSolutions = pageMode === "solutions" && !appendixPages;
+  const appendixLabel = shown.answers && present.answers
+    ? shown.analysis && present.analysis ? "仅答案与解析" : "仅答案" : "仅解析";
   const selectedPages = !canPickPages ? undefined
+    : pageMode === "solutions" ? appendixPages
     : pageMode === "current" ? [safeCurrentPage]
     : customParsed?.ok ? customParsed.pages
     : undefined;
@@ -104,6 +117,7 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
         options={[
           { value: "all", label: "全部" },
           { value: "current", label: `当前页（第 ${safeCurrentPage} 页）` },
+          ...(appendixPages || waitingForSolutions ? [{ value: "solutions", label: appendixLabel }] : []),
           { value: "custom", label: "指定页码" }
         ]}
         onChange={value => {
@@ -130,14 +144,17 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
     className="chalklee-output-dialog" initialFocus='.chalklee-output-options [aria-checked="true"], .chalklee-output-options input, .chalklee-output-options button.primary' onClose={onClose}>
     <form className="chalklee-output-options" onSubmit={event => {
       event.preventDefault();
+      if (waitingForSolutions) return;
       if (canPickPages && pageMode === "custom" && customParsed && !customParsed.ok) {
         setPageErrorShown(true);
         pageInputRef.current?.focus();
         return;
       }
       const baseOptions = outputChoiceOptions(choice, present);
+      if (!printing && action !== "pdf") delete baseOptions.subquestionSolutions;
       const pages = selectedPages && pageCount && selectedPages.length < pageCount ? selectedPages : undefined;
-      onConfirm(pages ? { ...baseOptions, pages } : baseOptions, choice);
+      if (pageMode === "solutions") onConfirm({ ...baseOptions, pages }, choice, true);
+      else onConfirm(pages ? { ...baseOptions, pages } : baseOptions, choice);
     }}>
       {version ? <div className="chalklee-output-version" role="radiogroup" aria-label="版本">
         {VERSIONS.filter(item => pairs || item.value !== "both").map(item => <button key={item.value} type="button" role="radio"
@@ -151,7 +168,7 @@ export function DocumentOutputDialog({ action, view, paired, solutionsPresent, w
       {note ? <p className="chalklee-output-note">{note}</p> : null}
       <footer>
         {pagesLabel ? <span className="chalklee-output-pages">{pagesLabel}</span> : null}
-        <button type="button" onClick={onClose}>取消</button><button type="submit" className="primary">{printing ? "打印" : "导出"}</button>
+        <button type="button" onClick={onClose}>取消</button><button type="submit" disabled={waitingForSolutions} className="primary">{printing ? "打印" : "导出"}</button>
       </footer>
     </form>
   </ImportDialog>, document.body);

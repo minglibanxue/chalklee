@@ -12,7 +12,8 @@
 .chalklee-output-options .chalklee-output-student-group { margin-top: 16px; padding-top: 16px; border-top: .5px solid var(--cm-ui-divider); }
 .ai-import-dialog .chalklee-output-options .chalklee-output-placement { margin: 16px 0 0; }
 .ai-import-dialog .chalklee-output-options .chalklee-output-placement > span { color: var(--cm-ui-muted); }
-.chalklee-output-pages-field { display: flex; flex-direction: column; gap: 7px; margin: 16px 0 0; }
+.chalklee-output-columns, .chalklee-output-pages-field { display: flex; flex-direction: column; gap: 7px; margin: 16px 0 0; }
+.chalklee-output-dialog .chalklee-output-columns .chalklee-view-settings-segment > button { height: 30px; }
 .chalklee-output-field-label { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.4; }
 .chalklee-output-pages-row { display: flex; align-items: center; gap: 8px; }
 .chalklee-output-pages-row[data-custom="true"] > .chalklee-output-pages-select { width: 108px; flex: none; }
@@ -90,6 +91,65 @@
 /* The solutions the paper collects at its end are laid out as they print, read only: they are changed under their questions. */
 .chalklee-output-appendix { cursor: default; }
 .chalklee-output-appendix-contents { display: contents; }
+/* Wrapped rows have the same pitch as the printed sheets. The grid groups
+   complete entries horizontally, including their answers and explanations. */
+.chalklee-output-appendix[data-solution-pages] {
+  column-count: 1;
+  column-height: var(--chalklee-page-content-height);
+  column-wrap: wrap;
+  column-fill: auto;
+  row-gap: var(--chalklee-column-row-gap);
+  overflow-wrap: anywhere;
+}
+[data-solution-pages] > .chalklee-output-appendix-contents {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  column-gap: 12pt;
+  align-items: start;
+}
+.chalklee-paper [data-solution-pages] .chalklee-print-solution-entry {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-bottom: 8pt;
+  padding-top: var(--solution-top, 0);
+}
+.chalklee-paper [data-solution-pages] [data-solution-count="2"] { grid-column: span 3; break-inside: avoid; }
+.chalklee-paper [data-solution-pages] [data-solution-count="3"] { grid-column: span 2; break-inside: avoid; }
+[data-solution-pages] [data-solution-count="2"] > h3 { width: calc(200% + 12pt); }
+[data-solution-pages] [data-solution-count="3"] > h3 { width: calc(300% + 24pt); }
+[data-solution-pages] .chalklee-print-solution-entry > h4 { break-inside: avoid; }
+[data-solution-pages] .chalklee-group-solution { break-inside: auto; }
+[data-solution-pages] :is(p, h3, h4) { orphans: 2; widows: 2; }
+:is(#chalklee-print-root, .chalklee-paper) [data-solution-pages] [data-short-answer] > h4 {
+  float: left;
+  margin: 3pt 9pt 0 0;
+}
+[data-solution-pages] .chalklee-output-appendix-contents :is([data-chalklee-region="analysis"], [data-solution-region="questionAnalysis"]) {
+  --design-solution-text: currentColor;
+  color: inherit;
+}
+[data-solution-pages] .chalklee-print-solution-entry [data-chalklee-region] > p {
+  margin-bottom: 0;
+  text-wrap: pretty;
+}
+.chalklee-paper [data-solution-pages] [data-short-answer] > div > [data-chalklee-region="answer"] {
+  display: flow-root;
+  margin-top: 0;
+}
+[data-solution-pages] [data-short-answer] .chalklee-appendix-edit-btn {
+  right: auto;
+  left: 0;
+  background: var(--cm-ui-surface-raised);
+  z-index: 1;
+}
+.chalklee-paper [data-solution-pages] .chalklee-output-appendix-contents > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):has(> p:first-child) {
+  padding-left: 0;
+}
+.chalklee-paper [data-solution-pages] .chalklee-output-appendix-contents > :is([data-chalklee-region="answer"], [data-chalklee-region="analysis"]):has(> p:first-child)::before {
+  position: static;
+  float: left;
+  margin: .22em .7em 0 0;
+}
 .chalklee-print-solution-entry > h3[hidden] { display: none; }
 /* Beside the label without making its line taller: it does not print, and what follows stays where it is on the paper. */
 .chalklee-appendix-edit-btn {
@@ -117,7 +177,11 @@
   pointer-events: auto;
 }
 #chalklee-print-root .chalklee-appendix-edit-btn { display: none !important; }
-@media print { .chalklee-appendix-edit-btn { display: none !important; } }
+@media print {
+  .chalklee-appendix-edit-btn { display: none !important; }
+  /* Removing the positioned button changes Chromium's breaks in balanced columns. */
+  [data-solution-pages] .chalklee-appendix-edit-btn { display: block !important; visibility: hidden !important; }
+}
 [data-chalklee-page-break][data-output] { height: 0; margin: 0; overflow: hidden; }
 [data-chalklee-page-break][data-output]::before,
 [data-chalklee-page-break][data-output]::after,

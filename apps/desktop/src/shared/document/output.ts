@@ -15,6 +15,10 @@ export interface DocumentOutputOptions {
   answers?: boolean;
   analysis?: boolean;
   solutionPlacement?: "after-question" | "end";
+  /** Columns for the solutions collected at the end of the teacher's paper or PDF. */
+  solutionColumns?: 1 | 2 | 3;
+  /** Temporary placement within a group on the teacher's paper. Omitted to use the saved layout. */
+  subquestionSolutions?: "together" | "each";
   /** Room left to write in, as blank rows and the empty rows of ruled lines; shown unless false. */
   answerSpace?: boolean;
   /** The teacher's notes under questions; included unless false, and never in a student version. */

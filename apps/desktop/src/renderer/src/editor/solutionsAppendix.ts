@@ -2,6 +2,7 @@ import { Extension, Node, type Editor } from "@tiptap/core";
 import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { CHALKLEE_TRANSIENT_ROOMS_META } from "./transientAnswerSpace";
 
 /**
@@ -169,11 +170,18 @@ function wantedAppendix(state: EditorState, source: ChalkLeeSolutionsAppendixSou
     return (type === "questionAnswer" ? answers : type === "questionAnalysis" && analysis) && shows(part);
   };
   const made: { questionId: string; label: string; section: string | null; parts: ProseMirrorNode[] }[] = [];
+  const underEach = chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout);
   let sectionId: string | undefined;
   for (const entry of entries) {
-    const question = questions.get(entry.questionId);
+    const original = questions.get(entry.questionId);
+    if (!original) continue;
+    // A group can keep its solutions under its individual questions. Collect
+    // them on a copy, preserving their numbers and the editable paper's layout.
+    const question = underEach && original.type.name === "questionGroup"
+      ? state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(original.toJSON()))
+      : original;
     const parts: ProseMirrorNode[] = [];
-    question?.forEach(part => { if (["questionAnswer", "questionAnalysis", "questionSolution"].includes(part.type.name) && kept(part)) parts.push(part); });
+    question.forEach(part => { if (["questionAnswer", "questionAnalysis", "questionSolution"].includes(part.type.name) && kept(part)) parts.push(part); });
     if (!parts.length) continue;
     made.push({ questionId: entry.questionId, label: entry.label, section: entry.section?.id !== sectionId && entry.section?.title ? entry.section.title : null, parts });
     sectionId = entry.section?.id;

@@ -43,6 +43,30 @@ const saved = (state: EditorState) => JSON.stringify(sanitizeChalkLeeEditorJson(
 const appendix = (state: EditorState) => state.doc.lastChild!;
 
 describe("solutions collected at the end of the paper", () => {
+  it("collects solutions kept under individual subquestions without moving them in the original group", () => {
+    const group = { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+      region("questionMaterial", "prompt", "解下列方程。"),
+      { type: "subQuestionList", attrs: { id: "list", columns: 2 }, content: [
+        question("first", "2x + 3 = 7", "x = 2", "两边减去 3。"),
+        question("second", "3x - 5 = 10", "x = 5", "两边加上 5。")
+      ] }
+    ] };
+    const doc = schema.nodeFromJSON({ type: "doc", attrs: { runtimeLayout: { subquestionSolutions: "each" } }, content: [group] });
+    const original = EditorState.create({ schema, doc, plugins });
+    for (const [answers, analysis] of [[true, true], [true, false], [false, true]]) {
+      const selected = apply(original, chalkLeeSolutionsAppendixChoice(original.tr, source(answers, analysis)));
+      const result = apply(selected, chalkLeeSolutionsAppendixTransaction(selected)!);
+      const parts = appendix(result).child(0).children;
+      expect(parts.map(part => [part.attrs.questionId, part.textContent])).toEqual([
+        ...(answers ? [["first", "x = 2"], ["second", "x = 5"]] : []),
+        ...(analysis ? [["first", "两边减去 3。"], ["second", "两边加上 5。"]] : [])
+      ]);
+      expect(saved(result)).toEqual(saved(original));
+      expect(result.doc.child(0).eq(doc.child(0))).toBe(true);
+      expect(chalkLeeSolutionsAppendixTransaction(result)).toBeNull();
+    }
+  });
+
   it("follow everything else after a page break, each question's under its number, and are never saved", () => {
     const original = EditorState.create({ schema, doc: schema.nodeFromJSON({ type: "doc", content }) });
     const state = collected();

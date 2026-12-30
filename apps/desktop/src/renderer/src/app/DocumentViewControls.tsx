@@ -7,11 +7,12 @@ import { isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { displayZoomPercent, resolvePreviewPageStep } from "../viewers/types";
 import type { PreviewController, PreviewState } from "../viewers/types";
 import { APP_MENU_OPEN_EVENT } from "../ui/appSelectBehavior";
-import { changePaperView, outputHasVersions, outputSolutionsShown, paperViewDetailsCustomized, teacherOffersAnswerSpace, type PaperView } from "../editor/outputChoice";
+import { columnLabel, SolutionLayoutChoice, subquestionLabel } from "../editor/SolutionLayoutChoice";
+import { changePaperView, outputHasVersions, outputSolutionsShown, paperViewDetailsCustomized, teacherOffersAnswerSpace, type PaperView, type TeacherContentPresent } from "../editor/outputChoice";
 
 const usePopoverLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysis: boolean; aiMarks?: boolean }, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
+function paperDetailsTitle(view: PaperView, present: TeacherContentPresent, notes: boolean, ownAnswerSpace: boolean, customized: boolean): string {
   if (!customized) return "显示设置";
   if (view.version === "student") return "显示设置（学生版不含留白）";
   const hasSolutions = outputSolutionsShown(present);
@@ -23,6 +24,8 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
   if (notes && view.notes) parts.push("备注");
   if (present.aiMarks && view.aiMarks) parts.push("AI 标记");
   parts.push(view.placement === "end" ? "文档末尾" : "每道题后");
+  if (view.placement === "end" && view.solutionColumns && view.solutionColumns > 1) parts.push(columnLabel(view.solutionColumns));
+  if (view.placement === "after-question" && present.subquestionSolutions && view.subquestionSolutions) parts.push(subquestionLabel(view.subquestionSolutions));
   return `显示设置（教师版：${parts.join("、")}）`;
 }
 
@@ -33,7 +36,7 @@ function paperDetailsTitle(view: PaperView, present: { answers: boolean; analysi
 function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, customized, disabled, onChange }: {
   view: PaperView;
   /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
-  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
+  present: TeacherContentPresent;
   notes: boolean;
   ownAnswerSpace: boolean;
   customized: boolean;
@@ -84,7 +87,7 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
 
   usePopoverLayoutEffect(() => {
     if (open) positionPopover();
-  }, [open, positionPopover, view.placement, notes, ownAnswerSpace]);
+  }, [open, positionPopover, view.placement, present.subquestionSolutions, notes, ownAnswerSpace]);
 
   useEffect(() => {
     if (!open) return;
@@ -172,6 +175,8 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
                         onClick={() => onChange({ version: "teacher", placement: value })}>{label}</button>
                     ))}
                   </div>
+                  <SolutionLayoutChoice view={view} present={present} disabled={disabled}
+                    onChange={change => onChange({ version: "teacher", ...change })} />
                 </div>
               ) : null}
             </section>
@@ -202,7 +207,7 @@ function PaperViewSettingsPopover({ view, present, notes, ownAnswerSpace, custom
 function PaperViewSwitches({ view, present, notes, ownAnswerSpace, stripes, ruler, disabled, onChange, onStripes, onRuler }: {
   view: PaperView;
   /** `aiMarks`: some answer or analysis ChalkLee AI wrote waits to be checked. */
-  present: { answers: boolean; analysis: boolean; aiMarks?: boolean };
+  present: TeacherContentPresent;
   /** Some question has a note. */
   notes: boolean;
   /** The document itself holds an answer area, aside from rooms added for the view. */

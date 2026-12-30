@@ -65,7 +65,7 @@ export interface PreviewState {
   /** ChalkLee only: how the paper shows, which is what it prints and exports as. */
   paperView?: import("../editor/outputChoice").PaperView;
   /** ChalkLee only: whether some question has answers or analysis written, which makes two versions of the paper. */
-  solutionsPresent?: { answers: boolean; analysis: boolean };
+  solutionsPresent?: import("../editor/outputChoice").TeacherContentPresent;
   /** ChalkLee only: some question has the teacher's note. */
   notesPresent?: boolean;
   /** ChalkLee only: some answer or analysis ChalkLee AI wrote waits to be checked, labelled “（AI）” unless the paper hides the marks. */

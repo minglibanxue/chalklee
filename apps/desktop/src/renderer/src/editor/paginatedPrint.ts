@@ -27,6 +27,8 @@ export function createChalkLeePaginatedPrintRoot(
 ): HTMLElement | null {
   // The paper lays out the solutions collected at its end as they print (see solutionsAppendix.ts).
   if ((options.solutionPlacement === "end") !== paper.classList.contains("solutions-at-end")
+    || (options.solutionPlacement === "end" ? options.solutionColumns ?? 1 : 1) !== Number(paper.dataset.solutionColumns ?? 1)
+    || options.subquestionSolutions !== undefined && options.subquestionSolutions !== (paper.dataset.solutionsUnder ?? "together")
     || options.answers !== undefined && options.answers === paper.classList.contains("hide-answers")
     || options.analysis !== undefined && options.analysis === paper.classList.contains("hide-analysis")
     || options.answerSpace !== undefined && options.answerSpace === paper.classList.contains("hide-answer-space")

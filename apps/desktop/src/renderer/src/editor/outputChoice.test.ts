@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { paperVersionOptions } from "../../../shared/document/output";
 import { changePaperView, chooseOutputVersion, initialOutputChoice, initialPaperView, outputChoiceOptions, outputChoiceVersion, paperViewDetailsCustomized, paperViewFromOptions, paperViewOffersAnswerSpace, paperViewOptions, revealPaperView } from "./outputChoice";
 
 const both = { answers: true, analysis: true };
@@ -12,6 +13,17 @@ describe("the paper as shown, printed and exported", () => {
     expect(paperViewOptions(initialPaperView(none), none)).toEqual({ answers: true, analysis: true, solutionPlacement: "after-question", answerSpace: true, notes: true });
   });
 
+  it("prints the version checked by AI on both a new tab and an existing teacher paper", () => {
+    const present = { ...both, notes: true };
+    const teacher = changePaperView(initialPaperView(present), { analysis: false, placement: "end", studentAnswerSpace: false }, present);
+    const request = paperVersionOptions("student");
+    const changed = paperViewFromOptions(teacher, request, present);
+    for (const shown of [changed, initialPaperView(present, request)]) {
+      expect(outputChoiceOptions(initialOutputChoice(shown, false, false), present)).toMatchObject(request);
+    }
+    expect(changePaperView(changed, { version: "teacher" }, present)).toMatchObject({ analysis: false, placement: "end" });
+  });
+
   it("shows the student's paper with room and without solutions or notes, and keeps each version's room independent", () => {
     const teacher = changePaperView(initialPaperView(both), { analysis: false }, both);
     const student = changePaperView(teacher, { version: "student" }, both);
@@ -23,13 +35,46 @@ describe("the paper as shown, printed and exported", () => {
     expect(paperViewOptions(changePaperView(back, { version: "student" }, both), both)).toMatchObject({ version: "student", answerSpace: false });
   });
 
-  it("keeps the room as set while the paper stays the kind it was", () => {
+  it("keeps the teacher's hidden room when collecting solutions and allows it to be turned on", () => {
     const student = changePaperView(changePaperView(initialPaperView(both), { version: "student" }, both), { studentAnswerSpace: false }, both);
     expect(student.studentAnswerSpace).toBe(false);
-    // Solutions collected at the end leave the questions their room.
     const end = changePaperView(initialPaperView(both), { placement: "end" }, both);
-    expect(end.answerSpace).toBe(true);
-    expect(changePaperView(end, { analysis: false }, both).answerSpace).toBe(true);
+    expect(end.answerSpace).toBe(false);
+    const withRoom = changePaperView(end, { answerSpace: true }, both);
+    expect(changePaperView(withRoom, { analysis: false }, both).answerSpace).toBe(true);
+  });
+
+  it("uses the subquestion override only under questions and resumes the saved placement when reselected", () => {
+    const present = { ...both, subquestionSolutions: "each" as const };
+    const view = changePaperView(initialPaperView(present), { subquestionSolutions: "together" }, present);
+    expect(paperViewDetailsCustomized(view, present, false, false)).toBe(true);
+    const output = paperViewOptions(view, present);
+    expect(output.subquestionSolutions).toBe("together");
+    expect(initialPaperView(present, output)).toEqual(view);
+    const end = changePaperView(view, { placement: "end", solutionColumns: 3 }, present);
+    expect(paperViewOptions(end, present)).not.toHaveProperty("subquestionSolutions");
+    const student = paperViewFromOptions(end, paperVersionOptions("student"), present);
+    expect(paperViewOptions(student, present)).not.toHaveProperty("subquestionSolutions");
+    const back = changePaperView(student, { version: "teacher", placement: "after-question" }, present);
+    expect(paperViewOptions(back, present)).toEqual(output);
+    expect(paperViewOptions(back, both)).not.toHaveProperty("subquestionSolutions");
+    const reset = changePaperView(back, { subquestionSolutions: "each" }, present);
+    expect(paperViewOptions(reset, present)).not.toHaveProperty("subquestionSolutions");
+    expect(paperViewDetailsCustomized(reset, present, false, false)).toBe(false);
+  });
+
+  it("remembers the column count for the teacher without putting it on the student copy", () => {
+    const teacher = changePaperView(initialPaperView(both), { placement: "end", solutionColumns: 3 }, both);
+    expect(paperViewDetailsCustomized(teacher, both, false, false)).toBe(true);
+    const inline = changePaperView(teacher, { placement: "after-question" }, both);
+    expect(paperViewOptions(inline, both)).not.toHaveProperty("solutionColumns");
+    expect(paperViewDetailsCustomized(inline, both, false, false)).toBe(false);
+    const student = changePaperView(inline, { version: "student" }, both);
+    expect(paperViewOptions(student, both)).not.toHaveProperty("solutionColumns");
+    const back = changePaperView(student, { version: "teacher", placement: "end" }, both);
+    const output = paperViewOptions(back, both);
+    expect(output).toMatchObject({ solutionColumns: 3, solutionPlacement: "end" });
+    expect(initialPaperView(both, output)).toEqual(back);
   });
 
   it("never leaves the teacher's paper without both answers and analysis", () => {

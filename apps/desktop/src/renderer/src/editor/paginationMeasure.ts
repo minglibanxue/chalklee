@@ -750,7 +750,13 @@ export function measureChalkLeePagination(
       marginRightPx,
       bandPx: DOCUMENT_PAGE_GAP_PX
     }));
-  return { gaps, pageCount: gaps.length + firstBroken };
+  // The appendix starts at the last forced break. Chromium wraps its own rows
+  // with the same pitch as the sheets, so it needs no internal page spacers.
+  const appendix = content.querySelector<HTMLElement>("[data-solution-pages]");
+  const extra = appendix ? measureWithoutChalkLeePageGaps(appendix, () =>
+    chalkLeeColumnPageCount(appendix.getBoundingClientRect().height / safeScale,
+      pageSizePx(document).height, marginTopPx + marginBottomPx + DOCUMENT_PAGE_GAP_PX) - 1) : 0;
+  return { gaps, pageCount: gaps.length + firstBroken + extra };
 }
 
 const cssPx = (value: string) => parseFloat(value) || 0;
@@ -1172,7 +1178,10 @@ function chalkLeeFlowItems(
     cache.dirty = new WeakSet();
   }
 
-  return joinChalkLeeFlow(flow, contentHeight);
+  const lines = joinChalkLeeFlow(flow, contentHeight);
+  const appendix = content.querySelector<HTMLElement>("[data-solution-pages]");
+  const start = appendix && chalkLeeNodeStartPosition(editor, appendix, "outputAppendix");
+  return start == null ? lines : lines.filter(item => item.pos < start || item.pos === start && item.forced);
 }
 
 function joinChalkLeeFlow(flow: ReturnType<typeof collectChalkLeeFlowItems>, contentHeight: number) {
@@ -1777,6 +1786,7 @@ function collectChalkLeeFlowItems(
   // An answer or analysis breaks between any of its lines but the first two and the last two, wherever it stands:
   // under its question, after a group's subquestions or at the end of the paper. Its label is drawn beside its first line.
   for (const region of content.querySelectorAll<HTMLElement>('[data-chalklee-region="answer"], [data-chalklee-region="analysis"]')) {
+    if (region.closest("[data-solution-pages]")) continue;
     if (!region.getClientRects().length) continue;
     const from = chalkLeeNodeStartPosition(editor, region, regionType(region));
     const node = from == null ? undefined : editor.state.doc.nodeAt(from);

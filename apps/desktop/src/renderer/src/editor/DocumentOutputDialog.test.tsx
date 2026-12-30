@@ -66,12 +66,54 @@ function submitDialog() {
 }
 
 describe("DocumentOutputDialog page selection", () => {
+  it.each(["pdf", "print"] as const)("follows the saved subquestion layout and previews a teacher-only choice in %s", action => {
+    const onConfirm = vi.fn(), onView = vi.fn();
+    const present = { ...both, subquestionSolutions: "each" as const };
+    const options = () => dom.document.querySelectorAll<HTMLButtonElement>('[aria-label="小题答案与解析"] button');
+    act(() => {
+      root.render(<DocumentOutputDialog action={action} view={initialPaperView(present)} paired={false}
+        solutionsPresent={present} onView={onView} onConfirm={onConfirm} onClose={() => {}} />);
+    });
+    expect(options()[1].getAttribute("aria-checked")).toBe("true");
+    expect(dom.document.querySelector('[aria-label="答案与解析分栏"]')).toBeNull();
+    act(() => { options()[0].click(); });
+    expect(onView).toHaveBeenCalledWith(expect.objectContaining({ subquestionSolutions: "together" }));
+    const versions = dom.document.querySelectorAll<HTMLButtonElement>('[aria-label="版本"] button');
+    act(() => { versions[1].click(); });
+    expect(options()).toHaveLength(0);
+    act(() => { versions[action === "pdf" ? 2 : 0].click(); });
+    expect(options()[0].getAttribute("aria-checked")).toBe("true");
+    submitDialog();
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ subquestionSolutions: "together" }), expect.anything());
+  });
+
+  it("keeps an appendix selection on its new sheets as the column count changes", () => {
+    const onConfirm = vi.fn(), onView = vi.fn();
+    const view = initialPaperView(both, { solutionPlacement: "end" });
+    const render = (pageCount: number, appendixPage?: number) => act(() => {
+      root.render(<DocumentOutputDialog action="pdf" view={view} paired={false} solutionsPresent={both}
+        pageCount={pageCount} appendixPage={appendixPage} onView={onView} onConfirm={onConfirm} onClose={() => {}} />);
+    });
+    render(8, 5);
+    pickPageOption("仅答案与解析");
+    expect(dom.document.querySelector(".chalklee-output-pages")?.textContent).toBe("已选 4 页，共 8 页");
+    act(() => { dom.document.querySelectorAll<HTMLButtonElement>('[aria-label="答案与解析分栏"] button')[1].click(); });
+    expect(onView).toHaveBeenCalledWith(expect.objectContaining({ solutionColumns: 2 }));
+    render(6);
+    submitDialog();
+    expect(onConfirm).not.toHaveBeenCalled();
+    render(6, 4);
+    submitDialog();
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ pages: [4, 5, 6], solutionColumns: 2 }), expect.anything(), true);
+  });
+
   it("offers current page and custom range on multi-page PDF/print and passes parsed pages on confirm", () => {
     const onConfirm = vi.fn();
     act(() => {
       root.render(<DocumentOutputDialog action="pdf" view={initialPaperView(both)} paired={false}
         solutionsPresent={both} pageCount={6} currentPage={3} onView={() => {}} onConfirm={onConfirm} onClose={() => {}} />);
     });
+    expect(dom.document.querySelector('[aria-label="答案与解析分栏"]')).toBeNull();
     expect(dom.document.querySelector(".chalklee-output-pages")?.textContent).toBe("共 6 页");
 
     pickPageOption("当前页（第 3 页）");

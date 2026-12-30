@@ -7,11 +7,11 @@ import { history, undo, redo } from "@tiptap/pm/history";
 import { describe, expect, it } from "vitest";
 import { ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
-import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion, chalkLeeSolutionTextSlice, normalizeChalkLeeGroupSolutions, rememberProjectedSolutions } from "./groupSolutions";
+import { ChalkLeeGroupSolutionsExtension, showSubquestionSolutions, chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion, chalkLeeSolutionsForQuestion, chalkLeeSolutionTextSlice, normalizeChalkLeeGroupSolutions, rememberProjectedSolutions } from "./groupSolutions";
 import { projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
 import { chalkLeeQuestionRegionTransaction, selectedChalkLeeQuestionContext, findChalkLeeQuestionContext } from "./editorContext";
-import { editorQuestionStats } from "./paperSolutions";
+import { editorQuestionStats, hasSubquestionSolutions } from "./paperSolutions";
 import { chalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { setQuestionRegion } from "./extensions/questionCommands";
 
@@ -27,6 +27,49 @@ const layoutPlugin = () => new Plugin({appendTransaction: (transactions, _old, s
 const editingState = (node = group("g")) => EditorState.create({schema, doc:schema.nodeFromJSON(projectChalkLeeGroupSolutions(schema.nodes.doc.create(null, node).toJSON())), plugins:[history(), layoutPlugin()]});
 
 describe("question group answer and analysis summaries", () => {
+  it("offers placement only for a subquestion's own solution, including analysis alone", () => {
+    expect(hasSubquestionSolutions(editingState(group("g", [question("a", "1", [])])).doc)).toBe(false);
+    expect(hasSubquestionSolutions(schema.nodes.doc.create(null, question("q")))).toBe(false);
+    const node = group("g", [question("a", "1", ["questionAnalysis"])]);
+    expect(hasSubquestionSolutions(editingState(node).doc)).toBe(true);
+    expect(hasSubquestionSolutions(schema.nodes.doc.create(null, node))).toBe(true);
+  });
+
+  it.each(["each", "together"] as const)("previews %s without changing the saved layout or losing undo for moved content", async placement => {
+    const plugins = (ChalkLeeGroupSolutionsExtension.config.addProseMirrorPlugins as unknown as () => Plugin[])();
+    const runtimeLayout = placement === "each" ? {} : { subquestionSolutions: "each" };
+    const original = schema.nodes.doc.create({ runtimeLayout }, group("g"));
+    let state = EditorState.create({ schema, doc: schema.nodeFromJSON(projectChalkLeeGroupSolutions(original.toJSON())), plugins: [history(), ...plugins] });
+    const apply = (tr: Transaction) => { state = state.apply(tr); };
+    const at = (id: string) => {
+      let at = -1;
+      state.doc.descendants((node, pos) => { if (node.attrs.id === id) at = pos + 1; });
+      return at;
+    };
+    const edit = (id: string, text: string) => {
+      apply(state.tr.setSelection(TextSelection.create(state.doc, at(id))).insertText(text));
+    };
+    edit("b-questionAnalysis-p", "先");
+    const saved = await snapshotChalkLeeEditorContent(state.doc);
+    apply(showSubquestionSolutions(state, placement)!);
+    expect(state.doc.attrs.runtimeLayout).toEqual(runtimeLayout);
+    expect(state.selection.from).toBe(at("b-questionAnalysis-p") + 1);
+    expect(await snapshotChalkLeeEditorContent(state.doc)).toEqual(saved);
+    expect(Boolean(chalkLeeSolutionForQuestion(state.doc, "b"))).toBe(placement === "together");
+    edit("a-stem-p", "后");
+    apply(showSubquestionSolutions(state, undefined)!);
+    expect(undo(state, apply)).toBe(true);
+    expect(await snapshotChalkLeeEditorContent(state.doc)).toEqual(saved);
+    apply(showSubquestionSolutions(state, placement)!);
+    expect(undo(state, apply)).toBe(true);
+    expect(await snapshotChalkLeeEditorContent(state.doc)).toEqual(sanitizeChalkLeeEditorJson(original.toJSON()));
+    expect(undo(state, apply)).toBe(false);
+    expect(redo(state, apply)).toBe(true);
+    expect(await snapshotChalkLeeEditorContent(state.doc)).toEqual(saved);
+    expect(redo(state, apply)).toBe(true);
+    expect(state.doc.textContent).toContain("后a-stem");
+  });
+
   it("prints each subquestion's answer and analysis under it when the paper says so, and saves them the same", () => {
     const canonical = schema.nodes.doc.create(null, group("g")).toJSON();
     const paper = { ...canonical, attrs: { ...canonical.attrs, runtimeLayout: { subquestionSolutions: "each" } } };
