@@ -321,6 +321,8 @@ export interface ChalkLeeDesktopApi extends BackupApi {
   };
   /** Present only on Windows. */
   windowControls?: WindowControlsApi;
+  /** Includes native full screen, even when the page itself is not presenting. */
+  onWindowFullScreen?(listener: (fullScreen: boolean) => void): () => void;
   /** A heartbeat may also deliver pending reads if the page missed the original notifications. */
   registerAgentEditor(editorId: string, path: string): Promise<AgentEditorRequest[] | void>;
   unregisterAgentEditor(editorId: string): Promise<void>;

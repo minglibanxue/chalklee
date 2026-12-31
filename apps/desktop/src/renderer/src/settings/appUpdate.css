@@ -1,0 +1,148 @@
+.chalklee-dialog-backdrop:has(> .app-update-dialog) {
+  z-index: 300;
+  background: rgb(var(--cm-theme-shadow-rgb) / .26);
+  backdrop-filter: blur(6px);
+}
+
+.ai-import-dialog.app-update-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(476px, calc(100vw - 48px));
+  padding: 26px 28px 24px;
+  border: .5px solid var(--cm-ui-divider);
+  border-radius: 18px;
+  background: var(--cm-ui-surface);
+  box-shadow: 0 22px 70px rgb(var(--cm-theme-shadow-rgb) / .18), 0 4px 16px rgb(var(--cm-theme-shadow-rgb) / .08);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-update-dialog { animation: settings-dialog-in 250ms ease-out; }
+}
+
+.app-update-dialog .update-heading { display: flex; align-items: center; gap: 14px; }
+.update-heading img { width: 46px; flex: none; }
+.update-heading h2 {
+  outline: none;
+  margin: 0;
+  font-size: var(--cm-font-size-title);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.02em;
+  overflow-wrap: anywhere;
+  color: var(--cm-ui-heading);
+}
+.update-version {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  font-size: var(--cm-font-size-small);
+  color: var(--cm-ui-muted);
+}
+.update-version span + span { margin-left: 10px; padding-left: 10px; border-left: .5px solid var(--cm-ui-border-strong); }
+.app-update-dialog > header button { margin: -12px -14px 0 0; align-self: flex-start; background: transparent; color: var(--cm-ui-muted); }
+.app-update-dialog :is(button, .update-notes):focus-visible, .update-download button:focus-visible {
+  outline: 2px solid var(--cm-theme-accent);
+  outline-offset: 2px;
+}
+
+.update-notes {
+  margin-top: 20px;
+  max-height: min(335px, 46dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.app-update-dialog p, .update-error {
+  margin: 6px 0 0;
+  font-size: var(--cm-font-size-body);
+  color: var(--cm-ui-text);
+  line-height: 1.8;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.app-update-dialog p.update-summary { margin: 0; white-space: pre-line; }
+.app-update-dialog > p.update-summary, .update-error { margin-top: 20px; }
+.app-update-dialog .update-error { color: var(--cm-ui-danger); user-select: text; }
+.update-notes :is(h3,h4) { margin: 16px 0 0; font-size: var(--cm-font-size-body); font-weight: 600; }
+.update-notes h3 { color: var(--cm-theme-accent-ink); }
+.update-notes h3 + h4 { margin-top: 8px; }
+.app-update-dialog .update-expand,
+.app-update-dialog .update-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-start;
+  margin: 6px 0 0 -7px;
+  padding: 0 7px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--cm-theme-accent-ink);
+  font-size: var(--cm-font-size-small);
+}
+.app-update-dialog > footer { margin-top: 24px; align-items: center; }
+.app-update-dialog .update-quiet { margin: 0 auto 0 -7px; align-self: center; color: var(--cm-ui-muted); }
+.app-update-dialog footer button:not(.update-quiet) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 15px;
+  border-width: .5px;
+  border-radius: 8px;
+  font-size: var(--cm-font-size-body);
+}
+.app-update-dialog footer button:not(.primary, .update-quiet) { border-color: var(--cm-ui-border); color: var(--cm-ui-text); }
+.app-update-dialog footer .primary { font-weight: 600; }
+
+/* The dialog and About share one progress readout. */
+.update-progress { flex: 1; min-width: 0; }
+.app-update-dialog > .update-progress { margin-top: 24px; }
+.update-progress .update-track { display: block; width: 100%; height: 6px; border-radius: 3px; }
+.update-progress-values {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 9px;
+  font-size: var(--cm-font-size-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--cm-ui-muted);
+}
+.update-progress-values strong { font-weight: 600; color: var(--cm-theme-accent-ink); }
+.update-progress[data-paused] .update-track > span { background: var(--cm-neutral-step-9); }
+.update-progress[data-paused] strong { color: var(--cm-ui-muted); }
+.settings-update-transfer { display: flex; align-items: center; gap: 20px; margin-top: 4px; }
+.settings-update-transfer .update-progress-values { margin-top: 6px; }
+.app-update-dialog footer button.settings-secondary { background: transparent; }
+.app-update-dialog footer button.settings-secondary svg { color: var(--cm-ui-muted); }
+
+/* The compact control stays available when a download is paused. */
+.update-download {
+  position: fixed;
+  z-index: 120;
+  bottom: 31px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--cm-ui-surface-raised);
+  box-shadow: var(--cm-ui-float-shadow);
+  border-radius: 10px;
+}
+.update-download button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 10px 0 13px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  font-size: var(--cm-font-size-small);
+  color: var(--cm-ui-text);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.update-download button svg:first-child { color: var(--cm-theme-accent-ink); }
+.update-download button svg:last-child { color: var(--cm-ui-muted); }
+.update-track { width: 84px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--cm-ui-fill-hover); }
+.update-track > span { display: block; height: 100%; background: var(--cm-theme-accent); }

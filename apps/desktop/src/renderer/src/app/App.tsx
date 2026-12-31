@@ -58,6 +58,7 @@ import { nextPaint } from "./afterNextPaint";
 import { useUnsavedClose } from "./UnsavedClose";
 import { SingleImportControls } from "../conversion/SingleImport";
 import { SettingsDialog } from "../settings/SettingsDialog";
+import { AppUpdateNotice } from "../settings/AppUpdateNotice";
 import type { SettingsPage } from "../settings/settingsSearch";
 import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/settings/app";
 import { OCR_NONE, ocrSwitchedText } from "../../../shared/settings/ocr";
@@ -887,6 +888,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     () => getThemedLogoSource(selectedTheme, effectiveAppearance, documentOnly ? "mark" : "full"),
     [documentOnly, effectiveAppearance, selectedTheme]
   );
+  const updateLogo = useMemo(() => getThemedLogoSource(selectedTheme, effectiveAppearance, "mark"), [selectedTheme, effectiveAppearance]);
 
   const readTab = useCallback(async (file: WorkspaceFileNode) => {
     setTabs((current) => current.map((tab) => tab.file.fileId === file.fileId
@@ -5543,6 +5545,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         controller={viewerController}
       /> : null}
       {connectRemoteOpen ? <ConnectRemoteDialog onConnect={address => connectRemote(address, true)} onClose={() => setConnectRemoteOpen(false)} /> : null}
+      {!documentOnly && !window.chalkLee.browser && !workspaceLoading && !settingsPage && !whiteboardEntry && !unsavedCloseDialog
+        && appUpdate?.status === "available" && appUpdate.release
+        ? <AppUpdateNotice key={appUpdate.release.version} update={appUpdate} logo={updateLogo} onUpdate={setAppUpdate} toastVisible={!!toast} /> : null}
       {settingsPage ? <SettingsDialog workspaceRoot={workspace?.root.path ?? null} initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
         updateState={appUpdate}
         onUpdateState={setAppUpdate}

@@ -1630,7 +1630,7 @@ describe("settings window", () => {
     }));
   });
 
-  it("downloads, cancels and restarts only on request for the displayed version", async () => {
+  it("downloads, pauses, resumes and restarts only on request for the displayed version", async () => {
     const chalkLee = api();
     const release = { version: "1.0.0", tagName: "v1.0.0", releaseUrl: "https://example.org", assetSize: 100 };
     let publish!: (state: AppUpdateState) => void;
@@ -1646,10 +1646,13 @@ describe("settings window", () => {
     expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("download", "1.0.0");
     show({ phase: "downloading", received: 60, restart: true });
     expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("60");
-    await click(button("取消"));
+    await click(button("暂停下载"));
     expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("cancel", "1.0.0");
+    show({ phase: "paused", received: 60, restart: true });
+    await click(button("继续下载"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("download", "1.0.0");
     show({ phase: "ready", received: 100, restart: true });
-    expect(chalkLee.manageAppUpdate).toHaveBeenCalledTimes(2);
+    expect(chalkLee.manageAppUpdate).toHaveBeenCalledTimes(3);
     await click(button("重启并更新"));
     expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("install", "1.0.0");
     expect(chalkLee.openAppUpdateDownload).not.toHaveBeenCalled();
@@ -1692,7 +1695,7 @@ describe("settings window", () => {
     await click(button("项目地址"));
     expect(chalkLee.openProjectHome).toHaveBeenCalledTimes(1);
 
-    await click(button("暂不提醒"));
+    await click(button("跳过此版本"));
     await flush();
     expect(chalkLee.dismissAppUpdate).toHaveBeenCalledWith("0.3.0");
     expect(container.querySelector(".settings-nav-dot")).toBeNull();

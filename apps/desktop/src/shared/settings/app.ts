@@ -79,7 +79,7 @@ export interface AppUpdateState {
     restart: boolean;
     error?: string;
   };
-  /** Version whose unobtrusive badge was dismissed until a newer release ships. */
+  /** Skip automatic reminders and badges for this version only. */
   dismissedVersion?: string;
   error?: string;
 }

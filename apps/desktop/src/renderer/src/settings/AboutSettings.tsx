@@ -1,7 +1,9 @@
-import { SettingsBackupRow } from "./SettingsBackupRow";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, FolderOpen, LoaderCircle, Play, RefreshCw, RotateCcw } from "lucide-react";
 import type { AboutInfo, AppUpdateState } from "../../../shared/settings/app";
+import { formatAssetSize, formatReleaseNotes, reminderId, remindLater } from "./updateReminder";
+import { updateProgress, UpdateProgress, UpdateProgressAction } from "./UpdateProgress";
+import { SettingsBackupRow } from "./SettingsBackupRow";
 import { SettingsGroup, SettingsRow, settingsErrorMessage, useCopy } from "./settingsControls";
 
 export function aboutSummary(info: AboutInfo): string {
@@ -13,24 +15,6 @@ function formatPublishedDate(iso: string | undefined): string | undefined {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return undefined;
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
-}
-
-function formatAssetSize(bytes: number | undefined): string | undefined {
-  if (!bytes || bytes <= 0) return undefined;
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-}
-
-/** Strips light Markdown punctuation from GitHub release notes so they read cleanly as plain text. */
-function formatReleaseNotes(notes: string): string {
-  return notes
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/^\s*[-*]\s+/gm, "• ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onLater, tips }: {
@@ -49,11 +33,15 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onLa
   const [updateActionError, setUpdateActionError] = useState("");
   const [copied, copy] = useCopy();
 
+  // Reading this version here already answers the automatic notice.
+  const reminder = info && reminderId(update);
+  useEffect(() => { if (reminder) remindLater(reminder); }, [reminder]);
+
   const checking = update?.status === "checking";
   const release = update?.status === "available" ? update.release : undefined;
   const transfer = release && update?.transfer;
   const busy = transfer?.phase === "downloading" || transfer?.phase === "preparing";
-  const percent = transfer && release?.assetSize ? Math.floor(transfer.received * 100 / release.assetSize) : 0;
+  const progress = updateProgress(update);
   const manage = (action: "download" | "cancel" | "install") => {
     if (!release) return;
     setUpdateActionError("");
@@ -125,26 +113,20 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onLa
             {publishedDate ? <span className="settings-update-meta">发布于 {publishedDate}</span> : null}
           </div>
           {notes ? <div className="settings-update-notes">{notes}</div> : null}
-          {transfer && (transfer.phase === "downloading" || transfer.phase === "paused") ? <>
-            <div className="settings-update-progress" role="progressbar" aria-label="下载更新" aria-valuenow={percent}>
-              <div style={{ width: percent + "%" }} />
-            </div>
-            <span className="settings-update-asset">
-              {transfer.phase === "paused" ? "已暂停" : percent === 100 ? "正在校验" : "正在下载"} {percent}%（{formatAssetSize(transfer.received) ?? "0 B"} / {assetSize}）
-            </span>
-          </> : transfer?.phase === "ready" ? <span className="settings-update-asset" role="status">新版本已下载</span>
+          {progress ? <div className="settings-update-transfer">
+            <UpdateProgress progress={progress} inline />
+            <UpdateProgressAction progress={progress} manage={manage} />
+          </div> : transfer?.phase === "ready" ? <span className="settings-update-asset" role="status">新版本已下载</span>
           : release.assetName ? <p className="settings-update-asset">安装包：{release.assetName}{assetSize ? `（${assetSize}）` : ""}</p> : null}
           {transfer?.error ? <span role="alert" className="settings-update-error">{transfer.error}</span> : null}
-          <div className="settings-update-actions">
-            {transfer ? transfer.phase === "downloading" ?
-              <button type="button" className="settings-secondary" onClick={() => manage("cancel")}>取消</button>
-              : transfer.phase === "ready" || transfer.phase === "preparing" ?
+          {!progress ? <div className="settings-update-actions">
+            {transfer ? transfer.phase === "ready" || transfer.phase === "preparing" ?
                 <button type="button" disabled={busy} className="settings-primary" onClick={() => manage("install")}>
                   {busy ? "正在准备…" : transfer.restart ? "重启并更新" : "打开安装包"}
                 </button>
               : <button type="button" className="settings-primary" onClick={() => manage("download")}>
                   <Download size={13} aria-hidden="true" />
-                  {transfer.phase === "paused" ? "继续下载" : transfer.phase === "failed" ? "重新下载" : "下载更新"}
+                  {transfer.phase === "failed" ? "重新下载" : "下载更新"}
                 </button>
             : <button type="button" className="settings-primary" onClick={() => openDownload("installer")}>
                 {release.downloadUrl ? <Download size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
@@ -154,8 +136,8 @@ export function AboutSettings({ info, loadError, logoSrc, update, onUpdate, onLa
               <ExternalLink size={13} aria-hidden="true" />打开发布页
             </button> : null}
             {transfer?.phase === "ready" ? <button type="button" className="settings-text-button" onClick={onLater}>稍后</button>
-              : !dismissed && !busy ? <button type="button" className="settings-text-button" onClick={dismiss}>暂不提醒</button> : null}
-          </div>
+              : !dismissed && !busy ? <button type="button" className="settings-text-button" onClick={dismiss}>跳过此版本</button> : null}
+          </div> : null}
         </div> : null}
         <SettingsRow id="about-runtime" label="运行环境" description={`${info.os}（${info.arch}）`}>
           <span className="settings-value settings-runtime">

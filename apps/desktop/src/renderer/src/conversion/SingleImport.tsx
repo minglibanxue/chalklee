@@ -9,7 +9,9 @@ import { sourceFormat } from "../../../shared/document/kinds";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "操作失败，请重试。").replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
-export function ImportDialog({ title, children, className = "", initialFocus, onClose }: { title: string; children: ReactNode; className?: string; initialFocus?: string; onClose(): void }) {
+export function ImportDialog({ title, heading, children, className = "", initialFocus, onClose }: {
+  title: string; heading?: ReactNode; children: ReactNode; className?: string; initialFocus?: string; onClose(): void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -21,11 +23,13 @@ export function ImportDialog({ title, children, className = "", initialFocus, on
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
       if (event.key === "Tab") {
         const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]') ?? []);
-        const target = event.shiftKey && document.activeElement === items[0] ? items.at(-1) : !event.shiftKey && document.activeElement === items.at(-1) ? items[0] : null;
+        // The dialog may initially focus a heading outside the tab order.
+        const atStart = document.activeElement === items[0] || (event.target as HTMLElement).tabIndex < 0;
+        const target = event.shiftKey && atStart ? items.at(-1) : !event.shiftKey && document.activeElement === items.at(-1) ? items[0] : null;
         if (target) { event.preventDefault(); target.focus(); }
       }
     }}>
-      <header><strong>{title}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={17} /></button></header>
+      <header>{heading ?? <strong>{title}</strong>}<button type="button" aria-label="关闭" onClick={onClose}><X size={17} /></button></header>
       {children}
     </div>
   </div>;

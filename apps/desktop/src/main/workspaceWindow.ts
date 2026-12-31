@@ -12,15 +12,15 @@ export function workspaceWindowOptions(size?: Electron.Size): BrowserWindowConst
 
 /** The caption buttons can only act on the window containing them. Close still checks unsaved changes. */
 export function installWindowControls(window: BrowserWindow) {
-  if (process.platform !== "win32") return;
   const contents = window.webContents;
   const state = () => ({ maximized: window.isMaximized(), fullScreen: window.isFullScreen() });
   const reportState = () => { if (!window.isDestroyed()) contents.send("window:state", state()); };
-  window.on("maximize", reportState);
-  window.on("unmaximize", reportState);
   window.on("enter-full-screen", reportState);
   window.on("leave-full-screen", reportState);
   contents.ipc.handle("window:state", state);
+  if (process.platform !== "win32") return;
+  window.on("maximize", reportState);
+  window.on("unmaximize", reportState);
   contents.ipc.on("window:control", (event, action: unknown) => {
     if (event.senderFrame !== contents.mainFrame) return;
     if (action === "minimize") window.minimize();

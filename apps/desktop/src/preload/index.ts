@@ -39,6 +39,12 @@ ipcRenderer.on("settings:write-preferences", (_event, reply: string, patch: Pref
 const api: ChalkLeeDesktopApi = {
   platform: process.platform,
   windowControls: process.platform === "win32" ? windowControls : undefined,
+  onWindowFullScreen: listener => {
+    let initial = true;
+    const stop = windowControls.onState(state => { initial = false; listener(state.fullScreen); });
+    void windowControls.state().then(state => { if (initial) listener(state.fullScreen); }).catch(() => undefined);
+    return () => { initial = false; stop(); };
+  },
   registerAgentEditor: (id, path) => ipcRenderer.invoke("agent-editor:register", id, path),
   unregisterAgentEditor: id => ipcRenderer.invoke("agent-editor:unregister", id),
   reportAgentEditorReply: reply => ipcRenderer.invoke("agent-editor:reply", reply),
