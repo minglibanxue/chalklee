@@ -14,12 +14,12 @@ import { importModel, importStream, type ImportCredentials } from "../../convers
 import { pictureOnWhite } from "../../conversion/visionImage";
 import { createPiModelRuntime, type PiProviderStream } from "../piModel";
 import { workspaceStorageDirectory } from "../../workspace/storage";
-import { isIgnoredName } from "../../workspace/treeEntries";
+import { documentKind, isIgnoredName } from "../../workspace/treeEntries";
 import type { AssistantMemory } from "./memory";
 import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, conversationTitle, conversationTitleInput, skillsPrompt, splitAssistantContext } from "./prompt";
 import { readSkills } from "../../workspace/skills";
 import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
-import type { AppToolHost, ChalkLeeTool, ToolConfirmation, ToolHost } from "../tools/toolKit";
+import { displayName, type AppToolHost, type ChalkLeeTool, type ToolConfirmation, type ToolHost } from "../tools/toolKit";
 import { assistantRunTools, createAssistantTools } from "./tools";
 import { AssistantFileLinks, withFileReferences } from "./fileLinks";
 import { CHALKLEE_TOOLS, toolArguments } from "../tools/catalog";
@@ -234,11 +234,15 @@ export function assistantChatMessage(id: string, message: AgentMessage, links?: 
     const pickedMatch = context?.match(/^已选(题目|知识|内容)：共 (\d+) [道条项]/m);
     const picked = Number(pickedMatch?.[2] ?? 0);
     const pickedKind = pickedMatch?.[1] === "知识" ? "knowledge" as const : pickedMatch?.[1] === "内容" ? "mixed" as const : undefined;
-    const files = [...context?.matchAll(/^附带文件：(.+?)(?: \[\[F\d+\]\])?$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, ""));
+    const files = [...context?.matchAll(/^附带文件：(.+?)(?: \[\[F\d+\]\])?$/gm) ?? []].map(match => match[1]);
     const folders = [...context?.matchAll(/^附带文件夹：(.+)$/gm) ?? []].map(match => match[1]);
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
-    const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
-      ...(files.length ? { files } : {}), ...(folders.length ? { folders } : {}), ...(images ? { images } : {}) };
+    const shown = {
+      ...(documentLine ? { document: displayName(documentLine), documentKind: documentKind(documentLine) } : {}),
+      ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
+      ...(files.length ? { files: files.map(displayName), fileKinds: files.map(documentKind) } : {}),
+      ...(folders.length ? { folders } : {}), ...(images ? { images } : {})
+    };
     return { role: "user", id, text, timestamp: message.timestamp, ...(Object.keys(shown).length ? { context: shown } : {}) };
   }
   if (message.role === "assistant") {

@@ -379,7 +379,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(input).toContain("练习（上）.chalklee [[F1]]");
     expect(input).toContain(`乙/${file} [[F2]]`);
     expect(results).toContain("[[F3]]");
-    expect(first.messages[0]).toMatchObject({ context: { document: "练习（上）", files: ["单元 (一) #50%"] } });
+    expect(first.messages[0]).toMatchObject({ context: { document: "练习（上）", documentKind: "chalklee", files: ["单元 (一) #50%"], fileKinds: ["pdf"] } });
     const output = first.messages.at(-1)!;
     const text = output.role === "assistant" && output.content[0].type === "text" ? output.content[0].text : "";
     expect([...text.matchAll(/\]\(chalklee:([^)]*)\)/g)].map(match => decodeURIComponent(match[1]))).toEqual([
@@ -908,6 +908,17 @@ describe("assistant panel messages", () => {
   it("splits the hidden interface state from the person's words", () => {
     const view = assistantChatMessage("u", { role: "user", content: "<chalklee-context>\n当前文档：高一/期中.chalklee（ChalkLee）\n</chalklee-context>\n\n把第 2 题改成 5 分", timestamp: 0 } as any);
     expect(view).toMatchObject({ role: "user", text: "把第 2 题改成 5 分", context: { document: "期中" } });
+  });
+
+  it("keeps the file types of identically named attachments in message order", () => {
+    const content = [
+      "<chalklee-context>", "当前文档：数学/讲义.PDF（PDF）", "附带文件：数学/讲义.docx",
+      "附带文件：数学/讲义.md", "附带文件夹：数学/讲义.tex", "</chalklee-context>", "", "对照讲义"
+    ].join("\n");
+    const view = assistantChatMessage("u", { role: "user", content, timestamp: 0 });
+    expect(view).toMatchObject({ context: {
+      document: "讲义", documentKind: "pdf", files: ["讲义", "讲义"], fileKinds: ["docx", "md"], folders: ["数学/讲义.tex"]
+    } });
   });
 
   it("describes the library instead of the paper behind it, and shows it on the message", () => {

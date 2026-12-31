@@ -1,7 +1,7 @@
 import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folder, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
+  ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
   FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, ScanText, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquareCheck, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
@@ -12,7 +12,9 @@ import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelLabel, aiModelMeta, a
 import { AiProviderLogo } from "../ui/AiProviderLogo";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
+import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
+import { WorkspaceFolderIcon } from "../ui/WorkspaceFolderIcon";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
 import { afterQuestionSearch, assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
@@ -1122,22 +1124,27 @@ function TurnError({ message, onRetry, latest, retryWith, onOpenSettings }: {
   );
 }
 
+function attachmentIcon(kind: AssistantAttachmentRef["kind"] | null | undefined) {
+  if (kind === "directory") return <WorkspaceFolderIcon open={false} size={14} />;
+  return kind ? <DocumentFileIcon kind={kind} size={14} /> : <FileText size={12} aria-hidden="true" />;
+}
+
 /** The message, and under it what went along with it, side by side while they fit. */
 function UserBubble({ message }: { message: Extract<AssistantChatMessage, { role: "user" }> }) {
   const context = message.context;
-  const items: Array<{ key: string; icon: LucideIcon; text: string; title?: string }> = [
-    ...context?.library !== undefined ? [{ key: "library", icon: List, text: `题库${context.library ? ` · ${context.library}` : ""}${context.question ? ` · ${context.question}` : ""}` }]
-      : context?.document ? [{ key: "document", icon: FileText, text: `${context.document}${context.question ? ` · ${context.question}` : ""}` }] : [],
-    ...context?.picked ? [{ key: "picked", icon: SquareCheck, text: context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题` }] : [],
-    ...context?.files?.length ? [{ key: "files", icon: FileText, text: context.files.join("、") }] : [],
-    ...context?.folders?.length ? [{ key: "folders", icon: Folder, text: context.folders.map(folder => folder.split("/").pop()).join("、"), title: context.folders.join("\n") }] : [],
-    ...context?.images ? [{ key: "images", icon: ImageIcon, text: `${context.images} 张图片` }] : []
+  const items: Array<{ key: string; icon: ReactNode; text: string; title?: string }> = [
+    ...context?.library !== undefined ? [{ key: "library", icon: <List size={11} aria-hidden="true" />, text: `题库${context.library ? ` · ${context.library}` : ""}${context.question ? ` · ${context.question}` : ""}` }]
+      : context?.document ? [{ key: "document", icon: attachmentIcon(context.documentKind), text: `${context.document}${context.question ? ` · ${context.question}` : ""}` }] : [],
+    ...context?.picked ? [{ key: "picked", icon: <SquareCheck size={11} aria-hidden="true" />, text: context.pickedKind === "knowledge" ? `已选 ${context.picked} 条知识` : context.pickedKind === "mixed" ? `已选 ${context.picked} 项` : `已选 ${context.picked} 题` }] : [],
+    ...context?.files?.map((text, index) => ({ key: `file-${index}`, icon: attachmentIcon(context.fileKinds?.[index]), text })) ?? [],
+    ...context?.folders?.length ? [{ key: "folders", icon: attachmentIcon("directory"), text: context.folders.map(folder => folder.split("/").pop()).join("、"), title: context.folders.join("\n") }] : [],
+    ...context?.images ? [{ key: "images", icon: <ImageIcon size={11} aria-hidden="true" />, text: `${context.images} 张图片` }] : []
   ];
   return (
     <div className="assistant-user">
       <div className="assistant-user-bubble">{message.text}</div>
       {items.length ? <div className="assistant-user-context">
-        {items.map(item => <span key={item.key} title={item.title ?? item.text}><item.icon size={11} aria-hidden="true" /><span>{item.text}</span></span>)}
+        {items.map(item => <span key={item.key} title={item.title ?? item.text}>{item.icon}<span>{item.text}</span></span>)}
       </div> : null}
     </div>
   );
@@ -1644,7 +1651,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
     event.preventDefault();
     submit();
   };
-  const documentChip = context.activeDocument && include.document;
+  const documentChip = include.document ? context.activeDocument : null;
   const excludeDocument = () => { if (documentPath) onDraftChange(current => ({ ...current, excludedDocument: documentPath })); };
   const excludeQuestion = () => { if (questionId) onDraftChange(current => ({ ...current, excludedQuestion: questionId })); };
   const excludePicks = () => { if (pickedSignature) onDraftChange(current => ({ ...current, excludedPicks: pickedSignature })); };
@@ -1676,9 +1683,9 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
           <span>{library.selected.number ? chalkLeeQuestionNumberName(library.selected.number) : "选中的题目"}</span>
           <button type="button" aria-label="不附带选中的题目" title="不附带选中的题目" onClick={excludeQuestion}><X size={11} /></button>
         </span> : null}</> : null}
-        {documentChip ? <><span className="assistant-context-chip" title={context.activeDocument!.template ? (context.activeDocument!.template.isNew ? "正在新建模板" : `正在编辑模板“${context.activeDocument!.template.name}”`) : context.activeDocument!.path}>
-          {context.activeDocument!.template ? <PencilRuler size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}<span>{context.activeDocument!.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
-          <button type="button" aria-label={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} title={context.activeDocument!.template ? "不附带当前模板" : "不附带当前文档"} onClick={excludeDocument}><X size={11} /></button>
+        {documentChip ? <><span className="assistant-context-chip" title={documentChip.template ? (documentChip.template.isNew ? "正在新建模板" : `正在编辑模板“${documentChip.template.name}”`) : documentChip.path}>
+          {documentChip.template ? <PencilRuler size={12} aria-hidden="true" /> : attachmentIcon(documentChip.kind)}<span>{documentChip.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
+          <button type="button" aria-label={documentChip.template ? "不附带当前模板" : "不附带当前文档"} title={documentChip.template ? "不附带当前模板" : "不附带当前文档"} onClick={excludeDocument}><X size={11} /></button>
         </span>
         {context.selectedQuestion && include.question && !selectedIsPicked ? <span className="assistant-context-chip">
           <span>{context.selectedQuestion.label ? assistantQuestionLabel(context.selectedQuestion.label) : "选中的题目"}</span>
@@ -1689,7 +1696,7 @@ const AssistantComposer = memo(forwardRef<ComposerHandle, {
         </span> : null}</> : null}
         {pickedChip}
         {attachments.files.map(file => <span key={file.path} className="assistant-context-chip" title={file.path}>
-          {file.kind === "directory" ? <Folder size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
+          {attachmentIcon(file.kind)}
           <span>{file.kind === "directory" ? file.name : file.name.replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "")}</span>
           <button type="button" aria-label={`不附带${file.name}`} title={file.kind === "directory" ? "不附带这个文件夹" : "不附带这个文件"} onClick={() => onDraftChange(current => ({ ...current, attachments: { ...current.attachments, files: current.attachments.files.filter(item => item.path !== file.path) } }))}><X size={11} /></button>
         </span>)}

@@ -115,8 +115,11 @@ export type AssistantContentPart =
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 
 export interface AssistantMessageContext {
-  document?: string; library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed";
-  files?: string[]; folders?: string[]; images?: number;
+  document?: string; documentKind?: DocumentKind | null;
+  library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed";
+  /** Display names can coincide after the extension is removed. Keep the kinds in attachment order. */
+  files?: string[]; fileKinds?: (DocumentKind | null)[];
+  folders?: string[]; images?: number;
 }
 
 export type AssistantChatMessage =
