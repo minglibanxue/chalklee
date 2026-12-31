@@ -9,6 +9,15 @@ const runtimeFiles = new Set([
   "vulkan-1.dll", "icudtl.dat", "snapshot_blob.bin", "v8_context_snapshot.bin"
 ]);
 
+export function windowsUpdateFailure(args: readonly string[]) {
+  if (args.includes("--chalklee-update-failed=busy")) {
+    return "更新未完成，已保留原版本。请关闭占用文件的程序后重试。";
+  }
+  if (args.includes("--chalklee-update-failed=storage")) {
+    return "更新未完成，已保留原版本。请检查磁盘空间和安装目录的写入权限后重试。";
+  }
+}
+
 export async function cleanWindowsUpgradeFiles(directory: string): Promise<void> {
   const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
@@ -29,23 +38,40 @@ export async function cleanWindowsUpgradeFiles(directory: string): Promise<void>
 
 // The assisted NSIS installer chooses a machine-wide install if both scopes
 // exist. Never silently migrate installations or update another copy.
-async function registeredLocation(hive: "HKCU" | "HKLM") {
+async function registeredLocations(): Promise<{ user: string; machine: string } | undefined> {
   if (!process.env.SystemRoot) return undefined;
-  const reg = path.win32.join(process.env.SystemRoot, "System32", "reg.exe");
-  // electron-builder's UUID v5 for com.chalklee.desktop.
-  const key = "Software\\1fb13e94-2017-5b9e-9dd0-9525b65e2cfc";
-  return new Promise<string | undefined>(resolve => {
-    execFile(reg, ["query", hive + "\\" + key, "/v", "InstallLocation", "/reg:64"],
-      { windowsHide: true, timeout: 3000 }, (error, stdout) => {
-        if (error) return resolve(error.code === 1 ? "" : undefined);
-        resolve(stdout.match(/InstallLocation\s+REG_SZ\s+(.+)/i)?.[1].trim());
+  // reg.exe uses the local code page for redirected output. Read both native
+  // strings in one process and explicitly write UTF-8, even without a console.
+  const shell = path.win32.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const script = String.raw`
+    $ErrorActionPreference = 'Stop'
+    [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    function Read-ChalkLeeLocation($hive) {
+      $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, 'Registry64')
+      $key = $base.OpenSubKey('Software\1fb13e94-2017-5b9e-9dd0-9525b65e2cfc')
+      if ($null -eq $key) { return '' }
+      if ($key.GetValueKind('InstallLocation') -ne 'String') { throw 'Invalid installation record' }
+      return $key.GetValue('InstallLocation')
+    }
+    @{ user = Read-ChalkLeeLocation CurrentUser; machine = Read-ChalkLeeLocation LocalMachine } | ConvertTo-Json -Compress
+  `;
+  return new Promise(resolve => {
+    execFile(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+        if (error) return resolve(undefined);
+        try {
+          const { user, machine } = JSON.parse(stdout);
+          resolve(typeof user === "string" && typeof machine === "string" ? { user, machine } : undefined);
+        } catch { resolve(undefined); }
       });
   });
 }
 
-export async function canRestartWindowsUpdate(executable: string, query = registeredLocation) {
+export async function canRestartWindowsUpdate(executable: string, query = registeredLocations) {
   if (path.win32.basename(executable).toLowerCase() !== "chalklee.exe") return false;
-  const [user, machine] = await Promise.all([query("HKCU"), query("HKLM")]);
+  const locations = await query();
+  if (!locations) return false;
+  const { user, machine } = locations;
   return !!user && path.win32.isAbsolute(user) && machine === ""
     && path.win32.relative(user, path.win32.dirname(executable)) === "";
 }

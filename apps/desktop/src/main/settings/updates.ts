@@ -8,6 +8,7 @@ export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPOSITOR
 export const RELEASES_LATEST_URL = `https://github.com/${UPDATE_REPOSITORY}/releases/latest`;
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RELEASE_NOTES_LENGTH = 6_000;
+const INVALID_INSTALLER = "无法验证安装包，请重新下载。";
 
 export interface ParsedSemver {
   major: number;
@@ -52,7 +53,9 @@ export interface AppUpdateServiceOptions {
     directory: string;
     request: typeof fetch;
     restart: boolean;
-    install(download: UpdateDownload): Promise<void>;
+    canRestart?(): Promise<boolean>;
+    install(download: UpdateDownload, restart: boolean): Promise<void>;
+    reveal(download: UpdateDownload): void;
   };
 }
 
@@ -274,6 +277,20 @@ export class AppUpdateService {
     return this.snapshot();
   }
 
+  reportInstallFailure(installError: string): void {
+    const { transfer } = this.state;
+    this.setState({
+      ...this.state, installError,
+      transfer: transfer?.phase === "ready" && transfer.restart && this.platform === "win32"
+        ? { ...transfer, fallback: "manual" } : transfer
+    });
+  }
+
+  private async canRestart(): Promise<boolean> {
+    const signed = this.options.signed;
+    return !!signed?.restart && (!signed.canRestart || await signed.canRestart().catch(() => false));
+  }
+
   async dismissUpdate(version: string): Promise<AppUpdateState> {
     await this.ensurePreferences();
     const normalized = normalizeVersion(version) ?? version.trim();
@@ -293,7 +310,7 @@ export class AppUpdateService {
 
     const previousState = this.state;
     if (!silent) {
-      this.setState({ ...this.state, status: "checking", error: undefined });
+      this.setState({ ...this.state, status: "checking", error: undefined, installError: undefined });
     }
 
     const task = this.runCheck(silent, previousState).finally(() => {
@@ -316,12 +333,22 @@ export class AppUpdateService {
       if (release && isNewerVersion(release.version, this.state.currentVersion)) {
         const download = signed && found?.installer ? new UpdateDownload(signed.directory, found.installer) : undefined;
         const ready = await download?.ready().catch(() => false);
+        const restart = ready ? await this.canRestart() : !!signed?.restart;
+        // A rollback can arrive before the first check. Subsequent checks must
+        // never carry recovery actions over to a different installer.
+        const previous = download && download.file === this.download?.file ? previousState.transfer : undefined;
+        const installError = !this.download || previous ? this.state.installError ?? previousState.installError : undefined;
+        const retry = this.platform === "win32" && (installError || (previous?.restart && previous.fallback));
+        const invalid = !ready && (retry || previous?.phase === "invalid");
         this.download = download;
         return this.setState({
           ...this.state,
           status: "available",
+          installError,
           transfer: download ? {
-            phase: ready ? "ready" : "available", received: ready ? download.installer.size : 0, restart: !!signed?.restart
+            phase: ready ? "ready" : invalid ? "invalid" : "available", received: ready ? download.installer.size : 0, restart,
+            fallback: ready && restart && retry ? "manual" : undefined,
+            error: invalid ? INVALID_INSTALLER : undefined
           } : undefined,
           checkedAt,
           release,
@@ -371,26 +398,45 @@ export class AppUpdateService {
     }
     if (this.operation || this.inFlight) return;
     const controller = new AbortController();
-    const report = (phase: typeof transfer.phase, received = 0, error?: string) => {
-      this.setState({ ...this.state, transfer: { phase, received, error, restart: signed.restart } });
+    const report = (phase: typeof transfer.phase, received = 0, error?: string, restart = transfer.restart) => {
+      this.setState({ ...this.state, installError: undefined, transfer: { phase, received, error, restart } });
     };
     this.operation = controller;
     try {
       if (action === "download" && transfer.phase !== "ready") {
         report("downloading", transfer.received);
         await download.run(signed.request, controller.signal, bytes => report("downloading", bytes));
-        report("ready", download.installer.size);
-      } else if (action === "install" && transfer.phase === "ready") {
+        const restart = await this.canRestart();
+        controller.signal.throwIfAborted();
+        report("ready", download.installer.size, undefined, restart);
+      } else if (transfer.phase === "ready" && (action === "install"
+        || (this.platform === "win32" && transfer.fallback && action === transfer.fallback))) {
+        const restart = action === "install" && transfer.restart;
         report("preparing", transfer.received);
-        if (!await download.ready()) {
-          report("failed", 0, "安装包已变化，请重新下载。");
+        if (restart && !await this.canRestart()) {
+          report("ready", transfer.received, "无法确认安装位置，请打开安装包手动更新。", false);
           return;
         }
+        if (!await download.ready().catch(() => false)) {
+          report(this.platform === "win32" ? "invalid" : "failed", 0, INVALID_INSTALLER);
+          return;
+        }
+        const restore = (error?: string, fallback = transfer.fallback) => {
+          this.setState({ ...this.state, transfer: { ...transfer, error, fallback } });
+        };
         try {
-          await signed.install(download);
-          report("ready", transfer.received);
+          if (action === "reveal") {
+            signed.reveal(download);
+            restore(transfer.error);
+          } else {
+            await signed.install(download, restart);
+            if (transfer.restart) restore();
+            else report("ready", transfer.received);
+          }
         } catch (error) {
-          report("ready", transfer.received, error instanceof Error ? error.message : "无法打开安装包。");
+          if (action === "reveal") restore("无法打开所在文件夹，请重试。");
+          else if (!restart && this.platform === "win32") restore("无法打开安装包。请打开所在文件夹，双击选中的安装包。", "reveal");
+          else restore(error instanceof Error ? error.message : "无法打开安装包。");
         }
       }
     } catch (error) {

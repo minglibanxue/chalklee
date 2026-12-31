@@ -4,7 +4,7 @@ import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedI
 import type { AiCliInstallation, AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, OcrSwitched } from "./settings/ocr";
-import type { AboutInfo, AppUpdateState, McpSettingsView, RemoteAccessView } from "./settings/app";
+import type { AboutInfo, AppUpdateAction, AppUpdateState, McpSettingsView, RemoteAccessView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
 import type { ChalkLeeTypeAnswer, ChalkLeeTypeAskRequest } from "./ai/blockTypes";
@@ -445,7 +445,7 @@ export interface ChalkLeeDesktopApi extends BackupApi {
   getAppUpdateState(): Promise<AppUpdateState>;
   checkAppUpdate(): Promise<AppUpdateState>;
   dismissAppUpdate(version: string): Promise<AppUpdateState>;
-  manageAppUpdate(action: "download" | "cancel" | "install", version: string): Promise<void>;
+  manageAppUpdate(action: AppUpdateAction, version: string): Promise<void>;
   openAppUpdateDownload(target?: "installer" | "release"): Promise<void>;
   onAppUpdateState(listener: (state: AppUpdateState) => void): () => void;
   revealAppData(): Promise<void>;

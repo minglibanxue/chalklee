@@ -30,19 +30,137 @@ let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "app-update-")); });
 afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
 
-function client() {
+function client(canRestart?: () => Promise<boolean>) {
   const request = vi.fn<typeof fetch>();
   const install = vi.fn(async () => {});
+  const reveal = vi.fn();
   const legacy = vi.fn<typeof fetch>();
   const service = new AppUpdateService({
     currentVersion: "1.2.2", platform: "win32", arch: "x64",
     preferences: { read: async () => ({}), update: async () => ({}) },
-    openExternal: async () => {}, request: legacy, signed: { channel, directory, request, restart: true, install }
+    openExternal: async () => {}, request: legacy, signed: { channel, directory, request, restart: true, canRestart, install, reveal }
   });
-  return { service, request, install, legacy };
+  return { service, request, install, reveal, legacy };
 }
 
 describe("signed updates", () => {
+  it("keeps the rollback notice through an offline check and reuses the verified installer on retry", async () => {
+    await writeFile(join(directory, sha256 + ".exe"), body);
+    const { request, service, install } = client(async () => true);
+    service.reportInstallFailure("更新未完成，已保留原版本。");
+    request.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(feed());
+    expect((await service.check({ silent: true })).installError).toContain("已保留原版本");
+    expect(await service.check({ silent: true })).toMatchObject({
+      installError: expect.stringContaining("已保留原版本"), transfer: { phase: "ready", restart: true, fallback: "manual" }
+    });
+    expect(install).not.toHaveBeenCalled();
+    await service.manage("install", version);
+    expect(install).toHaveBeenCalledWith(expect.anything(), true);
+    expect((await service.getState()).installError).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens the verified installer without restarting after rollback and reveals it only if opening fails", async () => {
+    const file = join(directory, sha256 + ".exe");
+    await writeFile(file, body);
+    const { request, service, install, reveal } = client();
+    request.mockResolvedValueOnce(feed());
+    await service.check();
+    await service.manage("manual", version);
+    service.reportInstallFailure("已保留原版本。");
+    await service.manage("manual", "1.2.4");
+    await service.manage("reveal", version);
+    expect(install).not.toHaveBeenCalled();
+    expect(reveal).not.toHaveBeenCalled();
+
+    await service.manage("manual", version);
+    expect(install).toHaveBeenCalledWith(expect.objectContaining({ file }), false);
+    expect((await service.getState()).transfer?.fallback).toBe("manual");
+    install.mockRejectedValueOnce(new Error("blocked"));
+    await service.manage("manual", version);
+    expect((await service.getState()).transfer).toMatchObject({ phase: "ready", restart: true, fallback: "reveal" });
+    expect(reveal).not.toHaveBeenCalled();
+    await service.manage("reveal", version);
+    expect(reveal).toHaveBeenCalledWith(expect.objectContaining({ file }));
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it.each(["manual", "reveal"])("blocks %s if the verified file changes and allows a fresh download", async action => {
+    const file = join(directory, sha256 + ".exe");
+    await writeFile(file, body);
+    const { request, service, install, reveal } = client();
+    service.reportInstallFailure("已保留原版本。");
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response(body));
+    await service.check({ silent: true });
+    if (action === "reveal") {
+      install.mockRejectedValueOnce(new Error("blocked"));
+      await service.manage("manual", version);
+      install.mockClear();
+    }
+    await writeFile(file, "x".repeat(body.length));
+    await service.manage(action, version);
+    expect((await service.getState()).transfer?.phase).toBe("invalid");
+    expect(reveal).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+    await service.manage("download", version);
+    expect(await readFile(file, "utf8")).toBe(body);
+    expect((await service.getState()).transfer?.phase).toBe("ready");
+  });
+
+  it("offers the folder for a failed direct open and hides it after a successful open", async () => {
+    await writeFile(join(directory, sha256 + ".exe"), body);
+    const { request, service, install } = client(async () => false);
+    request.mockResolvedValueOnce(feed());
+    await service.check();
+    install.mockRejectedValueOnce(new Error("blocked"));
+    await service.manage("install", version);
+    expect((await service.getState()).transfer).toMatchObject({ restart: false, fallback: "reveal" });
+    await service.manage("install", version);
+    expect((await service.getState()).transfer?.fallback).toBeUndefined();
+  });
+
+  it("keeps recovery actions only for the original verified package across checks", async () => {
+    const file = join(directory, sha256 + ".exe");
+    await writeFile(file, body);
+    const { request, service, install } = client();
+    const replacement = "different-package";
+    const digest = createHash("sha256").update(replacement).digest("hex");
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(feed()).mockResolvedValueOnce(feed({
+      files: [{ name, sha256: digest, size: replacement.length }]
+    }));
+    service.reportInstallFailure("已保留原版本。");
+    expect((await service.check({ silent: true })).transfer?.fallback).toBe("manual");
+    await rm(file);
+    expect((await service.check()).transfer?.phase).toBe("invalid");
+    await writeFile(join(directory, digest + ".exe"), replacement);
+    const changed = await service.check();
+    expect(changed.transfer?.phase).toBe("ready");
+    expect(changed.transfer?.fallback).toBeUndefined();
+    expect(changed.installError).toBeUndefined();
+    await service.manage("manual", version);
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("requires a separate click to open the installer if registration changes before restart", async () => {
+    const eligibility = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
+    const { request, service, install } = client(eligibility);
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response(body));
+    await service.check();
+    await service.manage("download", version);
+    expect((await service.getState()).transfer?.restart).toBe(true);
+    await service.manage("install", version);
+    expect(install).not.toHaveBeenCalled();
+    expect((await service.getState()).transfer).toMatchObject({ phase: "ready", restart: false });
+    await service.manage("install", version);
+    expect(install).toHaveBeenCalledWith(expect.anything(), false);
+
+    const next = client(async () => { throw new Error("unavailable"); });
+    next.request.mockResolvedValueOnce(feed());
+    expect((await next.service.check()).transfer).toMatchObject({ phase: "ready", restart: false });
+  });
+
   it("uses a verified backup feed and falls back after a rate limit, rechecking the cache before install", async () => {
     const { service, request, install } = client();
     request.mockResolvedValueOnce(feed({}, true)).mockResolvedValueOnce(feed())
@@ -62,7 +180,7 @@ describe("signed updates", () => {
     await writeFile(join(directory, sha256 + ".exe"), "x".repeat(body.length));
     await next.service.manage("install", version);
     expect(next.install).not.toHaveBeenCalled();
-    expect((await next.service.getState()).transfer?.phase).toBe("failed");
+    expect((await next.service.getState()).transfer?.phase).toBe("invalid");
   });
 
   it("rejects tampering, mismatched targets and prereleases without ever falling back to unsigned data", async () => {

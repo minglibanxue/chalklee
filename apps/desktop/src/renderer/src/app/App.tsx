@@ -440,6 +440,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const unsubscribe = window.chalkLee.onAppUpdateState(state => { if (current) setAppUpdate(state); });
     return () => { current = false; unsubscribe(); };
   }, [documentOnly]);
+  useEffect(() => {
+    if (appUpdate?.installError) setSettingsPage("about");
+  }, [appUpdate?.installError]);
   const updateNoticeVersion = hasUnseenAppUpdate(appUpdate) ? appUpdate?.release?.version : undefined;
   const settingsButtonTitle = updateNoticeVersion ? `设置（发现新版本 ${updateNoticeVersion}）` : "设置";
   const aboutBrandTitle = updateNoticeVersion ? `关于 ChalkLee（发现新版本 ${updateNoticeVersion}）` : "关于 ChalkLee";

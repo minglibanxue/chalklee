@@ -42,6 +42,19 @@
   ClearErrors
 !macroend
 
+; Only an explicit in-app restart may reopen the editor. Call this before
+; replacement starts or after a complete rollback, never from keepBackup.
+!macro finishFailedUpdate CODE REASON
+  ${If} $updateFrom != ""
+    ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--chalklee-update-failed=${REASON}"
+    ${If} $0 == "error"
+      MessageBox MB_ICONSTOP|MB_OK "更新未完成，已保留原版本。请重新打开 ChalkLee。"
+    ${EndIf}
+  ${EndIf}
+  SetErrorLevel ${CODE}
+  Quit
+!macroend
+
 !macroundef uninstallOldVersion
 !macro uninstallOldVersion ROOT_KEY
   !if "${ROOT_KEY}" == "SHELL_CONTEXT"
@@ -51,9 +64,19 @@
     ${AndIf} ${FileExists} "$INSTDIR\resources\app.asar"
       StrCpy $upgradeDir "in-place"
     ${EndIf}
+    ${If} $updateFrom != ""
+    ${AndIf} $upgradeDir != "in-place"
+      MessageBox MB_ICONSTOP|MB_OK "安装目录已变化，已停止更新。请检查原安装目录。"
+      SetErrorLevel 1
+      Quit
+    ${EndIf}
 
     ; Extract once, before the rollback-sensitive part of the install.
-    File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}/resources/windows-processes.js"
+    !ifdef NSIS_WIN32_MAKENSIS
+      File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}\resources\windows-processes.js"
+    !else
+      File "/oname=$PLUGINSDIR\windows-processes.js" "${PROJECT_DIR}/resources/windows-processes.js"
+    !endif
     checkRunning:
       !insertmacro detectRunningApp
       StrCmp $runningApp "idle" checkDone
@@ -71,8 +94,7 @@
         StrCpy $0 "无法确认 ChalkLee 是否已退出。请保存文档，退出 ChalkLee 和已连接的 AI 应用，再点“重试”。"
       ${EndIf}
       MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$0" /SD IDCANCEL IDRETRY checkRunning
-      SetErrorLevel 1
-      Quit
+      !insertmacro finishFailedUpdate 1 busy
     checkDone:
   !endif
   ${If} "${ROOT_KEY}" == "SHELL_CONTEXT"
@@ -190,12 +212,12 @@
 
   cannotStage:
     MessageBox MB_ICONSTOP|MB_OK "无法在安装目录中创建临时文件，请检查写入权限和剩余空间。$\r$\n$INSTDIR" /SD IDOK
-    SetErrorLevel 2
-    Quit
+    !insertmacro finishFailedUpdate 2 storage
 
   incompletePayload:
     MessageBox MB_ICONSTOP|MB_OK "新版文件解压不完整，旧版未改动。请检查磁盘空间或重新下载安装包。$\r$\n$upgradeFile" /SD IDOK
-    Goto cancelUpgrade
+    RMDir /r "$upgradeDir"
+    !insertmacro finishFailedUpdate 2 storage
 
   rollbackUpgrade:
     Call RestoreUpgradeFiles
@@ -209,13 +231,16 @@
       StrCpy $0 "请关闭占用该文件的程序，确认有写入权限后重试。"
     ${EndIf}
     MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "无法替换以下文件，已恢复旧版。$\r$\n$INSTDIR\$upgradeFile$\r$\n$0" /SD IDCANCEL IDRETRY retryUpgrade
-  cancelUpgrade:
     RMDir /r "$upgradeDir"
-    SetErrorLevel 2
-    Quit
+    !insertmacro finishFailedUpdate 2 busy
 
   keepBackup:
-    MessageBox MB_ICONSTOP|MB_OK "更新未完成，部分旧文件未能恢复。请保留以下备份并联系支持。$\r$\n$upgradeDir\old" /SD IDOK
+    StrCpy $0 "更新未完成，部分旧文件未能恢复。请保留以下备份并联系支持。$\r$\n$upgradeDir\old"
+    ${If} $updateFrom != ""
+      MessageBox MB_ICONSTOP|MB_OK "$0"
+    ${Else}
+      MessageBox MB_ICONSTOP|MB_OK "$0" /SD IDOK
+    ${EndIf}
     SetErrorLevel 2
     Quit
 
