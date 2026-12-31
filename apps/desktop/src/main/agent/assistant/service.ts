@@ -146,6 +146,7 @@ const STREAM_INTERVAL_MS = 40;
 /** Replies after which a conversation is named at most (small talk waits for the next one); then the first line stays. */
 const TITLE_TRIES = 3;
 const RETRY_PROMPT = "上一次请求没有完成，请从中断处继续完成用户的请求；已经完成的修改不要重复执行。";
+const LENGTH_RETRY_PROMPT = "上一次回答因长度限制中断。请从中断处继续，沿用已有的搜索结果，不重复已完成的操作。任务较大时分批处理，每次只做下一步，简短回答。";
 const RETRY_TYPE = "chalklee-retry";
 /** A note in the transcript for something the person did outside the conversation; the panel does not show it. */
 const NOTE_TYPE = "chalklee-note";
@@ -525,13 +526,25 @@ export class AssistantService {
     if (conversation.root !== this.options.root()) throw new Error("这段对话属于其他工作区，请新建对话。");
     claimConversation(conversation, client);
     const branch = conversation.manager.getBranch();
-    let leaf = branch.length - 1;
-    while (leaf >= 0 && branch[leaf].type === "message" && (branch[leaf] as { message: AgentMessage }).message.role === "assistant"
-      && ["error", "aborted"].includes(((branch[leaf] as { message: AgentMessage }).message as { stopReason?: string }).stopReason ?? "")) leaf--;
-    if (leaf < 0) throw new Error("没有需要重试的内容。");
+    // Original pictures and notes about undoing edits can follow the interrupted reply.
+    const last = branch.findLastIndex(entry => entry.type !== "custom" && !(entry.type === "message" && entry.message.role === "custom"));
+    let leaf = last;
     let prompt = RETRY_PROMPT;
-    if (leaf < branch.length - 1) conversation.manager.branch(branch[leaf].id);
-    else if (!conversation.error) {
+    while (leaf >= 0) {
+      const entry = branch[leaf];
+      if (entry.type !== "message" || entry.message.role !== "assistant") break;
+      if (entry.message.stopReason === "length") prompt = LENGTH_RETRY_PROMPT;
+      else if (entry.message.stopReason !== "error" && entry.message.stopReason !== "aborted") break;
+      leaf--;
+    }
+    if (leaf < 0) throw new Error("没有需要重试的内容。");
+    if (leaf < last) {
+      conversation.manager.branch(branch[leaf].id);
+      for (const entry of branch.slice(last + 1)) {
+        if (entry.type === "custom") conversation.manager.appendCustomEntry(entry.customType, entry.data);
+        else if (entry.type === "message" && entry.message.role === "custom") conversation.manager.appendMessage(entry.message);
+      }
+    } else if (!conversation.error) {
       const request = branch.findLastIndex(entry => entry.type === "message" && (entry.message as AgentMessage).role === "user");
       if (request < 0) throw new Error("没有需要重试的内容。");
       prompt = regeneratePrompt(branch.slice(request + 1));

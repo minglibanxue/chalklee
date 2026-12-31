@@ -34,8 +34,9 @@ describe("AssistantService on the Pi coding-agent session", () => {
       undoneDocuments: () => undone,
       undoRunEdits: async () => { const restored = edited; undone = restored; edited = []; return { restored, skipped: [] }; },
       redoRunEdits: async () => { const restored = undone; edited = restored; undone = []; return { restored, skipped: [] }; } } as any,
-    app: { searchQuestions: () => { throw new Error("unused"); }, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
+    app: { searchQuestions: searchQuestions as any, ui: ui as any, startConversion: async () => { throw new Error("unused"); }, conversions: () => [], conversionAction: async () => undefined, tags: {} as never }
   });
+  let searchQuestions: ReturnType<typeof vi.fn>;
   let insert: ReturnType<typeof vi.fn>;
   let readPaper: ReturnType<typeof vi.fn>;
   let edited: string[] = [];
@@ -52,6 +53,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
     context.workspaceRoot = root; context.activeDocument!.path = path.join(root, "期中试卷.chalklee");
     events = [];
     faux = createFauxCore({});
+    searchQuestions = vi.fn();
     readPaper = vi.fn();
     insert = vi.fn(async () => ({ path: path.join(root, "试卷.chalklee"), revision: `sha256:${"a".repeat(64)}`, insertedIds: ["image"] }));
     ui = vi.fn(async () => ({ workspaceRoot: root, activeDocument: null, selectedQuestion: null, openDocuments: [], basketCount: 0 }));
@@ -508,6 +510,53 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant"]);
     expect(conversation.messages[1]).toMatchObject({ role: "assistant", stopReason: "stop" });
     expect(userTexts(retried!).at(-1)).toContain("从中断处继续");
+  });
+
+  it("keeps question search results when retrying a reply cut off before its answer, even after reopening", async () => {
+    searchQuestions.mockResolvedValue({
+      total: 1, status: { state: "ready" }, facets: { types: [], years: [], tags: [] },
+      items: [{ relativePath: "单元练习.chalklee", questionId: "q7", stem: "求函数的最小值", options: [], subQuestions: [], tags: [], years: [], grades: [], duplicates: [] }]
+    });
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("question_search", { query: "函数" }, { id: "find" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage([], { stopReason: "length" })
+    ]);
+    const { conversationId } = await service.send({ text: "帮我挑一道函数题", context });
+    const failed = await settled(conversationId);
+    expect(failed.messages.at(-1)).toMatchObject({ stopReason: "length" });
+    expect(failed.messages.at(-2)).toMatchObject({ role: "toolResult", isError: false, details: { questionSearch: { total: 1 } } });
+    await service.shutdown();
+    service = make();
+    let retried: TranscriptContext | undefined;
+    faux.setResponses([request => { retried = request; return fauxAssistantMessage("推荐 [[F2#q7]]。"); }]);
+    const before = events.length;
+    await service.retry(conversationId);
+    const done = await settled(conversationId, before);
+    expect(retried!.messages.find(message => message.role === "toolResult")).toMatchObject({
+      toolCallId: "find", content: [{ text: expect.stringContaining("求函数的最小值") }]
+    });
+    expect(userTexts(retried!).at(-1)).toContain("从中断处继续");
+    expect(searchQuestions).toHaveBeenCalledOnce();
+    expect(done.messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+    expect(done.messages.at(-1)).toMatchObject({ stopReason: "stop", content: [{ text: expect.stringContaining("《单元练习》") }] });
+  });
+
+  it("keeps later notes about undone changes when replacing a truncated answer", async () => {
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("question_basket", { action: "list" }, { id: "basket" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage("未完成的回答", { stopReason: "length" })
+    ]);
+    const { conversationId } = await service.send({ text: "看看选题篮", context });
+    await settled(conversationId);
+    await service.note(conversationId, "已撤销上次整理。");
+    let retried: TranscriptContext | undefined;
+    faux.setResponses([request => { retried = request; return fauxAssistantMessage("选题篮是空的。"); }]);
+    const before = events.length;
+    await service.retry(conversationId);
+    await settled(conversationId, before);
+    expect(userTexts(retried!).join("\n")).toContain("已撤销上次整理");
+    expect(JSON.stringify(retried!.messages)).not.toContain("未完成的回答");
+    expect(retried!.messages.find(message => message.role === "toolResult")).toMatchObject({ toolCallId: "basket" });
   });
 
   it("replaces a finished reply on retry, naming what it already changed and timing the new reply from the retry", async () => {

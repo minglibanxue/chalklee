@@ -206,6 +206,6 @@ describe("assistantTurns similar_questions block", () => {
         content: [{ type: "thinking", thinking: "一直在思考直到超过长度上限" }]
       }
     ], false, null, null);
-    expect(turns[0].error).toContain("单次输出长度上限");
+    expect(turns[0].error).toContain("长度限制");
   });
 });

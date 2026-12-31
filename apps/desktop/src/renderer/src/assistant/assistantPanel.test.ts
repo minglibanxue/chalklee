@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantChatMessage } from "../../../shared/agent/assistant";
-import { assistantStepLabel, assistantTurnLayout, assistantTurns, organizeIds, organizeSummary } from "./assistantTurns";
+import { afterQuestionSearch, assistantStepLabel, assistantTurnLayout, assistantTurns, organizeIds, organizeSummary } from "./assistantTurns";
 
 vi.mock("mathlive", () => ({ convertLatexToMarkup: (latex: string) => `<span class="ML__latex">${latex}</span>` }));
 const { parseAssistantDocumentLink, renderAssistantMarkdown } = await import("./assistantMarkdown");
@@ -42,6 +42,21 @@ describe("assistant turns", () => {
     expect(assistantStepLabel("question_fill_answers", { path: "期中.chalklee", part: "analysis" })).toBe("给《期中》补解析");
     expect(assistantStepLabel("question_fill_answers", { questions: [{}, {}], part: "both" })).toBe("给 2 道题补答案与解析");
     expect(assistantStepLabel("question_basket", { action: "add", questions: [{}, {}, {}] })).toBe("将 3 道题加入选题篮");
+  });
+
+  it("distinguishes a finished question search from a reply that ran out of space", () => {
+    const search = [user("u", "挑一道题"), reply("a", [{ type: "toolCall", id: "q", name: "question_search", arguments: { query: "函数" } }], { stopReason: "toolUse" })];
+    const found: AssistantChatMessage = { role: "toolResult", id: "r", toolCallId: "q", toolName: "question_search", text: "{}", isError: false, timestamp: 1 };
+    const cut = reply("cut", [], { stopReason: "length" });
+    expect(afterQuestionSearch(assistantTurns(search, true, null, null)[0].blocks)).toBe(false);
+    expect(afterQuestionSearch(assistantTurns([...search, found], true, null, null)[0].blocks)).toBe(true);
+    const [failed] = assistantTurns([...search, found, cut], false, null, null);
+    expect(failed.error).toContain("沿用搜索结果");
+    expect(failed.error).not.toContain("思考");
+    const [other] = assistantTurns([...search, { ...found, isError: true }, cut], false, null, null);
+    expect(other.error).not.toContain("搜索已完成");
+    const [partial] = assistantTurns([...search, found, reply("partial", [{ type: "text", text: "推荐" }], { stopReason: "length" })], false, null, null);
+    expect(partial.error).toContain("截断");
   });
 
   it("names the skill a step reads, saves or changes, and does not call a note an original", () => {

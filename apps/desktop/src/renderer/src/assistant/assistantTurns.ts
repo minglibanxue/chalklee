@@ -224,6 +224,13 @@ function tidyWork(blocks: readonly AssistantBlock[]): AssistantBlock[] {
   return out;
 }
 
+/** A model may start thinking after a search without producing any answer. */
+export function afterQuestionSearch(blocks: readonly AssistantBlock[]): boolean {
+  const last = blocks.findLast(block => block.kind !== "thinking");
+  const step = last?.kind === "steps" ? last.steps.at(-1) : undefined;
+  return step?.name === "question_search" && step.status === "done";
+}
+
 /** Group a conversation into user turns; consecutive tool calls form one list of steps. */
 export function assistantTurns(messages: readonly AssistantChatMessage[], running: boolean, approval: AssistantApproval | null, error: string | null, skillFolders: readonly string[] = []): AssistantTurn[] {
   const turns: AssistantTurn[] = [];
@@ -275,9 +282,9 @@ export function assistantTurns(messages: readonly AssistantChatMessage[], runnin
     else if (message.stopReason === "error" && message.errorMessage) turn.error = message.errorMessage;
     else if (message.stopReason === "length") {
       const produced = message.content.some(part => (part.type === "text" && part.text.trim()) || part.type === "toolCall");
-      turn.error = produced
-        ? "本次回答超过模型单次输出长度上限，后半部分已被截断，可点击重试。"
-        : "模型思考超过单次输出长度上限，未能输出内容，请点击重试（也可调低思考程度或减少题数）。";
+      if (produced) turn.error = "回答因长度限制被截断，点击重试可继续。";
+      else if (afterQuestionSearch(turn.blocks)) turn.error = "搜索已完成。回复因长度限制中断，重试会沿用搜索结果。";
+      else turn.error = "AI 回复因长度限制中断。请重试或分几次提问。";
     } else if (message.stopReason === "stop" || message.stopReason === "toolUse") {
       turn.error = null;
     }

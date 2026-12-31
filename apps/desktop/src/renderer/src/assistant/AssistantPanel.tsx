@@ -15,7 +15,7 @@ import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { RailSectionIcon } from "../ui/RailSectionIcon";
 import { attachOverlayScrollbars } from "../viewers/overlayScrollbars";
 import { parseAssistantDocumentLink, renderAssistantMarkdown } from "./assistantMarkdown";
-import { assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
+import { afterQuestionSearch, assistantTurnLayout, assistantTurns, organizeIds, organizeSummary, type AssistantBlock, type AssistantStep, type AssistantTurn } from "./assistantTurns";
 import { assistantErrorView } from "./assistantErrors";
 import { assistantHandOffText, externalRequestText } from "./assistantHandOff";
 import { EXTERNAL, ExternalHandOffButton, useExternalHandOff, windowConnectionActions } from "../conversion/ExternalHandOff";
@@ -908,7 +908,9 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
 }) {
   // An organisation's confirmation shows on its own card; other confirmations follow the reply.
   const cardApproval = approval && turn.blocks.some(block => block.kind === "organize" && block.step.id === approval.toolCallId) ? approval : null;
-  const waiting = turn.active && !turn.blocks.some(block => block.kind === "text" && block.streaming) && !turn.blocks.some(block => block.kind === "steps" && block.steps.some(step => step.status === "running" || step.status === "waiting"));
+  const last = turn.blocks.at(-1);
+  const waiting = turn.active && !approval && !activity && !(last?.kind === "text" && last.streaming)
+    && !turn.blocks.some(block => block.kind === "steps" && block.steps.some(step => step.status === "running" || step.status === "waiting"));
   // A similar-question tab already leaves out the work; elsewhere a reply that has answered folds it into one line.
   const layout = useMemo(() => similar ? { fold: null, blocks: turn.blocks } : assistantTurnLayout(turn), [turn, similar]);
   return (
@@ -926,8 +928,9 @@ const AssistantTurnView = memo(function AssistantTurnView({ turn, latest, approv
               : <AssistantBlockView key={block.id} block={block} foldSteps={!turn.active} onOpenSettings={onOpenSettings} onOpenDocument={onOpenDocument} onShowSearch={onShowSearch} onLink={onLink} />)}
         {approval && !cardApproval ? <ApprovalCard approval={approval} onDecide={allow => onApprove(approval.id, allow)} /> : null}
         {activity && !approval ? <div className="assistant-activity" role="status"><LoaderCircle size={13} className="assistant-spin" aria-hidden="true" /><span>{activity}</span></div> : null}
-        {turn.active && (since || waiting && !approval && !activity) ? <div className="assistant-turn-progress">
-          {waiting && !approval && !activity ? <span className="assistant-working" aria-label="正在处理"><i /><i /><i /></span> : null}
+        {turn.active && (since || waiting) ? <div className="assistant-turn-progress">
+          {waiting ? <span className="assistant-working" aria-label="正在处理"><i /><i /><i /></span> : null}
+          {waiting && last?.kind === "steps" && afterQuestionSearch(turn.blocks) ? <span role="status">题库搜索完成，等待 AI 回复</span> : null}
           {since ? <TurnClock since={since} /> : null}
         </div> : null}
         {turn.stopped && !turn.active ? <div className="assistant-stopped">已停止</div> : null}
