@@ -5,6 +5,8 @@ import { parseHTML } from "linkedom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { chalkLeeSchemaErrors, createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeRootNode } from "@chalklee/format";
+import { snapshotChalkLeeEditorContent } from "./editing";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { ChalkLeeQuestionProperties } from "./extensions/QuestionNodeView";
 import { ChalkLeeDocumentNode, ChalkLeeImageNode, ChalkLeeInlineImageNode, ChalkLeeParagraphNode } from "./extensions/nodes";
@@ -44,6 +46,7 @@ describe("question citations on the paper", () => {
     const doc = schema.nodes.doc.create(null, [
       question("q1", "已知", null),
       question("q2", "求证", "2018 蛟川二模"),
+      question("q3", "计算", ""),
       question("g1", "材料", null, question("s1", "小题", null))
     ]);
     const editor = { state: EditorState.create({ doc }) } as Editor;
@@ -59,6 +62,7 @@ describe("question citations on the paper", () => {
       expect(input.getAttribute("placeholder")).toBe("2024 杭州中考（继承）");
     }
     expect(field("q1", null)?.getAttribute("placeholder")).toBe("未设置");
+    expect(field("q3", "2024 杭州中考")?.getAttribute("placeholder")).toBe("未设置");
     expect(field("q2", "2024 杭州中考")?.value).toBe("2018 蛟川二模");
     expect(field("s1", "2024 杭州中考")).toBeNull();
     expect(chalkLeeCitationDecorations(doc).find().map(mark => mark.spec.key)).toEqual(["citation:q2:（2018 蛟川二模）"]);
@@ -75,13 +79,14 @@ describe("question citations on the paper", () => {
       }));
       return parseHTML(html).document.querySelector('[aria-label="题目地区"]')!.textContent;
     };
-    expect(display({})).toBe("浙江 / 杭州（自动）");
+    expect(display({})).toBe("浙江 / 杭州");
+    expect(display({ region: "" })).toBe("未设置");
     expect(display({}, "原卷/全国甲卷.chalklee")).toBe("未识别");
     expect(display({ nonRegional: true })).toBe("未识别");
     expect(display({ nonRegional: true, region: "上海" })).toBe("上海");
-    expect(display({ nonRegional: true, citation: "宁波中考" })).toBe("浙江 / 宁波（自动）");
+    expect(display({ nonRegional: true, citation: "宁波中考" })).toBe("浙江 / 宁波");
     const regionSource = { from: "folder", region: "浙江/宁波" };
-    expect(display({ regionSource })).toBe("浙江 / 宁波（自动）");
+    expect(display({ regionSource })).toBe("浙江 / 宁波");
     expect(display({ regionSource, region: "上海" })).toBe("上海");
     expect(display({ regionSource, citation: "2025 新高考Ⅰ" })).toBe("未识别");
   });
@@ -156,8 +161,9 @@ describe("question citations on the paper", () => {
     expect(marks.eq(chalkLeeCitationDecorations(next.doc))).toBe(true);
   });
 
-  it("lets ChalkLee AI write and remove a whole question's citation, not a subquestion's", () => {
+  it("preserves cleared citations on whole questions and groups when saving an AI edit through the editor", async () => {
     const document = createEmptyChalkLeeDocument("组卷");
+    document.metadata.citation = "2024 杭州中考";
     const stem = (id: string) => ({ type: "questionStem", attrs: { id: `${id}-stem` }, content: [{ type: "paragraph", attrs: { id: `${id}-p` }, content: [{ type: "text", text: "已知" }] }] });
     document.content.content = [
       { type: "question", attrs: { id: "q1", number: { mode: "auto" } }, content: [stem("q1")] },
@@ -172,7 +178,16 @@ describe("question citations on the paper", () => {
     expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { region: "北京" } } }])).toThrow("小题跟随题组的地区");
     const cited = patchAgentQuestions(document, [{ questionId: "q1", patch: { attrs: { citation: "（2018  蛟川二模）" } } }]);
     expect(cited.content.content[0].attrs).toMatchObject({ citation: "2018 蛟川二模" });
-    expect(patchAgentQuestions(cited, [{ questionId: "q1", patch: { attrs: { citation: " " } } }]).content.content[0].attrs).not.toHaveProperty("citation");
+    const cleared = patchAgentQuestions(cited, [
+      { questionId: "q1", patch: { attrs: { citation: " " } } },
+      { questionId: "group", patch: { attrs: { citation: null } } }
+    ]);
+    cleared.content = await snapshotChalkLeeEditorContent(schema.nodeFromJSON(cleared.content)) as ChalkLeeRootNode;
+    expect(chalkLeeSchemaErrors(cleared)).toEqual([]);
+    const saved = await readChalkLeeArchive(await createChalkLeeArchive(cleared));
+    expect(saved.document.metadata.citation).toBe("2024 杭州中考");
+    expect(saved.document.content.content.map(node => node.attrs)).toMatchObject([{ citation: "" }, { citation: "" }]);
+    expect(chalkLeeCitationDecorations(schema.nodeFromJSON(saved.document.content)).find()).toHaveLength(0);
     expect(() => patchAgentQuestions(document, [{ questionId: "child", patch: { attrs: { citation: "2016 保送" } } }])).toThrow("小题不能单独写出处");
   });
 

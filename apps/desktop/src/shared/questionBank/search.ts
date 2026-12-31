@@ -10,7 +10,7 @@ import { chalkLeeQuestionKindEnsured } from "../document/classLooks";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import { documentNote, questionNote } from "../document/note";
 import { inQuestionRegion, isQuestionRegion, paperRegionSource, parseExamName, questionRegionFromSource, regionProvince } from "./regions";
-import { questionCitation } from "../document/citation";
+import { questionCitation, storedCitation } from "../document/citation";
 import { estimateQuestionPaperSize, type QuestionPaperSize } from "./paperSize";
 import { questionIdentity, type QuestionIdentity } from "./questionFace";
 import { chalkLeeMarkMeanings } from "../document/textMarks";
@@ -137,6 +137,8 @@ export interface QuestionBankSubQuestion {
 
 /** One top-level question or question group. Text keeps formulas as `$latex$`. */
 export interface QuestionBankEntry extends QuestionIdentity {
+  yearUnset?: true;
+  gradeUnset?: true;
   path: string;
   relativePath: string;
   documentTitle: string;
@@ -463,8 +465,14 @@ export function draftQuestionSnapshot(draft: QuestionBasketDraft, questionId: st
   };
 }
 
+/** Unset suppresses automatic values. Null removes that override. */
+export interface QuestionContextPatch {
+  yearUnset?: true | null;
+  gradeUnset?: true | null;
+}
+
 /** What the library's properties pane can change on one question. */
-export interface QuestionAttributePatch {
+export interface QuestionAttributePatch extends QuestionContextPatch {
   tags?: string[] | null;
   difficulty?: QuestionDifficulty | null;
   score?: number | null;
@@ -484,6 +492,11 @@ export interface QuestionAttributePatch {
 export function normalizeQuestionAttributePatch(input: unknown): QuestionAttributePatch {
   const value = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const patch: QuestionAttributePatch = {};
+  for (const key of ["yearUnset", "gradeUnset"] as const) {
+    if (!(key in value)) continue;
+    if (value[key] !== true && value[key] !== null) throw new Error("年份或年级设置无效。");
+    patch[key] = value[key];
+  }
   if ("tags" in value) {
     if (value.tags !== null && !Array.isArray(value.tags)) throw new Error("标签格式无效。");
     const tags = [...new Set((value.tags ?? []).flatMap(tag => typeof tag === "string" && tag.trim() && tag.trim().length <= 200 ? [tag.trim()] : []))];
@@ -499,7 +512,7 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
     patch.score = value.score as number | null;
   }
   if ("region" in value) {
-    if (value.region !== null && !isQuestionRegion(value.region)) throw new Error("地区无效。");
+    if (value.region !== null && value.region !== "" && !isQuestionRegion(value.region)) throw new Error("地区无效。");
     patch.region = value.region;
   }
   if ("note" in value) {
@@ -931,15 +944,18 @@ export function questionPaperContext(document: ChalkLeeDocument, relativePath: s
 }
 
 /** A paper's years and grades: the ones set in its document properties, else those read from it. */
-export function questionPaperSettled(detected: QuestionContext, settings: { year?: number | null; grade?: number | null } | null | undefined): QuestionContext {
+export function questionPaperSettled(detected: QuestionContext, settings: { year?: QuestionContextValue; grade?: QuestionContextValue } | null | undefined): QuestionContext {
   const { year, grade } = settings ?? {};
   return {
-    years: Number.isInteger(year) && year! >= 1990 && year! <= 2100 ? [year!] : detected.years,
-    grades: Number.isInteger(grade) && grade! >= 1 && grade! <= 12 ? [grade!] : detected.grades
+    years: year === "" ? [] : Number.isInteger(year) && year! >= 1990 && year! <= 2100 ? [year!] : detected.years,
+    grades: grade === "" ? [] : Number.isInteger(grade) && grade! >= 1 && grade! <= 12 ? [grade!] : detected.grades
   };
 }
 
 export interface QuestionContext { years: number[]; grades: number[] }
+export interface OwnQuestionContext extends QuestionContext { yearUnset?: boolean; gradeUnset?: boolean }
+/** Null follows the source, an empty string suppresses it. */
+export type QuestionContextValue = number | "" | null;
 
 /** Years as a paper's properties name them: a school year the paper does not place in either half as 2025-2026. */
 export function questionYearsName(years: readonly number[]) {
@@ -965,15 +981,25 @@ export function questionCitationContext(citation: unknown, latestYear = new Date
  * The years and grades a question of a paper counts for in the library: those it is tagged with (2024年, 初三),
  * else those its own citation names, else its paper's. `auto` is what it counts for without such tags.
  */
-export function questionContextOf(tags: readonly unknown[], citation: unknown, paper: QuestionContext): QuestionContext & { own: QuestionContext; auto: QuestionContext } {
+export function questionContextOf(tags: readonly unknown[], citation: unknown, paper: QuestionContext, settings?: QuestionContextPatch): QuestionContext & { own: OwnQuestionContext; auto: QuestionContext } {
   const tagged = tags.filter((tag): tag is string => typeof tag === "string").map(questionTagContext);
-  const own = {
+  const own: OwnQuestionContext = {
     years: [...new Set(tagged.flatMap(context => context.year ?? []))].sort((left, right) => right - left),
     grades: [...new Set(tagged.flatMap(context => context.grade ?? []))].sort((left, right) => left - right)
   };
+  if (!own.years.length && settings?.yearUnset) own.yearUnset = true;
+  if (!own.grades.length && settings?.gradeUnset) own.gradeUnset = true;
   const cited = questionCitationContext(citation);
   const auto = { years: cited.years.length ? cited.years : [...paper.years], grades: cited.grades.length ? cited.grades : [...paper.grades] };
-  return { own, auto, years: own.years.length ? own.years : auto.years, grades: own.grades.length ? own.grades : auto.grades };
+  return { own, auto, years: own.yearUnset || own.years.length ? own.years : auto.years, grades: own.gradeUnset || own.grades.length ? own.grades : auto.grades };
+}
+
+/** Copying a paper citation onto a question must not reintroduce a year or grade the teacher cleared. */
+export function carryBlankPaperContext(attrs: Record<string, unknown>, metadata: ChalkLeeDocument["metadata"]) {
+  if (metadata.year !== "" && metadata.grade !== "") return;
+  const context = questionContextOf(Array.isArray(attrs.tags) ? attrs.tags : [], attrs.citation, { years: [], grades: [] });
+  if (metadata.year === "" && !context.years.length) attrs.yearUnset = true;
+  if (metadata.grade === "" && !context.grades.length) attrs.gradeUnset = true;
 }
 
 /* ---------- where a paper comes from ---------- */
@@ -1146,16 +1172,16 @@ export function detectedPaperCitation(lead: string, relativePath: string): strin
   return null;
 }
 
-/** Shared by the editor, index and transfers. Keep both automatic values for
- * the properties panel, even when the teacher has chosen a different value. */
+/** Shared by the editor, index and transfers. A cleared citation stays blank
+ * even when the file name or title changes. Region detection remains independent. */
 export function resolvePaperSource(lead: string, relativePath: string, settings: {
   citation?: string | null; region?: string | null; regionSource?: ChalkLeeRegionSource;
 }) {
   const explicit = questionCitation(settings.citation);
-  const autoCitation = detectedPaperCitation(lead, relativePath);
+  const autoCitation = settings.citation == null ? detectedPaperCitation(lead, relativePath) : null;
   const inferred = paperRegionSource(lead, relativePath, explicit, settings.regionSource);
-  const regionSource: ChalkLeeRegionSource | undefined = isQuestionRegion(settings.region)
-    ? { from: "setting", region: settings.region } : inferred;
+  const regionSource: ChalkLeeRegionSource | undefined = settings.region === "" || isQuestionRegion(settings.region)
+    ? { from: "setting", region: settings.region || null } : inferred;
   return { citation: explicit ?? autoCitation, autoCitation, regionSource, region: regionSource?.region, autoRegion: inferred?.region };
 }
 
@@ -1179,7 +1205,7 @@ const SUBJECTS: Array<[string, RegExp]> = [
 /** The subject of a paper: the one set on it, else the one its opening lines, title or path name. */
 export function questionPaperSubject(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): string | null {
   const subject = document.metadata.subject;
-  return (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(questionPaperOpening(document), document.metadata.title ?? "", relativePath);
+  return settledSubject(questionPaperOpening(document), document.metadata.title ?? "", relativePath, subject);
 }
 
 /** The subjects a teacher can name a paper's, in the presets' order. */
@@ -1227,7 +1253,7 @@ export function questionPaperCourse(document: Pick<ChalkLeeDocument, "metadata" 
 export function questionPaperCourseChoices(document: Pick<ChalkLeeDocument, "metadata" | "content">, relativePath: string): PresetCourse[] {
   const opening = questionPaperOpening(document), title = document.metadata.title ?? "", subject = document.metadata.subject;
   const stage = questionStageFrom(opening, title, document.metadata.grade, relativePath) ?? subjectStage(subject);
-  const named = (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+  const named = settledSubject(opening, title, relativePath, subject);
   return PRESET_COURSES.filter(course => (!stage || course.stage === stage) && (!named || course.subject === questionStageSubject(named, course.stage)));
 }
 
@@ -1252,12 +1278,19 @@ export function questionSubjectFrom(opening: string, title: string, relativePath
   return null;
 }
 
+function settledSubject(opening: string, title: string, relativePath: string, subject?: string | null) {
+  if (subject === "") return null;
+  return (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+}
+
 /** The stage (小学、初中、高中) of a grade set on the paper, or else the one its opening lines, title or path name. */
-export function questionStageFrom(opening: string, title: string, grade: number | undefined, relativePath: string): string | undefined {
+export function questionStageFrom(opening: string, title: string, grade: number | "" | undefined, relativePath: string): string | undefined {
   let stage = QUESTION_GRADES.find(entry => entry.value === grade)?.stage;
   for (const text of courseEvidence(opening, title, relativePath)) {
     if (stage) break;
-    const stages = new Set(questionPaperDetected(text, "").grades.map(value => QUESTION_GRADES.find(entry => entry.value === value)?.stage));
+    // A blank grade suppresses grade-based inference. An explicit stage such as 高中 still applies.
+    const grades = grade === "" ? [] : questionPaperDetected(text, "").grades;
+    const stages = new Set(grades.map(value => QUESTION_GRADES.find(entry => entry.value === value)?.stage));
     if (/高中|高考|普通高等学校招生/.test(text)) stages.add("高中");
     if (/初中|中考/.test(text)) stages.add("初中");
     if (/小学/.test(text)) stages.add("小学");
@@ -1275,9 +1308,9 @@ const subjectStage = (subject: string | null | undefined) => subject ? questionS
  * path. A subject set on the paper (`subject`, as 数学 or 高二数学) outweighs what the text names; the stage it names
  * counts where the text names none.
  */
-export function questionCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string, subject?: string | null): PresetCourse | null {
+export function questionCourseFrom(opening: string, title: string, grade: number | "" | undefined, relativePath: string, subject?: string | null): PresetCourse | null {
   const stage = questionStageFrom(opening, title, grade, relativePath) ?? subjectStage(subject);
-  const named = (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+  const named = settledSubject(opening, title, relativePath, subject);
   if (!stage || !named) return null;
   return PRESET_COURSES.find(course => course.stage === stage && course.subject === questionStageSubject(named, stage)) ?? null;
 }
@@ -1286,9 +1319,9 @@ export function questionCourseFrom(opening: string, title: string, grade: number
  * The course whose question types a paper offers: its preset course (初中物理), or, the stage unclear, its subject
  * alone (物理), which offers the types of every stage; null when the subject is unclear.
  */
-export function questionTypeCourseFrom(opening: string, title: string, grade: number | undefined, relativePath: string, subject?: string | null): string | null {
+export function questionTypeCourseFrom(opening: string, title: string, grade: number | "" | undefined, relativePath: string, subject?: string | null): string | null {
   const course = questionCourseFrom(opening, title, grade, relativePath, subject);
-  return course?.id ?? (subject ? questionSubjectOf(subject) : null) ?? questionSubjectFrom(opening, title, relativePath);
+  return course?.id ?? settledSubject(opening, title, relativePath, subject);
 }
 
 // 中考／高考 name an exam rather than a class, so as tags they stay ordinary tags.
@@ -1299,6 +1332,30 @@ export function questionTagContext(tag: string): { year: number | null; grade: n
   const value = fullWidthToHalfWidth(tag).replace(/\s+/g, "");
   const year = /^((?:19|20)\d{2})年?$/.exec(value);
   return { year: year && Number(year[1]) >= 1990 ? Number(year[1]) : null, grade: GRADE_TAGS.get(value) ?? null };
+}
+
+type QuestionTagSettings = QuestionContextPatch & { tags?: string[] | null };
+
+/** Keep tags and blank settings in one edit, including any extra changes needed for undo. */
+export function questionContextChanges(current: QuestionTagSettings, patch: QuestionTagSettings): QuestionTagSettings {
+  const changes: QuestionTagSettings = {};
+  let tags = patch.tags === undefined ? current.tags : patch.tags;
+  for (const kind of ["year", "grade"] as const) {
+    const key = kind === "year" ? "yearUnset" : "gradeUnset";
+    const unset = patch[key];
+    if (unset === undefined) {
+      // A directly added year or grade tag replaces a previous blank choice.
+      if (current[key] && patch.tags?.some(tag => questionTagContext(tag)[kind] != null)) changes[key] = null;
+      continue;
+    }
+    if (unset !== true && unset !== null) throw new Error("年份或年级设置无效。");
+    // A null override with replacement tags can be a manual choice. Without tags it means automatic.
+    if (!tags?.length || (unset === null && patch.tags !== undefined)) continue;
+    const kept = tags.filter(tag => questionTagContext(tag)[kind] == null);
+    if (kept.length !== tags.length) changes.tags = kept.length ? kept : null;
+    tags = kept;
+  }
+  return changes;
 }
 
 export const isQuestionContextTag = (tag: string) => { const context = questionTagContext(tag); return context.year != null || context.grade != null; };
@@ -1403,12 +1460,12 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
       const role = questionRoleOf(typed, nearest, course);
       const difficulty = isChalkLeeDifficulty(attrs.difficulty) ? attrs.difficulty : null;
       const tags = nodeTags(attrs);
-      const context = questionContextOf(tags, attrs.citation, paper);
+      const context = questionContextOf(tags, attrs.citation, paper, attrs);
       const ownNote = questionNote(attrs.note);
-      const citation = questionCitation(attrs.citation) ?? paperCitation;
+      const citation = storedCitation(attrs.citation) ?? paperCitation;
       const copiedFrom = copies.get(String(attrs.id ?? "")) ?? null;
       const autoRegion = questionRegionFromSource(attrs, paperRegion, copiedFrom?.relativePath);
-      const ownRegion = isQuestionRegion(attrs.region) ? attrs.region : undefined;
+      const ownRegion = attrs.region === "" || isQuestionRegion(attrs.region) ? attrs.region : undefined;
       const examRegion = ownRegion ?? autoRegion;
       entries.push({
         path: file.path,
@@ -1419,7 +1476,7 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         ...(citation ? { citation } : {}),
         ...(examRegion ? { region: examRegion } : {}),
         ...(autoRegion ? { autoRegion } : {}),
-        ...(ownRegion ? { ownRegion } : {}),
+        ...(ownRegion !== undefined ? { ownRegion } : {}),
         questionId: String(attrs.id ?? ""),
         number,
         section,
@@ -1437,6 +1494,8 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         tags,
         years: context.years,
         grades: context.grades,
+        ...(context.own.yearUnset ? { yearUnset: true } : {}),
+        ...(context.own.gradeUnset ? { gradeUnset: true } : {}),
         autoContext: context.auto,
         contentHash: questionContentHash(node),
         // A card prints the citation the question takes out of its paper.
@@ -1943,7 +2002,7 @@ export function questionWhereabouts(questions: readonly IndexedQuestion[], path:
  * `removeTags` and, when it has a different difficulty, takes `difficulty`, worked out against
  * what that copy holds when it is written. `addTags` go after the tags the copy holds then.
  */
-export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: QuestionAttributePatch } | { addTags: string[] } | { removeTags: string[]; difficulty?: QuestionDifficulty | null });
+export type QuestionCopyEdit = { path: string; questionId: string } & ({ set: QuestionAttributePatch } | { addTags: string[] } | (QuestionContextPatch & { removeTags: string[]; difficulty?: QuestionDifficulty | null }));
 
 /**
  * A library edit to one question across its copies (the first is the one edited), so the
@@ -1955,8 +2014,13 @@ export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, 
   const edits: QuestionCopyEdit[] = [{ path: edited.path, questionId: edited.questionId, set: patch }];
   // The tags shown were every copy's together; those taken off go from every copy.
   const removeTags = patch.tags === undefined ? [] : [...new Set(copies.flatMap(copy => copy.tags))].filter(tag => !(patch.tags ?? []).includes(tag));
-  if (!removeTags.length && patch.difficulty === undefined) return edits;
-  for (const copy of others) edits.push({ path: copy.path, questionId: copy.questionId, removeTags, ...(patch.difficulty !== undefined ? { difficulty: patch.difficulty } : {}) });
+  const shared = {
+    ...(patch.difficulty !== undefined ? { difficulty: patch.difficulty } : {}),
+    ...(patch.yearUnset !== undefined ? { yearUnset: patch.yearUnset } : {}),
+    ...(patch.gradeUnset !== undefined ? { gradeUnset: patch.gradeUnset } : {})
+  };
+  if (!removeTags.length && !Object.keys(shared).length) return edits;
+  for (const copy of others) edits.push({ path: copy.path, questionId: copy.questionId, removeTags, ...shared });
   return edits;
 }
 
@@ -1989,7 +2053,7 @@ export function questionCategoryByName(document: ChalkLeeDocument, patch: Questi
 }
 
 /** The library attributes a question holds; an absent one is null. */
-export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; region: string | null; category: ChalkLeeQuestionCategory | null }
+export interface QuestionAttributeValues extends QuestionContextPatch { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; region: string | null; category: ChalkLeeQuestionCategory | null }
 
 export function questionAttributeValues(attrs: Record<string, unknown> | undefined): QuestionAttributeValues {
   const tags = nodeTags(attrs);
@@ -1999,30 +2063,34 @@ export function questionAttributeValues(attrs: Record<string, unknown> | undefin
     difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
     score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
     note: questionNote(attrs?.note),
-    region: isQuestionRegion(attrs?.region) ? attrs.region : null,
+    region: attrs?.region === "" || isQuestionRegion(attrs?.region) ? attrs.region : null,
+    ...(attrs?.yearUnset === true ? { yearUnset: true } : {}),
+    ...(attrs?.gradeUnset === true ? { gradeUnset: true } : {}),
     category: isChalkLeeCategory(category) ? category : null
   };
 }
 
 /** What an edit changes on a copy holding `current`; empty when nothing would change. */
 export function questionCopyPatch(edit: QuestionCopyEdit, current: QuestionAttributeValues): QuestionAttributePatch {
-  if ("set" in edit) return edit.set;
+  if ("set" in edit) return { ...edit.set, ...questionContextChanges(current, edit.set) };
   const patch: QuestionAttributePatch = {};
   const tags = current.tags ?? [];
   if ("addTags" in edit) {
     const added = edit.addTags.filter(tag => !tags.includes(tag));
-    return added.length ? { tags: [...tags, ...added] } : patch;
+    return added.length ? { ...questionContextChanges(current, { tags: added }), tags: [...tags, ...added] } : patch;
   }
   const kept = tags.filter(tag => !edit.removeTags.includes(tag));
   if (kept.length !== tags.length) patch.tags = kept.length ? kept : null;
+  if (edit.yearUnset === true || (edit.yearUnset === null && current.yearUnset)) patch.yearUnset = edit.yearUnset;
+  if (edit.gradeUnset === true || (edit.gradeUnset === null && current.gradeUnset)) patch.gradeUnset = edit.gradeUnset;
   if (edit.difficulty !== undefined && current.difficulty != null && current.difficulty !== edit.difficulty) patch.difficulty = edit.difficulty;
-  return patch;
+  return { ...patch, ...questionContextChanges(current, patch) };
 }
 
 /** The values `patch` names, as `values` holds them; a 题类 named is the kind the question holds. */
 export function questionAttributesOf(values: QuestionAttributeValues, patch: QuestionAttributePatch): QuestionAttributePatch {
   const keys = (Object.keys(patch) as Array<keyof QuestionAttributePatch>).map(key => key === "categoryName" ? "category" : key);
-  return Object.fromEntries([...new Set(keys)].map(key => [key, values[key]]));
+  return Object.fromEntries([...new Set(keys)].map(key => [key, values[key] ?? null]));
 }
 
 /**

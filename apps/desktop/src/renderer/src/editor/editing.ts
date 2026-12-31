@@ -365,7 +365,8 @@ export function sanitizeChalkLeeEditorJson(value: JSONContent): JSONContent {
       for (const key in attrs) {
         const item = attrs[key];
         if (item == null || !Object.hasOwn(attrs, key) || runtimeAttributes.has(key)) continue;
-        if ((key === "note" || key === "citation") && typeof item === "string" && !item.trim()) continue;
+        // An empty citation is the teacher's choice to leave this question uncited.
+        if ((key === "note" || (key === "citation" && item !== "")) && typeof item === "string" && !item.trim()) continue;
         next.attrs ??= {};
         if (key === "__proto__") Object.defineProperty(next.attrs, key, { value: item, enumerable: true, configurable: true, writable: true });
         else next.attrs[key] = item;

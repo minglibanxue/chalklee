@@ -137,7 +137,7 @@ describe("contextual properties presentation", () => {
   it("shows the paper's year and grade as read from its folders until the teacher picks one", () => {
     expect(render(null)).toContain("<span>未识别</span>");
     const detected = render(null, file, page, { year: null, grade: null, note: null }, "2024 初三/期中.chalklee");
-    for (const value of ["<span>2024（自动）</span>", "<span>九年级（自动）</span>"]) expect(detected).toContain(value);
+    for (const value of ["<span>2024</span>", "<span>九年级</span>"]) expect(detected).toContain(value);
     const chosen = render(null, file, page, { year: 2023, grade: 8, note: null }, "2024 初三/期中.chalklee");
     for (const value of ["<span>2023</span>", "<span>八年级</span>"]) expect(chosen).toContain(value);
     expect(chosen).not.toContain("（自动）");

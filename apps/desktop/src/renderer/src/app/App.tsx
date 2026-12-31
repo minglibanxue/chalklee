@@ -3476,7 +3476,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const result = await window.chalkLee.updateQuestionAttributes(question.path, question.questionId, attrs);
       library.select(current => current && questionKeyOf(current) === questionKeyOf(question)
         ? { ...current, ...(attrs.tags !== undefined ? { tags: attrs.tags ?? [] } : {}), ...(attrs.difficulty !== undefined ? { difficulty: attrs.difficulty } : {}), ...(attrs.score !== undefined ? { score: attrs.score } : {}), ...(attrs.note !== undefined ? { note: attrs.note ?? undefined } : {}),
-          ...(attrs.region !== undefined ? { ownRegion: attrs.region ?? undefined, region: attrs.region ?? current.autoRegion } : {}) }
+          ...(attrs.yearUnset !== undefined ? { yearUnset: attrs.yearUnset ?? undefined } : {}),
+          ...(attrs.gradeUnset !== undefined ? { gradeUnset: attrs.gradeUnset ?? undefined } : {}),
+          ...(attrs.region !== undefined ? { ownRegion: attrs.region ?? undefined, region: (attrs.region ?? current.autoRegion) || undefined } : {}) }
         : current);
       return result;
     } catch (error) {
@@ -3486,7 +3488,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** Puts back a library edit that reached several papers; the question shows what it had before until the index catches up. */
-  async function undoQuestionAttributes(question: QuestionBankResult, undoId: string, previous: Pick<QuestionBankResult, "tags" | "difficulty" | "score">) {
+  async function undoQuestionAttributes(question: QuestionBankResult, undoId: string, previous: Pick<QuestionBankResult, "tags" | "difficulty" | "score" | "yearUnset" | "gradeUnset">) {
     try {
       const result = await window.chalkLee.undoQuestionAttributes(undoId);
       library.select(current => current && questionKeyOf(current) === questionKeyOf(question) ? { ...current, ...previous } : current);

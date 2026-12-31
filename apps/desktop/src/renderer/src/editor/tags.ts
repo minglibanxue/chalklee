@@ -1,6 +1,6 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { inlineMath } from "../../../shared/markdown/math";
-import { questionGradeLabel, questionTagContext } from "../../../shared/questionBank/search";
+import { questionGradeLabel, questionTagContext, questionContextChanges, type QuestionContextValue } from "../../../shared/questionBank/search";
 import { findChalkLeeQuestionContext } from "./editorContext";
 
 export type ChalkLeeTagChange = { add: string } | { remove: string };
@@ -57,23 +57,25 @@ export function chalkLeeQuestionTagsTransaction(state: EditorState, questionId: 
   const current: string[] = Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [];
   const tags = changedChalkLeeTags(current, change);
   if (JSON.stringify(current) === JSON.stringify(tags) && (tags.length || context.node.attrs.tags == null)) return null;
-  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, tags: tags.length ? tags : null });
+  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, ...questionContextChanges(context.node.attrs, { tags }), tags: tags.length ? tags : null });
 }
 
 /**
  * The question's tags with its year or grade set to `value`, as a tag the library's filters read (2024年, 九年级), or
  * left to its citation and paper for null. Other tags keep their order.
  */
-export function chalkLeeContextTags(tags: readonly string[], kind: "year" | "grade", value: number | null): string[] {
+export function chalkLeeContextTags(tags: readonly string[], kind: "year" | "grade", value: QuestionContextValue): string[] {
   const kept = tags.filter(tag => questionTagContext(tag)[kind] == null);
-  return value == null ? kept : [...kept, kind === "year" ? `${value}年` : questionGradeLabel(value)];
+  return value == null || value === "" ? kept : [...kept, kind === "year" ? `${value}年` : questionGradeLabel(value)];
 }
 
-export function chalkLeeQuestionContextTransaction(state: EditorState, questionId: string, kind: "year" | "grade", value: number | null) {
+export function chalkLeeQuestionContextTransaction(state: EditorState, questionId: string, kind: "year" | "grade", value: QuestionContextValue) {
   const context = findChalkLeeQuestionContext(state.doc, questionId);
   if (!context) return null;
   const current: string[] = Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [];
   const tags = chalkLeeContextTags(current, kind, value);
-  if (JSON.stringify(current) === JSON.stringify(tags)) return null;
-  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, tags: tags.length ? tags : null });
+  const key = kind === "year" ? "yearUnset" : "gradeUnset";
+  const unset = value === "" ? true : null;
+  if (JSON.stringify(current) === JSON.stringify(tags) && (context.node.attrs[key] ?? null) === unset) return null;
+  return state.tr.setNodeMarkup(context.position, undefined, { ...context.node.attrs, [key]: unset, tags: tags.length ? tags : null });
 }

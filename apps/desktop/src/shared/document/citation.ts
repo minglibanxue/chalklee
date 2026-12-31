@@ -12,6 +12,9 @@ export function questionCitation(value: unknown): string | null {
   return text.slice(0, CHALKLEE_CITATION_MAX_LENGTH).trim() || null;
 }
 
+/** Preserve an explicit blank when resolving defaults. Only the printed text treats it as absent. */
+export const storedCitation = (value: unknown) => value === "" ? "" : questionCitation(value);
+
 export type ChalkLeeCitationLook = NonNullable<ChalkLeeCitationStyle["look"]>;
 
 /** The ways a paper prints citations, the standard first: in brackets, smaller, or on a label of their own. */
@@ -77,7 +80,7 @@ export function eachPaperQuestionNode(nodes: readonly JsonNode[] | undefined, vi
 export function liftLeadingCitations(document: Pick<ChalkLeeDocument, "content">): number {
   let lifted = 0;
   eachPaperQuestionNode(document.content.content as JsonNode[], node => {
-    if (questionCitation(node.attrs?.citation)) return;
+    if (storedCitation(node.attrs?.citation) !== null) return;
     const opening = node.content?.find(part => part.type === (node.type === "questionGroup" ? "questionMaterial" : "questionStem"));
     const paragraph = opening?.content?.[0];
     const first = paragraph?.type === "paragraph" ? paragraph.content?.[0] : undefined;

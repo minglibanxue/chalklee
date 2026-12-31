@@ -61,7 +61,7 @@ import { ChalkLeeQuestionContextRows } from "../ChalkLeeQuestionContext";
 import { chalkLeeQuestionContextTransaction, chalkLeeQuestionTagsTransaction, type ChalkLeeTagChange } from "../tags";
 import { chalkLeeNumberKeepingStart } from "../../../../shared/document/numbering";
 import { SettingsSwitch } from "../../settings/settingsControls";
-import { isQuestionContextTag, questionContextOf, type QuestionContext } from "../../../../shared/questionBank/search";
+import { isQuestionContextTag, questionContextOf, type QuestionContext, type OwnQuestionContext, type QuestionContextValue } from "../../../../shared/questionBank/search";
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { ChalkLeeContentPreview } from "../ChalkLeeContentPreview";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
@@ -1137,7 +1137,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
     // Subquestions share their group's citation, year and grade.
     paperCitation={paperContext?.citation}
-    yearAndGrade={paperLevel && paperContext ? questionContextOf(Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [], context.node.attrs.citation, paperContext) : undefined}
+    yearAndGrade={paperLevel && paperContext ? questionContextOf(Array.isArray(context.node.attrs.tags) ? context.node.attrs.tags : [], context.node.attrs.citation, paperContext, context.node.attrs) : undefined}
     onYearOrGradeChange={(kind, value) => {
       if (editor.isDestroyed) return;
       const transaction = chalkLeeQuestionContextTransaction(editor.state, context.id, kind, value);
@@ -1246,8 +1246,8 @@ function QuestionSettings({
   autoRegion?: string | null;
   onSourceChange?(patch: { citation?: string | null; region?: string | null }): void;
   /** For a question of the paper: the years and grades it is tagged with, and what it takes without such tags. */
-  yearAndGrade?: { own: QuestionContext; auto: QuestionContext };
-  onYearOrGradeChange?(kind: "year" | "grade", value: number | null): void;
+  yearAndGrade?: { own: OwnQuestionContext; auto: QuestionContext };
+  onYearOrGradeChange?(kind: "year" | "grade", value: QuestionContextValue): void;
   /** What the question's type means for answering, as a 多选题 taking several letters. */
   role: QuestionTypeRole | null;
   whereabouts: ReactNode;

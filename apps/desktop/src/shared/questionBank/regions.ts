@@ -1,5 +1,5 @@
 import type { ChalkLeeRegionSource } from "@chalklee/format";
-import { questionCitation } from "../document/citation";
+import { questionCitation, storedCitation } from "../document/citation";
 
 /** Short names used on exam papers. A city is always qualified, e.g. 吉林/吉林. */
 const cities = {
@@ -191,7 +191,7 @@ export function carryQuestionSource(attrs: Record<string, unknown>, source: {
     attrs.regionSource = "document";
     return;
   }
-  if (!own && source.citation && !questionCitation(attrs.citation)) attrs.citation = source.citation;
+  if (!own && source.citation && storedCitation(attrs.citation) === null) attrs.citation = source.citation;
   const inherited = inheritedRegion(regionSource, questionCitation(attrs.citation));
   if (inherited) attrs.regionSource = inherited;
 }

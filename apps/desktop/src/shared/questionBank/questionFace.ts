@@ -3,7 +3,7 @@ import type { QuestionAssetHashes, QuestionContentNode as Node } from "./content
 /** The original node tree, minus known layout, per-paper properties and solutions.
  * Unknown nodes, attributes and marks stay in the comparison. */
 const paperAttributes = new Set(["id", "number", "score", "difficulty", "tags", "note", "citation", "typeName", "category", "kind",
-  "region", "regionSource", "nonRegional", "styleRef", "ownLook", "answerSpace", "roomPt", "solvedRoomPt"]);
+  "yearUnset", "gradeUnset", "region", "regionSource", "nonRegional", "styleRef", "ownLook", "answerSpace", "roomPt", "solvedRoomPt"]);
 const pictureLayout = new Set(["id", "widthPt", "heightPt", "textAlign", "spaceBeforePt", "spaceAfterPt", "layout",
   "insetPt", "offsetYPt", "freeFloat", "besideQuestionId", "pictureAnchor", "studentAnchor", "imagePairId"]);
 const omitted = new Map<string, ReadonlySet<string>>([

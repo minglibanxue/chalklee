@@ -75,7 +75,7 @@ export function ChalkLeeKnowledgeProperties({ piece, paperGrades, onChange, onRe
     <section className="chalklee-property-group" aria-label="知识">
       <div className="chalklee-property-card">
         <KnowledgeTitleField value={piece.ownTitle} auto={piece.autoTitle} onChange={title => onChange({ title })} />
-        <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades: piece.grades }} auto={{ years: [], grades: paperGrades }} onChange={(_kind, grade) => onChange({ grade })} />
+        <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades: piece.grades }} auto={{ years: [], grades: paperGrades }} onChange={(_kind, grade) => onChange({ grade: grade || null })} />
         <ChalkLeeQuestionTags tags={piece.tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
         {!piece.ownTags && piece.tags.length ? <p className="chalklee-knowledge-tags-note">取自后面例题的标签</p> : null}
       </div>

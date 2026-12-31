@@ -69,7 +69,7 @@ const SOLUTION_REGIONS = ["questionAnswer", "questionAnalysis"];
 const REGION_ORDER = ["questionMaterial", "questionStem", "optionGroup", "answerLines", "subQuestionList", ...SOLUTION_REGIONS];
 const VISIBLE_ATOMS = new Set(["mathInline", "blockMath", "image", "imageInline", "graphic", "blank", "table"]);
 /** Attributes that belong to a question's place in its document rather than to what it says. */
-const PLACE_ATTRS = ["number", "score", "difficulty", "typeName", "tags", "note", "citation", "region", "regionSource", "nonRegional"];
+const PLACE_ATTRS = ["number", "score", "difficulty", "typeName", "tags", "note", "citation", "yearUnset", "gradeUnset", "region", "regionSource", "nonRegional"];
 
 const regionOf = (node: QuestionContentNode | undefined, type: string) => node?.content?.find(child => child.type === type);
 const subQuestions = (node: QuestionContentNode) => (regionOf(node, "subQuestionList")?.content ?? []).filter(child => child.type === "question" || child.type === "questionGroup");

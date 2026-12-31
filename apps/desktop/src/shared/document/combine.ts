@@ -2,7 +2,7 @@ import { remapPictureAnchors } from "./pictureAnchor";
 import { CHALKLEE_SCHEMA_VERSION, chalkLeeCategoryNumberText, chalkLeeQuestionNumbering, chalkLeeQuestionCounter, type ChalkLeeStyleTable, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument, type ChalkLeeFrameNumber, type ChalkLeeFrameNumberSource, type ChalkLeeManifestAsset, type ChalkLeeSource, type ChalkLeeSourceAnchor } from "@chalklee/format";
 import { holdsPaperAndAnswers, isAnswerFileName, withoutVersionMark } from "../conversion/answerFiles";
 import { carryQuestionSource, inheritedRegion, sourceForPaperPart } from "../questionBank/regions";
-import { questionOrigins, questionPaperSource } from "../questionBank/search";
+import { carryBlankPaperContext, questionOrigins, questionPaperSource } from "../questionBank/search";
 
 /** A saved ChalkLee read from the workspace, with where it lives. */
 export interface CombineSource {
@@ -256,16 +256,20 @@ export function mergeChalkLeeDocuments(
   const used = new Set<string>(), usedPairs = new Set<string>();
   const content: Node[] = [];
   const before = new Map<Node, Printed>();
-  // Where each paper comes from: the teacher's citation, else what its file's name or title says.
+  // Where each paper comes from, respecting a deliberately blank citation.
   const papers = sources.map(source => questionPaperSource(source.document, source.relativePath));
   const mixedRegions = papers.some(paper => paper.region !== papers[0].region);
   const mixed = papers.some(paper => paper.citation !== papers[0].citation);
   // One paper in parts keeps where it comes from, though the merged file's name may no longer say it.
-  if (mixed) delete document.metadata.citation;
+  if (sources.some(source => source.document.metadata.citation === "")) document.metadata.citation = "";
+  else if (mixed) delete document.metadata.citation;
   else if (papers[0].citation) document.metadata.citation = papers[0].citation;
   // Only keep an explicit choice if all the documents actually had that setting.
+  for (const key of ["year", "grade", "subject"] as const) {
+    if (document.metadata[key] === "" && !sources.every(source => source.document.metadata[key] === "")) delete document.metadata[key];
+  }
   if (!sources.every(source => source.document.metadata.region === document.metadata.region)) delete document.metadata.region;
-  if (!document.metadata.region) {
+  if (document.metadata.region == null) {
     delete document.metadata.regionSource;
     const inherited = !mixedRegions && inheritedRegion(papers[0].regionSource, document.metadata.citation);
     if (inherited) document.metadata.regionSource = inherited;
@@ -284,6 +288,9 @@ export function mergeChalkLeeDocuments(
     };
     for (const question of paperQuestions(blocks)) {
       const attrs = question.attrs ??= {};
+      if (mixed || source.document.metadata.year !== document.metadata.year || source.document.metadata.grade !== document.metadata.grade) {
+        carryBlankPaperContext(attrs, source.document.metadata);
+      }
       carryQuestionSource(attrs, carried, origins.get(String(attrs.id))?.relativePath);
     }
     const ids = claimIds(blocks, used, usedPairs, createId);
@@ -333,7 +340,7 @@ export function splitChalkLeeDocument(
     const copies = structuredClone(kept);
     const document = retitled(source.document, part.name, now);
     if (citation) document.metadata.citation = citation;
-    if (!document.metadata.region) {
+    if (document.metadata.region == null) {
       const inherited = inheritedRegion(regionSource, citation);
       if (inherited) document.metadata.regionSource = inherited;
       else delete document.metadata.regionSource;

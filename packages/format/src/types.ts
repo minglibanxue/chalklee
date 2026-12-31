@@ -38,21 +38,23 @@ export type ChalkLeeRegionSource = {
 
 export type ChalkLeeMetadata = {
   title: string;
+  /** Empty strings keep subject, year, grade and region blank. Omit each to detect it. */
   subject?: string;
   language?: string;
   tags?: string[];
   /** Exam year set by the teacher; without it the year is read from the title, file name or folders. */
-  year?: number;
+  year?: number | "";
   /** School grade 1–12 set by the teacher, read the same way when absent. */
-  grade?: number;
+  grade?: number | "";
   /** The teacher's own note on the document, such as which school set the paper, when and how the class did. */
   note?: string;
   /**
    * Where the document's questions come from, in short, as 2018 蛟川二模. Not printed on its own questions; a question
    * copied into another document takes it as its `citation` when it has none of its own.
+   * Omission allows detection from the file name and title. An empty string keeps it blank.
    */
   citation?: string;
-  /** Explicit exam region, as 浙江 or 浙江/杭州. */
+  /** Explicit exam region, as 浙江 or 浙江/杭州. An empty string keeps it blank. */
   region?: string;
   regionSource?: ChalkLeeRegionSource;
   /**
@@ -508,6 +510,9 @@ export type ChalkLeeQuestionAttrs = {
   /** The type teachers call it, as 实验探究题; omitted, it follows the section heading, then the question's shape. */
   typeName?: string;
   tags?: string[];
+  /** Suppress the automatic year or grade when the corresponding tag is absent. */
+  yearUnset?: true;
+  gradeUnset?: true;
   /** A question style for its spacing and page breaks; frames are boxes. */
   styleRef?: string;
   /**
@@ -518,9 +523,10 @@ export type ChalkLeeQuestionAttrs = {
   /**
    * Where the question comes from, in short, as 2018 蛟川二模: printed in brackets after its number. Only on a question
    * of the paper, not a subquestion; it stays with the copy and is not part of what the question says.
+   * Omission inherits the document citation. An empty string suppresses inheritance for this question.
    */
   citation?: string;
-  /** Explicit exam region, as 浙江 or 浙江/杭州. */
+  /** Explicit exam region, as 浙江 or 浙江/杭州. An empty string keeps it blank. */
   region?: string;
   /** "document" follows the current paper even if an old file name suggests a national exam. */
   regionSource?: ChalkLeeRegionSource | "document";

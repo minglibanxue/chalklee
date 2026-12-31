@@ -4,7 +4,7 @@ import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
 import { CHALKLEE_DIFFICULTIES } from "@chalklee/format";
-import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, questionCopyOf, questionWhereaboutsOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
+import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, questionCopyOf, questionWhereaboutsOf, type QuestionContextValue, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeRegionRow } from "../editor/ChalkLeeRegionRow";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
@@ -15,7 +15,7 @@ import { PanelEmptyNote } from "../ui/PanelEmptyNote";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 import { FOLDED_QUESTION_PLACES, QuestionWhereaboutsGroups, type ExpandedQuestionPlaces, type QuestionPlaceList } from "./QuestionWhereabouts";
 
-type QuestionValues = Pick<QuestionBankResult, "tags" | "difficulty" | "score">;
+type QuestionValues = Pick<QuestionBankResult, "tags" | "difficulty" | "score" | "yearUnset" | "gradeUnset">;
 interface QuestionEditing {
   /** Resolves once saved; the question then shows its new state. */
   onSave(question: QuestionBankResult, attrs: QuestionAttributePatch): Promise<QuestionAttributeSaveResult>;
@@ -164,7 +164,7 @@ function KnowledgeProperties({ item, onOpen }: { item: KnowledgeResult; onOpen(i
             </span>
           </div>
           <ChalkLeeQuestionContextRows knowledge own={{ years: [], grades }} auto={{ years: [], grades: item.autoGrades ?? [] }} disabled={saving || !editable}
-            onChange={(_kind, value) => changeGrade(value)} />
+            onChange={(_kind, value) => changeGrade(value || null)} />
           {editable ? <ChalkLeeQuestionTags tags={tags} onChange={changeTags} icon={<Tag size={16} strokeWidth={1.75} aria-hidden="true" />} />
             : <div className="chalklee-property-row chalklee-property-count" title={item.tags.join("、")}>
               <Tag size={16} strokeWidth={1.75} aria-hidden="true" /><span>标签</span><small className="question-library-knowledge-value" data-overflow-tooltip={item.tags.join("、")}>{item.tags.length ? tagName(item.tags.join("、")) : "未标"}</small>
@@ -213,7 +213,7 @@ function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, 
   useEffect(() => { setTags(question.tags); setDifficulty(question.difficulty ?? ""); setScore(question.score == null ? "" : String(question.score)); }, [question]);
 
   const save = async (attrs: QuestionAttributePatch, undo: () => void) => {
-    const previous = { tags: question.tags, difficulty: question.difficulty, score: question.score };
+    const previous = { tags: question.tags, yearUnset: question.yearUnset, gradeUnset: question.gradeUnset, difficulty: question.difficulty, score: question.score };
     setSaving(true);
     setOutcome(null);
     try {
@@ -243,14 +243,14 @@ function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, 
     void save({ tags: next }, () => setTags(previous));
   };
   // A year or grade is a tag the library reads, written to every copy like the others.
-  const changeContext = (kind: "year" | "grade", value: number | null) => {
+  const changeContext = (kind: "year" | "grade", value: QuestionContextValue) => {
     const next = chalkLeeContextTags(tags, kind, value);
-    if (JSON.stringify(next) === JSON.stringify(tags)) return;
+    const key = kind === "year" ? "yearUnset" : "gradeUnset";
     const previous = tags;
     setTags(next);
-    void save({ tags: next }, () => setTags(previous));
+    void save({ tags: next, [key]: value === "" ? true : null }, () => setTags(previous));
   };
-  const context = questionContextOf(tags, null, question.autoContext ?? question);
+  const context = questionContextOf(tags, null, question.autoContext ?? question, question);
   const commitScore = () => {
     const value = score.trim() === "" ? null : Number(score);
     if (value === question.score || (value !== null && (!Number.isFinite(value) || value < 0))) { setScore(question.score == null ? "" : String(question.score)); return; }

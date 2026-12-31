@@ -48,6 +48,17 @@ describe("merging ChalkLee", () => {
     expect(archive.document.id).not.toBe(first.document.id);
   });
 
+  it("keeps a cleared year, grade and region on the original questions in a mixed paper", async () => {
+    const first = await source("2024年杭州市中考数学试题.chalklee", [question("q1", "一")], {},
+      doc => { Object.assign(doc.metadata, { year: "", grade: "", region: "" }); });
+    const second = await source("2025年宁波市中考数学试题.chalklee", [question("q2", "二")]);
+    const { document } = await reopened(mergeChalkLeeDocuments([first, second], "合集"));
+    const bank = extractQuestionBankEntries(document, { path: "合集.chalklee", relativePath: "合集.chalklee", documentTitle: "合集" });
+    expect(bank[0]).toMatchObject({ years: [], grades: [] });
+    expect(bank[0].region).toBeUndefined();
+    expect(bank[1]).toMatchObject({ years: [2025], grades: [9], region: "浙江/宁波" });
+  });
+
   it("keeps the numbers each question printed instead of counting on", async () => {
     const first = await source("a.chalklee", [question("q1", "一"), question("q2", "二")]);
     const second = await source("b.chalklee", [question("q3", "三"), question("q4", "四", { mode: "fixed", label: "例" })]);
@@ -138,6 +149,16 @@ describe("merging ChalkLee", () => {
     const parts = mergeChalkLeeDocuments([first, await source("卷/2018年宁波市蛟川书院二模数学试卷（第二页）.chalklee", [question("q3", "三")])], "合并");
     expect(questionsOf(parts.document).map(block => block.attrs.citation)).toEqual([undefined, undefined]);
     expect(parts.document.metadata.citation).toBe("2018 宁波蛟川二模");
+  });
+
+  it("keeps a paper's cleared citation through splitting and merging under an exam name", async () => {
+    const original = await source("2024年杭州市中考.chalklee", [question("q1", "一")], {}, doc => { doc.metadata.citation = ""; });
+    const part = splitChalkLeeDocument(original, [{ name: "2025年杭州市中考", firstId: "q1" }])[0];
+    const other = await source("2023年宁波市中考.chalklee", [question("q2", "二")]);
+    const merged = mergeChalkLeeDocuments([other, { ...original, document: part.document }], "2026年杭州市中考");
+    const { document } = await reopened(merged);
+    const entries = extractQuestionBankEntries(document, { path: "/w/合并.chalklee", relativePath: "合并.chalklee", documentTitle: document.metadata.title });
+    expect(entries.map(item => item.citation)).toEqual(["2023 宁波中考", undefined]);
   });
 
   it("gives clashing IDs and pictures new ones, keeps the same picture once, and records where questions came from", async () => {

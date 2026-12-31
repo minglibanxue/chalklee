@@ -96,7 +96,7 @@ async function settleConversionCourse(document: ChalkLeeDocument, relativePath: 
  * tagging and the teacher's 学科 all follow it, and the teacher can change it.
  */
 function writeCourse(document: ChalkLeeDocument, relativePath: string, course: PresetCourse | null) {
-  if (course && !document.metadata.subject && !questionPaperCourse(document, relativePath)) document.metadata.subject = course.id;
+  if (course && document.metadata.subject == null && !questionPaperCourse(document, relativePath)) document.metadata.subject = course.id;
 }
 
 /** The preset as nested JSON: a knowledge point is a string, a category `{ name: contents }`. */

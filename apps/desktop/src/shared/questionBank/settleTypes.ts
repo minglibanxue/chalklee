@@ -1,7 +1,7 @@
 import { canonicalChalkLeeKind, setChalkLeeDocumentUpgrade, type ChalkLeeDocument } from "@chalklee/format";
 import { carryQuestionSource } from "./regions";
 import { questionOriginIn } from "./questionCopy";
-import { questionPaperSource, questionPaperTypeCourse } from "./search";
+import { carryBlankPaperContext, questionPaperSource, questionPaperTypeCourse } from "./search";
 import { chalkLeeQuestionNumbers } from "../document/numbering";
 import type { QuestionNumber } from "./choiceCount";
 import {
@@ -164,6 +164,7 @@ export function standaloneQuestion(document: ChalkLeeDocument, relativePath: str
       const shown = (each: string | null) => structuralQuestionType(shape, each);
       if (!(told === "选择题" && shape.options) && [course, null].some(each => shown(each) !== told)) attrs.typeName = told;
     }
+    carryBlankPaperContext(attrs, document.metadata);
     carryQuestionSource(attrs, questionPaperSource(document, relativePath), questionOriginIn(document.provenance, questionId)?.relativePath);
     found = copy;
   });

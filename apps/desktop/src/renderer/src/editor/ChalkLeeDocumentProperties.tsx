@@ -1,11 +1,12 @@
-import { Book, Calendar, ChevronDown, ChevronRight, CircleCheck, Flower2, GraduationCap, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
+import { Book, ChevronDown, ChevronRight, CircleCheck, Flower2, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
 import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 import { ChalkLeeRegionRow } from "./ChalkLeeRegionRow";
-import { QUESTION_GRADES, QUESTION_SUBJECTS, questionGradeLabel, questionYearsName } from "../../../shared/questionBank/search";
+import { QUESTION_SUBJECTS } from "../../../shared/questionBank/search";
 import { PRESET_COURSES } from "../../../shared/questionBank/tagPresets/presetCourses";
-import { AppSelect } from "../ui/AppSelect";
+import { ChalkLeePropertySelect } from "./ChalkLeePropertySelect";
+import { ChalkLeeQuestionContextRows } from "./ChalkLeeQuestionContext";
 import { ChalkLeePaperElementRow } from "./ChalkLeePaperElementRow";
 import { ChalkLeePaperProperties } from "./ChalkLeePaperProperties";
 import { ChalkLeeCitationField } from "./ChalkLeeCitationField";
@@ -13,8 +14,6 @@ import type { ChalkLeePagePatch } from "./pageSettings";
 import { CHALKLEE_LAY_PAGES, CHALKLEE_TEMPLATE_LAY_PAGES, type ChalkLeeLayPage, type ChalkLeePaperCourse, type ChalkLeeTypeset } from "./inspectorContext";
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements } from "./paperElements";
-
-const AUTO = "auto";
 
 export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, paperLabels, openPaperElement, togglePaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset, layPage = "styles" }: {
   /**
@@ -82,7 +81,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
         {detected ? <ChalkLeePaperContext paper={paper} detected={detected} course={course} onChange={onPaperChange} /> : null}
         <ChalkLeeRegionRow document value={paper.region} auto={detected?.region} disabled={!onPaperChange}
           onChange={region => onPaperChange?.({ region })} />
-        <ChalkLeeCitationField value={paper.citation ?? null} auto={detectedCitation ?? null} empty="未识别" label="文档出处"
+        <ChalkLeeCitationField value={paper.citation ?? null} auto={detectedCitation ?? null} empty={paper.citation === "" ? "未设置" : "未识别"} label="文档出处"
           title="这份文档的题插入其他文档时，印在题号后面，如 2018 蛟川二模；自动时从文件名和文档标题识别"
           onChange={onPaperChange ? citation => onPaperChange({ citation }) : undefined} />
         <ChalkLeeDocumentNote note={paper.note} onChange={onPaperChange ? note => onPaperChange({ note }) : undefined} />
@@ -256,34 +255,17 @@ function ChalkLeePaperContext({ paper, detected, course, onChange }: {
   course?: ChalkLeePaperCourse;
   onChange?(patch: Partial<ChalkLeePaperSettings>): void;
 }) {
-  const latest = new Date().getFullYear() + 1;
-  const years = Array.from({ length: latest - 1990 + 1 }, (_, index) => latest - index);
-  const auto = (values: string[], none: string) => values.length ? `${values.join("/")}（自动）` : none;
-  // A school year the paper does not place in either half reads as one, 2025-2026.
-  const detectedYears = detected.years.length ? [questionYearsName(detected.years)] : [];
   return <>
-    <div className="chalklee-property-row">
-      <Calendar size={16} strokeWidth={1.75} aria-hidden="true" /><span>年份</span>
-      <AppSelect className="chalklee-property-select" label="年份" menuWidth="fit" menuAlign="end" value={paper.year == null ? AUTO : String(paper.year)} disabled={!onChange}
-        title="用于题库的年份筛选；自动时从文档标题、文件名和文件夹识别"
-        options={[{ value: AUTO, label: auto(detectedYears, "未识别") }, ...years.map(year => ({ value: String(year), label: String(year) }))]}
-        onChange={value => onChange?.({ year: value === AUTO ? null : Number(value) })} />
-    </div>
-    <div className="chalklee-property-row">
-      <GraduationCap size={16} strokeWidth={1.75} aria-hidden="true" /><span>年级</span>
-      <AppSelect className="chalklee-property-select" label="年级" menuWidth="fit" menuAlign="end" value={paper.grade == null ? AUTO : String(paper.grade)} disabled={!onChange}
-        title="用于题库的年级筛选；自动时从文档标题、文件名和文件夹识别"
-        options={[{ value: AUTO, label: auto(detected.grades.map(questionGradeLabel), "未识别") },
-          ...QUESTION_GRADES.map(grade => ({ value: String(grade.value), label: grade.label, group: grade.stage }))]}
-        onChange={value => onChange?.({ grade: value === AUTO ? null : Number(value) })} />
-    </div>
+    <ChalkLeeQuestionContextRows document own={{
+      years: paper.year ? [paper.year] : [], grades: paper.grade ? [paper.grade] : [],
+      yearUnset: paper.year === "", gradeUnset: paper.grade === ""
+    }} auto={detected} disabled={!onChange} onChange={(kind, value) => onChange?.({ [kind]: value })} />
     <div className="chalklee-property-row">
       <LibraryBig size={16} strokeWidth={1.75} aria-hidden="true" /><span>学科</span>
-      <AppSelect className="chalklee-property-select" label="学科" menuWidth="fit" menuAlign="end" value={paper.subject ?? AUTO} disabled={!onChange}
+      <ChalkLeePropertySelect label="学科" value={paper.subject ?? null} auto={course?.subject} disabled={!onChange}
         title="题目的题型按学科列出；自动时从文档标题、开头、文件名和文件夹识别"
-        options={[{ value: AUTO, label: auto(course?.subject ? [course.subject] : [], "未识别") },
-          ...stageSubjects(course?.stage ?? null, paper.subject ?? null).map(subject => ({ value: subject, label: subject }))]}
-        onChange={value => onChange?.({ subject: value === AUTO ? null : value })} />
+        options={stageSubjects(course?.stage ?? null, paper.subject ?? null).map(subject => ({ value: subject, label: subject }))}
+        onChange={subject => onChange?.({ subject })} />
     </div>
   </>;
 }

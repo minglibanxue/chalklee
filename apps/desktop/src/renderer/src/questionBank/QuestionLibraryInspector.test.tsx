@@ -94,6 +94,15 @@ const sourceRows = () => Array.from(document.querySelectorAll<HTMLButtonElement>
 const headings = () => Array.from(document.querySelectorAll(".question-library-source > header")).map(header => header.textContent);
 const moreButton = () => document.querySelector<HTMLButtonElement>(".question-library-source-more");
 
+it("distinguishes cleared properties from automatic values on the selected library question", () => {
+  const auto = { autoContext: { years: [2024], grades: [9] }, autoRegion: "浙江/杭州" };
+  const values = () => ["年份", "年级", "地区"].map(name => document.querySelector(`[aria-label="题目${name}"]`)?.textContent);
+  render(questionWithCopies([], auto));
+  expect(values()).toEqual(["2024", "九年级", "浙江 / 杭州"]);
+  render(questionWithCopies([], { ...auto, yearUnset: true, gradeUnset: true, ownRegion: "" }));
+  expect(values()).toEqual(["未设置", "未设置", "未设置"]);
+});
+
 describe("QuestionLibraryInspector sources list", () => {
   it("omits the copy count for a single source and opens that document on click", () => {
     const { onOpenPaper } = render(questionWithCopies([]));

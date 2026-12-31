@@ -62,6 +62,42 @@ const index = (document: ChalkLeeDocument, relativePath: string, assetHashes?: M
 const status = { state: "ready" as const, indexedDocuments: 1, totalDocuments: 1, questionCount: 0, failedDocuments: 0 };
 const search = (questions: IndexedQuestion[], request: Parameters<typeof searchQuestionBank>[1]) => searchQuestionBank(questions, request, { root: "/w", revision: 1, status });
 
+describe("deliberately blank question properties", () => {
+  it("omits cleared values from filters and keeps them blank when copying, without changing the citation", () => {
+    const path = "2024年杭州市中考数学试题.chalklee";
+    const blank = { yearUnset: true, gradeUnset: true, region: "" };
+    const doc = documentWith([choice("q", [text("求和")], ["一", "二"], { ...blank, citation: "2023 宁波中考" })]);
+    const bank = index(doc, path);
+    expect(bank[0]).toMatchObject({ years: [], grades: [], ownRegion: "", autoRegion: "浙江/宁波",
+      autoContext: { years: [2023], grades: [9] }, yearUnset: true, gradeUnset: true });
+    for (const filter of [{ year: 2023 }, { grade: 9 }, { region: "浙江" }]) expect(search(bank, { query: "", ...filter }).total).toBe(0);
+    const copy = standaloneQuestion(doc, path, "q")!;
+    expect(copy.attrs).toMatchObject({ ...blank, citation: "2023 宁波中考" });
+    const [saved] = index(documentWith([copy]), "2026年上海高考数学.chalklee");
+    expect(saved).toMatchObject({ years: [], grades: [] });
+    expect(saved.region).toBeUndefined();
+  });
+
+  it("keeps a paper's blank defaults when its citation travels with a question, respecting a question's own values", () => {
+    const path = "2024年杭州市中考数学试题.chalklee";
+    const doc = documentWith([choice("q", [text("求和")], ["一", "二"]), choice("own", [text("求差")], ["三", "四"], { citation: "2023 宁波高考" })]);
+    Object.assign(doc.metadata, { year: "", grade: "", region: "" });
+    const bank = index(documentWith(["q", "own"].map(id => standaloneQuestion(doc, path, id))), "2026年上海高考数学.chalklee");
+    expect(bank[0]).toMatchObject({ citation: "2024 杭州中考", years: [], grades: [] });
+    expect(bank[0].region).toBeUndefined();
+    expect(bank[1]).toMatchObject({ years: [2023], grades: [12], region: "浙江/宁波" });
+  });
+
+  it("clears year and grade across library copies while region belongs to one copy", () => {
+    const copies = [{ path: "a", questionId: "a", tags: ["代数", "2024年"] }, { path: "b", questionId: "b", tags: ["九年级", "几何"] }];
+    const edits = questionCopyEdits(copies, { tags: ["代数", "几何"], yearUnset: true, gradeUnset: true, region: "" });
+    const other = questionCopyPatch(edits[1], questionAttributeValues(copies[1]));
+    expect(other).toEqual({ tags: ["几何"], yearUnset: true, gradeUnset: true });
+    const restored = questionCopyEdits(copies, { yearUnset: null });
+    expect(questionCopyPatch(restored[1], questionAttributeValues({ ...other }))).toEqual({ yearUnset: null });
+  });
+});
+
 describe("exam region", () => {
   it("keeps the paper's region when the first question is framed or set in columns", () => {
     const first = choice("a", [text("北京位于我国的（　）平原")], ["华北", "东北"]);
@@ -1195,6 +1231,39 @@ describe("paper year and grade", () => {
     }
     // Without a year of its own, it takes the one its title names.
     expect(questionPaperCitation("明德八下期中含答案", { year: 2025 })).toBe("2025 明德八下期中");
+  });
+
+  it("leaves one question uncited in the bank and across transfers while its neighbour inherits the paper", () => {
+    const doc = documentWith([
+      choice("a", [text("求面积")], [], { citation: "" }),
+      choice("b", [text("求周长")], [])
+    ]);
+    const path = "2024年杭州市中考数学试题.chalklee";
+    const [a, b] = index(doc, path);
+    expect(a.citation).toBeUndefined();
+    expect(a.region).toBe("浙江/杭州");
+    expect(b.citation).toBe("2024 杭州中考");
+    const copy = documentWith(["a", "b"].map(id => standaloneQuestion(doc, path, id)!));
+    copy.metadata.citation = "校内练习";
+    expect(index(copy, "练习.chalklee").map(item => item.citation)).toEqual([undefined, "2024 杭州中考"]);
+    expect(standaloneQuestion(copy, "练习.chalklee", "a")!.attrs?.citation).toBe("");
+  });
+
+  it("respects a cleared paper citation in the bank and copied questions without losing a question's own source", () => {
+    const doc = documentWith([
+      choice("a", [text("求面积")], []),
+      choice("b", [text("求周长")], [], { citation: "2023 宁波中考" })
+    ]);
+    const path = "2024年杭州市中考数学试题.chalklee";
+    const previous = standaloneQuestion(doc, path, "a")!;
+    doc.metadata.citation = "";
+    const [a, b] = index(doc, path);
+    expect(a.citation).toBeUndefined();
+    expect(a.region).toBe("浙江/杭州");
+    expect(b.citation).toBe("2023 宁波中考");
+    expect(standaloneQuestion(doc, path, "a")!.attrs?.citation).toBeUndefined();
+    expect(standaloneQuestion(doc, path, "b")!.attrs?.citation).toBe("2023 宁波中考");
+    expect(previous.attrs?.citation).toBe("2024 杭州中考");
   });
 
   it("reads the citation from the file's name, else the paper's title, and the teacher's comes first", () => {
