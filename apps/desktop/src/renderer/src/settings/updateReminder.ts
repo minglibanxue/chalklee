@@ -3,6 +3,16 @@ import type { AppUpdateState } from "../../../shared/settings/app";
 const REMINDER_KEY = "chalklee.update-reminder";
 const THREE_DAYS = 3 * 24 * 60 * 60 * 1000;
 
+/** The notice and About must offer the same actions for the verified installer. */
+export function updateInstallActions(transfer: AppUpdateState["transfer"]) {
+  const action = transfer?.phase === "ready" ? transfer.fallback : undefined;
+  return {
+    invalid: transfer?.phase === "invalid",
+    installLabel: !transfer?.restart ? "打开安装包" : action ? "重试更新" : "重启并更新",
+    fallback: action ? { action, label: action === "manual" ? "手动安装" : "打开所在文件夹" } : undefined
+  };
+}
+
 /** A completed download gets its own reminder, even if the release notes were seen earlier. */
 export function reminderId(state: AppUpdateState | null | undefined) {
   if (state?.status !== "available" || !state.release) return;

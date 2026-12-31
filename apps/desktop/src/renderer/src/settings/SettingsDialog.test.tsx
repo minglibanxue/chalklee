@@ -1652,9 +1652,40 @@ describe("settings window", () => {
     await click(button("继续下载"));
     expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("download", "1.0.0");
     show({ phase: "ready", received: 100, restart: true });
+    expect(button("手动安装")).toBeUndefined();
+    expect(button("打开所在文件夹")).toBeUndefined();
     expect(chalkLee.manageAppUpdate).toHaveBeenCalledTimes(3);
     await click(button("重启并更新"));
     expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("install", "1.0.0");
+    expect(chalkLee.openAppUpdateDownload).not.toHaveBeenCalled();
+  });
+
+  it("offers manual installation after rollback, then the folder only on a launch failure", async () => {
+    const chalkLee = api();
+    const release = { version: "1.0.0", tagName: "v1.0.0", releaseUrl: "https://example.org", downloadUrl: "https://example.org/setup.exe" };
+    let publish!: (state: AppUpdateState) => void;
+    Object.assign(chalkLee, { onAppUpdateState: (listener: typeof publish) => { publish = listener; return () => {}; } });
+    await mount(chalkLee);
+    await click(button("关于"));
+    const show = (transfer: AppUpdateState["transfer"]) => act(() => publish({
+      status: "available", currentVersion: "0.9.0", release, transfer
+    }));
+    show({ phase: "ready", received: 100, restart: true, fallback: "manual" });
+    expect(button("打开所在文件夹")).toBeUndefined();
+    await click(button("重试更新"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("install", "1.0.0");
+    await click(button("手动安装"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("manual", "1.0.0");
+    show({ phase: "ready", received: 100, restart: true, fallback: "reveal", error: "无法打开安装包。" });
+    await click(button("打开所在文件夹"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("reveal", "1.0.0");
+    expect(button("打开发布页")).toBeUndefined();
+    show({ phase: "invalid", received: 0, restart: true, error: "无法验证安装包，请重新下载。" });
+    expect(button("手动安装")).toBeUndefined();
+    expect(button("打开所在文件夹")).toBeUndefined();
+    expect(button("打开发布页")).toBeUndefined();
+    await click(button("重新下载"));
+    expect(chalkLee.manageAppUpdate).toHaveBeenLastCalledWith("download", "1.0.0");
     expect(chalkLee.openAppUpdateDownload).not.toHaveBeenCalled();
   });
 

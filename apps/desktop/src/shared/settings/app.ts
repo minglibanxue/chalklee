@@ -67,16 +67,21 @@ export interface AppUpdateRelease {
 }
 
 export type AppUpdateStatus = "idle" | "checking" | "available" | "up-to-date" | "error";
+export type AppUpdateAction = "download" | "cancel" | "install" | "manual" | "reveal";
 
 export interface AppUpdateState {
   currentVersion: string;
   status: AppUpdateStatus;
+  /** A failed install survives the silent check that restores the retry action. */
+  installError?: string;
   checkedAt?: string;
   release?: AppUpdateRelease;
   transfer?: {
-    phase: "available" | "downloading" | "paused" | "failed" | "ready" | "preparing";
+    phase: "available" | "downloading" | "paused" | "failed" | "invalid" | "ready" | "preparing";
     received: number;
     restart: boolean;
+    /** The extra action available after a Windows install or launch failure. */
+    fallback?: "manual" | "reveal";
     error?: string;
   };
   /** Skip automatic reminders and badges for this version only. */

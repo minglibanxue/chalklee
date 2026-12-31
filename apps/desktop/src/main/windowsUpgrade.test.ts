@@ -28,10 +28,10 @@ it("removes retired images but preserves recovery files, documents and linked fo
 });
 
 it("only restarts a single registered per-user installation in its own folder", async () => {
-  const exe = "C:\\Users\\Teacher\\Programs\\ChalkLee\\ChalkLee.exe";
+  const exe = "C:\\Users\\张老师\\教学 资料\\ChalkLee\\ChalkLee.exe";
   const folder = path.win32.dirname(exe);
   const check = (user: string, machine: string | undefined) =>
-    canRestartWindowsUpdate(exe, async hive => hive === "HKCU" ? user : machine);
+    canRestartWindowsUpdate(exe, async () => machine === undefined ? undefined : { user, machine });
   expect(await check(folder.toLowerCase(), "")).toBe(true);
   expect(await check(folder, "C:\\Program Files\\ChalkLee")).toBe(false);
   expect(await check(folder, undefined)).toBe(false);

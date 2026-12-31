@@ -19,6 +19,24 @@ ManifestSupportedOS all
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+  !macro customInit
+    Var /GLOBAL updateFrom
+    ${StdUtils.GetParameter} $updateFrom "chalklee-update" ""
+    ${If} $updateFrom != ""
+      ; An update must never fall through to a fresh install or migration if
+      ; registration changed while the editor was saving and shutting down.
+      ReadRegStr $1 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ${IfNot} ${Silent}
+      ${OrIf} $installMode != "CurrentUser"
+      ${OrIf} $updateFrom != $INSTDIR
+      ${OrIf} $1 != ""
+        MessageBox MB_ICONSTOP|MB_OK "安装位置已变化，无法更新。请重新打开 ChalkLee。"
+        SetErrorLevel 1
+        Quit
+      ${EndIf}
+    ${EndIf}
+  !macroend
+
   ; The elevated installer skips this hook at run time. Check from the shared
   ; uninstallOldVersion macro below, once the replacement mode is known.
   !macro customCheckAppRunning

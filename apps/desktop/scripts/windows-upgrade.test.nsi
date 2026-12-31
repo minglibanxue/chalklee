@@ -5,12 +5,12 @@ RequestExecutionLevel user
 SilentInstall silent
 Name "ChalkLee upgrade test"
 !ifndef TEST_OUTPUT
-  !define TEST_OUTPUT "${__FILEDIR__}/../../../dist/windows-upgrade-test.exe"
+  !define TEST_OUTPUT "${__FILEDIR__}\..\..\..\dist\windows-upgrade-test.exe"
 !endif
 OutFile "${TEST_OUTPUT}"
 !include LogicLib.nsh
 !include FileFunc.nsh
-!include "../resources/installer.nsh"
+!include "..\resources\installer.nsh"
 !define APP_EXECUTABLE_FILENAME "ChalkLee.exe"
 !insertmacro customHeader
 
@@ -26,7 +26,7 @@ OutFile "${TEST_OUTPUT}"
   FileRead $8 $9
   FileClose $8
   IfErrors failed
-  StrCmp $9 "${text}" +2 failed
+  StrCmp $9 "${text}" 0 failed
 !macroend
 
 Section
@@ -45,7 +45,7 @@ Section
   StrCpy $upgradeFile "resources\app.asar"
   StrCpy $upgradeSize 4
   Call CheckUpgradeFile
-  IfErrors +2 failed
+  IfErrors 0 failed
   StrCpy $upgradeSize 3
   Call CheckUpgradeFile
   IfErrors failed
@@ -62,7 +62,7 @@ Section
   IfErrors failed
   StrCpy $upgradeFile "resources\app.asar"
   Call ReplaceUpgradeFile
-  IfErrors +2 failed
+  IfErrors 0 failed
   FileClose $7
   Call RestoreUpgradeFiles
   IfErrors failed
@@ -72,11 +72,21 @@ Section
   !insertmacro expectText "$upgradeDir\new\extra.dll" "added"
 
   ; Retry after releasing the lock, leaving an unrelated document in place.
+  Push ""
   StrCpy $upgradeFile "resources\app.asar"
   Call ReplaceUpgradeFile
   IfErrors failed
   !insertmacro expectText "$INSTDIR\resources\app.asar" "new"
   !insertmacro expectText "$INSTDIR\resources\lesson.chalklee" "keep"
+
+  ; If even the backup cannot be moved, report incomplete recovery and keep it.
+  FileOpen $7 "$upgradeDir\old\resources\app.asar" r
+  IfErrors failed
+  Call RestoreUpgradeFiles
+  IfErrors 0 failed
+  FileClose $7
+  !insertmacro expectText "$upgradeDir\old\resources\app.asar" "old"
+  !insertmacro expectText "$upgradeDir\new\resources\app.asar" "new"
   SetErrorLevel 0
   Quit
   failed:

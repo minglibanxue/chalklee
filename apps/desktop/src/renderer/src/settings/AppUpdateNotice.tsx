@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, Download, ExternalLink, FolderOpen, Minimize2, Pause, RotateCw } from "lucide-react";
-import { hasUnseenAppUpdate, type AppUpdateRelease, type AppUpdateState } from "../../../shared/settings/app";
+import { hasUnseenAppUpdate, type AppUpdateAction, type AppUpdateRelease, type AppUpdateState } from "../../../shared/settings/app";
 import { updateProgress, UpdateProgress, UpdateProgressAction, UpdateTrack } from "./UpdateProgress";
 import { ImportDialog } from "../conversion/SingleImport";
 import { settingsErrorMessage } from "./settingsControls";
-import { formatAssetSize, formatReleaseNotes, reminderTime, reminderId, remindLater, updateHighlights, waitForUpdatePrompt } from "./updateReminder";
+import { formatAssetSize, formatReleaseNotes, reminderTime, reminderId, remindLater, updateHighlights, updateInstallActions, waitForUpdatePrompt } from "./updateReminder";
 
 interface NoticeProps {
   update: AppUpdateState;
@@ -86,10 +86,12 @@ function UpdatePrompt({ update, logo, onUpdate, id, release, immediate }: Notice
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const { transfer } = update;
+  const { fallback, invalid, installLabel } = updateInstallActions(transfer);
+  const message = error || transfer?.error || update.installError;
   const ready = transfer?.phase === "ready";
-  const failed = transfer?.phase === "failed";
+  const failed = transfer?.phase === "failed" || invalid;
   const size = formatAssetSize(release.assetSize);
-  const title = ready ? "新版本已下载" : failed ? "下载未完成" : "ChalkLee " + release.version + " 已发布";
+  const title = ready ? "新版本已下载" : invalid ? "安装包无法使用" : failed ? "下载未完成" : "ChalkLee " + release.version + " 已发布";
 
   useEffect(() => {
     if (nextReminder === null) { remindLater(id); return; }
@@ -102,7 +104,7 @@ function UpdatePrompt({ update, logo, onUpdate, id, release, immediate }: Notice
 
   if (nextReminder !== null) return null;
   const later = () => { setNextReminder(remindLater(id)); setError(""); };
-  const act = async (action: "skip" | "download" | "install" | "release") => {
+  const act = async (action: "skip" | "release" | Exclude<AppUpdateAction, "cancel">) => {
     if (busy) return;
     setBusy(true);
     setError("");
@@ -113,28 +115,29 @@ function UpdatePrompt({ update, logo, onUpdate, id, release, immediate }: Notice
         later();
       } else {
         // A retry can fail again, even for the same version.
-        if (transfer.error) remindLater(release.version + "/" + transfer.phase);
+        if (transfer.error && action !== "reveal") remindLater(release.version + "/" + transfer.phase);
         await window.chalkLee.manageAppUpdate(action, release.version);
       }
     } catch (cause) { setError(settingsErrorMessage(cause)); }
     finally { setBusy(false); }
   };
   const Icon = ready ? transfer.restart ? RotateCw : FolderOpen : transfer || release.downloadUrl ? Download : ExternalLink;
-  const primary = ready ? transfer.restart ? "重启并更新" : "打开安装包"
+  const primary = ready ? installLabel
     : failed ? "重新下载" : transfer ? "下载更新" : release.downloadUrl ? "下载安装包" : "前往下载";
   return <UpdateDialog logo={logo} title={title} onClose={later} subtitle={<>
     <span>{ready || failed ? "ChalkLee " + release.version : "当前版本 " + update.currentVersion}</span>
     {size && !ready ? <span>安装包 {size}</span> : null}
   </>}>
-    {ready && !transfer.error ? <p className="update-summary">{transfer.restart
+    {ready && !message ? <p className="update-summary">{transfer.restart
       ? "ChalkLee 会先保存文档，再重启完成更新。"
       : "打开安装包，按提示完成更新。"}</p> : null}
     {!ready && !failed && release.notes ? <UpdateNotes notes={release.notes} /> : null}
-    {error || transfer?.error ? <div role="alert" className="update-error">{error || transfer?.error}</div> : null}
+    {message ? <div role="alert" className="update-error">{message}</div> : null}
     <footer>
-      {transfer?.error ? <button type="button" className="update-quiet" disabled={busy} onClick={() => void act("release")}>打开发布页</button>
+      {invalid ? null : fallback ? <button type="button" className="update-quiet" disabled={busy} onClick={() => void act(fallback.action)}>{fallback.label}</button>
+        : transfer?.error ? <button type="button" className="update-quiet" disabled={busy} onClick={() => void act("release")}>打开发布页</button>
         : !ready ? <button type="button" className="update-quiet" disabled={busy} onClick={() => void act("skip")}>跳过此版本</button> : null}
-      <button type="button" title="3 天后再提醒" onClick={later}>{ready || failed ? "稍后" : "稍后提醒"}</button>
+      {!invalid ? <button type="button" title="3 天后再提醒" onClick={later}>{ready || failed ? "稍后" : "稍后提醒"}</button> : null}
       <button type="button" className="primary settings-primary" disabled={busy} onClick={() => void act(ready ? "install" : "download")}>
         <Icon size={15} aria-hidden="true" />{primary}
       </button>

@@ -152,7 +152,7 @@ import { isOcrProvider, type OcrConfigDraft } from "../shared/settings/ocr";
 import { installLogging, logDirectoryForSharing, removeOldCrashDumps } from "./diagnostics/log";
 import { acknowledgeMacUpdate, checkMacInstall, scheduleMacUpdate } from "./macUpgrade";
 import type { UpdateDownload } from "./settings/updateDownload";
-import { canRestartWindowsUpdate, cleanWindowsUpgradeFiles } from "./windowsUpgrade";
+import { canRestartWindowsUpdate, cleanWindowsUpgradeFiles, windowsUpdateFailure } from "./windowsUpgrade";
 import { installQuestionKindUpgrade } from "../shared/questionBank/settleTypes";
 import { parseServerOptions, serverStatusLines, type ServerOptions } from "./serverMode";
 import { allowFileKeyWithoutKeychain } from "./settings/secrets";
@@ -334,6 +334,7 @@ app.on("second-instance", (_event, commandLine, workingDirectory) => {
   logMcpDesktopInvocation(commandLine);
   // A server has no window to open documents in.
   if (serverMode) { console.warn("[chalklee-server] 已有一个 ChalkLee 在运行，没有再启动。"); return; }
+  if (app.isReady()) reportWindowsUpdateFailure(commandLine);
   systemDocuments.enqueue(systemDocumentPaths(commandLine, workingDirectory, process.defaultApp));
   if (app.isReady()) focusDesktopWindow();
 });
@@ -1160,6 +1161,18 @@ declare const __UPDATE_CHANNEL__: import("./settings/updateChannel").UpdateChann
 let appUpdates: AppUpdateService | null = null;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 
+function cancelStartupUpdateCheck() {
+  if (startupUpdateTimer) clearTimeout(startupUpdateTimer);
+  startupUpdateTimer = null;
+}
+
+function reportWindowsUpdateFailure(args: readonly string[]) {
+  if (process.platform !== "win32" || !app.isPackaged) return;
+  const message = windowsUpdateFailure(args);
+  if (message) updateService().reportInstallFailure(message);
+  return message;
+}
+
 function updateService(): AppUpdateService {
   const channel = typeof __UPDATE_CHANNEL__ !== "undefined" && __UPDATE_CHANNEL__;
   const restart = app.isPackaged && !!channel && (
@@ -1173,17 +1186,16 @@ function updateService(): AppUpdateService {
       directory: path.join(app.getPath("userData"), "updates"),
       request: fetch,
       restart,
-      install: async download => {
-        if (!restart) {
+      canRestart: process.platform === "win32" ? () => canRestartWindowsUpdate(process.execPath) : undefined,
+      reveal: download => shell.showItemInFolder(download.file),
+      install: async (download, restartRequested) => {
+        if (!restartRequested) {
           const error = await shell.openPath(download.file);
           if (error) throw new Error("无法打开安装包，请重试。");
           return;
         }
         if (process.platform === "darwin") {
           await checkMacInstall().catch(() => { throw new Error("无法在当前位置更新，请从发布页下载安装包。"); });
-        }
-        else if (!await canRestartWindowsUpdate(process.execPath)) {
-          throw new Error("无法确认安装位置，请从发布页下载安装包。");
         }
         if (activeImport || conversionQueue?.list().some(conversionIsActive)
           || [...workspaces.values()].some(service => service.assistant.busy)) {
@@ -1339,7 +1351,12 @@ function registerSettingsIpc(): void {
   });
   ipcMain.handle("settings:about", event => { fromWindow(event); return aboutInfo(); });
   ipcMain.handle("settings:update-state", event => { fromWindow(event); return updateService().getState(); });
-  ipcMain.handle("settings:check-update", event => { fromWindow(event); return updateService().check({ silent: false }); });
+  ipcMain.handle("settings:check-update", event => {
+    fromWindow(event);
+    // A second check would briefly block actions on the result already shown.
+    cancelStartupUpdateCheck();
+    return updateService().check({ silent: false });
+  });
   ipcMain.handle("settings:dismiss-update", (event, version: unknown) => {
     fromWindow(event);
     if (typeof version !== "string" || !version.trim()) throw new Error("版本号无效。");
@@ -2971,13 +2988,14 @@ app.whenReady().then(async () => {
   // Read before the window exists, so the very first close already follows the teacher's choice; the icon too, since
   // a close at the first moment must find where to hide to.
   if (trayAvailable) keepTrayFor((await readAppPreferences()).closeToTray);
+  const updateFailure = reportWindowsUpdateFailure(process.argv);
   createWindow();
   void startLocalAgentServer().catch(error => console.error("[chalklee-mcp] 服务启动失败", error));
   if (!process.env.CHALKLEE_DISABLE_AUTO_UPDATE) {
     startupUpdateTimer = setTimeout(() => {
       startupUpdateTimer = null;
       void updateService().check({ silent: true }).catch(() => undefined);
-    }, 5_000);
+    }, updateFailure ? 0 : 5_000);
     startupUpdateTimer.unref();
   }
   app.on("activate", () => {
@@ -3031,7 +3049,7 @@ app.on("before-quit", event => {
   if (quitting || unsavedClose.hold("quit")) { event.preventDefault(); return; }
   event.preventDefault();
   quitting = true;
-  if (startupUpdateTimer) { clearTimeout(startupUpdateTimer); startupUpdateTimer = null; }
+  cancelStartupUpdateCheck();
   desktopDocumentLinks.close();
   const services = [emptyWorkspace, ...workspaces.values()];
   const assistantClosing = services.map(service => service.assistant.shutdown());
@@ -3061,7 +3079,10 @@ app.on("before-quit", event => {
       try {
         if (!safeToInstall || !await approvedUpdate.ready()) throw new Error("无法确认保存结果或安装包完整性。");
         if (process.platform === "darwin") await scheduleMacUpdate(approvedUpdate);
-        else app.relaunch({ execPath: approvedUpdate.file, args: ["/S", "--updated", "--force-run", "--keep-shortcuts"] });
+        else app.relaunch({
+          execPath: approvedUpdate.file,
+          args: ["/S", "--updated", "--force-run", "--keep-shortcuts", `--chalklee-update=${path.dirname(process.execPath)}`]
+        });
       } catch (error) {
         console.error("[update] 取消安装", error);
         dialog.showErrorBox("更新未完成", "无法安全安装更新，已保留当前版本。请重新打开 ChalkLee。");

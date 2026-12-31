@@ -160,6 +160,37 @@ it("allows a failed download to be retried even when the same error happens twic
   expect(manage).toHaveBeenLastCalledWith("install", "1.2.0");
 });
 
+it("offers manual installation after recovery and the folder only when the installer cannot open", async () => {
+  show({ ...ready, installError: "更新未完成，已保留原版本。",
+    transfer: { phase: "ready", received: 100, restart: true, fallback: "manual" } });
+  wait();
+  expect(dialog()?.textContent).toContain("已保留原版本");
+  expect(dialog()?.textContent).toContain("重试更新");
+  expect(dialog()?.textContent).not.toContain("打开所在文件夹");
+  await click("手动安装");
+  expect(manage).toHaveBeenLastCalledWith("manual", "1.2.0");
+
+  const blocked: AppUpdateState = { ...ready, transfer: {
+    phase: "ready", received: 100, restart: true, fallback: "reveal", error: "无法打开安装包。"
+  } };
+  show(blocked); wait();
+  expect(dialog()?.textContent).not.toContain("打开发布页");
+  await click("打开所在文件夹");
+  expect(manage).toHaveBeenLastCalledWith("reveal", "1.2.0");
+  show({ ...ready, transfer: { phase: "preparing", received: 100, restart: true } });
+  show(blocked); wait();
+  expect(dialog()).toBeNull();
+});
+
+it("only offers a fresh download when the cached installer is no longer valid", async () => {
+  show({ ...ready, transfer: { phase: "invalid", received: 0, restart: true, error: "无法验证安装包，请重新下载。" } });
+  wait();
+  expect(dialog()?.querySelector("footer")?.textContent).toBe("重新下载");
+  await click("重新下载");
+  expect(manage).toHaveBeenCalledWith("download", "1.2.0");
+  expect(external).not.toHaveBeenCalled();
+});
+
 it("uses the browser on builds without an in-app transfer", async () => {
   show({ ...available, transfer: undefined }); wait();
   await click("前往下载");
