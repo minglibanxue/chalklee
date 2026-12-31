@@ -131,7 +131,11 @@ describe("setting runs of the paper in columns", () => {
 });
 
 describe("what 分栏 is set for", () => {
-  const paper = () => state([h("期末试卷", 1), p("note", "考试时间 90 分钟"), h("一、单选题（每小题 3 分，共 24 分）"), q("q1"), q("q2"), h("二、计算题"), q("q3", "计算：（1）3+4 （2）5+6"), p("free", "说明")]);
+  const grouped = () => schema.nodes.questionGroup.create({ id: "q3", number: { mode: "auto" } }, [
+    schema.nodes.questionMaterial.create(null, p("lead", "计算：")),
+    schema.nodes.subQuestionList.create(null, [q("p1", "3+4"), q("p2", "5+6")])
+  ]);
+  const paper = () => state([h("期末试卷", 1), p("note", "考试时间 90 分钟"), h("一、单选题（每小题 3 分，共 24 分）"), q("q1"), q("q2"), h("二、计算题"), grouped(), p("free", "说明")]);
 
   it("offers the nearest first: the subquestions, the section by its heading, then the whole paper", () => {
     expect(labels(at(paper(), "q1"))).toEqual(["一、单选题", "整份文档"]);
@@ -139,6 +143,12 @@ describe("what 分栏 is set for", () => {
     expect(labels(at(paper(), "free"))).toEqual(["二、计算题", "整份文档"]);
     // Under the paper's own title there is no section.
     expect(labels(at(paper(), "note"))).toEqual(["整份文档"]);
+  });
+
+  it("does not offer subquestion columns for numbered text in an ordinary stem", () => {
+    const current = state([h("二、计算题"), q("plain", "计算：（1）3+4 （2）5+6"), grouped()]);
+    expect(labels(at(current, "plain"))).toEqual(["二、计算题", "整份文档"]);
+    expect(labels(at(current, "p2"))[0]).toBe("第 2 题的小题");
   });
 
   it("takes a question selected whole as the caret in it, and several blocks as selected", () => {
@@ -158,7 +168,7 @@ describe("what 分栏 is set for", () => {
   });
 
   it("sets nothing apart on a paper already in columns but a question's own subquestions", () => {
-    const columned = state([h("二、计算题"), q("q3", "计算：（1）3+4 （2）5+6"), q("q4")], undefined, { columnCount: 2, columnGapPt: 30 });
+    const columned = state([h("二、计算题"), grouped(), q("q4")], undefined, { columnCount: 2, columnGapPt: 30 });
     expect(labels(at(columned, "q3"))).toEqual(["第 1 题的小题", "整份文档"]);
     expect(labels(at(columned, "q3", "q4"))).toEqual(["整份文档"]);
     expect(chalkLeeColumnsOfScope(columned, { kind: "paper", label: "" })).toEqual({ columns: { count: 2, gapPt: 30 }, mixed: false });

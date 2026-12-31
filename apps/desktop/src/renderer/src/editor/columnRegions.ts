@@ -81,7 +81,7 @@ function columnsOfRanges(state: EditorState, ranges: readonly ChalkLeeBlockRange
 
 export const chalkLeePaperInColumns = (state: EditorState) => ((state.doc.attrs.runtimePage as ChalkLeePageAppearance | null)?.columnCount ?? 1) > 1;
 
-/** What a scope is set in now. A question's parts have only how many go to a row; `written` ones are still written on in a line. */
+/** What a scope is set in now. A question's parts have only how many go to a row. */
 export function chalkLeeColumnsOfScope(state: EditorState, scope: ChalkLeeColumnsScope): { columns: ChalkLeeColumns | null; mixed: boolean } {
   if (scope.kind === "paper") {
     const page = state.doc.attrs.runtimePage as ChalkLeePageAppearance | null;
@@ -91,7 +91,7 @@ export function chalkLeeColumnsOfScope(state: EditorState, scope: ChalkLeeColumn
   if (scope.kind === "box") return { columns: chalkLeeBoxColumns(state.doc.nodeAt(scope.position)?.attrs.columns), mixed: false };
   if (scope.kind === "blocks") return columnsOfRanges(state, scope.ranges.length ? scope.ranges : scope.picked?.all ?? []);
   const found = findQuestion(state.doc, scope.id), layout = found && chalkLeeSubquestionLayoutOf(found.node);
-  return typeof layout === "number" && layout > 1 ? { columns: { count: layout }, mixed: false } : { columns: null, mixed: layout === "written" };
+  return { columns: layout && layout > 1 ? { count: layout } : null, mixed: false };
 }
 
 /** A question on the page or in a box, not one inside another. */

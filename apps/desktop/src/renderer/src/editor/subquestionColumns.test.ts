@@ -10,7 +10,7 @@ import { findChalkLeeQuestionContext } from "./editorContext";
 import { chalkLeeFixedNumberRunsPlugin } from "./fixedNumberRuns";
 import { chalkLeeQuestionShownLabels } from "./questionNames";
 import { chalkLeeRegionStartBackspaceTransaction, deleteSupplementTransaction } from "./regionExit";
-import { addSubquestionTransaction, addSupplementTransaction, subquestionAction } from "./subquestionEditing";
+import { addSubquestionTransaction, addSupplementTransaction, joinSubquestionsTransaction, subquestionAction } from "./subquestionEditing";
 import { chalkLeeDeleteQuestionInTransaction } from "./extensions/questionCommands";
 import { projectChalkLeeGroupSolutions } from "./groupSolutionContent";
 import { chalkLeeQuestionNumbers } from "../../../shared/document/numbering";
@@ -27,6 +27,7 @@ const stateOf = (...content: unknown[]) => EditorState.create({ schema, doc: sch
 const applied = (state: EditorState, tr: Transaction | null) => state.apply(closeHistory(tr!));
 const undone = (state: EditorState) => { let next = state; undo(state, tr => { next = state.apply(tr); }); return next; };
 const at = (state: EditorState, id = "q") => findChalkLeeQuestionContext(state.doc, id)!;
+const split = (state: EditorState) => applied(state, addSubquestionTransaction(state, "q"));
 const arrange = (state: EditorState, columns: 1 | 2 | 3 | 4) => applied(state, chalkLeeSubquestionLayoutTransaction(state, at(state).position, columns));
 const partIds = (state: EditorState) => { const ids: string[] = []; at(state).node.descendants(node => { if (node.type.name === "question") ids.push(String(node.attrs.id)); }); return ids; };
 const room = (state: EditorState, id: string) => chalkLeeRoomAt(state.doc, { kind: "question", id }, "room")!;
@@ -169,28 +170,190 @@ describe("手动添加小题", () => {
   });
 });
 
+describe("合回题干", () => {
+  const join = (state: EditorState, id = "q") => state.apply(joinSubquestionsTransaction(state, at(state, id).position)!);
+  const lines = (state: EditorState, region = 0) => at(state).node.child(region).children.map(block => block.textContent);
+  const savedAnswers = (state: EditorState) => schema.nodeFromJSON(saved(state).content).firstChild!.child(1).children
+    .map(part => part.children.find(child => child.type.name === "questionAnswer")?.textContent);
+
+  it("keeps the current text and original line breaks when joining from a part after rearranging", () => {
+    const grouped = arrange(split(stateOf(written)), 2);
+    const id = partIds(grouped)[1], pos = at(grouped, id).position + 3;
+    const edited = grouped.apply(grouped.tr.insertText("求 ", pos));
+    const joined = join(edited, id);
+    expect(lines(joined)).toEqual(["计算：（1）3+4 （2）求 5+6 （3）7+8 （4）9-1"]);
+    expect(lines(joined, 1)).toEqual(["（1）7（2）11（3）15（4）8"]);
+    expect(at(joined).node.attrs).toMatchObject(written.attrs);
+    expect(joined.selection.$from.node(-1).type.name).toBe("questionStem");
+    expect(undone(joined).doc.eq(edited.doc)).toBe(true);
+    expect(chalkLeeSchemaErrors(saved(joined))).toEqual([]);
+    expect(subquestionAction(joined.doc, 0)).toBe("split");
+  });
+
+  it("keeps separators, empty parts and the current numbering after a part is added", () => {
+    const source = { ...written, content: [
+      { ...written.content[0], content: [text("p", "求值。"), text("one", "（1）"), text("two", "（2）")] },
+      { ...written.content[1], content: [text("a", "（1）7； （2）11")] }
+    ] };
+    const grouped = split(stateOf(source));
+    expect(lines(join(grouped))).toEqual(["求值。", "（1）", "（2）"]);
+    expect(lines(join(grouped), 1)).toEqual(["（1）7； （2）11"]);
+    const inserted = applied(grouped, addSubquestionTransaction(grouped, partIds(grouped)[0]));
+    expect(lines(join(inserted))).toEqual(["求值。", "（1）", "(2)", "(3)"]);
+  });
+
+  it("keeps numbers typed into split solutions without repeating them or losing separators", () => {
+    const grouped = split(stateOf({ ...written, content: [
+      { ...written.content[0], content: [text("p", "（1）求周长。（2）求面积。")] },
+      { ...written.content[1], content: [text("a", "（1）24； （2）32")] },
+      { type: "questionAnalysis", attrs: { id: "steps" }, content: [text("s1", "（1）长与宽的和乘 2。"), text("s2", "（2）长乘宽。")] }
+    ] }));
+    const tr = grouped.tr;
+    grouped.doc.descendants((node, pos) => {
+      if (node.text === "32") tr.insertText("(2) ", tr.mapping.map(pos));
+      if (node.text === "长乘宽。") tr.insertText("（2）再算", tr.mapping.map(pos));
+    });
+    const edited = grouped.apply(tr), joined = join(edited);
+    expect(lines(joined, 1)).toEqual(["（1）24； (2) 32"]);
+    expect(lines(joined, 2)).toEqual(["（1）长与宽的和乘 2。", "（2）再算长乘宽。"]);
+    expect(undone(joined).doc.eq(edited.doc)).toBe(true);
+  });
+
+  it("uses a typed part number in place of a circled marker while keeping numbered steps", () => {
+    const grouped = split(stateOf({ ...written, content: [
+      { ...written.content[0], content: [text("p", "①求周长。 ②求面积。")] },
+      { ...written.content[1], content: [text("a", "①24 厘米；②32 平方厘米")] },
+      { type: "questionAnalysis", attrs: { id: "steps" }, content: [text("s", "（1）①求和 ②乘二。 （2）长乘宽。")] }
+    ] }));
+    const tr = grouped.tr;
+    grouped.doc.descendants((node, pos) => {
+      if (node.text === "32 平方厘米") tr.insertText("（2）", pos);
+    });
+    const edited = grouped.apply(tr), joined = join(edited);
+    expect(lines(joined, 1)).toEqual(["①24 厘米；（2）32 平方厘米"]);
+    expect(lines(joined, 2)).toEqual(["（1）①求和 ②乘二。 （2）长乘宽。"]);
+    expect(undone(joined).doc.eq(edited.doc)).toBe(true);
+  });
+
+  it("keeps a part number on its own line and the edits below it through saving", async () => {
+    const grouped = split(stateOf({ ...written, content: [
+      { ...written.content[0], content: [text("p", "长方形。"), text("n1", "（1）"), text("p1", "求周长。"), text("n2", "（2）"), text("p2", "求面积。")] },
+      { ...written.content[1], content: [text("a1", "（1）"), text("v1", "24"), text("a2", "（2）"), text("v2", "32")] }
+    ] }));
+    const tr = grouped.tr;
+    grouped.doc.descendants((node, pos) => {
+      if (node.text === "求面积。") tr.insertText("再", pos);
+    });
+    const edited = grouped.apply(tr), joined = join(edited);
+    expect(lines(joined)).toEqual(["长方形。", "（1）", "求周长。", "（2）", "再求面积。"]);
+    expect(lines(joined, 1)).toEqual(["（1）", "24", "（2）", "32"]);
+    expect(undone(joined).doc.eq(edited.doc)).toBe(true);
+    const file = saved(joined);
+    expect(chalkLeeSchemaErrors(file)).toEqual([]);
+    expect((await readChalkLeeArchive(await createChalkLeeArchive(file))).document.content).toEqual(file.content);
+  });
+
+  it("keeps punctuation at paragraph ends and removes only separators between adjacent answers", () => {
+    const grouped = split(stateOf({ ...written, content: [
+      written.content[0],
+      { ...written.content[1], content: [text("a1", "（1）7；"), text("a2", "（2）11； （3）15，"), text("a3", "（4）8；")] }
+    ] }));
+    expect(savedAnswers(grouped)).toEqual(["7；", "11", "15，", "8；"]);
+    expect(lines(join(grouped), 1)).toEqual(["（1）7；", "（2）11； （3）15，", "（4）8；"]);
+  });
+
+  it("keeps manual breaks after a number and punctuation before a line break", () => {
+    const paragraph = (id: string, first: string, second: string) => ({
+      type: "paragraph", attrs: { id }, content: [{ type: "text", text: first }, { type: "hardBreak" }, { type: "text", text: second }]
+    });
+    const before = stateOf({ ...written, content: [
+      { ...written.content[0], content: [paragraph("p1", "（1）", "求周长。"), paragraph("p2", "（2）", "求面积。")] },
+      { ...written.content[1], content: [paragraph("a", "（1）24；", "（2）32")] }
+    ] });
+    const grouped = split(before);
+    expect(savedAnswers(grouped)).toEqual(["24；", "32"]);
+    const blocks = (state: EditorState) => at(state).node.children.map(region => region.children.map(block => block.toJSON()));
+    expect(blocks(join(grouped))).toEqual(blocks(before));
+  });
+
+  it("round trips paragraphs, manual line breaks, marked text, inline math and writing on answer lines", () => {
+    const stem = { ...written.content[0], content: [text("p", "完成下列各问。"), {
+      type: "paragraph", attrs: { id: "a1" }, content: [
+        { type: "text", text: "(1) " }, { type: "text", text: "计算", marks: [{ type: "bold" }] },
+        { type: "mathInline", attrs: { id: "math", latex: "3^2" } }, { type: "hardBreak" }, { type: "text", text: "(2) 写出步骤。" }
+      ]
+    }, text("extra", "写明理由。"), { type: "answerLines", attrs: { id: "lines", spacingPt: 24 }, content: [
+      { type: "answerLine", attrs: { id: "r" }, content: [{ type: "text", text: "解：" }] }
+    ] }] };
+    const before = stateOf({ ...written, content: [stem] });
+    expect(saved(join(split(before)))).toEqual(saved(before));
+  });
+
+  it.each([false, true])("joins saved material and solutions in order, with answers under each part %s", async each => {
+    const part = (id: string, question: string, answer: string) => ({
+      type: "question", attrs: { id, number: { mode: "auto" }, tags: ["周长"] },
+      content: [
+        { type: "questionStem", attrs: { id: id + "s" }, content: [text(id + "p", question)] },
+        { type: "questionAnswer", attrs: { id: id + "a" }, content: [text(id + "answer", answer)] },
+        { type: "questionAnalysis", attrs: { id: id + "e", origin: "ai" }, content: [text(id + "analysis", "计算" + id)] }
+      ]
+    });
+    const attrs = { id: "q", number: { mode: "fixed", label: "18" }, score: 12, tags: ["面积"], note: "检查单位" };
+    const group = { type: "questionGroup", attrs, content: [
+      { type: "questionMaterial", attrs: { id: "m" }, content: [text("p", "长方形。")] },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [part("one", "求周长。", "（1）24"),
+        { type: "questionMaterial", attrs: { id: "more" }, content: [text("add", "宽增加一倍。")] }, part("two", "求面积。", "64")] },
+      { type: "questionAnalysis", attrs: { id: "explain" }, content: [text("method", "先画图。")] }
+    ] };
+    const before = stateOf(projectChalkLeeGroupSolutions(group, undefined, each));
+    const joined = join(before);
+    expect(lines(joined)).toEqual(["长方形。", "(1)求周长。", "宽增加一倍。", "(2)求面积。"]);
+    expect(lines(joined, 1)).toEqual(["（1）24", "(2)64"]);
+    expect(lines(joined, 2)).toEqual(["先画图。", "(1)计算one", "(2)计算two"]);
+    expect(at(joined).node.child(2).attrs.origin).toBe("ai");
+    expect(undone(joined).doc.eq(before.doc)).toBe(true);
+    const file = saved(joined);
+    expect(chalkLeeSchemaErrors(file)).toEqual([]);
+    const reopened = await readChalkLeeArchive(await createChalkLeeArchive(file));
+    expect(reopened.document.content).toEqual(file.content);
+    expect(reopened.document.content.content[0]).toMatchObject({ type: "question", attrs: { ...attrs, tags: ["面积", "周长"] } });
+  });
+
+  it("does not discard independent or shared options, blank links or paper-wide numbering", () => {
+    const state = split(stateOf(written)), part = at(state, partIds(state)[0]);
+    const options = schema.nodes.optionGroup.create({ id: "o" });
+    for (const tr of [
+      state.tr.insert(part.position + 1 + part.node.firstChild!.nodeSize, options),
+      state.tr.insert(1 + at(state).node.firstChild!.nodeSize, options),
+      state.tr.setNodeAttribute(part.position, "sourceBlankId", "blank"),
+      state.tr.setNodeAttribute(0, "number", { mode: "continue" })
+    ]) expect(joinSubquestionsTransaction(state.apply(tr), 0)).toBeNull();
+  });
+});
+
 describe("小题排列", () => {
-  it("makes subquestions of what is written on in a stem, in one step to undo, and saves them", () => {
+  it("only arranges existing subquestions, separately from splitting numbered text", () => {
     const before = stateOf(written);
-    expect(chalkLeeSubquestionLayoutOf(at(before).node)).toBe("written");
-    const state = arrange(before, 2), document = saved(state);
+    expect(chalkLeeSubquestionLayoutOf(at(before).node)).toBeNull();
+    expect(chalkLeeSubquestionLayoutTransaction(before, 0, 1)).toBeNull();
+    const grouped = split(before), state = arrange(grouped, 2), document = saved(state);
     expect(chalkLeeSubquestionLayoutOf(at(state).node)).toBe(2);
     expect(chalkLeeSchemaErrors(document)).toEqual([]);
     const list = document.content.content[0].content.find((part: any) => part.type === "subQuestionList");
     expect(list.attrs.columns).toBe(2);
     expect(list.content.map((part: any) => part.content[1].content[0].content[0].text)).toEqual(["7", "11", "15", "8"]);
-    expect(undone(state).doc.eq(before.doc)).toBe(true);
+    expect(undone(state).doc.eq(grouped.doc)).toBe(true);
   });
 
   it("changes only the columns once they are subquestions", () => {
-    const two = arrange(stateOf(written), 2), four = arrange(two, 4), one = arrange(four, 1);
+    const two = arrange(split(stateOf(written)), 2), four = arrange(two, 4), one = arrange(four, 1);
     expect(partIds(four)).toEqual(partIds(two));
     expect(saved(one).content.content[0].content[1].attrs).not.toHaveProperty("columns");
     expect(chalkLeeSubquestionLayoutTransaction(one, at(one).position, 1)).toBeNull();
   });
 
   it("keeps the first row on the line of the stem it was written on, until the teacher puts it below", () => {
-    const beside = arrange(stateOf(written), 2), attrs = (state: EditorState) => saved(state).content.content[0].content.find((part: any) => part.type === "subQuestionList").attrs;
+    const beside = arrange(split(stateOf(written)), 2), attrs = (state: EditorState) => saved(state).content.content[0].content.find((part: any) => part.type === "subQuestionList").attrs;
     expect(chalkLeeSubquestionsBesideStem(at(beside).node)).toBe(true);
     expect(attrs(beside)).toMatchObject({ columns: 2, besideStem: true });
     expect(chalkLeeSubquestionStemTransaction(beside, at(beside).position, true)).toBeNull();
@@ -203,7 +366,7 @@ describe("小题排列", () => {
   });
 
   it("goes to a line of its own on Enter after the stem, and back up on Backspace before the first", () => {
-    const beside = arrange(stateOf(written), 2), start = (state: EditorState, id: string) => { let found = -1; state.doc.descendants((node, position) => { if (node.attrs.id === id) found = position + 2; }); return found; };
+    const beside = arrange(split(stateOf(written)), 2), start = (state: EditorState, id: string) => { let found = -1; state.doc.descendants((node, position) => { if (node.attrs.id === id) found = position + 2; }); return found; };
     const caret = (state: EditorState, position: number) => state.apply(state.tr.setSelection(TextSelection.create(state.doc, position)));
     const material = start(beside, String(at(beside).node.child(0).attrs.id)), first = start(beside, partIds(beside)[0]) + 1;
     const after = caret(beside, material + 3), key = (state: EditorState, name: "Enter" | "Backspace", shown = true) => chalkLeeStemLineKeyTransaction(state, name, () => shown);
@@ -221,7 +384,7 @@ describe("小题排列", () => {
   });
 
   it("gives subquestions side by side one height of room, dragged, ruled or taken away", () => {
-    const state = arrange(stateOf(written), 2), [first, second, third, fourth] = partIds(state);
+    const state = arrange(split(stateOf(written)), 2), [first, second, third, fourth] = partIds(state);
     expect(chalkLeeArrangedWith(state.doc, at(state, second).position)).toEqual([first, third, fourth]);
     const start = room(state, first), rooms = [start, ...chalkLeeRoomsAlike(state.doc, start)];
     const preview = state.apply(chalkLeeRoomsTransaction(state, rooms, (current, before) => chalkLeeRoomPreviewTransaction(current, before, 80))!);
@@ -237,7 +400,7 @@ describe("小题排列", () => {
   });
 
   it("leaves the others alone where they are one under another", () => {
-    const state = arrange(stateOf(written), 1);
+    const state = split(stateOf(written));
     expect(chalkLeeRoomsAlike(state.doc, room(state, partIds(state)[0]))).toEqual([]);
   });
 

@@ -32,6 +32,11 @@ function editorNode(state: EditorState, block: ChalkLeeGroupingBlock, used: Set<
   return node;
 }
 
+/** Project a replacement group using only solution IDs free outside the replaced range. */
+export function groupForRange(state: EditorState, group: ChalkLeeGroupingBlock, from: number, to: number) {
+  return editorNode(state, group, idsOutside(state.doc, from, to));
+}
+
 export interface ChalkLeeMergeRange {
   from: number;
   to: number;
@@ -94,7 +99,7 @@ export function chalkLeeMergeQuestionsPlan(state: EditorState): { reason: string
   if ("reason" in result) return result;
   let group: ProseMirrorNode;
   try {
-    group = editorNode(state, result.group, idsOutside(state.doc, range.from, range.to));
+    group = groupForRange(state, result.group, range.from, range.to);
   } catch {
     return { reason: "这些内容不能合成一道题" };
   }

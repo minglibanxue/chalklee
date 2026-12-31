@@ -68,33 +68,55 @@ function partPlaces(blocks: readonly Block[]): Place[] {
 
 const withoutId = ({ id: _id, ...attrs }: Record<string, any>) => attrs;
 
-/** The inline nodes from one place in a paragraph to another, with no spaces or line breaks left at either end. */
-function cut(block: Block, from: { child: number; offset: number }, to: { child: number; offset: number } | null): Block[] {
-  const content = block.content ?? [], result: Block[] = [];
-  content.forEach((node, child) => {
-    if (child < from.child || to && child > to.child) return;
-    const start = child === from.child ? from.offset : 0;
+/** Keep the gaps removed from a piece so joining can restore the exact spaces and manual breaks. */
+function cut(block: Block, from: Place | null, to: Place | undefined, solution: boolean) {
+  const result: Block[] = [];
+  block.content?.forEach((node, child) => {
+    if (from && child < from.child || to && child > to.child) return;
     if (node.type !== "text") { if (!to || child < to.child) result.push(node); return; }
+    const start = from && child === from.child ? from.offset + from.length : 0;
     const text = (node.text ?? "").slice(start, to && child === to.child ? to.offset : undefined);
     if (text) result.push({ ...node, text });
   });
   const trim = (side: "start" | "end") => {
+    let gap = "";
+    const left = side === "start";
     for (;;) {
-      const at = side === "start" ? 0 : result.length - 1, node = result[at];
-      if (node?.type === "hardBreak") { result.splice(at, 1); continue; }
-      if (node?.type !== "text") return;
-      const text = (side === "start" ? node.text!.replace(/^[\s　]+/u, "") : node.text!.replace(/[\s　]+$/u, ""));
-      if (!text) { result.splice(at, 1); continue; }
-      result[at] = { ...node, text };
-      return;
+      const at = left ? 0 : result.length - 1, node = result[at];
+      if (node?.type !== "text" && node?.type !== "hardBreak") return gap;
+      const text = node.type === "hardBreak" ? "\n" : node.text!;
+      const kept = left ? text.trimStart() : text.trimEnd();
+      gap = left ? gap + text.slice(0, text.length - kept.length) : text.slice(kept.length) + gap;
+      if (!kept) { result.splice(at, 1); continue; }
+      node.text = kept;
+      return gap;
     }
   };
-  trim("start"); trim("end");
-  return result;
+  // Whitespace before the first number belongs to that number, even on an otherwise empty line.
+  let trailing = trim("end");
+  const leading = trim("start"), last = result.at(-1);
+  // Only punctuation immediately before another answer on the same line separates the two.
+  if (solution && to && !trailing.includes("\n") && last?.type === "text") {
+    const text = last.text!, kept = text.replace(/\s*[；;，,、]$/u, "");
+    if (kept || result.length > 1) {
+      trailing = text.slice(kept.length) + trailing;
+      if (kept) last.text = kept;
+      else result.pop();
+    }
+  }
+  return { content: result, leading, trailing };
+}
+
+/** Enough to put the current words back on their original lines while editing, without caching the words. */
+export type PartWriting = { kind: "part-number"; line: string; marker: string; before: string; after: string };
+
+function partWriting(line: Block, { child, offset, length }: Place, before: string, after: string): PartWriting {
+  const marker = line.content![child].text!.slice(offset, offset + length);
+  return { kind: "part-number", line: line.attrs!.id, marker, before, after };
 }
 
 /** What stands before the first part, whether on its line, and each part without its mark; null where fewer than two are written. */
-function readParts(source: readonly Block[], createId: () => string, allowEmptyLines = false): { lead: Block[]; parts: Part[]; onLine: boolean } | null {
+function readParts(source: readonly Block[], createId: () => string, { stem, rememberWriting }: { stem?: boolean; rememberWriting?: boolean }): { lead: Block[]; parts: Part[]; onLine: boolean } | null {
   const blocks = withoutPartTables(source), places = partPlaces(blocks);
   if (!places.length) return null;
   const lead: Block[] = [], parts: Part[] = places.map(() => []);
@@ -102,36 +124,37 @@ function readParts(source: readonly Block[], createId: () => string, allowEmptyL
     const here = places.flatMap((place, part) => place.block === index ? [{ ...place, part }] : []);
     const current = places.filter(place => place.block < index).length - 1;
     if (!here.length) { (current < 0 ? lead : parts[current]).push(block); return; }
-    let used = false;
-    const piece = (content: Block[], to: Block[]) => {
+    let used = false, gap = "";
+    const piece = (to: Block[], marker: Place | null, next?: Place) => {
+      const { content, leading, trailing } = cut(block, marker, next, !stem);
+      const before = gap;
+      gap = trailing;
       if (!content.length) return;
       const { listType: _list, listStart: _start, firstLineIndentPt: _indent, firstLineIndentChars: _characters, ...attrs } = block.attrs ?? {};
-      to.push({ ...block, attrs: { ...(to === lead ? block.attrs : attrs), id: used ? createId() : block.attrs?.id }, content });
+      const line: Record<string, unknown> = { ...(to === lead ? block.attrs : attrs), id: used ? createId() : block.attrs?.id };
+      if (marker && rememberWriting && block.attrs?.id) line.runtimeAuthoringSource = partWriting(block, marker, before, leading);
+      to.push({ ...block, attrs: line, content });
       used = true;
     };
-    piece(cut(block, { child: 0, offset: 0 }, here[0]), current < 0 ? lead : parts[current]);
-    here.forEach((place, at) => piece(cut(block, { child: place.child, offset: place.offset + place.length }, here[at + 1] ?? null), parts[place.part]));
+    piece(current < 0 ? lead : parts[current], null, here[0]);
+    here.forEach((place, at) => piece(parts[place.part], place, here[at + 1]));
   });
   for (const list of [lead, ...parts]) while (list.length && empty(list.at(-1)!)) list.pop();
-  // A teacher can lay out the numbers on separate lines before writing any of the questions.
-  if (allowEmptyLines) places.forEach(({ block, child, length }, index) => {
+  // Keep the line carrying just the number, even when the teacher wrote the words below it.
+  places.forEach((place, index) => {
+    const keepLine = parts[index].length ? rememberWriting : stem;
+    if (!keepLine) return;
+    const { block, child, offset, length } = place;
     const line = blocks[block], words = line.content?.[child]?.text;
-    if (!parts[index].length && line.content?.length === 1 && words?.trim().length === length) {
-      parts[index].push({ ...line, content: [] });
+    if (line.content?.length === 1 && words?.trim().length === length) {
+      const attrs = { ...line.attrs };
+      if (rememberWriting && attrs.id) attrs.runtimeAuthoringSource = partWriting(line, place, words.slice(0, offset), words.slice(offset + length));
+      parts[index].unshift({ ...line, attrs, content: [] });
     }
   });
   while (lead.length && empty(lead[0])) lead.shift();
   const first = places[0], before = blocks[first.block].content!.slice(0, first.child);
   return { lead, parts, onLine: lead.length === 1 && blocks.slice(0, first.block).every(empty) && !before.some(node => node.type === "hardBreak") };
-}
-
-/** An answer without the mark that set it off from the next one: "3；（2）". */
-function withoutSeparator(part: Part): Part {
-  const last = part.at(-1)!, end = last.content?.at(-1);
-  if (last.type !== "paragraph" || end?.type !== "text") return part;
-  const text = end.text!.replace(/\s*[；;，,、]$/u, "");
-  if (text === end.text || !text && last.content!.length === 1) return part;
-  return [...part.slice(0, -1), { ...last, content: [...last.content!.slice(0, -1), ...(text ? [{ ...end, text }] : [])] }];
 }
 
 const isRows = (block: Block) => block.type === "answerLines";
@@ -153,12 +176,12 @@ function stemIsShort(group: Block): boolean {
   return em <= STEM_ON_ROW_EM;
 }
 
-/** Whether 小题排列 can make subquestions of what a saved question says. */
+/** Whether 分成小题 can split the numbered text of this stem. */
 export function canSplitQuestionParts(question: unknown): boolean {
   return splitParts(question as Block, () => "") !== null;
 }
 
-function splitParts(question: Block, createId: () => string) {
+function splitParts(question: Block, createId: () => string, rememberWriting = false) {
   if (question?.type !== "question" || question.attrs?.sourceBlankId || partOf(question, "optionGroup")?.content?.length) return null;
   const stem = partOf(question, "questionStem");
   if (!stem?.content?.length) return null;
@@ -168,7 +191,7 @@ function splitParts(question: Block, createId: () => string) {
   while (blocks.length && (isRows(blocks.at(-1)!) || empty(blocks.at(-1)!))) { const last = blocks.pop()!; if (isRows(last)) rows.unshift(last); }
   // A picture under the last part is the whole question's.
   while (blocks.length && isPicture(blocks.at(-1)!)) pictures.unshift(blocks.pop()!);
-  const read = readParts(blocks, createId, true);
+  const read = readParts(blocks, createId, { stem: true, rememberWriting });
   return read && read.parts.every(part => part.length) ? { ...read, lead: [...read.lead, ...pictures], rows } : null;
 }
 
@@ -177,8 +200,8 @@ function splitParts(question: Block, createId: () => string) {
  * An answer or analysis that goes through the same parts is shared among them, any other stays the whole question's. The
  * room under the question is shared among the rows of parts.
  */
-export function splitQuestionParts(question: unknown, columns: SubquestionColumns, createId: () => string): Block | null {
-  const source = question as Block, split = splitParts(source, createId);
+export function splitQuestionParts(question: unknown, columns: SubquestionColumns, createId: () => string, { rememberWriting = false } = {}): Block | null {
+  const source = question as Block, split = splitParts(source, createId, rememberWriting);
   if (!split) return null;
   const { lead, parts, rows, onLine } = split, lines = Math.ceil(parts.length / columns);
   const { roomPt, answerSpace, sourceBlankId: _blank, number, ...attrs } = source.attrs ?? {};
@@ -195,8 +218,8 @@ export function splitQuestionParts(question: unknown, columns: SubquestionColumn
     });
   };
   const regions = ["questionAnswer", "questionAnalysis"].map(type => {
-    const region = partOf(source, type), read = region && readParts(region.content ?? [], createId);
-    const shared = read && read.parts.length === parts.length && !read.lead.length && read.parts.every(part => part.length) ? read.parts.map(withoutSeparator) : null;
+    const region = partOf(source, type), read = region && readParts(region.content ?? [], createId, { rememberWriting });
+    const shared = read && read.parts.length === parts.length && !read.lead.length && read.parts.every(part => part.length) ? read.parts : null;
     return { type, region, shared };
   });
   const subquestions = parts.map((content, part): Block => ({

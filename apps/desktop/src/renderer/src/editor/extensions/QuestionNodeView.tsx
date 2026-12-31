@@ -7,7 +7,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Columns2, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Columns2, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, ListCollapse, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -25,7 +25,7 @@ import { useChalkLeePictureOriginals } from "../PictureOriginal";
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { isFinger } from "../press";
 import { chalkLeeNumberHang, chalkLeePressOnQuestionNumber } from "../questionDrag";
-import { activeSupplement, addSubquestionTransaction, addSupplementTransaction, deletesOnlySubquestion, selectedSupplement, subquestionAction } from "../subquestionEditing";
+import { activeSupplement, addSubquestionTransaction, addSupplementTransaction, canJoinSubquestions, deletesOnlySubquestion, joinableGroupAt, joinSubquestionsTransaction, selectedSupplement, subquestionAction } from "../subquestionEditing";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
 import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGraphicPicture, chalkLeeNumberingFrame, chalkLeeOwnLookHasNumber, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName, isChalkLeeNumberedCategory } from "@chalklee/format";
 import { chalkLeeCategoryFixedOf, chalkLeeFrameNumberOf } from "../autoNumbers";
@@ -118,10 +118,10 @@ function arrangedQuestionAt(editor: Editor, position: number, node: ProseMirrorN
   const group = $position.depth > 1 && $position.parent.type.name === "subQuestionList" ? $position.node(-1) : null;
   const question = group ?? node, layout = chalkLeeSubquestionLayoutOf(question);
   if (!layout) return null;
-  const list = layout === "written" || layout === 1 ? null
+  const list = layout === 1 ? null
     : editor.view.dom.querySelector<HTMLElement>(`[data-chalklee-subquestions][data-node-id="${CSS.escape(String(question.children.find(child => child.type.name === "subQuestionList")?.attrs.id))}"]`);
   return {
-    id: String(question.attrs.id), layout, fit: list?.dataset.subRowsOverflow ? 1 : Number(list?.dataset.subFit) || Number(layout) || 1,
+    id: String(question.attrs.id), layout, fit: list?.dataset.subRowsOverflow ? 1 : Number(list?.dataset.subFit) || layout,
     besideStem: chalkLeeSubquestionsBesideStem(question), shownBesideStem: Boolean(list && chalkLeeSubquestionsShownBesideStem(list))
   };
 }
@@ -134,6 +134,17 @@ function arrangeSubquestions(editor: Editor, id: string, change: { columns: Subq
   if (!transaction) return;
   editor.view.dispatch(closeHistory(transaction));
   editor.view.dispatch(closeHistory(editor.state.tr));
+}
+
+const joinPartsTitle = "将这道题的所有小题合回题干，保留编号、答案和解析";
+
+function joinSubquestions(editor: Editor, position: number) {
+  if (editor.isDestroyed || !editor.isEditable) return;
+  const tr = joinSubquestionsTransaction(editor.state, position);
+  if (!tr) return;
+  editor.view.dispatch(tr);
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  editor.view.focus();
 }
 
 /** Lays out the options of one question, or those of all the subquestions of a group, as one undoable step. */
@@ -313,6 +324,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // On a page in columns it can start in the next, whatever is written before it.
   const columnOffer = actionsOpen && editor.isEditable && wholeQuestion && position !== false ? chalkLeeColumnStartOffer(editor.view, position) : null;
   // Questions on shared material, put together as one, can be taken apart again; a question in parts cannot.
+  const canJoin = actionsOpen && editor.isEditable && position !== false && joinableGroupAt(editor.state.doc, position);
   const canSplit = actionsOpen && isGroup && editor.isEditable && chalkLeeCanSplitGroupNode(node);
 
   const [deletePreview, setDeletePreview] = useState(false);
@@ -987,6 +999,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               <SquareCheck size={14} /><span>多选</span>
             </button>
           ) : null}
+          {canJoin ? <button type="button" title={joinPartsTitle} aria-label="合回题干"
+            onClick={run(() => withPosition(value => joinSubquestions(editor, value)), true)}><ListCollapse size={14} /><span>合回题干</span></button> : null}
           {canSplit ? <button type="button" title="拆成单独的题，材料留在原处，题号不变" aria-label="拆开" onClick={run(() => withPosition(value => {
             const transaction = chalkLeeSplitQuestionGroupTransaction(editor.state, value);
             if (!transaction) return;
@@ -1148,6 +1162,7 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     onRegionToggle={(region, present) => withQuestion(position => setQuestionRegion(editor, position, region, present))}
     onOptionLayoutChange={layout => withQuestion(position => setQuestionOptionLayout(editor, position, layout))}
     subquestionLayout={subquestionLayout}
+    onJoinSubquestions={editor.isEditable && canJoinSubquestions(context.node) ? () => withQuestion(position => joinSubquestions(editor, position)) : undefined}
     fitNote={fitNote}
     onSubquestionLayoutChange={columns => arrangeSubquestions(editor, context.id, { columns })}
     subquestionsBesideStem={chalkLeeSubquestionsBesideStem(context.node)}
@@ -1179,6 +1194,7 @@ function QuestionSettings({
   onRegionToggle,
   onOptionLayoutChange,
   subquestionLayout,
+  onJoinSubquestions,
   fitNote,
   onSubquestionLayoutChange,
   subquestionsBesideStem,
@@ -1211,8 +1227,8 @@ function QuestionSettings({
   onAnswerToggle(label: string): void;
   onRegionToggle(region: "questionAnswer" | "questionAnalysis", present: boolean): void;
   onOptionLayoutChange(layout: string): void;
-  /** How many subquestions go to a row, `written` for parts still written on in the stem; null with none to arrange. */
-  subquestionLayout: SubquestionColumns | "written" | null;
+  subquestionLayout: SubquestionColumns | null;
+  onJoinSubquestions?(): void;
   fitNote: string;
   onSubquestionLayoutChange(columns: SubquestionColumns): void;
   /** Whether their first row goes on the stem's line; null where that is not to be chosen. */
@@ -1383,21 +1399,24 @@ function QuestionSettings({
         </>}
       </section>
       {whereabouts}
-      {subquestionLayout ? <section className="chalklee-property-group" aria-label="小题">
+      {subquestionLayout || onJoinSubquestions ? <section className="chalklee-property-group" aria-label="小题">
         <header>小题</header>
         <div className="chalklee-property-card">
-          <div className="chalklee-property-row">
+          {subquestionLayout ? <div className="chalklee-property-row">
             <ListOrdered size={16} strokeWidth={1.75} aria-hidden="true" /><span>排列</span>
-            <AppSelect className="chalklee-property-select" label="小题排列" menuWidth="fit" menuAlign="end" placeholder="连着写" value={subquestionLayout === "written" ? "" : String(subquestionLayout)}
+            <AppSelect className="chalklee-property-select" label="小题排列" menuWidth="fit" menuAlign="end" value={String(subquestionLayout)}
               onChange={value => onSubquestionLayoutChange(Number(value) as SubquestionColumns)}
               options={CHALKLEE_SUBQUESTION_LAYOUTS.map(({ value, label }) => ({ value: String(value), label }))} />
-          </div>
+          </div> : null}
           {subquestionsBesideStem !== null ? <div className="chalklee-property-row">
             <WrapText size={16} strokeWidth={1.75} aria-hidden="true" /><span>题干</span>
             <AppSelect className="chalklee-property-select" label="题干的位置" menuWidth="fit" menuAlign="end" value={String(subquestionsBesideStem)}
               onChange={value => onSubquestionsBesideStemChange(value === "true")}
               options={CHALKLEE_SUBQUESTION_STEMS.map(({ beside, label }) => ({ value: String(beside), label }))} />
           </div> : null}
+          {onJoinSubquestions ? <button type="button" className="chalklee-property-row chalklee-property-link" title={joinPartsTitle} onClick={onJoinSubquestions}>
+            <ListCollapse size={16} strokeWidth={1.75} aria-hidden="true" /><span>合回题干</span>
+          </button> : null}
         </div>
         {fitNote ? <small className="chalklee-columns-note">{fitNote}</small> : null}
       </section> : null}

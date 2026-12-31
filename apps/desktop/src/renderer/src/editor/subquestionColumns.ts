@@ -1,19 +1,14 @@
 import type { NodeViewRenderer } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { arrangedSubquestions, canSplitQuestionParts, groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, subquestionRuns, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
-import { chalkLeeSolutionsUnderEach, projectChalkLeeGroupSolutions, restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
+import { groupSubquestionColumns, groupSubquestionsBesideStem, isSubquestionColumns, SUBQUESTION_COLUMNS, SUBQUESTION_GAP_PT, SUBQUESTION_STEM_GAP_PT, SUBQUESTION_STEM_SHARE, subquestionColumnWidths, subquestionRows, subquestionRuns, type SubquestionColumns, type SubquestionWidths } from "../../../shared/document/subquestionColumns";
 
 /** 小题排列 by the names its menu and the question's properties give it. */
 export const CHALKLEE_SUBQUESTION_LAYOUTS = SUBQUESTION_COLUMNS.map(columns => ({ value: columns, label: `每行${["一", "两", "三", "四"][columns - 1]}个` }));
 
-/**
- * What 小题排列 can do with a question: the columns its subquestions are set in, `written` when it has its parts written
- * on in its stem, which arranging makes subquestions of, or null when there is nothing to arrange.
- */
-export function chalkLeeSubquestionLayoutOf(question: ProseMirrorNode): SubquestionColumns | "written" | null {
-  if (question.type.name === "questionGroup") return groupSubquestionColumns(question.toJSON());
-  return question.type.name === "question" && canSplitQuestionParts(question.toJSON()) ? "written" : null;
+/** The layout belongs to a group. Numbered text in an ordinary stem can be split from 添加. */
+export function chalkLeeSubquestionLayoutOf(question: ProseMirrorNode): SubquestionColumns | null {
+  return question.type.name === "questionGroup" ? groupSubquestionColumns(question.toJSON()) : null;
 }
 
 /** Where a short stem stands to subquestions set side by side, as the menus name it. */
@@ -21,12 +16,12 @@ export const CHALKLEE_SUBQUESTION_STEMS = [{ beside: false, label: "单独一行
 
 /** The choices stay as requested, even when this column only has room for a narrower arrangement. */
 export function chalkLeeSubquestionFitNote({ layout, fit, besideStem, shownBesideStem }: {
-  layout: number | "written";
+  layout: number;
   fit: number | null;
   besideStem: boolean | null;
   shownBesideStem?: boolean;
 }) {
-  if (!fit || layout === "written" || layout < 2) return "";
+  if (!fit || layout < 2) return "";
   const rows = fit < layout ? CHALKLEE_SUBQUESTION_LAYOUTS[fit - 1]?.label : "";
   const separate = besideStem && !shownBesideStem ? "题干单独一行" : "";
   const actual = [rows, separate].filter(Boolean).join("，");
@@ -69,34 +64,13 @@ export function chalkLeeStemLineKeyTransaction(state: EditorState, key: "Enter" 
   return transaction && transaction.setSelection(TextSelection.create(transaction.doc, first.from));
 }
 
-const newId = () => `node_${crypto.randomUUID()}`;
-
 /** Sets how many subquestions of the question at `position` go to a row, as one undoable step; null when nothing changes. */
 export function chalkLeeSubquestionLayoutTransaction(state: EditorState, position: number, columns: SubquestionColumns): Transaction | null {
   const question = state.doc.nodeAt(position), now = question && chalkLeeSubquestionLayoutOf(question);
   if (!question || !now || now === columns) return null;
-  if (now !== "written") {
-    let list = -1;
-    question.forEach((child, offset) => { if (child.type.name === "subQuestionList") list = position + 1 + offset; });
-    return list < 0 ? null : state.tr.setNodeAttribute(list, "columns", columns > 1 ? columns : null);
-  }
-  const arranged = arrangedSubquestions(restoreChalkLeeGroupSolutions(question.toJSON()), columns, newId);
-  if (!arranged) return null;
-  let group: ProseMirrorNode;
-  try {
-    const used = new Set<string>();
-    state.doc.descendants((node, at) => {
-      if (at === position) return false;
-      if (typeof node.attrs.id === "string") used.add(node.attrs.id);
-      return true;
-    });
-    group = state.schema.nodeFromJSON(projectChalkLeeGroupSolutions(arranged as never, used, chalkLeeSolutionsUnderEach(state.doc.attrs.runtimeLayout)));
-    group.check();
-  } catch {
-    return null;
-  }
-  const transaction = state.tr.replaceWith(position, position + question.nodeSize, group);
-  return transaction.setSelection(TextSelection.near(transaction.doc.resolve(position + 1)));
+  let list = -1;
+  question.forEach((child, offset) => { if (child.type.name === "subQuestionList") list = position + 1 + offset; });
+  return list < 0 ? null : state.tr.setNodeAttribute(list, "columns", columns > 1 ? columns : null);
 }
 
 const listNodes = new WeakMap<Element, ProseMirrorNode>();

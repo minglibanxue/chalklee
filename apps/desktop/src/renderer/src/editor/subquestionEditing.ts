@@ -1,9 +1,13 @@
 import { closeHistory } from "@tiptap/pm/history";
-import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode, type ResolvedPos } from "@tiptap/pm/model";
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { chalkLeeCircledNumber, chalkLeeQuestionLabelText, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberText } from "@chalklee/format";
+import { canSplitQuestionParts, splitQuestionParts, type PartWriting } from "../../../shared/document/subquestionColumns";
+import { chalkLeeSolutionWritesNumber } from "../../../shared/document/solutionNumbers";
+import { QUESTION_ROOM_MAX_PT } from "../../../shared/document/questionRoom";
 import { findChalkLeeQuestionContext } from "./editorContext";
 import { restoreChalkLeeGroupSolutions } from "./groupSolutionContent";
-import { chalkLeeSubquestionLayoutOf, chalkLeeSubquestionLayoutTransaction } from "./subquestionColumns";
+import { groupForRange } from "./questionMerging";
 
 const newId = () => `node_${crypto.randomUUID()}`;
 const parts = (node: PMNode) => node.content.content;
@@ -69,7 +73,7 @@ export function subquestionAction(doc: PMNode, position: number) {
   const at = doc.resolve(position);
   if (at.parent.type.name === "subQuestionList") return ordinaryGroup(at.node(-1)) ? "after" : null;
   if (hasOptions(node)) return null;
-  return chalkLeeSubquestionLayoutOf(node) === "written" ? "split" : "first";
+  return canSplitQuestionParts(node.toJSON()) ? "split" : "first";
 }
 
 /** Leave the existing stem and its answers with the parent. Never create a question inside a subquestion. */
@@ -79,12 +83,16 @@ export function addSubquestionTransaction(state: EditorState, id: string): Trans
   const { position, node } = found, action = subquestionAction(state.doc, position);
   if (!action) return null;
   const { nodes } = state.schema;
-  let tr = state.tr, start: number;
+  const tr = state.tr;
+  let start: number;
   if (action === "split") {
-    const split = chalkLeeSubquestionLayoutTransaction(state, position, 1);
+    const split = splitQuestionParts(node.toJSON(), 1, newId, { rememberWriting: true });
     if (!split) return null;
-    tr = split;
-    start = position + 2 + tr.doc.nodeAt(position)!.firstChild!.nodeSize;
+    let group: PMNode;
+    try { group = groupForRange(state, split, position, position + node.nodeSize); }
+    catch { return null; }
+    tr.replaceWith(position, position + node.nodeSize, group);
+    start = position + 2 + group.firstChild!.nodeSize;
   } else {
     const original = node.firstChild!;
     const material = action === "first" ? [...parts(original)] : [];
@@ -124,4 +132,102 @@ export function questionWithoutLastPart(group: PMNode): PMNode | null {
   const room = [...parts(last.firstChild!), ...parts(last)].filter(isRoom);
   const stem = nodes.questionStem.createChecked(material.attrs, [...parts(material), ...extra, ...room]);
   return nodes.question.createChecked({ ...group.attrs, answerSpace: last.attrs.answerSpace }, [stem, ...parts(restored).filter(isSolution)]);
+}
+
+/** Flatten only a question's own parts. Options and links to blanks need their separate owners. */
+export function canJoinSubquestions(group: PMNode) {
+  return ordinaryGroup(group) && !parts(group.child(1)).some(hasOptions);
+}
+
+/** The action always applies to the whole group, even from a part's toolbar. */
+export function joinableGroupAt(doc: PMNode, position: number) {
+  const at = doc.resolve(position);
+  const start = at.parent.type.name === "subQuestionList" ? at.before(-1) : position;
+  const group = doc.nodeAt(start);
+  return group && canJoinSubquestions(group) ? { group, start } : null;
+}
+
+/** Number the opening paragraph without rewriting its inline marks, formulas, pictures or subsequent blocks. */
+function appendNumbered(target: PMNode[], region: PMNode, label: string) {
+  const blocks = parts(region).filter(block => block.attrs.runtimeAuto == null);
+  const first = blocks[0], schema = region.type.schema;
+  const source: PartWriting | null = first?.attrs.runtimeAuthoringSource?.kind === "part-number" ? first.attrs.runtimeAuthoringSource : null;
+  const value = chalkLeeQuestionLabelValue(label);
+  const marker = source && chalkLeeQuestionLabelValue(source.marker) === value ? source.marker : label;
+  const written = region.toJSON();
+  // A typed (2) can replace ②. In the other direction, ① and ② may be steps within (1).
+  const alreadyNumbered = chalkLeeSolutionWritesNumber(written, marker)
+    || value !== null && marker === chalkLeeCircledNumber(value) && chalkLeeSolutionWritesNumber(written, `(${value})`);
+  if (!label || !source && alreadyNumbered) {
+    target.push(...blocks);
+    return;
+  }
+  if (first?.type.name !== "paragraph") {
+    target.push(schema.nodes.paragraph.create({ id: newId() }, schema.text(label)), ...blocks);
+    return;
+  }
+  const previous = target.at(-1);
+  const sameLine = source && previous?.type.name === "paragraph" && previous.attrs.id === source.line;
+  // A number typed after splitting replaces the marker, but the separator still belongs between the parts.
+  const separator = source && (sameLine || first.attrs.id === source.line) ? source.before : "";
+  const prefix = separator + (alreadyNumbered ? "" : marker + (source?.after ?? ""));
+  const inline = prefix.split("\n").flatMap((text, index) => [
+    ...index ? [schema.nodes.hardBreak.create()] : [], ...text ? [schema.text(text)] : []
+  ]);
+  const content = Fragment.fromArray(inline).append(first.content);
+  if (sameLine) target[target.length - 1] = previous.copy(previous.content.append(content));
+  else target.push(first.type.createChecked({ ...first.attrs, runtimeAuthoringSource: null }, content));
+  target.push(...blocks.slice(1));
+}
+
+/** 合回题干 keeps the parent and the current contents of every part, including edits made after splitting. */
+export function joinSubquestionsTransaction(state: EditorState, position: number): Transaction | null {
+  const found = joinableGroupAt(state.doc, position);
+  if (!found) return null;
+  const { group, start } = found, { nodes } = state.schema;
+  // Restore answers printed at the end as well as those shown immediately below each part.
+  const restored = state.schema.nodeFromJSON(restoreChalkLeeGroupSolutions(group.toJSON()));
+  const material = restored.firstChild!, items = parts(restored.child(1));
+  const body = parts(material).filter(block => block.attrs.runtimeAuto == null);
+  if (body.length === 1 && body[0].type.name === "paragraph" && !body[0].content.size) body.pop();
+  const tags = new Set<string>(group.attrs.tags ?? []);
+  const numbered: { question: PMNode; label: string }[] = [];
+  const style = state.doc.attrs.runtimeLayout?.questionNumbering?.subStyle ?? "paren";
+  for (const item of items) {
+    if (item.type.name === "questionMaterial") {
+      body.push(...parts(item));
+      continue;
+    }
+    const number = item.attrs.number;
+    const label = number?.mode === "none" ? "" : number?.mode === "fixed"
+      ? chalkLeeQuestionLabelText(style, number.label) : chalkLeeQuestionNumberText(style, numbered.length + 1);
+    numbered.push({ question: item, label });
+    appendNumbered(body, item.firstChild!, label);
+    body.push(...parts(item).filter(isRoom));
+    for (const tag of item.attrs.tags ?? []) tags.add(tag);
+  }
+  const stem = nodes.questionStem.createChecked(material.attrs, body.length ? body : nodes.paragraph.create({ id: newId() }));
+  const solutions = ["questionAnswer", "questionAnalysis"].flatMap(type => {
+    const common = parts(restored).find(child => child.type.name === type);
+    const content = common ? [...parts(common)] : [];
+    let first = common, ai = common?.attrs.origin === "ai";
+    for (const { question, label } of numbered) {
+      const region = parts(question).find(child => child.type.name === type);
+      if (!region) continue;
+      first ??= region;
+      ai ||= region.attrs.origin === "ai";
+      appendNumbered(content, region, label);
+    }
+    return first ? [first.type.createChecked({ ...first.attrs, origin: ai ? "ai" : null }, content)] : [];
+  });
+  const attrs = { ...group.attrs };
+  if (tags.size) attrs.tags = [...tags];
+  if (numbered.every(({ question }) => question.attrs.answerSpace === "none")) attrs.answerSpace = "none";
+  for (const key of ["roomPt", "solvedRoomPt"]) {
+    const spaces = numbered.map(({ question }) => question.attrs[key]).filter(value => typeof value === "number");
+    if (spaces.length) attrs[key] = Math.min(QUESTION_ROOM_MAX_PT, spaces.reduce((a, b) => a + b, attrs[key] ?? 0));
+  }
+  const question = nodes.question.createChecked(attrs, [stem, ...solutions]);
+  const tr = state.tr.replaceWith(start, start + group.nodeSize, question);
+  return closeHistory(tr.setSelection(TextSelection.near(tr.doc.resolve(start + 1)))).scrollIntoView();
 }
