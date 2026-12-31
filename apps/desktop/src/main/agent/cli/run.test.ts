@@ -349,7 +349,9 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     service.approve(conversationId, approval.id, true);
     const conversation = await settled(conversationId);
     expect(conversation.error).toBeNull();
-    expect(ui).toHaveBeenCalledWith({ action: "file", operation: "trash", path: path.join(root, "旧试卷.chalklee") });
+    expect(ui).toHaveBeenCalledExactlyOnceWith({
+      action: "file", operation: "trash", path: path.join(root, "旧试卷.chalklee"), keepQuestions: true
+    });
     expect(conversation.messages.map(message => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
     expect(conversation.messages[2]).toMatchObject({ role: "toolResult", toolName: "file_trash", isError: false, text: expect.stringContaining("旧试卷.chalklee") });
     // Streamed text and the full message that repeats it show once.
