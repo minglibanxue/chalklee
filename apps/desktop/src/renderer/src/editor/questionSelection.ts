@@ -114,7 +114,7 @@ export function trackChalkLeeQuestionSelection(
       clear();
       const blankPaper = element === content || element === content.parentElement
         || element.matches(".chalklee-paper, .chalklee-paper-sheet, .chalklee-editor-scroll")
-        || Boolean(element.closest(".chalklee-page-gap, [data-chalklee-page-break]"));
+        || Boolean(element.closest(".chalklee-page-gap"));
       if (blankPaper) {
         // ProseMirror otherwise maps an empty page margin back to the nearest question.
         event.preventDefault();

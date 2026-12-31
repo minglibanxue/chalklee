@@ -22,6 +22,7 @@ import { chalkLeeNudgeSelectedImage } from "../imageDrag";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
 import { chalkLeeMathNodeView } from "../mathNodeView";
+import { chalkLeePageBreakNodeView, deleteChalkLeePageBreakAtSelection } from "../pageBreak";
 import { formulaPlainText } from "../../../../shared/document/mathLatex";
 import { chalkLeeBlankNodeView } from "../blankTyping";
 import { chalkLeeIsInSelection } from "../selectedObjects";
@@ -391,7 +392,14 @@ export const ChalkLeePageBreakNode = Node.create({
     runtimeAuto: { default: null, rendered: false, parseHTML: () => null }
   }),
   parseHTML: () => [{ tag: "div[data-chalklee-page-break]" }, { tag: "hr[data-chalklee-page-break]" }, { tag: "div[data-chalklee-column-start]" }],
-  renderHTML: ({ node }) => node.attrs.column ? ["div", { "data-chalklee-column-start": node.attrs.column, "data-node-id": node.attrs.id }] : ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符 · 下一页"]]
+  renderHTML: ({ node }) => node.attrs.column ? ["div", { "data-chalklee-column-start": node.attrs.column, "data-node-id": node.attrs.id }] : ["div", { "data-chalklee-page-break": "", "data-node-id": node.attrs.id, ...(node.attrs.runtimeAuto ? { "data-output": "" } : {}) }, ["span", {}, "分页符"]],
+  addNodeView: () => chalkLeePageBreakNodeView,
+  addKeyboardShortcuts() {
+    return {
+      Backspace: () => deleteChalkLeePageBreakAtSelection(this.editor.view, -1),
+      Delete: () => deleteChalkLeePageBreakAtSelection(this.editor.view, 1)
+    };
+  }
 });
 
 /** A thin rule across the text width; a pasted `<hr>` becomes one unless it marks a page break. */

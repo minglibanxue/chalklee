@@ -5,24 +5,7 @@ import { bindPaperToolHole } from "./floatingBarPlacement";
 import { bindPaperToolScale } from "./viewport";
 import { drawPaperFormula } from "./paperFormulas";
 import { standingFormulaAlign } from "../../../shared/document/mathLatex";
-
-const SVG = "http://www.w3.org/2000/svg";
-// lucide "trash-2", the icon other things on the paper are deleted with.
-const TRASH = ["M3 6h18", "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2", "M10 11v6", "M14 11v6"];
-
-function trashIcon() {
-  const svg = document.createElementNS(SVG, "svg");
-  for (const [name, value] of Object.entries({
-    width: "15", height: "15", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "1.9",
-    "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"
-  })) svg.setAttribute(name, value);
-  for (const d of TRASH) {
-    const path = document.createElementNS(SVG, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  return svg;
-}
+import { paperToolIcon } from "./paperToolIcon";
 
 /** The formula is static on the paper; it is written in its place once clicked or asked for. */
 export function chalkLeeMathNodeView({ editor, node, getPos }: NodeViewRendererProps): NodeView {
@@ -152,7 +135,7 @@ function mathView(node: NodeViewRendererProps["node"], editor?: NodeViewRenderer
         const trash = toolButton("删除公式", remove);
         trash.className = "danger";
         trash.title = "删除公式（可撤销）";
-        trash.append(trashIcon());
+        trash.append(paperToolIcon(document, "trash-2"));
         const preview = (on: boolean) => () => formula.classList.toggle("is-delete-preview", on);
         for (const name of ["mouseenter", "focus"]) trash.addEventListener(name, preview(true));
         for (const name of ["mouseleave", "blur"]) trash.addEventListener(name, preview(false));

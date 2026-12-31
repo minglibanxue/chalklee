@@ -137,6 +137,7 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-ui-scrollbar": "var(--cm-neutral-step-8)",
     "--cm-document-paper-bg": "#ffffff",
     "--cm-document-paper-ink": "#111111",
+    "--cm-document-paper-muted": slate.slate11,
     "--cm-document-paper-rule": "#aaaaaa",
     // The paper stays white in dark mode, so notes on it keep the light amber steps.
     "--cm-document-paper-flag-bg": amber.amber3,

@@ -19,6 +19,12 @@
 }
 
 @media screen {
+  .chalklee-editor-content[contenteditable="true"]:not(:is([data-layout-sample], [data-typesetting]) *) [data-chalklee-page-break]:hover:not(.ProseMirror-selectednode) > span {
+    /* The paper stays white even when the controls on it use the dark appearance. */
+    background: linear-gradient(var(--cm-theme-hover-bg) 0 0), var(--cm-ui-surface-bright);
+    color: var(--cm-theme-hover-fg);
+  }
+
   /* Reject unhovered paper elements before matching long lists of controls. */
   :root[data-appearance] body :hover:where(button, a[href], summary, [role="button"], [role="tab"]):not(:disabled):not([aria-disabled="true"]):not(:where(
     .tree-folder-button[data-pinned],

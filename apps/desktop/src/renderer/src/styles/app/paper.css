@@ -254,6 +254,7 @@ img.ProseMirror-separator {
 .chalklee-paper:not([data-column-count="1"])[data-column-count] [data-chalklee-page-break] {
   break-after: column;
   margin-inline: 0;
+  padding-inline: 0;
 }
 
 

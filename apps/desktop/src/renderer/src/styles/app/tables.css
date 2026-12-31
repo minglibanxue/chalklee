@@ -652,13 +652,15 @@
 .chalklee-table-node.is-delete-preview > table { outline: 2px solid var(--cm-ui-danger-border); outline-offset: 2px; }
 
 [data-chalklee-page-break] {
+  --break-rule: var(--cm-document-paper-guide);
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 18px -24px;
-  color: var(--cm-ui-muted);
+  padding-inline: 24px;
+  color: var(--cm-document-paper-muted);
   font-size: var(--cm-font-size-small);
-  letter-spacing: .04em;
+  letter-spacing: .025em;
   white-space: nowrap;
 }
 
@@ -668,17 +670,65 @@
 [data-chalklee-page-break]::before,
 [data-chalklee-page-break]::after {
   content: "";
-  height: 0;
+  height: .5px;
   flex: 1;
-  border-top: 1px dashed color-mix(in srgb, var(--cm-ui-muted) 42%, transparent);
+  background: repeating-linear-gradient(to right, var(--break-rule) 0 4px, transparent 4px 8px);
 }
 
+/* Start both rules with a whole dash beside the label. */
+[data-chalklee-page-break]::before { transform: scaleX(-1); }
+
 [data-chalklee-page-break] > span {
-  padding: 3px 8px;
-  color: var(--cm-ui-muted);
+  position: relative;
+  padding: 3px 4px;
+  font-family: var(--cm-ui-font);
+  border-radius: 6px;
+}
+
+[data-chalklee-page-break] > span > svg,
+[data-chalklee-page-break] button {
+  display: none;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+[data-chalklee-page-break] > span > svg { left: 6px; width: 14px; height: 14px; }
+[data-chalklee-page-break] button svg { width: 13px; height: 13px; }
+
+[data-chalklee-page-break] button {
+  right: 1px;
+  width: 24px;
+  height: calc(100% - 2px);
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--cm-ui-muted) 8%, var(--cm-ui-surface));
+  border-radius: 5px;
+  place-items: center;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media screen {
+  .chalklee-editor-content[contenteditable="true"]:not(:is([data-layout-sample], [data-typesetting]) *) [data-chalklee-page-break]:not([data-output]) {
+    cursor: pointer;
+    user-select: none;
+
+    /* Expand equally on both sides, keeping the words in place. */
+    &:is(:hover, .ProseMirror-selectednode, :focus-within) {
+      & > span { padding-inline: 28px; }
+      & > span > svg { display: block; }
+      & button { display: grid; }
+    }
+    &.ProseMirror-selectednode {
+      --break-rule: var(--cm-theme-selection-border);
+      & > span {
+        color: var(--cm-ui-selected-fg);
+        background: var(--cm-ui-selected-bg);
+        box-shadow: inset 0 0 0 .5px var(--cm-theme-state-border);
+      }
+    }
+  }
 }
 
 .chalklee-editor-loading {
