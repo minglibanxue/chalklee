@@ -47,8 +47,8 @@ export class QuestionBankService {
     });
   }
 
-  open(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string) {
-    return this.call("open", root, workspacePapers(tree), validationCacheDirectory);
+  open(root: string, tree: WorkspaceDirectoryNode, validationCacheDirectory?: string, archiveRenames?: QuestionBankArguments<"open">[3]) {
+    return this.call("open", root, workspacePapers(tree), validationCacheDirectory, archiveRenames);
   }
   close() { return this.call("close"); }
   update(...args: QuestionBankArguments<"update">) { return this.call("update", ...args); }
@@ -66,6 +66,8 @@ export class QuestionBankService {
   locate(...args: QuestionBankArguments<"locate">) { return this.call("locate", ...args); }
   copies(...args: QuestionBankArguments<"copies">) { return this.call("copies", ...args); }
   whereabouts(...args: QuestionBankArguments<"whereabouts">) { return this.call("whereabouts", ...args); }
+  archivedVersion(...args: QuestionBankArguments<"archivedVersion">) { return this.call("archivedVersion", ...args); }
+  archiveSummary(...args: QuestionBankArguments<"archiveSummary">) { return this.call("archiveSummary", ...args); }
   orphans(...args: QuestionBankArguments<"orphans">) { return this.call("orphans", ...args); }
   isLastCopy(...args: QuestionBankArguments<"isLastCopy">) { return this.call("isLastCopy", ...args); }
   questionToKeep(...args: QuestionBankArguments<"questionToKeep">) { return this.call("questionToKeep", ...args); }

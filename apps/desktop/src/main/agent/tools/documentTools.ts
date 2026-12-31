@@ -1,3 +1,4 @@
+import { isQuestionCollectionPath } from "../../../shared/questionBank/search";
 import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
 import { WSD_EXPORT_ENABLED, parseOutputPageSelection, type PaperVersion } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
@@ -504,10 +505,12 @@ function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limi
       if (entries.length >= limit) { truncated = true; return; }
       if (child.kind === "directory") {
         const expand = level + 1 < depth;
-        entries.push({ path: `${relative(root, child.path)}/`, kind: "directory", ...(!expand && child.children.length ? { items: child.children.length } : {}) });
+        const folder = relative(root, child.path);
+        entries.push({ path: folder + "/", kind: "directory", ...(isQuestionCollectionPath(folder) ? { questionArchive: true } : {}), ...(!expand && child.children.length ? { items: child.children.length } : {}) });
         if (expand) visit(child.children, level + 1);
       } else {
         entries.push({
+          ...(isQuestionCollectionPath(relative(root, child.path)) ? { questionArchive: true } : {}),
           path: relative(root, child.path), kind: child.extension, kb: Math.max(1, Math.round(child.size / 1024)), modified: new Date(child.modifiedAt).toLocaleDateString("zh-CN"),
           ...(child.convertedTo?.length ? { convertedTo: child.convertedTo.map(file => relative(root, file)) } : {}),
           ...(child.earlierConversions?.length ? { earlierConversions: child.earlierConversions.map(file => relative(root, file)) } : {}),
@@ -527,7 +530,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     name: "workspace_list", label: "查看目录", surfaces: BOTH, kind: "read",
     description: "列出工作区或子目录中的文件夹、PDF、DOC、DOCX、EE、LaTeX、Markdown、HTML 网页和 ChalkLee（可编辑的试卷/讲义），含大小、修改日期，以及 PDF/DOC/DOCX/EE/LaTeX 原稿和 Markdown 已转换出的 ChalkLee（convertedTo），要改内容就改这份 ChalkLee，不改原稿（Markdown 转换后也算原稿，在目录中随 ChalkLee 隐藏）；原稿转换后又被改过时，列出改动前转换出的 ChalkLee（earlierConversions），批量转换同样视为已转换；老师标为不需要转换的原稿（如只用来阅读的课本）带 noConversion，批量转换跳过，不要建议转换；根目录“技能”文件夹中的技能带 skill（它的用途）。路径相对于 ChalkLee 当前工作区。",
     notes: {
-      mcp: "root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和框、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
+      mcp: "questionArchive 标明归档目录及其中的文件，可能是题目的最后一份，不要按重复文件清理。删除前先用 file_trash 的 preview:true 检查影响。root 是 ChalkLee 工作区的完整路径，结果中的路径都相对于它，不要接到你自己的任务目录上。inView 是老师此刻在 ChalkLee 窗口中看的：当前文档、选中的题目、光标所在或选中的段落和框、勾选的题、题库条件；老师说“这份”“这道题”“这里”“选中的题”“这些题”时按它确定，每次重新调用取最新的（只看这个时传 depth:1），没有 inView 时问老师指的是哪份、哪道。"
     },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ description: "子目录，省略为工作区根目录" })),
@@ -677,19 +680,25 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_insert", label: "插入内容", surfaces: BOTH, kind: "write",
-    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。向已有题组插入小题或补充题干（questionMaterial）时，用该题组里小题或补充题干的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：追加到工作区“收录题目”文件夹的当月文档末尾（没有时新建文件夹和文档）。blocks 格式：${AGENT_CONTENT_FORMAT}`,
+    description: `在 ChalkLee 中插入新的标题、段落、表格、图片、题目或题组并保存；已打开的文档实时更新且可撤销。位置用 document_outline 返回的 id。向已有题组插入小题或补充题干（questionMaterial）时，用该题组里小题或补充题干的 id 作 after/before。老师要把题“存到题库”“收起来”又没指定文档时，传 collect:true 代替 path 和位置：写入工作区“归档题目”文件夹的当月文档，自动分卷，按返回的实际路径定位。blocks 格式：${AGENT_CONTENT_FORMAT}`,
     notes: { mcp: `存到题库时，${COLLECT_FILL}${COLLECT_DEDUPE}` },
     parameters: Type.Object({
       path: Type.Optional(PathParam),
-      collect: Type.Optional(Type.Boolean({ description: "存到题库：追加到“收录题目/YYYY年M月.chalklee”末尾，不传 path 与位置" })),
+      collect: Type.Optional(Type.Boolean({ description: "存到题库，按月自动分卷，不传 path 与位置" })),
       blocks: Blocks(1), ...Position, ...TagOptions, expectedRevision: RevisionParam
     }, strict),
     execute: async ({ path: named, collect, blocks, expectedRevision, course, teacherTags, ...where }, host) => {
-      if (collect && (named || where.after || where.before || expectedRevision)) throw new Error("collect 追加到收录题目当月文档末尾，不要同时传 path、位置或 expectedRevision。");
+      if (collect && (named || where.after || where.before || expectedRevision)) throw new Error("collect 追加到归档题目当月文档末尾，不要同时传 path、位置或 expectedRevision。");
       if (!collect && !named) throw new Error("请传 path 指定文档；存到题库时传 collect:true。");
-      const candidate = collect ? await host.documents.collectionDocument() : named!;
-      const filter = !teacherTags ? await filterBlockTags(host, blocks, course, collect ? undefined : candidate) : undefined;
-      const updated = await host.documents.insertContent(candidate, blocks, collect ? { at: "end" } : position(where), expectedRevision ?? filter?.revision, pictureSources(host));
+      const filter = !teacherTags ? await filterBlockTags(host, blocks, course, named) : undefined;
+      if (collect) {
+        const writes = await host.documents.collectContent(blocks, pictureSources(host));
+        await filter?.placed();
+        const volumes = writes.map(write => written(host, write, { insertedIds: write.insertedIds }));
+        return output(volumes.length === 1 ? volumes[0] : { volumes },
+          { documents: writes.map(write => documentRef(write.path, write.insertedIds[0])) });
+      }
+      const updated = await host.documents.insertContent(named!, blocks, position(where), expectedRevision ?? filter?.revision, pictureSources(host));
       await filter?.placed();
       return output(written(host, updated, { insertedIds: updated.insertedIds }), { documents: [documentRef(updated.path, updated.insertedIds[0])] });
     }
@@ -765,14 +774,25 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "content_delete", label: "删除内容", surfaces: BOTH, kind: "destructive",
-    description: "按 id 从 ChalkLee 删除题目、题组、小题、标题、段落、框或图片并保存（figure_redraw 给的图片 id 也可以：只有图片的一行整行删除，文字中或题目里的图片只删这张图）。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进框；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
+    description: "老师要求归档并移除整题时传 keepQuestions:true，归档失败不删除。按 id 从 ChalkLee 删除题目、题组、小题、标题、段落、框或图片并保存（figure_redraw 给的图片 id 也可以：只有图片的一行整行删除，文字中或题目里的图片只删这张图）。只删除老师要求删除或明显多余的内容（重复的标题、转换残留的空段落等），拿不准的不删，改为保留或放进框；只想改文字时用 content_update。删除和其他修改一样可在已打开的文档中撤销，修改前的文档也会保存为版本。完成后告诉老师删了什么。",
     notes: { mcp: "删除前请先征得用户同意。" },
-    parameters: Type.Object({ path: PathParam, ids: Type.Array(Type.String(), { minItems: 1, maxItems: 200 }), expectedRevision: RevisionParam }, strict),
-    execute: async ({ path: candidate, ids, expectedRevision }, host) => {
+    parameters: Type.Object({ path: PathParam, ids: Type.Array(Type.String(), { minItems: 1, maxItems: 200 }), expectedRevision: RevisionParam,
+      keepQuestions: Type.Optional(Type.Boolean({ description: "先归档这些整题或题组，仅适用于整题" })) }, strict),
+    execute: async ({ path: candidate, ids, expectedRevision, keepQuestions }, host) => {
+      let archived: { kept: number; existing: number; skipped: number } | undefined;
+      if (keepQuestions) {
+        const source = await host.documents.readOutline(candidate);
+        if (expectedRevision && expectedRevision !== source.revision) throw new Error("文档已变动，请先重新读取。");
+        if (!host.app || isQuestionCollectionPath(relative(host.root, source.path))) throw new Error("请在打开的工作区中选择普通文档的题目。");
+        const targets = ids.map(questionId => ({ path: source.path, questionId }));
+        archived = await host.app.ui({ action: "archive-questions", paths: [source.path], targets });
+        if (!archived || archived.skipped || !archived.kept && !archived.existing) throw new Error("未能归档全部所选题目，没有删除。");
+        expectedRevision = source.revision;
+      }
       const updated = await host.documents.removeContent(candidate, ids, expectedRevision);
       const names = updated.removedItems.map(item => item.label);
       const summary = `删除了 ${names.slice(0, 3).join("、")}${names.length > 3 ? ` 等 ${names.length} 项` : ""}，可撤销`;
-      return output(written(host, updated, { removed: updated.removedItems }), { documents: [documentRef(updated.path)], summary });
+      return output(written(host, updated, { removed: updated.removedItems, ...(archived ? { archived } : {}) }), { documents: [documentRef(updated.path)], summary });
     }
   }),
   defineTool({

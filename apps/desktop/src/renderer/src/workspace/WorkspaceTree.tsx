@@ -1,4 +1,5 @@
-import { ChevronDown, LoaderCircle, Plus } from "lucide-react";
+import { archiveVolumeName } from "../../../shared/questionBank/archivePaths";
+import { ChevronDown, LoaderCircle, Plus, Search } from "lucide-react";
 import { cloneElement, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { DocumentKind, WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
@@ -161,9 +162,9 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
     if (!drawerRoot) return [];
     if (section === "skills") return listChildren(drawerRoot.children);
     // Monthly archive documents are most useful newest first.
-    return sortWorkspaceSiblings(drawerRoot.children.filter(node => node.kind === "directory" || matchesTreeFile(node, [], renamingPath)),
+    return sortWorkspaceSiblings(folders.archives.flatMap(folder => folder.children).filter(node => node.kind === "directory" || matchesTreeFile(node, [], renamingPath)),
       { field: "name", direction: "descending" });
-  }, [drawerRoot, section, listChildren, renamingPath]);
+  }, [drawerRoot, section, listChildren, renamingPath, folders.archives]);
   const highlightName = useMemo(() => createTextHighlighter(searchWords), [searchWords]);
   // A name entered under 收藏夹 leaves the tree below as it is.
   const keptCreation = creationControls?.creation.kept, keptRename = renameControls?.kept;
@@ -588,18 +589,27 @@ export function WorkspaceTree({ root, expanded, activePath, query, notes, sort, 
             : <KeptFileRow key={node.id} node={node} place={place} state={keptStateOf(node.path)} />)
           : <div className="tree-drawer-empty">还没有收藏</div>
         : <>
+          {section === "archive" && fileActions?.onSearchArchive && drawerChildren.length > 0 &&
+            <button type="button" className="tree-new-skill" onClick={fileActions.onSearchArchive}>
+              <Search size={14} aria-hidden="true" />搜索归档题目
+            </button>}
           {section === "skills" && fileActions?.createSkill && <button type="button" className="tree-new-skill" disabled={disableSkill}
             onClick={startSkill}><Plus size={15} aria-hidden="true" />新建技能</button>}
           {drawerRoot && creationControls && creationPath === drawerRoot.path
             ? <WorkspaceTreeCreateRow key={creationControls.creation.id} {...creationControls} depth={0} />
-            : !drawerChildren.length && (section === "archive" || !fileActions?.createSkill) && <div className="tree-drawer-empty">{section === "archive" ? "还没有归档的题目" : "还没有技能"}</div>}
+            : !drawerChildren.length && (section === "archive" || !fileActions?.createSkill) && <div className="tree-drawer-empty">{section === "archive" ? "归档后，删掉原文档也能搜到这些题。" : "还没有技能"}</div>}
           <TreeRows nodes={drawerChildren} {...rowState} archive={section === "archive"} skillList={section === "skills"} windowFiles={false} nearbyFiles={undefined} fileIcon={keptFileIcon} />
         </>}
       </TreeDrawer> : null}
     </div>
     {contextMenu && contextItems.length > 0 ? <AppContextMenu key={contextMenu.id} x={contextMenu.x} y={contextMenu.y} label={contextMenu.nodes ? `所选 ${contextMenu.nodes.length} 项的操作` : `${contextMenu.skillsOnly ? SKILLS_FOLDER : contextMenu.node.name}的操作`} items={contextItems} onClose={closeContextMenu} /> : null}
     {newSkill && fileActions?.createSkill && <NewSkillDialog onCreate={fileActions.createSkill} onClose={() => setNewSkill(false)} />}
-    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={keepQuestions => { clearSelection(); fileActions?.onTrash(pendingTrash, keepQuestions); setPendingTrash(null); }} /> : null}
+    {pendingTrash ? <TrashDialog root={root} entries={pendingTrash} onClose={() => setPendingTrash(null)} onConfirm={(keepQuestions, preview, selected) => {
+      clearSelection();
+      if (preview) fileActions?.onTrash(pendingTrash, keepQuestions, preview, selected);
+      else fileActions?.onTrash(pendingTrash, keepQuestions);
+      setPendingTrash(null);
+    }} /> : null}
     {pendingCombine && fileActions ? "merge" in pendingCombine
       ? <MergeDialog root={root} files={pendingCombine.merge} onClose={() => setPendingCombine(null)}
         onConfirm={async (paths, name) => { await fileActions.merge!(paths, name); setPendingCombine(null); }} />
@@ -733,7 +743,7 @@ const TreeRowsContent = memo(function TreeRowsContent({ nodes, depth = 0, ...sta
   // Keep stable elements and keys for ordinary files while selection or a folder's drop target changes.
   const plainFiles = useMemo(() => nodes.map(node => node.kind === "file"
     ? <TreeFileRow key={node.id} path={node.path} name={forceExpanded && node.skill?.displayName ? node.skill.displayName : node.name} extension={node.extension} star={starring} icon={showAllIcons ? fileIcon(node.extension) : undefined}
-      month={monthlyFiles ? /^(\d{4}年\d{1,2}月)\.chalklee$/.exec(node.name)?.[1] : undefined} />
+      month={monthlyFiles ? archiveVolumeName(node.name)?.title : undefined} />
     : null), [nodes, fileIcon, showAllIcons, starring, monthlyFiles, forceExpanded]);
   const files = useMemo(() => plainFiles.map((row, index) => {
     if (!row) return null;

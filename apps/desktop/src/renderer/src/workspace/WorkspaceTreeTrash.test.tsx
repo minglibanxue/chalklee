@@ -128,7 +128,7 @@ describe("trash confirmation", () => {
     expect(onTrash).not.toHaveBeenCalled();
   });
 
-  it("offers to keep unique questions only by opt-in on each deletion", async () => {
+  it("offers distinct archive and direct actions, counts complete copies and handles a pending scan", async () => {
     const count = vi.fn(async () => ({ ready: true, total: 20, count: 12 }));
     Object.assign(window.chalkLee, { countOrphanQuestions: count });
     const note = file("讲义.pdf");
@@ -136,39 +136,31 @@ describe("trash confirmation", () => {
     openTrash(chalklee.path);
     await act(async () => {});
     expect(count).toHaveBeenCalledWith([chalklee.path]);
-    const box = dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!;
-    expect(dialog()?.textContent).toContain("这份文档共有 20 道题，其中 12 道在其他文档里没有。");
-    expect(dialog()?.textContent).toContain("将这 12 道题存进“收录题目”文件夹");
-    expect(box.checked).toBe(false);
-    expect(dialog()?.textContent).toContain("删除后，这 12 道题会随文档从题库中消失。");
-    act(() => { box.checked = true; box.click(); });
-    expect(dialog()?.textContent).toContain("若不勾选，这 12 道题会随文档从题库中消失。");
-    expect(box.checked).toBe(true);
-    dispatch(dialog()!.querySelector("footer button.danger")!, "click");
-    expect(onTrash).toHaveBeenLastCalledWith([chalklee], true);
+    expect(dialog()?.textContent).toContain("这份文档共 20 道题");
+    expect(dialog()?.textContent).toContain("12 道题只保存在这里");
+    expect(dialog()?.textContent).toContain("归档 12 题并删除");
+    dispatch(dialog()!.querySelector("footer button.primary")!, "click");
+    expect(onTrash).toHaveBeenLastCalledWith([chalklee], true, expect.objectContaining({ count: 12 }), undefined);
 
     count.mockResolvedValueOnce({ ready: true, total: 12, count: 12 });
     openTrash(chalklee.path);
     await act(async () => {});
-    expect(dialog()?.textContent).toContain("这份文档共有 12 道题，其他文档里都没有。");
-    expect(dialog()!.querySelector<HTMLInputElement>(".chalklee-trash-keep input")!.checked).toBe(false);
-    expect(dialog()?.textContent).toContain("删除后，这 12 道题会随文档从题库中消失。");
-    dispatch(dialog()!.querySelector("footer button.danger")!, "click");
-    expect(onTrash).toHaveBeenLastCalledWith([chalklee], false);
+    expect(dialog()?.textContent).toContain("直接删除后，这 12 道题将无法搜到");
+    dispatch(dialog()!.querySelector("footer button.trash-direct")!, "click");
+    expect(onTrash).toHaveBeenLastCalledWith([chalklee], false, expect.objectContaining({ count: 12 }), undefined);
 
     count.mockResolvedValueOnce({ ready: true, total: 15, count: 0 });
     openTrash(chalklee.path);
     await act(async () => {});
-    expect(dialog()?.textContent).toContain("这份文档共有 15 道题，其他文档里都有留存，删除后题库不会少题。");
-    expect(dialog()?.querySelector(".chalklee-trash-keep")).toBeNull();
+    expect(dialog()?.textContent).toContain("15 道题在其他文档中都有留存");
+    expect(dialog()?.querySelector("footer button.primary")).toBeNull();
     dispatch(dialog()!.querySelector("footer button")!, "click");
 
     count.mockResolvedValueOnce({ ready: false, total: 0, count: 0 });
     openTrash(chalklee.path);
     await act(async () => {});
-    expect(dialog()?.textContent).toContain("题库还在整理，暂无法确认其中有多少道题在其他文档里没有。");
-    expect(dialog()?.textContent).toContain("将只在这份文档里的题存进“收录题目”文件夹");
-    expect(dialog()?.textContent).toContain("删除后，只在这里的题会随文档从题库中消失。");
+    expect(dialog()?.textContent).toContain("题库正在整理");
+    expect(dialog()?.textContent).toContain("先归档再删除");
     dispatch(dialog()!.querySelector("footer button")!, "click");
 
     count.mockClear();
@@ -182,6 +174,28 @@ describe("trash confirmation", () => {
     openTrash(chalklee.path);
     await act(async () => {});
     expect(dialog()?.querySelector(".chalklee-trash-questions")).toBeNull();
+  });
+
+  it("keeps just the versions the teacher picked and never archives an archive into itself", async () => {
+    const items = [1, 2].map(i => ({ path: chalklee.path, number: String(i), documentTitle: "试卷",
+      questionId: "q" + i, contentHash: "h" + i, stem: "试题 " + i, different: i === 1 }));
+    const count = vi.fn().mockResolvedValueOnce({ ready: true, total: 5, count: 2, items })
+      .mockResolvedValueOnce({ ready: true, count: 2, total: 5, archiveOnly: true });
+    Object.assign(window.chalkLee, { countOrphanQuestions: count });
+    const { onTrash } = mount();
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(dialog()?.textContent).toContain("有差异");
+    dispatch(dialog()!.querySelector(".trash-details")!, "click");
+    const checkbox = dialog()!.querySelector<HTMLInputElement>("input")!;
+    act(() => { checkbox.checked = false; checkbox.click(); });
+    expect(dialog()?.textContent).toContain("归档 1 题并删除");
+    dispatch(dialog()!.querySelector("footer button.primary")!, "click");
+    expect(onTrash).toHaveBeenCalledWith([chalklee], true, expect.anything(), [items[1]]);
+    openTrash(chalklee.path);
+    await act(async () => {});
+    expect(dialog()?.getAttribute("aria-label")).toContain("归档文档");
+    expect(dialog()?.querySelector("footer button.primary")).toBeNull();
   });
 
   it("lists selected names and folder contents on multi-select, and uses Recycle Bin wording on Windows", () => {

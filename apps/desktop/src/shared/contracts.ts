@@ -20,7 +20,7 @@ import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
-import type { KeptQuestions, LastQuestionCopy, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail, QuestionWhereabouts, ReplacementQuestion } from "./questionBank/search";
+import type { ArchivePreview, DeletedQuestionCopy, KeptQuestions, LastQuestionCopy, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionsEditResult, QuestionTarget, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail, QuestionWhereabouts, ReplacementQuestion } from "./questionBank/search";
 import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -92,6 +92,8 @@ export interface WorkspaceFileNode {
 export type WorkspaceNode = WorkspaceDirectoryNode | WorkspaceFileNode;
 
 export interface WorkspaceSnapshot {
+  /** Present after moving the legacy archive, including when no names collided. */
+  archiveRenames?: import("./questionBank/archivePaths").ArchiveRenames;
   root: WorkspaceDirectoryNode;
   scannedAt: number;
   fileCount: number;
@@ -627,14 +629,17 @@ export interface ChalkLeeDesktopApi extends BackupApi {
   readQuestionWhereabouts?(path: string, questionId: string): Promise<QuestionWhereabouts | null>;
   readQuestionBasket(): Promise<QuestionBasketItem[]>;
   writeQuestionBasket(items: QuestionBasketReference[]): Promise<QuestionBasketItem[]>;
-  /** Keeps a ready-made question at the end of this month's 收录题目 document (made on first use), keeping its ID when free, and indexes it. */
+  /** Keeps a ready-made question at the end of this month's 归档题目 document (made on first use), keeping its ID when free, and indexes it. */
   collectQuestion?(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }): Promise<{ path: string; relativePath: string; documentTitle: string; questionId: string }>;
   /** Check the live question before replacing it. Only an explicit choice saves its latest revision. */
   isLastQuestionCopy(question: ReplacementQuestion): Promise<LastQuestionCopy>;
   keepReplacedQuestion(path: string, questionId: string, modifiedAt: number): Promise<KeptQuestions>;
   /** How many questions only these files or folders hold, which leave the library with them; `ready` is false while the library is still being read. */
-  countOrphanQuestions?(paths: string[]): Promise<{ ready: boolean; count: number; total?: number }>;
-  /** Copies those questions to the end of this month's 收录题目 document, made on first use; the documents are saved first. */
+  countOrphanQuestions?(paths: string[]): Promise<ArchivePreview>;
+  readArchiveSummary?(path: string): Promise<{ total: number; saved: number } | null>;
+  archiveDeletedQuestion?(copy: DeletedQuestionCopy): Promise<KeptQuestions>;
+  archiveQuestions?(paths: string[], targets?: QuestionTarget[]): Promise<KeptQuestions>;
+  /** Copies those questions to the end of this month's 归档题目 document, made on first use; the documents are saved first. */
   keepOrphanQuestions?(paths: string[]): Promise<KeptQuestions>;
   /** Where questions with these IDs are saved in the workspace, as the library index knows them. */
   locateQuestions?(questionIds: string[]): Promise<Array<{ path: string; relativePath: string; documentTitle: string; questionId: string }>>;

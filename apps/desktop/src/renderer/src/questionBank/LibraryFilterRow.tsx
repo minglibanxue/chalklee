@@ -4,7 +4,7 @@ import { regionProvince } from "../../../shared/questionBank/regions";
 import type { QuestionBankCount } from "../../../shared/questionBank/search";
 import { foldLibraryFilterRow, type LibraryFilterFold } from "./libraryFilterFold";
 
-export interface LibraryFilterOption { key: string; label: string; count: number; on: boolean; disabled: boolean }
+export interface LibraryFilterOption { key: string; label: string; count?: number; on: boolean; disabled: boolean }
 
 export interface LibraryFilterRowProps {
   /** Names the row in the remembered choice of which long rows show all their values. */
@@ -71,7 +71,7 @@ export function LibraryFilterRow({ id, name, options, onPick, hint }: LibraryFil
               className={`question-library-option${hidden ? " is-hidden" : pinned ? " is-pinned" : ""}`}
               aria-pressed={option.on} aria-hidden={hidden || undefined} tabIndex={hidden ? -1 : undefined}
               disabled={!option.on && option.disabled} onClick={() => onPick(option.on ? null : option.key)}>
-              {option.label}<em>{option.count}</em>
+              {option.label}{option.count != null && <em>{option.count}</em>}
             </button>
           );
         })}

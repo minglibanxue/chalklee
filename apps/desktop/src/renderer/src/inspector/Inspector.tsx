@@ -225,7 +225,7 @@ export function Inspector({ width, pane, hidden, file, inspectorTarget, page = "
             <SidebarOverlayScrollArea ref={element => { scrollers.current.document = element; }} className="inspector-tab-content document-properties-tab">
               {isChalkLee ? (target ? template ? <ChalkLeeDocumentProperties key={file?.path} template layPage={layPage} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} togglePaperElement={target.togglePaperElement} stylesHost={questionInspector.setStylesHost} />
-                : <ChalkLeeDocumentProperties key={file?.path} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} layPage={layPage} page={target.page} onPageChange={target.changePage}
+                : <ChalkLeeDocumentProperties key={file?.path} archiveSource={!hidden && relativePath && file ? { path: file.path, relativePath } : undefined} skill={file?.skill} questions={target.questionStats} onRevealQuestionWithout={target.revealQuestionWithout} layPage={layPage} page={target.page} onPageChange={target.changePage}
                 elements={target.paperElements} paperLabels={target.paperLabels} openPaperElement={target.openPaperElement} togglePaperElement={target.togglePaperElement}
                 stylesHost={questionInspector.setStylesHost} tidyHost={questionInspector.setTidyHost} rowHosts={rowHosts}
                 paper={target.paper} detected={detectedPaper} detectedCitation={detectedPaper?.citation} course={target.paperCourse} onPaperChange={target.changePaper} typeset={target.typeset} />

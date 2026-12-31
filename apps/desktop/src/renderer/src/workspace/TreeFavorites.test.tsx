@@ -127,7 +127,8 @@ describe("workspace drawer at the foot of the tree", () => {
     const entry: WorkspaceFileNode = { ...file(packagePath, "SKILL.md"), extension: "md", skill: { displayName: "课后练习", description: "按讲义出题" } };
     const paper = file(archive, "2026年12月.chalklee");
     const data = folder("/workspace", [
-      folder(archive, [file(archive, "2026年9月.chalklee"), paper]), folder(skills, [task, folder(packagePath, [entry])]),
+      folder(archive, [file(archive, "2026年9月.chalklee"), paper,
+        file(archive, "2026年12月（2）.chalklee"), file(archive, "2026年12月（10）.chalklee")]), folder(skills, [task, folder(packagePath, [entry])]),
       folder("/workspace/例子", [folder("/workspace/例子/技能", [])])
     ]);
     const onOpen = vi.fn(), onOpenChange = vi.fn(), onSelectPath = vi.fn();
@@ -141,7 +142,7 @@ describe("workspace drawer at the foot of the tree", () => {
     expect(inTree(skills)).toBeUndefined();
     expect(inTree("/workspace/例子/技能")).toBeDefined();
     dispatch(container.querySelector('[data-section-button="archive"]')!, "click");
-    expect(keptRows()).toEqual(["2026年12月", "2026年9月"]);
+    expect(keptRows()).toEqual(["2026年12月（10）", "2026年12月（2）", "2026年12月", "2026年9月"]);
     dispatch(kept(paper.path), "click");
     expect(onOpen).toHaveBeenCalledWith(paper);
     expect(onSelectPath).toHaveBeenCalledWith(paper.path);

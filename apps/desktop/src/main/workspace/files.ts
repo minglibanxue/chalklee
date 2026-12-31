@@ -11,6 +11,7 @@ import path from "node:path";
 import { linkWorkspaceConversions } from "../conversion/workspaceLinks";
 import { applyAnswerLinks } from "./answerLinks";
 import { markOriginalsNotNeedingConversion } from "./conversionMarks";
+import { generatedArchiveGuides } from "./archiveGuide";
 import { latexSubfiles, pruneWorkspaceNodes } from "./latexSubfiles";
 import { readChalkLeeArchiveMetadata } from "@chalklee/format";
 import type { VerifyWorkspaceArchive } from "./archiveValidation";
@@ -128,7 +129,9 @@ export async function scanWorkspace(rootPath: string, { workspaceRoot = rootPath
       : undefined
   ]);
   // .tex files read by another .tex are part of it, converted with it, and not listed.
-  const subfiles = await latexSubfiles(files);
+  const canonicalWorkspaceRoot = workspaceRoot === rootPath ? canonicalRoot : await realpath(workspaceRoot);
+  const [subfiles, guides] = await Promise.all([latexSubfiles(files), generatedArchiveGuides(canonicalWorkspaceRoot, files)]);
+  for (const guide of guides) subfiles.add(guide);
   if (subfiles.size) {
     root.children = pruneWorkspaceNodes(root.children, subfiles);
     for (let index = files.length - 1; index >= 0; index--) if (subfiles.has(path.normalize(files[index].path))) files.splice(index, 1);
@@ -138,7 +141,6 @@ export async function scanWorkspace(rootPath: string, { workspaceRoot = rootPath
   // read their own inputs. Mixed workspaces keep byte-exact validation before
   // hiding originals or reporting whether conversion results are available.
   const verifyLinks = !browseFirst || files.some(file => isOriginalKind(file.extension) || isMarkdownKind(file.extension));
-  const canonicalWorkspaceRoot = workspaceRoot === rootPath ? canonicalRoot : await realpath(workspaceRoot);
   await Promise.all([
     ...(verifyLinks ? [linkWorkspaceConversions(files, { archiveCache, verifyArchive, skillsFolder: path.join(canonicalWorkspaceRoot, SKILLS_FOLDER) }, workspaceRoot === rootPath).then(() => archiveCache?.save())] : []),
     markSkills(canonicalWorkspaceRoot, files),

@@ -1,14 +1,17 @@
 import { Info, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { SearchArchiveContext } from "../questionBank/QuestionArchive";
+import { useContext, useState } from "react";
 import type { OpenTab } from "./tabs";
 
 export function SourceChangeBanner({ tab, onReload }: { tab: OpenTab; onReload(): void }) {
+  const archive = useContext(SearchArchiveContext);
   if (!tab.stale) return null;
   return (
     <div className={`source-change-banner${tab.missing ? " missing" : ""}`}>
       <RefreshCw size={15} />
       <strong>{tab.missing ? "源文件已移动或删除" : "源文件已更新"}</strong>
       <span>{tab.dirty ? "磁盘版本与当前编辑内容不同，请先决定保留哪一份。" : tab.content ? "当前仍显示已加载的内容。" : "文件暂时无法读取。"}</span>
+      {tab.missing && tab.file.extension === "chalklee" && archive && <button type="button" title="查看已归档的题目，未归档的内容可尝试从系统废纸篓或回收站恢复" onClick={() => archive()}>查看归档题目</button>}
       {!tab.missing ? <button type="button" onClick={onReload}>重新加载</button> : null}
     </div>
   );

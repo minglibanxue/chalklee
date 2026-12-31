@@ -33,7 +33,7 @@ export const questionKey = (entry: { path: string; questionId: string }) => `${e
 export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
 
 export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
-  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "region", label: "地区" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }
+  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "region", label: "地区" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }, { key: "archive", label: "归档" }
 ];
 /** Knowledge is of a kind and for a grade; years, types, difficulty and answers are the questions' own. */
 export const KNOWLEDGE_FILTER_ROWS: typeof LIBRARY_FILTER_ROWS = [{ key: "kind", label: "种类" }, ...LIBRARY_FILTER_ROWS.filter(row => row.key === "grade")];
@@ -45,6 +45,7 @@ export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string 
   if (key === "region") return regionLabel(String(value));
   if (key === "grade") return questionGradeLabel(Number(value));
   if (key === "kind") return String(value);
+  if (key === "archive") return value === "saved" ? "已归档" : "未归档";
   if (key === "solution") return QUESTION_SOLUTION_LABELS[value as keyof typeof QUESTION_SOLUTION_LABELS] ?? String(value);
   return QUESTION_DIFFICULTY_LABELS[value as keyof typeof QUESTION_DIFFICULTY_LABELS] ?? String(value);
 }
@@ -299,9 +300,9 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
       // The worker handles one search at a time. After a slow search, send only the latest input.
       if (inFlight.current) await inFlight.current.catch(() => {});
       if (cancelled) return;
-      const { kind: _knowledgeKind, ...questionFilters } = filters;
+      const { kind: _knowledgeKind, archive, ...questionFilters } = filters;
       const request: QuestionBankSearchRequest = {
-        query, ...questionFilters, sort, limit,
+        query, ...questionFilters, ...(archive ? { archive } : {}), sort, limit,
         tagUnits: units.length ? units : null, tagMatch, untagged: currentSelection.scope === "untagged",
         ...(currentSelection.scope === "removed" ? { removed: true } : {}), ...locations
       };
@@ -405,7 +406,7 @@ export function assistantSearchConditions(search: AssistantQuestionSearch): Libr
   const tags = search.tags ?? [];
   return {
     query: search.query?.trim() ?? "",
-    filters: { year: search.year ?? null, grade: search.grade ?? null, region: search.region ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null, kind: null },
+    filters: { ...(search.archive ? { archive: search.archive } : {}), year: search.year ?? null, grade: search.grade ?? null, region: search.region ?? null, type: search.type ?? null, difficulty: search.difficulty ?? null, solution: search.solution ?? null, kind: null },
     selection: search.removed ? { scope: "removed", nodes: [] } : search.untagged ? { scope: "untagged", nodes: [] } : tags.length ? { scope: "tags", nodes: tags.map(name => ({ kind: "tag", name })) } : ALL_QUESTIONS,
     matchAll: tags.length > 1 || loadFlag(MATCH_KEY),
     folders: search.folders ?? []

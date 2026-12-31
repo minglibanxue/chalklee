@@ -1,3 +1,4 @@
+import { isQuestionCollectionPath } from "../../../shared/questionBank/search";
 import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection } from "@tiptap/pm/state";
@@ -487,7 +488,8 @@ function CardPaper({ item, snapshot, editing, active, foldLong = true, showSolut
   const foldable = foldLong && questionCardFolds(shownHeight) && !loaded;
   const fade = !folded ? undefined : windowTop > 0 ? windowTop + QUESTION_CARD_FOLD_HEIGHT < shownHeight - 1 ? "both" : "top" : "bottom";
   const syncPapers = loaded?.syncPapers ?? 1;
-  const hint = error ?? notice ?? (saving ? "正在保存…" : editing && syncPapers > 1 ? `修改会同步到 ${syncPapers} 份文档` : null);
+  const includesArchive = editing && syncPapers > 1 && [item, ...item.duplicates].some(copy => isQuestionCollectionPath(copy.relativePath));
+  const hint = error ?? notice ?? (saving ? "正在保存…" : editing && syncPapers > 1 ? `修改会同步到 ${syncPapers} 份文档` + (includesArchive ? "，含归档" : "") : null);
   return (
     <div ref={shellRef} className="question-card-sheet"
       onClick={editing ? event => event.stopPropagation() : undefined}

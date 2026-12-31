@@ -22,7 +22,7 @@ export const MAX_RECENT_DOCUMENTS = 8;
  * workspace is known; a workspace without its own record yet takes it only if it was that workspace's or is from
  * before records were kept per workspace.
  */
-export function loadSession(root?: string): { paths: string[]; activePath: string | null; besidePaths: string[]; mainActivePath: string | null; besideActivePath: string | null; originalPaths: string[] } {
+export function loadSession(root?: string, resolve = (path: string) => path): { paths: string[]; activePath: string | null; besidePaths: string[]; mainActivePath: string | null; besideActivePath: string | null; originalPaths: string[] } {
   const read = (key: string) => {
     try {
       const parsed = JSON.parse(localStorage.getItem(key) ?? "null") as { root?: unknown; paths?: unknown; activePath?: unknown; besidePaths?: unknown; mainActivePath?: unknown; besideActivePath?: unknown; originalPaths?: unknown } | null;
@@ -34,14 +34,14 @@ export function loadSession(root?: string): { paths: string[]; activePath: strin
   const last = read(SESSION_KEY);
   const parsed = (root ? read(`${SESSION_KEY}:${root}`) : null)
     ?? (!root || last?.root === undefined || last.root === root ? last : null) ?? {};
-  const paths = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  const paths = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(resolve) : [];
   return {
     paths: paths(parsed.paths),
-    activePath: typeof parsed.activePath === "string" ? parsed.activePath : null,
+    activePath: typeof parsed.activePath === "string" ? resolve(parsed.activePath) : null,
     // Split, the tabs on the side beside, the ones shown on each, and the originals opened only to compare with.
     besidePaths: paths(parsed.besidePaths),
-    mainActivePath: typeof parsed.mainActivePath === "string" ? parsed.mainActivePath : null,
-    besideActivePath: typeof parsed.besideActivePath === "string" ? parsed.besideActivePath : null,
+    mainActivePath: typeof parsed.mainActivePath === "string" ? resolve(parsed.mainActivePath) : null,
+    besideActivePath: typeof parsed.besideActivePath === "string" ? resolve(parsed.besideActivePath) : null,
     originalPaths: paths(parsed.originalPaths)
   };
 }
@@ -90,10 +90,10 @@ export function saveTypesetWidth(width: number): void {
   }
 }
 
-export function loadExpanded(rootPath: string, key = EXPANDED_KEY): Set<string> {
+export function loadExpanded(rootPath: string, key = EXPANDED_KEY, resolve = (path: string) => path): Set<string> {
   try {
     const parsed = JSON.parse(localStorage.getItem(`${key}:${rootPath}`) ?? "[]") as unknown;
-    return new Set([rootPath, ...(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [])]);
+    return new Set([rootPath, ...(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").map(resolve) : [])]);
   } catch {
     return new Set([rootPath]);
   }

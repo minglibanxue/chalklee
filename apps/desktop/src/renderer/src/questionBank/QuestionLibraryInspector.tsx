@@ -299,7 +299,7 @@ function QuestionProperties({ question, placesExpanded, onTogglePlaces, onSave, 
         {note}
         {!saving && outcome && "undoId" in outcome && outcome.undoId ? <button type="button" className="question-library-undo" onClick={() => void undoEdit()}>撤销</button> : null}
       </p> : null}
-      <QuestionWhereaboutsGroups places={questionWhereaboutsOf(questionCopyOf(question), question)} expanded={placesExpanded} onToggle={onTogglePlaces} onOpen={onOpenPaper} />
+      <QuestionWhereaboutsGroups target={question} places={questionWhereaboutsOf(questionCopyOf(question), question)} expanded={placesExpanded} onToggle={onTogglePlaces} onOpen={onOpenPaper} />
     </div>
   );
 }

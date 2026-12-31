@@ -371,7 +371,7 @@ export interface SimilarQuestionsCardCallbacks {
   basket: readonly QuestionBasketItem[];
   onToggleBasket(question: AssistantSimilarQuestion, source?: AssistantSimilarQuestionSource): void;
   onAddAllBasket(items: ReadonlyArray<{ question: AssistantSimilarQuestion; source?: AssistantSimilarQuestionSource }>): void;
-  /** Saves the question into this month's 收录题目 document, keeping its ID. */
+  /** Saves the question into this month's 归档题目 document, keeping its ID. */
   onCollect(question: AssistantSimilarQuestion): Promise<CollectedQuestionRef | null>;
   /** Where questions with these IDs are saved in the workspace, if anywhere. */
   locate(questionIds: string[]): Promise<CollectedQuestionRef[]>;
@@ -573,11 +573,11 @@ function SimilarCandidateItem({
             <button
               type="button"
               className="assistant-similar-quiet saved"
-              title={`已存进“${collected.relativePath.replace(/\.chalklee$/i, "")}”，点击打开定位`}
+              title={`已归档至“${collected.relativePath.replace(/\.chalklee$/i, "")}”，点击打开定位`}
               onClick={() => callbacks.onOpenDocument(collected.path, collected.questionId)}
             >
               <Check size={12} aria-hidden="true" />
-              <span>已存入</span>
+              <span>已归档</span>
               <ArrowUpRight size={11} aria-hidden="true" />
             </button>
           ) : (

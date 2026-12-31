@@ -32,6 +32,6 @@ export const TAG_CHOICE = `自动打标签先用 question_tags 的 list 加 cour
 /** A question kept in the library carries its answer, a solution and tags. */
 export const COLLECT_FILL = `截图带答案的照填并加 given:true，没有的自己解答并写分步解析（标为“答案（AI）”）；打上 tags：${TAG_CHOICE}图上看得到的年级、年份（如“初三”“2024”）也写成 tags，出处（如“深圳中考”）写在题干开头。`;
 /** A question already in the library is not kept twice. */
-export const COLLECT_DEDUPE = `存之前先用 question_search 按题干关键词查重，题库已有同一道题时告诉老师在哪份文档第几题，不再存，老师坚持时再存。`;
+export const COLLECT_DEDUPE = `存之前先用 question_search 按题干关键词查重，只有已归档的完整版本才算存过；若仅普通文档中已有完整内容，使用 question_insert 的 archive:true 和 questions 归档已有题目。已有归档则告知月份和题号。`;
 /** How a workspace folder is arranged by default. */
 export const ORGANIZE_GUIDE = `默认按学科、年级或学期、类型（试卷、讲义、练习、答案）分层，与 ChalkLee 在同一文件夹的原稿（convertedTo）会自动随它移动并保持原名，方案中只列 ChalkLee，不要单独移动或改名这些原稿；用户没要求就不改名，分类拿不准的先问用户。`;

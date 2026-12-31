@@ -340,3 +340,6 @@
 
 .chalklee-style-swatch:hover, .chalklee-style-swatch[aria-expanded="true"], .chalklee-tidy-words:hover { background: var(--cm-theme-hover-bg); }
 .start-page-secondary:hover { background: var(--cm-theme-hover-bg); }
+
+.archive-result-list > button:hover { background: var(--cm-theme-hover-bg); }
+.question-archive-action button:hover { background: var(--cm-theme-hover-bg); }

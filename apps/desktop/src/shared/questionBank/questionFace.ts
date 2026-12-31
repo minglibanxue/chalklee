@@ -80,8 +80,9 @@ export interface QuestionIdentity {
 
 /** Local pictures can be compared by ID only within one paper. Edit guards
  * also retain raw wording, solutions and the original behind a redrawing. */
-export function questionIdentity(node: Node, hashes: QuestionAssetHashes, mode: "face" | "local" | "edit" = "face"): QuestionIdentity {
+export function questionIdentity(node: Node, hashes: QuestionAssetHashes, mode: "face" | "local" | "edit" | "archive" = "face"): QuestionIdentity {
   const editing = mode === "edit";
+  const solutions = editing || mode === "archive";
   const figures: string[] = [];
   const blanks = new Map<string, number>();
   let size = 0, complete = true;
@@ -90,7 +91,7 @@ export function questionIdentity(node: Node, hashes: QuestionAssetHashes, mode: 
     const kept: Record<string, unknown> = Object.create(null);
     for (const [name, value] of Object.entries(attrs)) {
       if (ignore?.has(name) || value === undefined) continue;
-      if (!editing && type === "blank" && name === "answer") continue;
+      if (!solutions && type === "blank" && name === "answer") continue;
       if (type === "tableCell" && (name === "rowspan" || name === "colspan") && value === 1) continue;
       if (type === "blank" && name === "shape" && value === "line") continue;
       if (name === "sourceBlankId" && (type === "question" || type === "questionGroup")) {
@@ -102,14 +103,14 @@ export function questionIdentity(node: Node, hashes: QuestionAssetHashes, mode: 
         kept[name] = tokens;
       } else if (!editing && name === "label" && type === "option" && typeof value === "string") kept[name] = plain(value, false);
       else if (type === "image" || type === "imageInline") {
-        if (!editing && attrs.redraw?.svg && (name === "assetId" || name === "svgText")) continue;
+        if (!solutions && attrs.redraw?.svg && (name === "assetId" || name === "svgText")) continue;
         if (name === "assetId") {
           const hash = hashes.get(value);
           if (!hash && mode === "face") complete = false;
           const figure = hash ? "sha256:" + hash : "asset:" + value;
           figures.push(figure);
           kept[name] = figure;
-        } else if (!editing && name === "redraw" && value?.svg) {
+        } else if (!solutions && name === "redraw" && value?.svg) {
           const { tikz, fontSizePt, lineScale, spacingScale, ...drawing } = value;
           kept[name] = drawing;
         } else kept[name] = value;
@@ -132,7 +133,7 @@ export function questionIdentity(node: Node, hashes: QuestionAssetHashes, mode: 
       run = "";
     };
     for (const child of content ?? []) {
-      if (!editing && (child.type === "questionAnswer" || child.type === "questionAnalysis")) continue;
+      if (!solutions && (child.type === "questionAnswer" || child.type === "questionAnalysis")) continue;
       if (child.type === "text" && Object.keys(child).every(name => name === "text" || name === "type" || name === "marks")) {
         const next = markKey(child.marks);
         if (next !== marking) flush();

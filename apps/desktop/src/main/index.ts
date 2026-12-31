@@ -84,6 +84,7 @@ import { AgentEditorBridge } from "./agent/editorBridge";
 import type { AgentEditorReply } from "../shared/agent/editing";
 import { readWorkspaceTaggingPreferences, readWorkspaceTagTree, updateWorkspaceTaggingPreferences, writeWorkspaceTagTree } from "./questionBank/questionIndex";
 import { DEFAULT_TAGGING_PREFERENCES } from "../shared/questionBank/taggingScope";
+import { archiveSelection as archiveQuestionSelection } from "./questionBank/archiveSelection";
 import { QuestionBankService } from "./questionBank/service";
 import paperWorker from "./questionBank/paperWorker?modulePath";
 import createQuestionBankWorker from "./questionBank/worker?nodeWorker";
@@ -107,7 +108,9 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsEditResult, type QuestionTarget, type ReplacementQuestion } from "../shared/questionBank/search";
+import { migrateQuestionArchive } from "./workspace/archiveMigration";
+import { ensureArchiveGuide } from "./workspace/archiveGuide";
+import { COLLECTION_FOLDERS, LEGACY_COLLECTION_FOLDER, archivePreview, type DeletedQuestionCopy, isQuestionCollectionPath, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionsEditResult, type QuestionTarget, type ReplacementQuestion } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -351,15 +354,16 @@ setConversionTagStore({
     sendToWorkspace(root, "question-tags:changed", saved);
   }
 });
+function checkWorkspaceMove(root: string, entryPath: string) {
+  if ((activeImport && workspacePathContains(entryPath, activeImport.sourcePath)) || conversionQueue?.list().some(task =>
+    task.workspaceRoot === root && conversionIsActive(task) &&
+    [task.source.path, task.snapshot.path, task.retryOf, task.into].some(candidate => candidate && workspacePathContains(entryPath, candidate)))) {
+    throw new Error("该项目中有正在转换的文档，请等待转换完成后再移动、重命名或删除。");
+  }
+}
 const createFileOperations = () => new WorkspaceFileOperations({
   trash: systemTrash(entryPath => shell.trashItem(entryPath)),
-  beforeChange: (root, entryPath) => {
-    if ((activeImport && workspacePathContains(entryPath, activeImport.sourcePath)) || conversionQueue?.list().some(task =>
-      task.workspaceRoot === root && conversionIsActive(task) &&
-      [task.source.path, task.snapshot.path, task.retryOf, task.into].some(candidate => candidate && workspacePathContains(entryPath, candidate)))) {
-      throw new Error("该项目中有正在转换的文档，请等待转换完成后再移动、重命名或删除。");
-    }
-  }
+  beforeChange: checkWorkspaceMove
 });
 
 const assistantUi = new AssistantUiBridge(request => {
@@ -425,7 +429,7 @@ const windowToolApp = (root: string, client?: string): Omit<AppToolHost, "memory
     searchQuestions: request => bank().search(request),
     searchKnowledge: request => bank().searchKnowledge(request),
     questionCopies: (filePath, questionId) => bank().copies(filePath, questionId),
-    orphanQuestions: async paths => { const { ready, total, questions } = await bank().orphans(paths); return { ready, total, count: questions.length }; },
+    orphanQuestions: async paths => archivePreview(await bank().orphans(paths)),
     ui: action => { toolWorkspace(root, client); return assistantUiFor(client, root).request(action); },
     startConversion: async (sourcePath, options) => {
       await getAiCredentials("conversion");
@@ -573,6 +577,7 @@ function createWorkspaceServices(root: string | null) {
     questionBank: new QuestionBankService(() => createQuestionBankWorker({ workerData: { paperWorker } }), change => {
       if (root && !quitting) sendToWorkspace(root, "question-bank:changed", change);
     }),
+    archiveRenames: undefined as WorkspaceSnapshot["archiveRenames"],
     watcher: undefined as ReturnType<typeof startWorkspaceWatcher> | undefined,
     writes: new ApplicationWriteTracker(),
     files: createFileOperations(),
@@ -731,11 +736,28 @@ async function scanWorkspace(directoryPath: string, browseFirst = false) {
     browseFirst, verifyArchive,
     readTree: root => workspaceTree.read(root)
   });
-  return workspaceArchiveValidation ? workspaceArchiveValidation.duringScan(scan) : scan();
+  const snapshot = await (workspaceArchiveValidation ? workspaceArchiveValidation.duringScan(scan) : scan());
+  const renamed = workspaces.get(snapshot.root.path)?.archiveRenames;
+  if (renamed) snapshot.archiveRenames = renamed;
+  return snapshot;
+}
+
+/** Migrate only before the first scan, never underneath an active editor or watcher. */
+async function scanOpeningWorkspace(directoryPath: string): Promise<WorkspaceSnapshot> {
+  const root = await realpath(directoryPath);
+  if (workspaces.has(root)) return scanWorkspace(root, true);
+  const renamed = await migrateQuestionArchive(root, (workspace, from, to) => conversionQueue.relocatePaths(workspace, from, to),
+    async () => {
+      await conversionQueue.ready;
+      checkWorkspaceMove(root, path.join(root, LEGACY_COLLECTION_FOLDER));
+    });
+  const snapshot = await scanWorkspace(root, true);
+  if (renamed) snapshot.archiveRenames = renamed;
+  return snapshot;
 }
 
 async function openWorkspace(directoryPath: string): Promise<WorkspaceSnapshot> {
-  const snapshot = await scanWorkspace(directoryPath, true);
+  const snapshot = await scanOpeningWorkspace(directoryPath);
   await hideExistingWorkspaceStorage(snapshot.root.path);
   if (workspaceRoot && workspaceRoot !== snapshot.root.path) activeImport?.controller.abort();
   if (workspaceRoot !== snapshot.root.path) await currentWorkspace().files.clearClipboard();
@@ -758,10 +780,15 @@ function activateWorkspace(snapshot: WorkspaceSnapshot) {
   const rootPath = snapshot.root.path;
   const existing = workspaces.get(rootPath);
   if (existing) return existing;
+  // Backfill existing archives when a workspace is first attached. Empty workspaces stay untouched.
+  for (const folder of COLLECTION_FOLDERS) {
+    if (snapshot.root.children.some(node => node.kind === "directory" && node.name === folder)) void ensureArchiveGuide(rootPath, folder);
+  }
   const services = createWorkspaceServices(rootPath);
   workspaces.set(rootPath, services);
   const { questionBank, writes } = services;
-  void questionBank.open(rootPath, snapshot.root, workspaceArchiveValidationDirectory())
+  services.archiveRenames = snapshot.archiveRenames;
+  void questionBank.open(rootPath, snapshot.root, workspaceArchiveValidationDirectory(), snapshot.archiveRenames)
     .catch(error => { if (!quitting) console.error("[question-bank] 索引失败", error); });
   services.watcher = startWorkspaceWatcher(rootPath, () => createWorkspaceWatcherWorker({ workerData: rootPath }), message => {
     if ("error" in message) { console.warn("[workspace:watcher]", message.error); return; }
@@ -2067,30 +2094,55 @@ function registerIpc(): void {
       throw new Error("请选择要保留的题目。");
     }
     const question = await currentWorkspace().questionBank.questionToKeep(file, id, modifiedAt);
-    const saved = await libraryDocuments(root).keepQuestions([question]);
+    const [saved] = await libraryDocuments(root).keepQuestions([question]);
     await reindex([saved.path]);
     return { kept: 1, ...saved };
   }));
-  // Questions only the files about to go to the bin hold: counted for the confirmation, kept in 收录题目 before they go.
-  const trashEntries = (value: unknown) => (Array.isArray(value) ? value : []).filter((entry): entry is string => typeof entry === "string" && path.isAbsolute(entry)).slice(0, 500);
-  handleDesktop("question-bank:orphans", async (_event, entries: unknown) => {
-    if (!currentWorkspace().root) return { ready: true, total: 0, count: 0 };
-    const { ready, total, questions } = await currentWorkspace().questionBank.orphans(trashEntries(entries));
-    return { ready, total, count: questions.length };
-  });
-  handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
-    const root = currentWorkspace().root;
-    if (!root) throw new Error("尚未打开工作区。");
-    const { questions } = await currentWorkspace().questionBank.orphans(trashEntries(entries), true);
-    if (!questions.length) return { kept: 0 };
-    const snapshots = await Promise.all(questions.map(question => currentWorkspace().questionBank.snapshot(question.path, question.questionId, true)));
-    const saved = await libraryDocuments(root).keepQuestions(snapshots.map((snapshot, index) => {
-      const tags = Array.isArray(snapshot.node.attrs.tags) ? snapshot.node.attrs.tags.filter((tag): tag is string => typeof tag === "string") : [];
-      return { snapshot, tags: keptQuestionTags(tags, questions[index].years, questions[index].grades) };
-    }));
+  const trashEntries = (value: unknown) => {
+    const root = requireRoot();
+    if (!Array.isArray(value) || !value.length || value.some(file => typeof file !== "string" ||
+      !path.isAbsolute(file) || !path.resolve(file).startsWith(root + path.sep))) throw new Error("请选择工作区内的文档。");
+    return [...new Set<string>(value)];
+  };
+  handleDesktop("question-bank:archive-deleted", (_event, item: DeletedQuestionCopy) => queueLibraryEdit(async (): Promise<KeptQuestions> => {
+    const root = requireRoot(), bank = currentWorkspace().questionBank;
+    const source = item?.snapshot?.location;
+    if (!source?.questionId || !item.archiveKey || !Array.isArray(item.tags) || !source.relativePath ||
+        !["question", "questionGroup"].includes(item.snapshot.node?.type) ||
+        !path.isAbsolute(source.path) || path.relative(root, source.path).split(path.sep).join("/") !== source.relativePath ||
+        source.relativePath.startsWith("../") || isQuestionCollectionPath(source.relativePath)) {
+      throw new Error("请在原工作区归档这道题。");
+    }
+    const existing = await bank.archivedVersion(source.relativePath, source.questionId, item.archiveKey);
+    if (existing) return { kept: 0, existing: 1, locations: [existing] };
+    if (root !== requireRoot()) throw new Error("工作区已切换。");
+    const [saved] = await libraryDocuments(root).keepQuestions([item]);
+    if (root !== requireRoot()) throw new Error("工作区已切换。");
     await reindex([saved.path]);
-    return { kept: questions.length, ...saved };
+    const copy = await bank.snapshot(saved.path, saved.questionIds[0], true);
+    if (item.archiveKey !== (await bank.entry(saved.path, saved.questionIds[0]))?.archiveKey) {
+      throw new Error("未能核对归档中的完整题目，请检查归档文档。");
+    }
+    if (item.snapshot.assets.some(asset => !copy.assets.some(other => other.sha256 === asset.sha256))) {
+      throw new Error("未能核对归档中的图片。");
+    }
+    return { kept: 1, locations: [copy.location], ...saved };
   }));
+  handleDesktop("question-bank:archive-summary", (_event, file: string) => currentWorkspace().questionBank.archiveSummary(file));
+  handleDesktop("question-bank:orphans", async (_event, entries: unknown) =>
+    archivePreview(await currentWorkspace().questionBank.orphans(trashEntries(entries))));
+  const archiveSelection = async (entries: unknown, explicit: boolean, targets?: QuestionTarget[]): Promise<KeptQuestions> => {
+    const root = requireRoot();
+    const bank = currentWorkspace().questionBank;
+    const paths = trashEntries(entries);
+    const result = await archiveQuestionSelection(bank, libraryDocuments(root), paths, explicit, targets);
+    if (root !== requireRoot()) throw new Error("工作区已切换。");
+    return result;
+  };
+  handleDesktop("question-bank:archive", (_event, entries: unknown, targets?: QuestionTarget[]) =>
+    queueLibraryEdit(() => archiveSelection(entries, true, targets)));
+  handleDesktop("question-bank:keep-orphans", (_event, entries: unknown) =>
+    queueLibraryEdit(() => archiveSelection(entries, false)));
   handleDesktop("question-bank:locate", (_event, questionIds: unknown) =>
     currentWorkspace().questionBank.locate(Array.isArray(questionIds) ? questionIds.filter((id): id is string => typeof id === "string").slice(0, 50) : []));
   // The teacher's own edits in the library: the same path as the assistant's, so an open paper updates in place and
@@ -2697,7 +2749,8 @@ async function runBrowserRequest(root: string | undefined, channel: string, args
   let services = workspaces.get(root);
   if (!services) {
     // Several panels can ask for the same folder while the tree is still being read.
-    const scan = openingRemote.get(root) ?? scanWorkspace(root, true).finally(() => openingRemote.delete(root));
+    if (!remoteWorkspaces.includes(root) || quitting || await realpath(root) !== root) throw new WorkspaceUnavailable();
+    const scan = openingRemote.get(root) ?? scanOpeningWorkspace(root).finally(() => openingRemote.delete(root));
     openingRemote.set(root, scan);
     const snapshot = await scan;
     if (snapshot.root.path !== root || !remoteWorkspaces.includes(root) || quitting) throw new WorkspaceUnavailable();

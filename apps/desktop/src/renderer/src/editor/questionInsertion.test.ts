@@ -8,7 +8,7 @@ import { createEmptyChalkLeeDocument } from "../../../shared/document/newDocumen
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
 import type { QuestionSnapshot } from "../../../shared/questionBank/search";
 import { Schema } from "@tiptap/pm/model";
-import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, replacementQuestion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
+import { createBasketPaper, createQuestionPaper, keepReplacedQuestionPlace, prepareQuestionInsertion, replacementQuestion, snapshotDeletedQuestion, snapshotPaperQuestion, questionInsertionAnchorPosition } from "./questionInsertion";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 
 const sha = (character: string) => character.repeat(64);
@@ -72,6 +72,11 @@ describe("question bank insertion", () => {
     ]);
     const location = snapshot("卷.chalklee", "existing", choice("existing")).location;
     const current = await snapshotPaperQuestion(schema.node("doc", null, [question]), archive, location);
+    const deleted = await snapshotDeletedQuestion(schema.node("doc", null, [question]), archive, location.path, location.relativePath, "existing");
+    expect(deleted.snapshot.node).toEqual(current.node);
+    expect(deleted.snapshot.assets.map(a => new Uint8Array(a.data))).toEqual([assets.left, assets.right]);
+    expect(deleted.snapshot.assets[0].sha256).not.toEqual(deleted.snapshot.assets[1].sha256);
+    expect(deleted.archiveKey).toBeTruthy();
     const copied = prepareQuestionInsertion([current], archive);
     expect(copied.nodes[0].content?.[0].content?.[0].content?.[0].text).toBe("修改后");
     expect(copied.nodes[0].content?.[1].content?.[0].content?.[0].text).toBe("新答案");
@@ -301,7 +306,7 @@ describe("question bank insertion", () => {
 });
 
 describe("replacing a question", () => {
-  it("checks a live or incoming copy by the student-facing parts, including blank shapes and inline picture positions", () => {
+  it("protects a changed blank answer, shape or picture position in live and incoming copies", () => {
     const archive = { ...target(), assets: {} };
     const make = (id: string, shape: string, before: boolean, answer: string): QuestionSnapshot["node"] => {
       const picture = { type: "imageInline", attrs: { id: id + "_img", assetId: "target-img" } };
@@ -315,13 +320,14 @@ describe("replacing a question", () => {
     };
     const original = make("a", "circle", true, "4");
     for (const incoming of [false, true]) {
-      const check = (shape: string, before: boolean) => {
-        const other = make("b", shape, before, "5");
+      const check = (shape: string, before: boolean, answer = "4") => {
+        const other = make("b", shape, before, answer);
         const source = snapshot("乙.chalklee", "b", other, [{ ...archive.manifest.assets[0], data: bytes(1) }]);
         return replacementQuestion({ type: "doc", content: incoming ? [original] : [original, other] } as JSONContent,
           archive, "/w/甲.chalklee", "甲.chalklee", "a", incoming ? [source] : [], () => false);
       };
       expect(check("circle", true)).toBeNull();
+      expect(check("circle", true, "5")?.questionId).toBe("a");
       expect(check("box", true)?.questionId).toBe("a");
       expect(check("circle", false)?.questionId).toBe("a");
     }

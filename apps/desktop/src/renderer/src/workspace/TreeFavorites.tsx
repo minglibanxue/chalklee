@@ -1,3 +1,5 @@
+import { isQuestionTagDrag, readQuestionTagDrag } from "../questionBank/questionTagDrag";
+import { useQuestionArchive } from "../questionBank/QuestionArchive";
 import { ChevronUp, Star } from "lucide-react";
 import { WorkspaceSectionIcon } from "../ui/WorkspaceSectionIcon";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -99,6 +101,7 @@ export function TreeDrawer({ section, open, count, expanded, dropTarget, onSelec
   children: ReactNode;
 }) {
   const drawerRef = useRef<HTMLElement>(null);
+  const archive = useQuestionArchive();
   const bodyId = useId();
   const label = drawerLabels[section];
   const scrollPositions = useRef({ favorites: 0, archive: 0, skills: 0 });
@@ -290,6 +293,16 @@ export function TreeDrawer({ section, open, count, expanded, dropTarget, onSelec
           const active = open && section === key;
           return (
             <button key={key} type="button" className="tree-favorites-label" data-section-button={key}
+              onDragOver={key === "archive" && archive ? event => {
+                if (isQuestionTagDrag(event.dataTransfer)) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy"; }
+              } : undefined}
+              onDrop={key === "archive" && archive ? event => {
+                if (!isQuestionTagDrag(event.dataTransfer)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const questions = readQuestionTagDrag(event.dataTransfer);
+                if (Array.isArray(questions) && questions.length) void archive(questions);
+              } : undefined}
               aria-expanded={active} aria-controls={active ? bodyId : undefined} onClick={() => onSelect(key)}>
               <WorkspaceSectionIcon section={key} active={active} />
               {drawerLabels[key]}

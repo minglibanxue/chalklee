@@ -1,7 +1,8 @@
+import { isQuestionCollectionPath } from "../../../shared/questionBank/search";
 import { tagName } from "../ui/tagName";
 import { hideManualPopover, showManualPopover } from "../ui/manualPopover";
 import { chalkLeeQuestionLabelText, chalkLeeQuestionNumberName } from "@chalklee/format";
-import { ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArchiveX, ArrowDownWideNarrow, ArrowUpRight, Check, ChevronDown, CopyPlus, CornerDownLeft, FileText, Folder, ListFilter, PenLine, Presentation, Replace, Search, SearchX, Settings2, ShoppingBasket, SquareLibrary, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import {
   QUESTION_BANK_SORTS, QUESTION_FILTER_CHOICE,
@@ -38,6 +39,7 @@ import { createQuestionPaperQueue, findQuestionCard, readQuestionListPosition, r
 import { createQuestionSnapshotLoader, readCardSnapshot, type OpenPaper, type QuestionSnapshotLoader } from "./questionSnapshotCache";
 import { isPickModifier, pickKey, pickModifierLabel, pickRange, type PickedQuestion } from "./questionPicks";
 import { holdsQuestionCard, startQuestionTagDrag } from "./questionTagDrag";
+import { useQuestionArchive } from "./QuestionArchive";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
 import {
   KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
@@ -516,6 +518,9 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   };
 
   const filterRow = (key: QuestionLibraryFilterKey, label: string) => {
+    if (key === "archive") return <LibraryFilterRow key={key} id={key} name={label}
+      options={["saved", "unsaved"].map(value => ({ key: value, label: filterLabel(key, value), on: filters.archive === value, disabled: false }))}
+      onPick={picked => setFilter(key, picked === "saved" || picked === "unsaved" ? picked : null)} />;
     if (key === "region") return <LibraryRegionRows key={key} regions={facets?.regions} value={filters.region} onPick={value => setFilter(key, value)} />;
     const entries: readonly QuestionBankCount<string | number>[] | undefined = key === "year" ? facets?.years
       : key === "grade" ? knowledgeMode ? knowledge?.facets.grades : facets?.grades
@@ -1123,6 +1128,7 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
   const shown = paperHeight * (cardRoom && paperWidth ? Math.min(1, cardRoom / paperWidth) : 1);
   const waiting = held.current?.hash === heightKey && held.current.foldLong === foldLong && held.current.solutions === solutionsOpen ? held.current.height
     : BODY_INSET + (foldLong && shown > QUESTION_CARD_FOLD_BEYOND ? QUESTION_CARD_FOLD_HEIGHT + QUESTION_CARD_UNFOLD_ROOM : shown);
+  const archive = useQuestionArchive();
   const cardTags = questionCardTags(item);
   // The documents it was put into are counted by themselves.
   const otherSources = item.duplicates.filter(copy => !copy.copied).length;
@@ -1244,6 +1250,10 @@ function QuestionCard({ item, selected, highlight, inBasket, picked, picking, on
               ) : null}
             </div>
           ) : <div className="question-card-actions">
+            {!editing && archive && !removed && !isQuestionCollectionPath(item.relativePath) && <button type="button" className="question-card-similar"
+              title="归档这道题，原文档保留" aria-label="归档这道题" onClick={() => archive([item])}>
+              <Archive size={14} />
+            </button>}
             {!editing && onSetRemoved && !removed ? (
               <button type="button" className="question-card-remove" title="移出题库，文档里的题不变" aria-label="移出题库" onClick={onSetRemoved}>
                 <ArchiveX size={14} />

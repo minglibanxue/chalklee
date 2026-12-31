@@ -18,7 +18,10 @@ import { chalkLeeClassStyleName, chalkLeeClassStyleOf, chalkLeeUsedClasses } fro
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { documentNote, documentSearchWords, matchDocumentSearch } from "../../shared/document/note";
-import { QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, type QuestionSnapshot } from "../../shared/questionBank/search";
+import { archiveVolumeName } from "../../shared/questionBank/archivePaths";
+import { archiveItem, archiveVolumeEnd, queueArchiveWrite, type ArchiveItem } from "../questionBank/archiveVolumes";
+import { ensureArchiveGuide } from "../workspace/archiveGuide";
+import { LEGACY_COLLECTION_FOLDER, QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, type QuestionSnapshot } from "../../shared/questionBank/search";
 import { prepareQuestionInsertion } from "../../shared/questionBank/questionCopy";
 import { chalkLeeLayoutFromDocument, chalkLeeLayoutName, type ChalkLeeLayout } from "../../shared/document/layouts";
 import { CHALKLEE_PALETTES, chalkLeePaletteOf, chalkLeeTemplateInPalette } from "../../shared/document/palettes";
@@ -597,57 +600,121 @@ export class AgentWorkspaceService {
     return this.updateDocument(candidate, expectedRevision, document => insertAgentBlocks(document, nodes, position), [], "content", assets)
       .then(result => ({ ...result, insertedIds: nodes.map(node => node.attrs.id) }));
   }
-  /** This month's document under 收录题目/, made (folder too) the first time something is kept. */
+  /** Resume the highest numbered volume, including after a restart or deletion of an earlier one. */
   async collectionDocument(now = new Date()) {
-    const name = questionCollectionDocumentName(now), file = `${QUESTION_COLLECTION_FOLDER}/${name}.chalklee`;
-    // The folder name can be taken by an extensionless file that document lookup ignores.
-    const folder = await lstat(path.join(await this.root(), QUESTION_COLLECTION_FOLDER)).catch(error => {
+    const root = await this.root();
+    const inspect = (directory: string) => lstat(path.join(root, directory)).catch(error => {
       if (error.code === "ENOENT") return null;
-      throw new Error(`无法访问“${QUESTION_COLLECTION_FOLDER}”文件夹，请检查访问权限。`);
+      throw new Error(`无法访问“${directory}”文件夹，请检查访问权限。`);
     });
-    if (folder && !folder.isDirectory()) throw new Error(`请将同名文件“${QUESTION_COLLECTION_FOLDER}”改名后重试。`);
-    if (!folder) await this.createFolder(".", QUESTION_COLLECTION_FOLDER);
-    else {
-      const existing = await this.info(file).catch(() => null);
-      if (existing) return existing.path;
+    // An unwritable workspace may still have the old folder after the opening migration.
+    const current = await inspect(QUESTION_COLLECTION_FOLDER);
+    const legacy = !current?.isDirectory() ? await inspect(LEGACY_COLLECTION_FOLDER) : null;
+    const directory = legacy?.isDirectory() ? LEGACY_COLLECTION_FOLDER : QUESTION_COLLECTION_FOLDER;
+    const folder = directory === LEGACY_COLLECTION_FOLDER ? legacy : current;
+    const name = questionCollectionDocumentName(now);
+    if (folder && !folder.isDirectory()) throw new Error(`请将同名文件“${directory}”改名后重试。`);
+    if (!folder) await this.createFolder(".", directory);
+    await ensureArchiveGuide(root, directory);
+    const location = path.join(root, directory);
+    let volume = 0;
+    for (const file of await readdir(location)) {
+      const parsed = archiveVolumeName(file);
+      if (parsed?.month === name && !parsed.copy) volume = Math.max(volume, parsed.volume);
     }
-    return (await this.createDocument(QUESTION_COLLECTION_FOLDER, name)).path;
+    if (!volume) return (await this.createDocument(location, name)).path;
+    const info = await this.info(path.join(location, questionCollectionDocumentName(now, volume) + ".chalklee"));
+    if (info.kind !== "chalklee") throw new Error("归档文档的名称已被占用，请检查归档题目文件夹。");
+    return info.path;
   }
-  /**
-   * Keeps a ready-made question at the end of this month's collection document. Its own ID stays when the
-   * document has none like it, so whoever saved it can find it again.
-   */
-  async collectQuestionNode(node: { type: "question" | "questionGroup"; attrs: Record<string, unknown>; content: unknown[] }) {
-    const target = await this.collectionDocument();
+
+  /** Decide how much fits against the current editor snapshot, under the same lease as the write. */
+  private async appendArchive(items: ArchiveItem[], insert: (
+    document: ChalkLeeDocument, manifest: ChalkLeeManifest, start: number, end: number, pictures: ChalkLeeArchiveAssetInput[]
+  ) => { document: ChalkLeeDocument; insertedIds: string[] }, onWritten?: (path: string) => Promise<void>) {
+    if (!items.length) throw new Error("请提供要归档的内容。");
+    const root = await this.root();
+    return queueArchiveWrite(root, async () => {
+      if (await this.root() !== root) throw new Error("工作区已切换，请重新选择题目。");
+      const now = new Date();
+      let target = await this.collectionDocument(now);
+      let volume = archiveVolumeName(path.basename(target))!.volume;
+      const writes = [];
+      for (let start = 0; start < items.length;) {
+        const pictures: ChalkLeeArchiveAssetInput[] = [];
+        let end = start, insertedIds: string[] = [];
+        const updated = await this.updateDocument(target, undefined, (document, manifest) => {
+          end = archiveVolumeEnd(document, manifest, items, start);
+          if (end === start) return document;
+          const result = insert(document, manifest, start, end, pictures);
+          insertedIds = result.insertedIds;
+          return result.document;
+        }, [], "content", pictures);
+        if (end > start) {
+          // Make partial progress visible to a retry even if a later volume cannot be created.
+          await onWritten?.(updated.path);
+          writes.push({ ...updated, insertedIds });
+          start = end;
+        }
+        if (start < items.length) {
+          if (!Number.isSafeInteger(++volume)) throw new Error("归档分卷编号过大，请检查文档名称。");
+          target = (await this.createDocument(path.dirname(target), questionCollectionDocumentName(now, volume))).path;
+        }
+      }
+      return writes;
+    });
+  }
+
+  /** Content captured from pictures by the assistant or an external application. */
+  async collectContent(blocks: unknown[], pictures?: ImagePictures) {
+    const { value, assets } = await this.withImages(blocks, pictures);
+    const nodes = agentContentBlocks(value);
+    const items = nodes.map(node => archiveItem(node, assets));
+    return this.appendArchive(items, (document, _manifest, start, end, offered) => {
+      const batch = nodes.slice(start, end);
+      const ids = new Set(items.slice(start, end).flatMap(item => [...item.pictures.keys()]));
+      offered.push(...assets.filter(asset => ids.has(asset.id)));
+      return { document: insertAgentBlocks(document, batch, { at: "end" }), insertedIds: batch.map(node => node.attrs.id) };
+    });
+  }
+
+  /** Keep the original id of a generated question if it is available in the chosen volume. */
+  async collectQuestionNode(node: QuestionSnapshot["node"]) {
     const [fresh] = regenerateImportIds([structuredClone(node)]) as ChalkLeeBlockNode[];
     if (fresh.type !== "question" && fresh.type !== "questionGroup") throw new Error("只能存入题目或题组。");
     const ownId = typeof node.attrs.id === "string" && node.attrs.id ? node.attrs.id : null;
-    let questionId = String(fresh.attrs.id);
-    const updated = await this.updateDocument(target, undefined, document => {
-      if (ownId && !documentHasId(document.content.content, ownId)) questionId = ownId;
+    const [updated] = await this.appendArchive([archiveItem(node)], document => {
+      const questionId = ownId && !documentHasId(document.content.content, ownId) ? ownId : String(fresh.attrs.id);
       fresh.attrs = { ...fresh.attrs, id: questionId, number: { mode: "auto" } };
-      return insertAgentBlocks(document, [fresh], { at: "end" });
-    }, [], "content");
-    const root = await this.root();
-    return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, ""), questionId };
+      return { document: insertAgentBlocks(document, [fresh], { at: "end" }), insertedIds: [questionId] };
+    });
+    return { ...this.archiveLocation(await this.root(), updated.path), questionId: updated.insertedIds[0] };
   }
-  /**
-   * Keeps questions before replacing them or deleting their documents, copied to the end of this month's
-   * collection document: pictures, answers, citation and type go along, with the tags given here. One edit, undoable
-   * where the document is open; the document before it stays a version.
-   */
-  async keepQuestions(questions: ReadonlyArray<{ snapshot: QuestionSnapshot; tags: string[] }>) {
-    const target = await this.collectionDocument();
-    // Filled by the edit, which alone knows the document's pictures; the update adds them after it runs.
-    const pictures: ChalkLeeArchiveAssetInput[] = [];
-    const updated = await this.updateDocument(target, undefined, (document, manifest) => {
-      const prepared = prepareQuestionInsertion(questions.map(item => item.snapshot), { document, manifest }, undefined, undefined, { answerSpace: false });
-      prepared.nodes.forEach((node, index) => { node.attrs = { ...node.attrs, tags: questions[index].tags }; });
-      pictures.splice(0, pictures.length, ...prepared.assets.map(({ sha256: _sha256, ...asset }) => asset));
-      return insertAgentBlocks({ ...document, provenance: prepared.provenance }, prepared.nodes as ChalkLeeBlockNode[], { at: "end" });
-    }, [], "content", pictures);
+
+  private archiveLocation(root: string, file: string) {
+    return { path: file, relativePath: path.relative(root, file).split(path.sep).join("/"), documentTitle: path.basename(file, ".chalklee") };
+  }
+
+  /** One undoable append per volume, with the copied questions in input order. */
+  async keepQuestions(questions: ReadonlyArray<{ snapshot: QuestionSnapshot; tags: string[] }>, onWritten?: (path: string) => Promise<void>) {
+    const items = questions.map(({ snapshot }) => archiveItem(snapshot.node, snapshot.assets, snapshot.location.path));
+    const writes = await this.appendArchive(items, (document, manifest, start, end, pictures) => {
+      const batch = questions.slice(start, end);
+      const prepared = prepareQuestionInsertion(batch.map(item => item.snapshot), { document, manifest }, undefined, undefined, { answerSpace: false });
+      const numbers = new Map(prepared.questionIds.map((id, index) => [id, batch[index].snapshot.location.number]));
+      for (const anchor of prepared.provenance.anchors ?? []) {
+        const number = numbers.get(anchor.nodeId);
+        if (number && anchor.locator.kind === "chalklee") anchor.locator.note = "题号 " + number;
+      }
+      prepared.nodes.forEach((node, index) => { node.attrs = { ...node.attrs, tags: batch[index].tags }; });
+      pictures.push(...prepared.assets.map(({ sha256: _sha256, ...asset }) => asset));
+      return {
+        document: insertAgentBlocks({ ...document, provenance: prepared.provenance }, prepared.nodes as ChalkLeeBlockNode[], { at: "end" }),
+        insertedIds: prepared.questionIds
+      };
+    }, onWritten);
     const root = await this.root();
-    return { path: updated.path, relativePath: path.relative(root, updated.path).split(path.sep).join("/"), documentTitle: path.basename(updated.path).replace(/\.chalklee$/i, "") };
+    return writes.map(write => ({ ...this.archiveLocation(root, write.path), questionIds: write.insertedIds }));
   }
   /** Deleting is undone like any other edit, and the paper before it is kept as a version; the result says what went. */
   removeContent(candidate: string, ids: string[], expectedRevision?: string) {

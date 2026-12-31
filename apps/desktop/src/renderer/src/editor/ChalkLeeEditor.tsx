@@ -26,11 +26,12 @@ import { CHALKLEE_CHINESE_FONT_VARIABLE, chalkLeeCssDeclarations, type ChalkLeeT
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
-import { resolvePaperSource, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { isQuestionCollectionPath, resolvePaperSource, questionPaperDetected, questionPaperSettled, questionStageFrom, questionStageSubject, questionSubjectFrom, questionTypeCourseFrom, type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { workspaceRelativePath } from "../app/workspaceFiles";
-import { keepReplacedQuestionPlace, liveQuestionFace, replacementQuestion, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
+import { keepReplacedQuestionPlace, liveQuestionFace, replacementQuestion, snapshotDeletedQuestion, snapshotPaperQuestion, prepareBasketInsertion, prepareQuestionInsertion, questionInsertionAnchorPosition, type BasketInsertionPart } from "./questionInsertion";
 import { prepareKnowledgeInsertion, questionOriginIn, withQuestionOrigins } from "../../../shared/questionBank/questionCopy";
 import type { ChalkLeeCopyFile } from "./clipboardAttributes";
+import { ArchiveDeletedAction, useQuestionArchive } from "../questionBank/QuestionArchive";
 import { DocumentQuestionWhereabouts } from "../questionBank/QuestionWhereabouts";
 import type { KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { buildChalkLeeOutline } from "./outline";
@@ -2227,6 +2228,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
 
   // A notice of a step that can be undone undoes it right there, as long as it is the last one taken.
   const [noticeUndo, setNoticeUndo] = useState(false);
+  const [deletedQuestion, setDeletedQuestion] = useState<{
+    before: NonNullable<ChalkLeeFreeAuthoringStatusDetail["deleted"]>;
+    archive: typeof archive;
+    path: string;
+    notice: string;
+  } | null>(null);
+  useEffect(() => {
+    if (deletedQuestion && (editorNotice !== deletedQuestion.notice || filePath !== deletedQuestion.path)) setDeletedQuestion(null);
+  }, [deletedQuestion, editorNotice, filePath]);
   /** After words were made a question: how many others printed as questions are still words, to make at once. */
   const [noticeMissed, setNoticeMissed] = useState(0);
   /** After an answer went into its question: the others waiting that have one to go into, to place at once. */
@@ -2243,13 +2253,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const follow = () => { if (undoDepth(editor.state) !== depth) setNoticeUndo(false); };
     editor.on("transaction", follow);
     return () => { editor.off("transaction", follow); };
-  }, [editor, editorNotice]);
+  }, [editor, editorNotice, deletedQuestion]);
   // A notice that comes while the document is in the background waits until it can be read.
   useEffect(() => {
     if (!editorNotice || !visible || /(?:失败|失效|未插入|无法|错误|未记录)/.test(editorNotice)) return;
     const timer = window.setTimeout(() => setEditorNotice(null), 6000);
     return () => window.clearTimeout(timer);
-  }, [editorNotice, visible]);
+  }, [editorNotice, visible, deletedQuestion]);
 
   useLayoutEffect(() => {
     // The paper stays hidden until its first layout, and hidden content cannot take focus.
@@ -2285,7 +2295,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "answer-preserved": "已保留原答案；新输入会另起一段，也可直接点击原答案修改",
         "analysis-preserved": "已保留原解析；可在新段继续补充",
         "question-unwrapped": "已退出题目结构；可继续退格修改题号",
-        "question-deleted": "已删除整道题；可撤销恢复",
+        "question-deleted": isQuestionCollectionPath(paperPath)
+          ? "已从归档删除整道题。若无其他副本，搜题时将找不到这道题，可撤销恢复"
+          : "已删除整道题，可撤销恢复",
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
@@ -2300,11 +2312,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "manual-numbers-none": detail?.part === "1" ? "这道题没有手动编号" : "选中的题没有手动编号"
       };
       const message = detail ? messages[detail.state] ?? null : null;
+      if (detail?.state === "question-deleted") {
+        setDeletedQuestion(message && detail.deleted && !isQuestionCollectionPath(paperPath)
+          ? { before: detail.deleted, archive: archiveRef.current, path: filePath, notice: message } : null);
+      }
       if (message) setEditorNotice(message);
     };
     editor.view.dom.addEventListener(CHALKLEE_FREE_AUTHORING_STATUS_EVENT, handleFreeAuthoringStatus);
     return () => editor.view.dom.removeEventListener(CHALKLEE_FREE_AUTHORING_STATUS_EVENT, handleFreeAuthoringStatus);
-  }, [editor, saveFailed]);
+  }, [editor, saveFailed, filePath, paperPath]);
 
   useEffect(() => {
     if (!editor) return;
@@ -2496,12 +2512,14 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const pickBindingRef = useRef(pickBinding);
   pickBindingRef.current = pickBinding;
   // 移出题库 from the question's menu: the library stops listing it, the paper keeps it.
+  const archiveQuestion = useQuestionArchive();
   const removalContext = useContext(QuestionRemovalContext);
   const removalControls = layoutSample ? null : removalContext;
   const removalBinding = useMemo<ChalkLeeQuestionRemovalBinding | null>(() => removalControls ? {
+    archive: archiveQuestion && !isQuestionCollectionPath(paperPath) ? questionId => archiveQuestion([{ path: filePath, questionId }]) : undefined,
     has: questionId => removalControls.has(filePath, questionId),
     set: (questionId, removed, label) => void removalControls.set([{ path: filePath, questionId }], removed, { label })
-  } : null, [removalControls, filePath]);
+  } : null, [removalControls, filePath, archiveQuestion, paperPath]);
   // 替换 from a question's menu: the caret goes into the question, and the library opens beside the paper to replace it.
   const replaceContext = useContext(QuestionReplaceContext);
   const replaceControls = layoutSample ? null : replaceContext;
@@ -4077,7 +4095,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     const before = reveal === "afterLayout" ? scroll?.scrollTop : undefined;
     if (!insertContentsAt(editor, position, content, 0, "node", replacementEnd, reveal)) throw new Error(replacing ? "题目替换失败，请重试。" : "题目插入失败，请重试。");
     setEditorNotice(replacing
-      ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，${placement && "replaceId" in placement && placement.kept ? "原题已存进“收录题目”，" : ""}可撤销`
+      ? `已${content.length > 1 ? `用 ${content.length} 道题` : ""}替换${replacing.label}，${placement && "replaceId" in placement && placement.kept ? "原题已归档，" : ""}可撤销`
       : `已插入 ${content.length} 道题${appended ? "到文末" : ""}，可撤销`);
     // The first inserted question is selected; show its properties as an outline jump would.
     const firstId = prepared.questionIds[0];
@@ -6047,6 +6065,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           onClick={() => setShownOriginal(noticeOriginal.original)}>对照原图</button> : null}
         {!saveFailed && noticeUndo ? <button type="button" className="chalklee-status-retry"
           onClick={() => { setEditorNotice(null); if (editorNotice === noticeOriginal?.notice) setShownOriginal(null); editor?.commands.undo(); }}>撤销</button> : null}
+        {!saveFailed && noticeUndo && deletedQuestion && editorNotice === deletedQuestion.notice && deletedQuestion.path === filePath &&
+          archiveQuestion && removalControls && !removalControls.has(filePath, deletedQuestion.before.questionId) &&
+          window.chalkLee.archiveDeletedQuestion && <ArchiveDeletedAction
+            onArchive={async () => {
+              const { before, archive } = deletedQuestion;
+              const copy = await snapshotDeletedQuestion(before.doc, archive, filePath, paperPath, before.questionId);
+              if (!editor || editor.isDestroyed) throw new Error("原文档已经关闭。");
+              return window.chalkLee.archiveDeletedQuestion!(copy);
+            }}
+            onResult={message => {
+              setDeletedQuestion(current => current === deletedQuestion ? null : current);
+              setEditorNotice(current => current === deletedQuestion.notice ? message : current);
+            }} />}
         {!saveFailed && noticeUndo && noticeMissed && editor ? <button type="button" className="chalklee-status-retry" title={`文档里还有 ${noticeMissed} 道题是正文`}
           onClick={() => chalkLeeMakeMissedWords(editor.view)}>其余 {noticeMissed} 道也设为题目</button> : null}
         {!saveFailed && noticeUndo && noticeWaiting.length && !noticeMissed && editor ? <button type="button" className="chalklee-status-retry" title={`文档里还有 ${noticeWaiting.length} 处答案没放进题目`}

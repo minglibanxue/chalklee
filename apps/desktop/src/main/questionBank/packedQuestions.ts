@@ -229,6 +229,7 @@ class PackedQuestion implements IndexedQuestion {
   get copiedFrom() { return this.source ?? null; }
   get duplicateBucket() { return this.page.fingerprints[2 * this.row]; }
   get contentHash() { return this.legacyHash ?? this.page.fingerprints[2 * this.row + 1].toString(16); }
+  get archiveKey() { return this.page.entry(this.row).archiveKey; }
   get faceKey() { return this.page.entry(this.row).faceKey; }
   get shortFace() { return this.page.entry(this.row).shortFace; }
   get key() { return this.identity ??= questionBankKey(this.path, this.questionId); }

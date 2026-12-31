@@ -83,7 +83,7 @@ describe("replacing the last copy", () => {
       } else {
         expect(document.querySelector('[role="dialog"]')?.textContent).toContain("可能找不到");
         expect(paper.text()).toBe("原题");
-        await paper.choose("保留并替换");
+        await paper.choose("归档并替换");
         expect(paper.events).toEqual(["保存", "收录", "替换"]);
       }
       expect(prepare).not.toHaveBeenCalled();
@@ -94,8 +94,8 @@ describe("replacing the last copy", () => {
     const paper = await start(true, false, true);
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.getAttribute("aria-label")).toContain("题组");
-    expect(dialog.textContent).toContain("第 3 题只在这份文档中");
-    expect(dialog.textContent).toContain("整个题组将从题库中消失");
+    expect(dialog.textContent).toContain("第 3 题的完整内容只在这份文档中");
+    expect(dialog.textContent).toContain("整个题组的这一版将无法搜到");
     expect(dialog.textContent).toContain("材料和全部小题");
     await paper.choose("取消");
     expect(paper.events).toEqual([]);
@@ -112,9 +112,9 @@ describe("replacing the last copy", () => {
 
   it("saves and collects before replacing, with one undo for the paper", async () => {
     const paper = await start();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("第 3 题只在这份文档中，直接替换后将从题库中消失");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("第 3 题的完整内容只在这份文档中。直接替换后，原题的这一版将无法搜到");
     expect(paper.events).toEqual([]);
-    await paper.choose("保留并替换");
+    await paper.choose("归档并替换");
     expect(paper.keep).toHaveBeenCalledWith(path, "old", 42);
     expect(paper.events).toEqual(["保存", "收录", "替换"]);
     expect(paper.text()).toBe("新题");
@@ -136,7 +136,7 @@ describe("replacing the last copy", () => {
   it.each(["试卷保存失败", "磁盘空间不足"])("leaves the original in place on failure: %s", async reason => {
     const paper = await start(true, reason === "试卷保存失败");
     paper.keep.mockRejectedValueOnce(new Error("磁盘空间不足"));
-    await paper.choose("保留并替换");
+    await paper.choose("归档并替换");
     expect(await paper.result).toMatchObject({ message: expect.stringContaining(reason) });
     if (reason === "试卷保存失败") expect(paper.keep).not.toHaveBeenCalled();
     expect(paper.text()).toBe("原题");

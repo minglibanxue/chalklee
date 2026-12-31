@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { QUESTION_COLLECTION_FOLDER, type QuestionSnapshot } from "../../../shared/questionBank/search";
+import { type QuestionSnapshot } from "../../../shared/questionBank/search";
 import { ImportDialog } from "../conversion/SingleImport";
 import type { PreviewController, QuestionInsertionResult } from "../viewers/types";
 import { openPaperPaths, openQuestionFace, prepareWorkspaceEditors } from "../workspace/editorSessions";
@@ -55,7 +55,7 @@ export function useQuestionReplacement(activePath: string | undefined, removals:
       // An unsaved change can remove the last copy. Only count a question present in both revisions.
       const match = last.openCopies.some(copy => {
         if (!original.faceKey || removed.current?.has(copy.path, copy.questionId)) return false;
-        try { return openQuestionFace(copy.path, copy.questionId) === original.faceKey; }
+        try { return openQuestionFace(copy.path, copy.questionId) === (original.versionKey ?? original.faceKey); }
         catch { return false; }
       });
       last = match ? false : "unknown";
@@ -78,7 +78,7 @@ export function useQuestionReplacement(activePath: string | undefined, removals:
           kept = true;
         } catch (error) {
           const detail = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
-          throw new Error(`未能收录${original.group ? "原题组" : "原题"}，已取消替换。${detail}`);
+          throw new Error(`未能归档${original.group ? "原题组" : "原题"}，已取消替换。${detail}`);
         }
       }
     }
@@ -91,13 +91,13 @@ export function useQuestionReplacement(activePath: string | undefined, removals:
   const dialog = prompt && createPortal(<ImportDialog title={prompt.group ? "是否保留原题组？" : "是否保留原题？"} className="question-replace-dialog"
     initialFocus="footer button:first-child" onClose={() => choose("cancel")}>
     <p>{prompt.unique
-      ? `${prompt.label}只在这份文档中，直接替换后${prompt.group ? "整个题组" : ""}将从题库中消失。`
+      ? `${prompt.label}的完整内容只在这份文档中。直接替换后，${prompt.group ? "整个题组" : "原题"}的这一版将无法搜到。`
       : `直接替换${prompt.label}后，题库里可能找不到${prompt.group ? "原题组" : "原题"}。`}</p>
-    <p>选择“保留并替换”，{prompt.group ? "材料和全部小题" : "原题"}会存入“{QUESTION_COLLECTION_FOLDER}”文件夹。</p>
+    <p>选择“归档并替换”，{prompt.group ? "材料和全部小题" : "原题"}将存入“归档题目”。</p>
     <footer>
       <button type="button" onClick={() => choose("cancel")}>取消</button>
       <button type="button" onClick={() => choose("replace")}>直接替换</button>
-      <button type="button" className="primary" onClick={() => choose("keep")}>保留并替换</button>
+      <button type="button" className="primary" onClick={() => choose("keep")}>归档并替换</button>
     </footer>
   </ImportDialog>, document.body);
   return { replaceQuestions, dialog };

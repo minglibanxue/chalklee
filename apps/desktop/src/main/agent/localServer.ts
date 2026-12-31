@@ -62,7 +62,7 @@ const browserChannels = new Set([
   "workspace:restore", "workspace:refresh", "workspace:create-skill", "workspace:reveal-entry", "workspace:set-conversion-needed", "workspace:set-answer-links", "workspace:copy-path", "workspace:favorites", "workspace:set-favorites",
   "workspace:file-clipboard", "workspace:set-file-clipboard", "workspace:clear-file-clipboard", "workspace:paste-entry", "workspace:duplicate-entry", "workspace:rename-entry", "workspace:trash-entry",
   "document:read", "document:read-image", "document:html-page-url", "document:write", "document:open-in-app", "document:create-chalklee", "workspace:create-directory", "chalklee:choose-image", "chalklee:export-pdf", "chalklee:export-docx", "chalklee:export-wsd", "chalklee:export-md",
-  "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-bank:whereabouts", "question-basket:read", "question-basket:write",
+  "question-bank:search", "question-bank:search-knowledge", "question-bank:knowledge-snapshot", "question-bank:dismiss-knowledge", "question-bank:edit-knowledge", "question-bank:undo-knowledge", "question-bank:overview", "question-bank:document-notes", "question-bank:snapshot", "question-bank:thumbnail", "question-bank:entry", "question-bank:whereabouts", "question-bank:archive-summary", "question-basket:read", "question-basket:write",
   "question-tags:read", "question-tags:write", "question-tagging:read", "question-tagging:update", "question-bank:removed", "question-bank:set-removed", "question-bank:update-question", "question-bank:set-questions-category", "question-bank:tag-questions", "question-bank:undo-question-edit",
   "question-bank:read-for-edit", "question-bank:update-content", "question-bank:undo-content-edit",
   "part-styles:list", "part-styles:save", "part-styles:rename", "part-styles:delete",
@@ -74,7 +74,7 @@ const browserChannels = new Set([
   "document-versions:list", "document-versions:copy", "document-versions:restore",
   "whiteboard:read", "whiteboard:write", "whiteboard:save-blob", "whiteboard:read-blob",
   "workspace:transfer-entry", "workspace:merge-entries", "workspace:split-entry", "workspace:upload-entries", "workspace:download",
-  "question-bank:collect", "question-bank:confirm-ai-solutions", "question-bank:orphans", "question-bank:keep-orphans", "question-bank:locate",
+  "question-bank:collect", "question-bank:confirm-ai-solutions", "question-bank:orphans", "question-bank:keep-orphans", "question-bank:archive", "question-bank:archive-deleted", "question-bank:locate",
   "question-bank:last-copy", "question-bank:keep-replaced",
   "question-bank:knowledge-for-edit", "question-bank:update-knowledge-content", "question-bank:undo-knowledge-content"
 ]);

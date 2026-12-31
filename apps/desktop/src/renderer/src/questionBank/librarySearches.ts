@@ -1,3 +1,4 @@
+import { archivePathResolver, type ArchiveRenames } from "../../../shared/questionBank/archivePaths";
 import {
   isQuestionDifficultyFilter, normalizeQuestionPaths, QUESTION_BANK_SORT_LABELS, questionBankTypeFilter, QUESTION_SOLUTION_LABELS,
   type QuestionBankResult, type QuestionBankSearchResponse, type QuestionBankSort, type QuestionBankType, type QuestionDifficultyFilter, type QuestionSolutionFilter
@@ -10,6 +11,7 @@ import { ALL_QUESTIONS, nodeKey, type TagNodeRef, type TagSelection } from "./ta
 export type LibraryKind = "questions" | "knowledge";
 
 export interface QuestionLibraryFilters {
+  archive?: "saved" | "unsaved" | null;
   year: number | null; grade: number | null; region: string | null; type: QuestionBankType | null; difficulty: QuestionDifficultyFilter | null; solution: QuestionSolutionFilter | null;
   /** The kind of knowledge, as 方法: knowledge's own, as types and difficulty are questions'. */
   kind: string | null;
@@ -96,6 +98,7 @@ export function sameConditions(a: LibrarySearchConditions, b: LibrarySearchCondi
     && (tagsA.length < 2 || a.matchAll === b.matchAll)
     && (a.sort ?? "default") === (b.sort ?? "default")
     && samePaths(a.documents, b.documents) && samePaths(a.folders, b.folders)
+    && (a.filters.archive ?? null) === (b.filters.archive ?? null)
     && (Object.keys(EMPTY_LIBRARY_FILTERS) as Array<keyof QuestionLibraryFilters>).every(key => a.filters[key] === b.filters[key]);
 }
 
@@ -124,13 +127,18 @@ export interface SavedLibrarySearch extends LibrarySearchPlace { search: Library
  * The workspace's searches as last left. Records from before searches shared the documents' tabs always held one, so
  * their plain 全部题目 is dropped and the rest stay behind the documents.
  */
-export function loadLibrarySearches(root: string | null): SavedLibrarySearch[] {
+export function loadLibrarySearches(root: string | null, renames?: ArchiveRenames): SavedLibrarySearch[] {
   if (!root) return [];
+  const resolve = archivePathResolver(renames);
   try {
     const parsed = JSON.parse(localStorage.getItem(storageKey(root)) ?? "null") as { searches?: unknown; tabs?: unknown } | null;
     return (Array.isArray(parsed?.searches) ? parsed.searches : []).flatMap((item): SavedLibrarySearch[] => {
       const conditions = parseConditions(item);
       if (!conditions || parsed!.tabs !== true && !hasConditions(conditions)) return [];
+      if (renames) {
+        conditions.documents = conditions.documents?.map(resolve);
+        conditions.folders = conditions.folders?.map(resolve);
+      }
       const { side, at, shown, pressed } = parsed!.tabs === true ? item as Record<string, unknown> : {} as Record<string, unknown>;
       return [{ search: createLibrarySearch(conditions), side: side === "beside" ? "beside" : "main", at: typeof at === "number" && at >= 0 ? at : null, shown: shown === true, pressed: pressed === true }];
     }).slice(0, MAX_SAVED_SEARCHES);
@@ -177,6 +185,7 @@ function parseConditions(value: unknown): LibrarySearchConditions | null {
       region: isQuestionRegion(filters.region) ? filters.region : null,
       type: questionBankTypeFilter(filters.type),
       difficulty: isQuestionDifficultyFilter(filters.difficulty) ? filters.difficulty : null,
+      ...(filters.archive === "saved" || filters.archive === "unsaved" ? { archive: filters.archive } : {}),
       solution: typeof filters.solution === "string" && Object.hasOwn(QUESTION_SOLUTION_LABELS, filters.solution) ? filters.solution as QuestionSolutionFilter : null,
       kind: typeof filters.kind === "string" && filters.kind.length <= 40 && filters.kind.trim() ? filters.kind : null
     },

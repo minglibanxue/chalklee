@@ -133,7 +133,7 @@ npm run mcp:config
 
 `question_update` 的 `attrs.citation` 是整道题或题组的出处，如“2018 蛟川二模”，不带括号，印在题号后面写作“1.（2018 蛟川二模）”。传 `null` 或空字符串清空本题出处，并停止继承文档出处。省略该参数会保留原有设置。小题跟随题组。`document_style_update` 的 `metadata.citation` 是整份文档的题目出处，不印在本文档的题上，仍在继承的题经 `question_insert` 或合并复制到别的文档时带上它。只在需要修改文档出处时传这个字段。传 `null` 或空字符串会清空文档出处，停止自动识别，保留各题独立的出处。`document_style_read` 返回的 `metadata.citation` 为 `null` 时表示自动识别，空字符串表示已清空。`hideCitations: true` 保留出处但不显示、不打印、不导出。转换时题干开头印着的“（2018 蛟川二模）”会自动改为出处。`showDifficulty: true` 在题号后、出处前印题目难度，易一颗★到难五颗★，写作“1.★★★（2018 蛟川二模）”，默认不印。`answerBracket` 是选择题和判断题的作答括号印在哪里：`stem` 题干后（默认）、`right` 靠右、`beforeNumber` 题号前，整份文档一种，只改印出的位置，不要为此改题干；`answerBracketWidth` 是括号里留几个字宽（1–8），`null` 按题干里各自的空格，题号前为 2。`answerSpaceStyle` 是学生版和不印答案解析时解答题下自动留出的留白画横线（`lines`）还是空白（`blank`），`null` 照文档里多数留白；`answerSpaceAmount` 是自动留白多少：`less`、`normal`（默认）、`more`，老师嫌作答区太多、卷子页数太多时用 `less`，改完用 `document_preview` 看学生版的页数。
 
-`question_insert` 插入独立的题目副本，不改变来源文档。用 `replace` 换掉题库中仅有的一份原题时，窗口会请老师选择直接替换或先将原题存进“收录题目”。取消后不替换，请勿自动重试。
+`question_insert` 插入独立的题目副本，不改变来源文档。用 `replace` 换掉题库中仅有的一份原题时，窗口会请老师选择直接替换或先将原题存进“归档题目”。取消后不替换，请勿自动重试。
 
 `content_insert`、`content_update` 和 `question_update` 中的图片可以写成 `{"type": "image", "path": "本机图片的绝对路径"}`（PNG 或 JPG），也可以用 `path` 加 `page` 裁取资料文件夹中 PDF 原稿的某一页。
 
@@ -172,11 +172,21 @@ ChalkLee 会统一重画图的线条粗细和文字大小，整体改 TikZ 里�
 
 ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destructive`，由客户端在对话中征得用户同意：
 
-- `file_trash` 移到系统废纸篓；`document_versions` 的 `restore` 恢复前先把当前内容保存为版本；`plugins` 的 `remove` 删除插件但保留它的数据。执行前先向用户说明。
+- `file_trash` 分两次调用，先预览，再在用户同意后移到系统废纸篓或回收站。见下方示例。
+- `document_versions` 的 `restore` 恢复前先把当前内容保存为版本。`plugins` 的 `remove` 删除插件但保留它的数据。执行前先向用户说明。
 - 整理目录先调用 `file_organize` 并设置 `preview: true`，把方案交给用户确认后再执行；结果中的 `organizeId` 可通过 `file_organize({undo: organizeId})` 撤销。
 - 标签改名或合并先调用 `question_tags({action: "edit", preview: true, ...})`，确认后再执行；结果中的 `tagEditId` 可通过 `question_tags({action: "undo", undo: tagEditId})` 撤销。
 - `plugins` 的 `install` 由用户在 ChalkLee 的确认框中批准，客户端不能代为批准。
 - `conversion_tasks` 可以查看和停止 ChalkLee 自己的转换、标记“不需要转换”的原稿。继续转换和校对会使用应用设置中的模型额度，只能由老师在界面上操作；外部客户端自己转换时用 `conversion_open`。`delete` 删除停止、中断、失败或未完成的转换，要传 `paths`：这次转换新建的未完成文档移到系统废纸篓，原稿回到没转换过的状态，执行前先向用户说明。
+
+### 删除文件或文件夹
+
+工作区的题目来自文档。`workspace_list` 返回的 `questionArchive: true` 表示归档目录或其中的文件。归档文档可能保存题目的最后一份副本，不要作为重复文件清理。普通文档删除前默认归档在其他位置没有完整保留的题目。相同题面有不同答案或解析时，分别检查各版本。
+
+1. 调用 `file_trash({"path":"期中卷.chalklee","preview":true})`。省略 `previewId` 也只预览。根据 `summary` 向用户说明要移走的文件、题目总数、其他文档中仍保留的数量、将归档或失去的数量。`questions` 最多列出 30 道受影响的普通文档题目，`truncated` 表示还有更多。
+2. 用户明确同意后，调用 `file_trash({"path":"期中卷.chalklee","previewId":"上一步返回的值"})`。预览结果限用一次，10 分钟内有效。若路径、保留方式或影响发生变化，须重新预览并征得同意。
+3. 仅在用户明确放弃保留时，两次调用都传 `keepQuestions:false`。删除归档文档本身不再归档，需明确说明损失。若要独立保存整卷所有题目，先用 `question_insert({"path":"期中卷.chalklee","archive":true})` 完成归档，再预览删除。
+4. 题库尚未就绪、无法读取或归档失败时停止。无法连接时提示用户打开 ChalkLee，不要改用命令直接删除。
 
 ## 排版与导出
 

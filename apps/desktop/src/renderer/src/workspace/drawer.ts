@@ -1,5 +1,5 @@
 import type { WorkspaceDirectoryNode, WorkspaceNode } from "../../../shared/contracts";
-import { QUESTION_COLLECTION_FOLDER } from "../../../shared/questionBank/search";
+import { QUESTION_COLLECTION_FOLDER, LEGACY_COLLECTION_FOLDER } from "../../../shared/questionBank/search";
 import { SKILLS_FOLDER } from "../../../shared/skills";
 import { workspacePathContains } from "../../../shared/workspace/paths";
 import { DRAWER_SECTION_KEY } from "../app/session";
@@ -25,13 +25,15 @@ export function saveDrawerSection(section: DrawerSection) {
 export function drawerFolders(root: WorkspaceDirectoryNode) {
   const directory = (name: string) => root.children.find((node): node is WorkspaceDirectoryNode =>
     node.kind === "directory" && node.name === name);
-  const archive = directory(QUESTION_COLLECTION_FOLDER);
+  const archives = [directory(QUESTION_COLLECTION_FOLDER), directory(LEGACY_COLLECTION_FOLDER)]
+    .filter((node): node is WorkspaceDirectoryNode => Boolean(node));
+  const archive = archives[0];
   const skills = directory(SKILLS_FOLDER);
   return {
-    archive, skills,
-    includes: (node: WorkspaceNode) => node === archive || node === skills,
+    archive, archives, skills,
+    includes: (node: WorkspaceNode) => archives.some(folder => folder === node) || node === skills,
     sectionOf(path: string) {
-      if (archive && workspacePathContains(archive.path, path)) return "archive";
+      if (archives.some(folder => workspacePathContains(folder.path, path))) return "archive";
       if (skills && workspacePathContains(skills.path, path)) return "skills";
     }
   } as const;

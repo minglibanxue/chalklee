@@ -7,7 +7,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction } from "./boxNodes";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Columns2, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, ListCollapse, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
+import { Archive, ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, ChevronDown, CircleCheck, Columns2, Copy, CopyPlus, Gauge, GripVertical, Hash, Image as ImageIcon, LayoutGrid, ListEnd, ListOrdered, ListRestart, ListStart, ListCollapse, MessageSquareText, MoreHorizontal, PenLine, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon, WrapText } from "lucide-react";
 import { chalkLeeRunningHole } from "../floatingBarPlacement";
 import { observePaperQuestionViewport, whenPaperQuestionNearby } from "../questionStripes";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -304,10 +304,13 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // The bar shows only on the question being worked on, which alone needs to know where it can move.
   const barShown = editing || selected || actionsOpen || addOpen || arrangeOpen !== null || replaceTarget;
   const deletesPart = barShown && !wholeQuestion && position !== false && deletesOnlySubquestion(editor.state.doc.resolve(position));
-  const removeQuestion = () => withPosition(value => {
+  const removeQuestion = (archived = false) => withPosition(value => {
+    const doc = editor.state.doc;
     deleteQuestion(editor, value);
+    if (editor.state.doc === doc) return;
     if (deletesPart) dispatchChalkLeeFreeAuthoringStatus(editor.view, "part-deleted", "小题");
-    else dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted");
+    else dispatchChalkLeeFreeAuthoringStatus(editor.view, "question-deleted", undefined,
+      !archived && wholeQuestion ? { doc, questionId: String(node.attrs.id) } : undefined);
   });
   const moveAvailability = !barShown || position === false
     ? null
@@ -1032,6 +1035,17 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
               <Presentation size={14} /><span>讲解白板</span>
             </button>
           ) : null}
+          {removable && !removedFromLibrary && removal?.archive && <button type="button" title="归档后，删掉原文档也能搜到这道题"
+            onClick={run(() => { void removal.archive?.(String(node.attrs.id)); }, true)}>
+            <Archive size={14} /><span>归档这道题</span>
+          </button>}
+          {removable && !removedFromLibrary && removal?.archive && <button type="button"
+            title="先归档这道题，再从本文档删除" onClick={run(async () => {
+              const before = editor.state.doc;
+              if (await removal.archive?.(String(node.attrs.id)) && !editor.isDestroyed && before === editor.state.doc) removeQuestion(true);
+            }, true)}>
+            <ArchiveRestore size={14} /><span>归档并从本文档删除</span>
+          </button>}
           {removable ? (
             <button type="button" title={removedFromLibrary ? "放回题库，搜题时又能找到" : "移出题库，文档里的题不变"} aria-label={removedFromLibrary ? "放回题库" : "移出题库"}
               onClick={run(() => {

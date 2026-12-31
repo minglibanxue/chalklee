@@ -1,3 +1,4 @@
+import { DocumentArchiveRow } from "../questionBank/QuestionArchive";
 import { Book, ChevronDown, ChevronRight, CircleCheck, Flower2, LibraryBig, ListOrdered, MessageSquareText, NotebookPen, PanelBottom, PanelLeftDashed, PanelTop, Plus, Stamp, TableOfContents, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CHALKLEE_NOTE_MAX_LENGTH, type ChalkLeePageAppearance } from "@chalklee/format";
@@ -15,12 +16,13 @@ import { CHALKLEE_LAY_PAGES, CHALKLEE_TEMPLATE_LAY_PAGES, type ChalkLeeLayPage, 
 import { chalkLeeDocumentNote, type ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements } from "./paperElements";
 
-export function ChalkLeeDocumentProperties({ template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, paperLabels, openPaperElement, togglePaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset, layPage = "styles" }: {
+export function ChalkLeeDocumentProperties({ archiveSource, template, skill, questions, onRevealQuestionWithout, page, onPageChange, elements, paperLabels, openPaperElement, togglePaperElement, stylesHost, tidyHost, rowHosts, paper, detected, detectedCitation, course, onPaperChange, typeset, layPage = "styles" }: {
   /**
    * A template's sample paper: only what the template keeps shows, its looks, paper, header, footer and what is drawn
    * on the page. A cover, contents and the questions' citations and difficulty belong to each document, and the
    * questions are sample text.
    */
+  archiveSource?: { path: string; relativePath: string };
   template?: boolean;
   /** A document in the "技能" folder is a skill: what it is for shows first. */
   skill?: { description: string };
@@ -91,6 +93,7 @@ export function ChalkLeeDocumentProperties({ template, skill, questions, onRevea
       <header>概况</header>
       <div className="chalklee-property-card chalklee-document-overview">
         {questions?.total ? <ChalkLeeQuestionCounts stats={questions} onReveal={onRevealQuestionWithout} /> : null}
+        {archiveSource && Boolean(questions?.total) && <DocumentArchiveRow {...archiveSource} />}
         {rowHosts ? <div ref={rowHosts.conversion} className="chalklee-property-rows-host" /> : null}
         {rowHosts ? <div ref={rowHosts.versions} className="chalklee-property-rows-host" /> : null}
       </div>

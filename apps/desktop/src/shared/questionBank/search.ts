@@ -1,3 +1,5 @@
+import { isQuestionCollectionPath } from "./archivePaths";
+export { ARCHIVE_GUIDE_NAME, COLLECTION_FOLDERS, LEGACY_COLLECTION_FOLDER, QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName, isQuestionCollectionPath } from "./archivePaths";
 import type { ChalkLeeDocument, ChalkLeeProvenance, ChalkLeeRegionSource, ChalkLeeSvgLabel } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
@@ -137,6 +139,8 @@ export interface QuestionBankSubQuestion {
 
 /** One top-level question or question group. Text keeps formulas as `$latex$`. */
 export interface QuestionBankEntry extends QuestionIdentity {
+  /** Portable content, including answers and teacher annotations, independent of local node and asset IDs. */
+  archiveKey?: string;
   yearUnset?: true;
   gradeUnset?: true;
   path: string;
@@ -193,7 +197,7 @@ export interface QuestionBankEntry extends QuestionIdentity {
    * Set when this question came from another ChalkLee: put in from the library or pasted, or brought along when files
    * were merged or split (`combined`). `part`: only one subquestion of the group it names was taken.
    */
-  copiedFrom: { relativePath: string; questionId: string; combined?: true; part?: true } | null;
+  copiedFrom: { number?: string; relativePath: string; questionId: string; combined?: true; part?: true } | null;
   /** Position within its document, used for stable ordering. */
   order: number;
   /**
@@ -210,6 +214,7 @@ export interface QuestionBankLocations {
 }
 
 export interface QuestionBankFilters extends QuestionBankLocations {
+  archive?: "saved" | "unsaved";
   year?: number | null;
   grade?: number | null;
   region?: string | null;
@@ -251,6 +256,8 @@ export interface QuestionBankLocation {
 
 /** Another saved copy of a library question. */
 export interface QuestionBankCopy extends QuestionBankLocation {
+  archiveKey?: string;
+  archivedFrom?: NonNullable<QuestionBankEntry["copiedFrom"]>;
   section: string;
   /** Put into this document from another one, which is what counts as using a question. */
   copied: boolean;
@@ -351,16 +358,59 @@ export interface QuestionBankOverview {
 
 export interface QuestionBankChange { revision: number; status: QuestionBankIndexStatus }
 
-/** The questions out of the library after taking some out or putting them back. */
 /**
  * Questions held only by files about to go to the bin, with the year, grade and tags the library gives them there;
  * `ready` is false while the index is still being built.
  */
-export interface QuestionBankOrphans { ready: boolean; total: number; questions: Array<{ path: string; questionId: string; tags: string[]; years: number[]; grades: number[] }> }
+export interface ArchiveItem extends QuestionTarget {
+  number: string;
+  documentTitle: string;
+  stem: string;
+  contentHash: string;
+  archiveKey?: string;
+  different?: boolean;
+}
+/** Bind a deletion preview to both the selected files and the copies that would be lost. */
+export interface TrashRevision {
+  selectionRevision: string;
+  impactRevision: string;
+}
+
+export function assertTrashImpact(expected: TrashRevision, actual: ArchivePreview | undefined, afterArchiving = false) {
+  if (!actual?.ready || actual.mixed || actual.selectionRevision !== expected.selectionRevision ||
+      (afterArchiving ? actual.count !== 0 : actual.impactRevision !== expected.impactRevision)) {
+    throw new Error("删除影响有变化，没有删除。请重新检查并征得老师同意。");
+  }
+}
+
+export interface ArchivePreview extends Partial<TrashRevision> {
+  ready: boolean;
+  count: number;
+  total?: number;
+  archiveOnly?: boolean;
+  mixed?: boolean;
+  unavailable?: boolean;
+  items?: ArchiveItem[];
+}
+export interface QuestionBankOrphans extends Omit<ArchivePreview, "items" | "count" | "total"> {
+  total: number;
+  questions: Array<ArchiveItem & { tags: string[]; years: number[]; grades: number[] }>;
+  existing?: QuestionBankLocation[];
+  skipped?: number;
+  atRisk?: number;
+}
+export function archivePreview(plan: QuestionBankOrphans): ArchivePreview {
+  const { questions, existing, skipped, atRisk, ...rest } = plan;
+  return { ...rest, count: atRisk ?? questions.length,
+    items: questions.map(({ tags, years, grades, ...item }) => item) };
+}
 
 type QuestionFace = Pick<QuestionBankEntry, "group" | "stem" | "options" | "subQuestions"> & QuestionIdentity;
 /** The question on the open paper can be newer than the library, including one just inserted. */
-export type ReplacementQuestion = Pick<QuestionBankEntry, "path" | "relativePath" | "questionId" | "copiedFrom" | "group"> & QuestionIdentity & {
+export type ReplacementQuestion = Pick<QuestionBankEntry, "archiveKey" | "path" | "relativePath" | "questionId" | "copiedFrom" | "group"> & QuestionIdentity & {
+  /** The version shown by the editor, including solutions that identical faces may not share. */
+  versionKey?: string;
+  revisionHash?: string;
   /** Saved copies in these papers need a final check against the live editor. */
   openPaths?: string[];
 };
@@ -368,8 +418,18 @@ export type ReplacementQuestion = Pick<QuestionBankEntry, "path" | "relativePath
 /** Only true confirms uniqueness. Open copies must still match before skipping the choice. */
 export type LastQuestionCopy = boolean | "unknown" | { openCopies: QuestionTarget[] };
 
-/** What keeping them did: how many went into which 收录题目 document. */
-export interface KeptQuestions { kept: number; path?: string; relativePath?: string; documentTitle?: string }
+/** What keeping them did: how many went into which 归档题目 document. */
+export interface KeptQuestions {
+  kept: number;
+  existing?: number;
+  skipped?: number;
+  locations?: Array<QuestionBankLocation & { stem?: string }>;
+  /** Set instead of the single document path when an operation wrote several volumes. */
+  relativePaths?: string[];
+  path?: string;
+  relativePath?: string;
+  documentTitle?: string;
+}
 
 export interface QuestionBankRemovals {
   /** How many questions the request named, each counted once however many copies it has. */
@@ -401,6 +461,13 @@ export interface QuestionSnapshot {
   typeGiven?: boolean;
 }
 
+/** A single deleted question retained in memory only while its undo notice is visible. */
+export interface DeletedQuestionCopy {
+  snapshot: QuestionSnapshot;
+  tags: string[];
+  archiveKey: string;
+}
+
 export const AI_SIMILAR_BASKET_PATH = "@ai-similar";
 
 /** A self-contained AI-generated question staged in the basket before it lands in any paper. */
@@ -415,6 +482,7 @@ export interface QuestionBasketDraft {
 }
 
 export interface QuestionBasketReference {
+  archiveKey?: string;
   relativePath: string;
   /** Empty for a piece of knowledge. */
   questionId: string;
@@ -612,6 +680,7 @@ export function normalizeQuestionBankRequest(input: unknown): QuestionBankSearch
     tagUnits: tagUnits.length ? tagUnits : null,
     tagMatch: value.tagMatch === "all" ? "all" : "any",
     untagged: value.untagged === true,
+    ...(value.archive === "saved" || value.archive === "unsaved" ? { archive: value.archive } : {}),
     ...(value.removed === true ? { removed: true } : {}),
     ...(typeof value.document === "string" && value.document && value.document.length <= 1000 ? { document: value.document } : {}),
     ...(folders.length ? { folders } : {}),
@@ -926,17 +995,6 @@ export function questionPaperDetected(lead: string, relativePath: string, docume
     years: first(text => questionPaperYears(text)),
     grades: first((text, index) => index >= 1 && index <= names.length ? questionNameGrades(text) : questionPaperGrades(text))
   };
-}
-
-/** Where questions kept for later go: one document a month, e.g. 收录题目/2026年11月.chalklee. */
-export const QUESTION_COLLECTION_FOLDER = "收录题目";
-
-export function questionCollectionDocumentName(now = new Date()) {
-  return `${now.getFullYear()}年${now.getMonth() + 1}月`;
-}
-
-export function isQuestionCollectionPath(relativePath: string) {
-  return relativePath.replace(/\\/g, "/").split("/")[0] === QUESTION_COLLECTION_FOLDER;
 }
 
 export function questionPaperContext(document: ChalkLeeDocument, relativePath: string): QuestionContext {
@@ -1361,7 +1419,7 @@ export function questionContextChanges(current: QuestionTagSettings, patch: Ques
 export const isQuestionContextTag = (tag: string) => { const context = questionTagContext(tag); return context.year != null || context.grade != null; };
 
 /**
- * A question kept in 收录题目 takes the year and grade its paper gave it as tags, since a collection document names
+ * A question kept in 归档题目 takes the year and grade its paper gave it as tags, since a collection document names
  * none (see {@link questionPaperDetected}); a year or grade it is tagged with already stays the only one.
  */
 export function keptQuestionTags(tags: readonly string[], years: readonly number[], grades: readonly number[]): string[] {
@@ -1387,7 +1445,7 @@ export function questionOrigins(provenance: ChalkLeeProvenance | undefined): Map
     if (!source || locator.kind !== "chalklee" || !locator.nodeId) continue;
     // Files merged or split before this was recorded are known by their questions' IDs, which only they keep.
     const combined = source.combined || locator.nodeId === nodeId;
-    origins.set(nodeId, { relativePath: source.relativePath!, questionId: locator.groupId ?? locator.nodeId,
+    origins.set(nodeId, { ...(locator.note?.startsWith("题号 ") ? { number: locator.note.slice(3) } : {}), relativePath: source.relativePath!, questionId: locator.groupId ?? locator.nodeId,
       ...(combined ? { combined: true as const } : {}), ...(locator.groupId ? { part: true as const } : {}) });
   }
   return origins;
@@ -1497,6 +1555,15 @@ export function extractQuestionBankEntries(document: ChalkLeeDocument, file: { p
         ...(context.own.yearUnset ? { yearUnset: true } : {}),
         ...(context.own.gradeUnset ? { gradeUnset: true } : {}),
         autoContext: context.auto,
+        // The face alone cannot tell whether deleting a copy would also lose a solution or note.
+        archiveKey: cyrb53(JSON.stringify([
+          questionIdentity(node, file.assetHashes ?? new Map(), "archive").faceKey,
+          ownNote, citation, difficulty, examRegion, ownRegion === "",
+          attrs.yearUnset === true || document.metadata.year === "" && !context.years.length,
+          attrs.gradeUnset === true || document.metadata.grade === "" && !context.grades.length,
+          questionTypeOf(typed, nearest, course), keptQuestionTags(tags, context.years, context.grades).sort(),
+          subs.map(sub => [sub.attrs?.note, sub.attrs?.difficulty, sub.attrs?.tags, sub.attrs?.citation])
+        ])),
         contentHash: questionContentHash(node),
         // A card prints the citation the question takes out of its paper.
         renderHash: cyrb53(`${look}${citation ?? ""}${JSON.stringify(node)}`),
@@ -1546,7 +1613,7 @@ export function indexQuestionBankEntry(entry: QuestionBankEntry): IndexedQuestio
       subQuestions: normalizeQuestionText(entry.subQuestions.map(sub => sub.text).join(" ")),
       solution: normalizeQuestionText(`${entry.answer} ${entry.analysis}`),
       meta: normalizeQuestionText([
-        entry.section, entry.documentTitle, entry.relativePath, entry.documentNote ?? "", entry.note ?? "", entry.citation ?? "", [...tags].join(" "), entry.years.join(" "),
+        entry.section, entry.documentTitle, entry.relativePath, isQuestionCollectionPath(entry.relativePath) ? entry.copiedFrom?.relativePath ?? "" : "", entry.documentNote ?? "", entry.note ?? "", entry.citation ?? "", [...tags].join(" "), entry.years.join(" "),
         ...entry.grades.flatMap(grade => { const info = QUESTION_GRADES.find(item => item.value === grade); return info ? [info.label, ...info.aliases] : []; })
       ].join(" "))
     }
@@ -1732,12 +1799,14 @@ export function createTagTreeCounter(tree: QuestionTagTree) {
 /** Where one saved copy of a question is, and whether it was put into that document. */
 export const questionCopyOf = (question: QuestionBankEntry): QuestionBankCopy => ({
   path: question.path, relativePath: question.relativePath, documentTitle: question.documentTitle, questionId: question.questionId, number: question.number, contentHash: question.contentHash,
+  ...(question.archiveKey ? { archiveKey: question.archiveKey } : {}),
+  ...(question.copiedFrom && isQuestionCollectionPath(question.relativePath) ? { archivedFrom: question.copiedFrom } : {}),
   section: question.section, copied: questionPutIn(question)
 });
 
 /**
  * Whether someone put the question into its document from another one. Not what merging or splitting files brought
- * along, nor what 收录题目 keeps from documents that were deleted.
+ * along, nor what 归档题目 keeps from documents that were deleted.
  */
 const questionPutIn = (question: Pick<QuestionBankEntry, "copiedFrom" | "relativePath">) => Boolean(question.copiedFrom && !question.copiedFrom.combined && !isQuestionCollectionPath(question.relativePath));
 
@@ -1812,7 +1881,7 @@ function questionLineage(questions: readonly IndexedQuestion[]): QuestionLineage
   if (!taken.some(questionPutIn)) return lineage;
   const held = new Map<string, IndexedQuestion[]>(taken.map(question => [question.copiedFrom!.questionId, []]));
   for (const question of questions) held.get(question.questionId)?.push(question);
-  // Copies files brought along or 收录题目 keeps stand for an original that is gone.
+  // Copies files brought along or 归档题目 keeps stand for an original that is gone.
   const kept = new Map(taken.filter(question => !questionPutIn(question)).map(question => [question.copiedFrom!.questionId, question]));
   const originOf = (question: IndexedQuestion): IndexedQuestion | undefined => {
     if (!question.copiedFrom) return undefined;
@@ -2348,7 +2417,7 @@ export function prepareQuestionBankSearch(
     candidate = ranked.add(candidate);
   }
   const groups = questionGroups(questions).groups;
-  const unrestricted = !request.region && !request.year && !request.grade && !request.type && !request.difficulty && !request.solution
+  const unrestricted = !request.archive && !request.region && !request.year && !request.grade && !request.type && !request.difficulty && !request.solution
     && !request.tags?.length && !request.tagUnits?.length && !request.untagged && !request.removed && !request.document && !inScope;
   for (let position = 0; position < groups.length; position++) {
     const group = groups[position];
@@ -2375,7 +2444,13 @@ export function prepareQuestionBankSearch(
       }
       if (!facetWeight) continue;
     }
-    const copies = copiesOf(group);
+    const allCopies = copiesOf(group);
+    const copies = !request.archive ? allCopies : allCopies.filter(copy => {
+      const saved = isQuestionCollectionPath(copy.relativePath);
+      return request.archive === "saved" ? saved : !saved && !allCopies.some(other =>
+        isQuestionCollectionPath(other.relativePath) && copy.archiveKey && copy.archiveKey === other.archiveKey);
+    });
+    if (!copies.length) continue;
     // One document's questions show the copy in that document, found by words in any copy.
     const documentCopy = request.document ? copies.find(copy => copy.relativePath === request.document) : undefined;
     if (request.document && !documentCopy) continue;

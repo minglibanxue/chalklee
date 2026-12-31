@@ -1,4 +1,4 @@
-import { ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePlus2, Hash, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArchiveX, BookOpen, ChevronDown, CornerDownLeft, FilePlus2, Hash, ShoppingBasket, Sparkles, SquareCheck, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { CHALKLEE_OFFERED_CATEGORIES, chalkLeeCategoryName, isChalkLeeNumberedCategory, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { AppSelect } from "../ui/AppSelect";
@@ -39,13 +39,14 @@ export interface QuestionPickBarProps {
   onAsk(): void;
   onBasket(): void;
   onInsert(): void;
+  onArchive?(): void;
   onRemoval(): void;
   onCompose(): void;
   onClear(): void;
 }
 
 /** What to do with the ticked questions or knowledge, floating over the middle wherever they are being picked. */
-export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, numbers, onColumns = null, columnSelection, onAsk, onBasket, onInsert, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
+export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll, invertible, pickScope, insertInto, removal, busy, onPickAll, onInvert, onCategory, categories, numbers, onColumns = null, columnSelection, onAsk, onBasket, onInsert, onArchive, onRemoval, onCompose, onClear }: QuestionPickBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const questionCount = Math.max(0, count - knowledgeCount);
   const numberHint = numbers && numbers.auto + numbers.none < questionCount ? `仅调整其中 ${numbers.auto + numbers.none} 道题的题号` : undefined;
@@ -119,6 +120,9 @@ export function QuestionPickBar({ count, knowledgeCount = 0, documents, pickAll,
       <button type="button" disabled={busy} title="加入选题篮，之后可插入其他文档" aria-label="加入选题篮" onClick={onBasket}>
         <ShoppingBasket size={15} aria-hidden="true" /><span>加入选题篮</span>
       </button>
+      {onArchive && !hasKnowledge && <button type="button" disabled={busy} title="归档所选题目，原文档保留" aria-label="归档" onClick={onArchive}>
+        <Archive size={15} aria-hidden="true" /><span>归档</span>
+      </button>}
       {removal === "remove" ? <button type="button" disabled={busy} title="移出题库，文档里的题不变，可以在“已移出题库”中放回" aria-label="移出题库" onClick={onRemoval}>
         <ArchiveX size={15} aria-hidden="true" /><span>移出题库</span>
       </button> : removal === "restore" ? <button type="button" disabled={busy} title="放回题库，搜题时又能找到" aria-label="放回题库" onClick={onRemoval}>

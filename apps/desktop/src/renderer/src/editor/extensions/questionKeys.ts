@@ -187,7 +187,7 @@ export function handleChalkLeeQuestionFlowKeyDown(
       view.dispatch(transaction);
       view.dispatch(closeHistory(view.state.tr));
       if (part) dispatchChalkLeeFreeAuthoringStatus(view, "part-deleted", "小题");
-      else dispatchChalkLeeFreeAuthoringStatus(view, "question-deleted");
+      else dispatchChalkLeeFreeAuthoringStatus(view, "question-deleted", undefined, { doc: transaction.before, questionId: deleteEligibility.questionId });
       return true;
     }
   }

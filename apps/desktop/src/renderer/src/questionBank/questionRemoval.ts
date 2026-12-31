@@ -31,6 +31,7 @@ export const useQuestionRemoval = () => useContext(QuestionRemovalContext);
 
 /** One paper's view of them; the node view knows the question, the paper knows its file. */
 export interface ChalkLeeQuestionRemovalBinding {
+  archive?(questionId: string): Promise<boolean>;
   has(questionId: string): boolean;
   set(questionId: string, removed: boolean, label?: string): void;
 }

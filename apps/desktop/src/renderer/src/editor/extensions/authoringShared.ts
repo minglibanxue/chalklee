@@ -19,6 +19,7 @@ export type ChalkLeeFreeAuthoringStatusDetail = {
   state: "question-created" | "list-created" | "number-restored" | "choice-created" | "next-question-created" | "answer-created" | "analysis-entered" | "answer-preserved" | "analysis-preserved" | "question-unwrapped" | "question-deleted" | "options-added" | "answer-space-added" | "answer-space-styled" | "part-deleted" | "questions-merged" | "group-split" | "question-unmarked" | "words-to-questions" | "answers-placed" | "manual-numbers-cleared" | "manual-numbers-none" | "numbers-restarted" | "numbers-continued" | "pictures-aligned" | "tables-aligned";
   /** The part a button removed, such as "选项 B" or "答案"; for several questions at once, how many; for words made questions and answers put into them, what is said. */
   part?: string;
+  deleted?: { doc: ProseMirrorNode; questionId: string };
 };
 
 export type ChalkLeeQuestionNumberMarkerMatch = {
@@ -179,12 +180,13 @@ export function chalkLeeOptionAuthoringContextIdentity(state: EditorState) {
 export function dispatchChalkLeeFreeAuthoringStatus(
   view: EditorView,
   state: ChalkLeeFreeAuthoringStatusDetail["state"],
-  part?: string
+  part?: string,
+  deleted?: ChalkLeeFreeAuthoringStatusDetail["deleted"]
 ) {
   const target = view.dom as HTMLElement | undefined;
   if (!target?.dispatchEvent || typeof CustomEvent === "undefined") return;
   target.dispatchEvent(new CustomEvent<ChalkLeeFreeAuthoringStatusDetail>(CHALKLEE_FREE_AUTHORING_STATUS_EVENT, {
-    detail: part ? { state, part } : { state }
+    detail: { state, ...(part ? { part } : {}), ...(deleted ? { deleted } : {}) }
   }));
 }
 

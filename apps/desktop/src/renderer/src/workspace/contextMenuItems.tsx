@@ -1,5 +1,6 @@
+import { isQuestionCollectionPath, type ArchiveItem, type ArchivePreview } from "../../../shared/questionBank/search";
 import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
-import { Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot, SquareArrowOutUpRight } from "lucide-react";
+import { Archive, Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot, SquareArrowOutUpRight } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { skillPackageFile, type SkillDraft } from "../../../shared/skills";
@@ -10,6 +11,9 @@ import type { AppContextMenuItem } from "../ui/AppContextMenu";
 import { workspaceCreationDirectory } from "./creation";
 import { canPasteWorkspaceEntry } from "./mutations";
 
+const holdsPapers = (node: WorkspaceNode): boolean =>
+  node.kind === "file" ? node.extension === "chalklee" : node.children.some(holdsPapers);
+
 export interface WorkspaceTreeFileActions {
   clipboard: WorkspaceFileClipboard | null;
   busy: boolean;
@@ -19,8 +23,10 @@ export interface WorkspaceTreeFileActions {
   onMove(nodes: WorkspaceNode[], directoryPath: string): void;
   onRename(node: WorkspaceNode): void;
   onDuplicate(node: WorkspaceNode): void;
-  /** One entry, or several selected together; `keepQuestions` first copies the questions only they hold to 收录题目. */
-  onTrash(nodes: WorkspaceNode[], keepQuestions?: boolean): void;
+  /** One entry, or several selected together; `keepQuestions` first copies the questions only they hold to 归档题目. */
+  onTrash(nodes: WorkspaceNode[], keepQuestions?: boolean, preview?: ArchivePreview, selected?: ArchiveItem[]): void;
+  onArchive?(nodes: WorkspaceNode[]): void;
+  onSearchArchive?(): void;
   onCancelCut(): void;
   /** Several PDFs, or several ChalkLee, as one new file beside the first. */
   merge?(paths: string[], name: string): Promise<void>;
@@ -179,6 +185,10 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
     separatorBefore: true, onSelect: onRefresh });
   if (node.path === root.path && onSwitchWorkspace) contextItems.push({ value: "switch-workspace", label: onDownload ? "切换远程工作区" : "切换本地工作区", icon: <FolderRoot size={14} />,
     separatorBefore: !(node.kind === "directory" && onRefresh), disabled: editing, onSelect: onSwitchWorkspace });
+  if (canManage && fileActions?.onArchive && node.path !== root.path && !isQuestionCollectionPath(node.path.slice(root.path.length + 1)) && holdsPapers(node)) contextItems.push({
+    value: "archive", label: node.kind === "file" ? "归档文档中的题目" : "归档文件夹中的题目",
+    icon: <Archive size={14} />, disabled: editing, onSelect: () => fileActions.onArchive?.([node])
+  });
   if (canManage && fileActions && node.path !== root.path) contextItems.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: node.kind === "file", disabled: editing, onSelect: () => fileActions.onTrash([node]) });
 
@@ -210,6 +220,9 @@ export function workspaceSelectionMenuItems({ nodes, naming, fileActions, conver
       onSelect: () => favorites.onSet(kept ? nodes : nodes.filter(node => !favorites.has(node.path)), !kept) });
   }
   if (onDownload) items.push({ value: "download", label: `打包下载（${nodes.length} 项）`, icon: <Download size={14} />, onSelect: () => onDownload(nodes.map(node => node.path)) });
+  if (fileActions?.onArchive && nodes.some(holdsPapers)) items.push({
+    value: "archive", label: "归档所选项目中的题目", icon: <Archive size={14} />, disabled: editing, onSelect: () => fileActions.onArchive?.(nodes)
+  });
   if (fileActions) items.push({ value: "trash", label: mac ? "移到废纸篓" : "移到回收站", icon: <Trash2 size={14} />,
     shortcut: mac ? "⌘⌫" : "Delete", tone: "danger", separatorBefore: items.length > 0, disabled: editing, onSelect: () => fileActions.onTrash(nodes) });
   return items;

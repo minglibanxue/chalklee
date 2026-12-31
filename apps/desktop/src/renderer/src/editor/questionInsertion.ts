@@ -6,7 +6,7 @@ import { chalkLeeNumberKeepingStart } from "../../../shared/document/numbering";
 import { snapshotFromArchive } from "../../../shared/questionBank/snapshot";
 import { chalkLeeTitleFromContent, sanitizeChalkLeeEditorJson, snapshotChalkLeeEditorContent } from "./editing";
 import { questionIdentity } from "../../../shared/questionBank/questionFace";
-import { questionOrigins, type QuestionBankLocation, type QuestionSnapshot, type ReplacementQuestion } from "../../../shared/questionBank/search";
+import { extractQuestionBankEntries, keptQuestionTags, questionPaperName, type DeletedQuestionCopy, questionContentHash, questionOrigins, type QuestionBankLocation, type QuestionSnapshot, type ReplacementQuestion } from "../../../shared/questionBank/search";
 import type { QuestionContentNode } from "../../../shared/questionBank/contentEdit";
 import { prepareBasketInsertion, prepareQuestionInsertion, type BasketInsertionPart, type PreparedQuestionAsset } from "../../../shared/questionBank/questionCopy";
 import { knowledgeInsertLevel, withKnowledgeLevel } from "../../../shared/questionBank/knowledgeMarks";
@@ -50,13 +50,34 @@ export async function snapshotPaperQuestion(doc: ProseMirrorNode, archive: Chalk
   }, source);
 }
 
+/** The immutable revision from before the deletion, even if autosave or another edit has already run. */
+export async function snapshotDeletedQuestion(doc: ProseMirrorNode, archive: ChalkLeeArchive, path: string, relativePath: string,
+  questionId: string): Promise<DeletedQuestionCopy> {
+  const content = await snapshotChalkLeeEditorContent(doc) as ChalkLeeRootNode;
+  const document = { ...archive.document, content };
+  const file = { path, relativePath, documentTitle: questionPaperName(relativePath) };
+  const snapshot = await snapshotFromArchive({ document, manifest: archive.manifest, readAsset: async id => archive.assets[id] },
+    { ...file, questionId, number: "" });
+  // Newly pasted images may not have been saved yet. Compare the actual bytes.
+  for (const asset of snapshot.assets) {
+    const hash = await crypto.subtle.digest("SHA-256", asset.data);
+    asset.sha256 = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const assetHashes = new Map(snapshot.assets.map(asset => [asset.id, asset.sha256]));
+  const entry = extractQuestionBankEntries(document, { ...file, assetHashes }).find(q => q.questionId === questionId);
+  if (!entry?.archiveKey) throw new Error("无法读取删除前的题目。");
+  snapshot.location.number = entry.number;
+  delete snapshot.document;
+  return { snapshot, tags: keptQuestionTags(entry.tags, entry.years, entry.grades), archiveKey: entry.archiveKey };
+}
+
 // Pending pictures share a placeholder hash and cannot establish a match across papers.
 function savedImageHashes(archive: ChalkLeeArchive) {
   return new Map(archive.manifest.assets.filter(asset => /^[0-9a-f]{64}$/.test(asset.sha256)).map(asset => [asset.id, asset.sha256]));
 }
 
 export function liveQuestionFace(node: ProseMirrorNode, archive: ChalkLeeArchive) {
-  return questionIdentity(sanitizeChalkLeeEditorJson(node.toJSON()), savedImageHashes(archive)).faceKey;
+  return questionIdentity(sanitizeChalkLeeEditorJson(node.toJSON()), savedImageHashes(archive), "archive").faceKey;
 }
 
 /** Copies inside one paper stay separate in search. Check them on the live paper, including
@@ -76,16 +97,18 @@ export function replacementQuestion(
   if (removed(id)) return null;
   const hashes = savedImageHashes(archive);
   const face = questionIdentity(node, hashes, "local");
+  const versionKey = questionIdentity(node, hashes, "archive").faceKey;
   if (face.faceKey) {
-    if (whole.some(other => other !== node && !removed(other.attrs?.id) && questionIdentity(other, hashes, "local").faceKey === face.faceKey)) return null;
+    if (whole.some(other => other !== node && !removed(other.attrs?.id) && questionIdentity(other, hashes, "archive").faceKey === versionKey)) return null;
     for (const item of incoming) {
       const own = item.location.path === path || item.location.relativePath === relativePath;
       const source = new Map(item.assets.filter(asset => !own || /^[0-9a-f]{64}$/.test(asset.sha256)).map(asset => [asset.id, asset.sha256]));
-      if (questionIdentity(item.node as QuestionContentNode, source, own ? "local" : "face").faceKey === face.faceKey) return null;
+      if (questionIdentity(item.node as QuestionContentNode, source, own ? "local" : "face").faceKey === face.faceKey &&
+        questionIdentity(item.node as QuestionContentNode, source, "archive").faceKey === versionKey) return null;
     }
   }
   const copiedFrom = questionOrigins(archive.document.provenance).get(id) ?? null;
-  return { path, relativePath, questionId: id, copiedFrom, group: node.type === "questionGroup", ...face };
+  return { path, relativePath, questionId: id, copiedFrom, group: node.type === "questionGroup", versionKey, revisionHash: questionContentHash(node), ...face };
 }
 
 /** Where inserted questions go next to a named top-level block; null once that block is gone. */

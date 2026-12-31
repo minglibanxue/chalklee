@@ -21,6 +21,7 @@ import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLoc
 import { joinBasketGroupParts } from "../questionBank/basketGroupParts";
 import { useQuestionReplacement } from "../questionBank/useQuestionReplacement";
 import { QuestionPickContext, addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
+import { SearchArchiveContext, QuestionArchiveContext, ArchivedQuestionsDialog, archiveMessage } from "../questionBank/QuestionArchive";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
@@ -29,7 +30,7 @@ import { similarBasketSourceLabel, type SimilarQuestionsCardCallbacks } from "..
 import { useAssistantUiActions, waitUntil } from "../assistant/useAssistantUiActions";
 import { useAssistantActivity } from "../assistant/useAssistant";
 import type { AssistantQuestionSearch, AssistantSimilarQuestion, AssistantSimilarQuestionSource, AssistantUiAction, AssistantUiContext, OrganizeRecord } from "../../../shared/agent/assistant";
-import { AI_SIMILAR_BASKET_PATH, QUESTION_COLLECTION_FOLDER, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot, type QuestionTarget, type QuestionsEditResult } from "../../../shared/questionBank/search";
+import { assertTrashImpact, type TrashRevision, AI_SIMILAR_BASKET_PATH, basketItemUsable, draftQuestionSnapshot, extractDraftQuestionEntry, joinWorkspacePath, type ArchiveItem, type ArchivePreview, type KeptQuestions, type QuestionAttributePatch, type QuestionBankLocation, type QuestionBankResult, type QuestionBasketItem, type QuestionBasketReference, type QuestionSnapshot, type QuestionTarget, type QuestionsEditResult } from "../../../shared/questionBank/search";
 import { knowledgeGrades, knowledgeTitleWords, knowledgeTopicName, type KnowledgeEntry, type KnowledgeResult, type KnowledgeSnapshot } from "../../../shared/questionBank/knowledge";
 import { QuestionBasketContext, type QuestionBasketControls } from "../editor/questionBasket";
 import { IMAGE_ASSISTANT_PROMPT, pictureCheckPrompt, QUESTION_ASSISTANT_PROMPTS, QuestionAssistantContext, questionAssistantUsesDraft, sourceFrameAssistantPrompt, type PaperAssistantRequest } from "../editor/questionAssistant";
@@ -114,6 +115,7 @@ import { otherSide, type SplitSide } from "./splitView";
 import { PaneHost } from "./PaneHost";
 import { documentStripTab, TabStrip, type StripTab } from "./TabStrip";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, blankTabId, createTab, documentData, isBlankTabId, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
+import { archiveWorkspaceResolver } from "../../../shared/questionBank/archivePaths";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, clampTypesetWidth, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded, loadTypesetWidth, saveTypesetWidth } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
 import { basketItemPath, listedWorkspaceFile, movedWorkspaceFiles, workspaceEntries, workspaceRelativePath } from "./workspaceFiles";
@@ -346,10 +348,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => viewerController.setAnswersPlacedListener?.(null);
   }, [viewerController]);
   const conversionPlaceFix = useCallback((place: ImportFollowUpItem) => viewerController?.conversionPlaceFix?.(place) ?? null, [viewerController]);
-  const [toast, setToast] = useState<{ message: string; icon: "check" | "alert" | "download" } | null>(null);
+  const [archiveList, setArchiveList] = useState<KeptQuestions["locations"]>();
+  useEffect(() => {
+    setArchiveList(undefined);
+    setToast(current => current?.locations ? null : current);
+  }, [workspace?.root.path]);
+  const [toast, setToast] = useState<{ locations?: KeptQuestions["locations"]; message: string; icon: "check" | "alert" | "download" } | null>(null);
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), toast.message.length > 24 ? 4000 : 2200);
+    const timer = window.setTimeout(() => setToast(null), toast.locations?.length ? 6500 : toast.message.length > 24 ? 4000 : 2200);
     return () => window.clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
@@ -1027,7 +1034,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const { restoreSearches } = searches;
   const restoreTabs = useCallback((snapshot: WorkspaceSnapshot) => {
     const { byPath } = workspaceEntries(snapshot.root);
-    const requestedPath = new URLSearchParams(window.location.search).get("file");
+    const moved = archiveWorkspaceResolver(snapshot.root.path, snapshot.archiveRenames);
+    setExpanded(loadExpanded(snapshot.root.path, EXPANDED_KEY, moved));
+    setFavoriteExpanded(loadExpanded(snapshot.root.path, FAVORITES_EXPANDED_KEY, moved));
+    const requestedPath = moved(new URLSearchParams(window.location.search).get("file") ?? "");
     const requestedFile = requestedPath ? byPath.get(requestedPath) : undefined;
     if (documentOnly) {
       // Source snapshots are intentionally absent from the visible workspace tree.
@@ -1046,14 +1056,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else setWorkspaceError("未找到指定文档，请确认文件仍在当前工作区中，或重新获取文档链接。");
       return;
     }
-    const saved = loadSession(snapshot.root.path);
+    if (snapshot.archiveRenames) setRecentDocuments(current => current.map(item => ({ ...item, path: moved(item.path) })));
+    const saved = loadSession(snapshot.root.path, moved);
     const restoredFiles = saved.paths
       .map(savedPath => byPath.get(savedPath))
       .filter((file): file is WorkspaceFileNode => Boolean(file));
     if (requestedFile && !restoredFiles.some(file => file.fileId === requestedFile.fileId)) restoredFiles.push(requestedFile);
     const beside = new Set(saved.besidePaths), originals = new Set(saved.originalPaths);
     const initialTabs: OpenTab[] = restoredFiles.map(file => ({ ...createTab(file), side: beside.has(file.path) ? "beside" : "main", ...(originals.has(file.path) ? { original: true } : {}) }));
-    const restoredSearches = loadLibrarySearches(snapshot.root.path);
+    const restoredSearches = loadLibrarySearches(snapshot.root.path, snapshot.archiveRenames);
     const order = initialTabs.map(tab => tab.viewId);
     for (const { search, at } of restoredSearches) order.splice(at ?? order.length, 0, search.id);
     const tabAt = (path: string | null) => initialTabs.find(tab => tab.file.path === path)?.file.fileId;
@@ -1079,10 +1090,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     const root = workspace?.root.path ?? null;
     if (documentOnly || searches.root === root) return;
-    const saved = loadLibrarySearches(root);
+    const saved = loadLibrarySearches(root, workspace?.archiveRenames);
     restoreSearches(root, saved.map(item => item.search));
     setSearches(saved.map(item => ({ id: item.search.id, side: "main" })));
-  }, [documentOnly, workspace?.root.path, searches.root]);
+  }, [documentOnly, workspace?.root.path, workspace?.archiveRenames, searches.root]);
 
   useEffect(() => {
     let disposed = false;
@@ -1098,8 +1109,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const snapshot = listing && readWorkspaceListing(listing);
         if (snapshot) {
           setWorkspace(snapshot);
-          setExpanded(loadExpanded(snapshot.root.path));
-          setFavoriteExpanded(loadExpanded(snapshot.root.path, FAVORITES_EXPANDED_KEY));
           restoreTabs(snapshot);
         }
       })
@@ -1429,8 +1438,6 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (snapshot.root.path === root) return;
       workspaceRootRef.current = snapshot.root.path;
       tabsRef.current = [];
-      setExpanded(loadExpanded(snapshot.root.path));
-      setFavoriteExpanded(loadExpanded(snapshot.root.path, FAVORITES_EXPANDED_KEY));
       setTreeSelectedPath(null);
       setBlankTabOpen(false);
       setTabMenuSide(null);
@@ -1615,7 +1622,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
    * Several selected entries, moved or trashed one after another by the same rules as one, with one notice at the end.
    * Stops at the first that fails; an original that already went along with its ChalkLee is not handled again.
    */
-  async function mutateTreeEntries(nodes: WorkspaceNode[], kind: "move" | "trash", operation: (path: string) => Promise<WorkspaceFileMutation>, note = "") {
+  async function mutateTreeEntries(nodes: WorkspaceNode[], kind: "move" | "trash", operation: (path: string) => Promise<WorkspaceFileMutation>, note = "", locations?: KeptQuestions["locations"]) {
     const handled = new Set<string>();
     const kept: string[] = [];
     let count = 0;
@@ -1636,43 +1643,108 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         kept.push(...(result.kept ?? []));
       } catch (error) {
         const reason = `《${node.name}》未能${kind === "trash" ? `移到${trash}` : "移动"}：${errorMessage(error)}`;
-        notify(count ? `${summary()}；${reason}` : reason);
+        notify(count ? `${summary()}；${reason}` : reason + note, true, locations);
         return;
       }
     }
-    notify(summary());
+    notify(summary(), false, locations);
   }
 
-  /**
-   * Before entries go to the bin, the questions only they hold are copied to 收录题目, all at once so a question two
-   * of them share is kept once; open documents are saved first, so what is kept is what the teacher sees. When that
-   * fails nothing goes to the bin.
-   */
-  async function keepQuestionsOf(paths: readonly string[]): Promise<KeptQuestions> {
-    if (!window.chalkLee.keepOrphanQuestions) return { kept: 0 };
-    if (fileMutationRef.current || creatingEntryRef.current) throw new Error("请等待当前文件操作完成。");
+  // Flush open papers before checking both the selection and copies that could survive a deletion.
+  async function archiveSelection(paths: string[], targets?: readonly QuestionTarget[], trash = false, preview?: ArchivePreview | TrashRevision) {
+    const root = workspaceRootRef.current;
+    if (!root || fileMutationRef.current || creatingEntryRef.current) throw new Error("请等待当前文件操作完成。");
     fileMutationRef.current = true;
     setFileMutationBusy(true);
+    const release: Array<() => void> = [];
     try {
-      for (const path of paths) (await prepareWorkspaceEditors(path, true))();
-      return await window.chalkLee.keepOrphanQuestions([...paths]);
-    } catch (error) {
-      throw new Error(`题目没能存进“${QUESTION_COLLECTION_FOLDER}”，没有删除：${errorMessage(error)}`);
+      for (const tab of tabs) {
+        if (tab.file.extension !== "chalklee") continue;
+        const selected = paths.some(path => workspacePathContains(path, tab.file.path));
+        if (selected || workspaceEditorDirty(tab.file.path, tab.dirty)) {
+          const done = await prepareWorkspaceEditors(tab.file.path, true);
+          if (selected && trash) release.push(done);
+          else done();
+        }
+      }
+      if (workspaceRootRef.current !== root) throw new Error("工作区已切换。");
+      if (preview && !("ready" in preview)) {
+        assertTrashImpact(preview, await window.chalkLee.countOrphanQuestions?.(paths));
+      } else if (preview?.ready && window.chalkLee.countOrphanQuestions) {
+        const next = await window.chalkLee.countOrphanQuestions(paths);
+        if (!next.ready || next.count !== preview.count || JSON.stringify(next.items) !== JSON.stringify(preview.items)) {
+          throw new Error("题目已有变化，请重新确认。");
+        }
+      }
+      if (trash && !targets) {
+        if (!window.chalkLee.keepOrphanQuestions) throw new Error("暂时无法归档。");
+        return await window.chalkLee.keepOrphanQuestions(paths);
+      }
+      if (!window.chalkLee.archiveQuestions) throw new Error("暂时无法归档。");
+      const result = await window.chalkLee.archiveQuestions(paths, targets?.map(({ path, questionId }) => ({ path, questionId })));
+      if (root !== workspaceRootRef.current) throw new Error("工作区已切换。");
+      if (result.kept) await refreshWorkspace();
+      return result;
     } finally {
+      release.reverse().forEach(done => done());
       fileMutationRef.current = false;
       setFileMutationBusy(false);
     }
   }
-  const keptQuestionsNote = (kept: KeptQuestions) => kept.kept ? `，${kept.kept} 道题已存进“${QUESTION_COLLECTION_FOLDER}”` : "";
 
-  /** Entries chosen in the tree go to the bin, their questions first kept when the teacher left that ticked. */
-  async function trashTreeEntries(nodes: WorkspaceNode[], keepQuestions: boolean) {
+  async function archivePapers(paths: string[], targets?: readonly QuestionTarget[]) {
+    try {
+      const result = await archiveSelection(paths, targets);
+      notify(archiveMessage(result), false, result.locations);
+      return Boolean(result.kept || result.existing);
+    } catch (error) {
+      notify("未能归档，原文档已保留。" + errorMessage(error), true);
+      return false;
+    }
+  }
+  const listArchiveRef = useRef(listInLibrary);
+  listArchiveRef.current = listInLibrary;
+  const searchArchive = useCallback((document?: string) => listArchiveRef.current({
+    query: "", selection: ALL_QUESTIONS, filters: { ...EMPTY_LIBRARY_FILTERS, archive: document ? "unsaved" : "saved" },
+    ...(document ? { documents: [document] } : {}), matchAll: false
+  }), []);
+  const archivePapersRef = useRef(archivePapers);
+  archivePapersRef.current = archivePapers;
+  const archiveQuestions = useCallback((targets: readonly QuestionTarget[]) =>
+    archivePapersRef.current([...new Set(targets.map(q => q.path))], targets), []);
+  async function keepQuestionsOf(paths: readonly string[], preview?: ArchivePreview | TrashRevision, selected?: ArchiveItem[]): Promise<KeptQuestions> {
+    try {
+      return await archiveSelection(selected ? [...new Set(selected.map(item => item.path))] : [...paths], selected, true, selected ? undefined : preview);
+    } catch (error) {
+      throw new Error("未能完成归档，原文档没有删除。" + errorMessage(error));
+    }
+  }
+  const keptQuestionsNote = (result: KeptQuestions) => result.kept ? "，" + result.kept + " 道题已归档" : "";
+
+  async function trashTreeEntries(nodes: WorkspaceNode[], keep: boolean, preview?: ArchivePreview, selected?: ArchiveItem[]) {
+    const paths = nodes.map(node => node.path);
     const trash = (path: string) => window.chalkLee.trashWorkspaceEntry(path);
-    const note = keepQuestions ? keptQuestionsNote(await keepQuestionsOf(nodes.map(node => node.path))) : "";
-    if (nodes.length > 1) return mutateTreeEntries(nodes, "trash", trash, note);
+    const kept = keep ? await keepQuestionsOf(paths, preview, selected) : { kept: 0 };
+    const note = keptQuestionsNote(kept);
+    if (preview?.ready && (!keep || selected) && window.chalkLee.countOrphanQuestions) {
+      for (const tab of tabs) if (tab.file.extension === "chalklee" && workspaceEditorDirty(tab.file.path, tab.dirty)) {
+        (await prepareWorkspaceEditors(tab.file.path, true))();
+      }
+      const next = await window.chalkLee.countOrphanQuestions(paths);
+      const allowed = preview.items?.filter(q => !selected?.some(t => t.path === q.path && t.questionId === q.questionId));
+      if (!next.ready || next.count > (allowed?.length ?? preview.count) ||
+          next.items?.some(item => !allowed?.some(q => q.path === item.path && q.questionId === item.questionId && q.archiveKey === item.archiveKey))) {
+        throw new Error("题目已有变化，没有删除。请重新确认。");
+      }
+    }
+    if (nodes.length > 1) return mutateTreeEntries(nodes, "trash", trash, note, kept.locations);
     const bin = window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站";
-    await mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path), note ? () => `已移到${bin}${note}` : undefined)
-      .catch(error => { throw new Error(`《${nodes[0].name}》未能移到${bin}：${errorMessage(error)}`); });
+    const result = await mutateTreeEntry(nodes[0].path, true, () => trash(nodes[0].path), note ? () => null : undefined)
+      .catch(error => {
+        notify("《" + nodes[0].name + "》未能移到" + bin + note + "。" + errorMessage(error), true, kept.locations);
+        if (kept.kept) void refreshWorkspace().catch(() => undefined);
+      });
+    if (result && note) notify("已移到" + bin + note, false, kept.locations);
   }
 
   /**
@@ -3120,8 +3192,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** `alert`: something still needs the teacher, so it does not carry the usual tick. */
-  function notify(message: string, alert = false) {
-    setToast({ message, icon: alert ? "alert" : "check" });
+  function notify(message: string, alert = false, locations?: KeptQuestions["locations"]) {
+    setToast({ message, locations, icon: alert ? "alert" : "check" });
   }
 
   function resizeSidebar(side: SidebarSide, requestedWidth: number) {
@@ -3387,7 +3459,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const version = ++questionBasketVersionRef.current;
     questionBasketRef.current = next;
     setQuestionBasket(next);
-    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft, knowledgeId, groupId }) => ({
+    const references: QuestionBasketReference[] = next.map(({ relativePath, questionId, contentHash, addedAt, insertedInto, draft, knowledgeId, groupId, entry, archiveKey }) => ({
+      archiveKey: entry?.contentHash === contentHash ? entry.archiveKey : archiveKey,
       relativePath, questionId, contentHash, addedAt, insertedInto, ...(draft ? { draft } : {}), ...(knowledgeId ? { knowledgeId } : {}), ...(groupId ? { groupId } : {})
     }));
     window.chalkLee.writeQuestionBasket(references)
@@ -3953,7 +4026,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       }
       try {
         const saved = await window.chalkLee.collectQuestion(question.node);
-        notify(`已存入“${QUESTION_COLLECTION_FOLDER}”文件夹的《${saved.documentTitle}》`);
+        notify(`已归档至《${saved.documentTitle}》`);
         void window.chalkLee.refreshWorkspace().then(readWorkspaceListing).then(refreshed => {
           if (workspaceRootRef.current === refreshed.root.path) setWorkspace(refreshed);
         }).catch(() => undefined);
@@ -4006,7 +4079,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       },
       onRename: startTreeRename,
       onDuplicate: node => { void mutateTreeEntry(node.path, true, () => window.chalkLee.duplicateWorkspaceEntry(node.path)).catch(error => notify(errorMessage(error))); },
-      onTrash: (nodes, keepQuestions = false) => { void trashTreeEntries(nodes, keepQuestions).catch(error => notify(errorMessage(error))); },
+      onArchive: window.chalkLee.archiveQuestions ? nodes => { void archivePapers(nodes.map(node => node.path)); } : undefined,
+      onSearchArchive: () => searchArchive(),
+      onTrash: (nodes, keep, preview, selected) => { void trashTreeEntries(nodes, !!keep, preview, selected).catch(error => notify(errorMessage(error), true)); },
       onCancelCut: () => { void window.chalkLee.clearWorkspaceFileClipboard().then(() => setFileClipboard(null)).catch(error => notify(errorMessage(error))); },
       merge: async (paths, name) => { await combineTreeEntries("merge", () => window.chalkLee.mergeWorkspaceEntries(paths, name)); },
       split: async (path, parts) => { await combineTreeEntries("split", () => window.chalkLee.splitWorkspaceEntry(path, parts)); },
@@ -4543,6 +4618,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       onAsk={askAboutPicked}
       onBasket={() => void basketPickedQuestions()}
       onInsert={() => void insertPickedQuestions()}
+      onArchive={pickRemoval === "remove" && window.chalkLee.archiveQuestions ? async () => {
+        const picked = questionPicks;
+        setPickBusy(true);
+        try { if (await archiveQuestions(picked)) setQuestionPicks(current => removePicked(current, new Set(picked.map(item => pickKey(item.path, item.questionId))))); }
+        finally { setPickBusy(false); }
+      } : undefined}
       onRemoval={() => void setPickedRemoved()}
       onCompose={() => void composePickedPaper()}
       onClear={() => setQuestionPicks([])}
@@ -4633,6 +4714,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const file = await revealAssistantFile(action.path, action.questionId, action.page, action.version);
       return { path: file.path };
     }
+    if (action.action === "archive-questions") {
+      const result = await archiveSelection(action.paths, action.targets);
+      notify(archiveMessage(result), false, result.locations);
+      return { kept: result.kept, existing: result.existing ?? 0, skipped: result.skipped ?? 0,
+        locations: result.locations?.map(item => ({ path: item.relativePath, questionId: item.questionId, number: item.number })) };
+    }
     if (action.action === "file") {
       let mutation: WorkspaceFileMutation | undefined;
       let kept: KeptQuestions = { kept: 0 };
@@ -4642,12 +4729,23 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       else if (action.operation === "move") await mutateTreeEntry(action.path, false, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "cut")));
       else if (action.operation === "copy") await mutateTreeEntry(action.path, true, track(() => window.chalkLee.transferWorkspaceEntry(action.path, directory, "copy")));
       else {
-        if (action.keepQuestions) kept = await keepQuestionsOf([action.path]);
+        if (action.keepQuestions) kept = await keepQuestionsOf([action.path], action.trashPreview);
+        else if (action.trashPreview) {
+          for (const tab of tabsRef.current) if (tab.file.extension === "chalklee" && workspaceEditorDirty(tab.file.path, tab.dirty)) {
+            (await prepareWorkspaceEditors(tab.file.path, true))();
+          }
+        }
         const note = keptQuestionsNote(kept);
-        await mutateTreeEntry(action.path, true, track(() => window.chalkLee.trashWorkspaceEntry(action.path)),
+        await mutateTreeEntry(action.path, true, track(async () => {
+          // Saving an open paper may have changed what the external client showed the teacher.
+          if (action.trashPreview) {
+            assertTrashImpact(action.trashPreview, await window.chalkLee.countOrphanQuestions?.([action.path]), action.keepQuestions);
+          }
+          return window.chalkLee.trashWorkspaceEntry(action.path);
+        }),
           note ? () => `已移到${window.chalkLee.platform === "darwin" ? "废纸篓" : "回收站"}${note}` : undefined);
       }
-      return { kind: mutation?.kind, targetPath: mutation?.targetPath, ...(kept.kept ? { keptQuestions: kept.kept, keptIn: kept.relativePath } : {}) };
+      return { kind: mutation?.kind, targetPath: mutation?.targetPath, ...(kept.kept ? { keptQuestions: kept.kept, keptIn: kept.relativePaths ?? kept.relativePath } : {}) };
     }
     if (action.action === "combine") {
       const result = action.operation === "merge"
@@ -5183,6 +5281,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   return (
     <QuestionBasketContext.Provider value={questionBasketControls}>
     <QuestionPickContext.Provider value={questionPickControls}>
+    <SearchArchiveContext.Provider value={!documentOnly && workspace ? searchArchive : null}>
+    <QuestionArchiveContext.Provider value={!documentOnly && workspace && window.chalkLee.archiveQuestions ? archiveQuestions : null}>
     <QuestionRemovalContext.Provider value={questionRemovals}>
     <QuestionReplaceContext.Provider value={questionReplaceControls}>
     <QuestionWhiteboardContext.Provider value={openWhiteboardSession}>
@@ -5618,9 +5718,15 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       {newDocumentPick ? <ChalkLeeNewDocumentDialog name={newDocumentPick.name} layouts={newDocumentPick.layouts}
         onPick={settleNewDocumentPick} onClose={() => settleNewDocumentPick("cancel")} /> : null}
       <IconTooltipLayer />
-      {toast ? <div className="complete-toast" role="status">
+      {archiveList && <ArchivedQuestionsDialog locations={archiveList} onClose={() => setArchiveList(undefined)} onOpen={locateQuestion} />}
+      {toast ? <div className={toast.locations?.length ? "complete-toast has-action" : "complete-toast"} role="status">
         {toast.icon === "alert" ? <AlertCircle size={16} /> : toast.icon === "download" ? <Download size={16} /> : <CircleCheck size={16} />}
         <span>{toast.message}</span>
+        {toast.locations?.length ? <button type="button" className="toast-action" onClick={() => {
+          setToast(null);
+          if (toast.locations!.length === 1) locateQuestion(toast.locations![0]);
+          else setArchiveList(toast.locations);
+        }}>{toast.locations.length > 1 ? "查看这 " + toast.locations.length + " 题" : "查看"}</button> : null}
       </div> : null}
       <BrowserConnectionNotice />
     </main>
@@ -5632,6 +5738,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     </QuestionWhiteboardContext.Provider>
     </QuestionReplaceContext.Provider>
     </QuestionRemovalContext.Provider>
+    </QuestionArchiveContext.Provider>
+    </SearchArchiveContext.Provider>
     </QuestionPickContext.Provider>
     </QuestionBasketContext.Provider>
   );

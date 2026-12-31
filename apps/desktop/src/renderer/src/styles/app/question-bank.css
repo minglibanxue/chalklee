@@ -903,3 +903,16 @@ button.question-basket-filter { cursor: pointer; }
   padding: 0; border: 0; background: transparent;
 }
 .question-card-toolbar .chalklee-toolbar-separator { margin: 0 3px; }
+
+.question-archive-action, .question-archive-origin {
+  font-size: var(--cm-font-size-small);
+  color: var(--cm-ui-muted);
+  margin-top: 6px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.question-archive-action { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.question-archive-action button {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; cursor: pointer;
+  border: 0; border-radius: 5px; color: var(--cm-theme-accent-ink); background: transparent; font: inherit;
+}

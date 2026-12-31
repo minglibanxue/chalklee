@@ -4,7 +4,7 @@ import type { PluginReview } from "../plugins/manifest";
 import type { WorkspaceSplitPart } from "../contracts";
 import { DOCUMENT_KINDS, type DocumentKind } from "../document/kinds";
 /** Built-in assistant: conversation view models shared by the main process and the panel. */
-import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionDifficultyFilter, type QuestionSolutionFilter } from "../questionBank/search";
+import { type TrashRevision, QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficulty, type QuestionDifficultyFilter, type QuestionSolutionFilter } from "../questionBank/search";
 import type { WebSearchSource } from "../settings/webSearch";
 
 export interface AssistantDocumentRef { path: string; name: string; kind: DocumentKind }
@@ -93,6 +93,7 @@ export interface AssistantLibraryContext {
 
 /** A question_search the library can list again under the same conditions. */
 export interface AssistantQuestionSearch {
+  archive?: "saved" | "unsaved";
   query?: string;
   year?: number;
   grade?: number;
@@ -259,7 +260,8 @@ export interface AssistantStatus {
 /** Interface actions the assistant performs through the window, keeping tabs and editors in step. */
 export type AssistantUiAction =
   | { action: "open"; path: string; questionId?: string; page?: number; version?: PaperVersion }
-  | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string; keepQuestions?: boolean }
+  | { action: "archive-questions"; paths: string[]; targets?: Array<{ path: string; questionId: string }> }
+  | { action: "file"; operation: "rename" | "move" | "copy" | "trash"; path: string; name?: string; directory?: string; keepQuestions?: boolean; trashPreview?: TrashRevision }
   | { action: "combine"; operation: "merge"; paths: string[]; name: string }
   | { action: "combine"; operation: "split"; path: string; parts: WorkspaceSplitPart[] }
   | { action: "basket"; operation: "list" | "add" | "remove" | "clear" | "order"; questions?: Array<{ path: string; questionId: string }>; knowledge?: Array<{ path: string; knowledgeId: string }> }

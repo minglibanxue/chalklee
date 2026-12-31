@@ -280,7 +280,7 @@ function collision(destination: string): NodeJS.ErrnoException {
   return Object.assign(new Error(`已存在名为“${path.basename(destination)}”的文件或文件夹，请换一个名称。`), { code: "EEXIST" });
 }
 
-async function moveWithoutReplace(source: string, destination: string, allowCaseChange = false) {
+export async function moveWithoutReplace(source: string, destination: string, allowCaseChange = false) {
   const sourceStats = await lstat(source);
   const existing = await lstat(destination).catch(error => { if (error.code === "ENOENT") return null; throw error; });
   const caseChange = existing && allowCaseChange && source.toLowerCase() === destination.toLowerCase()

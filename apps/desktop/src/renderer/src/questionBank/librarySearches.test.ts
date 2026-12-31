@@ -33,6 +33,13 @@ describe("a search's tab", () => {
 });
 
 describe("saved search tabs", () => {
+  it("restores scopes on the migrated files and folders only", () => {
+    save(searchOf("函数", { documents: ["收录题目/讲义.chalklee", "归档题目/讲义.chalklee"], folders: ["收录题目", "数学/收录题目"] }));
+    expect(loadLibrarySearches("/w", [["讲义.chalklee", "讲义 副本.chalklee"]])[0].search).toMatchObject({
+      documents: ["归档题目/讲义 副本.chalklee", "归档题目/讲义.chalklee"], folders: ["归档题目", "数学/收录题目"]
+    });
+  });
+
   const storage = new Map<string, string>();
   beforeEach(() => {
     storage.clear();

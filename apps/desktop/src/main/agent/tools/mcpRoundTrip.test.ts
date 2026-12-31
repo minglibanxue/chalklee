@@ -6,6 +6,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExternalImportService } from "../../conversion/externalSession";
+import { archivePreview } from "../../../shared/questionBank/search";
+import { QuestionBankIndex } from "../../questionBank/questionIndex";
+import { scanWorkspace } from "../../workspace/files";
 import { connectionNotes, createChalkLeeMcp } from "../mcp";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
@@ -281,6 +284,48 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
     await windowed.close();
   });
 
+  it("identifies archive folders in external instructions and listings without marking namesakes", async () => {
+    expect(client.getInstructions()).toContain("previewId");
+    for (const folder of ["收录题目", "归档题目", "讲义/归档题目"]) {
+      await mkdir(path.join(root, folder), { recursive: true });
+      await writeFile(path.join(root, folder, "一月.chalklee"), "sample");
+    }
+    const list = (await call("workspace_list")).entries as { path: string; questionArchive?: boolean }[];
+    expect(list.filter(entry => entry.questionArchive).map(entry => entry.path).sort()).toEqual([
+      "归档题目/", "归档题目/一月.chalklee", "收录题目/", "收录题目/一月.chalklee"
+    ].sort());
+  });
+
+  it("previews real papers over MCP and refuses a change to a surviving solution before touching the window", async () => {
+    const shared = { type: "question", stem: ["已知抛物线经过原点和点 (2,0)，求这条抛物线的对称轴。"] };
+    const original = { type: "question", stem: ["反比例函数的图象经过点 A（2，3），求这个函数的解析式。"], analysis: ["代入点 A 的坐标。"] };
+    await call("document_create", { name: "试卷", blocks: [shared, original] });
+    await call("document_create", { name: "讲义", blocks: [shared, { ...original, analysis: ["先求常数项。"] }] });
+    const index = new QuestionBankIndex({ rebuildDelayMs: 0, persistDelayMs: 0 });
+    const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+    const windowed = new Client({ name: "WorkBuddy", version: "1" });
+    const ui = vi.fn();
+    const orphanQuestions = async (paths: string[]) => archivePreview(await index.orphans(paths));
+    try {
+      await index.open(root, (await scanWorkspace(root)).root);
+      await index.flush();
+      await Promise.all([createChalkLeeMcp(service, { app: () => ({ ui, orphanQuestions }) as never }).connect(serverSide), windowed.connect(clientSide)]);
+      const trash = (args: Record<string, unknown>) => windowed.callTool({ name: "file_trash", arguments: { path: "试卷.chalklee", ...args } }) as Promise<{ isError?: boolean; content: Array<{ text: string }> }>;
+      const preview = JSON.parse((await trash({ preview: true })).content[0].text);
+      expect(preview).toMatchObject({ total: 2, affected: 1, different: 1, elsewhere: 1, willArchive: 1, willLose: 0,
+        questions: [{ path: "试卷.chalklee", number: "2", different: true }] });
+      await rm(path.join(root, "讲义.chalklee"));
+      const changed = await trash({ previewId: preview.previewId });
+      expect(changed.isError).toBe(true);
+      expect(changed.content[0].text).toContain("没有删除");
+      expect(ui).not.toHaveBeenCalled();
+      expect((await service.workspaceService.info("试卷.chalklee")).kind).toBe("chalklee");
+    } finally {
+      index.close();
+      await windowed.close();
+    }
+  });
+
   it("gives external agents the window's file, version and basket actions, refused without a window", async () => {
     await writeFile(path.join(root, "期中.chalklee"), "x");
     const tools = (await client.listTools()).tools;
@@ -292,12 +337,54 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
       ? { versions: [{ id: "v1", createdAt: Date.UTC(2026, 10, 19, 1), label: "AI 修改前", questionCount: 3, file: "期中.chalklee" }] } : {});
     const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
     const windowed = new Client({ name: "WorkBuddy", version: "1" });
-    await Promise.all([createChalkLeeMcp(service, { clientName: "WorkBuddy", app: () => ({ ui }) as never }).connect(serverSide), windowed.connect(clientSide)]);
-    const result = async (name: string, args: Record<string, unknown>) => JSON.parse(((await windowed.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0].text);
-    expect(await result("file_trash", { path: "期中.chalklee" })).toEqual({ trashed: "期中.chalklee" });
-    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, "期中.chalklee") });
-    await result("file_trash", { path: "期中.chalklee", keepQuestions: true });
-    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, "期中.chalklee"), keepQuestions: true });
+    const trashPreview = { selectionRevision: "initial", impactRevision: "only" };
+    const orphanQuestions = vi.fn(async () => ({ ...trashPreview, ready: true, count: 8, total: 20 }));
+    await Promise.all([createChalkLeeMcp(service, { clientName: "WorkBuddy", app: () => ({ ui, orphanQuestions }) as never }).connect(serverSide), windowed.connect(clientSide)]);
+    const result = async (name: string, args: Record<string, unknown>) => {
+      const reply = await windowed.callTool({ name, arguments: args }) as { isError?: boolean; content: Array<{ text: string }> };
+      if (reply.isError) throw new Error(reply.content[0].text);
+      return JSON.parse(reply.content[0].text);
+    };
+    const target = { path: "期中.chalklee" };
+    const plan = await result("file_trash", target);
+    expect(plan).toMatchObject({ preview: true, previewId: expect.any(String), affected: 8, total: 20, elsewhere: 12, willArchive: 8, willLose: 0 });
+    expect(ui).not.toHaveBeenCalled();
+    const approved = { ...target, previewId: plan.previewId };
+    expect(await result("file_trash", approved)).toEqual({ trashed: "期中.chalklee" });
+    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, target.path), keepQuestions: true, trashPreview });
+    await expect(result("file_trash", approved)).rejects.toThrow("预览已失效");
+    const preview = async () => (await result("file_trash", { ...target, preview: true })).previewId;
+    await expect(result("file_trash", { ...target, previewId: await preview(), keepQuestions: false })).rejects.toThrow("预览已失效");
+    const expired = await preview();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+    try {
+      await expect(result("file_trash", { ...target, previewId: expired })).rejects.toThrow("预览已失效");
+    } finally { clock.mockRestore(); }
+    const stale = await preview();
+    trashPreview.impactRevision = "another-answer";
+    await expect(result("file_trash", { ...target, previewId: stale })).rejects.toThrow("预览已失效");
+    const unavailable = await preview();
+    orphanQuestions.mockResolvedValueOnce({ ...trashPreview, ready: false, count: 0, total: 0 });
+    await expect(result("file_trash", { ...target, previewId: unavailable })).rejects.toThrow("没有删除");
+    expect(ui).toHaveBeenCalledTimes(1);
+    const direct = await result("file_trash", { ...target, keepQuestions: false, preview: true });
+    expect(direct).toMatchObject({ willArchive: 0, willLose: 8 });
+    await result("file_trash", { ...target, keepQuestions: false, previewId: direct.previewId });
+    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, target.path), trashPreview });
+    await result("question_insert", { archive: true, questions: [{ path: "期中.chalklee", questionId: "q2" }] });
+    expect(ui).toHaveBeenLastCalledWith({ action: "archive-questions", paths: [path.join(root, "期中.chalklee")],
+      targets: [{ path: path.join(root, "期中.chalklee"), questionId: "q2" }] });
+    await result("file_trash", { ...target, previewId: await preview(), keepQuestions: true });
+    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, target.path), keepQuestions: true, trashPreview });
+    await mkdir(path.join(root, "归档题目"));
+    await writeFile(path.join(root, "归档题目", "2026年12月.chalklee"), "month");
+    const folder = { path: "归档题目" };
+    const archive = await result("file_trash", { ...folder, preview: true });
+    expect(archive).toMatchObject({ archive: true, willLose: 8, willArchive: 0, summary: expect.stringContaining("不会再次归档") });
+    await expect(result("file_trash", { ...folder, keepQuestions: true })).rejects.toThrow("自身");
+    await result("file_trash", { ...folder, previewId: archive.previewId });
+    expect(ui).toHaveBeenLastCalledWith({ action: "file", operation: "trash", path: path.join(root, folder.path), trashPreview });
     expect(await result("document_versions", { action: "list", path: "期中.chalklee" })).toMatchObject({ total: 1, versions: [{ id: "v1", label: "AI 修改前", questions: 3 }] });
     await result("question_basket", { action: "order", questions: [{ path: "期中.chalklee", questionId: "q2" }] });
     expect(ui).toHaveBeenLastCalledWith({ action: "basket", operation: "order", questions: [{ path: path.join(root, "期中.chalklee"), questionId: "q2" }] });

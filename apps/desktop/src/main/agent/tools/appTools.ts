@@ -1,8 +1,9 @@
 import { tagChoices, TagCourse } from "./automaticTags";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Type } from "typebox";
 import type { DocumentVersions } from "../../../shared/document/versions";
-import { agentQuestionTypeFilter, QUESTION_COLLECTION_FOLDER, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
+import { type TrashRevision, agentQuestionTypeFilter, isQuestionCollectionPath, QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_CHOICE, QUESTION_FILTER_UNSET, QUESTION_SOLUTION_FILTERS, questionSolutionStateOf } from "../../../shared/questionBank/search";
 import { isQuestionRegion } from "../../../shared/questionBank/regions";
 import { knowledgeGrades } from "../../../shared/questionBank/knowledge";
 import { AGENT_DIFFICULTY_FILTER } from "../content";
@@ -52,6 +53,57 @@ function topLevelIds(document: ChalkLeeDocument): Map<string, string> {
   return ids;
 }
 const trashName = () => process.platform === "darwin" ? "废纸篓" : "回收站";
+
+// External clients ask for approval in their own conversation. Bind each preview to one operation,
+// including the workspace, deletion policy and current impact, without retaining question text.
+const trashPreviews = new Map<string, { scope: string; expires: number }>();
+const previewLifetime = 10 * 60_000;
+
+function rememberTrashPreview(scope: string) {
+  const now = Date.now();
+  for (const [id, entry] of trashPreviews) if (entry.expires <= now) trashPreviews.delete(id);
+  if (trashPreviews.size >= 256) trashPreviews.delete(trashPreviews.keys().next().value!);
+  const id = randomUUID();
+  trashPreviews.set(id, { scope, expires: now + previewLifetime });
+  return id;
+}
+
+async function trashPlan(host: ToolHost, candidate: string, keepQuestions?: boolean) {
+  const info = await host.documents.info(candidate);
+  const name = relative(host.root, info.path);
+  const archive = isQuestionCollectionPath(name);
+  const directory = info.kind === "directory";
+  const papers = directory || info.kind === "chalklee";
+  if (archive && keepQuestions) throw new Error("不能将归档文档中的题目再次归档到自身。");
+  const protect = papers && !archive && keepQuestions !== false;
+  const plan = papers ? await host.app?.orphanQuestions?.([info.path]).catch(() => null) : null;
+  const ready = !papers || Boolean(plan?.ready && !plan.mixed);
+  const count = plan?.count ?? 0, total = plan?.total ?? 0;
+  const different = plan?.items?.filter(q => q.different).length ?? 0;
+  const detail = [
+    directory ? "文件夹中的全部内容都会一起移走。" : "",
+    archive ? "这是归档" + (directory ? "目录" : "文件") + "，删除后不会再次归档。" : "",
+    !ready ? (plan?.unavailable ? "有文档无法读取，不能确认题目是否留存。" : "暂时无法确认哪些题会受影响。")
+      : total ? "共 " + total + " 道题。" + (count
+        ? (total - count ? (total - count) + " 道在其他文档中也有。" : "") + count + " 道的完整内容只在这里。"
+        : "其他文档中都有完整留存，删除后仍可搜到。") : "",
+    different ? "其中 " + different + " 道在别处有相同题面，但答案、解析或属性有差异。" : "",
+    ready && count ? (protect ? "将先归档这 " + count + " 道题，再移到" + trashName() + "。" : "直接删除将失去这 " + count + " 道题的独有内容。") : "",
+    !ready && host.surface === "assistant" ? (protect ? "归档失败不会删除。" : "直接删除可能丢失题目。") : ""
+  ].join("");
+  const revision = plan?.selectionRevision && plan.impactRevision
+    ? { selectionRevision: plan.selectionRevision, impactRevision: plan.impactRevision } : undefined;
+  const scope = JSON.stringify([host.root, host.external?.agent, info.path, info.kind, info.size, info.modifiedAt, protect, archive,
+    revision, total, count, different]);
+  return { info, name, archive, protect, plan, total, count, different, detail, revision, scope, ready, papers };
+}
+async function trashFile(host: ToolHost, file: string, protect: boolean, trashPreview?: TrashRevision) {
+  const result = await requireApp(host).ui<{ keptQuestions?: number; keptIn?: string | string[] }>({
+    action: "file", operation: "trash", path: file, ...(protect ? { keepQuestions: true } : {}), ...(trashPreview ? { trashPreview } : {})
+  });
+  return output({ trashed: relative(host.root, file), ...(result?.keptQuestions ? { keptQuestions: result.keptQuestions, keptIn: result.keptIn } : {}) });
+}
+
 const absolute = async (host: ToolHost, candidate: string) => (await host.documents.info(candidate)).path;
 const versionTime = (time: number) => new Date(time).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const resolveQuestions = (host: ToolHost, questions: Array<{ path: string; questionId: string }>) =>
@@ -159,41 +211,46 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "file_trash", label: "移到废纸篓", surfaces: BOTH, kind: "destructive",
-    description: `把文件或文件夹移到系统废纸篓/回收站（可在系统中恢复），与目录中删除相同：先保存未保存的修改，关联的原稿不删除。移走的 ChalkLee 里别处没有的题会离开题库，只有老师明确要求保留时才传 keepQuestions:true，将这些题先存进“${QUESTION_COLLECTION_FOLDER}”当月文档。`,
-    notes: { assistant: "会先请用户确认。", mcp: "执行前先在对话中说明要移走什么，用户同意后再调用；删除工作区文件请用本工具，不要用命令直接删除。" },
+    description: "移到系统废纸篓或回收站。普通文档默认先归档删除后无法完整保留的题目。仅在老师明确不要题目时传 keepQuestions:false。要归档全部题目请先用 question_insert 的 archive:true。",
+    notes: { assistant: "会先请用户确认。", mcp: "先用 preview:true 检查影响，向用户说明目标及会保留或失去的题数。用户同意后再调用，传相同的 path、保留选项和返回的 previewId。省略 previewId 只预览。删除归档须明确同意。不可绕过 ChalkLee 用系统命令删除。" },
     parameters: Type.Object({
       path: PathParam,
-      keepQuestions: Type.Optional(Type.Boolean({ description: `默认 false，只在这里的题随文档离开题库。设为 true 时先存进“${QUESTION_COLLECTION_FOLDER}”` }))
+      keepQuestions: Type.Optional(Type.Boolean({ description: "默认保护仅存的完整题目。false 表示明确放弃保留。" })),
+      preview: Type.Optional(Type.Boolean({ description: "只检查影响，不写文件、不删除。" })),
+      previewId: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: "用户同意后的单次执行凭据，预览返回，10 分钟内有效。" }))
     }, strict),
-    confirm: async ({ path: candidate, keepQuestions }, host) => {
-      const info = await host.documents.info(candidate);
-      const orphans = await host.app?.orphanQuestions?.([info.path]).catch(() => null);
-      const scope = info.kind === "directory" ? "这个文件夹" : "这份文档";
-      const total = orphans ? Math.max(orphans.total ?? orphans.count, orphans.count) : 0;
-      let questions: string | undefined;
-      if (orphans && (!orphans.ready || orphans.count > 0 || total > 0)) {
-        if (!orphans.ready) {
-          questions = !keepQuestions
-            ? `只在${scope}里的题删除后会从题库中消失。`
-            : `删除前会先把只在${scope}里的题存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
-        } else if (orphans.count === 0) {
-          questions = `${scope}共有 ${total} 道题，其他文档里都有留存，删除后题库不会少题。`;
-        } else {
-          const intro = total > orphans.count
-            ? `${scope}共有 ${total} 道题，其中 ${orphans.count} 道在其他文档里没有，`
-            : `${scope}共有 ${orphans.count} 道题，其他文档里都没有，`;
-          questions = !keepQuestions
-            ? `${intro}删除后会从题库中消失。`
-            : `${intro}将先存进“${QUESTION_COLLECTION_FOLDER}”文件夹。`;
-        }
-      }
-      const detail = [info.kind === "directory" ? "文件夹中的全部内容都会一起移走。" : "", questions ?? ""].join("") || undefined;
-      return { title: `将“${path.basename(info.path)}”移到${trashName()}`, detail, action: `移到${trashName()}` };
+    confirm: async ({ path: candidate, keepQuestions, preview }, host) => {
+      if (preview) return null;
+      const { info, detail, protect, count, ready } = await trashPlan(host, candidate, keepQuestions);
+      return { title: "将“" + path.basename(info.path) + "”移到" + trashName(), detail: detail || undefined,
+        action: protect && (!ready || count) ? "归档并删除" : "移到" + trashName() };
     },
-    execute: async ({ path: candidate, keepQuestions }, host) => {
-      const file = await absolute(host, candidate);
-      const result = await requireApp(host).ui<{ keptQuestions?: number; keptIn?: string }>({ action: "file", operation: "trash", path: file, ...(keepQuestions ? { keepQuestions } : {}) });
-      return output({ trashed: relative(host.root, file), ...(result?.keptQuestions ? { keptQuestions: result.keptQuestions, keptIn: result.keptIn } : {}) });
+    execute: async ({ path: candidate, keepQuestions, preview, previewId }, host) => {
+      requireApp(host);
+      if (preview && previewId) throw new Error("预览时请勿传入 previewId。");
+      // Consume the ID before asynchronous reads. An interrupted or failed operation must be previewed again.
+      const planned = previewId ? trashPreviews.get(previewId) : undefined;
+      if (previewId) trashPreviews.delete(previewId);
+      const { info, name, archive, protect, plan, total, count, different, detail, revision, scope, ready, papers } =
+        await trashPlan(host, candidate, keepQuestions);
+      if (host.surface === "assistant" && !preview && !previewId) return trashFile(host, info.path, protect);
+      if (!ready || (papers && !revision)) {
+        throw new Error(detail + "没有删除任何文件。请等待题库就绪或恢复文件读取后重新预览，不要直接操作磁盘。");
+      }
+      if (!previewId) {
+        return output({ preview: true, previewId: rememberTrashPreview(scope), path: name,
+          summary: "将《" + name + "》移到" + trashName() + "。" + detail,
+          archive, total, elsewhere: total - count, affected: count, different,
+          willArchive: protect ? count : 0, willLose: protect ? 0 : count,
+          ...(plan?.items?.length ? { questions: plan.items.slice(0, 30).map(q => ({
+            path: relative(host.root, q.path), number: q.number, ...(q.different ? { different: true } : {})
+          })), truncated: plan.items.length > 30 } : {}),
+          next: "尚未删除。请先向老师说明影响，得到明确同意后再用相同路径、保留选项和 previewId 执行。" });
+      }
+      if (!planned || planned.expires <= Date.now() || planned.scope !== scope) {
+        throw new Error("预览已失效或删除影响有变化，没有删除。请重新预览并征得老师同意。");
+      }
+      return trashFile(host, info.path, protect, revision);
     }
   }),
   defineTool({
@@ -229,12 +286,13 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_search", label: "搜索题库", surfaces: WITH_PLUGINS, kind: "read",
-    description: `搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、地区、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签；单独打在小题上的标签也算题组的，结果中列在 subQuestionTags。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“单选题”“多选题”“实验探究题”“单词拼写”；传“选择题”时单选题、多选题都算），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断，或选择题没分清单选还是多选），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
+    description: `archive 可筛选 saved（已归档）或 unsaved（未归档），返回的 archivedIn 列出当前版本的归档位置。搜索当前工作区全部已保存 ChalkLee 中的题目（关键词与公式片段），knowledge:true 时改为搜知识（讲义中可以拿到别处用的考点讲解、方法、定义等，只按 query、tags、folders、grade 筛选；知识的年级是老师给它设的，没设时取文档的），返回知识位置（path、knowledgeId）、名称、所在章节、标签、年级和开头文字，用 question_insert 的 knowledge 插入；可按文件夹、年份、年级（1–12）、地区、题型、难度、答案解析状态、未打标签、标签筛选；folders 传工作区相对文件夹路径（含子文件夹），多个时命中任一文件夹即算；tags 传多个时题目须同时带有这些标签；单独打在小题上的标签也算题组的，结果中列在 subQuestionTags。年份和年级取自题目上的“初三”“2024”这类标签，其次是文档属性中的设置，再次从试卷标题、文件名、文件夹识别。题型是老师看到的名称（如“单选题”“多选题”“实验探究题”“单词拼写”；传“选择题”时单选题、多选题都算），取自题目上设置的题型，其次是所在大题的标题，再次按题目结构；返回的 facets.types 列出工作区已有的题型，facets.folders 列出包含题目的文件夹及题数。type 传 unset 只看没标题型的题（题上没设、大题标题也没写，只按结构推断，或选择题没分清单选还是多选），difficulty 传 unset 只看没标难度的题。答案解析状态（solution）可选：${QUESTION_SOLUTION_FILTERS.map(item => `${item.value}=${item.label}`).join("、")}。老师移出题库的题不在结果中（文档里仍保留），removed:true 只看这些题。返回题目位置（path、questionId）、题干摘要与属性，以及各筛选维度的题数。`,
     parameters: Type.Object({
       query: Type.Optional(Type.String()), year: Type.Optional(Type.Integer()), grade: Type.Optional(Type.Integer({ minimum: 1, maximum: 12 })),
       region: Type.Optional(Type.String({ maxLength: 32, description: "省份或省份/城市，如浙江（含各市）、浙江/杭州、上海" })),
       type: Type.Optional(Type.String()), difficulty: Type.Optional(AGENT_DIFFICULTY_FILTER),
       solution: Type.Optional(Type.Union([Type.Literal("complete"), Type.Literal("missing-answer"), Type.Literal("missing-analysis"), Type.Literal("ai")])),
+      archive: Type.Optional(Type.Union([Type.Literal("saved"), Type.Literal("unsaved")])),
       untagged: Type.Optional(Type.Boolean({ description: "只看未打标签的题目" })),
       removed: Type.Optional(Type.Boolean({ description: "只看老师移出题库的题" })),
       tags: Type.Optional(Type.Array(Type.String({ minLength: 1 }), { maxItems: 10 })),
@@ -252,7 +310,12 @@ export const APP_TOOLS: ChalkLeeTool[] = [
         total: response.total, index: response.status.state === "ready" ? undefined : `题库索引中（${response.status.indexedDocuments}/${response.status.totalDocuments}）`,
         questions: response.items.map(item => {
           const state = questionSolutionStateOf(item);
+          const archivedIn = [item, ...item.duplicates].filter(copy => isQuestionCollectionPath(copy.relativePath)
+            && (copy === item || item.archiveKey && copy.archiveKey === item.archiveKey))
+            .map(copy => ({ path: copy.relativePath, number: copy.number, questionId: copy.questionId }));
           return {
+            archived: !!archivedIn.length, archivedIn,
+            ...(isQuestionCollectionPath(item.relativePath) && item.copiedFrom ? { archivedFrom: item.copiedFrom } : {}),
             path: item.relativePath, questionId: item.questionId, document: item.documentTitle, number: item.number, type: item.type,
             stem: clip(item.stem, 200), options: item.options.length ? item.options.map(option => `${option.label}. ${clip(option.text, 40)}`).join(" ") : undefined,
             subQuestions: item.subQuestionCount || undefined, answer: item.answer ? clip(item.answer, 60) : undefined, images: item.imageCount || undefined,
@@ -334,14 +397,24 @@ export const APP_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "question_insert", label: "插入题库题目", surfaces: BOTH, kind: "write",
-    description: "把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、单选题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。组讲义时用 knowledge 插入题库中的一条知识（来自 question_search 的 knowledge:true），标题级别随插入处调整，在目标文档里仍是一条知识；同时给 questions 时这些题接在知识后面，作为它的配题。",
+    description: "老师说归档或长期保留已有题目时传 archive:true 和 questions，整卷或整个文件夹归档则只传 archive:true 与来源 path。原文档不变，已归档的版本不再重复保存。普通插题时，把题库中已保存的题目（含图片、公式、表格）复制插入到目标 ChalkLee：生成新 id、自动题号、套用目标卷样式，并记录来源。会在界面打开目标文档，插入后可撤销。组卷时先用 document_create 或 content_insert 建好“一、单选题”等大题标题，再把各类题插到对应标题或题目之后；after 省略时插到文末。老师要用题库中的题换掉文档里的旧题（如更新讲义里的旧题）时用 replace，一步完成、一次撤销，不要先插入再删除。组讲义时用 knowledge 插入题库中的一条知识（来自 question_search 的 knowledge:true），标题级别随插入处调整，在目标文档里仍是一条知识；同时给 questions 时这些题接在知识后面，作为它的配题。",
     parameters: Type.Object({
-      path: Type.String({ minLength: 1, description: "目标 ChalkLee" }), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 60 })),
+      archive: Type.Optional(Type.Boolean({ description: "归档现有题目，不插入试卷" })),
+      path: Type.Optional(Type.String({ minLength: 1, description: "插题目标，或整卷归档时的来源" })), questions: Type.Optional(Type.Array(QuestionRef, { maxItems: 60 })),
       knowledge: Type.Optional(Type.Object({ path: PathParam, knowledgeId: Type.String({ minLength: 1 }) }, strict)),
       after: Type.Optional(Type.String({ minLength: 1, description: "插在这个标题、段落或题目之后（id 来自 document_outline，题组内的小题除外）" })),
       replace: Type.Optional(Type.String({ minLength: 1, description: "换掉这道题，新题放在原处（id 来自 document_outline 或界面中选中的题，给小题时换掉整个题组）。仅剩这一份时，窗口会请老师选择是否保留原题，取消后不要重试。沿用原题的题号写法（如“例1”），只放一道题时也沿用分值和题目样式，标签、难度、出处和备注随新题。与 after 二选一" }))
     }, strict),
-    execute: async ({ path: candidate, questions = [], knowledge, after: afterQuestionId, replace: replaceQuestionId }, host) => {
+    execute: async ({ archive, path: candidate, questions = [], knowledge, after: afterQuestionId, replace: replaceQuestionId }, host) => {
+      if (archive) {
+        if (knowledge || afterQuestionId || replaceQuestionId || Boolean(candidate) === Boolean(questions.length)) {
+          throw new Error("归档请只传来源 path 或 questions，两者选一。");
+        }
+        const targets = questions.length ? await resolveQuestions(host, questions) : undefined;
+        const paths = targets ? [...new Set(targets.map(item => item.path))] : [await absolute(host, candidate!)];
+        return output(await requireApp(host).ui({ action: "archive-questions", paths, targets }));
+      }
+      if (!candidate) throw new Error("请指定插题的目标文档。");
       const target = await absolute(host, candidate);
       if (!target.toLowerCase().endsWith(".chalklee")) throw new Error("只能插入到 ChalkLee 文档。");
       if (afterQuestionId && replaceQuestionId) throw new Error("after 和 replace 只能给一个。");

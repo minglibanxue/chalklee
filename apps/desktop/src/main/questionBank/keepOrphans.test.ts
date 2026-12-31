@@ -4,10 +4,13 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeDocument } from "@chalklee/format";
 import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
-import { QUESTION_COLLECTION_FOLDER, indexQuestionBankEntry, keptQuestionTags, questionCollectionDocumentName } from "../../shared/questionBank/search";
+import { migrateQuestionArchive } from "../workspace/archiveMigration";
+import { ARCHIVE_GUIDE, ensureArchiveGuide } from "../workspace/archiveGuide";
+import { ARCHIVE_GUIDE_NAME, LEGACY_COLLECTION_FOLDER, archivePreview, assertTrashImpact, QUESTION_COLLECTION_FOLDER, indexQuestionBankEntry, keptQuestionTags, questionCollectionDocumentName } from "../../shared/questionBank/search";
 import { questionIdentity } from "../../shared/questionBank/questionFace";
 import { scanWorkspace } from "../workspace/files";
 import { AgentWorkspaceService } from "../agent/workspace";
+import { archiveSelection } from "./archiveSelection";
 import { QuestionBankIndex } from "./questionIndex";
 
 vi.mock("electron", () => ({ nativeImage: {} }));
@@ -34,10 +37,10 @@ async function writePaper(file: string, questions: unknown[], assets: Array<{ id
 
 let root: string, a: string, b: string, c: string;
 const indices: QuestionBankIndex[] = [];
-async function openIndex() {
+async function openIndex(renames?: Awaited<ReturnType<typeof migrateQuestionArchive>>) {
   const index = new QuestionBankIndex({ rebuildDelayMs: 0, persistDelayMs: 0 });
   indices.push(index);
-  await index.open(root, (await scanWorkspace(root)).root);
+  await index.open(root, (await scanWorkspace(root)).root, undefined, renames);
   await index.flush();
   return index;
 }
@@ -56,6 +59,105 @@ beforeEach(async () => {
   await writePaper(c, [question("c4", ALSO_IN_C)]);
 });
 afterEach(async () => { for (const index of indices.splice(0)) index.close(); await rm(root, { recursive: true, force: true }); });
+
+describe("monthly archive volumes", () => {
+  const service = () => new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+  const volume = (n: number) => path.join(root, QUESTION_COLLECTION_FOLDER, questionCollectionDocumentName(new Date(), n) + ".chalklee");
+  const many = (count: number) => Array.from({ length: count }, (_, i) =>
+    question("volume" + i, "已知第 " + (i + 1) + " 组数据中的样本均值，求所有样本的总和。"));
+
+  it("splits a large paper in order, keeps groups intact and preserves pictures, search and provenance in both volumes", async () => {
+    const group = { type: "questionGroup", attrs: { id: "group", number: { mode: "auto" } }, content: [
+      { type: "questionMaterial", attrs: { id: "mat" }, content: [{ type: "paragraph", attrs: { id: "matP" }, content: [text("两筐苹果一共二十个。")] }] },
+      { type: "subQuestionList", attrs: { id: "list" }, content: [
+        question("part1", "第一筐有几个苹果？", {}, "img"), question("part2", "第二筐有几个苹果？")
+      ] }
+    ] };
+    await writePaper(a, [...many(199), group, question("end", "如图，求阴影部分的面积并说明理由。", {}, "img")], [{ id: "img", data: png }]);
+    const index = await openIndex(), docs = service();
+    const result = await archiveSelection(index, docs, [a], true);
+    expect(result.kept).toBe(201);
+    expect(result.relativePaths).toEqual([1, 2].map(i => QUESTION_COLLECTION_FOLDER + "/" + path.basename(volume(i))));
+    const locations = result.locations!;
+    expect(locations.map(item => item.path)).toEqual([...Array(200).fill(volume(1)), volume(2)]);
+    for (const offset of [199, 200]) {
+      const item = locations[offset], last = await index.snapshot(item.path, item.questionId);
+      expect(last.node.type).toBe(offset === 199 ? "questionGroup" : "question");
+      expect(new Uint8Array(last.assets[0].data)).toEqual(png);
+      expect((await index.entry(item.path, item.questionId))?.copiedFrom?.questionId).toBe(offset === 199 ? "group" : "end");
+    }
+    expect((await index.orphans([a], true, {})).existing).toHaveLength(201);
+    expect((await index.orphans([a], true)).questions).toEqual([]);
+    expect(index.search({ query: "阴影部分", archive: "saved" }).total).toBe(1);
+  }, 20000);
+
+  it("leaves an oversized legacy paper intact and verifies all new volumes before allowing deletion", async () => {
+    await writePaper(volume(1), Array.from({ length: 201 }, (_, i) => question("old" + i, "老师以前收录的第 " + i + " 道应用题。")));
+    const before = await readFile(volume(1));
+    await writePaper(a, many(401));
+    const index = await openIndex();
+    const result = await archiveSelection(index, service(), [a], false);
+    expect(result.kept).toBe(401);
+    expect(result.locations?.map(location => location.path)).toEqual([
+      ...Array(200).fill(volume(2)), ...Array(200).fill(volume(3)), volume(4)
+    ]);
+    expect(await readFile(volume(1))).toEqual(before);
+    expect((await archiveSelection(index, service(), [a], false)).kept).toBe(0);
+  }, 20000);
+
+  it("serializes simultaneous screenshot and similar-question saves at a volume boundary", async () => {
+    await writePaper(volume(1), many(199));
+    const index = await openIndex();
+    const similar = await index.snapshot(a, "a1");
+    const [capture, saved] = await Promise.all([
+      service().collectContent([{ type: "question", stem: ["截图里的新题"] }]), service().collectQuestionNode(similar.node)
+    ]);
+    expect([capture[0].path, saved.path].sort()).toEqual([volume(1), volume(2)].sort());
+    for (const [file, count] of [[volume(1), 200], [volume(2), 1]] as const) {
+      const { document } = await readChalkLeeArchive(await readFile(file));
+      expect(document.content.content.filter(node => node.type === "question")).toHaveLength(count);
+    }
+  });
+
+  it("keeps a small paper together, resumes the latest volume and ignores numbered copies", async () => {
+    const docs = service();
+    await writePaper(volume(1), many(199));
+    const copy = volume(9).replace(".chalklee", " 副本.chalklee");
+    await writePaper(copy, [question("other", "我的副本")]);
+    const before = await readFile(volume(1)), beforeCopy = await readFile(copy);
+    const index = await openIndex();
+    const incoming = await Promise.all(["a1", "a2"].map(async id => ({ snapshot: await index.snapshot(a, id), tags: [] })));
+    const [result] = await docs.keepQuestions(incoming);
+    expect(result.path).toBe(volume(2));
+    expect(result.questionIds).toHaveLength(2);
+    expect(await readFile(volume(1))).toEqual(before);
+    expect(await readFile(copy)).toEqual(beforeCopy);
+    await rm(volume(1));
+    expect(await service().collectionDocument()).toBe(volume(2));
+    expect((await service().collectQuestionNode(incoming[0].snapshot.node)).path).toBe(volume(2));
+    expect((await service().collectContent([{ type: "question", stem: ["下一道截图里的题目"] }]))[0].path).toBe(volume(2));
+  });
+
+  it("can retry a blocked second write without replacing an existing file or re-archiving the first volume", async () => {
+    await writePaper(volume(1), many(199));
+    const index = await openIndex(), docs = service();
+    const targets = [{ path: a, questionId: "a2" }, { path: b, questionId: "b1" }];
+    const source = await readFile(a);
+    const create = docs.createDocument.bind(docs);
+    vi.spyOn(docs, "createDocument").mockImplementationOnce(async (...args) => {
+      await writeFile(volume(2), "文件被占用", { flag: "wx" });
+      return create(...args);
+    });
+    await expect(archiveSelection(index, docs, [a, b], true, targets)).rejects.toThrow("已存在");
+    expect(await readFile(a)).toEqual(source);
+    expect(await readFile(volume(2), "utf8")).toBe("文件被占用");
+    const first = await readFile(volume(1));
+    await rm(volume(2));
+    const result = await archiveSelection(index, docs, [a, b], true, targets);
+    expect(result).toMatchObject({ kept: 1, existing: 1, path: volume(2) });
+    expect(await readFile(volume(1))).toEqual(first);
+  });
+});
 
 describe("questions only trashed documents hold", () => {
   it("are the ones in no document left behind and not taken out of the library, each once", async () => {
@@ -130,13 +232,129 @@ describe("questions only trashed documents hold", () => {
     expect((await index.orphans([a], fresh)).questions.map(q => q.questionId)).toContain("a1");
   });
 
-  it("are kept in 收录题目 as they were, so the library loses none when their document goes", async () => {
+  it("rejects stale previews even when the number of affected questions stays the same", async () => {
+    const index = await openIndex();
+    const original = archivePreview(await index.orphans([a]));
+    const revision = { selectionRevision: original.selectionRevision!, impactRevision: original.impactRevision! };
+    expect(revision.selectionRevision).toBeTruthy();
+    expect(revision.impactRevision).toBeTruthy();
+    assertTrashImpact(revision, archivePreview(await index.orphans([a])));
+    expect(() => assertTrashImpact(revision, original, true)).toThrow("没有删除");
+    await writePaper(a, [question("a1", SHARED), question("a2", "修改了解析，题数完全不变。"),
+      question("a3", "第二道只有这里保存的题目。"), question("a4", ALSO_IN_C)]);
+    const changed = archivePreview(await index.orphans([a]));
+    expect(changed.count).toBe(original.count);
+    expect(() => assertTrashImpact(revision, changed)).toThrow("没有删除");
+  });
+
+  it.each([QUESTION_COLLECTION_FOLDER, LEGACY_COLLECTION_FOLDER] as const)("creates a readable guide only inside %s without replacing a teacher's notes", async folder => {
+    const docs = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    const directory = path.join(root, folder), guide = path.join(directory, ARCHIVE_GUIDE_NAME);
+    await ensureArchiveGuide(root, folder);
+    await expect(stat(directory)).rejects.toMatchObject({ code: "ENOENT" });
+    if (folder === LEGACY_COLLECTION_FOLDER) await mkdir(directory);
+    const month = await docs.collectionDocument();
+    expect(path.dirname(month)).toBe(directory);
+    expect(await readFile(guide, "utf8")).toBe(ARCHIVE_GUIDE);
+    await expect(stat(path.join(root, ARCHIVE_GUIDE_NAME))).rejects.toMatchObject({ code: "ENOENT" });
+    const listed = async () => (await scanWorkspace(directory, { workspaceRoot: root })).root.children.map(node => node.name);
+    expect(await listed()).toEqual([path.basename(month)]);
+    await writeFile(guide, "自己的归档说明");
+    await docs.collectionDocument();
+    expect(await readFile(guide, "utf8")).toBe("自己的归档说明");
+    expect(await listed()).toContain(ARCHIVE_GUIDE_NAME);
+    await rm(guide);
+    await Promise.all([ensureArchiveGuide(root, folder), ensureArchiveGuide(root, folder)]);
+    expect(await readFile(guide, "utf8")).toBe(ARCHIVE_GUIDE);
+  });
+
+  it("archives every distinct complete version on demand, follows it from the basket and keeps its origin", async () => {
+    const index = await openIndex();
+    const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    const entry = (await index.entry(a, "a2"))!;
+    await index.writeBasket([{ relativePath: entry.relativePath, questionId: entry.questionId, contentHash: entry.contentHash }]);
+    expect(index.archiveSummary(a)).toEqual({ total: 4, saved: 0 });
+    const plan = await index.orphans([a], true, {});
+    expect(plan.questions.map(q => q.questionId)).toEqual(["a1", "a2", "a3", "a4"]);
+    const [saved] = await documents.keepQuestions(await Promise.all(plan.questions.map(async item => ({
+      snapshot: await index.snapshot(item.path, item.questionId), tags: keptQuestionTags(item.tags, item.years, item.grades)
+    }))));
+    await index.update(saved.path);
+    await index.flush();
+    const again = await index.orphans([a], true, {});
+    expect(again.questions.map(q => q.questionId)).toEqual([]);
+    expect(again.existing).toHaveLength(4);
+    expect(index.archiveSummary(a)).toEqual({ total: 4, saved: 4 });
+    expect(index.search({ query: "", archive: "unsaved" }).total).toBe(0);
+    expect(index.search({ query: "", archive: "saved" }).total).toBe(4);
+    expect((await index.orphans([saved.path])).atRisk).toBe(0);
+    await rm(a);
+    index.remove(a);
+    await index.flush();
+    expect((await index.readBasket())[0]).toMatchObject({ status: "ready", relativePath: saved.relativePath, questionId: saved.questionIds[1] });
+    expect(await index.archivedVersion(entry.relativePath, entry.questionId, entry.archiveKey!)).toMatchObject({ questionId: saved.questionIds[1] });
+    expect(await index.archivedVersion(entry.relativePath, entry.questionId, "changed")).toBeNull();
+    const results = index.search({ query: "讲义A 反比例函数", archive: "saved" });
+    expect(results.items[0]?.copiedFrom).toMatchObject({ relativePath: entry.relativePath, number: entry.number });
+    expect((await index.orphans([saved.path])).atRisk).toBe(2);
+    expect((await index.orphans([saved.path, b])).mixed).toBe(true);
+  });
+
+  it("follows a migrated paper with pictures in the basket and as the source of another paper", async () => {
+    const name = "2020年1月.chalklee";
+    const legacy = path.join(root, LEGACY_COLLECTION_FOLDER, name);
+    await writePaper(legacy, [question("old", "如图，求原图中三角形的面积和周长。", {}, "img")], [{ id: "img", data: png }]);
+    const bytes = await readFile(legacy);
+    const index = await openIndex();
+    const entry = (await index.entry(legacy, "old"))!;
+    await index.writeBasket([{ relativePath: entry.relativePath, questionId: entry.questionId, contentHash: entry.contentHash }]);
+    const docs = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    const [saved] = await docs.keepQuestions([{ snapshot: await index.snapshot(legacy, "old"), tags: [] }]);
+    await index.update(saved.path);
+    await index.flush();
+    index.close();
+    await writePaper(path.join(root, QUESTION_COLLECTION_FOLDER, name), [question("other", "求方程的实数解，并说明理由。")]);
+    const moved = "归档题目/2020年1月 副本.chalklee";
+    for (let i = 0; i < 2; i++) {
+      const reopened = await openIndex(await migrateQuestionArchive(root, async () => {}));
+      expect(await readFile(path.join(root, moved))).toEqual(bytes);
+      expect((await reopened.readBasket())[0]).toMatchObject({ status: "ready", relativePath: moved, questionId: "old" });
+      const copy = await reopened.entry(path.join(root, QUESTION_COLLECTION_FOLDER, path.basename(saved.path)), saved.questionIds[0]);
+      expect(copy?.copiedFrom).toMatchObject({ relativePath: moved, questionId: "old" });
+      expect(await docs.collectionDocument()).toBe(path.join(root, QUESTION_COLLECTION_FOLDER, path.basename(saved.path)));
+      reopened.close();
+    }
+  });
+
+  it("protects different solutions, notes and linked pictures, and keeps using legacy month files", async () => {
+    const q = question("a1", SHARED);
+    const solution = { type: "questionAnalysis", attrs: { id: "analysis" }, content: [
+      { type: "paragraph", attrs: { id: "hint" }, content: [text("另一种证明")] }
+    ] };
+    await writePaper(a, [{ ...q, content: [...q.content, solution] }]);
+    const old = path.join(root, "收录题目", questionCollectionDocumentName() + ".chalklee");
+    await writePaper(old, [question("k1", SHARED, { note: "保留批注" })]);
+    const index = await openIndex();
+    const docs = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
+    expect(await docs.collectionDocument()).toBe(old);
+    expect((await index.orphans([a])).questions).toMatchObject([{ questionId: "a1", different: true }]);
+    expect(await index.isLastCopy(indexQuestionBankEntry((await index.entry(a, "a1"))!))).toBe(true);
+    expect((await index.orphans([a, b], true)).questions).toHaveLength(2);
+    expect((await index.orphans([a], true, { targets: [{ path: a, questionId: "a1" }] })).questions).toHaveLength(1);
+    await writeFile(a, "not a readable archive");
+    await expect(index.orphans([a], true)).rejects.toThrow("读取");
+  });
+
+  it("checks the preview against the written archive before the original leaves the library", async () => {
     const index = await openIndex();
     const before = index.search({ query: "" }).total;
+    const preview = archivePreview(await index.orphans([a]));
+    const revision = { selectionRevision: preview.selectionRevision!, impactRevision: preview.impactRevision! };
+    expect(preview).toMatchObject({ total: 4, count: 2 });
     const { questions } = await index.orphans([a], true);
     const snapshots = await Promise.all(questions.map(item => index.snapshot(item.path, item.questionId, true)));
     const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
-    const saved = await documents.keepQuestions(snapshots.map((snapshot, i) => ({ snapshot, tags: keptQuestionTags(snapshot.node.attrs.tags as string[] ?? [], questions[i].years, questions[i].grades) })));
+    const [saved] = await documents.keepQuestions(snapshots.map((snapshot, i) => ({ snapshot, tags: keptQuestionTags(snapshot.node.attrs.tags as string[] ?? [], questions[i].years, questions[i].grades) })));
     expect(saved.relativePath).toBe(`${QUESTION_COLLECTION_FOLDER}/${questionCollectionDocumentName()}.chalklee`);
 
     const archive = await readChalkLeeArchive(await readFile(saved.path));
@@ -151,10 +369,14 @@ describe("questions only trashed documents hold", () => {
     expect(archive.manifest.assets).toHaveLength(1);
     expect(archive.assets[archive.manifest.assets[0].id]).toEqual(png);
 
-    // A goes to the bin: every question is still in the library, a2 now from 收录题目.
+    await index.update(saved.path);
+    await index.flush();
+    const verified = archivePreview(await index.orphans([a]));
+    expect(verified.count).toBe(0);
+    assertTrashImpact(revision, verified, true);
+    // A goes to the bin only after all its questions have a surviving copy.
     await rm(a);
     await index.remove(a);
-    await index.update(saved.path);
     await index.flush();
     const after = index.search({ query: "" });
     expect(after.total).toBe(before);
@@ -200,6 +422,11 @@ describe("keeping a question before replacement", () => {
     expect(await index.isLastCopy(inserted)).toBe(false);
     const differentSource = { ...inserted, copiedFrom: { relativePath: "别的卷.chalklee", questionId: "b" } };
     expect(await index.isLastCopy(differentSource)).toBe("unknown");
+    await index.writeBasket([{ relativePath: live.relativePath, questionId: live.questionId, contentHash: live.contentHash }]);
+    await rm(a);
+    index.remove(a);
+    await index.flush();
+    expect((await index.readBasket())[0]).toMatchObject({ status: "missing", questionId: "a" });
   });
 
   it("still checks known copies when a paper could not be indexed", async () => {
@@ -282,7 +509,7 @@ describe("keeping a question before replacement", () => {
     for (const original of originals) expect(await reopened.isLastCopy(original)).toBe(true);
     const modified = (await stat(a)).mtimeMs;
     const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
-    const saved = await documents.keepQuestions(await Promise.all(originals.map(item => reopened.questionToKeep(a, item.questionId, modified))));
+    const [saved] = await documents.keepQuestions(await Promise.all(originals.map(item => reopened.questionToKeep(a, item.questionId, modified))));
     await writePaper(a, [question("new", "换入另一道题")]);
     await reopened.update(a);
     await reopened.update(saved.path);
@@ -373,7 +600,7 @@ describe("keeping a question before replacement", () => {
     await expect(index.questionToKeep(a, "a2", modified - 1)).rejects.toThrow("变动");
     await expect(index.questionToKeep(a, "missing", modified)).rejects.toThrow("变动");
     const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: () => undefined });
-    const saved = await documents.keepQuestions([await index.questionToKeep(a, "a2", modified)]);
+    const [saved] = await documents.keepQuestions([await index.questionToKeep(a, "a2", modified)]);
     const archive = await readChalkLeeArchive(await readFile(saved.path));
     expect(archive.document.content.content.filter(node => node.type === "question")).toHaveLength(1);
     expect(archive.assets[archive.manifest.assets[0].id]).toEqual(png);
