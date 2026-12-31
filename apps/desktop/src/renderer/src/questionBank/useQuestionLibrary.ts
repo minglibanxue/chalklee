@@ -4,6 +4,9 @@ import {
   QUESTION_DIFFICULTY_LABELS, QUESTION_FILTER_UNSET, QUESTION_FILTER_UNSET_LABEL, QUESTION_SOLUTION_LABELS, questionGradeLabel, questionLocationMatcher, questionTypeFilterLabel, type QuestionBankResult, type QuestionBankSearchRequest, type QuestionBankSort
 } from "../../../shared/questionBank/search";
 import { inQuestionRegion, regionLabel } from "../../../shared/questionBank/regions";
+import {
+  DEFAULT_FILTER_ROWS, FILTER_ROWS_KEY, KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS, parseFilterRows, type QuestionLibraryFilterKey
+} from "../../../shared/questionBank/filterRows";
 import { EMPTY_QUESTION_TAG_TREE, type QuestionTagTree } from "../../../shared/questionBank/tagTree";
 import { isKnowledgeSort, type KnowledgeResult, type KnowledgeSearchRequest } from "../../../shared/questionBank/knowledge";
 import {
@@ -14,11 +17,8 @@ import { ALL_QUESTIONS, cleanTagSelection, displayTagTree, tagNodeName, tagSelec
 
 export { EMPTY_LIBRARY_FILTERS, LIBRARY_PAGE, type QuestionLibraryFilters };
 
-export type QuestionLibraryFilterKey = keyof QuestionLibraryFilters;
-
 const MATCH_KEY = "chalklee.question-library.match-all";
 const COLLAPSED_KEY = "chalklee.question-library.collapsed";
-const FILTERS_OPEN_KEY = "chalklee.question-library.filters-open";
 const EXPAND_LONG_KEY = "chalklee.question-library.expand-long";
 const SHOW_SOLUTIONS_KEY = "chalklee.question-library.show-solutions";
 const SHOW_NUMBERS_KEY = "chalklee.question-library.show-numbers";
@@ -31,12 +31,6 @@ const INDEX_DEBOUNCE_MS = 140;
 
 export const questionKey = (entry: { path: string; questionId: string }) => `${entry.path}\u0000${entry.questionId}`;
 export const knowledgeItemKey = (entry: { path: string; knowledgeId: string }) => `${entry.path}\u0000${entry.knowledgeId}`;
-
-export const LIBRARY_FILTER_ROWS: Array<{ key: QuestionLibraryFilterKey; label: string }> = [
-  { key: "grade", label: "年级" }, { key: "year", label: "年份" }, { key: "region", label: "地区" }, { key: "type", label: "题型" }, { key: "difficulty", label: "难度" }, { key: "solution", label: "答案解析" }, { key: "archive", label: "归档" }
-];
-/** Knowledge is of a kind and for a grade; years, types, difficulty and answers are the questions' own. */
-export const KNOWLEDGE_FILTER_ROWS: typeof LIBRARY_FILTER_ROWS = [{ key: "kind", label: "种类" }, ...LIBRARY_FILTER_ROWS.filter(row => row.key === "grade")];
 
 export function libraryFilterLabel(key: QuestionLibraryFilterKey, value: string | number, groupedChoices = true) {
   if ((key === "type" || key === "difficulty") && value === QUESTION_FILTER_UNSET) return QUESTION_FILTER_UNSET_LABEL;
@@ -66,6 +60,13 @@ function useLibraryFlag(key: string, fallback = false) {
   return [value, save] as const;
 }
 
+function loadFilterRows(key = FILTER_ROWS_KEY) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? DEFAULT_FILTER_ROWS : parseFilterRows(raw);
+  } catch { return DEFAULT_FILTER_ROWS; }
+}
+
 function loadCollapsed(): Set<string> {
   try {
     const value = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]");
@@ -91,8 +92,29 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
   // Group counts come from the saved groups, so each saved change lists again.
   const [treeSaves, setTreeSaves] = useState(0);
   const [collapsed, setCollapsed] = useState(loadCollapsed);
-  const [filtersOpen, setFiltersOpen] = useLibraryFlag(FILTERS_OPEN_KEY, true);
-  const [besideFiltersOpen, setBesideFiltersOpen] = useState(false);
+  const [shownFilterRows, setShownFilterRows] = useState(() => loadFilterRows());
+  const saveFilterRows = useCallback((next: readonly QuestionLibraryFilterKey[]) => {
+    setShownFilterRows(next);
+    try { localStorage.setItem(FILTER_ROWS_KEY, JSON.stringify(next)); } catch { /* Preference only. */ }
+  }, []);
+  const toggleFilterRow = useCallback((key: QuestionLibraryFilterKey) => {
+    saveFilterRows(shownFilterRows.includes(key) ? shownFilterRows.filter(row => row !== key) : [...shownFilterRows, key]);
+  }, [shownFilterRows, saveFilterRows]);
+  const toggleAllFilterRows = useCallback((kind: LibraryKind, available: readonly QuestionLibraryFilterKey[]) => {
+    const previousKey = `${FILTER_ROWS_KEY}.previous-${kind}`;
+    // Hide the whole set, including rows without data until indexing completes or the workspace changes.
+    const rows = kind === "knowledge" ? KNOWLEDGE_FILTER_ROWS : LIBRARY_FILTER_ROWS;
+    const other = shownFilterRows.filter(key => !rows.some(row => row.key === key));
+    if (available.some(key => shownFilterRows.includes(key))) {
+      try { localStorage.setItem(previousKey, JSON.stringify(shownFilterRows)); } catch { /* Preference only. */ }
+      saveFilterRows(other);
+      return;
+    }
+    // Some rows remembered in another workspace may not be available here.
+    const previous = loadFilterRows(previousKey);
+    const restore = available.some(key => previous.includes(key)) ? previous : DEFAULT_FILTER_ROWS;
+    saveFilterRows([...other, ...rows.map(row => row.key).filter(key => restore.includes(key))]);
+  }, [shownFilterRows, saveFilterRows]);
   const [expandLong, setExpandLong] = useLibraryFlag(EXPAND_LONG_KEY);
   const [showSolutions, setShowSolutions] = useLibraryFlag(SHOW_SOLUTIONS_KEY);
   const [showNumbers, setShowNumbers] = useLibraryFlag(SHOW_NUMBERS_KEY, true);
@@ -207,7 +229,7 @@ export function useLibrarySearches({ workspaceRoot, active, notify }: { workspac
     root: searchState.root, searches: searchState.searches, updateSearch, restoreSearches, startSearch, showConditions, keepSearches, titleOf, scrollPositions,
     tagTree, tree, treeReady, editTagTree, collapsed, setCollapsed, toggleCollapsed, usedTags, setUsedTags,
     revision, treeSaves, inFlight,
-    filtersOpen, setFiltersOpen, besideFiltersOpen, setBesideFiltersOpen,
+    shownFilterRows, toggleFilterRow, toggleAllFilterRows,
     expandLong, setExpandLong, showSolutions, setShowSolutions, showNumbers, setShowNumbers, showCitations, setShowCitations, cardStripes, setCardStripes
   };
 }
@@ -216,9 +238,9 @@ export type LibrarySearches = ReturnType<typeof useLibrarySearches>;
 
 /**
  * One side's library: the search shown there, its list and the question chosen in it. Out of sight it keeps the search
- * it last showed. `beside`: next to a document it puts questions in, where its filter rows start folded.
+ * it last showed.
  */
-export function useQuestionLibrary(store: LibrarySearches, { searchId, active, beside = false }: { searchId: string | null; active: boolean; beside?: boolean }) {
+export function useQuestionLibrary(store: LibrarySearches, { searchId, active }: { searchId: string | null; active: boolean }) {
   const { workspaceRoot, updateSearch, tree, treeReady, setUsedTags, revision, treeSaves, inFlight } = store;
   const [pending, setPending] = useState(false);
   const lastSearch = useRef<{ controls: string; query: string; limit: number } | null>(null);
@@ -384,7 +406,7 @@ export function useQuestionLibrary(store: LibrarySearches, { searchId, active, b
     input: current.input, setInput, query, setQuery,
     documents, folders, setLocations, waitingForLocation,
     filters, setFilter, setFilters, sort, setSort, clearConditions,
-    filtersOpen: beside ? store.besideFiltersOpen : store.filtersOpen, setFiltersOpen: beside ? store.setBesideFiltersOpen : store.setFiltersOpen,
+    shownFilterRows: store.shownFilterRows, toggleFilterRow: store.toggleFilterRow, toggleAllFilterRows: store.toggleAllFilterRows,
     expandLong: store.expandLong, setExpandLong: store.setExpandLong, showSolutions: store.showSolutions, setShowSolutions: store.setShowSolutions,
     showNumbers: store.showNumbers, setShowNumbers: store.setShowNumbers,
     showCitations: store.showCitations, setShowCitations: store.setShowCitations, cardStripes: store.cardStripes, setCardStripes: store.setCardStripes,

@@ -1,3 +1,5 @@
+import { FILTER_ROWS_KEY } from "../questionBank/filterRows";
+
 export const BACKUP_LABELS = {
   layouts: "我的模板", styles: "我的样式", searches: "常用搜索", preferences: "界面与编辑偏好",
   ai: "ChalkLee AI 配置", services: "文字识别与联网搜索配置", keys: "API Key 和其他服务密钥", memory: "ChalkLee AI 长期记忆"
@@ -34,7 +36,7 @@ export const BACKUP_PREFERENCES = [
   "chalklee.math.favorites", "chalklee:chalklee-auto-save", "chalklee.paper.ruler", "chalklee.paper.question-stripes",
   "chalklee.outline.depth", "chalklee.sidebar-widths", "chalklee.typeset-width", "chalklee.sourceScrollLinked",
   "chalklee.question-library.show-solutions", "chalklee.question-library.show-citations", "chalklee.question-library.card-stripes",
-  "chalklee.question-library.expand-long", "chalklee.question-library.match-all", "chalklee.question-library.filters-open"
+  "chalklee.question-library.expand-long", "chalklee.question-library.match-all", FILTER_ROWS_KEY
 ];
 
 export interface BackupApi {

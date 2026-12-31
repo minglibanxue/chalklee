@@ -19,6 +19,7 @@ import {
   type QuestionSolutionVisibility
 } from "./QuestionBankContent";
 import type { QuestionContentSaveResult } from "../../../shared/questionBank/contentEdit";
+import { DEFAULT_FILTER_ROWS, KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS, type QuestionLibraryFilterKey } from "../../../shared/questionBank/filterRows";
 import { questionPaperColumnPx } from "../../../shared/questionBank/paperSize";
 import type { ChalkLeeQuestionNoteKeeper } from "../editor/ChalkLeeQuestionNote";
 import { QuestionCardPaper, type QuestionCardPaperProps } from "./QuestionCardPaper";
@@ -41,10 +42,7 @@ import { isPickModifier, pickKey, pickModifierLabel, pickRange, type PickedQuest
 import { holdsQuestionCard, startQuestionTagDrag } from "./questionTagDrag";
 import { useQuestionArchive } from "./QuestionArchive";
 import { removalChangeText, useQuestionRemoval } from "./questionRemoval";
-import {
-  KNOWLEDGE_FILTER_ROWS, LIBRARY_FILTER_ROWS as FILTER_ROWS, libraryFilterLabel as filterLabel, questionKey,
-  type QuestionLibrary, type QuestionLibraryFilterKey, type QuestionLibraryFilters
-} from "./useQuestionLibrary";
+import { libraryFilterLabel as filterLabel, questionKey, type QuestionLibrary, type QuestionLibraryFilters } from "./useQuestionLibrary";
 
 export interface QuestionLibraryViewProps {
   openPaper?: OpenPaper;
@@ -168,7 +166,7 @@ const NARROW_CONTROLS = 840;
 
 /** The library's middle pane: search, filter rows, the chosen conditions and whole questions. */
 export function QuestionLibraryView({ openPaper, library, active, focusRequest, basket, tagSidebarVisible = true, inlineTags = false, onToggleTagSidebar, onToggleBasket, onOpenPaper, onShowSources, onAskSimilar, onOpenWhiteboard, pickedKeys, onTogglePick, onPickMany, onClearPicks, draggedQuestions, isKnowledgePicked, onToggleKnowledgePick, onPickManyKnowledge, externalNotice, onSaveNote, beside, replaceInPaper, knowledge: knowledgeActions }: QuestionLibraryViewProps) {
-  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, filtersOpen, setFiltersOpen, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showNumbers, setShowNumbers, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, documents, folders, setLocations, waitingForLocation, kind, setKind, knowledge } = library;
+  const { response, error, pending, input, setInput, query, setQuery, filters, setFilter, shownFilterRows, toggleFilterRow, sort, setSort, expandLong, setExpandLong, showSolutions, setShowSolutions, showNumbers, setShowNumbers, showCitations, setShowCitations, cardStripes, setCardStripes, selection, setSelection, tree, units, matchAll, setMatchAll, selected, select, documents, folders, setLocations, waitingForLocation, kind, setKind, knowledge } = library;
   // Beside a paper knowledge is listed where the paper can take it.
   const knowledgeMode = kind === "knowledge" && (!beside || Boolean(beside.knowledge));
   const inputRef = useRef<HTMLInputElement>(null);
@@ -415,10 +413,33 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
   const groupedChoices = facets?.types.some(option => option.value === QUESTION_FILTER_CHOICE);
   const tagConditions = selection.scope === "tags" ? selection.nodes : [];
   // Knowledge keeps the grade chosen for questions; the questions' other properties wait until questions are shown again.
-  const filterRows = knowledgeMode ? KNOWLEDGE_FILTER_ROWS : FILTER_ROWS;
-  const filterConditions = filterRows.flatMap(row => filters[row.key] != null ? [{ key: row.key, value: filters[row.key]! }] : []);
-  // Knowledge offers its properties once some of it has a grade, or a grade is chosen.
-  const showFilters = !knowledgeMode || Boolean(knowledge?.facets.grades?.length) || Boolean(knowledge?.facets.kinds?.length) || filters.grade != null || filters.kind != null;
+  const filterRows = knowledgeMode ? KNOWLEDGE_FILTER_ROWS : LIBRARY_FILTER_ROWS;
+  const filterConditions = filterRows.flatMap(({ key, label }) => {
+    const value = filters[key];
+    return value == null ? [] : [{ key, label, text: filterLabel(key, value, groupedChoices) }];
+  });
+  // Row visibility only affects the controls. A hidden condition still filters results and has a removable chip.
+  const availableRows = filterRows.filter(({ key }) => {
+    if (key === "grade") return (knowledgeMode ? knowledge?.facets : facets)?.grades?.length;
+    if (key === "kind") return knowledge?.facets.kinds?.length;
+    if (key === "year") return facets?.years?.length;
+    if (key === "region") return facets?.regions?.length;
+    if (key === "solution") return facets?.showSolutions;
+    return true;
+  });
+  const visibleRows = availableRows.filter(row => shownFilterRows.includes(row.key));
+  const hiddenConditions = filterConditions.filter(condition => !visibleRows.some(row => row.key === condition.key));
+  const hiddenCount = hiddenConditions.length;
+  const attributeOptions = filterRows.flatMap(({ key, label }) => {
+    const hidden = hiddenConditions.find(condition => condition.key === key);
+    const disabled = !availableRows.some(row => row.key === key);
+    if (disabled && !hidden) return [];
+    return [{
+      value: key, label, disabled, toggle: true, meta: hidden?.text,
+      title: hidden ? `${label}：${hidden.text}（筛选中）` : undefined
+    }];
+  });
+  const customRows = availableRows.some(row => shownFilterRows.includes(row.key) !== DEFAULT_FILTER_ROWS.includes(row.key));
   const queryText = query.trim();
   const scopeCondition = selection.scope === "untagged" || selection.scope === "removed" && !knowledgeMode;
   const locationCount = documents.length + folders.length;
@@ -528,9 +549,6 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
       : key === "type" ? facets?.types
       : key === "solution" ? facets?.solutions
       : facets?.difficulties;
-    // Years and grades come from paper titles, settings or tags; a workspace without any leaves the row out.
-    if ((knowledgeMode ? knowledge : facets) && (key === "year" || key === "grade" || key === "kind") && !entries?.length) return null;
-    if (facets && key === "solution" && !facets.showSolutions) return null;
     const chosen = filters[key];
     return (
       <LibraryFilterRow
@@ -622,18 +640,29 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
                 </button>
               ) : null}
               <QuestionFolderPicker library={library} active={active} />
-              {showFilters ? (
-                <button
-                  type="button"
-                  className="question-library-filter-toggle"
-                  aria-expanded={filtersOpen}
-                  title={filtersOpen ? "按属性筛选（点击收起）" : knowledgeMode ? "按属性筛选（点击展开年级）" : "按属性筛选（点击展开年级、年份、地区、题型等）"}
-                  onClick={() => setFiltersOpen(!filtersOpen)}
-                >
-                  <ListFilter size={14} aria-hidden="true" />
-                  <span>属性</span>
-                  {!filtersOpen && filterConditions.length ? <em>{filterConditions.length}</em> : null}
-                </button>
+              {availableRows.length ? (
+                <AppSelect
+                  className={`question-library-attribute-select${customRows || filterConditions.length ? " is-active" : ""}`}
+                  label="属性"
+                  title={hiddenCount ? `隐藏的筛选条件：${hiddenConditions.map(item => `${item.label}：${item.text}`).join("、")}` : "选择要显示的筛选属性"}
+                  menuAlign="end"
+                  menuWidth={196}
+                  triggerIcon={<><ListFilter size={14} aria-hidden="true" /><span>属性</span>{hiddenCount ? <em>{hiddenCount}</em> : null}<ChevronDown size={12} aria-hidden="true" /></>}
+                  value=""
+                  selectedValues={visibleRows.map(row => row.key)}
+                  options={[
+                    ...attributeOptions,
+                    { value: "toggle-all", label: visibleRows.length ? "隐藏全部属性" : "恢复显示", group: " ", action: true }
+                  ]}
+                  onChange={value => {
+                    if (value === "toggle-all") {
+                      library.toggleAllFilterRows(knowledgeMode ? "knowledge" : "questions", availableRows.map(row => row.key));
+                      return;
+                    }
+                    const row = availableRows.find(row => row.key === value);
+                    if (row) toggleFilterRow(row.key);
+                  }}
+                />
               ) : null}
               <AppSelect
                 className={`question-library-sort-select${activeSort !== "default" ? " is-sorted" : ""}`}
@@ -670,7 +699,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
             </div>
             {indexingText ? <small className="question-library-count" aria-live="polite">{indexingText}</small> : null}
           </div>
-          {filtersOpen && showFilters ? <div className="question-library-filters">{filterRows.map(row => filterRow(row.key, row.label))}</div> : null}
+          {visibleRows.length ? <div className="question-library-filters">{visibleRows.map(row => filterRow(row.key, row.label))}</div> : null}
           {barConditionCount ? (
             <div className="question-library-conditions" role="group" aria-label="已选条件">
               {documents.map((path, index) => (
@@ -710,7 +739,7 @@ export function QuestionLibraryView({ openPaper, library, active, focusRequest, 
               ) : null}
               {(tagConditions.length || scopeCondition) && filterConditions.length ? <span className="question-library-divider" aria-hidden="true" /> : null}
               {filterConditions.map(condition => (
-                <ConditionChip key={condition.key} label={`${filterRows.find(row => row.key === condition.key)!.label}：${filterLabel(condition.key, condition.value, groupedChoices)}`}
+                <ConditionChip key={condition.key} label={`${condition.label}：${condition.text}`}
                   onRemove={() => setFilter(condition.key, null)} />
               ))}
               {barConditionCount > 1 ? <button type="button" className="question-filter-clear" onClick={clearAll}>清除全部</button> : null}

@@ -734,8 +734,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   if (assistantSection && !assistantMounted) setAssistantMounted(true);
   const searches = useLibrarySearches({ workspaceRoot: documentOnly ? null : workspace?.root.path ?? null, active: searchOn("main") !== null || searchOn("beside") !== null, notify });
   const sideLibraries: Record<SplitSide, ReturnType<typeof useQuestionLibrary>> = {
-    main: useQuestionLibrary(searches, { searchId: searchOn("main"), active: searchOn("main") !== null, beside: bankSide === "main" }),
-    beside: useQuestionLibrary(searches, { searchId: searchOn("beside"), active: searchOn("beside") !== null, beside: bankSide === "beside" })
+    main: useQuestionLibrary(searches, { searchId: searchOn("main"), active: searchOn("main") !== null }),
+    beside: useQuestionLibrary(searches, { searchId: searchOn("beside"), active: searchOn("beside") !== null })
   };
   const library = sideLibraries[librarySide], bankLibrary = sideLibraries[bankSide ?? "beside"];
   // A search closed, or gone with the split, is forgotten with what was set up for it.

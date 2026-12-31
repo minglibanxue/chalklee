@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ChalkLeeBoxStyle } from "@chalklee/format";
+import { FILTER_ROWS_KEY, parseFilterRows } from "../../shared/questionBank/filterRows";
 import { BACKUP_PREFERENCES, type BackupSection, type BackupSummary, type Preferences } from "../../shared/settings/backup";
 import { AI_PROVIDER_PRESETS } from "../../shared/settings/aiProviders";
 import { isOcrProvider, ocrProvider, QWEN_OCR_WORKSPACE_ID } from "../../shared/settings/ocr";
@@ -72,6 +73,7 @@ export function preferences(value: unknown): Preferences {
     if (!Object.hasOwn(input, key)) continue;
     const text = z.string().max(256_000).parse(input[key]);
     if (key === "chalklee.math.favorites") favorites.parse(JSON.parse(text));
+    else if (key === FILTER_ROWS_KEY) parseFilterRows(text);
     else if (key === "chalklee.sidebar-widths") z.object({ left: z.number(), right: z.number() }).strict().parse(JSON.parse(text));
     else if (key === "chalklee.appearance.mode") z.enum(["light", "dark", "system"]).parse(text);
     else if (key === "chalklee.appearance.color") z.enum(["blue", "green", "purple", "orange", "red", "yellow"]).parse(text);

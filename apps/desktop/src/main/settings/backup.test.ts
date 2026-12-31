@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BACKUP_SECTIONS, type PreferencePatch, type Preferences } from "../../shared/settings/backup";
+import { FILTER_ROWS_KEY, parseFilterRows } from "../../shared/questionBank/filterRows";
 import { decodeBackup, digest, encodeBackup, readSettingsBackupFile, writeSettingsBackupFile } from "./backup";
 import { collectBackup, files, selectBackup, type FileContents, type LocalSecrets } from "./backupData";
 import { canUndoBackup, commitRestore, hasChanges, planImport, planUndo } from "./backupRestore";
@@ -33,6 +34,18 @@ const saved = async (key: keyof typeof files) => JSON.parse(await readFile(file(
 const noop = async () => {};
 
 describe("portable settings backups", () => {
+  it("preserves chosen search rows and restores the former expanded or collapsed preference", async () => {
+    for (const [stored, rows] of [
+      ["true", ["grade", "type", "difficulty", "kind"]], ["false", []],
+      ["[]", []], ['["year","region","archive"]', ["year", "region", "archive"]]
+    ] as const) {
+      const data = collectBackup({}, { [FILTER_ROWS_KEY]: stored }, ["preferences"]);
+      const restored = await decodeBackup(await encodeBackup(data, "1.0", "none"));
+      expect(parseFilterRows(restored.data!.preferences![FILTER_ROWS_KEY])).toEqual(rows);
+    }
+    expect(() => collectBackup({}, { [FILTER_ROWS_KEY]: '["unknown"]' }, ["preferences"])).toThrow();
+  });
+
   it("exports only chosen categories and portable fields, without opening any local secret", async () => {
     const open = vi.fn();
     const data = collectBackup(source, prefs, ["ai", "preferences"], open);
