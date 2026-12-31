@@ -2,7 +2,7 @@ import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
-  FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, ScanText, Search,
+  FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, ListX, LoaderCircle, Palette, PanelTopClose, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, ScanText, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquareCheck, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
@@ -10,6 +10,7 @@ import "./assistant.css";
 import { ASSISTANT_ATTACHMENT_LIMIT, ASSISTANT_IMAGE_LIMIT, assistantPickedLabel, assistantQuestionLabel, type AssistantApproval, type AssistantAttachmentRef, type AssistantChatMessage, type AssistantConversationSummary, type AssistantImage, type AssistantQuestionSearch, type AssistantSelection, type AssistantSourceFrame, type AssistantUiContext, type OrganizeRecord } from "../../../shared/agent/assistant";
 import { AI_CLI_DEFAULT_MODEL, AI_REASONING_LABELS, aiModelLabel, aiModelMeta, aiServiceReady, balanceFallback, textWithName, type AiReasoning, type AiServicesView, type AiServiceView } from "../../../shared/settings/aiProviders";
 import { AiProviderLogo } from "../ui/AiProviderLogo";
+import { AppContextMenu } from "../ui/AppContextMenu";
 import { AppSelect } from "../ui/AppSelect";
 import type { AppSelectOption } from "../ui/appSelectBehavior";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -27,7 +28,7 @@ import { assistantDragKind, assistantImageFiles, prepareAssistantImage, type Ass
 import { readWorkspaceEntryDrag, WORKSPACE_ENTRY_DRAG_TYPE, WORKSPACE_FILE_DRAG_TYPE } from "../workspace/drag";
 import { assistantRunFollower, type AssistantRunFollow } from "./assistantRunFollower";
 import {
-  NEW_ASSISTANT_TAB_TITLE, activeAssistantTab, bindAssistantTabConversation, closeAssistantTab, ensureAssistantTab,
+  NEW_ASSISTANT_TAB_TITLE, activeAssistantTab, bindAssistantTabConversation, closeAssistantTab, createInitialAssistantTabs, ensureAssistantTab,
   loadAssistantTabs, newAssistantTab, openAssistantTab, reconcileAssistantTabs, removeConversationTab, saveAssistantTabs,
   targetTabForExternalRequest, type AssistantTab, type AssistantTabsState
 } from "./assistantTabs";
@@ -145,6 +146,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
   similarConfigsRef.current = similarConfigs;
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
+  const [tabMenu, setTabMenu] = useState<{ tabId: string; x: number; y: number; anchor: HTMLElement } | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<ComposerHandle>(null);
   const handledFocusRequest = useRef(0);
@@ -197,13 +199,18 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     void assistant.load(id, { silent: !assistant.listLoaded });
   }, [activeTab.conversationId, assistant.loaded, assistant.listLoaded, assistant.load]);
 
-  // Keep the active tab scrolled into view inside the narrow tab strip.
+  // Keep the active tab visible as the sidebar narrows.
   useLayoutEffect(() => {
     const container = tabsScrollRef.current;
     if (!container) return;
     const item = Array.from(container.querySelectorAll<HTMLElement>("[data-assistant-tab]"))
       .find(element => element.dataset.assistantTab === activeTab.tabId);
-    item?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (!item) return;
+    const reveal = () => item.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [activeTab.tabId, tabsState.tabs.length]);
 
   const isTabBusy = useCallback((tab: AssistantTab) => {
@@ -288,6 +295,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     composerRef.current?.focus();
   }, [active, focusRequest]);
   useEffect(() => { if (!active) setHistoryOpen(false); }, [active]);
+  useEffect(() => { setTabMenu(null); }, [active, workspaceRoot]);
 
   const sendToTab = useCallback((
     tab: AssistantTab,
@@ -339,27 +347,48 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     setHistoryOpen(false);
   }, []);
 
-  const closeTab = useCallback((tabId: string) => {
-    const target = tabsStateRef.current.tabs.find(tab => tab.tabId === tabId);
-    setTabsState(current => closeAssistantTab(current, tabId));
-    setDrafts(current => {
-      if (!current.has(tabId)) return current;
-      const updated = new Map(current);
-      updated.delete(tabId);
-      return updated;
-    });
-    setSimilarConfigs(current => {
-      if (!current.has(tabId)) return current;
-      const updated = new Map(current);
-      updated.delete(tabId);
-      return updated;
-    });
-    if (target?.conversationId) {
-      const id = target.conversationId;
-      const busy = assistant.activity.get(id);
-      if (!busy?.running && !busy?.waiting && followedIdRef.current !== id) assistant.unload(id);
+  const hasTabDraft = useCallback((tab: AssistantTab) =>
+    draftHasContent(draftsRef.current.get(tab.tabId)) || similarConfigsRef.current.has(tab.tabId), []);
+
+  function openTabMenu(tab: AssistantTab, event: React.MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (tabsState.tabs.length === 1 && !tab.conversationId) return;
+    const anchor = event.currentTarget;
+    const rect = anchor.getBoundingClientRect();
+    const point = "clientX" in event && (event.clientX || event.clientY) ? { x: event.clientX, y: event.clientY }
+      : { x: rect.left + 16, y: rect.bottom };
+    setHistoryOpen(false);
+    setTabMenu({ tabId: tab.tabId, anchor, ...point });
+  }
+
+  function closeTabs(target: AssistantTab, mode: "one" | "others" | "all" = "one") {
+    const closing = mode === "one" ? [target] : mode === "others" ? tabsState.tabs.filter(tab => tab.tabId !== target.tabId) : tabsState.tabs;
+    if (mode !== "one" && closing.some(hasTabDraft)) {
+      const action = mode === "all" ? "关闭全部标签页" : "关闭其他标签页";
+      if (!window.confirm(`有未发送的草稿，确定放弃草稿并${action}吗？`)) return;
     }
-  }, [assistant]);
+    if (mode === "all") {
+      setTabsState(createInitialAssistantTabs(workspaceRoot));
+      setHistoryOpen(false);
+      requestAnimationFrame(() => composerRef.current?.focus());
+    } else if (mode === "others") {
+      setTabsState({ ...tabsState, tabs: [target], activeTabId: target.tabId });
+    } else {
+      setTabsState(current => closeAssistantTab(current, target.tabId));
+    }
+    function withoutClosed<T>(current: ReadonlyMap<string, T>) {
+      if (!current.size) return current;
+      if (mode === "all") return new Map<string, T>();
+      const updated = new Map(current);
+      for (const tab of closing) updated.delete(tab.tabId);
+      return updated.size === current.size ? current : updated;
+    }
+    setDrafts(withoutClosed);
+    setSimilarConfigs(withoutClosed);
+    assistant.unload(closing.flatMap(tab => tab.conversationId && !isTabBusy(tab) && followedIdRef.current !== tab.conversationId
+      ? [tab.conversationId] : []));
+  }
 
   const openFromHistory = useCallback((id: string) => {
     setHistoryOpen(false);
@@ -458,10 +487,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       requestAnimationFrame(() => composerRef.current?.focus());
       return;
     }
-    const nextTabs = targetTabForExternalRequest(
-      tabsStateRef.current,
-      tab => draftHasContent(draftsRef.current.get(tab.tabId)) || similarConfigsRef.current.has(tab.tabId)
-    );
+    const nextTabs = targetTabForExternalRequest(tabsStateRef.current, hasTabDraft);
     if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
     const targetTab = activeAssistantTab(nextTabs);
     if (request.similarTarget) {
@@ -509,7 +535,7 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
     if (!request.images?.length) { sendToTab(targetTab, request.text, scoped, [], follow); return; }
     void Promise.all(request.images.map(image => prepareAssistantImage(image))).then(images => sendToTab(targetTab, request.text, scoped, images, follow))
       .catch(error => assistant.showNotice(error instanceof Error ? error.message : "无法读取这张图片。"));
-  }, [active, request, status, disabledReason, configured, context, assistant, sendToTab, updateDraft]);
+  }, [active, request, status, disabledReason, configured, context, assistant, sendToTab, updateDraft, hasTabDraft]);
 
   const openLink = useCallback((href: string) => {
     const link = parseAssistantDocumentLink(href);
@@ -559,14 +585,11 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
       questionId: plan.location.questionId,
       label: plan.label
     };
-    const nextTabs = targetTabForExternalRequest(
-      tabsStateRef.current,
-      tab => draftHasContent(draftsRef.current.get(tab.tabId)) || similarConfigsRef.current.has(tab.tabId)
-    );
+    const nextTabs = targetTabForExternalRequest(tabsStateRef.current, hasTabDraft);
     if (nextTabs !== tabsStateRef.current) setTabsState(nextTabs);
     const targetTab = activeAssistantTab(nextTabs);
     setSimilarConfigs(current => new Map(current).set(targetTab.tabId, { target, config: similarConfigFromPlan(plan) }));
-  }, [workspaceRoot]);
+  }, [workspaceRoot, hasTabDraft]);
   const replaceSimilar = useCallback((slot: number, direction: string) => {
     send(`第 ${slot} 道换一道，仍按“${direction}”出`, { document: false, question: false, picked: false });
   }, [send]);
@@ -652,13 +675,19 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
                 key={tab.tabId}
                 data-assistant-tab={tab.tabId}
                 className={`assistant-tab ${isActive ? "active" : "secondary"}${canClose ? " closable" : ""}`}
+                onContextMenu={event => openTabMenu(tab, event)}
+                onKeyDown={event => {
+                  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openTabMenu(tab, event);
+                }}
                 onMouseDown={event => { if (event.button === 1 && canClose) event.preventDefault(); }}
-                onAuxClick={event => { if (event.button === 1 && canClose) { event.preventDefault(); closeTab(tab.tabId); } }}
+                onAuxClick={event => { if (event.button === 1 && canClose) { event.preventDefault(); closeTabs(tab); } }}
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={isActive}
+                  aria-haspopup={canClose ? "menu" : undefined}
+                  aria-expanded={canClose ? tabMenu?.tabId === tab.tabId : undefined}
                   className="assistant-tab-target"
                   title={displayTitle}
                   onClick={() => selectTab(tab.tabId)}
@@ -675,11 +704,21 @@ export function AssistantPanel({ active, workspaceRoot, skillFolders = NO_SKILL_
                     className="assistant-tab-close"
                     title={`关闭 ${displayTitle}`}
                     aria-label={`关闭 ${displayTitle}`}
-                    onClick={event => { event.stopPropagation(); closeTab(tab.tabId); }}
+                    onClick={event => { event.stopPropagation(); closeTabs(tab); }}
                   >
                     <X size={12} />
                   </button>
                 ) : null}
+                {canClose && tabMenu?.tabId === tab.tabId ? <AppContextMenu x={tabMenu.x} y={tabMenu.y} label="对话标签页操作"
+                  items={[
+                    { value: "close", label: "关闭此标签页", icon: <X size={14} />, onSelect: () => closeTabs(tab) },
+                    { value: "others", label: "关闭其他标签页", icon: <PanelTopClose size={14} />, disabled: tabsState.tabs.length < 2, onSelect: () => closeTabs(tab, "others") },
+                    { value: "all", label: "关闭全部标签页", icon: <ListX size={14} />, disabled: tabsState.tabs.length < 2, onSelect: () => closeTabs(tab, "all") }
+                  ]}
+                  onClose={restore => {
+                    setTabMenu(null);
+                    if (restore) tabMenu.anchor.querySelector<HTMLElement>('[role="tab"]')?.focus({ preventScroll: true });
+                  }} /> : null}
               </div>
             );
           })}

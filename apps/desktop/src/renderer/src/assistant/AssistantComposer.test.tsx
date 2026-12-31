@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
   vi.stubGlobal("Node", window.Node);
+  vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   paper = document.querySelector("article")!;
@@ -50,6 +51,62 @@ function drop(entries: AssistantAttachmentRef[]) {
   const event = Object.assign(new window.Event("drop", { bubbles: true, cancelable: true }), { dataTransfer });
   act(() => { document.querySelector("textarea")!.dispatchEvent(event); });
 }
+
+describe("ChalkLee AI tab menu", () => {
+  const tabs = () => Array.from(document.querySelectorAll('[role="tab"]'), tab => tab.textContent);
+  function openMenu(index: number) {
+    const tab = document.querySelectorAll('[role="tab"]')[index];
+    act(() => { tab.dispatchEvent(new window.Event("contextmenu", { bubbles: true, cancelable: true })); });
+  }
+  function choose(label: string) {
+    const items = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+    act(() => { items.find(item => item.textContent === label)!.click(); });
+  }
+
+  it("returns to a fresh tab and keeps a running conversation in history", async () => {
+    await show({}, words);
+    click("发送");
+    click("新对话");
+    openMenu(0);
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("新对话");
+    choose("关闭全部标签页");
+    expect(tabs()).toEqual(["新对话"]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    click("历史对话");
+    const conversation = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+    expect(conversation.textContent).toBe(words.text);
+    act(() => { conversation.click(); });
+    expect(button("停止")).toBeTruthy();
+  });
+
+  it("keeps unsent attachments on cancel and clears them only after confirmation", async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
+    await show({}, words);
+    click("发送");
+    click("新对话");
+    drop([{ path: "/w/讲义.pdf", name: "讲义.pdf", kind: "pdf" }]);
+    openMenu(0);
+    choose("关闭全部标签页");
+    expect(tabs()).toEqual([words.text, "新对话"]);
+    expect(button("不附带讲义.pdf")).toBeTruthy();
+    openMenu(1);
+    choose("关闭全部标签页");
+    expect(tabs()).toEqual(["新对话"]);
+    expect(button("不附带讲义.pdf")).toBeNull();
+  });
+
+  it("keeps the right-clicked tab and its draft when closing the others", async () => {
+    await show({}, words);
+    await show({}, { id: 2, text: "核对答案" });
+    expect(tabs()).toHaveLength(2);
+    openMenu(0);
+    choose("关闭其他标签页");
+    expect(tabs()).toHaveLength(1);
+    expect(document.querySelector("textarea")!.value).toBe(words.text);
+    expect(button("停止")).toBeNull();
+  });
+});
 
 describe("ChalkLee AI message attachments", () => {
   it("hides only the current selection and restores it on return or after sending", async () => {

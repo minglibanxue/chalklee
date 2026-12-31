@@ -217,11 +217,11 @@ export function useAssistant(workspaceRoot: string | null, active: boolean, sett
     }
   }, [api]);
 
-  const unload = useCallback((id: string) => {
+  const unload = useCallback((ids: readonly string[]) => {
     setLoaded(current => {
-      if (!current.has(id)) return current;
+      if (!ids.some(id => current.has(id))) return current;
       const updated = new Map(current);
-      updated.delete(id);
+      for (const id of ids) updated.delete(id);
       return updated;
     });
   }, []);
