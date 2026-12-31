@@ -9,6 +9,18 @@ export const RELEASES_LATEST_URL = `https://github.com/${UPDATE_REPOSITORY}/rele
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MAX_RELEASE_NOTES_LENGTH = 6_000;
 
+async function countVerifiedDownload(request: typeof fetch, version: string, platform: string) {
+  try {
+    await request("https://chalklee.com/api/downloads", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "update", version, platform }),
+      credentials: "omit", redirect: "error", signal: AbortSignal.timeout(3000)
+    });
+  } catch {
+    // A missing count must never delay or invalidate a verified update.
+  }
+}
+
 export interface ParsedSemver {
   major: number;
   minor: number;
@@ -378,8 +390,12 @@ export class AppUpdateService {
     try {
       if (action === "download" && transfer.phase !== "ready") {
         report("downloading", transfer.received);
-        await download.run(signed.request, controller.signal, bytes => report("downloading", bytes));
+        const downloaded = await download.run(signed.request, controller.signal, bytes => report("downloading", bytes));
         report("ready", download.installer.size);
+        if (downloaded && signed.channel.feeds[0] === "https://chalklee.com/updates/latest.json") {
+          const target = this.platform === "darwin" ? `mac-${this.arch}` : `win-${this.arch}`;
+          void countVerifiedDownload(signed.request, download.installer.version, target);
+        }
       } else if (action === "install" && transfer.phase === "ready") {
         report("preparing", transfer.received);
         if (!await download.ready()) {

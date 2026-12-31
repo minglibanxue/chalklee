@@ -93,7 +93,7 @@ export class UpdateDownload {
   async run(request: typeof fetch, signal: AbortSignal, progress: (bytes: number) => void) {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     if (!(await lstat(this.directory)).isDirectory()) throw new Error("更新缓存路径无效。");
-    if (await this.ready()) return;
+    if (await this.ready()) return false;
     if (await regularSize(this.file) !== undefined) await unlink(this.file);
     let failure: unknown;
     for (const url of this.installer.urls) {
@@ -106,7 +106,7 @@ export class UpdateDownload {
         }
         signal.throwIfAborted();
         await rename(this.partial, this.file);
-        return;
+        return true;
       } catch (error) {
         signal.throwIfAborted();
         if ((error as NodeJS.ErrnoException).code === "ENOSPC") throw error;

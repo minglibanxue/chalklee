@@ -30,19 +30,43 @@ let directory: string;
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), "app-update-")); });
 afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
 
-function client() {
+const official = { ...channel, feeds: ["https://chalklee.com/updates/latest.json"] };
+
+function client(updateChannel = channel) {
   const request = vi.fn<typeof fetch>();
   const install = vi.fn(async () => {});
   const legacy = vi.fn<typeof fetch>();
   const service = new AppUpdateService({
     currentVersion: "1.2.2", platform: "win32", arch: "x64",
     preferences: { read: async () => ({}), update: async () => ({}) },
-    openExternal: async () => {}, request: legacy, signed: { channel, directory, request, restart: true, install }
+    openExternal: async () => {}, request: legacy, signed: { channel: updateChannel, directory, request, restart: true, install }
   });
   return { service, request, install, legacy };
 }
 
 describe("signed updates", () => {
+  it("counts one verified official transfer after a retry, even when reporting fails", async () => {
+    const { service, request, install } = client(official);
+    request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response("x".repeat(body.length)))
+      .mockResolvedValueOnce(new Response(body)).mockRejectedValueOnce(new Error("offline"));
+    await service.check();
+    expect(request).toHaveBeenCalledTimes(1);
+    await service.manage("download", version);
+    expect((await service.getState()).transfer?.phase).toBe("ready");
+    await service.manage("install", version);
+    expect(install).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(4);
+    const [url, info] = request.mock.calls[3];
+    expect(url).toBe("https://chalklee.com/api/downloads");
+    expect(info).toMatchObject({ method: "POST", credentials: "omit", redirect: "error" });
+    expect(JSON.parse(String(info?.body))).toEqual({ source: "update", version, platform: "win-x64" });
+    const cached = client(official);
+    cached.request.mockResolvedValueOnce(feed());
+    expect((await cached.service.check()).transfer?.phase).toBe("ready");
+    await cached.service.manage("download", version);
+    expect(cached.request).toHaveBeenCalledTimes(1);
+  });
+
   it("uses a verified backup feed and falls back after a rate limit, rechecking the cache before install", async () => {
     const { service, request, install } = client();
     request.mockResolvedValueOnce(feed({}, true)).mockResolvedValueOnce(feed())
@@ -91,20 +115,22 @@ describe("signed updates", () => {
   });
 
   it("keeps a cancelled prefix and restarts cleanly when the mirror ignores Range", async () => {
-    const { service, request } = client();
+    const { service, request } = client(official);
     request.mockResolvedValueOnce(feed()).mockImplementationOnce(async (_url, init) => new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(Buffer.from("sam"));
         init?.signal?.addEventListener("abort", () => controller.error(new Error("cancelled")));
       }
-    }))).mockResolvedValueOnce(new Response(body));
+    }))).mockResolvedValueOnce(new Response(body)).mockResolvedValueOnce(new Response(null, { status: 204 }));
     await service.check();
     const running = service.manage("download", version);
     await vi.waitFor(async () => expect((await service.getState()).transfer?.received).toBe(3));
     await service.manage("cancel", version);
     await running;
     expect((await service.getState()).transfer?.phase).toBe("paused");
+    expect(request).toHaveBeenCalledTimes(2);
     await service.manage("download", version);
+    expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
     expect(request.mock.calls[2][1]?.headers).toMatchObject({ Range: "bytes=3-" });
     expect(await readFile(join(directory, sha256 + ".exe"), "utf8")).toBe(body);
   });
@@ -117,7 +143,7 @@ describe("signed updates", () => {
   });
 
   it("rejects misdirected or corrupt downloads and does not leave an executable", async () => {
-    const { service, request, install } = client();
+    const { service, request, install } = client(official);
     request.mockResolvedValueOnce(feed()).mockResolvedValueOnce(new Response(null, {
       status: 302, headers: { location: "http://other.invalid/installer" }
     })).mockResolvedValueOnce(new Response("x".repeat(body.length)));
@@ -125,6 +151,7 @@ describe("signed updates", () => {
     await service.manage("download", version);
     expect((await service.getState()).transfer?.phase).toBe("failed");
     expect(await readdir(directory)).toEqual([]);
+    expect(request).toHaveBeenCalledTimes(3);
     await service.manage("install", version);
     expect(install).not.toHaveBeenCalled();
   });
