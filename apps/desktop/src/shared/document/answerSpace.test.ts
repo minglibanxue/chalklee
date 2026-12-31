@@ -105,6 +105,56 @@ describe("room to write in on a student's paper", () => {
   };
   const questionsOf = (document: ChalkLeeDocument) => (document.content.content as unknown as Json[]).filter(block => block.type === "question");
 
+  const problem = (parts: Json[], attrs: Record<string, unknown> = { typeName: "解答题" }, columns?: number): Json => ({
+    type: "questionGroup", attrs: { id: "problem", number: { mode: "auto" }, ...attrs }, content: [
+      { type: "questionMaterial", attrs: { id: "material" }, content: [paragraph("已知直角三角形的两条直角边。")] },
+      { type: "subQuestionList", attrs: { id: "parts", columns }, content: parts }
+    ]
+  });
+
+  it("keeps the parts together and gives the whole problem one area on screen and in the output", () => {
+    const parts = ["求斜边长。", "求周长。", "求面积。"].map(stem => question([stem]));
+    const group = problem(parts), original = paper([group]), before = structuredClone(original);
+    const tail = parts[2].content![0].attrs!.id;
+    const student = studentAnswerSpace(original, {});
+    expect(student.rooms).toEqual([{ stemId: tail, rows: 9 }]);
+    expect(studentAnswerRooms(original, {})).toEqual(student.rooms);
+    expect((student.document.content.content[0] as unknown as Json).content![1].content!.map(rows)).toEqual([0, 0, 9]);
+    expect(original).toEqual(before);
+    expect(studentAnswerRooms(original, { answerSpace: false })).toEqual([]);
+    group.attrs!.score = 7;
+    original.appearance.answerSpaceAmount = "less";
+    expect(studentAnswerRooms(original, {})).toEqual([{ stemId: tail, rows: 5 }]);
+    expect(reserveInsertedAnswerSpace(group, true)).toBe(1);
+    expect(parts.map(rows)).toEqual([0, 0, 7]);
+    expect(studentAnswerRooms(original, {})).toEqual([]);
+  });
+
+  it("puts an untyped handout's worked answer space after the last part, respecting manual room and removal", () => {
+    const last = question(["求面积。"]);
+    const original = paper([problem([question(["求边长。"], [answer("解：用勾股定理。", "所以斜边长为 5。")]), last], {})]);
+    const options = { answers: false, analysis: false };
+    expect(studentAnswerRooms(original, options)).toEqual([{ stemId: last.content![0].attrs!.id, rows: 2 }]);
+    expect(studentAnswerRooms(original, { answers: true })).toEqual([]);
+    last.attrs!.answerSpace = "none";
+    expect(studentAnswerRooms(original, options)).toEqual([]);
+    delete last.attrs!.answerSpace;
+    last.attrs!.roomPt = 108;
+    expect(studentAnswerRooms(original, options)).toEqual([]);
+    delete last.attrs!.roomPt;
+    last.content![0].content!.push({ type: "answerLines", attrs: { id: "ruled" }, content: [{ type: "answerLine" }] });
+    expect(studentAnswerRooms(original, options)).toEqual([]);
+  });
+
+  it("keeps separate rooms for parallel exercises and material questions, leaving existing lines untouched", () => {
+    const parts = [question(["计算 12×13。"]), question(["计算 21×32。"], [answer("解：先算个位。", "再算十位。")])];
+    const sizes = (group: Json) => studentAnswerRooms(paper([group]), { answers: false }).map(room => room.rows);
+    expect(sizes(problem(parts, { typeName: "计算题" }, 2))).toEqual([4, 4]);
+    expect(sizes(problem(parts, { typeName: "材料题" }))).toEqual([3, 2]);
+    parts[0].content![0].content!.push({ type: "answerLines", content: [{ type: "answerLine" }] });
+    expect(sizes(problem(parts))).toEqual([2]);
+  });
+
   it("is left under worked questions without room when no answers or analysis follow them, without changing the document", () => {
     const original = paper([
       heading("一、选择题"), question(["下列计算正确的是"], [options, answer("B")]),

@@ -67,7 +67,7 @@ function answeredInPlace(question: Node, stem: Node, material: Node | undefined)
   if (question.attrs?.sourceBlankId) return true;
   if (regionOf(question, "optionGroup")?.content?.length) return true;
   if (CHOSEN.test(textOf(regionOf(question, "questionAnswer") ?? { type: "none" }).trim())) return true;
-  if (holds(stem, ["blank", "answerLines"]) || regionOf(question, "answerLines")) return true;
+  if (holds(stem, ["blank"])) return true;
   const words = textOf(stem);
   // Only a picture: what it asks is drawn in it.
   if (!words.trim()) return true;
@@ -123,7 +123,11 @@ function answerRows(question: Node, stem: Node, subquestion: boolean, short: boo
   const written = answered >= 2 ? answered : Math.max(answered, analysed);
   const parts = askedParts(stem);
   const asked = parts >= 2 ? 3 * parts + (subquestion ? 0 : 1) : subquestion ? (short ? 3 : 4) : 5;
-  let rows = written >= 2 ? written : asked;
+  const rows = written >= 2 ? written : asked;
+  return limitedRows(rows, question, least, most, amount);
+}
+
+function limitedRows(rows: number, question: Node, least: number, most: number, amount: AnswerSpaceAmount | null): number {
   const score = Number(question.attrs?.score);
   if (Number.isFinite(score) && score > 0) rows = Math.min(rows, Math.max(2, Math.ceil(score)));
   rows = Math.max(least, Math.min(most, rows));
@@ -185,65 +189,61 @@ const addRoom = (stem: Node, rows: number, style: AnswerSpaceStyle = "blank") =>
     content: Array.from({ length: rows }, () => ({ type: "answerLine", attrs: { id: newId() } })) }];
 };
 
-/** Subquestions set side by side are given as many rows each, so the room of a row ends level. */
-function giveRooms(question: Node, given: { stem: Node; rows: number }[], added: ((stem: Node, rows: number) => void) | undefined, apply: boolean, style: AnswerSpaceStyle): number {
-  const level = Number(regionOf(question, "subQuestionList")?.attrs?.columns) > 1 ? Math.max(0, ...given.map(room => room.rows)) : 0;
-  for (const { stem, rows } of given) {
-    if (apply) addRoom(stem, level || rows, style);
-    added?.(stem, level || rows);
+/** Rows already on the paper and explicit height or removal take precedence over automatic space. */
+function roomAlreadySet(question: Node, stem: Node) {
+  return question.attrs?.answerSpace === "none" || Number(question.attrs?.roomPt) > 0
+    || holds(stem, ["answerLines"]) || !!regionOf(question, "answerLines");
+}
+
+/**
+ * Stacked parts of a worked problem share the space after the last part. Exercises in columns keep level
+ * rows, and questions about a passage keep their own spaces. Where a handout gives no type, only parts
+ * with a worked solution count towards the estimate, even if the last part has no solution.
+ */
+function reserveAnswerSpace(question: Node, type: string | undefined, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank", amount: AnswerSpaceAmount | null = null): number {
+  const kind = type ? courseQuestionTypeName(type, null) : "";
+  if (type && !WORKED_TYPES.has(type) && !WORKED_TYPES.has(kind)) return 0;
+  const give = (stem: Node, rows: number) => {
+    if (apply) addRoom(stem, rows, style);
+    added?.(stem, rows);
+  };
+  if (question.type === "question") {
+    const stem = regionOf(question, "questionStem");
+    if (!stem || (!type && !hasWorkedSolution(question)) || roomAlreadySet(question, stem) || answeredInPlace(question, stem, undefined)) return 0;
+    give(stem, answerRows(question, stem, false, false, amount));
+    return 1;
   }
+
+  const list = regionOf(question, "subQuestionList"), material = regionOf(question, "questionMaterial");
+  const parts = list?.content?.filter(child => child.type === "question") ?? [];
+  const last = parts.at(-1);
+  if (!last) return 0;
+  const parallel = Number(list?.attrs?.columns) > 1;
+  const short = /阅读|材料|资料/.test(type ?? "");
+  const together = !parallel && parts.length > 1 && (!kind || ["解答题", "计算题", "证明题"].includes(kind));
+  const tail = regionOf(last, "questionStem");
+  // Removing or resizing the shared area must not make it jump back to the preceding part.
+  if (together && tail && (roomAlreadySet(last, tail) || Number(question.attrs?.roomPt) > 0)) return 0;
+  const eligible = (part: Node, stem: Node) => {
+    const own = typeof part.attrs?.typeName === "string" ? part.attrs.typeName.trim() : "";
+    return !(own && answeredByType(own)) && !answeredInPlace(part, stem, material);
+  };
+  const shared = together && tail && eligible(last, tail) ? tail : null;
+  const asked: { part: Node; stem: Node }[] = [];
+  for (const part of parts) {
+    const stem = regionOf(part, "questionStem");
+    if (!stem || (!type && !hasWorkedSolution(part)) || roomAlreadySet(part, stem) || !eligible(part, stem)) continue;
+    asked.push({ part, stem });
+  }
+  if (shared && asked.length) {
+    const total = asked.reduce((sum, { part, stem }) => sum + answerRows(part, stem, true, asked.length > 1), 0);
+    give(shared, limitedRows(total, question, SUBQUESTION_ROWS.least, QUESTION_ROWS.most, amount));
+    return 1;
+  }
+  const given = asked.map(({ part, stem }) => ({ stem, rows: answerRows(part, stem, true, short, amount) }));
+  const level = parallel ? Math.max(0, ...given.map(room => room.rows)) : 0;
+  for (const { stem, rows } of given) give(stem, level || rows);
   return given.length;
-}
-
-/**
- * Gives a question of `type`, or each subquestion of a group of it, room at the end of its stem when the type is
- * answered by writing out the working (解答题, 计算题, 证明题 …) and the question is not answered on the paper itself
- * and has no room yet: as many as its written answer takes, else by the parts it asks for. `added` hears of each.
- */
-function reserveAnswerSpace(question: Node, type: string, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank", amount: AnswerSpaceAmount | null = null): number {
-  if (!WORKED_TYPES.has(type) && !WORKED_TYPES.has(courseQuestionTypeName(type, null))) return 0;
-  const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
-  if (question.type === "question") {
-    const stem = regionOf(question, "questionStem");
-    if (stem) asked.push({ question, stem });
-  } else if (question.type === "questionGroup") {
-    const group = { material: regionOf(question, "questionMaterial"), short: /阅读|材料|资料/.test(type) };
-    for (const child of regionOf(question, "subQuestionList")?.content ?? []) {
-      const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
-      if (child.type === "question" && stem && !(own && answeredByType(own))) asked.push({ question: child, stem, group });
-    }
-  }
-  const given: { stem: Node; rows: number }[] = [];
-  for (const { question, stem, group } of asked) {
-    // The teacher took away the room the paper gave it.
-    if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    given.push({ stem, rows: answerRows(question, stem, !!group, group?.short ?? false, amount) });
-  }
-  return giveRooms(question, given, added, apply, style);
-}
-
-/**
- * Gives room to an untyped question (or its subquestions) when it is not answered in place and carries a worked
- * multi-line solution, as in lecture handouts headed 例题精讲 or 变式训练.
- */
-function reserveUntypedWorkedSpace(question: Node, added?: (stem: Node, rows: number) => void, apply = true, style: AnswerSpaceStyle = "blank", amount: AnswerSpaceAmount | null = null): number {
-  const asked: { question: Node; stem: Node; group?: { material?: Node; short: boolean } }[] = [];
-  if (question.type === "question") {
-    const stem = regionOf(question, "questionStem");
-    if (stem && hasWorkedSolution(question)) asked.push({ question, stem });
-  } else if (question.type === "questionGroup") {
-    const group = { material: regionOf(question, "questionMaterial"), short: false };
-    for (const child of regionOf(question, "subQuestionList")?.content ?? []) {
-      const stem = regionOf(child, "questionStem"), own = typeof child.attrs?.typeName === "string" ? child.attrs.typeName.trim() : "";
-      if (child.type === "question" && stem && !(own && answeredByType(own)) && hasWorkedSolution(child)) asked.push({ question: child, stem, group });
-    }
-  }
-  const given: { stem: Node; rows: number }[] = [];
-  for (const { question, stem, group } of asked) {
-    if (question.attrs?.answerSpace === "none" || answeredInPlace(question, stem, group?.material)) continue;
-    given.push({ stem, rows: answerRows(question, stem, !!group, false, amount) });
-  }
-  return giveRooms(question, given, added, apply, style);
 }
 
 /**
@@ -291,8 +291,7 @@ function reserveStudentAnswerSpace(document: ChalkLeeDocument, apply: boolean): 
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const type = typeof node.attrs?.id === "string" ? told.get(node.attrs.id) : undefined;
-        if (type) reserveAnswerSpace(node, type, push, apply, style, amount);
-        else reserveUntypedWorkedSpace(node, push, apply, style, amount);
+        reserveAnswerSpace(node, type, push, apply, style, amount);
       } else if (node.content) visit(node.content);
     }
   };

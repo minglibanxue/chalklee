@@ -350,6 +350,7 @@ export function chalkLeeRoomDefaultTransaction(state: EditorState, room: ChalkLe
   setAttribute(tr, question.pos, room.view === "solved" ? "solvedRoomPt" : "roomPt", null);
   if (room.view !== "solved") {
     const bare = state.tr;
+    setAttribute(bare, question.pos, "roomPt", null);
     if (rows && !rows.auto && !rows.written) bare.delete(rows.pos, rows.pos + rows.node.nodeSize);
     setAttribute(bare, question.pos, "answerSpace", null);
     if (bare.docChanged && !rows?.auto && !rows?.written && chalkLeeGivesTransientRoom(state, bare.doc, question.node)) {
