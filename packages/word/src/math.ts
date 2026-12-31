@@ -1,11 +1,25 @@
-import { child, children, text, type XmlNode } from "./xml";
+import { child, children, text, value, type XmlNode } from "./xml";
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+
+/** Older exports placed a single frown in an upper limit instead of using a stretching group character. */
+export function isUpperArc(node: XmlNode): boolean {
+  if (node.name === "groupChr") {
+    const props = child(node, "groupChrPr");
+    const sign = value(props, "chr");
+    return value(props, "pos") === "top" && (sign === "⌢" || sign === "⏜");
+  }
+  if (node.name !== "limUpp") return false;
+  const limit = child(node, "lim")?.children;
+  return limit?.length === 1 && limit[0].name === "r" && text(child(limit[0], "t")) === "⌢";
+}
+
 /** Small, explicit OMML → browser MathML mapping; no raw source XML enters the DOM. */
 export function mathMl(node: XmlNode, unsupported: () => void): string {
   const row = (nodes: XmlNode[]) => nodes.map(render).join("");
   const part = (n: XmlNode, name: string) => `<mrow>${row(child(n, name)?.children ?? [])}</mrow>`;
   const property = (n: XmlNode, group: string, name: string, fallback: string) => child(child(n, group), name)?.attrs.val ?? fallback;
   function render(n: XmlNode): string {
+    if (isUpperArc(n)) return `<mover accent="true">${part(n, "e")}<mo stretchy="true">⏜</mo></mover>`;
     switch (n.name) {
       case "oMath": case "oMathPara": case "e": case "num": case "den": case "sub": case "sup": case "deg": return `<mrow>${row(n.children)}</mrow>`;
       case "r": return `<mi mathvariant="normal">${escape(text(child(n, "t")))}</mi>`;

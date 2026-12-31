@@ -2,7 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { renderToString } from "katex";
 import "katex/contrib/mhchem";
 import { displayEnvironmentMath, hasIncompleteFractionOrRoot } from "../latex/math";
-import { editableChemistryLatex } from "./mathLatex";
+import { editableChemistryLatex, normalizeArcCommands } from "./mathLatex";
 import { sourceMath } from "../markdown/math";
 
 export const docxXml = (text: string) => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
@@ -114,14 +114,16 @@ function functionArgEnd(children: Element[], start: number): number {
   return end;
 }
 
-function renderRowItems(children: Element[]): string {
+type Render = (node: Element) => string;
+
+function renderRowItems(children: Element[], render: Render): string {
   let out = "";
   for (let i = 0; i < children.length;) {
     const fn = functionHeadAt(children, i);
     if (fn) {
       const argEnd = functionArgEnd(children, fn.argStart);
       if (argEnd > fn.argStart) {
-        out += mathElement("func", mathElement("fName", render(fn.head)) + argument(renderRowItems(children.slice(fn.argStart, argEnd))));
+        out += mathElement("func", mathElement("fName", render(fn.head)) + argument(renderRowItems(children.slice(fn.argStart, argEnd), render)));
         i = argEnd;
         continue;
       }
@@ -134,17 +136,17 @@ function renderRowItems(children: Element[]): string {
   return out;
 }
 
-function renderRow(children: Element[]): string {
+function renderRow(children: Element[], render: Render): string {
   const fence = (node?: Element) => node?.name === "mo" && node.attrs.fence === "true" && node.attrs.stretchy !== "false";
   const start = children[0], end = children.at(-1);
   const left = fence(start), right = end !== start && fence(end);
-  if (children.length < 2 || !left && !right) return renderRowItems(children);
+  if (children.length < 2 || !left && !right) return renderRowItems(children, render);
   const delimiter = (name: string, char = "") => property(name, char === "∣" ? "|" : char);
   const properties = delimiter("begChr", left ? start.text : "") + delimiter("endChr", right ? end!.text : "");
-  return mathElement("d", mathElement("dPr", properties) + argument(renderRow(children.slice(left ? 1 : 0, right ? -1 : undefined))));
+  return mathElement("d", mathElement("dPr", properties) + argument(renderRow(children.slice(left ? 1 : 0, right ? -1 : undefined), render)));
 }
 
-function renderMatrix(node: Element): string {
+function renderMatrix(node: Element, render: Render): string {
   const rows = node.children.map(row => {
     if (row.name !== "mtr") throw new Error("Unsupported MathML table row");
     return row.children.map(render);
@@ -160,12 +162,19 @@ function renderMatrix(node: Element): string {
   return mathElement("m", mathElement("mPr", mathElement("mcs", columns)) + body.join(""));
 }
 
-function render(node: Element): string {
+/** Raise the curve by sizing only the grouping sign. Word uses half-points. */
+function arcControl(fontPt: number): string {
+  const size = Math.round(fontPt * 1.2 * 2);
+  return mathElement("ctrlPr", `<w:rPr><w:sz w:val="${size}"/><w:szCs w:val="${size}"/></w:rPr>`);
+}
+
+function renderElement(node: Element, fontPt: number): string {
+  const render = (child: Element) => renderElement(child, fontPt);
   const arg = (name: string, index: number) => mathElement(name, node.children[index] ? render(node.children[index]) : "");
   const all = () => node.children.map(render).join("");
   switch (node.name) {
     case "span": case "math": case "semantics": case "mstyle": case "mpadded": case "mtd": return all();
-    case "mrow": return renderRow(node.children);
+    case "mrow": return renderRow(node.children, render);
     case "annotation": return "";
     case "mi": case "mn": case "mo": case "mtext": case "ms": {
       const text = node.text.replace(/[\u2061-\u2064]/g, "").normalize("NFC");
@@ -192,8 +201,11 @@ function render(node: Element): string {
       if (symbol === "‾" || symbol === "¯") {
         return mathElement("bar", mathElement("barPr", property("pos", position)) + arg("e", 0));
       }
-      if (mark?.attrs.stretchy === "true" && /^[←→↔⏞⏟]$/u.test(symbol)) {
-        const properties = property("chr", symbol) + property("pos", position) + property("vertJc", position === "top" ? "bot" : "top");
+      // Only a frown above a base denotes an arc. A standalone ⌢ stays a relation.
+      const arc = position === "top" && (symbol === "⌢" || symbol === "⏜");
+      if (arc || mark?.attrs.stretchy === "true" && /^[←→↔⏞⏟]$/u.test(symbol)) {
+        const properties = property("chr", arc ? "⌢" : symbol) + property("pos", position) + property("vertJc", position === "top" ? "bot" : "top")
+          + (arc ? arcControl(fontPt) : "");
         return mathElement("groupChr", mathElement("groupChrPr", properties) + arg("e", 0));
       }
       // A combining mark set over letters, as in \overset{⃗}{AB}, cannot stand alone above them.
@@ -203,30 +215,30 @@ function render(node: Element): string {
       return mathElement(position === "top" ? "limUpp" : "limLow", arg("e", 0) + arg("lim", 1));
     }
     case "munderover": return mathElement("limUpp", argument(mathElement("limLow", arg("e", 0) + arg("lim", 1))) + arg("lim", 2));
-    case "mtable": return renderMatrix(node);
+    case "mtable": return renderMatrix(node, render);
     case "menclose": if (node.attrs.notation === "box") return mathElement("borderBox", argument(all())); break;
   }
   throw new Error("Unsupported MathML");
 }
 
-function equationXml(latex: string, displayMode: boolean): string | undefined {
+function equationXml(latex: string, displayMode: boolean, fontPt: number): string | undefined {
   try {
-    const equation = mathElements(latex, displayMode).map(render).join("");
+    const equation = mathElements(normalizeArcCommands(latex), displayMode).map(node => renderElement(node, fontPt)).join("");
     if (equation) return mathElement("oMath", equation);
   } catch { /* Let the caller retain the complete source. */ }
 }
 
 /** Write a native Word equation, with the full source intact if a construct cannot be converted. */
-export function docxMath(latex: string, displayMode = false): string {
-  return equationXml(latex, displayMode) ?? mathElement("oMath", run(latex, "<m:nor/>"));
+export function docxMath(latex: string, fontPt: number, displayMode = false): string {
+  return equationXml(latex, displayMode, fontPt) ?? mathElement("oMath", run(latex, "<m:nor/>"));
 }
 
 /** Title fields keep their own text style around each editable equation. */
-export function docxTitle(text: string, words: (value: string) => string): string {
+export function docxTitle(text: string, fontPt: number, words: (value: string) => string): string {
   let at = 0, result = "";
   for (const { from, to, latex } of sourceMath(text)) {
     if (hasIncompleteFractionOrRoot(latex)) continue;
-    const equation = equationXml(latex, false);
+    const equation = equationXml(latex, false, fontPt);
     if (!equation) continue;
     if (from > at) result += words(text.slice(at, from));
     result += equation;

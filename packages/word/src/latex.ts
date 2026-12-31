@@ -1,3 +1,4 @@
+import { isUpperArc } from "./math";
 import { child, children, enabled, text, value, type XmlNode } from "./xml";
 
 const symbols: Record<string, string> = {
@@ -69,6 +70,7 @@ export function ommlToLatex(node: XmlNode): string | undefined {
   }
   function render(n: XmlNode): string {
     if (n.name.endsWith("Pr") || n.name === "ctrlPr") return "";
+    if (isUpperArc(n)) return "\\overset{\\frown}" + group(part(n, "e"));
     switch (n.name) {
       case "oMath": case "oMathPara": case "e": case "num": case "den": case "sub": case "sup": case "deg": case "lim": return row(n.children);
       case "r": {

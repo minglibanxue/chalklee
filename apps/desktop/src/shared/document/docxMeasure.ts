@@ -1,4 +1,5 @@
 import { mathElements, type MathElement } from "./docxMath";
+import { normalizeArcCommands } from "./mathLatex";
 
 /**
  * How wide words and formulas come out in Word, in ems of the body size: Word, not the paper, decides whether a row
@@ -86,7 +87,7 @@ export function docxMathWidthEm(latex: string): number {
   if (cached !== undefined) return cached;
   let width: number;
   try {
-    width = mathElements(latex).reduce((sum, node) => sum + measure(node), 0) * 1.05;
+    width = mathElements(normalizeArcCommands(latex)).reduce((sum, node) => sum + measure(node), 0) * 1.05;
   } catch {
     width = docxTextWidthEm(latex);
   }

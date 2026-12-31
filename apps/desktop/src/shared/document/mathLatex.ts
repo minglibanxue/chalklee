@@ -11,8 +11,10 @@ function groupEnd(latex: string, start: number): number {
   return end;
 }
 
-/** The other ways of writing an arc over letters, which MathLive draws off to one side. */
-const ARC_COMMANDS = /\\(?:overarc|overparen|wideparen)(?![A-Za-z])/g;
+/** Read the same arc in the editor and Word export without rewriting the document. */
+export function normalizeArcCommands(latex: string): string {
+  return latex.replace(/\\(?:overarc|overparen|wideparen)(?![A-Za-z])/g, "\\overset{\\frown}");
+}
 
 // Use the editable two-label arrow for the common baseline and label slots. Its class
 // distinguishes full heads from harpoons and determines which shaft is shorter.
@@ -93,7 +95,7 @@ export function mathFieldSource(latex: string): string {
  * The document keeps the formula as written; only what MathLive reads changes.
  */
 export function mathLiveLatex(latex: string): string {
-  latex = latex.replace(ARC_COMMANDS, "\\overset{\\frown}");
+  latex = normalizeArcCommands(latex);
   latex = ruledRows(pairedArrows(latex)).replace(/\\textcircled(?=\s*\{)/g, "\\enclose{circle}")
     .replace(/\\sout(?=\s*\{)/g, "\\enclose{horizontalstrike}").replace(/\\dprime(?![a-zA-Z])/g, "\\prime\\prime");
   if (!/\\(?:ce|pu)\s*\{/.test(latex)) return latex;

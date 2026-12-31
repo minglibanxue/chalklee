@@ -323,10 +323,10 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // A line in the explanation keeps the words it was made from: the teacher's paper prints them on it.
   if (options.answers !== false) chalkLeeBlanksWithOwnAnswers(document.content as never, (blank, answer) => blankAnswers.set(blank as never, answer as never));
   /** A line with its answer on it, as wide as the line or the answer with room on each side. */
-  const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[], around: DocxFaces) => {
+  const blankAnswerRuns = async (attrs: Extract<ChalkLeeInlineNode, { type: "blank" }>["attrs"], answer: ChalkLeeInlineNode[], style?: string) => {
     const line: ChalkLeeMark = { type: "underline" };
     const side = "\u3000".repeat(Math.max(1, Math.round(((attrs.widthPt ?? 60) - await inlineWidthPt(answer)) / 2 / fontPt)));
-    return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part), around) + run(side, [line]);
+    return run(side, [line]) + await inline(answer.map(part => part.type === "text" ? { ...part, marks: [...part.marks ?? [], line, ...ink] } : part), style) + run(side, [line]);
   };
   const boldAnswers = inStem?.fontWeight === "normal" ? [] : [{ type: "bold" as const }];
   /** A bracket printed away from the words, with the teacher's letters in it. */
@@ -334,7 +334,6 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const at = bracket.letters ? bracket.text.indexOf(bracket.letters) : -1;
     return at < 0 ? run(bracket.text) : run(bracket.text.slice(0, at)) + run(bracket.letters!, [...boldAnswers, ...ink]) + run(bracket.text.slice(at + bracket.letters!.length));
   };
-  /** `around`: the faces of the paragraph the content stands in, for words that set one script by the other. */
   /** How 排版 writes a heading level's numbers apart from its words, as marks. */
   const numberWordMarks = (level: number): ChalkLeeMark[] => {
     const look = chalkLeeParagraphLook(document.appearance.styles, `h${level}`).number;
@@ -343,15 +342,16 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return [...look.fontWeight === "bold" ? [{ type: "bold" }] : [], ...look.italic ? [{ type: "italic" }] : [], ...look.underline ? [{ type: "underline" }] : [],
       ...Object.keys(style).length ? [{ type: "textStyle", attrs: style }] : []] as ChalkLeeMark[];
   };
-  const inline = async (nodes: ChalkLeeInlineNode[] = [], around = bodyFaces): Promise<string> => {
+  const inline = async (nodes: ChalkLeeInlineNode[] = [], style?: string): Promise<string> => {
+    const around = styleFaces.get(style ?? "") ?? bodyFaces;
     const parts: string[] = [];
     for (const node of nodes) {
       switch (node.type) {
         case "text": parts.push(run(node.text, withStrongLook(node.marks), [], around)); break;
         case "hardBreak": parts.push("<w:r><w:br/></w:r>"); break;
-        case "mathInline": if (node.attrs.latex.trim()) parts.push(docxMath(node.attrs.latex)); break;
+        case "mathInline": if (node.attrs.latex.trim()) parts.push(docxMath(node.attrs.latex, sizeIn(style))); break;
         case "imageInline": parts.push(inlineDrawing(await placeImage(node.attrs))); break;
-        case "blank": { const answer = blankAnswers.get(node); parts.push(answer ? await blankAnswerRuns(node.attrs, answer, around) : blankRuns(node.attrs)); break; }
+        case "blank": { const answer = blankAnswers.get(node); parts.push(answer ? await blankAnswerRuns(node.attrs, answer, style) : blankRuns(node.attrs)); break; }
       }
     }
     return parts.join("");
@@ -405,7 +405,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
   // Every kind of paragraph 排版 sets a look for is a Word style of its own, so it is changed in one place in Word too.
   const ownStyles = new Map<string, string>(), styleFaces = new Map(headingLooks.map((look, i) => [`Heading${i + 1}`, docxRunFonts(look.fontFamilies, bodyFaces)]));
   const styleLooks = new Map<string, DocxLook>(headingLooks.map((look, i) => [`Heading${i + 1}`, look]));
-  const facesIn = (style: string | undefined) => styleFaces.get(style ?? "") ?? bodyFaces;
+  const sizeIn = (style?: string) => styleLooks.get(style ?? "")?.sizePt ?? fontPt;
   // The headings the contents leads to, each under a bookmark; those left out of it take a style of their own, alike but
   // for its name, as Word lists the paragraphs in its heading styles when it updates the contents.
   const tocHeadings = document.appearance.tableOfContents ? chalkLeeDocumentHeadings(document) : [];
@@ -675,7 +675,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     return result;
   };
   const alignedRuns = async (line: AlignedLine, style?: string) =>
-    await inline(line.before, facesIn(style)) + TAB + await inline(line.after, facesIn(style));
+    await inline(line.before, style) + TAB + await inline(line.after, style);
   const blocks = async (nodes: readonly ChalkLeeBlockNode[], at: Place, wrapChoices?: (picture: WrappedPicture) => void): Promise<string> => {
     const parts: string[] = [];
     let lead = at.lead;
@@ -738,7 +738,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
             props.tabs = [...(open.numbered ? [{ val: "left" as const, pos: open.props.leftPt! }] : []),
               { val: "left", pos: calculation.stop }, ...(props.tabs ?? []).filter(tab => tab.pos > calculation.stop)];
           }
-          const words = calculation ? await alignedRuns(calculation, style) : await inline(content, facesIn(style));
+          const words = calculation ? await alignedRuns(calculation, style) : await inline(content, style);
           parts.push(p(open.runs + listMarker(node.attrs) + words + ending, leading(props)));
           break;
         }
@@ -753,7 +753,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           if (inBody && tocOmitted.has(node.attrs.id) && !ownStyles.has(`${style}Unlisted`)) ownStyles.set(`${style}Unlisted`, unlistedHeadingStyle(node.attrs.level));
           const numberMarks = numberWordMarks(node.attrs.level), typed = numbered || !numberMarks.length ? 0 : headingNumberPart(node);
           inHeading = true;
-          const words = open.runs + run(label, numberMarks) + await inline(typed ? withLeadingMarks(node.content, typed, numberMarks) : node.content, facesIn(style));
+          const words = open.runs + run(label, numberMarks) + await inline(typed ? withLeadingMarks(node.content, typed, numberMarks) : node.content, style);
           inHeading = false;
           parts.push(p(inBody ? bookmarked(node.attrs.id, words) : words, { ...props, ...open.props, style: inBody && tocOmitted.has(node.attrs.id) ? `${style}Unlisted` : style, keepNext: true, keepLines: true,
             alignLeft: !/^(left|undefined)$/.test(String(headingLooks[node.attrs.level - 1]?.align)) }));
@@ -831,7 +831,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           if (calculation) parts.push(p(await alignedRuns(calculation, at.style), {
             style: at.style, leftPt: at.leftPt, align: "left", alignLeft: true, tabs: [{ val: "left", pos: calculation.stop }], keepNext
           }));
-          else parts.push(p(docxMath(node.attrs.latex, true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
+          else parts.push(p(docxMath(node.attrs.latex, sizeIn(at.style), true), { style: at.style, leftPt: at.leftPt, align: standingFormulaAlign(node.attrs), keepNext }));
           break;
         case "pageBreak":
           if (!startsChalkLeeColumn(node)) parts.push(PAGE_BREAK);
@@ -1051,7 +1051,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const cut = JSON.stringify(look.label) === JSON.stringify(look.number) ? null : /^(.*?)(\d+(?:-\d+)?|[一二三四五六七八九十]+)$/.exec(words);
     const name = unbracketed(cut?.[1] ?? words).trim().slice(0, 20);
     const title = (part: string, kind: string, own: DocxWords) =>
-      docxTitle(part, value => run(value, [{ type: "bold" }], labelStyle(`${kind}（${name}）`, own)));
+      docxTitle(part, fontPt, value => run(value, [{ type: "bold" }], labelStyle(`${kind}（${name}）`, own)));
     return cut ? title(cut[1], "框标题", look.label) + title(cut[2], "框标题编号", look.number) : title(words, "框标题", look.label);
   };
   /** A box with a frame or a tint keeps them in a one-cell table; one that only numbers its examples adds no table. */
@@ -1245,7 +1245,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
           const paragraph = region.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
           if (anchoredAt.has(region.attrs.id)) await anchorPictures(region.attrs.id, width);
           if (anchoredAt.has(paragraph.attrs.id)) await anchorPictures(paragraph.attrs.id, width);
-          items.push((name ? run(`${name} `) : "") + await inline(trimmedStart(paragraph.content), facesIn(at.style)));
+          items.push((name ? run(`${name} `) : "") + await inline(trimmedStart(paragraph.content), at.style));
         }
         const opened = opening(lead(label), at);
         parts.push(p(opened.runs + items.join(run("　")), { style: at.style, leftPt: at.leftPt, ...opened.props }));
@@ -1296,7 +1296,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
         let runs = start === 0 ? opened.runs : "";
         for (const [i, option] of part.content.slice(start, start + columns).entries()) {
           const paragraph = option.content[0] as Extract<ChalkLeeBlockNode, { type: "paragraph" }>;
-          runs += (i ? TAB : "") + (label(option) ? run(`${label(option)} `) : "") + await inline(trimmedStart(paragraph.content), facesIn(at.optionStyle)) + after;
+          runs += (i ? TAB : "") + (label(option) ? run(`${label(option)} `) : "") + await inline(trimmedStart(paragraph.content), at.optionStyle) + after;
         }
         const last = start + columns >= part.content.length;
         if (picture) {
@@ -1389,8 +1389,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const stop = (pos: number) => ({ val: "left" as const, pos }), rows: string[] = [];
     for (const row of subquestionRows(items, widthsPt.length)) {
       const first = !rows.length;
-      let runs = first ? (lead?.number ? lead.number + TAB : "") + (lead?.words ?? "") + await inline(trimmedStart(stem.content), facesIn(style)) + TAB : "";
-      for (const [column, item] of row.entries()) runs += (column ? TAB : "") + (item.lead?.number ? item.lead.number + TAB : "") + await inline(item.content, facesIn(style));
+      let runs = first ? (lead?.number ? lead.number + TAB : "") + (lead?.words ?? "") + await inline(trimmedStart(stem.content), style) + TAB : "";
+      for (const [column, item] of row.entries()) runs += (column ? TAB : "") + (item.lead?.number ? item.lead.number + TAB : "") + await inline(item.content, style);
       const tabs = [...(first && lead?.number ? [stop(lead.slot)] : []), ...row.flatMap((item, column) => [...(first || column ? [stop(starts[column])] : []), ...(item.lead?.number ? [stop(starts[column] + item.lead.slot)] : [])])];
       const roomPt = Math.max(...row.map(item => item.roomPt));
       rows.push(p(runs, { style, leftPt: startPt, beforePt: first ? undefined : gapPt, hangingPt: first ? startPt : undefined, tabs, keepLines: true, keepNext: roomPt > 0 || undefined }) + (roomPt ? p("", { lineExactPt: 1, beforePt: 0, afterPt: roomPt }) : ""));
@@ -1593,8 +1593,8 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const title = chalkLeeCoverText(cover, "title", source), subtitle = chalkLeeCoverText(cover, "subtitle", "");
     const details = (["subject", "author", "date"] as const).map(field => chalkLeeCoverText(cover, field, "")).filter(Boolean);
     let paragraphs = "";
-    if (title) paragraphs += framed(heading, docxTitle(title, value => text(value, look.titleSizePt, look.titleColor, look.titleWeight === "bold", fonts)), 12);
-    if (subtitle) paragraphs += framed(heading, docxTitle(subtitle, value => text(value, 16, look.color)), 0);
+    if (title) paragraphs += framed(heading, docxTitle(title, fontPt, value => text(value, look.titleSizePt, look.titleColor, look.titleWeight === "bold", fonts)), 12);
+    if (subtitle) paragraphs += framed(heading, docxTitle(subtitle, fontPt, value => text(value, 16, look.color)), 0);
     for (const detail of details) paragraphs += framed(foot, text(detail, 12, look.color), 6);
     // The drawing lies behind the text over the whole sheet, margins included.
     const coverPicture = chalkLeeCoverPicture(document.appearance, document.metadata.title);
@@ -1633,7 +1633,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const entries = chalkLeeTocEntries(tocHeadings, toc, document.appearance.headingNumbering,
       bookmarks.has(DOCX_SOLUTIONS_ID) ? { id: DOCX_SOLUTIONS_ID, title: outputSolutionsTitle(options) } : undefined);
     const top = entries.length ? Math.min(...entries.map(entry => entry.level)) : 1;
-    const words = (part: ChalkLeeTocPart) => "latex" in part ? docxMath(part.latex) : run(part.text, part.script ? [{ type: part.script === "sub" ? "subscript" : "superscript" }] : []);
+    const words = (part: ChalkLeeTocPart) => "latex" in part ? docxMath(part.latex, tocLook.fontSizePt ?? fontPt) : run(part.text, part.script ? [{ type: part.script === "sub" ? "subscript" : "superscript" }] : []);
     const numbered = ({ number, parts: [first, ...rest] }: ChalkLeeTocEntry): ChalkLeeTocPart[] => {
       const lead = number ? `${number}${/[、）.]$/.test(number) ? "" : " "}` : "";
       return !lead ? [first, ...rest] : "text" in first && !first.script ? [{ text: lead + first.text }, ...rest] : [{ text: lead }, first, ...rest];
@@ -1642,7 +1642,7 @@ export async function createChalkLeeDocx(archive: ChalkLeeArchive, options: Docx
     const pageOf = (id: string) => laidOut[id] === undefined ? "" : `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF ${bookmarks.get(id)} \\h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run(String(laidOut[id]))}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const title = chalkLeeTocTitle(toc);
     const titleRun = (value: string) => `<w:r>${runProperties([tocFonts, "<w:b/>", '<w:sz w:val="36"/>', `<w:color w:val="${color(tocLook.accentColor, "1C2024")}"/>`])}<w:t xml:space="preserve">${xml(value)}</w:t></w:r>`;
-    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr>${docxTitle(title, titleRun)}</w:p>` : "";
+    const heading = title ? `<w:p><w:pPr><w:spacing w:before="0" w:after="${twips(24)}"/><w:jc w:val="${tocLook.titleAlign === "left" ? "left" : "center"}"/></w:pPr>${docxTitle(title, fontPt, titleRun)}</w:p>` : "";
     const begin = `<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "${top}-${Math.min(9, top + chalkLeeTocLevels(toc) - 1)}" \\h \\z </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     const end = `<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
     const rows = entries.length

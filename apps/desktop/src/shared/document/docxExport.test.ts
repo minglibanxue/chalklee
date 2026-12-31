@@ -494,6 +494,49 @@ describe("editable Word export", () => {
     expect(result).toContain(String.raw`\end{matrix}\right.`);
   });
 
+  it("spans each arc over its entire editable base and preserves a standalone frown", async () => {
+    const document = createEmptyChalkLeeDocument("圆弧");
+    const formulas = [
+      String.raw`\overset{\frown}{AB}=\overarc{ABC}`, String.raw`\wideparen{CD}`, String.raw`\overparen{EFG}`, String.raw`a\frown b`
+    ];
+    document.content.content.push({
+      type: "paragraph", attrs: { id: "arcs" },
+      content: formulas.map(latex => ({ type: "mathInline", attrs: { latex } }))
+    });
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    const arcs = body.match(/<m:groupChr>.*?<\/m:groupChr>/g) ?? [];
+    expect(arcs.map(arc => arc.replace(/<[^>]+>/g, ""))).toEqual(["AB", "ABC", "CD", "EFG"]);
+    for (const arc of arcs) {
+      expect(arc).toContain('<m:chr m:val="⌢"/>');
+      expect(arc).toContain('<m:pos m:val="top"/>');
+      expect(arc).toContain('<w:sz w:val="25"/>');
+    }
+    const model = await parseDocx(bytes, { includeEquations: true });
+    const math = model.sections[0].blocks.flatMap(block => block.kind === "table" ? [] : block.inlines)
+      .filter(inline => inline.kind === "math");
+    expect(math.map(inline => inline.latex)).toEqual([
+      "\\overset{\\frown}{AB}=\\overset{\\frown}{ABC}", "\\overset{\\frown}{CD}", "\\overset{\\frown}{EFG}", "a⌢b"
+    ]);
+    expect(math[0].mathml.match(/<mover\b/g)).toHaveLength(2);
+    expect(math[0].mathml).toContain('stretchy="true">⏜');
+  });
+
+  it("sizes the curve with the paragraph without enlarging its letters or adjacent arrows", async () => {
+    const document = createEmptyChalkLeeDocument("弧与向量");
+    document.appearance.body.fontSizePt = 12;
+    const formula = { type: "mathInline" as const, attrs: { latex: "\\overarc{ABC}+\\overrightarrow{DE}" } };
+    document.content.content = [
+      { type: "heading", attrs: { id: "title", level: 1 }, content: [formula] },
+      { type: "paragraph", attrs: { id: "body" }, content: [formula] }
+    ];
+    const bytes = await createChalkLeeDocx(await archive(document), {}, reader);
+    const body = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("text");
+    const equations = body.match(/<m:oMath>.*?<\/m:oMath>/g) ?? [];
+    expect(equations.map(eq => [...eq.matchAll(/<w:sz w:val="(\d+)"/g)].map(match => match[1]))).toEqual([["38"], ["29"]]);
+    for (const eq of equations) expect(eq).toMatch(/<m:chr m:val="⌢"\/>.*<m:ctrlPr>.*<w:sz .*<\/m:ctrlPr>.*<m:chr m:val="→"\/>/);
+  });
+
   it("keeps upright math functions as native Word function elements with spacing intact", async () => {
     const document = createEmptyChalkLeeDocument("三角函数");
     const formulas = [
