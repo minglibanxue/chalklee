@@ -49,7 +49,7 @@ import { ConnectRemoteDialog } from "../workspace/ConnectRemoteDialog";
 import { loadWorkspaceSort, WORKSPACE_SORT_KEY } from "../workspace/sorting";
 import type { WorkspaceTreeCreation } from "../workspace/WorkspaceTreeCreateRow";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
-import { addWorkspaceEntry, defaultWorkspaceEntryName, workspaceCreationDirectory } from "../workspace/creation";
+import { addWorkspaceEntry, addWorkspaceSkill, defaultWorkspaceEntryName, workspaceCreationDirectory } from "../workspace/creation";
 import { BrowserConnectionNotice } from "./BrowserConnectionNotice";
 import { relocateWorkspacePath, workspaceOriginalOf, workspaceOriginalsOf, workspacePathContains, workspaceTreePlace } from "../../../shared/workspace/paths";
 import { relocateAcross, relocateWorkspaceFile, workspaceMutationSnapshot } from "../workspace/mutations";
@@ -409,7 +409,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   workspaceRootRef.current = workspace?.root.path;
   /** Folders and files kept in the 收藏夹 drawer at the foot of the tree, stored with the workspace. */
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [favoritesOpen, setFavoritesOpen] = useState(() => localStorage.getItem(FAVORITES_OPEN_KEY) !== "false");
+  const [favoritesOpen, setFavoritesOpen] = useState(() => localStorage.getItem(FAVORITES_OPEN_KEY) === "true");
   useEffect(() => { localStorage.setItem(FAVORITES_OPEN_KEY, String(favoritesOpen)); }, [favoritesOpen]);
   /** Whether the drawer is at the foot of the tree now, for the pane's foot below it. */
   const [favoritesDocked, setFavoritesDocked] = useState(false);
@@ -867,6 +867,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const skillFolders = useMemo(() => workspace ? skillFoldersOf(workspaceIndex.files
     .filter(file => /[/\\]skill\.md$/i.test(file.path))
     .map(file => workspaceRelativePath(workspace.root.path, file.path))) : [], [workspaceIndex, workspace?.root.path]);
+  const skillPackages = useMemo(() => {
+    const packages = new Map<string, WorkspaceFileNode>();
+    if (workspace) for (const file of workspaceIndex.files) {
+      if (file.skill?.displayName) packages.set(workspaceRelativePath(workspace.root.path, file.path).split("/").slice(0, -1).join("/"), file);
+    }
+    return packages;
+  }, [workspaceIndex, workspace?.root.path]);
   const workspaceOverview = useWorkspaceOverview(documentOnly ? null : workspace?.root.path ?? null, place === "documents" && !activeTab);
   const overview = <WorkspaceOverview overview={workspaceOverview} onOpenLibrary={() => selectPlace("library")} />;
   const recentFiles = useMemo(() => {
@@ -4009,7 +4016,33 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         release();
         return documentData(path, await window.chalkLee.readDocument(path));
       },
-      onSaveAsTemplate: file => { openFile(file); setSaveTemplateRequest(file.fileId); showPlace("documents"); }
+      onSaveAsTemplate: file => { openFile(file); setSaveTemplateRequest(file.fileId); showPlace("documents"); },
+      createSkill: async draft => {
+        if (!workspace || workspace.root.path !== workspaceRootRef.current) throw new Error("工作区已切换。");
+        if (fileMutationRef.current || creatingEntryRef.current || treeCreation || treeRename) throw new Error("请等待当前文件操作完成。");
+        const root = workspace.root.path;
+        creatingEntryRef.current = true;
+        setCreatingEntry(true);
+        try {
+          const { directory, packageDirectory, file } = await window.chalkLee.createSkill(root, draft);
+          if (workspaceRootRef.current !== root) return;
+          setWorkspace(current => current?.root.path === root ? addWorkspaceSkill(current, directory, packageDirectory, file) : current);
+          setOrganizeNotice(null); setImportedEntries(null);
+          setQuery("");
+          selectTreePath(file.path);
+          setTreeRevealRequest(current => ({ id: (current?.id ?? 0) + 1, path: packageDirectory.path, focus: false }));
+          openFile(file);
+        } finally {
+          creatingEntryRef.current = false;
+          setCreatingEntry(false);
+        }
+      },
+      onUseSkill: documentOnly || !window.chalkLee.assistant ? undefined : file => {
+        if (phone) setSidebarOpen(false);
+        setRightPanel("assistant");
+        showRightPane();
+        setAssistantRequest(current => ({ id: (current?.id ?? 0) + 1, text: "", attachSkill: { path: file.path, name: file.name, kind: file.extension } }));
+      }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onOpenBeside: phone ? undefined : openFileBeside,
@@ -4267,13 +4300,13 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const assistantContext = useMemo<AssistantUiContext>(() => ({
     workspaceRoot: workspace?.root.path ?? null,
     activeDocument: paperInView && activeTab ? {
-      path: activeTab.file.path, name: activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty,
+      path: activeTab.file.path, name: activeTab.file.skill?.displayName ?? activeTab.file.name, kind: activeTab.file.extension, dirty: activeTab.dirty,
       ...(activeTab.layoutSample ? { template: activeTab.layoutSample } : {})
     } : null,
     selectedQuestion: paperInView && !activeTab?.layoutSample && inspectorTarget?.questionId ? { id: inspectorTarget.questionId, label: inspectorTarget.questionLabel } : null,
     pointedAt: paperInView ? inspectorTarget?.pointedAt ?? null : null,
     pageCount: previewState.pageCount,
-    openDocuments: tabs.filter(tab => !tab.layoutSample).map(tab => ({ path: tab.file.path, name: tab.file.name, kind: tab.file.extension })),
+    openDocuments: tabs.filter(tab => !tab.layoutSample).map(tab => ({ path: tab.file.path, name: tab.file.skill?.displayName ?? tab.file.name, kind: tab.file.extension })),
     basketCount: questionBasket.length,
     place: libraryConditions ? "library" : "documents",
     questionLibrary: libraryConditions ? {
@@ -5446,7 +5479,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
               <AssistantPanel
                 active={assistantShown}
                 workspaceRoot={workspace?.root.path ?? null}
-                skillFolders={skillFolders}
+                skillFolders={skillFolders} skillPackages={skillPackages}
                 context={assistantContext}
                 paper={paperInView ? inspectorTarget?.owner : undefined}
                 describeSelection={describeAssistantSelection}

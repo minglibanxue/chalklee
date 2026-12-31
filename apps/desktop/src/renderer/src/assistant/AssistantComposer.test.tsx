@@ -4,6 +4,7 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantAttachmentRef, AssistantSendRequest, AssistantUiContext } from "../../../shared/agent/assistant";
 import { writeWorkspaceEntryDrag } from "../workspace/drag";
+import type { SkillPackages } from "../../../shared/skills";
 import { AssistantPanel, type AssistantPanelRequest } from "./AssistantPanel";
 
 vi.mock("mathlive", () => ({ convertLatexToMarkup: (latex: string) => latex }));
@@ -33,8 +34,8 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
-async function show(extra: Partial<AssistantUiContext>, request?: AssistantPanelRequest) {
-  await act(async () => root.render(<AssistantPanel active workspaceRoot="/w" paper={paper} context={{ ...base, ...extra }}
+async function show(extra: Partial<AssistantUiContext>, request?: AssistantPanelRequest, skillFolders?: string[], skillPackages?: SkillPackages) {
+  await act(async () => root.render(<AssistantPanel active workspaceRoot="/w" skillFolders={skillFolders} skillPackages={skillPackages} paper={paper} context={{ ...base, ...extra }}
     request={request} focusRequest={0} settingsRevision={0} onOpenDocument={vi.fn()} onOpenSettings={vi.fn()} onShowSearch={vi.fn()}
     describeSelection={() => ({ page: 1, box: null, range: true, blocks: [] })} />));
 }
@@ -109,6 +110,57 @@ describe("ChalkLee AI tab menu", () => {
 });
 
 describe("ChalkLee AI message attachments", () => {
+  const skill = { path: "/w/技能/堂练.chalklee", name: "堂练.chalklee", kind: "chalklee" as const };
+  const useSkill = { id: 2, text: "", attachSkill: skill };
+  const removeSkill = "不使用技能《堂练》";
+
+  it("adds a skill to the current draft once from the menu or a drop and removes it after sending", async () => {
+    await show({}, words);
+    await show({}, useSkill);
+    expect(send).not.toHaveBeenCalled();
+    expect(button(current)).toBeTruthy();
+    click(removeSkill);
+    expect(button(removeSkill)).toBeNull();
+    drop([skill, skill]);
+    await show({}, { ...useSkill, id: 3 });
+    click("发送");
+    expect(send.mock.calls[0][0]).toMatchObject({ text: words.text, context: { activeDocument: doc, attachedFiles: [{ ...skill, skill: "堂练" }] } });
+    expect(button(removeSkill)).toBeNull();
+  });
+
+  it("distinguishes an open skill from its instructions and treats example documents as attachments", async () => {
+    await show({ activeDocument: { ...skill, dirty: true } }, words, ["技能/讲义"]);
+    expect(button(current)).toBeTruthy();
+    drop([skill, { path: "/w/技能/讲义/SKILL.md", name: "SKILL.md", kind: "md" }, { path: "/w/技能/讲义/示例.md", name: "示例.md", kind: "md" }]);
+    expect(button(current)).toBeNull();
+    expect(button("不使用技能《讲义》")).toBeTruthy();
+    expect(button("不附带示例.md")).toBeTruthy();
+    click(removeSkill);
+    expect(button(current)).toBeTruthy();
+  });
+
+  it("attaches the entry point once when both a skill folder and its SKILL.md are dropped", async () => {
+    const folder = "技能/homework-practice", path = "/w/" + folder + "/SKILL.md";
+    const file = { path, name: "SKILL.md", kind: "md" as const };
+    await show({}, words, [folder], new Map([[folder, { path, id: path, fileId: path, name: file.name,
+      extension: "md", kind: "file", status: "unparsed", size: 100, modifiedAt: 1,
+      skill: { displayName: "出课后练习", description: "按讲义出题" } }]]));
+    drop([{ path: "/w/" + folder, name: "homework-practice", kind: "directory" }, file]);
+    expect(button("不使用技能《出课后练习》")).toBeTruthy();
+    click("发送");
+    expect(send.mock.calls[0][0].context.attachedFiles).toEqual([{ ...file, skill: "出课后练习" }]);
+  });
+
+  it("restores the draft when a selected skill cannot be read", async () => {
+    await show({}, words);
+    await show({}, useSkill);
+    send.mockRejectedValueOnce(new Error("未能读取技能"));
+    await act(async () => { button("发送")!.click(); });
+    expect(button(removeSkill)).toBeTruthy();
+    expect(document.querySelector("textarea")!.value).toBe(words.text);
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("未能读取技能");
+  });
+
   it("hides only the current selection and restores it on return or after sending", async () => {
     await show(question("1"), words);
     click(selection);

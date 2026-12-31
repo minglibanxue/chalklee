@@ -265,6 +265,7 @@ const api: ChalkLeeDesktopApi = {
   writeDocument: (path, data, expectedModifiedAt) => ipcRenderer.invoke("document:write", path, data, expectedModifiedAt),
   createChalkLee: (directoryPath, fileName, data) => ipcRenderer.invoke("document:create-chalklee", directoryPath, fileName, data),
   createDirectory: (directoryPath, name) => ipcRenderer.invoke("workspace:create-directory", directoryPath, name),
+  createSkill: (root, draft) => ipcRenderer.invoke("workspace:create-skill", root, draft),
   chooseChalkLeeImage: () => ipcRenderer.invoke("chalklee:choose-image"),
   exportChalkLeePdf: async (request, onProgress) => {
     if (!onProgress) return ipcRenderer.invoke("chalklee:export-pdf", request);

@@ -2,8 +2,10 @@ import { canLinkAnswers } from "../../../shared/conversion/answerFiles";
 import { Columns2, Paperclip, Copy, Combine, Download, FileDown, FilePlus2, LayoutTemplate, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileStack, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, SquareSplitVertical, Star, StarOff, Trash2, FolderRoot, SquareArrowOutUpRight } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
+import { skillPackageFile, type SkillDraft } from "../../../shared/skills";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
 import { canSkipConversion, isMarkdownKind } from "../../../shared/document/kinds";
+import { WorkspaceSectionIcon } from "../ui/WorkspaceSectionIcon";
 import type { AppContextMenuItem } from "../ui/AppContextMenu";
 import { workspaceCreationDirectory } from "./creation";
 import { canPasteWorkspaceEntry } from "./mutations";
@@ -32,6 +34,8 @@ export interface WorkspaceTreeFileActions {
   onSplit?(file: WorkspaceFileNode): void;
   /** Opens the document, whose editor alone knows how it looks, and asks for a name to keep that look under. */
   onSaveAsTemplate?(file: WorkspaceFileNode): void;
+  onUseSkill?(file: WorkspaceFileNode): void;
+  createSkill?(draft: SkillDraft): Promise<void>;
 }
 
 /** PDFs and ChalkLee can be merged and split: their pages and questions come apart exactly. */
@@ -95,6 +99,11 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   const modifier = mac ? "⌘" : "Ctrl+";
   const editing = Boolean(naming || fileActions?.busy);
   const manager = window.chalkLee.platform === "darwin" ? "Finder" : window.chalkLee.platform === "win32" ? "文件资源管理器" : "文件管理器";
+  const skill = node.kind === "file" && node.skill ? node : skillPackageFile(node);
+  if (skill && fileActions?.onUseSkill) {
+    contextItems.push({ value: "use-skill", label: "使用此技能", icon: <WorkspaceSectionIcon section="skills" size={14} />, onSelect: () => fileActions.onUseSkill!(skill) });
+  }
+  if (skill && node.kind === "directory") contextItems.push({ value: "open-skill", label: "编辑技能", icon: <Pencil size={14} />, onSelect: () => onOpen(skill) });
   if (node.kind === "file") contextItems.push(
     { value: "open", label: "打开", icon: <FileInput size={14} />, onSelect: () => onOpen(node) },
     { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) },

@@ -1,3 +1,4 @@
+import { parse } from "yaml";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,11 +22,34 @@ describe("Markdown agent editing", () => {
     const documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: vi.fn(), editGroup: "run" });
     const create = CHALKLEE_TOOLS.find(tool => tool.name === "document_create")!, host = { surface: "mcp", root, documents } as ToolHost;
     const skill = "---\nname: unit-practice\ndescription: 学完一个单元后出巩固练习\n---\n\n# 出单元巩固练习\n";
-    expect((await create.execute({ directory: "技能", name: "出单元巩固练习", markdown: skill }, host)).value).toMatchObject({ created: "技能/出单元巩固练习.md" });
-    expect(await readFile(path.join(root, "技能", "出单元巩固练习.md"), "utf8")).toBe(skill);
-    expect((await create.execute({ directory: "./技能/", name: "出默写单", markdown: "# 出默写单" }, host)).value).toMatchObject({ created: "技能/出默写单.md" });
+    const created = (await create.execute({ directory: "技能", name: "出单元巩固练习", markdown: skill }, host)).value;
+    const file = "技能/unit-practice/SKILL.md";
+    const source = await readFile(path.join(root, file), "utf8");
+    expect(created).toMatchObject({ created: file, revision: await markdownRevision(source) });
+    expect(parse(source.split("---")[1])).toMatchObject({ name: "unit-practice", description: "学完一个单元后出巩固练习" });
+    expect(source).toContain("# 出单元巩固练习");
+    expect((await create.execute({ directory: "./技能/", name: "出默写单", markdown: "# 出默写单" }, host)).value).toMatchObject({ created: "技能/chu-mo-xie-dan/SKILL.md" });
+    await expect(create.execute({ directory: "技能", name: "另一份", markdown: skill }, host)).rejects.toThrow("已存在");
+    expect(await readFile(path.join(root, file), "utf8")).toBe(source);
     // Other folders are not made up on the way.
     await expect(create.execute({ directory: "讲义", name: "笔记", markdown: "# 笔记" }, host)).rejects.toThrow();
+  });
+
+  it("uses an open skill's unsaved instructions without writing them to disk", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-draft-skill-"))); roots.push(root);
+    const editors = new AgentEditorBridge();
+    try {
+      const service = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: vi.fn(), editors });
+      await service.createFolder(".", "技能");
+      const { path: file } = await service.createPage("技能", "单元测验", "出五题", true);
+      const modifiedAt = (await stat(file)).mtimeMs;
+      const draft = { text: "出八题", revision: await markdownRevision("出八题"), modifiedAt, dirty: true };
+      editors.register("desktop", randomUUID(), file, request => {
+        editors.reply("desktop", { editorId: request.editorId, requestId: request.requestId, textSnapshot: draft });
+      });
+      expect(await service.readSkill(file)).toBe(draft.text);
+      expect(await readFile(file, "utf8")).toContain("\n出五题\n");
+    } finally { editors.close(); }
   });
 
   it("reads full text, preserves encoding, rejects stale revisions, creates without overwriting and undoes a run", async () => {

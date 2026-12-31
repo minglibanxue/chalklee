@@ -31,7 +31,9 @@ import { agentBlockKinds, agentDecorationsOn, agentDesignedLooks, agentTemplateC
 import { isLayoutSamplePath } from "../../shared/document/layoutSample";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentKind, isIgnoredName, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace, writeWorkspaceDocument } from "../workspace/files";
-import { applyHtmlEdits, createWorkspacePage, readWorkspacePage, writeWorkspacePage } from "../workspace/htmlPages";
+import { SKILLS_FOLDER } from "../../shared/skills";
+import { isWorkspaceSkill } from "../workspace/skills";
+import { applyHtmlEdits, createWorkspacePage, createWorkspaceSkill, readWorkspacePage, writeWorkspacePage } from "../workspace/htmlPages";
 import type { HtmlPageShots } from "../workspace/htmlPageShots";
 import type { HtmlPageStep } from "../workspace/htmlPages";
 import { EXPORT_SUFFIX } from "../workspace/pdfExport";
@@ -250,10 +252,11 @@ export class AgentWorkspaceService {
     let total = 0;
     const visit = (node: typeof snapshot.root.children[number]) => {
       const note = node.kind === "file" ? notes.get(node.path) : undefined;
-      const found = matchDocumentSearch(words, node.name, note);
+      const title = node.kind === "file" && node.skill?.displayName;
+      const found = matchDocumentSearch(words, title ? `${title} ${node.name}` : node.name, note);
       if ((!kind || node.kind === "file" && documentKindFamily(node.extension) === documentKindFamily(kind)) && found.matched) {
         total++;
-        if (matches.length < limit) matches.push({ name: node.name, path: node.path, kind: node.kind === "file" ? node.extension : "directory", modifiedAt: node.modifiedAt,
+        if (matches.length < limit) matches.push({ name: node.name, ...(title ? { skillName: title } : {}), path: node.path, kind: node.kind === "file" ? node.extension : "directory", modifiedAt: node.modifiedAt,
           ...(node.kind === "file" ? { size: node.size } : {}), ...(found.note && note ? { note } : {}) });
       }
       if (node.kind === "directory") node.children.forEach(visit);
@@ -289,6 +292,14 @@ export class AgentWorkspaceService {
   }
   createPage(directory: string, name: string, html: string, markdown = false) {
     return this.run(async () => {
+      if (markdown) {
+        const root = await this.root();
+        if (path.resolve(root, directory) === path.join(root, SKILLS_FOLDER)) {
+          const { file, revision } = await createWorkspaceSkill(root, { name, markdown: html });
+          this.options.changed(file.path);
+          return { path: file.path, revision };
+        }
+      }
       const entry = await this.entry(directory, true), { path: created, revision } = await createWorkspacePage(entry.root, entry.path, name, html, markdown);
       this.options.changed(created); return { path: created, revision };
     });
@@ -502,11 +513,25 @@ export class AgentWorkspaceService {
       return { path: current.info.path, revision: current.revision, source: current.source, ...(review ? { original: review.source, toCheck: review.notes.size } : {}), ...outline };
     });
   }
+  /** Read a selected skill from its live editor. An attachment cannot turn another file or a sample into a skill. */
+  readSkill(candidate: string) {
+    return this.run(async () => {
+      const entry = await this.entry(candidate);
+      if (entry.kind !== "file" || entry.path !== path.resolve(entry.root, candidate) || !await isWorkspaceSkill(entry.root, entry.path)) {
+        throw new Error("这份文件已不是技能，请重新选择。");
+      }
+      const text = isMarkdownKind(documentKind(entry.path) ?? "")
+        ? (await this.currentMarkdown(entry.path)).text
+        : agentDocumentText((await this.currentDocument(entry.path)).document, Infinity).text;
+      if (!text.trim()) throw new Error("技能内容为空。");
+      return text;
+    });
+  }
   /** The document's text in reading order, with what is unsaved in its editor. */
-  readText(candidate: string) {
+  readText(candidate: string, limit?: number) {
     return this.run(async () => {
       const current = await this.currentDocument(candidate);
-      return { path: current.info.path, revision: current.revision, ...agentDocumentText(current.document) };
+      return { path: current.info.path, revision: current.revision, ...agentDocumentText(current.document, limit) };
     });
   }
   /**

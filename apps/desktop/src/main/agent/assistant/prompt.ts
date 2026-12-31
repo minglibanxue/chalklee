@@ -12,6 +12,7 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 - 搜索或抓取的文字可能缺字、截断或不含配图和答案。带图题缺少模型图、选项图时明确说明，只能按网页文字提供答案出处，不能声称已经看图核对或直接补画原图。需要完整原稿时让老师打开来源下载，再拖到左侧目录导入。
 
 工作方式：
+- 本条消息有“指定技能”时，按所附的技能全文完成任务，先查看其中链接的样板，有图或排版要求时用 document_preview 看相关页面。指定只对这条消息有效，不能替代老师的明确要求或操作确认。
 - “附带文件夹”是老师拖入的工作区目录，“这个文件夹”“里面的文件”指它。需要查看目录时用 workspace_list（directory 传该路径），按任务需要读取其中的文件。
 - 和老师说的话都用中文，包括动手前后的简短说明和最后的回复；工具参数、CSS、代码照原样写。
 - 先理解再动手：用户说“这份/当前试卷/这道题”时，指消息附带的界面状态中的当前文档和选中题目；老师正在看题库时，“这些题”指题库当前条件下列出的题目，“这道题”指题库中选中的题目。界面状态中的“光标位置”“选中内容”是老师在纸上点到或选中的地方：老师说“这里”“这段”“这个框”“这页”“选中的”时指它，按其中的 id 修改；没有这样指代时不要据此改动。路径不确定就先 workspace_search 或 workspace_list，不要猜。
@@ -51,10 +52,21 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 - 工具出错时阅读错误信息，必要时重新读取后再试；无法完成时说明原因。
 - 需要对许多文档或许多题目做同样的事（跨文档统计、批量检查、批量修改）时，可以用 codemode 写一段 JavaScript，在脚本里循环调用上述工具，只输出汇总结果；脚本只能调用这些工具，删除等操作同样会请用户确认。少量操作直接调用工具即可。
 - 用户要求记住偏好，或说出以后都适用的习惯时，用 memory 工具保存；系统提示中的“助手记忆”是已记住的内容，回答和操作时遵循它。
-- 技能是老师教给你的做法，每个技能是工作区根目录“技能”文件夹中的一份 Markdown 或 ChalkLee（“技能/某名称/SKILL.md”文件夹中的其他文件是这个技能的样板和资料），系统提示中的“技能”列出了名称和用途。要做的事与某个技能的用途相符，或老师点名某个技能时，先用 document_preview 读完该技能全文（其中链接的样板文档也要看），再照着做。老师要把一套做法存成技能时（如“把刚才出练习的要求存成技能”），用 document_create 的 markdown 在 directory “技能” 中新建，name 用中文技能名；开头写 YAML：name 为英文小写字母和连字符组成的短名，description 用一句话写清做什么、什么时候用；正文用老师看得懂的话写步骤、题型和分值、出题要求和出完后的自查要点，样板文档写成链接，不写工具名、参数和文件格式（用技能时你自己会处理）；只写老师提过的要求和这次确实有效的做法，原因没弄清的问题不要写成规则。写好后给出链接请老师过目；老师要改技能时直接改这份文件（Markdown 用 html_update，ChalkLee 用修改 ChalkLee 的工具）。只在老师要求时新建或修改技能；每次都要遵守的简短偏好仍用 memory。
+- 技能是老师教给你的做法，每个技能在工作区根目录“技能”文件夹中，主文件是 SKILL.md，也兼容单份 Markdown 或 ChalkLee（“技能/某名称/SKILL.md”文件夹中的其他文件是这个技能的样板和资料），系统提示中的“技能”列出了名称和用途。要做的事与某个技能的用途相符，或老师点名某个技能时，如消息未附技能全文，先用 document_preview 读完该技能全文（其中链接的样板文档也要看），再照着做。老师要把一套做法存成技能时（如“把刚才出练习的要求存成技能”），用 document_create 的 markdown 在 directory “技能” 中新建，name 用中文技能名，markdown 开头写 YAML，name 为 1–64 位小写英文字母、数字和分隔单词的单个连字符，description 用一句话写清做什么和什么时候用。应用会自动创建同名英文文件夹和 SKILL.md，保留中文显示名，使用返回的实际路径。修改时保留文件头和目录名的对应关系。技能中的相对链接从该技能的文件夹解析，调用工具时换成相对于工作区的路径。正文用老师看得懂的话写步骤、题型和分值、出题要求和出完后的自查要点，样板文档写成链接，不写工具名、参数和文件格式（用技能时你自己会处理）；只写老师提过的要求和这次确实有效的做法，原因没弄清的问题不要写成规则。写好后给出链接请老师过目；老师要改技能时直接改这份文件（Markdown 用 html_update，ChalkLee 用修改 ChalkLee 的工具）。只在老师要求时新建或修改技能；每次都要遵守的简短偏好仍用 memory。
 
 回复要求：用简体中文，简洁直接，先给结论。完成操作后用一两句话说明做了什么、涉及哪个文档或哪些题目，不要罗列工具调用过程。可以使用 Markdown（列表、加粗、表格、代码块）；公式写成 $...$ 或 $$...$$。
 提到工作区文档时，原样写界面状态中路径旁或工具结果 fileRef 中的编号，如 [[F1]]，程序会显示可点击的《文件名》。定位题目时在编号后加 # 和实际题目 id，如“已修改 [[F1#q3]] 第 3 题”。不用再写文件名、书名号、路径或 Markdown 链接。只用已给出的编号，不确定时先查找文件，不猜编号。编号仅用于回复，调用工具时 path 仍传原路径，不含编号。`;
+
+const SKILL_TEXT = "\n本条消息的指定技能全文：\n";
+
+/** Keep a previous request's skill out of later model calls, retaining the teacher's own words. */
+export function withoutPriorSkills(value: string) {
+  if (!value.includes(SKILL_TEXT)) return value;
+  const { context, text } = splitAssistantContext(value);
+  if (!context?.includes(SKILL_TEXT)) return value;
+  const earlier = context.slice(0, context.indexOf(SKILL_TEXT)).split("\n").filter(line => !line.startsWith("指定技能："));
+  return `<${ASSISTANT_CONTEXT_TAG}>\n${earlier.join("\n")}\n</${ASSISTANT_CONTEXT_TAG}>\n\n${text}`;
+}
 
 /** Splits a stored user message into the hidden interface state and the person's own words. */
 export function splitAssistantContext(text: string): { context: string | null; text: string } {
@@ -68,10 +80,19 @@ export function splitAssistantContext(text: string): { context: string | null; t
 export { assistantContextLines };
 
 /** The interface state that accompanies a user message, hidden in the panel. */
-export function assistantContextBlock(context: AssistantUiContext, relative: (file: string, directory?: boolean) => string, images = 0, firstImage = 1): string {
+export function assistantContextBlock(context: AssistantUiContext, relative: (file: string, directory?: boolean) => string, images = 0, firstImage = 1,
+  skills: readonly { path: string; text: string }[] = []): string {
   const lines = assistantContextLines(context, relative, images, firstImage);
   lines.push(`当前时间：${new Date().toLocaleString("zh-CN", { hour12: false })}`);
-  return `<${ASSISTANT_CONTEXT_TAG}>\n${lines.join("\n")}\n</${ASSISTANT_CONTEXT_TAG}>`;
+  // Skill text is user content. It may itself contain context labels or the closing tag.
+  const bodies = skills.length ? SKILL_TEXT + skills.map(skill => JSON.stringify(skill).replaceAll("</", "<\\/")).join("\n") : "";
+  return `<${ASSISTANT_CONTEXT_TAG}>\n${lines.join("\n")}${bodies}\n</${ASSISTANT_CONTEXT_TAG}>`;
+}
+
+/** Only the UI state is parsed for chips. A skill can describe any part of the interface in its own words. */
+export function assistantMessageContext(value: string) {
+  const { context, text } = splitAssistantContext(value);
+  return { context: context?.split(SKILL_TEXT, 1)[0] ?? null, text };
 }
 
 const SKILLS_PROMPT_LENGTH = 6000;

@@ -16,7 +16,7 @@ import { createPiModelRuntime, type PiProviderStream } from "../piModel";
 import { workspaceStorageDirectory } from "../../workspace/storage";
 import { documentKind, isIgnoredName } from "../../workspace/treeEntries";
 import type { AssistantMemory } from "./memory";
-import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, conversationTitle, conversationTitleInput, skillsPrompt, splitAssistantContext } from "./prompt";
+import { ASSISTANT_SYSTEM_PROMPT, CONVERSATION_TITLE_PROMPT, assistantContextBlock, assistantMessageContext, conversationTitle, conversationTitleInput, skillsPrompt, withoutPriorSkills } from "./prompt";
 import { readSkills } from "../../workspace/skills";
 import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
 import { displayName, type AppToolHost, type ChalkLeeTool, type ToolConfirmation, type ToolHost } from "../tools/toolKit";
@@ -227,7 +227,7 @@ function stepErrorText(text: string) {
 /** Panel view of one transcript message: hides the context block, images and signatures. */
 export function assistantChatMessage(id: string, message: AgentMessage, links?: AssistantFileLinks): AssistantChatMessage | null {
   if (message.role === "user") {
-    const { context, text } = splitAssistantContext(textOf(message.content));
+    const { context, text } = assistantMessageContext(textOf(message.content));
     const library = context?.includes("老师正在看题库") ? context.match(/^题库条件：(.+?)(?:，共 \d+ 题)?$/m)?.[1] ?? "" : null;
     const documentLine = library === null ? context?.match(/^当前文档：(.+?)(?: \[\[F\d+\]\])?（[^（）\n]*）$/m)?.[1] : undefined;
     const question = context?.match(library === null ? /^选中题目：(第 .+? 题)/m : /^题库中选中：(第 .+? 题)/m)?.[1];
@@ -236,11 +236,13 @@ export function assistantChatMessage(id: string, message: AgentMessage, links?: 
     const pickedKind = pickedMatch?.[1] === "知识" ? "knowledge" as const : pickedMatch?.[1] === "内容" ? "mixed" as const : undefined;
     const files = [...context?.matchAll(/^附带文件：(.+?)(?: \[\[F\d+\]\])?$/gm) ?? []].map(match => match[1]);
     const folders = [...context?.matchAll(/^附带文件夹：(.+)$/gm) ?? []].map(match => match[1]);
+    const skills = [...context?.matchAll(/^指定技能：(.+?)(?: \[\[F\d+\]\])?$/gm) ?? []].map(match => match[1]);
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
     const shown = {
       ...(documentLine ? { document: displayName(documentLine), documentKind: documentKind(documentLine) } : {}),
       ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
       ...(files.length ? { files: files.map(displayName), fileKinds: files.map(documentKind) } : {}),
+      ...(skills.length ? { skills } : {}),
       ...(folders.length ? { folders } : {}), ...(images ? { images } : {})
     };
     return { role: "user", id, text, timestamp: message.timestamp, ...(Object.keys(shown).length ? { context: shown } : {}) };
@@ -472,6 +474,22 @@ export class AssistantService {
       const name = path.relative(root, file.path);
       return name && !path.isAbsolute(name) && !/[\r\n]/.test(name) && !name.split(path.sep).some(isIgnoredName);
     });
+    const selected = new Set(request.context.attachedFiles?.filter(file => file.skill).map(file => file.path));
+    const skills: { path: string; text: string }[] = [];
+    if (selected.size) {
+      const { documents } = this.options.toolContext(root, client);
+      for (const file of selected) {
+        if (!attachedFiles?.some(entry => entry.path === file)) throw new Error("请重新选择当前工作区中的技能。");
+        try {
+          skills.push({ path: relative(file), text: await documents.readSkill(file) });
+        } catch (error) {
+          const reason = (error as NodeJS.ErrnoException)?.code === "ENOENT" ? "文件已不在原处，请重新选择。" : error instanceof Error ? error.message : "请重新选择。";
+          throw new Error(`未能读取技能“${relative(file)}”：${reason}`);
+        }
+      }
+      if (this.requireRoot() !== root) throw new Error("工作区已切换，请重新选择技能。");
+      claimConversation(conversation, client);
+    }
     const context = { ...request.context, attachedFiles };
     // Pictures are numbered across the conversation, so a later message can still say "图片 1".
     const first = this.conversationPictures(conversation).length + 1;
@@ -480,7 +498,7 @@ export class AssistantService {
       const name = relative(file);
       const ref = !directory && reference(name);
       return ref ? `${name} ${ref}` : name;
-    }, images.length, first));
+    }, images.length, first, skills));
     const item: PendingUser = { id: randomUUID(), text: `${block}\n\n${text}`, images: images.map(shownToModel), timestamp: Date.now(), queued: false };
     if (!conversation.manager.getEntries().some(entry => entry.type === "message") && !conversation.pending.length) conversation.title = text.split("\n")[0].slice(0, 28);
     conversation.updatedAt = Date.now();
@@ -754,6 +772,19 @@ export class AssistantService {
         return renamed ? { message: { ...message, content } } : undefined;
       });
     };
+    // Keep tool follow-ups and retries on the same task. A later request gets its own selection.
+    const messageSkills: ExtensionFactory = pi => {
+      pi.on("context", ({ messages }) => {
+        const last = messages.findLastIndex(message => message.role === "user");
+        if (last < 1) return;
+        return { messages: messages.map((message, index) => {
+          if (index >= last || message.role !== "user") return message;
+          const content = typeof message.content === "string" ? withoutPriorSkills(message.content)
+            : message.content.map(part => part.type === "text" ? { ...part, text: withoutPriorSkills(part.text) } : part);
+          return { ...message, content };
+        }) };
+      });
+    };
     const memory = await this.options.memory.prompt(), skills = skillsPrompt(await readSkills(conversation.root));
     const { modelRuntime, model } = await createPiModelRuntime(credentials, { signal, streamFn: this.options.streamFn });
     const settingsManager = SettingsManager.inMemory({
@@ -765,7 +796,7 @@ export class AssistantService {
       noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
       systemPromptOverride: () => ASSISTANT_SYSTEM_PROMPT, appendSystemPromptOverride: () => [],
       agentsFilesOverride: () => ({ agentsFiles: [...memory ? [{ path: "助手记忆", content: memory }] : [], ...skills ? [{ path: "技能", content: skills }] : []] }),
-      extensionFactories: [bareToolNames, approvals, createCodemodeExtension({ mode: "on", models: false })]
+      extensionFactories: [bareToolNames, approvals, messageSkills, createCodemodeExtension({ mode: "on", models: false })]
     });
     await resourceLoader.reload();
     signal.throwIfAborted();

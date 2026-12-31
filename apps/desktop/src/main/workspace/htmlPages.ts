@@ -1,11 +1,14 @@
 import { readMarkdownSource, markdownRevision } from "../../shared/markdown/source";
-import { lstat, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { HTML_PAGE_SANDBOX_FLAGS, isHtmlKind, isMarkdownKind } from "../../shared/document/kinds";
 import { workspaceEntryName } from "../../shared/workspace/names";
 import type { WorkspaceFileNode } from "../../shared/contracts";
+import { directoryEntry, fileEntry } from "./treeEntries";
+import { markdownSkillInfo, skillSource } from "./skillSource";
+import { SKILLS_FOLDER, type SkillDraft } from "../../shared/skills";
 import type { DocumentVersionReason } from "../../shared/document/versions";
 import { assertInsideRoot, documentKind, fileIdentity, isIgnoredName } from "./files";
 import { validateMarkdownBytes } from "./markdownSource";
@@ -36,13 +39,47 @@ const checkedSource = (html: string) => {
 /** A new page in a workspace folder; an existing name is never overwritten. */
 export async function createWorkspacePage(rootPath: string, directoryPath: string, requestedName: string, html: string | Uint8Array, markdown = false) {
   const data = markdown ? typeof html === "string" ? new TextEncoder().encode(html) : html : typeof html === "string" ? checkedSource(html) : html;
-  if (markdown) readMarkdownSource(data);
+  const source = markdown ? readMarkdownSource(data) : undefined;
   const root = await realpath(rootPath), directory = await realpath(directoryPath);
   if (directory !== root) assertInsideRoot(root, directory);
   if (path.relative(root, directory).split(path.sep).filter(Boolean).some(isIgnoredName)) throw new Error("不能操作应用内部文件。");
   if (!(await lstat(directory)).isDirectory()) throw new Error("目标位置不是可写入的普通文件夹。");
   const extension = markdown ? "md" : "html";
   const name = `${workspaceEntryName(requestedName.trim().replace(/\.(html?|md|markdown)$/i, ""), "chalklee").replace(/\.chalklee$/, "")}.${extension}`;
+  const node = await writeNewPage(directory, name, extension, data);
+  return { path: node.path, revision: source === undefined ? htmlPageRevision(data) : await markdownRevision(source), node };
+}
+
+/** Reserve the whole package exclusively. A pre-existing folder may hold another skill or teaching materials. */
+export async function createWorkspaceSkill(rootPath: string, draft: SkillDraft | { name: string; markdown: string }) {
+  const { name, label, source } = await skillSource(draft);
+  const data = new TextEncoder().encode(source);
+  readMarkdownSource(data);
+  const revision = await markdownRevision(source);
+  const folder = path.join(await realpath(rootPath), SKILLS_FOLDER);
+  try { await mkdir(folder); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  const stats = await lstat(folder);
+  if (!stats.isDirectory() || stats.isSymbolicLink()) throw new Error("工作区中的“技能”不是普通文件夹，请先检查这个位置。");
+  const target = path.join(folder, name);
+  try { await mkdir(target); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`技能“${label}”对应的文件夹已存在，请换个名称。`);
+    throw error;
+  }
+  try {
+    const file = await writeNewPage(target, "SKILL.md", "md", data);
+    file.skill = markdownSkillInfo(`${SKILLS_FOLDER}/${name}/SKILL.md`, source);
+    return { directory: directoryEntry(folder, SKILLS_FOLDER, stats.mtimeMs),
+      packageDirectory: directoryEntry(target, name, file.modifiedAt), file, revision };
+  } catch (error) {
+    // Only remove the empty folder we just made. Never remove files added concurrently.
+    await rmdir(target).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function writeNewPage(directory: string, name: string, extension: "md" | "html", data: Uint8Array) {
   const file = path.join(directory, name);
   try {
     await writeFile(file, data, { flag: "wx" });
@@ -50,9 +87,7 @@ export async function createWorkspacePage(rootPath: string, directoryPath: strin
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`已存在名为“${name}”的文件或文件夹。`);
     throw error;
   }
-  const stats = await stat(file);
-  const node: WorkspaceFileNode = { kind: "file", id: `file:${file}`, fileId: file, name, path: file, extension, size: stats.size, modifiedAt: stats.mtimeMs, status: "unparsed", identity: fileIdentity(stats) };
-  return { path: file, revision: markdown ? await markdownRevision(readMarkdownSource(data)) : htmlPageRevision(data), node };
+  return fileEntry(file, name, extension, await stat(file));
 }
 
 async function inspectWorkspacePage(rootPath: string, filePath: string) {

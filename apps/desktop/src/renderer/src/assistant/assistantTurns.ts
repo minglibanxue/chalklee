@@ -1,6 +1,6 @@
 import type { AssistantApproval, AssistantChatMessage, AssistantToolDetails } from "../../../shared/agent/assistant";
 import { CHALKLEE_DIFFICULTY_LABELS, isChalkLeeDifficulty } from "@chalklee/format";
-import { isSkillsFolder, skillAt } from "../../../shared/skills";
+import { isSkillsFolder, skillAt, type SkillPackages } from "../../../shared/skills";
 
 export type AssistantStepStatus = "running" | "waiting" | "done" | "error" | "stopped";
 
@@ -40,14 +40,14 @@ const fileName = (value: unknown) => typeof value === "string" ? value.split(/[\
 const quoted = (value: unknown) => `《${fileName(value)}》`;
 const count = (value: unknown) => Array.isArray(value) ? value.length : 0;
 /** A skill the step reads or writes, by its workspace-relative path; the model gets skills by these paths. */
-const skillName = (value: unknown, skillFolders: readonly string[]) => typeof value === "string" ? skillAt(value, skillFolders)?.name : undefined;
+const skillName = (value: unknown, skillFolders: readonly string[], packages?: SkillPackages) => typeof value === "string" ? skillAt(value, skillFolders, packages)?.name : undefined;
 const trash = () => typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "废纸篓" : "回收站";
 
 /**
  * A short sentence for the step row, in the words a teacher would use. `skillFolders`: the workspace's folders with a
  * SKILL.md, whose other files are that skill's samples rather than skills.
  */
-export function assistantStepLabel(name: string, args: Record<string, any>, skillFolders: readonly string[] = []): string {
+export function assistantStepLabel(name: string, args: Record<string, any>, skillFolders: readonly string[] = [], packages?: SkillPackages): string {
   switch (name) {
     case "workspace_list": return args.directory && args.directory !== "." ? `查看文件夹“${fileName(args.directory)}”` : "查看工作区目录";
     case "workspace_search": return `查找文件“${args.query ?? ""}”`;
@@ -59,7 +59,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
       if (args.markdown !== undefined && isSkillsFolder(args.directory)) return `存成技能${quoted(args.name)}`;
       return `新建${args.html === undefined ? "" : "网页"}${quoted(args.name)}`;
     case "html_update": {
-      const skill = skillName(args.path, skillFolders);
+      const skill = skillName(args.path, skillFolders, packages);
       return skill ? `修改技能《${skill}》` : `修改${/\.(md|markdown)$/i.test(String(args.path ?? "")) ? "" : "网页"}${quoted(args.path)}`;
     }
     case "content_insert": return `向${quoted(args.path)}插入 ${count(args.blocks) || ""} 项内容`.replace("  ", " ");
@@ -76,7 +76,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     case "document_versions": return args.action === "restore" ? `将${quoted(args.path)}恢复到之前的版本` : args.action === "copy" ? `把${quoted(args.path)}的旧版本另存为副本` : `查看${quoted(args.path)}的版本历史`;
     case "document_ocr": return `识别${quoted(args.path)}${count(args.pages) ? `第 ${args.pages.join("、")} 页` : "前 3 页"}的文字`;
     case "document_preview": {
-      const skill = skillName(args.path, skillFolders);
+      const skill = skillName(args.path, skillFolders, packages);
       if (skill) return `按技能《${skill}》`;
       return `${/\.(pdf|docx?|wsd)$/i.test(String(args.path ?? "")) ? "查看原稿" : /\.(md|markdown)$/i.test(String(args.path ?? "")) ? "查看" : /\.html?$/i.test(String(args.path ?? "")) ? "查看网页" : "预览"}${quoted(args.path)}${count(args.pages) ? `第 ${(args.pages as number[]).join("、")} 页` : ""}`;
     }
@@ -232,7 +232,7 @@ export function afterQuestionSearch(blocks: readonly AssistantBlock[]): boolean 
 }
 
 /** Group a conversation into user turns; consecutive tool calls form one list of steps. */
-export function assistantTurns(messages: readonly AssistantChatMessage[], running: boolean, approval: AssistantApproval | null, error: string | null, skillFolders: readonly string[] = []): AssistantTurn[] {
+export function assistantTurns(messages: readonly AssistantChatMessage[], running: boolean, approval: AssistantApproval | null, error: string | null, skillFolders: readonly string[] = [], packages?: SkillPackages): AssistantTurn[] {
   const turns: AssistantTurn[] = [];
   const results = new Map(messages.flatMap(message => message.role === "toolResult" ? [[message.toolCallId, message] as const] : []));
   let current: AssistantTurn | null = null;
@@ -240,7 +240,10 @@ export function assistantTurns(messages: readonly AssistantChatMessage[], runnin
   const lastAssistant = messages.findLast(message => message.role === "assistant")?.id;
   for (const message of messages) {
     if (message.role === "user") {
-      current = { id: message.id, user: message, blocks: [], active: false, stopped: false, error: null, startedAt: message.timestamp, endedAt: null };
+      const paths = message.context?.skills;
+      const user = paths?.length && packages?.size ? { ...message, context: { ...message.context,
+        skillNames: paths.map(path => skillName(path, skillFolders, packages) ?? path) } } : message;
+      current = { id: message.id, user, blocks: [], active: false, stopped: false, error: null, startedAt: message.timestamp, endedAt: null };
       turns.push(current);
       continue;
     }
@@ -267,7 +270,7 @@ export function assistantTurns(messages: readonly AssistantChatMessage[], runnin
         const status: AssistantStepStatus = result ? (result.isError ? (/^(operation )?abort(ed)?\b|request was aborted/i.test(result.text.trim()) ? "stopped" : "error") : "done")
           : approval?.toolCallId === part.id ? "waiting"
           : running ? "running" : "stopped";
-        const step: AssistantStep = { id: part.id, name: part.name, label: assistantStepLabel(part.name, part.arguments as Record<string, any>, skillFolders), args: part.arguments, status, ...(result ? { result: result.text, details: result.details } : {}) };
+        const step: AssistantStep = { id: part.id, name: part.name, label: assistantStepLabel(part.name, part.arguments as Record<string, any>, skillFolders, packages), args: part.arguments, status, ...(result ? { result: result.text, details: result.details } : {}) };
         if (part.name === "file_organize" && !part.arguments.undo) turn.blocks.push({ kind: "organize", id, step });
         else if (part.name === "similar_questions") {
           const existing = turn.blocks.findLast((block): block is Extract<AssistantBlock, { kind: "similarQuestions" }> => block.kind === "similarQuestions");

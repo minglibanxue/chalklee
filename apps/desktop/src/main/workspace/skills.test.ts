@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +8,8 @@ import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
 import { skillsPrompt } from "../agent/assistant/prompt";
 import { scanWorkspace, writeWorkspaceDocument } from "./files";
 import { readSkills } from "./skills";
+import { createWorkspaceSkill } from "./htmlPages";
+import { parse } from "yaml";
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -21,6 +23,60 @@ const page = (title: string, use: string): ChalkLeeDocument => {
 const bytes = async (document: ChalkLeeDocument) => { const data = await createChalkLeeArchive(document); return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer; };
 
 describe("workspace skills", () => {
+  it("creates the first skill ready to open, with the same purpose in the tree and AI catalog", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-skills-"))); roots.push(root);
+    const draft = { name: " 课后巩固.md ", description: "根据本节课的讲义出练习。", instructions: "1. 按难度排序。\n2. 答案放在最后。" };
+    const { directory, packageDirectory, file } = await createWorkspaceSkill(root, draft);
+    expect(directory.path).toBe(path.join(root, "技能"));
+    expect(packageDirectory.path).toBe(path.join(directory.path, "ke-hou-gong-gu"));
+    expect(file).toMatchObject({ name: "SKILL.md", extension: "md", path: path.join(packageDirectory.path, "SKILL.md"),
+      skill: { displayName: "课后巩固", description: draft.description } });
+    expect(await readSkills(root)).toEqual([{ name: "课后巩固", path: "技能/ke-hou-gong-gu/SKILL.md", description: draft.description }]);
+    expect(files((await scanWorkspace(root)).root.children)[0].skill).toEqual(file.skill);
+    await expect(createWorkspaceSkill(root, { ...draft, name: "课后巩固", instructions: "替换" })).rejects.toThrow("已存在");
+    const source = await readFile(file.path, "utf8");
+    expect(parse(source.split("---")[1])).toEqual({ name: packageDirectory.name, description: draft.description, metadata: { "chalklee-display-name": "课后巩固" } });
+    expect(source).toContain(`## 具体要求\n\n${draft.instructions}`);
+    const saved = await writeWorkspaceDocument(root, file.path, new TextEncoder().encode(source.replace(draft.description, "检查例题。")).buffer, file.modifiedAt);
+    expect(saved.skill).toEqual({ displayName: "课后巩固", description: "检查例题。" });
+    const next = await createWorkspaceSkill(root, { name: "校对", description: "检查答案: #1", instructions: "" });
+    expect((await readSkills(root)).find(item => item.name === "校对")?.description).toBe("检查答案: #1");
+    expect(await readFile(next.file.path, "utf8")).toContain("# 校对\n\n检查答案: #1");
+    expect(await readSkills(root)).toHaveLength(2);
+  });
+
+  it("reserves the whole package, preserves existing folders and keeps sample files out of the catalog", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-skills-"))); roots.push(root);
+    const draft = { name: "review", description: "检查答案", instructions: "" };
+    await mkdir(path.join(root, "技能", "review"), { recursive: true });
+    await writeFile(path.join(root, "技能", "review", "样板.md"), "原文");
+    await expect(createWorkspaceSkill(root, draft)).rejects.toThrow("已存在");
+    expect(await readFile(path.join(root, "技能", "review", "样板.md"), "utf8")).toBe("原文");
+    await expect(stat(path.join(root, "技能", "review", "SKILL.md"))).rejects.toMatchObject({ code: "ENOENT" });
+    const long = { ...draft, name: "单元复习".repeat(12) };
+    const results = await Promise.allSettled([createWorkspaceSkill(root, long), createWorkspaceSkill(root, long)]);
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    const [created] = results.flatMap(item => item.status === "fulfilled" ? [item.value] : []);
+    expect(created.packageDirectory.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(created.packageDirectory.name.length).toBeLessThanOrEqual(64);
+    await mkdir(path.join(created.packageDirectory.path, "references"));
+    await writeFile(path.join(created.packageDirectory.path, "references", "样例.md"), "资料");
+    expect((await readSkills(root)).map(item => item.name).sort()).toEqual([long.name, "样板"].sort());
+  });
+
+  it("rejects invalid drafts before creating a folder and never writes through a linked skills folder", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-skills-"))); roots.push(root);
+    const folder = path.join(root, "技能"), draft = { name: "校对", description: "核对题目与答案。", instructions: "" };
+    await expect(createWorkspaceSkill(root, { ...draft, name: "../校对" })).rejects.toThrow("技能名称");
+    await expect(createWorkspaceSkill(root, { ...draft, description: " " })).rejects.toThrow("什么时候用");
+    await expect(createWorkspaceSkill(root, { ...draft, description: "长".repeat(1025) })).rejects.toThrow("1024");
+    await expect(createWorkspaceSkill(root, { name: "备课", markdown: "---\nname: lesson\ndescription: 没有结束" })).rejects.toThrow("YAML");
+    await expect(stat(folder)).rejects.toMatchObject({ code: "ENOENT" });
+    await symlink(root, folder, "junction");
+    await expect(createWorkspaceSkill(root, draft)).rejects.toThrow("普通文件夹");
+    await expect(stat(path.join(root, "校对.md"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("lists the skills in the 技能 folder for ChalkLee AI and marks them in the tree", async () => {
     const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-skills-"))); roots.push(root);
     expect(await readSkills(root)).toEqual([]);
@@ -70,6 +126,21 @@ describe("workspace skills", () => {
     const saved = await writeWorkspaceDocument(root, skill, await bytes(page("按进度出题", "按教学进度出巩固练习，每次 10 题")), (await stat(skill)).mtimeMs);
     expect(saved.skill).toEqual({ description: "按教学进度出巩固练习，每次 10 题" });
     expect((await writeWorkspaceDocument(root, sample, await bytes(page("样板", "改过")), (await stat(sample)).mtimeMs)).skill).toBeUndefined();
+  });
+
+  it("recognizes the same skills in the menu and AI catalog beyond a hundred files and in deep folders", async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-many-skills-"))); roots.push(root);
+    const folder = path.join(root, "技能"), deep = path.join(folder, "甲/乙/丙/丁/戊");
+    await mkdir(deep, { recursive: true });
+    await writeFile(path.join(deep, "SKILL.md"), "出期末试卷");
+    await writeFile(path.join(deep, "样板.md"), "例题");
+    await Promise.all(Array.from({ length: 101 }, (_, i) => writeFile(path.join(folder, `练习${i}.md`), "出练习")));
+    const skills = await readSkills(root);
+    expect(skills).toHaveLength(102);
+    expect(skills).toContainEqual({ name: "戊", path: "技能/甲/乙/丙/丁/戊/SKILL.md", description: "出期末试卷" });
+    const scanned = files((await scanWorkspace(root)).root.children);
+    expect(scanned.filter(file => file.skill)).toHaveLength(102);
+    expect(scanned.find(file => file.name === "样板.md")?.skill).toBeUndefined();
   });
 
   it("keeps the list short when there are many skills", () => {

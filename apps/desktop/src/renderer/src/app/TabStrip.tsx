@@ -21,7 +21,7 @@ export interface StripTab {
 /** An open document as its tab: wherever the teacher is, it tells of pictures being redrawn and drawings to check. */
 export function documentStripTab(tab: OpenTab, active: boolean, onActivate: () => void, onClose: () => void): StripTab {
   return {
-    dragId: tab.viewId, key: tab.viewId, title: withoutDocumentExtension(tab.file.name), active, onActivate, onClose,
+    dragId: tab.viewId, key: tab.viewId, title: tab.file.skill?.displayName ?? withoutDocumentExtension(tab.file.name), active, onActivate, onClose,
     icon: tab.figures?.running ? <LoaderCircle size={16} className="unified-tab-working ai-import-spinner" aria-hidden="true" /> : <DocumentFileIcon kind={tab.file.extension} />,
     className: `${tab.stale ? " stale" : ""}${tab.dirty ? " dirty" : ""}${tab.figures?.pending ? " has-review" : ""}`,
     hint: tab.figures?.running ? `正在重画 ${tab.figures.running} 张题图` : undefined,

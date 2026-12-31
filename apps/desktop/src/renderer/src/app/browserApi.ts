@@ -310,6 +310,7 @@ export function installBrowserApi(): BrowserAccess | undefined {
     activateDocumentWorkspace: () => Promise.reject(new Error("请在 ChalkLee 桌面应用中打开文件。")),
     onDocumentOpenRequest: () => () => {}, reportDocumentOpened: () => {},
     writeDocument: (file, data, expected) => invoke("document:write", file, data, expected), createChalkLee: (directory, name, data) => invoke("document:create-chalklee", directory, name, data),
+    createSkill: (root, draft) => invoke("workspace:create-skill", root, draft),
     createDirectory: (directory, name) => invoke("workspace:create-directory", directory, name), chooseChalkLeeImage: chooseBrowserImage,
     // Exports download on the device showing the page, as a browser does, not into this computer's folders.
     exportChalkLeePdf: async request => {

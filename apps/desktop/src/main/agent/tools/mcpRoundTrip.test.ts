@@ -30,6 +30,20 @@ beforeEach(async () => {
 afterEach(async () => { await client.close(); await service.close(); await rm(root, { recursive: true, force: true }); });
 
 describe("shared catalog tools over real MCP and a real workspace", () => {
+  it("creates a portable skill, then lists and previews it without reconnecting", async () => {
+    const result = await call("document_create", { directory: "技能", name: "出课后练习",
+      markdown: "---\nname: homework-practice\ndescription: '课后巩固: 练习'\nmetadata:\n  subject: 数学\n---\n\n先读讲义。" });
+    const file = "技能/homework-practice/SKILL.md";
+    expect(result.created).toBe(file);
+    const list = await call("workspace_list", { directory: "技能" });
+    expect(list.entries).toContainEqual(expect.objectContaining({ path: file, skillName: "出课后练习", skill: "课后巩固: 练习" }));
+    const preview = await call("document_preview", { path: file });
+    expect(preview.text).toContain("name: homework-practice");
+    expect(preview.text).toContain("subject: 数学");
+    expect(preview.text).toContain("先读讲义。");
+    expect(preview.revision).toBe(result.revision);
+  });
+
   it("tells a connecting agent the workspace's skills and marks them in workspace_list", async () => {
     await mkdir(path.join(root, "技能")); await mkdir(path.join(root, "英语", "技能"), { recursive: true });
     await writeFile(path.join(root, "技能", "出单元巩固练习.md"), "---\nname: unit-practice\ndescription: 学完一个单元后出巩固练习\n---\n\n第一步：先读知识清单");
@@ -65,11 +79,35 @@ describe("shared catalog tools over real MCP and a real workspace", () => {
       .find(entry => entry.path === "技能/按进度出题.chalklee")?.skill).toBe("按教学进度出巩固练习");
     // Rendering pages needs the desktop window; the words come from the document itself.
     const rendered = vi.spyOn(service.workspaceService, "previewDocument").mockImplementation(async candidate =>
-      ({ path: path.join(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [] }) as never);
+      ({ path: path.join(root, candidate), revision: (await service.workspaceService.readText(candidate)).revision, pageCount: 1, images: [] }) as never);
     const preview = await call("document_preview", { path: "技能/按进度出题.chalklee" });
     expect(preview.text).toContain("按教学进度出巩固练习\n1. 示例：$1+1=$（　）\nA. 2\nB. 3");
     expect(await call("document_preview", { path: "期中.chalklee" })).not.toHaveProperty("text");
     expect(rendered).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a long ChalkLee skill to the last instruction without re-rendering or mixing revisions", async () => {
+    await mkdir(path.join(root, "技能"));
+    const file = "技能/讲义.chalklee";
+    await call("document_create", { directory: "技能", name: "讲义", blocks: [
+      ...Array.from({ length: 38 }, () => ({ type: "paragraph", text: "例题及解法".repeat(200) })),
+      { type: "paragraph", text: "最后核对全部答案。" }
+    ] });
+    const full = await service.workspaceService.readSkill(file);
+    expect(full.endsWith("最后核对全部答案。")).toBe(true);
+    const { revision } = await service.workspaceService.readText(file);
+    const rendered = vi.spyOn(service.workspaceService, "previewDocument").mockResolvedValue({ path: path.join(root, file), revision, pageCount: 20, images: [] } as never);
+    let part = await call("document_preview", { path: file });
+    expect(part.nextSourceOffset).toBeGreaterThan(0);
+    await expect(call("document_preview", { path: file, sourceOffset: part.nextSourceOffset, expectedRevision: `sha256:${"0".repeat(64)}` })).rejects.toThrow("已变化");
+    let text = part.text;
+    while (part.nextSourceOffset !== undefined) {
+      expect(part.nextSourceOffset).toBe(text.length);
+      part = await call("document_preview", { path: file, expectedRevision: revision, sourceOffset: part.nextSourceOffset });
+      text += part.text;
+    }
+    expect(text).toBe(full);
+    expect(rendered).toHaveBeenCalledTimes(1);
   });
 
   it("creates, lists, reads, edits and restyles a paper with workspace-relative paths", async () => {

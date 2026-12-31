@@ -28,6 +28,7 @@
   /* Reject unhovered paper elements before matching long lists of controls. */
   :root[data-appearance] body :hover:where(button, a[href], summary, [role="button"], [role="tab"]):not(:disabled):not([aria-disabled="true"]):not(:where(
     .tree-folder-button[data-pinned],
+    .tree-favorites-label[aria-expanded="true"],
     .chalklee-toc-text,
     .chalklee-color-swatch,
     .chalklee-box-style-save,

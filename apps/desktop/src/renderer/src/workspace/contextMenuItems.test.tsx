@@ -20,6 +20,22 @@ const labels = (items: ReturnType<typeof menu>) => items.map(item => item.label)
 beforeEach(() => { vi.stubGlobal("window", { chalkLee: { platform: "win32" } }); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
+it("offers 使用此技能 only on a recognized skill and leaves the current document open", () => {
+  const onUseSkill = vi.fn(), onOpen = vi.fn();
+  const items = (node: WorkspaceFileNode | WorkspaceDirectoryNode) => workspaceContextMenuItems({ root, node, fileActions: { ...actions(), onUseSkill }, onOpen });
+  const skill = { ...document, path: "/workspace/技能/出题.chalklee", skill: { description: "出题" } };
+  items(skill).find(item => item.label === "使用此技能")!.onSelect();
+  expect(onUseSkill).toHaveBeenCalledWith(skill);
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(labels(items({ ...document, path: "/workspace/技能/出题/样板.chalklee" }))).not.toContain("使用此技能");
+  const entry = { ...document, extension: "md" as const, path: "/workspace/技能/practice/SKILL.md", name: "SKILL.md", skill: { description: "练习", displayName: "出题" } };
+  const actionsForSkill = items({ ...folder, path: "/workspace/技能/practice", name: "practice", children: [entry] });
+  actionsForSkill.find(item => item.label === "使用此技能")!.onSelect();
+  expect(onUseSkill).toHaveBeenLastCalledWith(entry);
+  actionsForSkill.find(item => item.label === "编辑技能")!.onSelect();
+  expect(onOpen).toHaveBeenCalledWith(entry);
+});
+
 describe("文件树的用模板新建", () => {
   it("offers a folder a new ChalkLee from a template, chosen once the name is entered", () => {
     const onCreate = vi.fn();

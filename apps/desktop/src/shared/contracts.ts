@@ -1,5 +1,6 @@
 import type { WindowAppearance } from "./windowAppearance";
 import type { WorkspaceListing } from "./workspaceListing";
+import type { SkillDraft, SkillInfo } from "./skills";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
 import type { AiCliInstallation, AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
@@ -77,7 +78,7 @@ export interface WorkspaceFileNode {
    */
   markdownConversions?: Array<{ path: string; edited?: true }>;
   /** A skill in the workspace's "技能" folder (shared/skills.ts), with what it says it is for. */
-  skill?: { description: string };
+  skill?: SkillInfo;
   /** A ChalkLee that failed archive, content or image validation during this scan. */
   unreadable?: boolean;
   /** An original the teacher keeps for reading, such as a textbook: left out of conversion counts and batches. */
@@ -176,7 +177,7 @@ export interface WriteDocumentResult {
   /** A save replaces the file, so its identity changes with it. */
   identity?: string;
   /** A saved skill's use, as the next scan would read it. */
-  skill?: { description: string };
+  skill?: SkillInfo;
 }
 
 export interface OpenDocumentInAppRequest {
@@ -552,6 +553,7 @@ export interface ChalkLeeDesktopApi extends BackupApi {
   reportDocumentOpened(requestId: string, error?: string): void;
   writeDocument(path: string, data: ArrayBuffer, expectedModifiedAt: number | null): Promise<WriteDocumentResult>;
   createChalkLee(directoryPath: string, fileName: string, data: ArrayBuffer): Promise<WorkspaceFileNode>;
+  createSkill(root: string, draft: SkillDraft): Promise<{ directory: WorkspaceDirectoryNode; packageDirectory: WorkspaceDirectoryNode; file: WorkspaceFileNode }>;
   createDirectory(directoryPath: string, name: string): Promise<WorkspaceDirectoryNode>;
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
   exportChalkLeePdf(request: ExportChalkLeePdfRequest, onProgress?: (message: string) => void): Promise<ExportChalkLeePdfResult>;

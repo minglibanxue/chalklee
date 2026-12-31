@@ -1,5 +1,7 @@
 import { ChevronUp, Star } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { WorkspaceSectionIcon } from "../ui/WorkspaceSectionIcon";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { drawerLabels, type DrawerSection } from "./drawer";
 import { FAVORITES_HEIGHT_KEY } from "../app/session";
 import { SidebarOverlayScrollArea } from "../ui/SidebarOverlayScrollArea";
 
@@ -16,7 +18,7 @@ export interface WorkspaceTreeFavoriteList {
   paths: readonly string[];
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** Folders opened within 收藏夹, apart from the tree below, so opening one there does not open it twice. */
+  /** Folders opened in the favorites list, independent of the main tree. */
   expanded: ReadonlySet<string>;
   onToggle(path: string): void;
   /** Told when the drawer comes to the foot of the tree and when it leaves, for the pane's own foot to meet it. */
@@ -43,7 +45,7 @@ function saveDrawerHeight(height: number | null) {
   }
 }
 
-/** The warm amber star of 收藏夹, also marking the kept entries in the tree. */
+/** Amber marker for kept entries in the directory. */
 export function FavoriteStar({ size = 15, className }: { size?: number; className?: string }) {
   return (
     <Star
@@ -78,24 +80,29 @@ function fittingHeight(drawer: HTMLElement) {
 }
 
 /**
- * Collapsible 收藏夹 drawer docked at the foot of the workspace tree.
+ * A single drawer for favorites and the two workspace folders.
  * Its top edge holds still while the teacher works in it: opening a folder there, or a name being typed, scrolls the
  * list instead of moving the edge. Left to itself it fits what it holds, up to AUTO_DRAWER_RATIO of the tree area: on
  * opening, and once the pointer has left the pane; keeping or letting go an entry adds or takes away its own rows.
  * Dragged by its top edge it keeps the height dragged to, on this computer, until double-clicked.
  */
-export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange, onDockedChange, children }: {
+export function TreeDrawer({ section, open, count, expanded, dropTarget, onSelect, onDockedChange, children }: {
+  section: DrawerSection;
   open: boolean;
   count: number;
   /** Folders opened within the drawer: one just opened is scrolled into view. */
   expanded: ReadonlySet<string>;
   /** Entries dragged from the tree would be kept on dropping on the drawer's header or empty space. */
   dropTarget: boolean;
-  onOpenChange(open: boolean): void;
+  onSelect(section: DrawerSection): void;
   onDockedChange?(docked: boolean): void;
   children: ReactNode;
 }) {
   const drawerRef = useRef<HTMLElement>(null);
+  const bodyId = useId();
+  const label = drawerLabels[section];
+  const scrollPositions = useRef({ favorites: 0, archive: 0, skills: 0 });
+  const listRef = useRef<HTMLElement>(null);
   const [draggedHeight, setDraggedHeight] = useState<number | null>(loadSavedDrawerHeight);
   /** The height the drawer took by itself while open; null until measured. */
   const [fittedHeight, setFittedHeight] = useState<number | null>(null);
@@ -104,7 +111,7 @@ export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange,
   const [, setRoom] = useState(0);
   const resizingRef = useRef(false);
   const [resizing, setResizing] = useState(false);
-  const measuredRef = useRef<{ count: number; fit: number } | null>(null);
+  const measuredRef = useRef<{ section: DrawerSection; count: number; fit: number } | null>(null);
   const expandedRef = useRef(expanded);
 
   useLayoutEffect(() => {
@@ -165,12 +172,12 @@ export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange,
     }
     const fit = fittingHeight(drawer);
     const last = measuredRef.current;
-    measuredRef.current = { count, fit };
+    measuredRef.current = { section, count, fit };
     if (draggedHeight !== null) return;
     const room = drawerRoom(drawer, AUTO_DRAWER_RATIO);
     const height = fittedHeight;
     let next: number;
-    if (height === null || !inUse) next = Math.min(fit, room);
+    if (height === null || !inUse || last?.section !== section) next = Math.min(fit, room);
     else if (last && last.count !== count) {
       // An entry kept or let go: as many rows more or fewer, short of a gap already there or a scroll still left.
       const change = fit - last.fit;
@@ -178,6 +185,16 @@ export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange,
     } else next = Math.min(height, room);
     if (height === null || Math.abs(next - height) >= 1) setFittedHeight(next);
   });
+
+  // A keyed list prevents focus and scroll from carrying over into a different section.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    list.scrollTop = scrollPositions.current[section];
+    const save = () => { scrollPositions.current[section] = list.scrollTop; };
+    list.addEventListener("scroll", save);
+    return () => list.removeEventListener("scroll", save);
+  }, [open, section]);
 
   // A folder just opened in the drawer shows its contents, its own row kept in sight.
   useLayoutEffect(() => {
@@ -252,14 +269,15 @@ export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange,
       ref={drawerRef}
       className={`tree-favorites${open ? " is-open" : ""}${dropTarget ? " drop-target" : ""}${resizing ? " is-resizing" : ""}`}
       style={open && height !== null ? { "--favorites-drawer-height": `${height}px` } as React.CSSProperties : undefined}
-      aria-label="收藏夹"
+      aria-label="工作区抽屉"
+      data-section={section}
     >
       {open ? (
         <div
           className="tree-favorites-resizer"
           role="separator"
           aria-orientation="horizontal"
-          aria-label="调整收藏夹高度"
+          aria-label="调整抽屉高度"
           title="拖动调整高度，双击恢复默认"
           onPointerDown={startResize}
           onDoubleClick={resetHeight}
@@ -267,23 +285,25 @@ export function TreeFavorites({ open, count, expanded, dropTarget, onOpenChange,
           <span className="tree-favorites-resizer-line" aria-hidden="true" />
         </div>
       ) : null}
-      <div className="tree-favorites-header">
-        <button
-          type="button"
-          className="tree-favorites-label"
-          aria-expanded={open}
-          aria-label={`收藏夹，${count} 项`}
-          onClick={() => onOpenChange(!open)}
-        >
-          <FavoriteStar size={14} className="tree-favorites-icon" />
-          <strong>收藏夹</strong>
-          <span className="tree-favorites-count" aria-hidden="true">{count}</span>
+      <div className="tree-favorites-header" role="group" aria-label="切换列表">
+        {(Object.keys(drawerLabels) as DrawerSection[]).map(key => {
+          const active = open && section === key;
+          return (
+            <button key={key} type="button" className="tree-favorites-label" data-section-button={key}
+              aria-expanded={active} aria-controls={active ? bodyId : undefined} onClick={() => onSelect(key)}>
+              <WorkspaceSectionIcon section={key} active={active} />
+              {drawerLabels[key]}
+            </button>
+          );
+        })}
+        <button type="button" className="tree-drawer-toggle" aria-expanded={open}
+          aria-label={`${open ? "收起" : "展开"}${label}`} onClick={() => onSelect(section)}>
           <ChevronUp size={13} className={`tree-favorites-chevron${open ? " is-open" : ""}`} aria-hidden="true" />
         </button>
       </div>
       {open ? (
-        <div className="tree-favorites-body">
-          <SidebarOverlayScrollArea as="section" className="tree-favorites-list" ariaLabel="收藏夹列表">
+        <div id={bodyId} className="tree-favorites-body" key={section}>
+          <SidebarOverlayScrollArea ref={listRef} as="section" className="tree-favorites-list" ariaLabel={`${label}列表`}>
             {children}
           </SidebarOverlayScrollArea>
         </div>

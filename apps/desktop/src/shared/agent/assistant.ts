@@ -8,7 +8,8 @@ import { QUESTION_SOLUTION_LABELS, type QuestionBankType, type QuestionDifficult
 import type { WebSearchSource } from "../settings/webSearch";
 
 export interface AssistantDocumentRef { path: string; name: string; kind: DocumentKind }
-export type AssistantAttachmentRef = AssistantDocumentRef | { path: string; name: string; kind: "directory" };
+/** A skill is explicitly selected for this message. Opening the document alone does not select it. */
+export type AssistantAttachmentRef = (AssistantDocumentRef & { skill?: string }) | { path: string; name: string; kind: "directory"; skill?: never };
 export const ASSISTANT_ATTACHMENT_LIMIT = 20;
 
 export type AssistantBlockKind = "paragraph" | "heading" | "image" | "graphic" | "formula" | "table" | "answerLines";
@@ -119,6 +120,9 @@ export interface AssistantMessageContext {
   library?: string; question?: string; picked?: number; pickedKind?: "knowledge" | "mixed";
   /** Display names can coincide after the extension is removed. Keep the kinds in attachment order. */
   files?: string[]; fileKinds?: (DocumentKind | null)[];
+  /** Workspace-relative paths keep equally named skills distinct when handing a message off. */
+  skills?: string[];
+  skillNames?: string[];
   folders?: string[]; images?: number;
 }
 
@@ -287,7 +291,8 @@ export const assistantAttachmentRef = (value: unknown): AssistantAttachmentRef |
   const file = text(item?.path, 4096), name = text(item?.name, 400);
   if (!file || !name) return null;
   if (item?.kind === "directory") return { path: file, name, kind: "directory" };
-  return KINDS.includes(item?.kind as DocumentKind) ? { path: file, name, kind: item?.kind as DocumentKind } : null;
+  const skill = text(item?.skill, 400);
+  return KINDS.includes(item?.kind as DocumentKind) ? { path: file, name, kind: item?.kind as DocumentKind, ...(skill ? { skill } : {}) } : null;
 };
 const documentRef = (value: unknown): AssistantDocumentRef | null => {
   const entry = assistantAttachmentRef(value);

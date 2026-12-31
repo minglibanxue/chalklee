@@ -2,7 +2,6 @@ import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
 import { WSD_EXPORT_ENABLED, parseOutputPageSelection, type PaperVersion } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
-import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { Type, type TSchema } from "typebox";
 import { schemaText } from "./schemaText";
@@ -514,7 +513,7 @@ function listing(root: string, node: WorkspaceDirectoryNode, depth: number, limi
           ...(child.earlierConversions?.length ? { earlierConversions: child.earlierConversions.map(file => relative(root, file)) } : {}),
           ...(child.partConversion ? { partlyConverted: partProgress(root, child) } : {}),
           ...(child.noConversion ? { noConversion: true } : {}),
-          ...(child.skill ? { skill: child.skill.description || "未写用途" } : {})
+          ...(child.skill ? { skill: child.skill.description || "未写用途", ...(child.skill.displayName ? { skillName: child.skill.displayName } : {}) } : {})
         });
       }
     }
@@ -571,7 +570,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_create", label: "新建文档", surfaces: WITH_PLUGINS, kind: "write",
-    description: `新建与界面相同的 ChalkLee 试卷或讲义，可用 blocks 同时写入初始内容；重名不覆盖。传 markdown 时新建可直接编辑的 .md 笔记。传 html 时改为新建 .html 网页（可交互的演示、模拟实验、小练习等），在 ChalkLee 中直接运行。blocks 格式与 content_insert 相同。`,
+    description: `新建与界面相同的 ChalkLee 试卷或讲义，可用 blocks 同时写入初始内容；重名不覆盖。传 markdown 时新建可直接编辑的 .md 笔记。在根目录“技能”中传 markdown 会自动创建独立文件夹和 SKILL.md，name 填老师看到的技能名，返回实际路径。传 html 时改为新建 .html 网页（可交互的演示、模拟实验、小练习等），在 ChalkLee 中直接运行。blocks 格式与 content_insert 相同。`,
     notes: { assistant: "新建后在 ChalkLee 中打开。", mcp: `返回文件信息和浏览器编辑 URL。${HTML_PAGE_GUIDE}` },
     parameters: Type.Object({
       directory: Type.Optional(Type.String({ default: ".", description: "所在文件夹，默认工作区根目录" })),
@@ -582,8 +581,6 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     execute: async ({ directory, name, blocks, html, markdown, course, teacherTags }, host) => {
       if (markdown !== undefined && (html !== undefined || blocks !== undefined)) throw new Error("markdown、html 和 blocks 只能选一种。");
       if (html !== undefined && blocks?.length) throw new Error("html 与 blocks 只能二选一：网页用 html，ChalkLee 用 blocks。");
-      // The first skill brings its folder with it.
-      if (markdown !== undefined && isSkillsFolder(directory)) await host.documents.info(SKILLS_FOLDER).catch(() => host.documents.createFolder(".", SKILLS_FOLDER));
       const filter = blocks && !teacherTags ? await filterBlockTags(host, blocks, course, undefined, name) : undefined;
       const created = markdown !== undefined ? await host.documents.createPage(directory ?? ".", name, markdown, true) : html !== undefined ? await host.documents.createPage(directory ?? ".", name, html) : await host.documents.createDocument(directory ?? ".", name, blocks, pictureSources(host));
       await filter?.placed();
@@ -836,14 +833,14 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read", long: true,
-    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回所看几页的实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描页可用 document_ocr 识别文字），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
+    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回所看几页的实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；ChalkLee 技能另返回正文 text，返回 nextSourceOffset 时传给 sourceOffset 继续读到末尾，续读只返回文字。PDF 原稿：返回页面截图和页面文字（扫描页可用 document_ocr 识别文字），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
       path: PathParam, version: Version, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
       html: Type.Optional(Type.Boolean({ default: false })),
       compareWith: Type.Optional(Type.Array(ReferencePage, { minItems: 1, maxItems: 3, description: "只用于 ChalkLee：与页面并排的参考，{path, page} 是 PDF 原稿的一页，{path} 是工作区中的 PNG、JPG 图片，{attachment} 是对话中附带的图片；按顺序与 pages 一一对应，参考比页面少时，其余页面都与最后一项并排" })),
       measure: Type.Optional(Type.Boolean({ description: "PDF 原稿和 ChalkLee：量出每页的尺寸 measured：各种文字的字号、字体、颜色、行距，每一行的基线和左右位置，色块、线条、图片的位置和颜色；单位磅，从页面左上角算起。照一份 PDF 排版前先量它，直接按读数设置，不要估" })),
-      sourceOffset: Type.Optional(Type.Integer({ minimum: 0, description: "HTML 网页和 Markdown：从原文的这个位置继续读，取上次返回的 nextSourceOffset" })),
+      sourceOffset: Type.Optional(Type.Integer({ minimum: 0, description: "HTML 网页、Markdown 和 ChalkLee 技能：从原文的这个位置继续读，取上次返回的 nextSourceOffset" })),
       steps: Type.Optional(Type.Array(Type.Union([
         Type.Object({ click: Type.String({ minLength: 1, maxLength: 300, description: "CSS 选择器，或按钮、链接等控件上的文字" }) }, strict),
         Type.Object({ clickAt: Type.Object({ x: Type.Number({ minimum: 0, maximum: 1280 }), y: Type.Number({ minimum: 0, maximum: 800 }) }, strict) }, strict),
@@ -869,7 +866,16 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         }, { documents: [documentRef(page.path)] }, (shots?.images ?? []).flatMap(image => dataImage(image.dataUrl)));
       }
       if (steps) throw new Error("steps 只用于 HTML 网页。");
-      if (sourceOffset && !isMarkdownKind(info.kind)) throw new Error("sourceOffset 只用于 HTML 网页和 Markdown。");
+      const skillText = async (file: string, revision?: string) => {
+        const read = await host.documents.readText(file, Infinity);
+        if (revision && read.revision !== revision) throw new Error("技能内容已变化，请从头重新读取。");
+        const { part, paging } = sourcePart(read.text, sourceOffset ?? 0, ASSISTANT_SOURCE_CHARS);
+        return { revision: read.revision, text: part, ...paging, ...(paging.truncated ? { textTruncated: true } : {}) };
+      };
+      if (sourceOffset && !isMarkdownKind(info.kind)) {
+        if (info.kind !== "chalklee" || !await isWorkspaceSkill(host.root, info.path)) throw new Error("sourceOffset 只用于 HTML 网页、Markdown 和 ChalkLee 技能。");
+        return output({ path: relative(host.root, info.path), ...await skillText(info.path, expectedRevision) }, { documents: [documentRef(info.path)] });
+      }
       if (isConvertibleKind(info.kind)) {
         const source = await host.documents.previewSource(info.path, pages, signal, measure === true);
         signal?.throwIfAborted();
@@ -888,8 +894,8 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         path: string; revision: string; pageCount: number; audit?: unknown; layout?: unknown; unmatchedCss?: string[]; renderedHtml?: string; htmlTruncated?: boolean; previewUrl?: string; images?: Array<{ page: number; dataUrl: string; measure?: PageMeasure }>;
       };
       signal?.throwIfAborted();
-      // A skill is read through, so its words come whole rather than only as pictures of its pages.
-      const skill = await isWorkspaceSkill(host.root, preview.path) ? await host.documents.readText(preview.path) : null;
+      // Text can continue without rendering the same pages again.
+      const skill = await isWorkspaceSkill(host.root, preview.path) ? await skillText(preview.path, preview.revision) : null;
       const shown = preview.images ?? [];
       // The reference read once for all the pages beside it.
       const references = compareWith ? await Promise.all(compareWith.map(reference => host.documents.referencePicture(reference, pictureSources(host), signal))) : [];
@@ -900,7 +906,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         path: relative(host.root, preview.path), revision: preview.revision, ...(target ? { version: target } : {}), pageCount: preview.pageCount, pages: shown.map(image => image.page), audit: preview.audit,
         ...(compareWith ? { compared: shown.map((image, index) => `第 ${image.page} 页（右）对照 ${referenceName(compareWith[besides(index)])}（左）`) } : {}),
         ...(compareWith || measure ? { measured: shown.map((image, index) => measuredBeside(image, compareWith && references[besides(index)])) } : {}),
-        ...(skill ? { text: skill.text, ...(skill.truncated ? { textTruncated: true } : {}) } : {}),
+        ...skill,
         ...(preview.layout ? { layout: preview.layout } : {}), ...(preview.unmatchedCss?.length ? { unmatchedCss: preview.unmatchedCss } : {}),
         ...(html ? { renderedHtml: preview.renderedHtml, htmlTruncated: preview.htmlTruncated } : {}), ...(host.surface === "mcp" && preview.previewUrl ? { previewUrl: preview.previewUrl, ...versionedPreview(preview.previewUrl, target) } : {})
       }, { documents: [documentRef(preview.path)] }, images);

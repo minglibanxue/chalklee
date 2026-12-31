@@ -430,8 +430,9 @@
   box-shadow: inset 0 0 0 1.5px var(--cm-theme-accent-ink);
 }
 
-/* Collapsible 收藏夹 drawer docked at the foot of the workspace tree as a concentric inset card. */
+/* Collapsible bottom drawer docked at the foot of the workspace tree as a concentric inset card. */
 .tree-favorites {
+  --drawer-content: var(--cm-ui-surface-bright);
   position: relative;
   flex: 0 1 auto;
   min-width: 0;
@@ -441,7 +442,7 @@
   margin: 0 6px 8px;
   border: .5px solid var(--cm-ui-border);
   border-radius: 8px;
-  background: var(--cm-ui-surface-soft);
+  background: var(--cm-ui-group-surface);
   transition: border-color 200ms ease-out, background-color 200ms ease-out, box-shadow 200ms ease-out;
 }
 
@@ -464,12 +465,13 @@
 }
 
 .tree-favorites.drop-target {
+  --drawer-content: var(--cm-theme-step-2);
   border-color: var(--cm-theme-accent);
   background: var(--cm-theme-step-3);
   box-shadow: 0 0 0 1px rgb(var(--cm-theme-accent-rgb) / .18);
 }
 
-.tree-favorites.drop-target .tree-favorites-label {
+.tree-favorites.drop-target [data-section-button="favorites"] {
   color: var(--cm-theme-accent-ink);
 }
 
@@ -509,54 +511,201 @@
 }
 
 .tree-favorites-header {
+  container-type: inline-size;
   flex: none;
-  padding: 3px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
 }
 
+/* Draw the rule behind the tabs so the active tab meets the list without a seam. */
 .tree-favorites.is-open > .tree-favorites-header {
-  padding-bottom: 1px;
+  padding-bottom: 0;
+  box-shadow: inset 0 -.5px var(--cm-ui-divider);
 }
 
-.tree-favorites-label {
-  width: 100%;
+.tree-favorites-label,
+.tree-drawer-toggle {
   height: 26px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 7px;
+  justify-content: center;
   border: 0;
   border-radius: 5.5px;
   background: transparent;
   color: var(--cm-ui-muted);
-  text-align: left;
+  font-size: var(--cm-font-size-small);
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.tree-favorites.is-open .tree-favorites-label {
-  color: var(--cm-ui-heading);
+.tree-favorites-label {
+  flex: 1 1 auto;
+  gap: 3px;
+  padding: 0 3px;
+  border: .5px solid transparent;
+  border-bottom: 0;
 }
 
-.tree-favorites-icon {
+.tree-drawer-toggle {
   flex: none;
+  width: 22px;
+  padding: 0;
 }
 
-.tree-favorites-label > strong {
-  font-size: var(--cm-font-size-small);
+.tree-favorites-label[aria-expanded="true"] {
+  color: var(--cm-theme-accent-ink);
+  background: var(--drawer-content);
+  border-color: var(--cm-ui-border);
+  border-radius: 5.5px 5.5px 0 0;
   font-weight: 600;
-  line-height: 18px;
-  white-space: nowrap;
 }
 
-.tree-favorites-count {
-  font-size: var(--cm-font-size-small);
-  font-weight: 400;
-  line-height: 18px;
-  color: var(--cm-ui-subtle);
-  font-variant-numeric: tabular-nums;
+.workspace-section-icon {
+  flex: none;
+  --icon-solid: var(--icon-shade);
 }
+
+.workspace-section-icon.lucide-star {
+  --icon-solid: var(--cm-favorite-star-stroke);
+  --icon-accent: var(--cm-favorite-star-stroke);
+  --icon-shade: var(--cm-favorite-star-outline);
+  --icon-highlight: var(--cm-favorite-star-highlight);
+  --icon-tint: var(--cm-favorite-star-soft);
+}
+
+.workspace-section-icon.lucide-archive {
+  --icon-accent: var(--cm-archive-icon-body);
+  --icon-shade: var(--cm-archive-icon-lid);
+  --icon-highlight: var(--cm-archive-icon-highlight);
+  --icon-tint: var(--cm-archive-icon-soft);
+}
+
+/* The lid stays blue even when the box is empty. */
+.workspace-section-icon.lucide-archive > rect {
+  fill: var(--icon-highlight);
+}
+
+.workspace-section-icon.lucide-archive > path:last-of-type {
+  stroke: var(--icon-shade);
+  stroke-width: 2.4;
+}
+
+.workspace-section-icon.lucide-archive[data-active="true"] > rect {
+  fill: var(--icon-accent);
+  stroke: var(--icon-shade);
+}
+
+.workspace-section-icon.lucide-archive[data-active="true"] > path:last-of-type {
+  stroke: var(--cm-ui-surface-bright);
+}
+
+.workspace-section-icon.lucide-lightbulb {
+  --icon-highlight: var(--cm-skills-icon-highlight);
+  --icon-accent: var(--cm-skills-icon);
+  --icon-shade: var(--cm-skills-icon-shadow);
+  --icon-tint: var(--cm-skills-icon-soft);
+  overflow: visible;
+  transform: rotate(23deg) translateY(1px) scaleX(1.06);
+}
+
+.workspace-section-icon.lucide-lightbulb > path:first-child {
+  transform-origin: 50% 8px;
+  transform: scale(1.1);
+}
+
+.workspace-section-icon.lucide-lightbulb > path:not(:first-child) {
+  stroke: var(--cm-ui-muted);
+  transform: translateY(4px) scaleY(.625);
+  stroke-width: 3.25;
+}
+
+.workspace-section-icon > .lucide-sun,
+.skill-bulb-filament {
+  color: var(--cm-skills-icon);
+}
+
+.skill-bulb-filament > path:last-child {
+  transform: translate(-2px, 2px);
+}
+
+.workspace-section-icon[data-active="true"] .skill-bulb-filament {
+  color: var(--cm-ui-surface-bright);
+}
+
+.tree-favorites-label:focus-visible,
+.tree-drawer-toggle:focus-visible {
+  outline: 2px solid var(--cm-theme-accent-deep);
+  outline-offset: -2px;
+}
+
+@container (max-width: 215px) {
+  .tree-favorites-label > .workspace-section-icon {
+    display: none;
+  }
+  .tree-drawer-toggle {
+    width: 20px;
+  }
+}
+
+.tree-drawer-empty {
+  padding: 12px 8px;
+  font-size: var(--cm-font-size-small);
+  line-height: 18px;
+  text-align: center;
+  color: var(--cm-ui-subtle);
+}
+
+.tree-new-skill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5.5px;
+  background: transparent;
+  color: var(--cm-theme-accent-ink);
+  font-size: var(--cm-font-size-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.tree-new-skill:only-child {
+  justify-content: center;
+  min-height: 42px;
+  font-size: var(--cm-font-size-body);
+}
+.tree-new-skill:focus-visible { outline: 2px solid var(--cm-theme-accent); outline-offset: -2px; }
+.tree-new-skill:disabled { opacity: .5; cursor: default; }
+
+.ai-import-dialog.new-skill-dialog {
+  width: min(450px, calc(100vw - 32px));
+  box-sizing: border-box;
+  border: .5px solid var(--cm-ui-border);
+}
+.ai-import-dialog.new-skill-dialog :is(input:not([type="checkbox"]):not([type="radio"]), textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: .5px solid var(--cm-ui-border-strong);
+  border-radius: 7px;
+  color: var(--cm-ui-text);
+  background: var(--cm-ui-surface);
+  font: inherit;
+  font-size: var(--cm-font-size-body);
+  line-height: 1.6;
+  resize: vertical;
+}
+.new-skill-dialog textarea:focus-visible { outline: 2px solid var(--cm-theme-accent); outline-offset: 2px; }
+.ai-import-dialog.new-skill-dialog [role="alert"] { color: var(--cm-ui-danger); }
+.ai-import-dialog.new-skill-dialog footer button { border-width: .5px; }
+.ai-import-dialog.new-skill-dialog .skill-example { margin-right: auto; border-color: transparent; padding-inline: 4px; }
 
 .tree-favorites-chevron {
-  margin-left: auto;
   flex: none;
   color: var(--cm-ui-subtle);
   transition: transform 250ms ease-out;
@@ -574,6 +723,7 @@
   flex-direction: column;
   overflow: hidden;
   border-radius: 0 0 7.5px 7.5px;
+  background: var(--drawer-content);
 }
 
 .tree-favorites-body > .sidebar-overlay-scroll-shell {
@@ -591,11 +741,20 @@
 }
 
 .app-shell .tree-favorites-list {
-  padding: 1px 3px 5px;
+  padding: 3px 3px 6px;
 }
 
 .app-shell .tree-favorites-list :is(.tree-file, .tree-folder-label) {
   border-radius: 5.5px;
+}
+
+/* Flat file lists without top-level folders drop the empty disclosure gutter so file icons align with the header. */
+.app-shell .tree-favorites-list:not(:has(.tree-folder, .tree-folder-label)) .tree-file.source {
+  padding-left: 32px;
+}
+
+.app-shell .tree-favorites-list:not(:has(.tree-folder, .tree-folder-label)) .tree-file.source > :is(.document-file-icon, .tree-file-converting) {
+  left: 10px;
 }
 
 .workspace-tree-creation { --workspace-name-error: var(--cm-ui-danger); }

@@ -74,7 +74,7 @@ export function assistantContextLines(context: AssistantUiContext, relative: (fi
     }
   }
   for (const file of context.attachedFiles ?? []) {
-    lines.push(`${file.kind === "directory" ? "附带文件夹" : "附带文件"}：${relative(file.path, file.kind === "directory")}`);
+    lines.push(`${file.skill ? "指定技能" : file.kind === "directory" ? "附带文件夹" : "附带文件"}：${relative(file.path, file.kind === "directory")}`);
   }
   if (images) lines.push(`附带图片：${images} 张（${Array.from({ length: images }, (_, index) => `图片 ${firstImage + index}`).join("、")}，随消息发送，不在工作区中；插入试卷时 attachment 用这个编号）`);
   if (context.basketCount) lines.push(`选题篮：${context.basketCount} 题`);

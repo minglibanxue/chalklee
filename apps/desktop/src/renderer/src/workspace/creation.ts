@@ -1,4 +1,4 @@
-import type { WorkspaceDirectoryNode, WorkspaceNode, WorkspaceSnapshot } from "../../../shared/contracts";
+import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { findWorkspaceDirectoryTrail } from "./breadcrumbs";
 
@@ -31,4 +31,13 @@ export function addWorkspaceEntry(snapshot: WorkspaceSnapshot, directoryPath: st
   }
   const root = update(snapshot.root);
   return { ...snapshot, root, fileCount: snapshot.fileCount + (added && entry.kind === "file" ? 1 : 0) };
+}
+
+/** The watcher may already have delivered the folder, the new skill or both. */
+export function addWorkspaceSkill(snapshot: WorkspaceSnapshot, directory: WorkspaceDirectoryNode, packageDirectory: WorkspaceDirectoryNode, file: WorkspaceFileNode): WorkspaceSnapshot {
+  const folder = snapshot.root.children.find(node => node.path === directory.path);
+  const current = folder ? snapshot : addWorkspaceEntry(snapshot, snapshot.root.path, directory);
+  const withPackage = folder?.kind === "directory" && folder.children.some(node => node.path === packageDirectory.path)
+    ? current : addWorkspaceEntry(current, directory.path, packageDirectory);
+  return addWorkspaceEntry(withPackage, packageDirectory.path, file);
 }

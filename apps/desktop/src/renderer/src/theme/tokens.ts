@@ -37,6 +37,7 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
   const surface = light ? neutral[0] : neutral[1];
   const onAccent = light ? "#ffffff" : neutral[0];
   const folder = light ? amber : amberDark;
+  const archive = getThemeScale("blue", appearance);
   const pdf = light ? red : redDark;
   const html = light ? plum : plumDark;
   const tex = light ? grass : grassDark;
@@ -155,6 +156,17 @@ export function getThemeCssVariables(color: ThemeColor, appearance: ThemeAppeara
     "--cm-folder-icon-back": light ? folder.amber11 : folder.amber8,
     "--cm-favorite-star-fill": folder.amber9,
     "--cm-favorite-star-stroke": folder.amber10,
+    "--cm-favorite-star-soft": folder.amber4,
+    "--cm-favorite-star-highlight": light ? folder.amber5 : folder.amber12,
+    "--cm-favorite-star-outline": folder.amber11,
+    "--cm-archive-icon-soft": archive[4],
+    "--cm-archive-icon-body": light ? archive[8] : archive[9],
+    "--cm-archive-icon-lid": light ? archive[10] : archive[7],
+    "--cm-archive-icon-highlight": light ? archive[7] : archive[10],
+    "--cm-skills-icon-soft": light ? violet.violet5 : violetDark.violet5,
+    "--cm-skills-icon-highlight": light ? violet.violet8 : violetDark.violet12,
+    "--cm-skills-icon": light ? violet.violet9 : violetDark.violet11,
+    "--cm-skills-icon-shadow": light ? violet.violet11 : violetDark.violet9,
     "--cm-pdf-icon-accent": light ? pdf.red9 : pdf.red11,
     "--cm-pdf-icon-strong": light ? pdf.red11 : pdf.red9,
     "--cm-docx-icon-accent": light ? docx.teal9 : docx.teal11,

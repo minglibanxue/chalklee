@@ -1,4 +1,5 @@
 import { workspaceListing } from "../shared/workspaceListing";
+import type { SkillDraft } from "../shared/skills";
 import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage, validatedPrintScale } from "./workspace/pdfExport";
 import { assertExportFormatEnabled } from "../shared/document/output";
 import { saveWsdExport } from "./workspace/wsdExport";
@@ -21,7 +22,7 @@ import { installQaHarness } from "./dev/qaHarness";
 import { captureHtmlPage, type HtmlPageStep } from "./workspace/htmlPageShots";
 import { isHtmlKind, isMarkdownKind } from "../shared/document/kinds";
 import { isValidLayoutSamplePath } from "../shared/document/layoutSample";
-import { copyPageVersion, createHtmlPageServer, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
+import { copyPageVersion, createHtmlPageServer, createWorkspaceSkill, listWorkspacePageVersions, readWorkspacePage, restorePageVersion, HTML_PAGE_SCHEME, HTML_PAGE_SCHEME_PRIVILEGES, serveHtmlPageRequest } from "./workspace/htmlPages";
 import { createWorkspaceChalkLee, createWorkspaceDirectory, documentFingerprint, documentKind, inspectWorkspaceDocument, openPaperHistoryId, PREVIEW_PAPER_BYTES, readWindowDocument, readWindowDocumentRange, readWorkspaceDocument, resolveWorkspaceEntry, scanWorkspace as scanWorkspaceFiles, writeWorkspaceDocument } from "./workspace/files";
 import { openWorkspaceArchiveValidationCache } from "./workspace/archiveValidationCache";
 import { availableRecentWorkspaces, forgetRecentWorkspace, parseRecentWorkspaces, rememberRecentWorkspace } from "./workspace/recentWorkspaces";
@@ -2420,6 +2421,11 @@ function registerIpc(): void {
   handleDesktop("document:create-chalklee", async (_event, directoryPath: string, fileName: string, data: ArrayBuffer) => {
     const workspaceRoot = requireRoot();
     return createWorkspaceChalkLee(workspaceRoot, directoryPath, fileName, data);
+  });
+
+  handleDesktop("workspace:create-skill", (_event, root: string, draft: SkillDraft) => {
+    if (root !== requireRoot()) throw new Error("工作区已切换。");
+    return createWorkspaceSkill(root, draft);
   });
 
   handleDesktop("workspace:create-directory", async (_event, directoryPath: string, name: string) => {

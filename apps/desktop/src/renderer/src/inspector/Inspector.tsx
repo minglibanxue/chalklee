@@ -330,6 +330,7 @@ function SourceFileProperties({ file, conversions = [], onOpenFile }: Pick<Inspe
         <span>{modifiedAt.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" })}</span>
         <small>{modifiedAt.toLocaleTimeString("zh-CN", { hour12: false })}</small>
       </time> : "未知"}</dd></div>
+      {file.skill?.displayName && <div><dt>技能名称</dt><dd>{file.skill.displayName}</dd></div>}
       {file.skill?.description ? <div><dt>用途</dt><dd>{file.skill.description}</dd></div> : null}
       {/* Converting makes a separate document: later edits here do not reach it, which "转换后改过" says. */}
       {conversions.length ? <div><dt>已转换为</dt><dd>{conversions.slice(0, 3).map(({ file: result, edited }) =>

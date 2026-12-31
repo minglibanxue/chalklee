@@ -4,6 +4,7 @@ import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { workspaceFavoriteEntries } from "./favoriteEntries";
+import { QUESTION_COLLECTION_FOLDER } from "../../../shared/questionBank/search";
 import { WorkspaceTree } from "./WorkspaceTree";
 import { DEFAULT_WORKSPACE_SORT } from "./sorting";
 import { WORKSPACE_ENTRY_DRAG_TYPE } from "./drag";
@@ -60,14 +61,14 @@ const inTree = (path: string) => Array.from(container.querySelectorAll<HTMLEleme
 
 function mount(paths: string[], { open = true, query = "", keptPaths = paths, keptOpen = [] as string[], revealRequest = null as { id: number; path: string; kept?: string } | null,
   creation = undefined as { directoryPath: string; kept?: string } | undefined, renaming = undefined as { path: string; kept?: string } | undefined } = {}) {
-  const props = { onOpen: vi.fn(), onToggle: vi.fn(), onSelectPath: vi.fn(), onReveal: vi.fn(), onSet: vi.fn(), onMove: vi.fn(), onKeptToggle: vi.fn(), onOpenChange: vi.fn() };
+  const props = { onOpen: vi.fn(), onToggle: vi.fn(), onSelectPath: vi.fn(), onReveal: vi.fn(), onSet: vi.fn(), onMove: vi.fn(), onKeptToggle: vi.fn(), onOpenChange: vi.fn(), createSkill: vi.fn() };
   const node = renaming ? [tree, ...tree.children.flatMap(item => item.kind === "directory" ? [item, ...item.children] : [item])].find(item => item.path === renaming.path)! : undefined;
   act(() => root.render(<WorkspaceTree root={tree} expanded={new Set(["/workspace/七上"])} activePath={null} query={query} sort={DEFAULT_WORKSPACE_SORT} revealRequest={revealRequest}
     creationControls={creation ? { creation: { id: 1, kind: "chalklee", initialName: "未命名.chalklee", ...creation }, onCreate: vi.fn(), onCancel: vi.fn() } : undefined}
     renameControls={renaming ? { id: 1, node: node!, kept: renaming.kept, onRename: vi.fn(), onCancel: vi.fn() } : undefined}
     favorites={{ has: path => keptPaths.includes(path), onSet: props.onSet }}
     favoriteList={{ paths, open, onOpenChange: props.onOpenChange, expanded: new Set(keptOpen), onToggle: props.onKeptToggle }}
-    fileActions={{ onMove: props.onMove } as never}
+    fileActions={{ onMove: props.onMove, createSkill: props.createSkill } as never}
     onSelectPath={props.onSelectPath} onReveal={props.onReveal} onToggle={props.onToggle} onOpen={props.onOpen} />));
   return props;
 }
@@ -79,20 +80,86 @@ function dragFrom(path: string) {
   return transfer;
 }
 
-describe("收藏夹 drawer at the foot of the tree", () => {
-  it("shows only once something still in the workspace is kept, docked after the tree, and not during a search", () => {
+describe("workspace drawer at the foot of the tree", () => {
+  it("lets a teacher start the first skill from an example and writes nothing until confirmed", async () => {
+    const { createSkill } = mount([]);
+    const button = (label: string) => Array.from(document.querySelectorAll("button")).find(item => item.textContent === label)!;
+    dispatch(button("技能"), "click");
+    dispatch(button("新建技能"), "click");
+    expect(button("创建").disabled).toBe(true);
+    dispatch(button("填入示例"), "click");
+    dispatch(button("取消"), "click");
+    expect(createSkill).not.toHaveBeenCalled();
+    dispatch(button("技能"), "contextmenu", { clientX: 60, clientY: 80 });
+    const item = Array.from(document.querySelectorAll('[role="menuitem"]')).find(row => row.textContent?.includes("新建技能"))!;
+    dispatch(item, "click");
+    dispatch(button("填入示例"), "click");
+    createSkill.mockRejectedValueOnce(new Error("名称已存在")).mockResolvedValueOnce(undefined);
+    const submit = () => act(async () => { document.querySelector("form")!.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true })); });
+    await submit();
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("名称已存在");
+    const draft = createSkill.mock.calls[0][0];
+    expect(draft).toMatchObject({ name: expect.stringMatching(/\S/), description: expect.stringMatching(/\S/), instructions: expect.stringMatching(/\S/) });
+    await submit();
+    expect(createSkill).toHaveBeenLastCalledWith(draft);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("offers all three sections even without favorites, and leaves the whole pane to search results", () => {
     mount([]);
-    expect(heading()).toBeNull();
+    expect(keptRows()).toEqual([]);
+    expect(container.textContent).toContain("还没有收藏");
     mount(["/workspace/讲义"]);
-    expect(heading()).toBeNull();
+    expect(keptRows()).toEqual([]);
     mount(["/workspace/教学计划.chalklee"], { query: "计划" });
     expect(heading()).toBeNull();
     mount(["/workspace/教学计划.chalklee"]);
-    expect(heading()?.querySelector("strong")?.textContent).toBe("收藏夹");
-    expect(heading()?.querySelector(".tree-favorites-count")?.textContent).toBe("1");
+    expect(Array.from(container.querySelectorAll(".tree-favorites-label"), item => item.textContent)).toEqual(["收藏", "归档题目", "技能"]);
     const shell = container.querySelector(".workspace-tree-shell")!;
     const drawer = container.querySelector(".tree-favorites")!;
     expect(shell.lastElementChild).toBe(drawer);
+  });
+
+  it("switches between real root folders without duplicating rows or treating files as favorites", () => {
+    const archive = "/workspace/" + QUESTION_COLLECTION_FOLDER, skills = "/workspace/技能";
+    const task = file(skills, "出题.chalklee");
+    const packagePath = skills + "/practice";
+    const entry: WorkspaceFileNode = { ...file(packagePath, "SKILL.md"), extension: "md", skill: { displayName: "课后练习", description: "按讲义出题" } };
+    const paper = file(archive, "2026年12月.chalklee");
+    const data = folder("/workspace", [
+      folder(archive, [file(archive, "2026年9月.chalklee"), paper]), folder(skills, [task, folder(packagePath, [entry])]),
+      folder("/workspace/例子", [folder("/workspace/例子/技能", [])])
+    ]);
+    const onOpen = vi.fn(), onOpenChange = vi.fn(), onSelectPath = vi.fn();
+    function show(query = "", revealRequest: { id: number; path: string } | null = null) {
+      act(() => root.render(<WorkspaceTree root={data} expanded={new Set(["/workspace/例子"])} activePath={null} query={query}
+        sort={DEFAULT_WORKSPACE_SORT} revealRequest={revealRequest} onOpen={onOpen} onSelectPath={onSelectPath} onToggle={vi.fn()}
+        favoriteList={{ paths: [], open: true, onOpenChange, expanded: new Set(), onToggle: vi.fn() }} />));
+    }
+    show();
+    expect(inTree(archive)).toBeUndefined();
+    expect(inTree(skills)).toBeUndefined();
+    expect(inTree("/workspace/例子/技能")).toBeDefined();
+    dispatch(container.querySelector('[data-section-button="archive"]')!, "click");
+    expect(keptRows()).toEqual(["2026年12月", "2026年9月"]);
+    dispatch(kept(paper.path), "click");
+    expect(onOpen).toHaveBeenCalledWith(paper);
+    expect(onSelectPath).toHaveBeenCalledWith(paper.path);
+    const skillsButton = container.querySelector('[data-section-button="skills"]')!;
+    dispatch(skillsButton, "click");
+    expect(keptRows()).toEqual(["课后练习", task.name]);
+    dispatch(kept(packagePath), "click");
+    expect(onOpen).toHaveBeenLastCalledWith(entry);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    dispatch(skillsButton, "click");
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    show("课后练习");
+    expect(inTree(entry.path)).toBeDefined();
+    show("出题");
+    expect(inTree(task.path)).toBeDefined();
+    expect(heading()).toBeNull();
+    show("", { id: 1, path: paper.path });
+    expect(kept(paper.path)).not.toBeNull();
   });
 
   it("lists what is kept in the tree's order, leaving out what is no longer there", () => {
@@ -144,6 +211,15 @@ describe("收藏夹 drawer at the foot of the tree", () => {
     expect(props.onSet).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ path: "/workspace/七上/Unit 3" })], true);
     expect(props.onMove).not.toHaveBeenCalled();
     expect(container.querySelector(".tree-favorites.drop-target")).toBeNull();
+  });
+
+  it("does not favorite or move entries dropped on another section's button", () => {
+    const props = mount(["/workspace/教学计划.chalklee"]);
+    const transfer = dragFrom("/workspace/七上/Unit 3");
+    const archive = container.querySelector('[data-section-button="archive"]')!;
+    dispatch(archive, "drop", { dataTransfer: transfer });
+    expect(props.onSet).not.toHaveBeenCalled();
+    expect(props.onMove).not.toHaveBeenCalled();
   });
 
   it("moves what is dropped on a kept folder into that folder, as the tree does", () => {

@@ -1,8 +1,15 @@
 import type { AssistantUiContext } from "../../../shared/agent/assistant";
 import { assistantContextLines } from "../../../shared/agent/contextLines";
+import { skillAt } from "../../../shared/skills";
 import type { AssistantTurn } from "./assistantTurns";
 
 const STEPS_LISTED = 8;
+
+/** Name the exact files even if the external app connected before these skills were created. */
+function skillInstructions(paths: string[], labels?: (string | undefined)[]) {
+  const names = paths.map((path, index) => `《${labels?.[index] ?? skillAt(path)?.name ?? path}》（${path}）`).join("、");
+  return `这次请使用技能${names}。先用 workspace_list 确认当前工作区中的技能，再用 document_preview 读完最新全文和其中链接的样板。返回 nextSourceOffset 时用 sourceOffset 继续读。找不到或读不全时请告诉我，先不要执行。`;
+}
 
 /**
  * What the teacher pastes into an AI app outside ChalkLee when ChalkLee AI stopped partway through a request because its
@@ -22,6 +29,7 @@ export function assistantHandOffText(turn: AssistantTurn, reason = "模型余额
   return [
     `请通过已连接的 ChalkLee MCP，接着完成我在 ChalkLee 里交给 ChalkLee AI 的事，它因${reason}没做完：「${user.text.trim()}」。`,
     where ? `${where}。` : "",
+    context?.skills?.length ? skillInstructions(context.skills, context.skillNames) : "",
     context?.folders?.length ? `当时附带的文件夹（相对于工作区）是${context.folders.map(folder => `“${folder}”`).join("、")}。` : "",
     context?.images ? `我当时附了 ${context.images} 张图片，需要的话我再发给你。` : "",
     done.length ? `ChalkLee AI 已经做了：${done.slice(0, STEPS_LISTED).join("；")}${done.length > STEPS_LISTED ? " 等" : ""}，不要重复做。` : "",
@@ -36,10 +44,12 @@ export function assistantHandOffText(turn: AssistantTurn, reason = "模型余额
  */
 export function externalRequestText(text: string, context: AssistantUiContext, relative: (file: string) => string, images = 0): string {
   // Other open papers and framed places are for ChalkLee AI's own conversation; the frames hand themselves over.
-  const seen = assistantContextLines({ ...context, openDocuments: [], sourceFrames: null }, relative)
+  const skills = context.attachedFiles?.filter(file => file.skill) ?? [];
+  const seen = assistantContextLines({ ...context, attachedFiles: context.attachedFiles?.filter(file => !file.skill), openDocuments: [], sourceFrames: null }, relative)
     .filter(line => context.activeDocument || context.place === "library" || line !== "当前没有打开文档");
   return [
     `请通过已连接的 ChalkLee MCP，在 ChalkLee 当前工作区中帮我做这件事：「${text.trim()}」`,
+    ...skills.length ? [skillInstructions(skills.map(file => relative(file.path)), skills.map(file => file.skill))] : [],
     ...seen.length ? ["我在 ChalkLee 中看的是（路径相对于工作区）：", ...seen] : [],
     ...images ? [`我还附了 ${images} 张图片，复制不过来，需要的话我再发给你。`] : []
   ].join("\n");

@@ -1,21 +1,25 @@
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode } from "../../../shared/contracts";
 import { joinWorkspacePath, type QuestionBasketItem } from "../../../shared/questionBank/search";
 import { externallyMovedFile } from "../workspace/mutations";
+import { drawerFolders } from "../workspace/drawer";
 
 function indexWorkspaceEntries(root?: WorkspaceDirectoryNode) {
   const files: WorkspaceFileNode[] = [];
   const byPath = new Map<string, WorkspaceFileNode>();
   const byId = new Map<string, WorkspaceFileNode>();
   const directoryPaths: string[] = [];
-  const walk = (nodes: WorkspaceNode[]) => {
+  const drawer = root && drawerFolders(root);
+  const walk = (nodes: WorkspaceNode[], inDrawer = false) => {
     for (const node of nodes) {
       if (node.kind === "file") {
         files.push(node);
         byPath.set(node.path, node);
         if (!byId.has(node.fileId)) byId.set(node.fileId, node);
       } else {
-        directoryPaths.push(node.path);
-        walk(node.children);
+        // Expand/collapse all applies to the main tree, not the independently browsed drawer.
+        const separate = inDrawer || Boolean(drawer?.includes(node));
+        if (!separate) directoryPaths.push(node.path);
+        walk(node.children, separate);
       }
     }
   };

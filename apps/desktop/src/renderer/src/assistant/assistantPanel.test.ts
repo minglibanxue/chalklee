@@ -172,6 +172,16 @@ describe("handing a request to an app outside ChalkLee", async () => {
   it("says nothing of a document when none is open", () => {
     expect(externalRequestText("整理一下目录", base, relative)).toBe("请通过已连接的 ChalkLee MCP，在 ChalkLee 当前工作区中帮我做这件事：「整理一下目录」");
   });
+  it("names the selected skill by folder and exact path for both an initial and a resumed hand-off", () => {
+    const path = "技能/数学/堂练/SKILL.md";
+    const initial = externalRequestText("出题", { ...base, attachedFiles: [{ path: "/w/" + path, name: "SKILL.md", kind: "md", skill: "堂练" }] }, relative);
+    const [turn] = assistantTurns([{ role: "user", id: "u1", text: "出题", timestamp: 0, context: { skills: [path] } }], false, null, null);
+    for (const text of [initial, assistantHandOffText(turn)]) {
+      expect(text).toContain(`《堂练》（${path}）`);
+      expect(text).toContain("document_preview");
+      expect(text).not.toContain("附带文件：");
+    }
+  });
   it("names why ChalkLee AI stopped", () => {
     const [turn] = assistantTurns([user("u1", "补答案"), reply("a1", [{ type: "text", text: "" }], { errorMessage: "401" })], false, null, null);
     expect(assistantHandOffText(turn)).toContain("它因模型余额或额度不足没做完：「补答案」");

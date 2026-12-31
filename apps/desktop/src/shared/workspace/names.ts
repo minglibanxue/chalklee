@@ -10,14 +10,15 @@ export function workspaceRenameName(requestedName: string, originalName: string,
   return name.toLowerCase().endsWith(extension.toLowerCase()) ? name : `${name}${extension}`;
 }
 
-export function workspaceEntryName(requestedName: string, kind: WorkspaceCreationKind): string {
+export function workspaceEntryName(requestedName: string, kind: WorkspaceCreationKind | "skill"): string {
   const name = kind === "chalklee"
     ? requestedName.trim().replace(/\.chalklee$/i, "").trim()
-    : requestedName.trim();
-  const label = kind === "chalklee" ? "文档" : "文件夹";
+    : kind === "skill" ? requestedName.trim().replace(/\.(md|markdown)$/i, "").trim() : requestedName.trim();
+  const label = kind === "chalklee" ? "文档" : kind === "skill" ? "技能" : "文件夹";
   if (!name || /[\\/\0]/.test(name)) throw new Error(`请输入有效的${label}名称，不能包含 / 或 \\。`);
   if (name.startsWith(".") || name.startsWith("~$") || name === "Thumbs.db") {
     throw new Error(`${label}名称不能以 . 或 ~$ 开头，也不能使用 Thumbs.db。`);
   }
+  if (kind === "skill" && (/[\r\n]/.test(name) || name.length > 180)) throw new Error("请在一行内填写技能名称，最多 180 个字符。");
   return kind === "chalklee" ? `${name}.chalklee` : name;
 }

@@ -3,7 +3,8 @@ import path from "node:path";
 import { readChalkLeeArchiveMetadata, type ChalkLeeDocument } from "@chalklee/format";
 import { agentDocumentText } from "../../shared/agent/documentEditing";
 import type { WorkspaceFileNode } from "../../shared/contracts";
-import { SKILLS_FOLDER, firstLine, skillAt, skillDescription } from "../../shared/skills";
+import { SKILLS_FOLDER, firstLine, skillAt, type SkillInfo } from "../../shared/skills";
+import { markdownSkillInfo } from "./skillSource";
 
 export interface WorkspaceSkill {
   name: string;
@@ -14,7 +15,8 @@ export interface WorkspaceSkill {
 
 /** Enough of a page for its opening YAML or first line. */
 const HEAD_BYTES = 16 * 1024;
-export const MAX_SKILLS = 100;
+// Limit simultaneous archive reads, not the number of files that can be selected as skills.
+const DESCRIPTION_BATCH = 16;
 const SKILL_MD = /^skill\.md$/i;
 
 /**
@@ -30,14 +32,14 @@ export function chalkLeeSkillDescription(document: ChalkLeeDocument): string {
 const documentDescriptions = new Map<string, { version: string; value: Promise<string> }>();
 
 /** What a skill file says it is for: a page's first few kilobytes, or a document's first line. */
-export async function readSkillDescription(file: string): Promise<string> {
+async function readSkillInfo(root: string, file: string): Promise<SkillInfo> {
   if (/\.chalklee$/i.test(file)) {
     const info = await stat(file), version = [info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs].join(":");
     const cached = documentDescriptions.get(file);
-    if (cached?.version === version) return cached.value;
+    if (cached?.version === version) return { description: await cached.value };
     const value = readFile(file).then(readChalkLeeArchiveMetadata).then(({ document }) => chalkLeeSkillDescription(document));
     documentDescriptions.set(file, { version, value });
-    return value.catch(error => { if (documentDescriptions.get(file)?.value === value) documentDescriptions.delete(file); throw error; });
+    return { description: await value.catch(error => { if (documentDescriptions.get(file)?.value === value) documentDescriptions.delete(file); throw error; }) };
   }
   const handle = await open(file, "r");
   try {
@@ -45,37 +47,46 @@ export async function readSkillDescription(file: string): Promise<string> {
     const { bytesRead } = await handle.read(buffer, 0, HEAD_BYTES, 0);
     // A page cut mid-character still reads; a binary file says nothing.
     const text = new TextDecoder("utf-8").decode(buffer.subarray(0, bytesRead));
-    return text.includes("\0") ? "" : skillDescription(text);
+    return markdownSkillInfo(relativeTo(root, file), text.includes("\0") ? "" : text);
   } finally {
     await handle.close();
   }
+}
+
+async function describeSkills(root: string, files: string[]) {
+  const descriptions: SkillInfo[] = [];
+  for (let start = 0; start < files.length; start += DESCRIPTION_BATCH) {
+    const batch = files.slice(start, start + DESCRIPTION_BATCH);
+    descriptions.push(...await Promise.all(batch.map(file => readSkillInfo(root, file).catch(() => ({ description: "" })))));
+  }
+  return descriptions;
 }
 
 /** The skills in the workspace's "技能" folder, by path; none when there is no such folder. */
 export async function readSkills(root: string): Promise<WorkspaceSkill[]> {
   const folder = path.join(root, SKILLS_FOLDER);
   const found: string[] = [];
-  const visit = async (directory: string, depth: number) => {
-    if (depth > 4 || found.length >= MAX_SKILLS) return;
+  const visit = async (directory: string) => {
     const entries = (await readdir(directory, { withFileTypes: true }).catch(() => []))
       .filter(entry => !entry.name.startsWith(".") && !entry.name.startsWith("~$") && !entry.isSymbolicLink());
     // A folder with a SKILL.md is one skill; the rest of it is that skill's materials.
-    const standard = depth > 0 ? entries.find(entry => entry.isFile() && SKILL_MD.test(entry.name)) : undefined;
+    const standard = directory !== folder ? entries.find(entry => entry.isFile() && SKILL_MD.test(entry.name)) : undefined;
     if (standard) { found.push(path.join(directory, standard.name)); return; }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true }))) {
       const full = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(full, depth + 1);
-      else if (entry.isFile() && found.length < MAX_SKILLS && skillAt(relativeTo(root, full))) found.push(full);
+      if (entry.isDirectory()) await visit(full);
+      else if (entry.isFile() && skillAt(relativeTo(root, full))) found.push(full);
     }
   };
   const stats = await lstat(folder).catch(() => null);
   if (!stats?.isDirectory()) return [];
-  await visit(folder, 0);
-  const skills = await Promise.all(found.map(async file => {
+  await visit(folder);
+  const descriptions = await describeSkills(root, found);
+  return found.map((file, index) => {
     const relative = relativeTo(root, file);
-    return { name: skillAt(relative)!.name, path: relative, description: await readSkillDescription(file).catch(() => "") };
-  }));
-  return skills;
+    const { displayName, description } = descriptions[index];
+    return { name: displayName ?? skillAt(relative)!.name, path: relative, description };
+  });
 }
 
 /** Marks the scanned files that are skills with what they are for. */
@@ -90,9 +101,11 @@ export async function markSkills(root: string, files: WorkspaceFileNode[]): Prom
     if (skillAt(relative)) candidates.push({ file, relative });
   }
   const folders = await skillFoldersAbove(root, candidates.map(({ relative }) => relative));
-  const skills = candidates.filter(({ relative }) => skillAt(relative, folders)).slice(0, MAX_SKILLS).map(({ file }) => file);
-  for (const file of documentDescriptions.keys()) if (!skills.some(skill => skill.path === file)) documentDescriptions.delete(file);
-  await Promise.all(skills.map(async file => { file.skill = { description: await readSkillDescription(file.path).catch(() => "") }; }));
+  const skills = candidates.filter(({ relative }) => skillAt(relative, folders)).map(({ file }) => file);
+  const paths = new Set(skills.map(file => file.path));
+  for (const file of documentDescriptions.keys()) if (!paths.has(file)) documentDescriptions.delete(file);
+  const descriptions = await describeSkills(root, skills.map(file => file.path));
+  skills.forEach((file, index) => { file.skill = descriptions[index]; });
 }
 
 /** Whether a workspace file is a skill, not a skill's sample or material. */

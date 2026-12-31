@@ -15,8 +15,9 @@ import { latexSubfiles, pruneWorkspaceNodes } from "./latexSubfiles";
 import { readChalkLeeArchiveMetadata } from "@chalklee/format";
 import type { VerifyWorkspaceArchive } from "./archiveValidation";
 import { openWorkspaceArchiveValidationCache } from "./archiveValidationCache";
-import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills } from "./skills";
-import { SKILLS_FOLDER, skillDescription } from "../../shared/skills";
+import { chalkLeeSkillDescription, isWorkspaceSkill, markSkills, relativeTo } from "./skills";
+import { markdownSkillInfo } from "./skillSource";
+import { SKILLS_FOLDER } from "../../shared/skills";
 import { recordDocumentVersion, recordLargeFileVersion } from "./versions";
 import type { DocumentVersionReason, OpenPaperHistory } from "../../shared/document/versions";
 import { workspaceEntryName } from "../../shared/workspace/names";
@@ -314,8 +315,9 @@ export async function writeWorkspaceDocument(
 
   const savedStats = await stat(canonicalFile);
   // The window skips its own saves when rescanning, so a skill's new use travels with the result.
-  const skill = await isWorkspaceSkill(canonicalRoot, canonicalFile) ? { skill: { description: markdown ? skillDescription(readMarkdownSource(data))
-    : await readChalkLeeArchiveMetadata(data).then(({ document }) => chalkLeeSkillDescription(document), () => "") } } : {};
+  const skill = await isWorkspaceSkill(canonicalRoot, canonicalFile) ? { skill: markdown
+    ? markdownSkillInfo(relativeTo(canonicalRoot, canonicalFile), readMarkdownSource(data))
+    : { description: await readChalkLeeArchiveMetadata(data).then(({ document }) => chalkLeeSkillDescription(document), () => "") } } : {};
   const fingerprint = previewSource && fileIdentity(previewSource) === fileIdentity(savedStats)
     && previewSource.mtimeMs === savedStats.mtimeMs && data.byteLength === savedStats.size ? documentFingerprint(savedStats) : undefined;
   return { modifiedAt: savedStats.mtimeMs, size: savedStats.size, identity: fileIdentity(savedStats), fingerprint, ...skill };

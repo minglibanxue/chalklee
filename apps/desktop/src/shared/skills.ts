@@ -1,9 +1,32 @@
+import type { WorkspaceFileNode, WorkspaceNode } from "./contracts";
+
 /**
  * Skills are the teacher's ways of working, taught to ChalkLee AI: one Markdown page or ChalkLee document each in the
  * "技能" folder at the workspace root. Only that folder counts, so a SKILL.md arriving with other material never
  * steers the assistant.
  */
 export const SKILLS_FOLDER = "技能";
+
+export interface SkillDraft {
+  name: string;
+  description: string;
+  instructions: string;
+}
+
+export interface SkillInfo {
+  description: string;
+  /** For a SKILL.md, the teacher's label or, for an imported package, its directory name. */
+  displayName?: string;
+}
+
+/** Only a recognized entry point makes a folder a skill. Samples and unrelated SKILL.md files stay ordinary. */
+export function skillPackageFile(node: WorkspaceNode): WorkspaceFileNode | undefined {
+  return node.kind === "directory" ? node.children.find((child): child is WorkspaceFileNode =>
+    child.kind === "file" && !!child.skill?.displayName && SKILL_MD.test(child.name)) : undefined;
+}
+
+/** Indexed by workspace-relative package directory, with the actual file path retained for drops. */
+export type SkillPackages = ReadonlyMap<string, WorkspaceFileNode>;
 
 const SKILL_FILE = /\.(md|markdown|chalklee)$/i;
 const SKILL_MD = /^skill\.md$/i;
@@ -16,14 +39,14 @@ export const isSkillsFolder = (directory: string | undefined) => normalized(dire
  * `技能/某名称/SKILL.md` is named by its folder, and everything else under that folder is the skill's samples and
  * materials, not a skill of its own. `skillFolders` are the folders that hold a SKILL.md (see `skillFoldersOf`).
  */
-export function skillAt(relativePath: string, skillFolders: readonly string[] = []): { name: string } | null {
+export function skillAt(relativePath: string, skillFolders: readonly string[] = [], packages?: SkillPackages): { name: string } | null {
   const parts = normalized(relativePath).split("/");
   if (parts.length < 2 || parts[0] !== SKILLS_FOLDER || parts.some(part => !part || part.startsWith("."))) return null;
   const file = parts[parts.length - 1], folder = parts.slice(0, -1).join("/");
   if (!SKILL_FILE.test(file)) return null;
   const standard = SKILL_MD.test(file) && parts.length > 2;
   if (skillFolders.some(owner => `${folder}/`.startsWith(`${normalized(owner)}/`) && !(standard && folder === normalized(owner)))) return null;
-  return { name: standard ? parts[parts.length - 2] : file.replace(SKILL_FILE, "") };
+  return { name: standard ? packages?.get(folder)?.skill?.displayName ?? parts[parts.length - 2] : file.replace(SKILL_FILE, "") };
 }
 
 /** The folders under "技能" that hold a SKILL.md, among workspace-relative file paths. */

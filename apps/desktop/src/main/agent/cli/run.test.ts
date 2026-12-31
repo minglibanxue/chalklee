@@ -313,6 +313,22 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     await Promise.all([root, state, bin].map(directory => rm(directory, { recursive: true, force: true })));
   });
 
+  it("includes the selected skill in the current CLI request only", async () => {
+    documents = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed: vi.fn() });
+    await mkdir(path.join(root, "技能"));
+    const file = path.join(root, "技能", "出题.md");
+    await writeFile(file, "# 基础练习\n按先易后难顺序列出八题");
+    const attachedFiles = [{ path: file, name: "出题.md", kind: "md" as const, skill: "出题" }];
+    const { conversationId } = await service.send({ text: "出一份练习", context: { ...context(), attachedFiles } });
+    await settled(conversationId);
+    const after = events.length;
+    await service.send({ conversationId, text: "谢谢", context: context() });
+    await settled(conversationId, after);
+    const [first, second] = await runs();
+    expect(first.input).toContain("按先易后难顺序列出八题");
+    expect(second.input).not.toContain("按先易后难顺序列出八题");
+  });
+
   it("runs the assistant's tools with their confirmation, and keeps the conversation for the next request", async () => {
     process.env.FAKE_CLI_SCENARIO = "trash";
     await mkdir(path.join(root, "技能"));
