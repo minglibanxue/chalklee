@@ -2,7 +2,7 @@ import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import {
   ArrowDown, ArrowUp, ArrowUpDown, BookOpen, FileDown, Folder, Folders, Brain, SquareCode, Check, ChevronDown, ChevronRight, CircleAlert, Copy, CopyPlus, Eye, FilePlus2, FileText, FolderInput,
-  FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, Search,
+  FolderPlus, FolderTree, History, Image as ImageIcon, ImagePlus, List, ListChecks, ListPlus, LoaderCircle, Palette, PencilLine, PencilRuler, Plus, Redo2, RefreshCw, RotateCcw, ScanText, Search,
   Globe, ExternalLink, Settings, ShieldAlert, ShoppingBasket, Sparkles, Square, SquareCheck, SquarePen, Tags, Trash2, Undo2, X, type LucideIcon
 } from "lucide-react";
 import "mathlive/static.css";
@@ -87,7 +87,7 @@ export interface AssistantPanelProps {
 const STEP_ICONS: Record<string, LucideIcon> = {
   workspace_list: FolderTree, workspace_search: Search, workspace_create_folder: FolderPlus, document_show: FileText, document_versions: History, document_outline: FileText,
   document_questions: BookOpen, document_create: FilePlus2, content_insert: ListPlus, question_update: PencilLine, content_update: SquarePen, content_delete: Trash2, content_move: ArrowUpDown,
-  document_style_read: Palette, document_style_update: Palette, document_preview: Eye, document_export: FileDown, file_move: FolderInput, file_copy: Copy, file_trash: Trash2,
+  document_style_read: Palette, document_style_update: Palette, document_preview: Eye, document_ocr: ScanText, document_export: FileDown, file_move: FolderInput, file_copy: Copy, file_trash: Trash2,
   file_organize: Folders, question_search: Search, question_fill_answers: PencilLine, similar_questions: CopyPlus, question_basket: ShoppingBasket, question_insert: ListPlus, question_tags: Tags, conversion_start: RefreshCw, conversion_status: RefreshCw, conversion_tasks: RefreshCw,
   web_search: Globe, codemode: SquareCode, memory: Brain
 };

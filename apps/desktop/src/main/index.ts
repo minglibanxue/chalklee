@@ -111,6 +111,7 @@ import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspa
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
+import { recognizeAssistantPages } from "./conversion/sourceOcr";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
 import type { ChalkLeeLayout } from "../shared/document/layouts";
@@ -474,6 +475,8 @@ const windowToolContext = (root: string, agent = "ChalkLee AI", client?: string)
     renderDocx: async (bytes, view) => renderChalkLeeDocx(await readChalkLeeArchive(bytes), view),
     renderWsd: async (bytes, view) => renderChalkLeeWsd(await readChalkLeeArchive(bytes), view),
     renderSource: (pdf, pages, signal, measure) => renderSourcePages(pdf, pages, assistantPreviews.signal, signal, { measure }),
+    recognizeSource: (pdf, pages, root, signal) => recognizeAssistantPages({ pdf, pages, root, signal,
+      render: (bytes, selected, stop) => renderSourcePages(bytes, selected, assistantPreviews.signal, stop, { forOcr: true }) }),
     renderPage: (file, screens, steps) => renderHtmlPage(file, screens, steps, toolWorkspace(root, client)),
     history: file => readImportHistory(root, file),
     notes: () => toolWorkspace(root, client).questionBank.documentNotes(),

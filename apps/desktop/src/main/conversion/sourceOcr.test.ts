@@ -1,13 +1,18 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAssistantTools } from "../agent/assistant/tools";
+import { AgentWorkspaceService } from "../agent/workspace";
+import { conversionFallbackAllowed } from "../settings/ai";
+import { chosenConversionOcr, externalOcr, switchConversionOcrForBalance } from "../settings/ocr";
 import type { OcrReference } from "./ocrReference";
 
 vi.mock("electron", () => ({ nativeImage: {}, safeStorage: {}, app: {} }));
-vi.mock("../settings/ocr", () => ({ externalOcr: async () => undefined }));
+vi.mock("../settings/ai", () => ({ conversionFallbackAllowed: vi.fn() }));
+vi.mock("../settings/ocr", () => ({ externalOcr: vi.fn(), chosenConversionOcr: vi.fn(), switchConversionOcrForBalance: vi.fn() }));
 
-const { recognizeSourcePages } = await import("./sourceOcr");
+const { recognizeAssistantPages, recognizeSourcePages } = await import("./sourceOcr");
 const { OcrError } = await import("./ocrReference");
 
 const ocr = { provider: "doc2x" as const, apiKey: "secret-key", baseUrl: "https://v2.doc2x.noedgeai.com" };
@@ -21,7 +26,10 @@ const reading = (page: number): OcrReference => ({
 });
 
 let root: string;
-beforeEach(async () => { root = await mkdtemp(path.join(tmpdir(), "chalklee-source-ocr-")); });
+beforeEach(async () => {
+  vi.resetAllMocks();
+  root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-source-ocr-")));
+});
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 function service(count = 2) {
@@ -31,6 +39,43 @@ function service(count = 2) {
 }
 
 describe("reading an original's pages with the teacher's OCR", () => {
+  it("reads only the requested PDF page in chat with ChalkLee AI's OCR and respects turning it off", async () => {
+    const { render, recognize } = service(4);
+    const file = "练习.pdf";
+    await writeFile(path.join(root, file), pdf);
+    const documents = new AgentWorkspaceService({
+      workspace: async () => root, editorUrl: () => "", changed: vi.fn(),
+      recognizeSource: (pdf, pages, root, signal) => recognizeAssistantPages({ pdf, pages, root, signal, render, recognizer: { recognize } })
+    });
+    const tool = createAssistantTools({ surface: "assistant", root, documents }).find(item => item.name === "document_ocr")!;
+    const read = () => tool.execute("call", { path: file, pages: [3] }, undefined, undefined, undefined as never);
+    vi.mocked(chosenConversionOcr).mockResolvedValue({ id: "own", name: "学校 Doc2X", ocr });
+    const result = await read();
+    expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+      path: file, service: "Doc2X", pageCount: 4, pages: [{ page: 3, markdown: expect.stringContaining("$x^2+1$"), figures: [{ crop: [120, 160, 300, 240] }] }]
+    });
+    expect(await read()).toEqual(result);
+    vi.mocked(chosenConversionOcr).mockResolvedValue(undefined);
+    await expect(read()).rejects.toThrow("ChalkLee AI 未启用文字识别");
+    expect(externalOcr).not.toHaveBeenCalled();
+    expect(recognize).toHaveBeenCalledTimes(1);
+    expect(documents.editedDocuments()).toEqual([]);
+  });
+
+  it("switches a chat's OCR on empty balance only when enabled for ChalkLee AI", async () => {
+    const { render, recognize } = service();
+    const spent = async () => { throw new OcrError("Doc2X 剩余解析额度不足，请充值后重试。", true); };
+    const read = () => recognizeAssistantPages({ pdf, pages: [1], root, render, recognizer: { recognize: spent } });
+    const first = { id: "own", name: "学校 Doc2X", ocr };
+    const next = { id: "other", name: "SoMark", ocr: { provider: "somark" as const, apiKey: "k", baseUrl: "https://somark.example" }, recognizer: { recognize } };
+    vi.mocked(chosenConversionOcr).mockResolvedValue(first);
+    vi.mocked(conversionFallbackAllowed).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    vi.mocked(switchConversionOcrForBalance).mockResolvedValueOnce(next);
+    await expect(read()).rejects.toThrow("额度不足");
+    expect(switchConversionOcrForBalance).not.toHaveBeenCalled();
+    await expect(read()).resolves.toMatchObject({ note: "学校 Doc2X 余额不足，已改用 SoMark 识别", pages: [{ page: 1, markdown: expect.any(String) }] });
+  });
+
   it("says how to set one up when there is none", async () => {
     const { render } = service();
     await expect(recognizeSourcePages({ pdf, pages: [1], root, ocr: undefined, render })).rejects.toThrow("外部 AI 连接");

@@ -3,8 +3,9 @@ import { lstat, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BALANCE_PROBLEM, conversionServiceProblem } from "../../shared/conversion/failure";
 import { ocrSwitchedText } from "../../shared/settings/ocr";
-import { externalOcr } from "../settings/ocr";
+import { chosenConversionOcr, externalOcr } from "../settings/ocr";
 import { openConversionStorage } from "./cacheStorage";
+import { conversionOcrFallback } from "./ocrFallback";
 import type { OcrBox, OcrReference, PageRecognizer } from "./ocrReference";
 import { ocrPageTranscript } from "./ocrTranscript";
 import { OcrError, ocrServiceName, pageRecognizer, type ConversionOcr } from "./pageOcr";
@@ -39,7 +40,7 @@ export interface SourceOcrOptions {
   pages?: number[];
   /** The workspace, for where conversion caches are kept. */
   root: string;
-  /** The OCR external AI applications may read with; none when the teacher has not added one or chose none. */
+  /** The OCR selected for the caller in settings. */
   ocr: ConversionOcr | undefined;
   /** The name the teacher gave it in settings. */
   name?: string;
@@ -204,10 +205,14 @@ async function readWith(options: SourceOcrOptions, ocr: ConversionOcr, stand: Pa
   return { service, pageCount: pageCount ?? 0, wanted, readings, failures, ...(accountProblem ? { problem: accountProblem } : {}) };
 }
 
-/**
- * Reads pages of an original PDF with the OCR the teacher chose for external AI applications, as a conversion sends them.
- * Each page read is kept with the conversion caches, so asking again for it costs nothing.
- */
+/** A chat reads just the requested pages with ChalkLee AI's own OCR and balance setting, outside any conversion. */
+export async function recognizeAssistantPages(options: Omit<SourceOcrOptions, "ocr" | "name" | "fallback">): Promise<SourceOcrResult> {
+  const chosen = await chosenConversionOcr();
+  if (!chosen) throw new Error("ChalkLee AI 未启用文字识别。可在设置的“ChalkLee AI”页选择文字识别（OCR）服务。");
+  return recognizeSourcePages({ ...options, ocr: chosen.ocr, name: chosen.name, fallback: conversionOcrFallback(chosen) });
+}
+
+/** Each page read is kept with the conversion caches, so asking again for it costs nothing. */
 export async function recognizeSourcePages(options: SourceOcrOptions): Promise<SourceOcrResult> {
   const { ocr, pages } = options;
   if (!ocr) throw new Error("老师没有给外部 AI 选用文字识别（OCR），可在 ChalkLee 设置的“外部 AI 连接”中选用；现在请看 document_preview 的页面截图。");

@@ -834,7 +834,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_preview", label: "查看页面", surfaces: BOTH, kind: "read", long: true,
-    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回所看几页的实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描件没有文字时看截图），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
+    description: "查看文档页面，每次最多 3 页，页码从 1 开始，省略 pages 查看前 3 页。ChalkLee：用真实编辑器和打印链路渲染，返回页面截图、真实总页数、核对 audit 和全部页面的分页报告 layout（used 为每页正文用了多少，0～1；split 为从一页延续到下一页的题目和框，fitsOnPage 表示一页放得下；strandedHeadings 为落在页底、与下文分开的标题；tooWide 为超出正文宽度的图片和表格）；unmatchedCss 列出文档 CSS 中在卷面上一个元素也没选中的选择器，改了样式页面却没变时先看它，按 html:true 返回的实际结构换写法。用于检查排版、分页和题目是否完整；包含已打开编辑器中未保存的修改，不写文件；html:true 另外返回所看几页的实际卷面 HTML，便于选择 CSS 目标（不用于替换内容）；可传 expectedRevision 保证预览的版本；照着参考排版时传 compareWith，每张截图左边是参考、右边是这份文档的页面，同样高度并排；参考是 PDF 时另返回 measured，列出两页差几磅（differences），照着逐项改；“技能”文件夹中的 ChalkLee 另返回全文 text。PDF 原稿：返回页面截图和页面文字（扫描页可用 document_ocr 识别文字），用于判断是哪份试卷、核对转换结果。DOC、DOCX 原稿：返回正文文字（不分页，最多 8000 字）。Markdown：返回原文和 revision，含未保存内容，用 html_update 修改；原文较长时分段返回，读法同网页源码。HTML 网页：在 1280×800 的屏幕上运行后截图，pages 指第几屏（默认第 1 屏），返回总屏数 screenCount、页面报错 errors（脚本错误、加载失败的图片和脚本）和 revision（html_update 修改时传入）；html:true 另外返回源码，修改前用它读取；源码较长时分段返回，有 nextSourceOffset 就把它作为 sourceOffset 再调用一次读下一段（这时只读源码，不截图），要改的地方读到为止；steps 在截图前依次点击（click 写选择器或按钮文字，clickAt 写坐标）、填写、按键、等待，用于检查点击后的效果，某步做不到时停在那里并写入 errors。",
     notes: { mcp: "无需本地命令、浏览器调试或转换会话。" },
     parameters: Type.Object({
       path: PathParam, version: Version, expectedRevision: Type.Optional(Revision), pages: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }), { minItems: 1, maxItems: 3 })),
@@ -874,7 +874,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
         const shots = ("images" in source ? source.images : undefined) ?? [];
         return output({
           path: relative(host.root, source.path), kind: source.kind,
-          ...("pageCount" in source ? { pageCount: source.pageCount, pages: shots.map(shot => ({ page: shot.page, text: shot.text || "（本页没有文字层，可能是扫描件，请看截图）", ...(shot.measure ? { measured: measuredPage(shot.measure) } : {}) })) } : {}),
+          ...("pageCount" in source ? { pageCount: source.pageCount, pages: shots.map(shot => ({ page: shot.page, text: shot.text || "（本页没有文字层，可用 document_ocr 识别或看截图）", ...(shot.measure ? { measured: measuredPage(shot.measure) } : {}) })) } : {}),
           ...("text" in source ? { paragraphs: source.paragraphs, ...(isMarkdownKind(source.kind)
             ? (({ part, paging }) => ({ text: part, truncated: false, ...paging }))(sourcePart(source.text ?? "", sourceOffset ?? 0, host.surface === "mcp" ? Number.POSITIVE_INFINITY : ASSISTANT_SOURCE_CHARS))
             : { text: source.text, truncated: source.truncated }) } : {}),
@@ -905,7 +905,7 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
     }
   }),
   defineTool({
-    name: "document_ocr", label: "文字识别", surfaces: MCP, kind: "read", long: true,
+    name: "document_ocr", label: "文字识别", surfaces: BOTH, kind: "read", long: true,
     description: `用老师在 ChalkLee 中设置的文字识别（OCR）识别 PDF 原稿的页面，适合扫描件等没有文字层的页面。每次 1–${MOST_OCR_PAGES} 页，页码从 1 开始，省略 pages 识别前 3 页。每页返回 markdown（公式写成 $...$，表格为 Markdown 或 HTML，[[figure_N]] 是题图所在位置）和 figures（题图在这一页的范围 crop，按整页 0–1000 计的 [x,y,宽,高]，可直接用于 {"type":"image","path":"原稿.pdf","page":页码,"crop":[…]}）；识别失败的页返回 error。识别结果未经核对，公式、数字和题图范围要对照原稿检查。识别过的页保存在本机，再识别同一页不再调用识别服务。老师没有设置文字识别时返回说明，这时看 document_preview 的页面截图。`,
     parameters: Type.Object({
       path: PathParam,

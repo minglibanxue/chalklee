@@ -56,6 +56,7 @@ describe("assistant turns", () => {
     expect(assistantStepLabel("html_update", { path: "备课/笔记.md" })).toBe("修改《笔记》");
     expect(assistantStepLabel("html_update", { path: "演示.html" })).toBe("修改网页《演示》");
     expect(assistantStepLabel("document_preview", { path: "期中.pdf", pages: [1] })).toBe("查看原稿《期中》第 1 页");
+    expect(assistantStepLabel("document_ocr", { path: "期中.pdf", pages: [1, 3] })).toBe("识别《期中》第 1、3 页的文字");
   });
 });
 

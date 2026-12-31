@@ -74,6 +74,7 @@ export function assistantStepLabel(name: string, args: Record<string, any>, skil
     case "document_style_read": return `查看${quoted(args.path)}的排版`;
     case "document_style_update": return args.metadata && !args.design && !args.cssEdits && !args.appendCss && !args.page ? `设置${quoted(args.path)}的年份和年级` : `调整${quoted(args.path)}的排版`;
     case "document_versions": return args.action === "restore" ? `将${quoted(args.path)}恢复到之前的版本` : args.action === "copy" ? `把${quoted(args.path)}的旧版本另存为副本` : `查看${quoted(args.path)}的版本历史`;
+    case "document_ocr": return `识别${quoted(args.path)}${count(args.pages) ? `第 ${args.pages.join("、")} 页` : "前 3 页"}的文字`;
     case "document_preview": {
       const skill = skillName(args.path, skillFolders);
       if (skill) return `按技能《${skill}》`;
