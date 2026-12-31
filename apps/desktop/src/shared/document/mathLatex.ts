@@ -80,9 +80,29 @@ function ruledRows(latex: string): string {
   });
 }
 
+/**
+ * MathLive anchors an array to its first row. A tall left brace or bracket then stretches above that row
+ * and the other rows hang below it. A matrix with the same columns is centered on the formula axis.
+ * Keep the column spec with it, since the visual field drops the optional argument when serializing a matrix.
+ */
+function centerBracketedArrays(latex: string): string {
+  if (!latex.includes("array") || !latex.includes("\\left")) return latex;
+  const bracketed = /(\\left\s*(?:\\\{|\\lbrace|\\lbrack|\[)\s*\{?\s*)\\begin\s*\{array\}\s*\{([lcr]+)\}([\s\S]*?)\\end\s*\{array\}/g;
+  return latex.replace(bracketed, (whole, opening, columns, rows: string) => {
+    if (!rows.includes("\\\\") || /\\begin\s*\{array\}/.test(rows)) return whole;
+    return opening + "\\class{chalklee-array-cols-" + columns + "}{\\begin{matrix*}[" + columns + "]" + rows + "\\end{matrix*}}";
+  });
+}
+
+function bracketedArraySource(latex: string): string {
+  if (!latex.includes("chalklee-array-cols-")) return latex;
+  const centered = /\\class\{chalklee-array-cols-([lcr]+)\}\{\\begin\{matrix\*\}(?:\[\1\])?([\s\S]*?)\\end\{matrix\*\}\}/g;
+  return latex.replace(centered, "\\begin{array}{$1}$2\\end{array}");
+}
+
 /** Restore ordinary LaTeX after a change in the visual math field. Leave custom enclosures alone. */
 export function mathFieldSource(latex: string): string {
-  return pairedArrowSource(latex)
+  return pairedArrowSource(bracketedArraySource(latex))
     .replace(/\\class\{chalklee-array-(rule|dash)(-part)?\}\{\\kern\s*0pt\}\s*/g, (_, kind, part) => part ? "" : kind === "rule" ? "\\hline " : "\\hdashline ")
     .replace(/\\enclose\{(circle|horizontalstrike)\}(?:\[shadow="none", solid currentColor\])?(?=\s*\{)/g,
       (_, kind) => kind === "circle" ? "\\textcircled" : "\\sout");
@@ -95,7 +115,7 @@ export function mathFieldSource(latex: string): string {
  * The document keeps the formula as written; only what MathLive reads changes.
  */
 export function mathLiveLatex(latex: string): string {
-  latex = normalizeArcCommands(latex);
+  latex = normalizeArcCommands(centerBracketedArrays(latex));
   latex = ruledRows(pairedArrows(latex)).replace(/\\textcircled(?=\s*\{)/g, "\\enclose{circle}")
     .replace(/\\sout(?=\s*\{)/g, "\\enclose{horizontalstrike}").replace(/\\dprime(?![a-zA-Z])/g, "\\prime\\prime");
   if (!/\\(?:ce|pu)\s*\{/.test(latex)) return latex;

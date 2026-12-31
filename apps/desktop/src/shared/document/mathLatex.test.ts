@@ -18,6 +18,25 @@ describe("formulas on a line of their own", () => {
 });
 
 describe("formulas handed to MathLive", () => {
+  it("centers multi-row systems on the bracket and restores their columns after a visual edit", () => {
+    for (const open of ["\\left\\{", "\\left[", "\\left\\lbrace "]) {
+      const rows = "x&=1\\\\ 3y&=2";
+      const system = open + "\\begin{array}{rl}" + rows + "\\end{array}\\right.";
+      const visual = mathLiveLatex(system);
+      const centered = convertLatexToMarkup(open + "\\begin{matrix*}[rl]" + rows + "\\end{matrix*}\\right.");
+      const metrics = (markup: string) => markup.match(/height:[\d.]+em/g)?.slice(0, 2);
+      expect(metrics(convertLatexToMarkup(visual))).toEqual(metrics(centered));
+      expect(convertLatexToMarkup(visual)).not.toContain("ML__error");
+      expect(mathFieldSource(visual)).toBe(system);
+      // MathLive omits the optional matrix column specification when serializing changes.
+      expect(mathFieldSource(visual.replace("[rl]", "").replace("3y", "4y"))).toBe(system.replace("3y", "4y"));
+    }
+    const plain = "\\begin{array}{l}x\\\\y\\end{array}";
+    const single = "\\left\\{\\begin{array}{l}x\\end{array}\\right.";
+    const cases = "\\begin{cases}x\\\\y\\end{cases}";
+    for (const latex of [plain, single, cases]) expect(mathLiveLatex(latex)).toBe(latex);
+  });
+
   it("keeps paired reaction directions distinct through visual edits and restores standard notation", () => {
     const pairs = ["rightleftarrows", "rightequilibrium", "leftequilibrium"];
     for (const name of pairs) {
