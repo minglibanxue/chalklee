@@ -251,7 +251,7 @@ const revealMainWindow = () => {
   mainWindow.show(); mainWindow.focus();
   return true;
 };
-let pendingUpdate: { download: UpdateDownload; cancel(): void } | undefined;
+let pendingUpdate: { download: UpdateDownload; finish(): void } | undefined;
 let approvedUpdate: UpdateDownload | undefined;
 let pendingRestore: { finish: FinishRestore; cancel(): void } | undefined;
 let approvedRestore: FinishRestore | undefined;
@@ -262,12 +262,12 @@ const unsavedClose = createUnsavedCloseGuard({
     return true;
   },
   reveal: revealMainWindow,
-  cancelUpdate: () => pendingUpdate?.cancel(),
+  cancelUpdate: () => pendingUpdate?.finish(),
   cancelRestore: () => pendingRestore?.cancel(),
   proceed: kind => {
     if (kind === "update") {
       approvedUpdate = pendingUpdate?.download;
-      pendingUpdate = undefined;
+      pendingUpdate?.finish();
     }
     if (kind === "restore") {
       approvedRestore = pendingRestore?.finish;
@@ -1203,7 +1203,7 @@ function updateService(): AppUpdateService {
         }
         if (quitting || unsavedClose.asking || pendingUpdate) throw new Error("请先完成当前操作。");
         await new Promise<void>((resolve, reject) => {
-          pendingUpdate = { download, cancel: () => { pendingUpdate = undefined; resolve(); } };
+          pendingUpdate = { download, finish: () => { pendingUpdate = undefined; resolve(); } };
           if (!unsavedClose.hold("update")) {
             pendingUpdate = undefined;
             reject(new Error("无法确认文档是否已保存，请稍后重试。"));
