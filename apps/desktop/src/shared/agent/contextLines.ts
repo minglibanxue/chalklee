@@ -2,7 +2,7 @@ import { chalkLeeQuestionNumberName } from "@chalklee/format";
 import { assistantPickedLabel, assistantQuestionLabel, assistantSelectionText, type AssistantUiContext } from "./assistant";
 
 /** What the teacher has in front of them, one line each: with a message for ChalkLee AI, on request for an external agent. */
-export function assistantContextLines(context: AssistantUiContext, relative: (file: string) => string, images = 0, firstImage = 1): string[] {
+export function assistantContextLines(context: AssistantUiContext, relative: (file: string, directory?: boolean) => string, images = 0, firstImage = 1): string[] {
   const lines: string[] = [];
   const library = context.place === "library" ? context.questionLibrary : null;
   if (context.place === "library") {
@@ -74,7 +74,7 @@ export function assistantContextLines(context: AssistantUiContext, relative: (fi
     }
   }
   for (const file of context.attachedFiles ?? []) {
-    lines.push(`${file.kind === "directory" ? "附带文件夹" : "附带文件"}：${relative(file.path)}`);
+    lines.push(`${file.kind === "directory" ? "附带文件夹" : "附带文件"}：${relative(file.path, file.kind === "directory")}`);
   }
   if (images) lines.push(`附带图片：${images} 张（${Array.from({ length: images }, (_, index) => `图片 ${firstImage + index}`).join("、")}，随消息发送，不在工作区中；插入试卷时 attachment 用这个编号）`);
   if (context.basketCount) lines.push(`选题篮：${context.basketCount} 题`);

@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { splitAssistantContext } from "../assistant/prompt";
+import { AssistantFileLinks } from "../assistant/fileLinks";
 
 /** Said to every tool on top of ChalkLee AI's own instructions. */
 export function cliSystemPrompt(base: string, tool: string, memory: string, skills = "") {
@@ -34,7 +35,10 @@ export function cliConversationPrompt(branch: readonly SessionEntry[]): string {
     if (entry.type === "message" && ["assistant", "toolResult"].includes((entry.message as AgentMessage).role)) lastReply = index;
   });
   const current: string[] = [];
+  const links = new AssistantFileLinks();
   branch.forEach((entry, index) => {
+    // Earlier interface state is omitted and tool results are clipped. Keep the targets of cited files.
+    if (entry.type === "custom") { links.restore(entry); return; }
     const latest = index > lastReply;
     if (entry.type === "custom_message") {
       const note = textOf(entry.content);
@@ -55,7 +59,7 @@ export function cliConversationPrompt(branch: readonly SessionEntry[]): string {
       if (note) (latest ? current : request).push(`（ChalkLee 提示：${note}）`);
     } else if (message.role === "assistant") {
       flush();
-      const lines = message.content.flatMap(part => part.type === "text" && part.text.trim() ? [part.text.trim()]
+      const lines = message.content.flatMap(part => part.type === "text" && part.text.trim() ? [links.expand(part.text.trim(), "history")]
         : part.type === "toolCall" ? [`[步骤 ${part.name} ${clip(JSON.stringify(part.arguments ?? {}), 300)}]`] : []);
       if (message.stopReason === "error" && message.errorMessage) lines.push(`[这次回答出错：${clip(message.errorMessage, 200)}]`);
       if (message.stopReason === "aborted") lines.push("[老师停止了这次回答]");

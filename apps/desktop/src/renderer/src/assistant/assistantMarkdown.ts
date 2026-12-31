@@ -28,20 +28,40 @@ const defaultTableOpen = markdown.renderer.rules.table_open ?? ((tokens, index, 
 markdown.renderer.rules.table_open = (tokens, index, options, env, self) => `<div class="assistant-table-scroll">${defaultTableOpen(tokens, index, options, env, self)}`;
 markdown.renderer.rules.table_close = () => "</table></div>";
 
+/** Older replies wrote literal paths. Only spaces inside the balanced destination need escaping. */
+function escapeDocumentSpaces(text: string): string {
+  const start = /\]\(chalklee:/gi;
+  let result = "", last = 0;
+  while (start.exec(text)) {
+    const from = start.lastIndex;
+    let end = from, depth = 0;
+    for (; end < text.length && text[end] !== "\n"; end++) {
+      if (text[end] === "(") depth++;
+      if (text[end] === ")" && depth-- === 0) break;
+    }
+    start.lastIndex = end;
+    if (text[end] !== ")") continue;
+    result += text.slice(last, from) + text.slice(from, end).trimEnd().replace(/ /g, "%20");
+    last = end;
+  }
+  return result + text.slice(last);
+}
+
 /** Streaming text may end mid-construct; close an open code fence so the rest does not turn into code. */
 export function renderAssistantMarkdown(text: string, streaming = false): string {
-  // 文件名常带空格（如“组卷 11月22日”），Markdown 链接地址里有空格就不成链接；包进尖括号后照常解析
-  let source = text.replace(/\]\((chalklee:[^)\n]*\s[^)\n]*)\)/gi, (_match, href: string) => `](<${href.trim()}>)`);
+  // Wait for the rest of a file reference before showing its title.
+  let source = escapeDocumentSpaces(streaming ? text.replace(/\[\[F\d*(?:#[^\s[\]#]*)?\]?$/, "") : text);
   if (streaming && (source.match(/^```/gm)?.length ?? 0) % 2 === 1) source += "\n```";
   return markdown.render(source);
 }
 
-/** `chalklee:相对路径#题目id` links written by the assistant. */
+/** `chalklee:相对路径#题目id` links, including those in earlier conversations. */
 export function parseAssistantDocumentLink(href: string): { path: string; questionId?: string } | null {
   if (!/^chalklee:/i.test(href)) return null;
   const raw = href.replace(/^chalklee:(\/\/)?/i, "");
   const [file, question] = raw.split("#");
-  let decoded = file;
-  try { decoded = decodeURIComponent(file); } catch { /* Keep the raw path. */ }
-  return decoded ? { path: decoded, ...(question ? { questionId: decodeURIComponent(question) } : {}) } : null;
+  const decode = (part: string) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  };
+  return file ? { path: decode(file), ...(question ? { questionId: decode(question) } : {}) } : null;
 }

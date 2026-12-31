@@ -53,7 +53,15 @@ process.stdin.on("end", async () => {
       body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { path: "旧试卷.chalklee" } } }) });
     const { result } = await response.json();
     out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t" + id, content: result.content, is_error: Boolean(result.isError) }] } });
+    return result;
   };
+  if (process.env.FAKE_CLI_SCENARIO === "cite") {
+    const result = await ask("document_questions", 1);
+    const { fileRef } = JSON.parse(result.content[0].text);
+    out({ type: "assistant", message: { id: "m2", content: [{ type: "text", text: "请看 " + fileRef }] } });
+    out({ type: "result", subtype: "success" });
+    return;
+  }
   if (process.env.FAKE_CLI_SCENARIO === "trash") await ask("file_trash", 1);
   if (process.env.FAKE_CLI_SCENARIO === "questions") await ask("document_questions", 1);
   if (process.env.FAKE_CLI_SCENARIO === "silent-editor") {
@@ -451,6 +459,18 @@ describe.skipIf(process.platform === "win32")("ChalkLee AI through a command-lin
     const { conversationId } = await service.send({ text: "看看旧试卷", context: context() });
     expect((await settled(conversationId)).error).toContain(reason);
     expect(ui).not.toHaveBeenCalled();
+  });
+
+  it("resolves the CLI tool's file reference in the panel and preserves its target for follow-ups", async () => {
+    process.env.FAKE_CLI_SCENARIO = "cite";
+    const { conversationId } = await service.send({ text: "找一下旧试卷", context: context() });
+    const first = await settled(conversationId);
+    expect(first.messages.at(-1)).toMatchObject({ content: [{ text: expect.stringContaining("[《旧试卷》](chalklee:") }] });
+    delete process.env.FAKE_CLI_SCENARIO;
+    const after = events.length;
+    await service.send({ conversationId, text: "这份有几题？", context: context() });
+    await settled(conversationId, after);
+    expect(JSON.parse((await runs())[1].input).message.content[0].text).toContain("请看 [[F2]]（旧试卷.chalklee）");
   });
 
   it("counts CLI tool calls only while the global limit is enabled", async () => {

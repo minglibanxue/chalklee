@@ -26,6 +26,7 @@ describe("AssistantService on the Pi coding-agent session", () => {
   const clients: Array<string | undefined> = [];
   const toolContext = (_root: string, client?: string) => (clients.push(client), {
     documents: { info: async (candidate: string) => ({ path: path.resolve(root, candidate), kind: "chalklee", relativePath: candidate }), insertContent: insert,
+      search: async () => ({ total: 2, truncated: false, matches: ["甲", "乙"].map(folder => ({ path: path.join(root, folder, "单元 (一) #50%.pdf"), kind: "pdf" })) }),
       readOutline: readPaper, readQuestions: readPaper,
       updateStyle: async (candidate: string) => ({ path: path.resolve(root, candidate), hasQuestions: true, revision: `sha256:${"a".repeat(64)}` }),
       previewDocument: async (candidate: string) => ({ path: path.resolve(root, candidate), revision: `sha256:${"a".repeat(64)}`, pageCount: 1, images: [{ page: 1, dataUrl: `data:image/png;base64,${PIXEL}` }] }),
@@ -353,6 +354,55 @@ describe("AssistantService on the Pi coding-agent session", () => {
     expect(userTexts(request!)[0]).toContain("附带图片：1 张");
     expect(userTexts(request!)[0]).not.toContain("外面.pdf");
     expect(conversation.messages[0]).toMatchObject({ role: "user", text: "请看图片。", context: { files: ["月考"], folders: ["八年级/练习.pdf"], images: 1 } });
+  });
+
+  it("links files by their original paths across search, streaming, reopening and retry", async () => {
+    const file = "单元 (一) #50%.pdf";
+    const attached = { path: path.join(root, "乙", file), name: file, kind: "pdf" as const };
+    const current = { ...context.activeDocument!, path: path.join(root, "练习（上）.chalklee") };
+    let input = "", results = "";
+    faux.setResponses([
+      request => {
+        input = userTexts(request)[0];
+        return fauxAssistantMessage(fauxToolCall("workspace_search", { query: "单元" }, { id: "find" }), { stopReason: "toolUse" });
+      },
+      request => {
+        results = JSON.stringify(request.messages.find(message => message.role === "toolResult"));
+        return fauxAssistantMessage("看 [[F3]] 和 [[F2]]，再做 [[F1#q1]] 第 3 题。");
+      }
+    ]);
+    const { conversationId } = await service.send({ text: "找出两份单元卷", context: { ...context, activeDocument: current, attachedFiles: [attached] } });
+    const first = await settled(conversationId);
+    expect(first.error).toBeNull();
+    expect(input).toContain("练习（上）.chalklee [[F1]]");
+    expect(input).toContain(`乙/${file} [[F2]]`);
+    expect(results).toContain("[[F3]]");
+    expect(first.messages[0]).toMatchObject({ context: { document: "练习（上）", files: ["单元 (一) #50%"] } });
+    const output = first.messages.at(-1)!;
+    const text = output.role === "assistant" && output.content[0].type === "text" ? output.content[0].text : "";
+    expect([...text.matchAll(/\]\(chalklee:([^)]*)\)/g)].map(match => decodeURIComponent(match[1]))).toEqual([
+      `甲/${file}`, `乙/${file}`, "练习（上）.chalklee#q1"
+    ]);
+    expect(events.some(event => event.type === "message" && event.message.role === "assistant"
+      && event.message.content.some(part => part.type === "text" && part.text === text))).toBe(true);
+    await service.shutdown();
+    service = make();
+    expect((await service.open(conversationId)).messages.at(-1)).toMatchObject({ content: [{ text }] });
+    // A new answer only has the original attachment and active document, not the discarded search.
+    faux.setResponses([fauxAssistantMessage("请看 [[F2]]。[[F3]]")]);
+    const after = events.length;
+    await service.retry(conversationId);
+    const second = await settled(conversationId, after);
+    const reply = second.messages.at(-1)!;
+    const retried = reply.role === "assistant" && reply.content[0].type === "text" ? reply.content[0].text : "";
+    expect(decodeURIComponent(retried.match(/chalklee:([^)]*)/)![1])).toBe(`乙/${file}`);
+    expect(retried.match(/chalklee:/g)).toHaveLength(1);
+    const before = events.length;
+    faux.setResponses([fauxAssistantMessage("请看 [[F3]]。")]);
+    await service.send({ conversationId, text: "这份呢？", context });
+    const continued = await settled(conversationId, before);
+    expect(continued.messages[1]).toMatchObject({ content: [{ text: retried }] });
+    expect(continued.messages.at(-1)).toMatchObject({ content: [{ text: expect.stringContaining("《期中试卷》") }] });
   });
 
   it("asks before destructive tools and reports a refusal to the model", async () => {

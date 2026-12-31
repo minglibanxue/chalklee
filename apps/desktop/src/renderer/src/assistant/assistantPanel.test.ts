@@ -84,6 +84,14 @@ describe("assistant markdown", () => {
     const href = /href="([^"]+)"/.exec(spaced)?.[1] ?? "";
     expect(parseAssistantDocumentLink(href)).toEqual({ path: "组卷 11月22日.chalklee", questionId: "node_1" });
   });
+
+  it("keeps spaces and nested parentheses in links from earlier conversations", () => {
+    const file = "高一 数学/练习 (上册 (教师版)) 期中.chalklee";
+    const html = renderAssistantMarkdown(`[第 3 题](chalklee:${file}#q3) 和 [解析](chalklee:资料/解析 (上).pdf)。`);
+    expect([...html.matchAll(/href="([^"]+)"/g)].map(match => parseAssistantDocumentLink(match[1]))).toEqual([
+      { path: file, questionId: "q3" }, { path: "资料/解析 (上).pdf" }
+    ]);
+  });
 });
 
 describe("assistant errors", async () => {

@@ -21,6 +21,7 @@ import { readSkills } from "../../workspace/skills";
 import type { AgentRunUndo, AgentWorkspaceService } from "../workspace";
 import type { AppToolHost, ChalkLeeTool, ToolConfirmation, ToolHost } from "../tools/toolKit";
 import { assistantRunTools, createAssistantTools } from "./tools";
+import { AssistantFileLinks, withFileReferences } from "./fileLinks";
 import { CHALKLEE_TOOLS, toolArguments } from "../tools/catalog";
 import { ASSISTANT_RUN_BUDGET, aiProviderPreset } from "../../../shared/settings/aiProviders";
 import type { CliToolAnswer } from "../cli/runMcp";
@@ -107,6 +108,7 @@ interface Conversation {
   naming?: AbortController;
   /** Pi's transcript; Pi appends to it while a run is live. */
   manager: SessionManager;
+  links: AssistantFileLinks;
   running: boolean; error: string | null; activity: string | null;
   cacheReady: boolean; finishing?: Promise<void>;
   session?: AgentSession; controller?: AbortController;
@@ -222,16 +224,16 @@ function stepErrorText(text: string) {
 }
 
 /** Panel view of one transcript message: hides the context block, images and signatures. */
-export function assistantChatMessage(id: string, message: AgentMessage): AssistantChatMessage | null {
+export function assistantChatMessage(id: string, message: AgentMessage, links?: AssistantFileLinks): AssistantChatMessage | null {
   if (message.role === "user") {
     const { context, text } = splitAssistantContext(textOf(message.content));
     const library = context?.includes("老师正在看题库") ? context.match(/^题库条件：(.+?)(?:，共 \d+ 题)?$/m)?.[1] ?? "" : null;
-    const documentLine = library === null ? context?.match(/^当前文档：(.+?)（/m)?.[1] : undefined;
+    const documentLine = library === null ? context?.match(/^当前文档：(.+?)(?: \[\[F\d+\]\])?（[^（）\n]*）$/m)?.[1] : undefined;
     const question = context?.match(library === null ? /^选中题目：(第 .+? 题)/m : /^题库中选中：(第 .+? 题)/m)?.[1];
     const pickedMatch = context?.match(/^已选(题目|知识|内容)：共 (\d+) [道条项]/m);
     const picked = Number(pickedMatch?.[2] ?? 0);
     const pickedKind = pickedMatch?.[1] === "知识" ? "knowledge" as const : pickedMatch?.[1] === "内容" ? "mixed" as const : undefined;
-    const files = [...context?.matchAll(/^附带文件：(.+)$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, ""));
+    const files = [...context?.matchAll(/^附带文件：(.+?)(?: \[\[F\d+\]\])?$/gm) ?? []].map(match => path.basename(match[1]).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, ""));
     const folders = [...context?.matchAll(/^附带文件夹：(.+)$/gm) ?? []].map(match => match[1]);
     const images = typeof message.content === "string" ? 0 : message.content.filter(part => part.type === "image").length;
     const shown = { ...(documentLine ? { document: path.basename(documentLine).replace(/\.(chalklee|pdf|docx?|wsd|tex|md|markdown|html?)$/i, "") } : {}), ...(library !== null ? { library } : {}), ...(question ? { question } : {}), ...(picked ? { picked, ...(pickedKind ? { pickedKind } : {}) } : {}),
@@ -241,7 +243,7 @@ export function assistantChatMessage(id: string, message: AgentMessage): Assista
   if (message.role === "assistant") {
     return {
       role: "assistant", id, timestamp: message.timestamp, stopReason: message.stopReason, ...(message.errorMessage ? { errorMessage: message.errorMessage } : {}),
-      content: message.content.flatMap((part): AssistantContentPart[] => part.type === "text" ? [{ type: "text", text: part.text }]
+      content: message.content.flatMap((part): AssistantContentPart[] => part.type === "text" ? [{ type: "text", text: links?.expand(part.text) ?? part.text }]
         : part.type === "thinking" ? (part.redacted || !part.thinking.trim() ? [] : [{ type: "thinking", thinking: part.thinking }])
         : part.type === "toolCall" ? [{ type: "toolCall", id: part.id, name: part.name, arguments: (part.arguments ?? {}) as Record<string, unknown> }] : [])
     };
@@ -290,19 +292,21 @@ export class AssistantService {
       else if (entry.type === "message" && (entry.message as AgentMessage).role === "user") retry = undefined;
       else if (retry && entry.type === "message" && (entry.message as AgentMessage).role === "assistant") { retriedAt.set(entry.id, retry); retry = undefined; }
     }
-    const entries = branch.flatMap(entry => entry.type === "message" ? [entry] : []);
-    const lastIndex = entries.length - 1;
-    const shown = entries.flatMap((entry, index): AssistantChatMessage[] => {
+    // A later search must never turn an earlier unknown reference into a link.
+    const links = new AssistantFileLinks();
+    const lastIndex = branch.findLastIndex(entry => entry.type === "message");
+    const shown = branch.flatMap((entry, index): AssistantChatMessage[] => {
+      if (entry.type !== "message") { links.restore(entry); return []; }
       const message = entry.message as AgentMessage;
       if (message.role === "assistant" && message.stopReason === "error" && index < lastIndex) return [];
-      const view = assistantChatMessage(conversation.displayIds.get(entry.id) ?? entry.id, message);
+      const view = assistantChatMessage(conversation.displayIds.get(entry.id) ?? entry.id, message, links);
       // The entry is written when the message ends, so a reply's time includes its final answer.
       if (view?.role !== "assistant") return view ? [view] : [];
       const requestedAt = retriedAt.get(entry.id);
       return [{ ...view, completedAt: Date.parse(entry.timestamp) || view.timestamp, ...(requestedAt ? { requestedAt } : {}) }];
     });
     if (conversation.streaming) {
-      const live = assistantChatMessage(conversation.streaming.id, conversation.streaming.message);
+      const live = assistantChatMessage(conversation.streaming.id, conversation.streaming.message, conversation.links);
       if (live) shown.push(live);
     }
     return [...shown, ...conversation.pending.map(item => this.pendingView(item))];
@@ -392,8 +396,9 @@ export class AssistantService {
   }
 
   private track(base: Pick<Conversation, "id" | "root" | "manager" | "title" | "createdAt" | "updatedAt" | "named" | "titleTries">): Conversation {
-    const conversation: Conversation = { ...base, running: false, error: null, activity: null, cacheReady: true, approval: null, pending: [], pictures: new Map(), persistedPictures: new Set(), pictureFiles: new Map(), messageIds: new WeakMap(), displayIds: new Map(), streaming: null, runDocuments: this.lastRuns.get(base.id) };
+    const conversation: Conversation = { ...base, links: new AssistantFileLinks(), running: false, error: null, activity: null, cacheReady: true, approval: null, pending: [], pictures: new Map(), persistedPictures: new Set(), pictureFiles: new Map(), messageIds: new WeakMap(), displayIds: new Map(), streaming: null, runDocuments: this.lastRuns.get(base.id) };
     for (const entry of base.manager.getBranch()) {
+      conversation.links.restore(entry);
       if (entry.type !== "custom" || entry.customType !== PICTURES_TYPE) continue;
       const data = entry.data as { first?: number; images?: ImageContent[]; files?: AssistantPictureFile[] } | undefined;
       const first = data?.first;
@@ -466,7 +471,12 @@ export class AssistantService {
     // Pictures are numbered across the conversation, so a later message can still say "图片 1".
     const first = this.conversationPictures(conversation).length + 1;
     images.forEach((image, index) => { conversation.pictures.set(first + index, image); conversation.persistedPictures.delete(first + index); conversation.pictureFiles.delete(first + index); });
-    const item: PendingUser = { id: randomUUID(), text: `${assistantContextBlock(context, relative, images.length, first)}\n\n${text}`, images: images.map(shownToModel), timestamp: Date.now(), queued: false };
+    const block = conversation.links.register(conversation.manager, reference => assistantContextBlock(context, (file, directory) => {
+      const name = relative(file);
+      const ref = !directory && reference(name);
+      return ref ? `${name} ${ref}` : name;
+    }, images.length, first));
+    const item: PendingUser = { id: randomUUID(), text: `${block}\n\n${text}`, images: images.map(shownToModel), timestamp: Date.now(), queued: false };
     if (!conversation.manager.getEntries().some(entry => entry.type === "message") && !conversation.pending.length) conversation.title = text.split("\n")[0].slice(0, 28);
     conversation.updatedAt = Date.now();
     conversation.pending.push(item);
@@ -527,6 +537,7 @@ export class AssistantService {
       prompt = regeneratePrompt(branch.slice(request + 1));
       conversation.manager.branch(branch[request].id);
     }
+    conversation.links = new AssistantFileLinks(conversation.manager.getBranch());
     void this.run(conversation, { kind: "note", content: prompt });
     // The failed attempt leaves the panel as the run starts.
     this.options.emit({ type: "conversation", conversation: this.view(conversation) });
@@ -782,7 +793,7 @@ export class AssistantService {
     let flushTimer: ReturnType<typeof setTimeout> | undefined;
     const flush = () => {
       flushTimer = undefined;
-      const live = conversation.streaming && assistantChatMessage(conversation.streaming.id, conversation.streaming.message);
+      const live = conversation.streaming && assistantChatMessage(conversation.streaming.id, conversation.streaming.message, conversation.links);
       if (live) this.options.emit({ type: "message", conversationId: conversation.id, message: live });
     };
     const setActivity = (activity: string | null) => { conversation.activity = activity; this.emitStatus(conversation); };
@@ -836,7 +847,8 @@ export class AssistantService {
       if (settings.limitAssistantUsage) {
         conversation.spend = trackRunUsage({ ...ASSISTANT_RUN_BUDGET, ...this.options.budget }, !!credentials.cli, stop);
       }
-      const runTools = assistantRunTools(stop);
+      const runTools = assistantRunTools(stop, (name, result) => conversation.links.register(conversation.manager,
+        reference => withFileReferences(name, result, conversation.root, reference)));
       const host = this.toolHost(conversation, credentials, setActivity);
       if (credentials.cli) await this.runCli(conversation, credentials, trigger, controller.signal, flush, () => {
         if (flushTimer) return;
@@ -992,7 +1004,7 @@ export class AssistantService {
     const controller = new AbortController();
     conversation.naming = controller;
     conversation.titleTries += 1;
-    const input = conversationTitleInput(asked.map(item => item.text), asked[0].context, reply);
+    const input = conversationTitleInput(asked.map(item => item.text), asked[0].context, conversation.links.expand(reply, "title"));
     void this.askTitle(credentials, input, AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])).then(title => {
       if (title) Object.assign(conversation, { title, named: true });
     }, error => {

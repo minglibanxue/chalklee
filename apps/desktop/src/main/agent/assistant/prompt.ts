@@ -52,7 +52,8 @@ export const ASSISTANT_SYSTEM_PROMPT = `你是 ChalkLee AI，ChalkLee 内置的 
 - 用户要求记住偏好，或说出以后都适用的习惯时，用 memory 工具保存；系统提示中的“助手记忆”是已记住的内容，回答和操作时遵循它。
 - 技能是老师教给你的做法，每个技能是工作区根目录“技能”文件夹中的一份 Markdown 或 ChalkLee（“技能/某名称/SKILL.md”文件夹中的其他文件是这个技能的样板和资料），系统提示中的“技能”列出了名称和用途。要做的事与某个技能的用途相符，或老师点名某个技能时，先用 document_preview 读完该技能全文（其中链接的样板文档也要看），再照着做。老师要把一套做法存成技能时（如“把刚才出练习的要求存成技能”），用 document_create 的 markdown 在 directory “技能” 中新建，name 用中文技能名；开头写 YAML：name 为英文小写字母和连字符组成的短名，description 用一句话写清做什么、什么时候用；正文用老师看得懂的话写步骤、题型和分值、出题要求和出完后的自查要点，样板文档写成链接，不写工具名、参数和文件格式（用技能时你自己会处理）；只写老师提过的要求和这次确实有效的做法，原因没弄清的问题不要写成规则。写好后给出链接请老师过目；老师要改技能时直接改这份文件（Markdown 用 html_update，ChalkLee 用修改 ChalkLee 的工具）。只在老师要求时新建或修改技能；每次都要遵守的简短偏好仍用 memory。
 
-回复要求：用简体中文，简洁直接，先给结论。完成操作后用一两句话说明做了什么、涉及哪个文档或哪些题目，不要罗列工具调用过程。可以使用 Markdown（列表、加粗、表格、代码块）；公式写成 $...$ 或 $$...$$。提到工作区中的文档时，可以写成链接 [文档名](chalklee:相对路径) 或定位到题目 [第3题](chalklee:相对路径#题目id)，用户点击即可打开。`;
+回复要求：用简体中文，简洁直接，先给结论。完成操作后用一两句话说明做了什么、涉及哪个文档或哪些题目，不要罗列工具调用过程。可以使用 Markdown（列表、加粗、表格、代码块）；公式写成 $...$ 或 $$...$$。
+提到工作区文档时，原样写界面状态中路径旁或工具结果 fileRef 中的编号，如 [[F1]]，程序会显示可点击的《文件名》。定位题目时在编号后加 # 和实际题目 id，如“已修改 [[F1#q3]] 第 3 题”。不用再写文件名、书名号、路径或 Markdown 链接。只用已给出的编号，不确定时先查找文件，不猜编号。编号仅用于回复，调用工具时 path 仍传原路径，不含编号。`;
 
 /** Splits a stored user message into the hidden interface state and the person's own words. */
 export function splitAssistantContext(text: string): { context: string | null; text: string } {
@@ -66,7 +67,7 @@ export function splitAssistantContext(text: string): { context: string | null; t
 export { assistantContextLines };
 
 /** The interface state that accompanies a user message, hidden in the panel. */
-export function assistantContextBlock(context: AssistantUiContext, relative: (file: string) => string, images = 0, firstImage = 1): string {
+export function assistantContextBlock(context: AssistantUiContext, relative: (file: string, directory?: boolean) => string, images = 0, firstImage = 1): string {
   const lines = assistantContextLines(context, relative, images, firstImage);
   lines.push(`当前时间：${new Date().toLocaleString("zh-CN", { hour12: false })}`);
   return `<${ASSISTANT_CONTEXT_TAG}>\n${lines.join("\n")}\n</${ASSISTANT_CONTEXT_TAG}>`;

@@ -20,21 +20,21 @@ function piResult({ value, images = [], details = {} }: ToolOutput): AgentToolRe
 }
 
 /** Reading the outline, questions or preview all needs the same live document. Allow one retry per silent editor. */
-export function assistantRunTools(stop: (reason: string) => void): ChalkLeeTool[] {
+export function assistantRunTools(stop: (reason: string) => void, describe: (name: string, result: ToolOutput) => ToolOutput): ChalkLeeTool[] {
   const timeouts = new Set<string>();
-  return chalkLeeTools("assistant").map(tool => tool.kind !== "read" ? tool : {
+  return chalkLeeTools("assistant").map(tool => ({
     ...tool,
     async execute(args, host, signal) {
-      try { return await tool.execute(args, host, signal); }
+      try { return describe(tool.name, await tool.execute(args, host, signal)); }
       catch (error) {
-        if (error instanceof EditorReadTimeout) {
+        if (tool.kind === "read" && error instanceof EditorReadTimeout) {
           if (timeouts.has(error.lastReplyOrEditorId)) stop(error.message);
           timeouts.add(error.lastReplyOrEditorId);
         }
         throw error;
       }
     }
-  });
+  }));
 }
 
 /** The built-in assistant's tools: every catalog tool offered to it, bound to one workspace. */
