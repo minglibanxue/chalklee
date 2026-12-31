@@ -127,9 +127,11 @@ npm run mcp:config
 
 `question_update` 的 `attrs.roomCm` 是题目下方的留白，单位为厘米，选择题、小题也可以设。它是总高度，含已有的作答横线，写了字的行不会删；`0` 不留，`null` 恢复自动。学生版和不印答案时显示，答案印在题后的教师版不留。
 
-`question_search` 的 `region` 按考试地区筛选题目。如 `浙江` 包括各市，`浙江/杭州` 只看杭州，直辖市写 `北京` 等。返回的 `facets.regions` 给出省份题数，指定省份时还列出城市题数。`question_update` 的 `attrs.region` 和 `document_style_update` 的 `metadata.region` 使用相同写法，传 `null` 恢复自动识别。小题的地区在题组上设。
+`question_search` 的 `region` 按考试地区筛选题目。如 `浙江` 包括各市，`浙江/杭州` 只看杭州，直辖市写 `北京` 等。返回的 `facets.regions` 给出省份题数，指定省份时还列出城市题数。`question_update` 的 `attrs.region` 和 `document_style_update` 的 `metadata.region` 使用相同写法。传空字符串保持“未设置”，传 `null` 恢复自动识别。小题的地区在题组上设。
 
-`question_update` 的 `attrs.citation` 是整道题或题组的出处，如“2018 蛟川二模”，不带括号，印在题号后面写作“1.（2018 蛟川二模）”，`null` 删除；小题没有出处。`document_style_update` 的 `metadata.citation` 是整份文档的题目出处，不印在本文档的题上，题目经 `question_insert` 或合并复制到别的文档、自己又没有出处时带上它；`hideCitations: true` 保留出处但不显示、不打印、不导出。转换时题干开头印着的“（2018 蛟川二模）”会自动改为出处。`showDifficulty: true` 在题号后、出处前印题目难度，易一颗★到难五颗★，写作“1.★★★（2018 蛟川二模）”，默认不印。`answerBracket` 是选择题和判断题的作答括号印在哪里：`stem` 题干后（默认）、`right` 靠右、`beforeNumber` 题号前，整份文档一种，只改印出的位置，不要为此改题干；`answerBracketWidth` 是括号里留几个字宽（1–8），`null` 按题干里各自的空格，题号前为 2。`answerSpaceStyle` 是学生版和不印答案解析时解答题下自动留出的留白画横线（`lines`）还是空白（`blank`），`null` 照文档里多数留白；`answerSpaceAmount` 是自动留白多少：`less`、`normal`（默认）、`more`，老师嫌作答区太多、卷子页数太多时用 `less`，改完用 `document_preview` 看学生版的页数。
+`question_update` 的 `attrs.yearUnset` 和 `attrs.gradeUnset` 作用于整道题或题组。传 `true` 会删除对应的年份或年级标签，并停止从题目出处和文档取值。单独传 `null` 恢复自动。添加具体的年份或年级标签会取消对应的“未设置”。
+
+`question_update` 的 `attrs.citation` 是整道题或题组的出处，如“2018 蛟川二模”，不带括号，印在题号后面写作“1.（2018 蛟川二模）”。传 `null` 或空字符串清空本题出处，并停止继承文档出处。省略该参数会保留原有设置。小题跟随题组。`document_style_update` 的 `metadata.citation` 是整份文档的题目出处，不印在本文档的题上，仍在继承的题经 `question_insert` 或合并复制到别的文档时带上它。只在需要修改文档出处时传这个字段。传 `null` 或空字符串会清空文档出处，停止自动识别，保留各题独立的出处。`document_style_read` 返回的 `metadata.citation` 为 `null` 时表示自动识别，空字符串表示已清空。`hideCitations: true` 保留出处但不显示、不打印、不导出。转换时题干开头印着的“（2018 蛟川二模）”会自动改为出处。`showDifficulty: true` 在题号后、出处前印题目难度，易一颗★到难五颗★，写作“1.★★★（2018 蛟川二模）”，默认不印。`answerBracket` 是选择题和判断题的作答括号印在哪里：`stem` 题干后（默认）、`right` 靠右、`beforeNumber` 题号前，整份文档一种，只改印出的位置，不要为此改题干；`answerBracketWidth` 是括号里留几个字宽（1–8），`null` 按题干里各自的空格，题号前为 2。`answerSpaceStyle` 是学生版和不印答案解析时解答题下自动留出的留白画横线（`lines`）还是空白（`blank`），`null` 照文档里多数留白；`answerSpaceAmount` 是自动留白多少：`less`、`normal`（默认）、`more`，老师嫌作答区太多、卷子页数太多时用 `less`，改完用 `document_preview` 看学生版的页数。
 
 `question_insert` 插入独立的题目副本，不改变来源文档。用 `replace` 换掉题库中仅有的一份原题时，窗口会请老师选择直接替换或先将原题存进“收录题目”。取消后不替换，请勿自动重试。
 
@@ -194,7 +196,7 @@ ChalkLee AI 在应用内用确认卡片询问的操作，对 MCP 标为 `destruc
 | `pageDecorations` | 页面装饰，如左页边的卷头、四角的花边、正文下方的底纹；写入时只替换外部 AI 画的这些，密封线、水印和老师在“装饰”中贴的图片原样保留 |
 | `headingNumbering` | 标题编号 |
 | `questionNumbering` | 全卷题号的写法和样子，也可以写预设名，如“圆圈” |
-| `metadata` | 文档属性中的年份 `year`、年级 `grade`、地区 `region` 和备注 `note`；年份、年级和地区写 `null` 恢复自动识别，备注写 `null` 删除。`workspace_search` 也按备注找文档 |
+| `metadata` | 文档属性中的年份 `year`、年级 `grade`、地区 `region`、学科 `subject` 写空字符串保持“未设置”，写 `null` 恢复自动识别。备注 `note` 写 `null` 删除。`workspace_search` 也按备注找文档 |
 | `layout` | `{name}` 套用内置或用户保存的模板，`{from}` 套用另一份 ChalkLee 的模板；知识、带框的正文和各种题目按种类的名称对应模板中的样式，名称和题号前缀不变；模板没有给样子的框和说明、引文等保留文档自己的样子；模板画了样子的标题按模板显示 |
 | `palette` | 整套外观换一种颜色，版面不变：`document_style_read` 返回的 `palettes` 中的名称，或 `#RRGGBB`；`null` 恢复模板原色。换模板时保留 |
 | `sealLine`、`watermark` | 左页边的密封线：`true` 加上标准的，`false` 去掉，或写 `{look, fields, color, pages}` 加上或修改（没写的不变）。`look` 为 `standard`、`notice`（“密封线内不要答题”）、`dashed`、`solid`、`binding`（“装订线”），`fields` 为线外的填写项（最多 8 项），`pages` 为 `first`（默认）、`odd` 或 `all`，从封面、目录之后算起。正文下方的水印：写文字（最多 20 字）加上或换成文字水印，空字符串去掉；或写 `{text, x, y, size, angle, opacity, color, pages}` 调整（没写的不变）：`x`、`y` 为中心的位置，按正文区域算（0–1 在正文内，超出则进入页边、页眉和页脚处，最远到纸边），`size` 对文字是铺满正文的倍数、对图片是占正文宽度的比例，`angle` 为旋转角度，`opacity` 为深浅，`pages` 为 `all` 或 `first`（封面、目录之后的第一页）。图片水印由老师在排版的“水印”里选择。两者属于文档，换模板时保留 |

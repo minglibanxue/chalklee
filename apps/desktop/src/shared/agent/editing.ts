@@ -7,7 +7,7 @@ import { questionCitation } from "../document/citation";
 import { normalizeNumberedBlanks } from "../conversion/wordSource";
 import { conciseInline } from "../conversion/inlineText";
 import { chalkLeeNumberKeepingStart, chalkLeeQuestionNumbers } from "../document/numbering";
-import { questionCategoryByName, questionPaperTypeCourse } from "../questionBank/search";
+import { questionCategoryByName, questionPaperTypeCourse, questionContextChanges, type QuestionContextPatch } from "../questionBank/search";
 import { enterSection, nearestSections, questionShapeOf, questionTypeOf, readSectionLine } from "../questionBank/questionTypes";
 import type { ChalkLeeLayout } from "../document/layouts";
 import { setAgentQuestionLook, type AgentQuestionLook } from "./looks";
@@ -34,7 +34,7 @@ export interface AgentQuestionPatch {
    * are ChalkLee AI's own and show as “答案（AI）” until the teacher has checked them.
    */
   given?: boolean;
-  attrs?: {
+  attrs?: QuestionContextPatch & {
     score?: number | null;
     difficulty?: ChalkLeeDifficulty | null;
     /** The type teachers see (实验探究题); null goes back to the section heading's. */
@@ -49,7 +49,7 @@ export interface AgentQuestionPatch {
     styleRef?: string | null;
     /** The teacher's note under a whole question; null or blank removes it. */
     note?: string | null;
-    /** Where a whole question comes from, as 2018 蛟川二模, printed after its number; null or blank removes it. */
+    /** A whole question's citation. Null or blank clears it and stops inheritance from the paper. */
     citation?: string | null;
     region?: string | null;
     /** A heading of the question's own on its class's frame, as 整体代入求值; null or blank removes it. */
@@ -235,12 +235,15 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
     if (matches[0].parentId && patch.attrs?.note != null && questionNote(patch.attrs.note)) throw new Error("小题不能单独加备注，请写在所在题组上。");
     if (patch.attrs?.region != null) {
       if (matches[0].parentId) throw new Error("小题跟随题组的地区，请在题组上设置。");
-      if (!isQuestionRegion(patch.attrs.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
+      if (patch.attrs.region !== "" && !isQuestionRegion(patch.attrs.region)) throw new Error("地区无效，请填写省份或省份/城市，如浙江/杭州。");
     }
-    if (matches[0].parentId && patch.attrs?.citation != null && questionCitation(patch.attrs.citation)) throw new Error("小题不能单独写出处，请写在所在题组上。");
+    if (matches[0].parentId && patch.attrs?.citation !== undefined) throw new Error("小题不能单独写出处，请写在所在题组上。");
     if (matches[0].parentId && patch.attrs && "category" in patch.attrs) throw new Error("小题跟着所在的大题，种类请设在题组上。");
     if (matches[0].parentId && typeof patch.attrs?.title === "string" && patch.attrs.title.trim()) throw new Error("小题没有自己的小标题，请写在所在题组上。");
-    const attrs: NonNullable<AgentQuestionPatch["attrs"]> = { ...patch.attrs };
+    const attrs: NonNullable<AgentQuestionPatch["attrs"]> = { ...patch.attrs, ...questionContextChanges(question.attrs, patch.attrs ?? {}) };
+    if (matches[0].parentId && (attrs.yearUnset !== undefined || attrs.gradeUnset !== undefined)) {
+      throw new Error("小题跟随题组的年份和年级，请在题组上设置。");
+    }
     if (typeof attrs.category === "string") {
       const named = questionCategoryByName(next, { categoryName: attrs.category })!;
       next.appearance = named.document.appearance;
@@ -264,7 +267,7 @@ export function patchAgentQuestions(document: ChalkLeeDocument, edits: AgentQues
       delete attrs.roomCm;
     }
     for (const [key, value] of Object.entries(attrs)) {
-      const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value)
+      const kept = key === "note" ? questionNote(value) : key === "citation" ? questionCitation(value) ?? ""
         : key === "title" ? (typeof value === "string" && value.replace(/\s+/g, " ").trim() ? chalkLeeTitleText(value.replace(/\s+/g, " ").trim(), CHALKLEE_QUESTION_TITLE_MAX_LENGTH) : null) : value;
       if (kept === null) delete (question.attrs as any)[key];
       else (question.attrs as any)[key] = structuredClone(kept);

@@ -144,6 +144,14 @@ li::marker, p::marker { content: "▸ "; }
     await api.updateStyle(file, updated.revision, { metadata: { grade: null, region: null } });
     expect((await api.readStyle(file)).metadata).toEqual({ year: 2025, grade: null, region: null, subject: null, note: null, citation: null });
   });
+  it("distinguishes a deliberately blank property from automatic detection", async () => {
+    const api = service();
+    const metadata = { year: "", grade: "", subject: "", region: "" } as const;
+    const updated = await api.updateStyle(file, undefined, { metadata });
+    expect((await api.readStyle(file)).metadata).toMatchObject(metadata);
+    await api.updateStyle(file, updated.revision, { metadata: { subject: null, grade: null } });
+    expect((await api.readStyle(file)).metadata).toMatchObject({ ...metadata, subject: null, grade: null });
+  });
   it("sets the subject the question types follow, and returns it to automatic", async () => {
     const api = service();
     const updated = await api.updateStyle(file, undefined, { metadata: { subject: "高中物理" } });
@@ -167,7 +175,8 @@ li::marker, p::marker { content: "▸ "; }
     expect((await readChalkLeeArchive(await readFile(file))).document.appearance).not.toHaveProperty("citationStyle");
     await api.updateStyle(file, undefined, { metadata: { citation: null }, hideCitations: false });
     const cleared = (await readChalkLeeArchive(await readFile(file))).document;
-    expect(cleared.metadata).not.toHaveProperty("citation");
+    expect(cleared.metadata.citation).toBe("");
+    expect((await api.readStyle(file)).metadata.citation).toBe("");
     expect(cleared.appearance).not.toHaveProperty("hideCitations");
   });
   it("prints the bracket to answer in elsewhere, and back in the stem, without touching the questions", async () => {

@@ -133,6 +133,25 @@ describe("existing ChalkLee question editing", () => {
     expect(await attrsOf("q2")).not.toHaveProperty("category");
   });
 
+  it("saves and undoes blank properties even when the question had no year or grade tags", async () => {
+    const attrs = async () => ((await readChalkLeeArchive(await readFile(file))).document.content.content[1] as ChalkLeeQuestionNode).attrs;
+    const original = await attrs();
+    const set = normalizeQuestionAttributePatch({ yearUnset: true, gradeUnset: true, region: "" });
+    const { changes } = await service.changeQuestionsAttributes(file, [{ path: file, questionId: "q1", set }]);
+    expect(await attrs()).toMatchObject({ ...original, ...set });
+    expect(await service.restoreQuestionsAttributes(file, changes)).toMatchObject({ saved: true, kept: [] });
+    expect(await attrs()).toEqual(original);
+    await service.updateQuestions(file, undefined, [{ questionId: "q1", patch: { attrs: { tags: ["2024年", "初三", "原标签"] } } }]);
+    const cleared = await service.changeQuestionsAttributes(file, [{ path: file, questionId: "q1", set: { yearUnset: true } }]);
+    expect(await attrs()).toMatchObject({ yearUnset: true, tags: ["初三", "原标签"] });
+    expect(await service.restoreQuestionsAttributes(file, cleared.changes)).toMatchObject({ saved: true, kept: [] });
+    expect((await attrs()).tags).toEqual(["2024年", "初三", "原标签"]);
+    await service.updateQuestions(file, undefined, [{ questionId: "q1", patch: { attrs: { yearUnset: true } } }]);
+    expect(await attrs()).toMatchObject({ yearUnset: true, tags: ["初三", "原标签"] });
+    await service.updateQuestions(file, undefined, [{ questionId: "q1", patch: { attrs: { tags: ["2023年", "初三", "原标签"] } } }]);
+    expect(await attrs()).not.toHaveProperty("yearUnset");
+  });
+
   it("adds a tag to several questions after the tags they have, and takes it off again unless they changed since", async () => {
     const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
     const tagsOf = async (id: string) => ((await readChalkLeeArchive(await readFile(file))).document.content.content

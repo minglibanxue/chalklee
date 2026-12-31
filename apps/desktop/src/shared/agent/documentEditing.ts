@@ -125,7 +125,10 @@ export function agentDocumentOutline(document: ChalkLeeDocument, textLimit = 80)
         if (!inGroup && isChalkLeeNumberedCategory(node.attrs.category)) entry.category = chalkLeeCategoryName(document.appearance.styles, node.attrs.category);
         if (node.attrs.tags?.length) entry.tags = node.attrs.tags;
         if (typeof node.attrs.note === "string" && node.attrs.note) entry.note = node.attrs.note.length > textLimit ? `${node.attrs.note.slice(0, textLimit)}…` : node.attrs.note;
-        if (typeof node.attrs.citation === "string" && node.attrs.citation) entry.citation = node.attrs.citation;
+        if (node.attrs.yearUnset) entry.yearUnset = true;
+        if (node.attrs.gradeUnset) entry.gradeUnset = true;
+        if (typeof node.attrs.region === "string") entry.region = node.attrs.region;
+        if (typeof node.attrs.citation === "string") entry.citation = node.attrs.citation;
         if (typeof node.attrs.title === "string" && node.attrs.title) entry.title = node.attrs.title;
         // The editor keeps empty answer and analysis rows; only written ones count.
         const regions = node.content.filter((region: any) => region.type === "optionGroup" ? region.content?.length : filled(region)).map((region: any) => region.type);
