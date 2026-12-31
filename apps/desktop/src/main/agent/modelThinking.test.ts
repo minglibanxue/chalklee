@@ -35,6 +35,7 @@ describe("thinking levels per model", () => {
 
   it.each(["https://api.minimaxi.com/anthropic", "https://api.minimax.io/anthropic"])("offers mandatory adaptive thinking for MiniMax M3.1 Flash on %s", async baseUrl => {
     const thinking = await modelThinking({ provider: "minimax", baseUrl, api: "anthropic-messages" }, "MiniMax-M3.1-Flash");
+    expect(thinking.limits).toEqual({ maxTokens: 524288, contextWindow: 1000000 });
     expect(thinking.levels).toEqual(["low", "medium", "high", "xhigh", "max"]);
     expect(effectiveThinking("off", thinking.levels)).toBe("low");
     expect(effectiveThinking("default", thinking.levels)).toBe("default");

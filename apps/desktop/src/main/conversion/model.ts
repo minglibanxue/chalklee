@@ -65,13 +65,19 @@ export type ImportCredentials = {
   reasoningEffort?: NonNullable<ImportExecutionOptions["reasoningEffort"]> | "xhigh" | "max";
   /** A command-line tool on this computer runs the AI panel's conversations instead of a model service. */
   cli?: { provider: AiCliProviderId; command?: string; reasoning?: AiThinkingLevel; levels?: readonly AiThinkingLevel[] };
-  /** Output token budget for this request (falls back to 16000 for conversion or unknown models). */
-  maxOutputTokens?: number;
+  /** Conversion defaults to 16000. Uncatalogued chat models use the provider's output policy. */
+  maxOutputTokens?: number | "provider";
   /** Model context window from the catalog, so conversation compaction matches the chosen model. */
   contextWindow?: number;
 } & Omit<ImportExecutionOptions, "reasoningEffort">;
 export type ImportCallObserver = (call: ImportModelCall) => void;
 type ImportApi = AiApiStyle;
+
+/** Pi needs numeric model limits. For an unknown model, let Pi fit the reply into the remaining
+ * context. Messages requires that value on the wire. The OpenAI formats can leave it to the service. */
+function tokenLimits({ contextWindow = 128000, maxOutputTokens = 16000 }: ImportCredentials) {
+  return { contextWindow, maxTokens: maxOutputTokens === "provider" ? contextWindow : maxOutputTokens };
+}
 
 export function importModel(credentials: ImportCredentials): Model<ImportApi> {
   const api = credentials.api ?? "openai-completions";
@@ -80,7 +86,7 @@ export function importModel(credentials: ImportCredentials): Model<ImportApi> {
   const base = {
     id: credentials.model, name: credentials.model, provider: "chalklee", baseUrl: credentials.baseUrl,
     reasoning: thinking ? thinking.reasoning : Boolean(credentials.reasoningEffort), ...(thinking?.levelMap ? { thinkingLevelMap: thinking.levelMap } : {}),
-    input: ["text", "image"] as ("text" | "image")[], contextWindow: credentials.contextWindow ?? 128000, maxTokens: credentials.maxOutputTokens ?? 16000,
+    input: ["text", "image"] as ("text" | "image")[], ...tokenLimits(credentials),
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   };
   if (api === "openai-completions") return {
@@ -94,7 +100,9 @@ export function importModel(credentials: ImportCredentials): Model<ImportApi> {
       supportsReasoningEffort: thinking ? thinking.reasoning : Boolean(credentials.reasoningEffort), ...thinking?.compat
     }
   } satisfies Model<"openai-completions">;
-  if (api === "openai-responses") return { ...base, api, compat: { supportsDeveloperRole: false, ...thinking?.compat } } satisfies Model<"openai-responses">;
+  if (api === "openai-responses") return {
+    ...base, api, compat: { supportsDeveloperRole: false, ...thinking?.compat, ...(credentials.maxOutputTokens === "provider" ? { supportsMaxOutputTokens: false } : {}) }
+  } satisfies Model<"openai-responses">;
   return { ...base, api, ...(thinking?.compat ? { compat: thinking.compat } : {}) } satisfies Model<"anthropic-messages">;
 }
 
@@ -106,7 +114,8 @@ function sharedOptions(credentials: ImportCredentials, options: StreamOptions) {
   // The client only times how long an answer takes to begin. One that stops partway is never ended by it.
   const late = credentials.answerTimeoutMs ? [AbortSignal.timeout(credentials.answerTimeoutMs)] : [];
   return {
-    ...options, ...(late.length ? { signal: AbortSignal.any([...options?.signal ? [options.signal] : [], ...late]) } : {}), apiKey: credentials.apiKey, maxTokens: credentials.maxOutputTokens ?? 16000, timeoutMs: credentials.answerTimeoutMs ?? credentials.requestTimeoutMs ?? 120000,
+    ...options, ...(late.length ? { signal: AbortSignal.any([...options?.signal ? [options.signal] : [], ...late]) } : {}), apiKey: credentials.apiKey,
+    maxTokens: tokenLimits(credentials).maxTokens, timeoutMs: credentials.answerTimeoutMs ?? credentials.requestTimeoutMs ?? 120000,
     reasoning: credentials.reasoningEffort ?? options?.reasoning,
     ...(credentials.fetch ? { fetch: credentials.fetch } : {})
   };
@@ -189,14 +198,31 @@ async function requestStream(credentials: ImportCredentials, json: boolean): Pro
   // request is rejected with 400. For Gemini only, observe the response stream and echo each
   // signature on the next payload. Other services keep the original, synchronous payload path.
   const signature = isGeminiModel(credentials.provider, credentials.model) ? credentials.signatures ?? captureThoughtSignatures(credentials.fetch) : undefined;
-  const thinkingPayload = (payload: unknown) => ({ ...(payload as object), ...(cataloged || credentials.serviceThinking && !credentials.reasoningEffort ? {} : deepSeek ? { thinking: { type: credentials.reasoningEffort ? "enabled" : "disabled" } } : /^(?:qwen|deepseek)/i.test(credentials.model) ? { enable_thinking: Boolean(credentials.reasoningEffort) } : {}), ...(!cataloged && /(?:^|\/)glm-5\.3-flash$/i.test(credentials.model) ? { thinking: { type: "enabled" }, reasoning_effort: credentials.reasoningEffort ?? "high" } : {}), ...(json ? { response_format: { type: "json_object" } } : {}) });
+  const chatPayload = (payload: unknown) => {
+    const body = { ...payload as Record<string, unknown> };
+    // Chat Completions fills in the model's maxTokens even when no request limit was provided.
+    if (credentials.maxOutputTokens === "provider") {
+      delete body.max_tokens;
+      delete body.max_completion_tokens;
+    }
+    if (!cataloged && (!credentials.serviceThinking || credentials.reasoningEffort)) {
+      if (deepSeek) body.thinking = { type: credentials.reasoningEffort ? "enabled" : "disabled" };
+      else if (/^(?:qwen|deepseek)/i.test(credentials.model)) body.enable_thinking = Boolean(credentials.reasoningEffort);
+    }
+    if (!cataloged && /(?:^|\/)glm-5\.3-flash$/i.test(credentials.model)) {
+      body.thinking = { type: "enabled" };
+      body.reasoning_effort = credentials.reasoningEffort ?? "high";
+    }
+    if (json) body.response_format = { type: "json_object" };
+    return body;
+  };
   return (selected: Model<any>, context: StreamContext, options?: StreamOptions) => streamSimple(selected as Model<"openai-completions">, context, {
     ...sharedOptions(credentials, options), temperature: fixedTemperature(credentials),
     ...(signature ? { fetch: signature.fetch } : {}),
     // DeepSeek defaults to high thinking when its switch is absent. Qwen's
     // enable_thinking does not control the official DeepSeek endpoint.
     // A catalog format means pi-ai already sends the level in the model's own way.
-    onPayload: payload => signature ? signature.attach(thinkingPayload(payload)) : thinkingPayload(payload)
+    onPayload: payload => signature ? signature.attach(chatPayload(payload)) : chatPayload(payload)
   });
 }
 

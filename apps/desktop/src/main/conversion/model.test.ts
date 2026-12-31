@@ -211,11 +211,11 @@ describe("import model request compatibility", async () => {
   });
 
   it("honours catalog contextWindow and maxOutputTokens when provided by the assistant", async () => {
-    const credentials = { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only", provider: "deepseek", serviceThinking: true, maxOutputTokens: 65536, contextWindow: 1000000 };
+    const credentials = { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only", provider: "deepseek", serviceThinking: true, maxOutputTokens: 384000, contextWindow: 1000000 };
     const model = importReviewModel(credentials);
-    expect(model).toMatchObject({ maxTokens: 65536, contextWindow: 1000000 });
+    expect(model).toMatchObject({ maxTokens: 384000, contextWindow: 1000000 });
     (await importReviewStream(credentials))(model, normalizeContext({ messages: [] }));
-    expect(vi.mocked(streamSimple).mock.calls.at(-1)![2]).toMatchObject({ maxTokens: 65536 });
+    expect(vi.mocked(streamSimple).mock.calls.at(-1)![2]).toMatchObject({ maxTokens: 384000 });
   });
 
   it("routes Gemini through a signature-observing transport without changing the thinking payload", async () => {

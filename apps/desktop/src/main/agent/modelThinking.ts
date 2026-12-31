@@ -54,9 +54,6 @@ function catalogsFor(provider: AiProviderId, baseUrl: string): CatalogId[] {
 /** Request settings that decide how a level is sent; the rest of the catalog's compat stays out of ChalkLee's requests. */
 const THINKING_COMPAT = ["thinkingFormat", "supportsReasoningEffort", "forceAdaptiveThinking", "supportsTemperature", "requiresReasoningContentOnAssistantMessages"] as const;
 
-/** Upper bound for ChalkLee AI single-reply output tokens when the catalog allows more, safe for gateways and budgets. */
-export const ASSISTANT_MAX_OUTPUT_TOKENS = 65536;
-
 export interface ModelThinking extends CliModelThinking {
   /** How pi-ai sends these levels to this model; absent when the catalog does not know it. */
   model?: { reasoning: boolean; levelMap?: ThinkingLevelMap; compat?: Record<string, unknown> };
@@ -93,12 +90,14 @@ const DOCUMENTED: Partial<Record<AiProviderId, readonly [RegExp, ModelThinking][
 /** The levels a configured model accepts, from pi-ai's catalog where it describes the model. */
 export async function modelThinking(service: { provider: AiProviderId; baseUrl: string; api: AiApiStyle; command?: string }, model: string, cliCatalog: "load" | "cached" = "load"): Promise<ModelThinking> {
   if (isAiCliProvider(service.provider)) return cliModelThinking(service.provider, model, service.command, cliCatalog);
+  // Keep the catalog's context and output limits even when the thinking controls need an override.
+  let override: ModelThinking | undefined;
   // Kimi Code's K2.7 high-speed model has no adjustable effort.
-  if (service.provider === "kimi-code" && model === "kimi-for-coding-highspeed") return { levels: [] };
+  if (service.provider === "kimi-code" && model === "kimi-for-coding-highspeed") override = { levels: [] };
   // Qwen4-Max shipped after the bundled catalog; its final release changed the effort levels.
   // https://platform.qianwenai.com/docs/developer-guides/getting-started/latest-model
   if ((service.provider === "qianwen" || service.provider === "qianwen-token-plan") && model === "qwen4-max") {
-    return {
+    override = {
       levels: ["off", "low", "high", "xhigh"],
       model: { reasoning: true, levelMap: { minimal: null, medium: null, xhigh: "xhigh", max: null }, compat: { thinkingFormat: "qwen", supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true } },
       limits: { contextWindow: 1000000, maxTokens: 131072 }
@@ -107,7 +106,7 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
   // M3.1 Flash requires adaptive thinking and does not accept a temperature.
   // https://platform.minimax.io/docs/api-reference/text-anthropic-api
   if (service.provider === "minimax" && model === "MiniMax-M3.1-Flash") {
-    return {
+    override = {
       levels: ["low", "medium", "high", "xhigh", "max"],
       model: {
         reasoning: true,
@@ -123,6 +122,10 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
       found = models.find(item => item.id === model) ?? models.find(item => item.id === THINKING_CATALOG_FALLBACKS[id]?.[model]);
     } catch { continue; }
     if (!found) continue;
+    const limits = Number.isFinite(found.maxTokens) && found.maxTokens > 0 && Number.isFinite(found.contextWindow) && found.contextWindow > 0
+      ? { maxTokens: found.maxTokens, contextWindow: found.contextWindow }
+      : undefined;
+    if (override) return limits ? { ...override, limits } : override;
     const reasoning = Boolean(found.reasoning);
     const levelMap = found.thinkingLevelMap;
     const levels = reasoning ? AI_API_THINKING_ORDER.filter(level => {
@@ -132,15 +135,13 @@ export async function modelThinking(service: { provider: AiProviderId; baseUrl: 
     // The catalog's format only fits when the service is reached the same way, e.g. not Gemini through its OpenAI endpoint.
     const sameApi = found.api === service.api;
     const compat = sameApi && found.compat ? Object.fromEntries(THINKING_COMPAT.flatMap(key => key in found.compat! ? [[key, (found.compat as Record<string, unknown>)[key]]] : [])) : undefined;
-    const limits = Number.isFinite(found.maxTokens) && found.maxTokens > 0 && Number.isFinite(found.contextWindow) && found.contextWindow > 0
-      ? { maxTokens: found.maxTokens, contextWindow: found.contextWindow }
-      : undefined;
     return {
       levels,
       model: { reasoning, ...(levelMap ? { levelMap } : {}), ...(compat && Object.keys(compat).length ? { compat } : {}) },
       ...(limits ? { limits } : {})
     };
   }
+  if (override) return override;
   // These are written for Chat Completions.
   if (service.api !== "openai-completions") return UNKNOWN;
   return DOCUMENTED[service.provider]?.find(([models]) => models.test(model))?.[1] ?? UNKNOWN;

@@ -12,7 +12,7 @@ import {
 import type { TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
-import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
+import { effectiveThinking, modelThinking } from "../agent/modelThinking";
 import { listCliModels } from "../agent/cli/models";
 import { cliProgramPath } from "../agent/cli/process";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
@@ -512,9 +512,9 @@ async function credentialsFor(settings: StoredSettings, purpose: AiPurpose): Pro
   if (purpose === "assistant") {
     const { thinking, reasoning } = await panelThinking(settings);
     const limits = thinking?.limits ? {
-      maxOutputTokens: Math.min(thinking.limits.maxTokens, ASSISTANT_MAX_OUTPUT_TOKENS),
+      maxOutputTokens: thinking.limits.maxTokens,
       contextWindow: thinking.limits.contextWindow
-    } : {};
+    } : { maxOutputTokens: "provider" as const };
     if (reasoning === "default" || reasoning === "ultra" || reasoning === "persistent") return { ...credentials, ...limits, serviceThinking: true };
     return { ...credentials, ...limits, ...(thinking?.model ? { thinking: thinking.model } : {}), ...(reasoning === "off" ? {} : { reasoningEffort: reasoning }) };
   }

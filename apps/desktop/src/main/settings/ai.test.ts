@@ -273,10 +273,10 @@ describe("AI service settings", () => {
     await saveAiService(draft({ apiKey: "sk", models: ["deepseek-flash"] }));
     // By default the service thinks as it usually does: no level, and thinking is not switched off.
     expect((await listAiServices()).reasoning).toBe("default");
-    expect(await getAiCredentials()).toMatchObject({ serviceThinking: true, maxOutputTokens: 65536, contextWindow: 1000000 });
+    expect(await getAiCredentials()).toMatchObject({ serviceThinking: true, maxOutputTokens: 384000, contextWindow: 1000000 });
     expect((await getAiCredentials()).reasoningEffort).toBeUndefined();
     expect((await setAiReasoning("high")).reasoning).toBe("high");
-    expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high", maxOutputTokens: 65536, contextWindow: 1000000 });
+    expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high", maxOutputTokens: 384000, contextWindow: 1000000 });
     const conversion = await getAiCredentials("conversion");
     expect([conversion.reasoningEffort, conversion.serviceThinking, conversion.maxOutputTokens]).toEqual([undefined, undefined, undefined]);
     // Conversion steps choose their own levels; the catalog says how this model takes them.
@@ -293,6 +293,55 @@ describe("AI service settings", () => {
     expect(await getAiCredentials()).toMatchObject({ reasoningEffort: "high", thinking: { reasoning: true, compat: { thinkingFormat: "deepseek" } } });
     expect((await stored()).reasoning).toBe("medium");
     expect(parseAiSettings({ ...(await stored()), reasoning: "extreme" }).reasoning).toBeUndefined();
+  });
+
+  // Capture the request after the SDK has filled its defaults and accounted for the input.
+  async function chatBody(text = "你好") {
+    const { normalizeContext } = await import("@earendil-works/pi-ai");
+    const { importReviewModel, importReviewStream } = await import("../conversion/model");
+    const { credentials } = await getAssistantRunSettings();
+    let body: Record<string, unknown> | undefined;
+    credentials.fetch = async (input, init) => {
+      body = await new Request(input, init).json();
+      return new Response("{}", { status: 400 });
+    };
+    const stream = await importReviewStream(credentials);
+    await stream(importReviewModel(credentials), normalizeContext({ messages: [{ role: "user", content: text, timestamp: 0 }] })).result();
+    expect(body).toHaveProperty("model", credentials.model);
+    return body!;
+  }
+
+  it("uses the model's output capacity in chat regardless of the overall usage switch", async () => {
+    await saveAiService(draft({ apiKey: "sk", models: ["deepseek-flash"] }));
+    expect(await chatBody()).toHaveProperty("max_tokens", 384000);
+    await setAssistantUsageLimit(true);
+    await setAiReasoning("high");
+    expect(await chatBody()).toHaveProperty("max_completion_tokens", 384000);
+  });
+
+  it("leaves SiliconFlow's chat output length to the service with thinking off or on", async () => {
+    await saveAiService(draft({ provider: "siliconflow", baseUrl: "https://api.siliconflow.cn/v1", models: ["deepseek-ai/DeepSeek-V4.1-Flash"], apiKey: "sk" }));
+    for (const level of ["off", "high"] as const) {
+      await setAiReasoning(level);
+      const body = await chatBody();
+      expect(body).toHaveProperty("enable_thinking", level !== "off");
+      expect(body).not.toHaveProperty("max_tokens");
+      expect(body).not.toHaveProperty("max_completion_tokens");
+    }
+  });
+
+  it("omits the optional output limit for uncatalogued Responses models", async () => {
+    await saveAiService(draft({ provider: "openai-compatible", baseUrl: "https://example.test/v1", api: "openai-responses", models: ["custom-chat"], apiKey: "sk" }));
+    expect(await chatBody()).not.toHaveProperty("max_output_tokens");
+  });
+
+  it("fits the required Messages output budget to the remaining context for unknown models", async () => {
+    await saveAiService(draft({ provider: "anthropic-compatible", baseUrl: "https://example.test", api: "anthropic-messages", models: ["custom-chat"], apiKey: "sk" }));
+    const short = await chatBody();
+    const long = await chatBody("题目".repeat(10_000));
+    expect(short.max_tokens).toBeGreaterThan(65536);
+    expect(long.max_tokens).toBeGreaterThan(0);
+    expect(long.max_tokens).toBeLessThan(Number(short.max_tokens));
   });
 
   it("uses a command-line tool without an address or key, converting only with one that takes pictures", async () => {
