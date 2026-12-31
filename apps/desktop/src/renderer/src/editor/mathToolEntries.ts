@@ -11,6 +11,7 @@ export interface MathToolEntry {
   latex: string;
   preview?: string;
   over?: MathOverMark;
+  blank?: "line" | "pair";
   /** A power or an index, written on what is just before the caret as typing ^ or _ does. */
   script?: MathScript;
   /** Typed as it is, on the keyboard. */
@@ -40,6 +41,15 @@ export interface MathToolGroup {
 
 const symbol = (label: string, latex: string, preview?: string): MathToolEntry => ({ label, latex, ...(preview ? { preview } : {}) });
 const key = (label: string, latex: string, typed: string, preview?: string): MathToolEntry => ({ ...symbol(label, latex, preview), typed });
+
+/** Printed writing space within a formula, including a pair of lines under a single brace. */
+const line = (units: number) => "\\underline{" + "\\qquad".repeat(units) + "}";
+export const MATH_BLANK = { label: "填空线", blank: "line" as const, latex: line(2), preview: "\\underline{\\qquad}" };
+export const MATH_BLANK_PAIR = {
+  label: "两行填空", blank: "pair" as const,
+  latex: "\\begin{cases}" + line(2) + "\\\\" + line(2) + "\\end{cases}",
+  preview: "\\begin{cases}\\underline{\\qquad}\\\\\\underline{\\qquad}\\end{cases}"
+};
 
 /**
  * The structures grouped as peers in the toolbar: fractions and roots, scripts and over-marks, brackets and systems,
@@ -77,6 +87,12 @@ export const CHALKLEE_MATH_STRUCTURE_GROUPS: readonly MathStructureGroup[] = [
       { label: "分段函数", latex: "\\begin{cases}#?, & #?\\\\#?, & #?\\end{cases}", preview: "\\begin{cases}1, & x>0\\\\0, & x\\le 0\\end{cases}" },
       { label: "矩阵", latex: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}", preview: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}" },
       { label: "行列式", latex: "\\begin{vmatrix}#?&#?\\\\#?&#?\\end{vmatrix}", preview: "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}" }
+    ] },
+    { label: "填空", entries: [
+      { label: "短填空线", blank: "line", latex: line(1), preview: "\\underline{\\quad}" },
+      MATH_BLANK,
+      { label: "长填空线", blank: "line", latex: line(3), preview: "\\underline{\\qquad\\quad}" },
+      MATH_BLANK_PAIR
     ] }
   ] },
   { id: "operator-science", label: "运算理化", columns: 4, sections: [

@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } f
 import { createPortal, flushSync } from "react-dom";
 import { chalkLeeInlineMathEditingKey, chalkLeeInlineMathEditingPlugin, chalkLeeInlineMathSelectedSource } from "./inlineMathEditing";
 import { chalkLeeMathLeftKey, chalkLeeMathLeftPlugin } from "./mathLeft";
-import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, showCaretInEmptyBox, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
+import { attachChalkLeeMathTyping, attachLetterKeyboard, configureChalkLeeMathTyping, leaveNumberBox, leaveRaisedMark, lettersBeforeCaret, selectChalkLeeMathRange, selectMathBlank, showCaretInEmptyBox, writeNamed, writeOverLetters, writeScript } from "./mathFieldTyping";
 import { chalkLeeMathSuggestionsAfter, type ChalkLeeMathSuggestion } from "./mathSuggestions";
 import { chalkLeeMathHeldClasses } from "./mathPunctuation";
 import { MathTools, type MathToolsList } from "./MathTools";
@@ -571,6 +571,7 @@ function MathSession({ editor, toolbar, sessionKey, initialLatex, editing, block
     const visual = lastSurface.current !== "source";
     // What the tools write after a number in a box goes after it, as anything typed there would.
     if (visual) leaveNumberBox(field);
+    if (entry.blank && visual) selectMathBlank(field, entry.blank);
     if (entry.over && visual) { writeOverLetters(field, entry.over); change(readDraft()); return; }
     if (entry.script && visual && writeScript(field, entry.script)) { change(readDraft()); return; }
     insert(entry.latex);

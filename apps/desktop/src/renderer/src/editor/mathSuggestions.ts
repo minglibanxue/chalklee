@@ -1,5 +1,6 @@
 import { markedArcs } from "../../../shared/document/mathLatex";
 import type { MathOverMark } from "./mathFieldTyping";
+import { MATH_BLANK, MATH_BLANK_PAIR } from "./mathToolEntries";
 import { CHALKLEE_MATH_INLINE_SHORTCUTS } from "./mathTyping";
 
 /**
@@ -24,6 +25,8 @@ export const CHALKLEE_MATH_SUGGESTIONS: readonly ChalkLeeMathSuggestion[] = [
   { label: "n 次方根", keys: ["cifanggen", "nthroot"], latex: "\\sqrt[#?]{#?}", preview: "\\sqrt[n]{x}" },
   { label: "绝对值", keys: ["jueduizhi", "abs"], latex: "\\left|#?\\right|", preview: "\\left|x\\right|" },
   { label: "方程组", keys: ["fangchengzu", "dakuohao", "cases"], latex: "\\begin{cases}#?\\\\#?\\end{cases}", preview: "\\begin{cases}x\\\\y\\end{cases}" },
+  { ...MATH_BLANK, keys: ["tiankong", "tiankongxian", "hengxian"] },
+  { ...MATH_BLANK_PAIR, keys: ["lianghangtiankong"] },
   { label: "向量", keys: ["xiangliang", "vec"], latex: "\\overrightarrow{#?}", preview: "\\overrightarrow{AB}", over: "vector" },
   { label: "弧", keys: ["hu", "arc"], latex: "\\overset{\\frown}{#?}", preview: markedArcs("\\overset{\\frown}{AB}"), over: "arc" },
   { label: "上划线", keys: ["shanghuaxian", "pingjunshu", "bar"], latex: "\\overline{#?}", preview: "\\overline{x}", over: "bar" },

@@ -1,5 +1,5 @@
 import type { MathfieldElement } from "mathlive";
-import { CHALKLEE_ARC_CLASS } from "../../../shared/document/mathLatex";
+import { CHALKLEE_ARC_CLASS, mathFieldSource } from "../../../shared/document/mathLatex";
 import arcCss from "../styles/app/math-arc.css?raw";
 import { CHALKLEE_MATH_INLINE_SHORTCUTS, mathEnterStep, mathFractionToTakeBack, mathNumberBoxEnding, mathNumberBoxToLeave, mathRowEndsWithComma, mathSpaceStep, mathTimesSign, type MathTypingAtom, type MathTypingRows } from "./mathTyping";
 
@@ -203,6 +203,33 @@ const KEYBOARD_SINK = /<span contenteditable=true role=textbox ([^>]*\bpart=keyb
 export function typeMathInLetters(element: typeof MathfieldElement) {
   const create = element.createHTML;
   element.createHTML = (html: string) => create(html.replace(KEYBOARD_SINK, "<input type=password $1>"));
+}
+
+/** An empty brace may already be on the paper, with empty rows from a template or a converted array. */
+function emptySystem(latex: string) {
+  const source = mathFieldSource(latex).replace(/\s+|\\q?quad\b/g, "");
+  return /^\\begin\{cases\}(?:\\\\)?\\end\{cases\}$/.test(source)
+    || /^\\left(?:\\\{|\\lbrace)(?:\\begin\{array\}\{[lcr]\}(?:\\\\)?\\end\{array\})?\\right\.$/.test(source);
+}
+
+/**
+ * Choosing another length on an empty underline replaces the line. Choosing a pair in an empty system
+ * fills that system, without nesting a second brace. Leave written expressions and explicit selections alone.
+ */
+export function selectMathBlank(field: MathfieldElement, kind: "line" | "pair") {
+  const model = typingModel(field);
+  if (!model || (!model.selectionIsCollapsed && !selectedBoxMode(field, model))) return;
+  for (let atom: MathTypingAtom | undefined = model.at(model.position); atom?.parent; atom = atom.parent) {
+    if (!atom.leftSibling) continue;
+    const from = model.offsetOf(atom.leftSibling), to = model.offsetOf(atom);
+    const source = field.getValue(from, to, "latex-without-placeholders").trim();
+    const matches = kind === "line" ? /^\\underline\{(?:\s*\\q?quad\s*)+\}$/.test(source)
+      : emptySystem(source);
+    if (matches) {
+      field.selection = { ranges: [[from, to]], direction: "forward" };
+      return;
+    }
+  }
 }
 
 /** A text box is a placeholder too, but its LaTeX includes the surrounding \text. */

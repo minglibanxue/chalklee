@@ -12,6 +12,15 @@ describe("names typed in a formula", () => {
     expect(labels("dang")).toEqual(["*当"]);
   });
 
+  it("offers printable blanks by name, with both rows retained inside one brace", () => {
+    const first = (name: string) => chalkLeeMathSuggestions(name)[0].item;
+    const line = first("tiankong");
+    expect(first("hengxian")).toEqual(line);
+    expect(first("tiankongxian")).toEqual(line);
+    expect(line.latex).toBe("\\underline{\\qquad\\qquad}");
+    expect(first("lianghangtiankong").latex).toBe("\\begin{cases}" + line.latex + "\\\\" + line.latex + "\\end{cases}");
+  });
+
   it("leaves single letters, capitals and two-letter products alone", () => {
     expect(labels("p")).toEqual([]);
     expect(labels("AB")).toEqual([]);
